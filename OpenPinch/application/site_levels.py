@@ -149,11 +149,14 @@ def placed_case(
             utility["name"] = name
     source["utilities"] = _distinct_levels(utilities) + _stand_ins(problem, fallbacks)
     for sink in _ambient_sinks(problem):
-        if sink in source["utilities"]:
-            continue
         # Only a sink's cold side rejects to ambient: a ``Both`` utility
         # would also bring a hot utility outside the placed levels.
         sink = sink | {"type": "Cold"}
+        # Already there as a stand-in, for its cold side or both.
+        if any(
+            sink | {"type": kind} in source["utilities"] for kind in ("Cold", "Both")
+        ):
+            continue
         if any(
             (u["name"], u["type"]) == (sink["name"], sink["type"])
             for u in source["utilities"]
@@ -273,9 +276,11 @@ def _stand_ins(
     zone = _resolve_placement_zone(problem, None)
     raw = problem.to_problem_json()["utilities"]
     periods = problem.period_ids
-    # By name and type: a hot and a cold utility may share a name, and a
-    # ``Both`` utility serving both fallbacks is kept once.
+    # By name and type: a hot and a cold utility may share a name. A
+    # ``Both`` utility is kept for the sides it stands in for: one side
+    # only as that side's utility, both sides once as ``Both``.
     kept: dict[tuple[str, str], dict] = {}
+    sides: dict[tuple[str, str], set[str]] = {}
     for (name, side), supplies in fallbacks.items():
         for period_id, supply in supplies:
             sources = _utility_sources(
@@ -297,8 +302,15 @@ def _stand_ins(
                 )
             nearest = min(own, key=lambda source: abs(source[1] - supply))
             utility = nearest[3]
-            kept.setdefault((utility["name"], utility["type"]), utility)
-    return list(kept.values())
+            key = (utility["name"], utility["type"])
+            kept.setdefault(key, utility)
+            sides.setdefault(key, set()).add(side)
+    return [
+        utility | {"type": next(iter(sides[key]))}
+        if utility["type"] == "Both" and len(sides[key]) == 1
+        else utility
+        for key, utility in kept.items()
+    ]
 
 
 def site_cost(network) -> float:
