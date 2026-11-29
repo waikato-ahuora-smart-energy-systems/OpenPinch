@@ -65,8 +65,9 @@ OpenHENS migration and benchmarks (manual, not run in CI)
 - Subdirectories: [pyodide](./pyodide/README.md): Node runner for the suite under Pyodide.
 
 ## Invariants
-- Release versions must match `X.Y.Z` exactly and, with a base file, strictly exceed it
-  [check_release_version.py:validate_version_advance].
+- Release versions must match `X.Y.Z` exactly and, with a base file, be no lower than it; an equal
+  version re-releases one merged into main but never published, and the CI job refuses it once
+  its tag exists [check_release_version.py:validate_version_advance].
 - A release is skipped only when its GitHub release has both the wheel and sdist attached; when the version is not already released, a lower
   version than any existing tag, or a tag on another commit, is an error (exit 1)
   [release_plan.py:decide].

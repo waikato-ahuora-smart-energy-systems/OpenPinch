@@ -33,12 +33,16 @@ def _version_tuple(version: str) -> tuple[int, int, int]:
 
 
 def validate_version_advance(pyproject: Path, base_pyproject: Path) -> str:
-    """Return the current version when it strictly exceeds the base version."""
+    """Return the current version when it is not below the base version.
+
+    An equal version re-releases one merged into the base but never
+    published; the CI job refuses it when its tag already exists.
+    """
     current = read_project_version(pyproject)
     base = read_project_version(base_pyproject)
-    if _version_tuple(current) <= _version_tuple(base):
+    if _version_tuple(current) < _version_tuple(base):
         raise ValueError(
-            f"Release version {current!r} must be greater than base version {base!r}."
+            f"Release version {current!r} must not be below base version {base!r}."
         )
     return current
 
