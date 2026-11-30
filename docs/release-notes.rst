@@ -4,6 +4,9 @@ Pre-Release Notes
 Unreleased
 ----------
 
+0.10.2 (2026-11-30)
+-------------------
+
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
