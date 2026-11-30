@@ -3,10 +3,9 @@
 H1 70 to 35 degC (1500 kW) on a cooler and C1 75 to 95 degC on steam at
 60 $/MWh, 1200 kW in the base and 1500 kW in the peak, electricity at
 50 $/MWh, water and ammonia. The machine's condenser keeps its segments
-in each period: at 0.75 of the load, stopped at 300 evaluations, it
-delivers about 836 kW in the base and 1045 kW in the peak and nets about
-318,000 $/y (13 s). With three sizes and 2000 evaluations it nets
-349,700 $/y in 196 s.
+in each period: at 0.75 of the load, stopped at 600 evaluations with a
+5 K minimum stage lift, it delivers about 896 kW in the base and 1125 kW
+in the peak and nets about 576,000 $/y (40 s).
 """
 
 from __future__ import annotations
@@ -43,6 +42,12 @@ def _two_periods() -> PinchProblem:
                 "HPR_REFRIGERANTS": ["water", "ammonia"],
                 "PROBLEM_PERIOD_IDS": ["base", "peak"],
                 "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+                # The default 3 x 2 cascade on a 20 K sink finds no design
+                # within 300 evaluations at the 10 K default stage lift (since
+                # HPR_MIN_STAGE_LIFT rose from 5 K), and at 1000 only one
+                # serving 450 kW of the peak; this test is about periods, so it
+                # keeps the earlier limit.
+                "HPR_MIN_STAGE_LIFT": 5.0,
             },
         },
         project_name="vapour compression periods",
@@ -72,7 +77,10 @@ def test_a_two_period_retrofit_finds_a_vapour_compression_heat_pump():
         max_modifications=1,
         new_unit_cost=0.0,
         heat_pump_sizes=[0.75],
-        heat_pump_search={"maximum_evaluations": 300},
+        # 300 evaluations ended a peak short of the base + 100 kW below once
+        # the cascade Carnot seed held its stages to the minimum lift (it
+        # moved 0.7 K); 600 serve the peak again.
+        heat_pump_search={"maximum_evaluations": 600},
     )
 
     best = result.frontier[-1]
