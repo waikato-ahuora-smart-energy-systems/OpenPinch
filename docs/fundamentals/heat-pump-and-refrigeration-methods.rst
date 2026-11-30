@@ -223,6 +223,16 @@ have no pressures or capacity. Within each stage the feasible fluids come
 first, ranked by suction volumetric heating capacity; a larger capacity means a
 smaller compressor for the same duty.
 
+The Carnot levels are targets, not fixed design points, so a fluid that fails
+at a stage's levels is screened again with each level moved by up to
+``HPR_SCREEN_LEVEL_TOLERANCE`` (5 K by default). Every limit eases as the
+evaporating level rises and the condensing level falls, so the check is at the
+evaporating level plus the tolerance and the condensing level less it, the
+lift never below ``HPR_MIN_STAGE_LIFT``. A fluid that passes there keeps its
+verdict at the given levels, reports where it passed as ``within_tolerance``,
+and ranks after the fluids feasible at the given levels, by the same capacity.
+A tolerance of 0 screens at the given levels only.
+
 A fluid set takes one feasible fluid per vapour compression stage, hottest
 stage first, and its critical temperature never rises down the stages: the
 targets sort a refrigerant list that way, so a hotter stage never runs a fluid

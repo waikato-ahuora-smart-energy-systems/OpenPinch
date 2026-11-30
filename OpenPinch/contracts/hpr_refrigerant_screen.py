@@ -87,13 +87,38 @@ class RefrigerantScreenQuantity(_FrozenContract):
     unit: _Text
 
 
+class RefrigerantScreenTolerance(_FrozenContract):
+    """Where a fluid that fails at a stage's levels passes within the tolerance.
+
+    Each level is within the screen's ``level_tolerance`` of the stage's,
+    and the lift is not below the minimum stage lift (or the stage's own
+    lift, when that is less).
+    """
+
+    T_evap: RefrigerantScreenQuantity
+    T_cond: RefrigerantScreenQuantity
+    p_evap: RefrigerantScreenQuantity
+    p_cond: RefrigerantScreenQuantity
+    pressure_ratio: float
+    suction_vhc: RefrigerantScreenQuantity
+    verdict: RefrigerantScreenVerdict
+
+    @model_validator(mode="after")
+    def _validate_feasible(self) -> Self:
+        if self.verdict not in _FEASIBLE:
+            raise ValueError("a fluid passes within the tolerance only if feasible")
+        return self
+
+
 class RefrigerantScreenRow(_FrozenContract):
     """One fluid screened on one stage.
 
     Saturation pressures, the pressure ratio and the suction volumetric
     heating capacity are ``None`` for a fluid above critical or below its
     triple point. ``rank`` orders the feasible (practical or near critical)
-    fluids of a stage.
+    fluids of a stage, then those that fail at its levels but pass within
+    the level tolerance, which carry ``within_tolerance``; the verdict is the
+    one at the stage's levels.
     """
 
     fluid: _Text
@@ -104,10 +129,13 @@ class RefrigerantScreenRow(_FrozenContract):
     suction_vhc: RefrigerantScreenQuantity | None = None
     verdict: RefrigerantScreenVerdict
     rank: int | None = None
+    within_tolerance: RefrigerantScreenTolerance | None = None
 
     @model_validator(mode="after")
     def _validate_verdict_consistency(self) -> Self:
-        feasible = self.verdict in _FEASIBLE
+        if self.within_tolerance is not None and self.verdict in _FEASIBLE:
+            raise ValueError("only a row failing at its levels passes within them")
+        feasible = self.verdict in _FEASIBLE or self.within_tolerance is not None
         if feasible and self.rank is None:
             raise ValueError("feasible rows need a rank")
         if not feasible and self.rank is not None:
@@ -220,6 +248,7 @@ class HprRefrigerantScreenResult(_FrozenContract):
     critical_margin: RefrigerantScreenQuantity
     max_stage_lift: RefrigerantScreenQuantity
     layouts: tuple[RefrigerantScreenLayout, ...]
+    level_tolerance: RefrigerantScreenQuantity | None = None
 
     @property
     def feasible_layouts(self) -> tuple[RefrigerantScreenLayout, ...]:
@@ -234,6 +263,7 @@ __all__ = [
     "RefrigerantScreenQuantity",
     "RefrigerantScreenRow",
     "RefrigerantScreenStage",
+    "RefrigerantScreenTolerance",
     "RefrigerantScreenVerdict",
     "count_ordered_fluid_sets",
     "ordered_fluid_sets",
