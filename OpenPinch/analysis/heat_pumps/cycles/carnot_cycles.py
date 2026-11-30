@@ -345,8 +345,6 @@ class CascadeCarnotCycle:
         if Q_cond.size != self._T_cond.size or Q_evap.size != self._T_evap.size:
             raise ValueError("Cascade Carnot pool sizes are inconsistent.")
         # Duty above availability is capped; the capped design is not penalised.
-        self._penalty = np.zeros_like(Q_cond)
-
         T_diff = np.subtract.outer(self._T_cond, self._T_evap)
         is_hp = T_diff > tol
         self._Q_cond_he, self._Q_evap_he = self._get_heat_engine_and_recovery_duty(
@@ -385,6 +383,9 @@ class CascadeCarnotCycle:
         self._cop_c = float(Qe_hpr.sum() / self._w_hpr) if self._w_hpr > 0 else 1.0
         self._Q_cond = Qc_hpr + self._Q_cond_he
         self._Q_evap = Qe_hpr + self._Q_evap_he
+        self._penalty = self._stage_lift_violations(
+            float(getattr(args, "min_stage_lift", 0.0) or 0.0)
+        )
         self._solved = bool(
             np.isclose(
                 self._Q_cond_he.sum() + Qc_hpr.sum() + self._w_he,
@@ -395,6 +396,28 @@ class CascadeCarnotCycle:
             self._T_cond, self._Q_cond, self._T_evap, self._Q_evap
         )
         return self.work
+
+    def _stage_lift_violations(self, min_lift: float) -> np.ndarray:
+        """Return each cascade stage's shortfall from ``min_lift``, in kW.
+
+        The levels form one chain in layout order (condensers, then
+        evaporators, each hottest first) and each stage lifts from one level
+        to the next. A stage carries at most the condenser duty above it and
+        the evaporator duty below it, the smaller of the two; one lifting
+        less than ``min_lift`` is penalised by that duty times its relative
+        shortfall, as a vapour compression stage is. A stage that carries
+        nothing is not penalised.
+        """
+        T = np.concatenate([self._T_cond, self._T_evap])
+        Q_above = np.cumsum(np.concatenate([self._Q_cond, np.zeros_like(self._T_evap)]))
+        Q_below = np.cumsum(
+            np.concatenate([np.zeros_like(self._T_cond), self._Q_evap])[::-1]
+        )[::-1]
+        carried = np.minimum(Q_above[:-1], Q_below[1:])
+        if min_lift <= 0.0:
+            return np.zeros_like(carried)
+        shortfall = np.maximum(1.0 - (T[:-1] - T[1:]) / min_lift, 0.0)
+        return carried * shortfall
 
     def _get_unique_idx(self, is_on: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         i_c, i_e = np.nonzero(is_on)

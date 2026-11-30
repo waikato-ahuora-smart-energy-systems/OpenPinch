@@ -4,6 +4,23 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Heat pump targeting
+~~~~~~~~~~~~~~~~~~~
+
+- The cascade Carnot target places its idle levels. A level carrying less
+  than 1% of its side's duty does not affect the target, so its temperature
+  was wherever the search left it, and the refrigerant screen took it as
+  real. In layout order (condensers, then evaporators, each hottest first)
+  idle levels between two active levels now sit at equal temperature ratios
+  in kelvin between them, and idle levels beyond the hottest or coldest
+  active level sit ``HPR_MIN_STAGE_LIFT`` apart beyond it. The reported
+  ``T_cond`` and ``T_evap`` are the placed levels.
+- The cascade Carnot target holds each stage, from one level to the next in
+  layout order, to ``HPR_MIN_STAGE_LIFT`` (default 5 K), with the same
+  penalty as a vapour compression stage. A condensing level below the next
+  evaporating level counts as a stage of negative lift, so the cascade no
+  longer recovers heat between its own levels without paying the penalty.
+
 0.10.1 (2026-11-28)
 -------------------
 
