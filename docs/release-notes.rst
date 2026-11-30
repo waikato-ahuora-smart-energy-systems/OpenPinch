@@ -20,6 +20,9 @@ Heat pump targeting
   penalty as a vapour compression stage. A condensing level below the next
   evaporating level counts as a stage of negative lift, so the cascade no
   longer recovers heat between its own levels without paying the penalty.
+- ``HPR_MIN_STAGE_LIFT`` defaults to 10 K, up from 5 K, for vapour
+  compression stages and cascade Carnot stages alike. Set it to 5 to keep
+  the earlier limit.
 
 0.10.1 (2026-11-28)
 -------------------

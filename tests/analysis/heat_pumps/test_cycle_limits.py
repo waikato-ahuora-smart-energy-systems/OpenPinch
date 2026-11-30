@@ -294,7 +294,8 @@ def test_the_default_configuration_sets_the_practical_limits():
         max_discharge_pressure=60e5,
         max_discharge_pressure_co2=140e5,
         min_suction_pressure=0.5e5,
-        min_lift=5.0,
+        # HPR_MIN_STAGE_LIFT's default rose from 5 K to 10 K.
+        min_lift=10.0,
     )
 
 
