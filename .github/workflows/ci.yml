@@ -257,7 +257,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Version is higher than main and not yet released
+      # An equal version re-releases one merged into main but never
+      # published (its run failed); the tag check below refuses it once
+      # it is released.
+      - name: Version is not below main and not yet released
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}

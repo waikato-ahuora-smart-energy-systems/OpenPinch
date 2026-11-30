@@ -111,7 +111,8 @@ Heat exchanger networks
   levels. A placed case now always keeps the utility that rejects heat to
   ambient, and the three-level case costs 20,665 $/y. A sink given as
   ``Both`` is kept as a cold utility only, so it adds no heating outside
-  the placed levels.
+  the placed levels; so is a ``Both`` utility that stands in for
+  placement's fallback cooler alone (or its fallback heater, as hot).
 - A site whose processes recover no heat within themselves is designed.
   Its processes are linked only through the site's utilities, so there is
   nothing for the site evolution to refine, and
