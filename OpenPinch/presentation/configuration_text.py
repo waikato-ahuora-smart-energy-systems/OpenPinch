@@ -980,6 +980,15 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "stage into equal lifts within it. Must exceed HPR_DT_CASCADE_HX."
         ),
     ),
+    "HPR_SCREEN_LEVEL_TOLERANCE": FieldText(
+        "Refrigerant screen level tolerance", "delta_degC",
+        (
+            "Refrigerant screening also admits a fluid that fails at a stage's "
+            "levels but passes with each level moved by at most this, the lift "
+            "never below HPR_MIN_STAGE_LIFT; it is marked and ranked after the "
+            "fluids that pass at the levels. 0 screens at the levels only."
+        ),
+    ),
     "HPR_DT_CASCADE_HX": FieldText(
         "HPR cascade heat exchanger approach", "delta_degC",
         (

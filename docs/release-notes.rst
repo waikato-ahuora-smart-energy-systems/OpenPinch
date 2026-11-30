@@ -23,6 +23,14 @@ Heat pump targeting
 - ``HPR_MIN_STAGE_LIFT`` defaults to 10 K, up from 5 K, for vapour
   compression stages and cascade Carnot stages alike. Set it to 5 to keep
   the earlier limit.
+- The refrigerant screen admits a fluid that fails at a stage's levels but
+  passes with each level moved by up to ``HPR_SCREEN_LEVEL_TOLERANCE``
+  (default 5 K), the lift never below ``HPR_MIN_STAGE_LIFT``. Such a row
+  keeps its verdict at the levels, carries ``within_tolerance`` (where it
+  passed, with its pressures and verdict there) and ranks after the fluids
+  that pass at the levels, so fluid sets and their order can change. Set
+  ``HPR_SCREEN_LEVEL_TOLERANCE`` to 0 to screen at the levels only. The
+  result reports ``level_tolerance``.
 
 0.10.1 (2026-11-28)
 -------------------

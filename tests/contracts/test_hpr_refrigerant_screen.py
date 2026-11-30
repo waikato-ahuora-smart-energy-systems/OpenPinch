@@ -216,3 +216,30 @@ def test_layouts_check_their_stages_and_fluid_set_count():
     )
     with pytest.raises(ValidationError, match="at least 1"):
         _result(layouts=[_layout([], n_fluid_sets=1)])
+
+
+def _passing_within(T_evap, T_cond):
+    row = _row("Water", "deep vacuum suction", 1) | {
+        "within_tolerance": {
+            "T_evap": _quantity(T_evap, "degC"),
+            "T_cond": _quantity(T_cond, "degC"),
+            "p_evap": _quantity(0.53, "bar"),
+            "p_cond": _quantity(1.7, "bar"),
+            "pressure_ratio": 3.2,
+            "suction_vhc": _quantity(800.0, "kJ/m^3"),
+            "verdict": "practical",
+        }
+    }
+    return _layout([_stage(78.0, 120.0, [row])], n_fluid_sets=1)
+
+
+def test_a_row_passes_within_the_tolerance_only_inside_its_stage_window():
+    tolerance = _quantity(5.0, "delta_degC")
+
+    inside = _result(layouts=[_passing_within(83.0, 115.0)], level_tolerance=tolerance)
+
+    assert inside.layouts[0].stages[0].feasible == ("Water",)
+    with pytest.raises(ValidationError, match="within the level tolerance"):
+        _result(layouts=[_passing_within(128.0, 170.0)], level_tolerance=tolerance)
+    with pytest.raises(ValidationError, match="within the level tolerance"):
+        _result(layouts=[_passing_within(83.0, 115.0)])
