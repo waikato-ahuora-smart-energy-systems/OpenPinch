@@ -33,6 +33,7 @@ _CASCADE_CARNOT = CarnotTopology(
         "Q_cond_he": cycle.Q_cond_he,
         "Q_evap_he": cycle.Q_evap_he,
     },
+    place_idle_levels=True,
 )
 
 

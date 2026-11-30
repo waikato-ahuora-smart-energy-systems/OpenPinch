@@ -44,8 +44,8 @@ def test_cascade_carnot_backend_validates_mapping_state(monkeypatch):
         w_he = 0.0
         heat_recovery = 0.0
         COP_h = 2.0
-        Q_cond = 10.0
-        Q_evap = 5.0
+        Q_cond = np.array([10.0])
+        Q_evap = np.array([5.0])
         Q_cond_he = 0.0
         Q_evap_he = 0.0
         penalty = []
