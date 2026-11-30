@@ -39,6 +39,7 @@ __all__ = [
     "compute_carnot_objective",
     "normalise_carnot_stage_counts",
     "parse_carnot_state_variables",
+    "place_idle_cascade_levels",
 ]
 
 
@@ -48,6 +49,7 @@ class CarnotTopology:
 
     equal_stage_counts: bool
     extra_result_kwargs: Callable[[Any], dict[str, Any]]
+    place_idle_levels: bool = False
 
 
 def normalise_carnot_stage_counts(
@@ -138,6 +140,52 @@ def parse_carnot_state_variables(
     )
 
 
+IDLE_LEVEL_FRACTION = 0.01
+"""A level is idle below this fraction of its side's total duty."""
+
+
+def place_idle_cascade_levels(
+    *,
+    T_cond: np.ndarray,
+    Q_cond: np.ndarray,
+    T_evap: np.ndarray,
+    Q_evap: np.ndarray,
+    min_lift: float = 0.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the cascade's levels with each idle level at a defined temperature.
+
+    An idle level carries less than ``IDLE_LEVEL_FRACTION`` of its side's
+    duty, so the cascade Carnot objective does not fix its temperature. The
+    levels form one chain in layout order (condensers, then evaporators, each
+    hottest first), and an idle level is still a stage boundary of that
+    chain. The k idle levels between two active levels sit at equal
+    temperature ratios (in K) between them, the optimum of a chain of Carnot
+    stages: the j-th at ``T_hot * (T_cold / T_hot) ** (j / (k + 1))``. Idle
+    levels beyond the hottest or coldest active level have no level on their
+    other side; they are stacked ``min_lift`` apart beyond it, the smallest
+    lift their stages may have.
+    """
+    T = np.concatenate([T_cond, T_evap]).astype(float)
+    active = np.concatenate([_active_levels(Q_cond), _active_levels(Q_evap)])
+    on = np.flatnonzero(active)
+    if not on.size:
+        return T[: len(T_cond)], T[len(T_cond) :]
+    first, last = on[0], on[-1]
+    T[:first] = T[first] + min_lift * np.arange(first, 0, -1)
+    T[last + 1 :] = T[last] - min_lift * np.arange(1, T.size - last)
+    for upper, lower in zip(on[:-1], on[1:]):
+        k = lower - upper - 1
+        T_hot, T_cold = T[upper] + 273.15, T[lower] + 273.15
+        for j in range(1, k + 1):
+            T[upper + j] = T_hot * (T_cold / T_hot) ** (j / (k + 1)) - 273.15
+    return T[: len(T_cond)], T[len(T_cond) :]
+
+
+def _active_levels(Q: np.ndarray) -> np.ndarray:
+    Q = np.abs(np.asarray(Q, dtype=float))
+    return ~(Q < IDLE_LEVEL_FRACTION * Q.sum())
+
+
 def compute_carnot_objective(
     x: np.ndarray,
     args: HeatPumpTargetInputs,
@@ -154,15 +202,25 @@ def compute_carnot_objective(
     if not isinstance(state_vars, HPRParsedState):
         state_vars = HPRParsedState.model_validate(state_vars)
 
-    cycle = cycle_cls()
-    cycle.solve(
-        T_cond=state_vars.T_cond,
-        T_evap=state_vars.T_evap,
-        duty_allocation=DutyAllocationRequest.from_state(state_vars),
-        eta_ii_hpr_carnot=args.eta_ii_hpr_carnot,
-        eta_ii_he_carnot=args.eta_ii_he_carnot,
-        args=args,
-    )
+    cycle = _solve_carnot_cycle(cycle_cls, state_vars, args)
+    if cycle.solved and topology.place_idle_levels:
+        T_cond, T_evap = place_idle_cascade_levels(
+            T_cond=state_vars.T_cond,
+            Q_cond=cycle.Q_cond,
+            T_evap=state_vars.T_evap,
+            Q_evap=cycle.Q_evap,
+            min_lift=float(getattr(args, "min_stage_lift", 0.0) or 0.0),
+        )
+        if not (
+            np.array_equal(T_cond, state_vars.T_cond)
+            and np.array_equal(T_evap, state_vars.T_evap)
+        ):
+            # The design is the one reported: the cycle is solved again with
+            # the same duties at the placed levels.
+            state_vars = state_vars.model_copy(
+                update={"T_cond": T_cond, "T_evap": T_evap}
+            )
+            cycle = _solve_carnot_cycle(cycle_cls, state_vars, args)
     if not cycle.solved:
         return HPRBackendResult.failure(
             reason=(
@@ -188,3 +246,20 @@ def compute_carnot_objective(
         artifact_mode=artifact_mode,
         **topology.extra_result_kwargs(cycle),
     )
+
+
+def _solve_carnot_cycle(
+    cycle_cls: Callable[[], Any],
+    state_vars: HPRParsedState,
+    args: HeatPumpTargetInputs,
+) -> Any:
+    cycle = cycle_cls()
+    cycle.solve(
+        T_cond=state_vars.T_cond,
+        T_evap=state_vars.T_evap,
+        duty_allocation=DutyAllocationRequest.from_state(state_vars),
+        eta_ii_hpr_carnot=args.eta_ii_hpr_carnot,
+        eta_ii_he_carnot=args.eta_ii_he_carnot,
+        args=args,
+    )
+    return cycle

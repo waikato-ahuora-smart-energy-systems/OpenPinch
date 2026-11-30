@@ -310,3 +310,9 @@ def test_pinch_design_solver_defaults_to_highs():
     # The pinch design model is linear for unsegmented streams, so the MILP
     # solver HiGHS is the default; nonlinear models still go to Couenne.
     assert Configuration().hens.solver_pdm == "highs"
+
+
+def test_minimum_stage_lift_defaults_to_ten_kelvin():
+    # Each heat pump stage, vapour compression or cascade Carnot, lifts at
+    # least 10 K unless HPR_MIN_STAGE_LIFT says otherwise.
+    assert Configuration().hpr.min_stage_lift == pytest.approx(10.0, abs=0.0)

@@ -26,6 +26,7 @@ What the parent and siblings import from this package:
 - Ambient and cooling-water levels are shifted by `dt_env_cont`, `dt_cooling_water` and `dtcont_hp`, with `dtcont_hp` applied in the opposite sense on the source and sink sides. [air.py:ambient_source_temperature]
 - Carnot condenser and evaporator levels closer than `dt_phase_change` are merged and their duties summed before streams are built. [streams.py:_get_carnot_hpr_cycle_cascade_profile]
 - Hot streams run from `T` down to `T - dt_phase_change`; cold streams run from `T - dt_phase_change` up to `T`. [streams.py:_build_latent_streams]
+- Levels closer than `dt_phase_change` merge into one stream; a level whose (merged) duty is at most `tol` has no stream, and streams are numbered (`HP_H1`, `HP_C1`, ...) over the levels that have one. [streams.py:_build_latent_streams]
 - Ambient air streams are only created for duties above `tol`, and are marked as process streams with the `dt_env_cont` contribution; Carnot cycle streams are not. [streams.py:get_ambient_air_stream]
 - Stage duties from a background profile are clipped at zero. [streams.py:get_Q_vals_at_T_hpr_from_bckgrd_profile]
 
