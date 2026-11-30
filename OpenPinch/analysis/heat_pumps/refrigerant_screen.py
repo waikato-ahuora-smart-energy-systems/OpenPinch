@@ -75,7 +75,10 @@ class RefrigerantScreenThresholds:
 
     ``dt_cascade_hx`` is not a limit but sets where a cascade or MVR stage
     evaporates relative to the stage below it. A stage lifting more than
-    ``max_stage_lift`` is also screened split into a cascade.
+    ``max_stage_lift`` is also screened split into a cascade. A fluid that
+    fails at a stage's levels is admitted if it passes with each level
+    moved by at most ``level_tolerance`` (K), the lift never shrinking below
+    ``min_stage_lift``.
     """
 
     dt_cont: float = 1.0
@@ -84,6 +87,8 @@ class RefrigerantScreenThresholds:
     critical_margin: float = 5.0
     dt_cascade_hx: float = 5.0
     max_stage_lift: float = 70.0
+    level_tolerance: float = 5.0
+    min_stage_lift: float = 10.0
 
     @classmethod
     def from_configuration(cls, config: Configuration) -> "RefrigerantScreenThresholds":
@@ -95,6 +100,8 @@ class RefrigerantScreenThresholds:
             critical_margin=config.hpr.screen_critical_margin,
             dt_cascade_hx=config.hpr.dt_cascade_hx,
             max_stage_lift=config.hpr.screen_max_stage_lift,
+            level_tolerance=config.hpr.screen_level_tolerance,
+            min_stage_lift=config.hpr.min_stage_lift,
         )
 
 
@@ -117,6 +124,7 @@ class RefrigerantScreenEntry:
     pressure_ratio: float | None = None
     suction_vhc: float | None = None
     rank: int | None = None
+    within_tolerance: RefrigerantScreenEntry | None = None
 
 
 def screen_refrigerant(
@@ -125,7 +133,50 @@ def screen_refrigerant(
     T_cond: float,
     thresholds: RefrigerantScreenThresholds,
 ) -> RefrigerantScreenEntry:
-    """Screen one fluid as a single-stage cycle between two saturation levels."""
+    """Screen one fluid as a single-stage cycle between two saturation levels.
+
+    A fluid that fails at the levels is screened again where the limits are
+    easiest within ``level_tolerance`` of them, and the entry there is kept
+    as ``within_tolerance`` when the fluid passes; the verdict stays the one
+    at the given levels. Every limit eases as the evaporating level rises
+    (suction pressure, pressure ratio, triple point) and as the condensing
+    level falls (pressure ratio, critical temperature), so the check is at
+    the evaporating level ``+ level_tolerance`` and the condensing level
+    ``- level_tolerance`` while the lift stays at least ``min_stage_lift``.
+    Where that floor binds, the lift is held at it, and the stage sits as
+    high as the critical limit allows (first the critical margin, then the
+    hard limit), since the pressure ratio at a fixed lift falls as the
+    levels rise. The lift never shrinks below zero or below the given lift
+    when that is already under the floor.
+    """
+    entry = _screen_at(fluid, T_evap, T_cond, thresholds)
+    tolerance = thresholds.level_tolerance
+    if tolerance <= 0.0 or is_feasible(entry.verdict):
+        return entry
+    lift = T_cond - T_evap
+    shifted_lift = max(
+        lift - 2.0 * tolerance, min(lift, max(thresholds.min_stage_lift, 0.0))
+    )
+    low = max(T_evap - tolerance, T_cond - tolerance - shifted_lift)
+    high = min(T_evap + tolerance, T_cond + tolerance - shifted_lift)
+    passed = []
+    for limit in (thresholds.critical_margin, thresholds.dt_cont):
+        T_e = min(high, max(low, entry.T_crit - limit - shifted_lift))
+        shifted = _screen_at(fluid, T_e, T_e + shifted_lift, thresholds)
+        if is_feasible(shifted.verdict):
+            passed.append(shifted)
+    if not passed:
+        return entry
+    practical = [e for e in passed if e.verdict is RefrigerantScreenVerdict.PRACTICAL]
+    return replace(entry, within_tolerance=(practical or passed)[0])
+
+
+def _screen_at(
+    fluid: str,
+    T_evap: float,
+    T_cond: float,
+    thresholds: RefrigerantScreenThresholds,
+) -> RefrigerantScreenEntry:
     T_crit = _coolprop.PropsSI("Tcrit", fluid) - _KELVIN
     T_min = _coolprop.PropsSI("Tmin", fluid) - _KELVIN
     row = {"fluid": fluid, "T_evap": T_evap, "T_cond": T_cond, "T_crit": T_crit}
@@ -172,13 +223,23 @@ def is_feasible(verdict: RefrigerantScreenVerdict) -> bool:
     return verdict in _FEASIBLE
 
 
+def _ranking_vhc(entry: RefrigerantScreenEntry) -> float:
+    """Suction capacity at the given levels, or where the fluid passed."""
+    if entry.suction_vhc is not None:
+        return entry.suction_vhc
+    return entry.within_tolerance.suction_vhc
+
+
 @dataclass(frozen=True)
 class ScreenStage:
     """One compression stage of a layout, with every candidate screened.
 
-    ``kind`` is ``"vapour_compression"`` or ``"mvr"``. The feasible fluids
-    come first, ranked from 1 by descending suction volumetric heating
-    capacity, then the others in candidate order.
+    ``kind`` is ``"vapour_compression"`` or ``"mvr"``. The fluids feasible
+    at the stage's levels come first, ranked from 1 by descending suction
+    volumetric heating capacity; then those feasible only within the level
+    tolerance, ranked on by the same measure at the stage's levels (where
+    they passed, for a fluid with no saturation state there); then the
+    others in candidate order.
     """
 
     kind: str
@@ -356,13 +417,22 @@ def screen_layouts(
                 (e for e in entries if is_feasible(e.verdict)),
                 key=lambda e: -e.suction_vhc,
             )
+            within = sorted(
+                (
+                    e
+                    for e in entries
+                    if not is_feasible(e.verdict) and e.within_tolerance is not None
+                ),
+                key=lambda e: -_ranking_vhc(e),
+            )
+            ranked = (*feasible, *within)
             stages[key] = ScreenStage(
                 kind,
                 T_e,
                 T_c,
                 (
-                    *(replace(e, rank=rank) for rank, e in enumerate(feasible, 1)),
-                    *(e for e in entries if not is_feasible(e.verdict)),
+                    *(replace(e, rank=rank) for rank, e in enumerate(ranked, 1)),
+                    *(e for e in entries if e not in ranked),
                 ),
             )
         return stages[key]

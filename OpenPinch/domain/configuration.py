@@ -282,6 +282,7 @@ class HprConfig:
     screen_min_suction_pressure: float
     screen_critical_margin: float
     screen_max_stage_lift: float
+    screen_level_tolerance: float
     max_multistart: int
     search_seed: int
     eta_penalty: float
