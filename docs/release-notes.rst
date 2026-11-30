@@ -4,6 +4,37 @@ Pre-Release Notes
 Unreleased
 ----------
 
+0.10.2 (2026-11-30)
+-------------------
+
+Heat pump targeting
+~~~~~~~~~~~~~~~~~~~
+
+- The cascade Carnot target places its idle levels. A level carrying less
+  than 1% of its side's duty does not affect the target, so its temperature
+  was wherever the search left it, and the refrigerant screen took it as
+  real. In layout order (condensers, then evaporators, each hottest first)
+  idle levels between two active levels now sit at equal temperature ratios
+  in kelvin between them, and idle levels beyond the hottest or coldest
+  active level sit ``HPR_MIN_STAGE_LIFT`` apart beyond it. The reported
+  ``T_cond`` and ``T_evap`` are the placed levels.
+- The cascade Carnot target holds each stage, from one level to the next in
+  layout order, to ``HPR_MIN_STAGE_LIFT`` (default 10 K), with the same
+  penalty as a vapour compression stage. A condensing level below the next
+  evaporating level counts as a stage of negative lift, so the cascade no
+  longer recovers heat between its own levels without paying the penalty.
+- ``HPR_MIN_STAGE_LIFT`` defaults to 10 K, up from 5 K, for vapour
+  compression stages and cascade Carnot stages alike. Set it to 5 to keep
+  the earlier limit.
+- The refrigerant screen admits a fluid that fails at a stage's levels but
+  passes with each level moved by up to ``HPR_SCREEN_LEVEL_TOLERANCE``
+  (default 5 K), the lift never below ``HPR_MIN_STAGE_LIFT``. Such a row
+  keeps its verdict at the levels, carries ``within_tolerance`` (where it
+  passed, with its pressures and verdict there) and ranks after the fluids
+  that pass at the levels, so fluid sets and their order can change. Set
+  ``HPR_SCREEN_LEVEL_TOLERANCE`` to 0 to screen at the levels only. The
+  result reports ``level_tolerance``.
+
 0.10.1 (2026-11-28)
 -------------------
 

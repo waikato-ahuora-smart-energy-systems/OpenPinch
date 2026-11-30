@@ -72,7 +72,7 @@ its pressure ratio is above ``HPR_MAX_PRESSURE_RATIO`` (default 15), its
 discharge pressure above ``HPR_MAX_DISCHARGE_PRESSURE`` (default 60 bar;
 ``HPR_MAX_DISCHARGE_PRESSURE_CO2``, 140 bar, for carbon dioxide), its suction
 pressure below ``HPR_SCREEN_MIN_SUCTION_PRESSURE`` (default 0.5 bar), or its
-lift below ``HPR_MIN_STAGE_LIFT`` (default 5 K), and whenever the compressor
+lift below ``HPR_MIN_STAGE_LIFT`` (default 10 K), and whenever the compressor
 discharges two-phase. MVR stages on process vapour are not held to these
 limits.
 
@@ -222,6 +222,16 @@ practical or near critical. Fluids above critical or below their triple point
 have no pressures or capacity. Within each stage the feasible fluids come
 first, ranked by suction volumetric heating capacity; a larger capacity means a
 smaller compressor for the same duty.
+
+The Carnot levels are targets, not fixed design points, so a fluid that fails
+at a stage's levels is screened again with each level moved by up to
+``HPR_SCREEN_LEVEL_TOLERANCE`` (5 K by default). Every limit eases as the
+evaporating level rises and the condensing level falls, so the check is at the
+evaporating level plus the tolerance and the condensing level less it, the
+lift never below ``HPR_MIN_STAGE_LIFT``. A fluid that passes there keeps its
+verdict at the given levels, reports where it passed as ``within_tolerance``,
+and ranks after the fluids feasible at the given levels, by the same capacity.
+A tolerance of 0 screens at the given levels only.
 
 A fluid set takes one feasible fluid per vapour compression stage, hottest
 stage first, and its critical temperature never rises down the stages: the

@@ -1,0 +1,145 @@
+from types import SimpleNamespace
+
+import numpy as np
+
+from OpenPinch.analysis.heat_pumps.common._shared.streams import (
+    get_carnot_hpr_cycle_streams,
+)
+from OpenPinch.analysis.heat_pumps.common.encoding import (
+    DutyAllocationRequest,
+    StageDutyRequest,
+)
+from OpenPinch.analysis.heat_pumps.cycles.carnot_cycles import CascadeCarnotCycle
+from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+    place_idle_cascade_levels,
+)
+from OpenPinch.analysis.heat_pumps.targeting.cascade_carnot import (
+    _compute_cascade_carnot_cycle_obj,
+)
+
+from .helpers import _base_args
+
+
+def _ratio_levels(T_hot: float, T_cold: float, k: int) -> list[float]:
+    hot, cold = T_hot + 273.15, T_cold + 273.15
+    return [hot * (cold / hot) ** (j / (k + 1)) - 273.15 for j in range(1, k + 1)]
+
+
+def test_idle_levels_sit_at_equal_temperature_ratios_between_active_levels():
+    # Two idle condensers between the active hot condenser and the active
+    # warm evaporator; layout order is condensers then evaporators.
+    T_cond, T_evap = place_idle_cascade_levels(
+        T_cond=np.array([200.0, 85.0, 70.0]),
+        Q_cond=np.array([100.0, 0.5, 0.0]),
+        T_evap=np.array([80.0, 60.0]),
+        Q_evap=np.array([50.0, 30.0]),
+    )
+
+    np.testing.assert_allclose(
+        T_cond, [200.0, *_ratio_levels(200.0, 80.0, 2)], atol=1e-9
+    )
+    np.testing.assert_allclose(T_evap, [80.0, 60.0], atol=1e-9)
+
+
+def test_idle_end_levels_sit_one_minimum_lift_apart_beyond_the_end_active_level():
+    # Nothing lies beyond the hottest or coldest active level, so an idle end
+    # level takes the smallest lift the stage may have.
+    T_cond, T_evap = place_idle_cascade_levels(
+        T_cond=np.array([150.0, 140.0, 120.0]),
+        Q_cond=np.array([0.0, 0.2, 100.0]),
+        T_evap=np.array([80.0, 30.0, 10.0]),
+        Q_evap=np.array([40.0, 0.0, 0.0]),
+        min_lift=5.0,
+    )
+
+    np.testing.assert_allclose(T_cond, [130.0, 125.0, 120.0], atol=1e-9)
+    np.testing.assert_allclose(T_evap, [80.0, 75.0, 70.0], atol=1e-9)
+
+
+def test_cascade_carnot_result_reports_the_placed_idle_levels():
+    # Condensers at 120 and 111 C; the heat split leaves the hot one idle.
+    args = _base_args(n_cond=2, n_evap=2, min_stage_lift=5.0)
+
+    out = _compute_cascade_carnot_cycle_obj(
+        np.array([0.1, 0.1, 0.3, 0.2, 0.0, 1.0]), args
+    )
+
+    assert out.success is True
+    np.testing.assert_allclose(out.T_cond, [116.0, 111.0], atol=1e-9)
+    np.testing.assert_allclose(out.T_evap, [84.0, 70.0], atol=1e-9)
+
+
+def _solve_cycle(T_cond, Q_cond, T_evap, Q_evap, min_stage_lift):
+    cycle = CascadeCarnotCycle()
+    cycle.solve(
+        T_cond=np.asarray(T_cond, dtype=float),
+        T_evap=np.asarray(T_evap, dtype=float),
+        duty_allocation=DutyAllocationRequest(
+            heat=StageDutyRequest(
+                Q_base=float(np.sum(Q_cond)),
+                x_split=np.ones(len(Q_cond)),
+                Q_available=np.asarray(Q_cond, dtype=float),
+            ),
+            cool=StageDutyRequest(Q_available=np.asarray(Q_evap, dtype=float)),
+        ),
+        eta_ii_hpr_carnot=0.6,
+        eta_ii_he_carnot=0.0,
+        args=SimpleNamespace(min_stage_lift=min_stage_lift),
+    )
+    return cycle
+
+
+def test_cascade_carnot_cycle_penalises_a_stage_lifting_less_than_the_minimum():
+    # The 100 to 97 C stage lifts 3 K of the 5 K minimum. It carries the
+    # 60 kW the hot condenser delivers (the evaporator supplies more), so
+    # its violation is 60 kW x (1 - 3/5), as a vapour compression stage's is.
+    cycle = _solve_cycle([100.0, 97.0], [60.0, 40.0], [40.0], [1000.0], 5.0)
+
+    assert cycle.solved
+    assert cycle.Q_evap.sum() > 60.0
+    np.testing.assert_allclose(cycle.penalty, [24.0, 0.0], atol=1e-9)
+
+
+def test_idle_levels_in_a_narrow_gap_are_placed_and_penalised():
+    # Two idle condensers between the active 100 C condenser and the 90 C
+    # evaporator sit at equal ratios, about 3.3 K apart: under the 5 K
+    # minimum, so the design is penalised and the search widens the gap.
+    x = np.array([0.3, 0.05, 0.05, 0.5, 1.0, 0.0, 0.0])
+
+    out = _compute_cascade_carnot_cycle_obj(
+        x, _base_args(n_cond=3, n_evap=1, min_stage_lift=5.0)
+    )
+    unconstrained = _compute_cascade_carnot_cycle_obj(
+        x, _base_args(n_cond=3, n_evap=1, min_stage_lift=0.0)
+    )
+
+    np.testing.assert_allclose(
+        out.T_cond, [100.0, *_ratio_levels(100.0, 90.0, 2)], atol=1e-9
+    )
+    assert np.all(np.diff(np.r_[out.T_cond, out.T_evap]) > -5.0)
+    assert out.feasibility_penalty > 0.0
+    assert unconstrained.feasibility_penalty == 0.0
+
+
+def test_cascade_carnot_cycle_penalises_a_condenser_below_the_next_evaporator():
+    # A cascade stage lifts from one level to the next in layout order; a
+    # 60 C condenser above a 70 C evaporator is a stage lifting -10 K.
+    cycle = _solve_cycle([60.0], [100.0], [70.0], [1000.0], 5.0)
+
+    assert cycle.solved
+    # The recovered duty is 100 kW to the bounded scalar search tolerance.
+    np.testing.assert_allclose(cycle.penalty, [100.0 * (1.0 + 10.0 / 5.0)], rtol=1e-4)
+
+
+def test_a_carnot_level_without_duty_has_no_stream():
+    # Placed idle levels no longer merge into an active level's stream.
+    streams = get_carnot_hpr_cycle_streams(
+        np.array([130.0, 125.0, 120.0]),
+        np.array([0.0, 0.0, 100.0]),
+        np.array([80.0, 75.0]),
+        np.array([60.0, 0.0]),
+        SimpleNamespace(dt_phase_change=1.0),
+    )
+
+    assert sorted(name for name, _ in streams.items()) == ["HP_C1", "HP_H1"]
+    assert float(streams["HP_H1"].supply_temperature.value) == 120.0

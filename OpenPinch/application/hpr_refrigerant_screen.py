@@ -16,6 +16,7 @@ from ..contracts.hpr_refrigerant_screen import (
     RefrigerantScreenQuantity,
     RefrigerantScreenRow,
     RefrigerantScreenStage,
+    RefrigerantScreenTolerance,
 )
 from ..contracts.units import coerce_output_value, standardise_input_value
 from ..domain.configuration import tol
@@ -132,6 +133,19 @@ def calculate_hpr_refrigerant_screen(
             )
             return tuple(sorted(dict.fromkeys(standardised), reverse=True))
 
+        def tolerance_contract(entry) -> RefrigerantScreenTolerance | None:
+            if entry is None:
+                return None
+            return RefrigerantScreenTolerance(
+                T_evap=quantity(entry.T_evap, _TEMPERATURE),
+                T_cond=quantity(entry.T_cond, _TEMPERATURE),
+                p_evap=quantity(entry.p_evap, _PRESSURE),
+                p_cond=quantity(entry.p_cond, _PRESSURE),
+                pressure_ratio=entry.pressure_ratio,
+                suction_vhc=quantity(entry.suction_vhc, _VHC),
+                verdict=entry.verdict,
+            )
+
         def stage_contract(stage) -> RefrigerantScreenStage:
             return RefrigerantScreenStage(
                 kind=stage.kind,
@@ -147,6 +161,7 @@ def calculate_hpr_refrigerant_screen(
                         suction_vhc=quantity(e.suction_vhc, _VHC),
                         verdict=e.verdict,
                         rank=e.rank,
+                        within_tolerance=tolerance_contract(e.within_tolerance),
                     )
                     for e in stage.entries
                 ),
@@ -190,6 +205,7 @@ def calculate_hpr_refrigerant_screen(
             min_suction_pressure=quantity(thresholds.min_suction_pressure, _PRESSURE),
             critical_margin=quantity(thresholds.critical_margin, _DIFFERENCE),
             max_stage_lift=quantity(thresholds.max_stage_lift, _DIFFERENCE),
+            level_tolerance=quantity(thresholds.level_tolerance, _DIFFERENCE),
             layouts=tuple(
                 RefrigerantScreenLayout(
                     method=layout.method,

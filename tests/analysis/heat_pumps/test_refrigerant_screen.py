@@ -67,7 +67,11 @@ def test_near_critical_needs_a_margin_wider_than_the_approach():
 
 # Carnot levels of the worked example: condensing at 180, 120 and 90 C,
 # evaporating at 50 C, with a 5 K cascade exchanger approach.
-EXAMPLE = RefrigerantScreenThresholds(dt_cont=5.0, dt_cascade_hx=5.0)
+# The layout tests screen at the given levels only (no level tolerance),
+# as the screen did before HPR_SCREEN_LEVEL_TOLERANCE.
+EXAMPLE = RefrigerantScreenThresholds(
+    dt_cont=5.0, dt_cascade_hx=5.0, level_tolerance=0.0
+)
 SC = HPRTopologyIdentifier.SINGLE_STAGE_VAPOUR_COMPRESSION
 PAR = HPRTopologyIdentifier.PARALLEL_VAPOUR_COMPRESSION
 CAS = HPRTopologyIdentifier.CASCADE_VAPOUR_COMPRESSION

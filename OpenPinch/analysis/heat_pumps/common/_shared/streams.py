@@ -92,14 +92,16 @@ def _build_latent_streams(
             T_ls.tolist(), Q_ls.tolist(), dT_phase_change, is_hot
         )
 
+    # A level without duty is no stream.
+    levels = [(T, Q) for T, Q in zip(T_ls, Q_ls) if abs(Q) > tol]
     sc = StreamCollection()
-    for i in range(len(Q_ls)):
+    for i, (T, Q) in enumerate(levels):
         sc.add(
             Stream(
                 name=f"{prefix}_H{i + 1}" if is_hot else f"{prefix}_C{i + 1}",
-                supply_temperature=T_ls[i] if is_hot else T_ls[i] - dT_phase_change,
-                target_temperature=T_ls[i] - dT_phase_change if is_hot else T_ls[i],
-                heat_flow=Q_ls[i],
+                supply_temperature=T if is_hot else T - dT_phase_change,
+                target_temperature=T - dT_phase_change if is_hot else T,
+                heat_flow=Q,
                 delta_t_contribution=dt_cont,
                 is_process_stream=is_process_stream,
             )

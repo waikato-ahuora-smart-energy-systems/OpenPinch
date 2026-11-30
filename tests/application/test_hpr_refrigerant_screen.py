@@ -12,6 +12,7 @@ from OpenPinch.contracts.hpr import HPRTopologyIdentifier
 from OpenPinch.contracts.hpr_refrigerant_screen import (
     HprRefrigerantScreenResult,
     RefrigerantScreenQuantity,
+    RefrigerantScreenVerdict,
 )
 
 
@@ -23,7 +24,12 @@ def test_explicit_levels_screen_every_layout_of_the_topology():
         T_cond=[90.0, 180.0, 120.0],
         topology="cascade",
         refrigerants="natural",
-        options={"HPR_DT_CONT": 5.0, "HPR_DT_CASCADE_HX": 5.0},
+        # The layouts at the given levels only, as before the level tolerance.
+        options={
+            "HPR_DT_CONT": 5.0,
+            "HPR_DT_CASCADE_HX": 5.0,
+            "HPR_SCREEN_LEVEL_TOLERANCE": 0.0,
+        },
     )
 
     assert isinstance(result, HprRefrigerantScreenResult)
@@ -279,3 +285,24 @@ def test_foreign_stale_or_superseded_targets_are_rejected(carnot_heat_pump):
     problem.update_options({"ENV_TEMPERATURE": 30.0})
     with pytest.raises(ValueError, match=message):
         problem.target.hpr_refrigerant_screen(target=current)
+
+
+def test_a_fluid_passing_within_the_level_tolerance_is_ranked_and_marked():
+    # Water's suction is 0.44 bar at 78 C, under the 0.5 bar floor, and
+    # 0.53 bar at 83 C, within the 5 K default tolerance.
+    problem = PinchProblem("basic_pinch.json", project_name="Site")
+
+    result = problem.target.hpr_refrigerant_screen(
+        T_evap=78.0, T_cond=120.0, topology="cascade", refrigerants="natural"
+    )
+
+    assert result.level_tolerance == RefrigerantScreenQuantity(
+        value=5.0, unit="delta_degC"
+    )
+    (stage,) = result.layouts[0].stages
+    water = next(row for row in stage.rows if row.fluid == "Water")
+    assert water.verdict is RefrigerantScreenVerdict.DEEP_VACUUM_SUCTION
+    assert water.rank == len(stage.feasible)
+    assert water.within_tolerance.T_evap.value == pytest.approx(83.0, abs=1e-9)
+    assert water.within_tolerance.T_cond.value == pytest.approx(115.0, abs=1e-9)
+    assert water.within_tolerance.verdict is RefrigerantScreenVerdict.PRACTICAL

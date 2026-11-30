@@ -952,7 +952,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR minimum stage lift", "delta_degC",
         (
             "Vapour compression stages that carry flow and lift less than this "
-            "from evaporating to condensing are penalised."
+            "from evaporating to condensing are penalised, as are cascade "
+            "Carnot stages, from one level to the next, that carry heat and "
+            "lift less."
         ),
     ),
     "HPR_SCREEN_MIN_SUCTION_PRESSURE": FieldText(
@@ -976,6 +978,15 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "Refrigerant screening also screens a cascade for a single-stage or "
             "cascade layout with a stage lifting more than this, splitting the "
             "stage into equal lifts within it. Must exceed HPR_DT_CASCADE_HX."
+        ),
+    ),
+    "HPR_SCREEN_LEVEL_TOLERANCE": FieldText(
+        "Refrigerant screen level tolerance", "delta_degC",
+        (
+            "Refrigerant screening also admits a fluid that fails at a stage's "
+            "levels but passes with each level moved by at most this, the lift "
+            "never below HPR_MIN_STAGE_LIFT; it is marked and ranked after the "
+            "fluids that pass at the levels. 0 screens at the levels only."
         ),
     ),
     "HPR_DT_CASCADE_HX": FieldText(
