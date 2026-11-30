@@ -233,7 +233,11 @@ class RefrigerantScreenLayout(_FrozenContract):
 
 
 class HprRefrigerantScreenResult(_FrozenContract):
-    """Every layout a parallel or cascade Carnot target's levels allow."""
+    """Every layout a parallel or cascade Carnot target's levels allow.
+
+    A row passing within the tolerance does so within ``level_tolerance``
+    of its stage's levels.
+    """
 
     provenance: AnalysisProvenance | None = None
     source: Literal["carnot_target", "explicit_levels"]
@@ -249,6 +253,28 @@ class HprRefrigerantScreenResult(_FrozenContract):
     max_stage_lift: RefrigerantScreenQuantity
     layouts: tuple[RefrigerantScreenLayout, ...]
     level_tolerance: RefrigerantScreenQuantity | None = None
+
+    @model_validator(mode="after")
+    def _validate_within_tolerance(self) -> Self:
+        # A row admitted within the tolerance passes no further than the
+        # tolerance from its stage's levels; with no tolerance, none is.
+        tolerance = -1.0 if self.level_tolerance is None else self.level_tolerance.value
+        for layout in self.layouts:
+            for stage in layout.stages:
+                for row in stage.rows:
+                    point = row.within_tolerance
+                    if point is None:
+                        continue
+                    shifts = (
+                        point.T_evap.value - stage.T_evap.value,
+                        point.T_cond.value - stage.T_cond.value,
+                    )
+                    if any(abs(shift) > tolerance + 1e-9 for shift in shifts):
+                        raise ValueError(
+                            f"{row.fluid} must pass within the level tolerance "
+                            "of its stage's levels"
+                        )
+        return self
 
     @property
     def feasible_layouts(self) -> tuple[RefrigerantScreenLayout, ...]:
