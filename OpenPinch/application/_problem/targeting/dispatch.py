@@ -41,6 +41,13 @@ def run_targeting_for_zone_and_subzones(
 
     if callable(direct_service_func) and zone.type in _DIRECT_ZONE_TYPES:
         direct_service_func(zone, args)
-    if callable(indirect_service_func) and zone.type in _INDIRECT_ZONE_TYPES:
+    # A process zone with no child zones has nothing to integrate through
+    # utilities: it gets no Total Site target (its row read 0 kW).
+    leaf_process = zone.type == ZoneType.P.value and not zone.subzones
+    if (
+        callable(indirect_service_func)
+        and zone.type in _INDIRECT_ZONE_TYPES
+        and not leaf_process
+    ):
         indirect_service_func(zone, args)
     return zone
