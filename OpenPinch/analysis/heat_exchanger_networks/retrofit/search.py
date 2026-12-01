@@ -1195,6 +1195,9 @@ class _Evaluator:
             )
             if any(m is None for m in modifications):
                 return None
+            modifications = self._with_slice_shortfalls(
+                modifications, solved, results
+            )
             if self.heat_pump is not None:
                 # The machine itself, ahead of the matches that serve it:
                 # its compressor is a constant of the step.
@@ -1566,6 +1569,61 @@ class _Evaluator:
             repiped_streams=move.repiped,
         )
 
+    def _with_slice_shortfalls(
+        self, modifications, solved: HeatExchangerNetwork, results
+    ) -> tuple:
+        """``modifications`` with the slice area each existing unit needs
+        beyond its installed area, tolerance and added area priced as an
+        area addition: added to the unit's own area addition when it has
+        one, else as one more (``slice_area_shortfalls``)."""
+
+        shortfalls = slice_area_shortfalls(
+            {
+                e.exchanger_id: e.segment_design_area
+                for e in solved.exchangers
+                if e.exchanger_id in self.installed
+            },
+            self.installed,
+            {
+                unit: float(result.added_area)
+                for unit, result in results.items()
+                if unit in self.installed
+            },
+            float(self.settings.area_tolerance),
+        )
+        if not shortfalls:
+            return modifications
+        priced = []
+        for modification in modifications:
+            short = shortfalls.pop(modification.exchanger_id, None)
+            if short is not None and modification.kind == "area_addition":
+                added = modification.added_area + short
+                modification = modification.model_copy(
+                    update={"added_area": added, "area_cost": self._area_cost(added)}
+                )
+            elif short is not None:
+                shortfalls[modification.exchanger_id] = short
+            priced.append(modification)
+        streams = {
+            e.exchanger_id: (e.source_stream, e.sink_stream, e.stage)
+            for e in solved.exchangers
+        }
+        for unit, short in sorted(shortfalls.items()):
+            hot, cold, stage = streams[unit]
+            priced.append(
+                HeatExchangerNetworkRetrofitModification(
+                    kind="area_addition",
+                    exchanger_id=unit,
+                    added_area=short,
+                    fixed_cost=float(self.settings.area_addition_cost),
+                    area_cost=self._area_cost(short),
+                    hot_stream=self.names.get(hot, hot),
+                    cold_stream=self.names.get(cold, cold),
+                    stage=stage,
+                )
+            )
+        return tuple(priced)
+
     def _area_cost(self, area: float) -> float:
         """Installed cost ($) of ``area`` m2 of new area."""
 
@@ -1631,6 +1689,34 @@ def _existing_names(axis_maps, existing: HeatExchangerNetwork) -> dict[str, str]
         ]
         names[key] = matches[0] if len(matches) == 1 else key
     return names
+
+
+def slice_area_shortfalls(
+    needed: Mapping[str, float | None],
+    installed: Mapping[str, float],
+    added: Mapping[str, float],
+    tolerance: float,
+) -> dict[str, float]:
+    """Area (m2) each existing unit's slices need beyond what it may use.
+
+    ``needed`` is each unit's slice design area (``None`` without slices),
+    ``installed`` its installed area and ``added`` the area the design adds
+    to it. A unit may use its installed area widened by ``tolerance`` plus
+    what is added; slice area beyond that is a shortfall the design must
+    add and pay for (review finding 2, decided 2026-12-01). Shortfalls
+    below ``_MIN_ADDED_AREA`` are left out.
+    """
+
+    shortfalls = {}
+    for unit, area in needed.items():
+        if area is None or unit not in installed:
+            continue
+        usable = float(installed[unit]) * (1.0 + tolerance) + float(
+            added.get(unit, 0.0)
+        )
+        if float(area) - usable >= _MIN_ADDED_AREA:
+            shortfalls[unit] = float(area) - usable
+    return shortfalls
 
 
 def _with_owned_areas(
