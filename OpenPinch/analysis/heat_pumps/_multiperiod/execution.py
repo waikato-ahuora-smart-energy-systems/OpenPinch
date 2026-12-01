@@ -21,6 +21,7 @@ from ..optimisation_adapter import (
     raise_hpr_targeting_error,
     reject_penalised_design,
     run_hpr_candidate_search,
+    search_exhausted,
     translate_hpr_output,
     translate_hpr_result,
 )
@@ -165,7 +166,8 @@ def solve_hpr_multiperiod_placement(
                     result,
                     getattr(candidates, "designs", ()),
                     reject=reject_penalised_periods,
-                )
+                ),
+                search_budget_exhausted=search_exhausted(candidates),
             )
             return translate_hpr_result(result, ambient_args=selected_case.args)
         failures.append((len(failures), result))

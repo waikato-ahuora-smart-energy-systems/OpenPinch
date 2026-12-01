@@ -21,3 +21,82 @@ def test_a_heat_pump_search_stopped_by_its_budget_says_so():
         )
 
     assert target.hpr_details.search_budget_exhausted is True
+
+
+def test_a_shared_multiperiod_search_stopped_by_its_budget_says_so():
+    # The shared multiperiod placement ran its own search and dropped the
+    # search's diagnostics, so its exhausted budget went unreported (raised
+    # by the review of #589).
+    problem = PinchProblem("crude_preheat_train_multiperiod.json", project_name="x")
+
+    with pytest.warns(UserWarning, match="evaluation budget"):
+        target = problem.target.carnot_heat_pump(
+            period_id="base",
+            load_fraction=0.25,
+            options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
+            maximum_restarts=0,
+            maximum_evaluations=3,
+        )
+
+    assert target.hpr_details.search_budget_exhausted is True
+
+
+def test_a_designed_and_operated_search_stopped_by_its_budget_says_so():
+    # A shared vapour compression machine is designed and operated per
+    # period, each by its own search; their diagnostics were dropped too
+    # (raised by the review of #589).
+    problem = PinchProblem("crude_preheat_train_multiperiod.json", project_name="x")
+
+    with pytest.warns(UserWarning, match="evaluation budget"):
+        target = problem.target.vapour_compression_heat_pump(
+            period_id="base",
+            options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
+            refrigerants=["water"],
+            load_fraction=0.25,
+            condensers=1,
+            evaporators=1,
+            maximum_restarts=0,
+            # At 10 every search here happens to finish within its budget.
+            maximum_evaluations=8,
+        )
+
+    assert target.hpr_details.search_budget_exhausted is True
+
+
+def test_an_operation_search_stopped_by_its_budget_says_so(monkeypatch):
+    # Each period's operation of the installed machine is a search of its
+    # own. At 10 evaluations no search here runs out, so only the operations
+    # are made to report it.
+    from OpenPinch.analysis.heat_pumps import optimisation_adapter
+    from OpenPinch.analysis.heat_pumps._multiperiod import operation
+    from OpenPinch.contracts.hpr import HPRFailureCategory
+
+    search = operation.run_hpr_candidate_search
+
+    def exhausted(**kwargs):
+        candidates = search(**kwargs)
+        counts = dict(candidates.diagnostics.category_counts)
+        counts[HPRFailureCategory.BUDGET_EXHAUSTION] = 1
+        diagnostics = candidates.diagnostics.model_copy(
+            update={"category_counts": counts}
+        )
+        return optimisation_adapter._HPRSearchCandidates(
+            tuple(candidates), diagnostics, candidates.designs
+        )
+
+    monkeypatch.setattr(operation, "run_hpr_candidate_search", exhausted)
+    problem = PinchProblem("crude_preheat_train_multiperiod.json", project_name="x")
+
+    with pytest.warns(UserWarning, match="evaluation budget"):
+        target = problem.target.vapour_compression_heat_pump(
+            period_id="base",
+            options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
+            refrigerants=["water"],
+            load_fraction=0.25,
+            condensers=1,
+            evaporators=1,
+            maximum_restarts=0,
+            maximum_evaluations=10,
+        )
+
+    assert target.hpr_details.search_budget_exhausted is True
