@@ -27,6 +27,15 @@ Heat exchanger network synthesis
   12,824.6 kW of hot utility at a 5.93 K approach and 983,528 $/y saved for
   2,410,931 $ of capital; it now holds 10 K, as the network was solved, and
   reports 13,324.6 kW, 776,684 $/y and 1,668,161 $ (review finding 3).
+- A retrofit prices the slice area an existing unit on a segmented stream
+  needs beyond its installed area. The search could keep such a unit at a
+  duty its slices need far more area for, and priced nothing: on Hallberg
+  and Scribner's example 2, E1 needed 5,128.4 m2 against 4,303.2 m2
+  installed (4,518.4 with a 5 % tolerance) with no area addition. Slice
+  area beyond the installed area widened by ``area_tolerance``, plus any
+  area the design adds, is now an area addition on that unit, at
+  ``area_addition_cost`` and the area cost: 610.0 m2 on E1 (review
+  finding 2, decided 2026-12-01).
 
 Testing and CI
 ~~~~~~~~~~~~~~
