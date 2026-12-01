@@ -152,6 +152,72 @@ def test_a_retrofitted_kinked_exchanger_adds_the_area_its_slices_need():
     assert match.required_area <= (25.0 + result.added_area) * (1.0 + 1e-3)
 
 
+def test_a_small_kinked_exchanger_beside_a_large_stream_is_sized_by_its_slices():
+    # The kinked match at a hundredth of its duty (4 kW), beside an unrelated
+    # 50,000 kW stream. Smoothed over a share of the largest load (5 kW), its
+    # overlaps were sized at 0.345 m2 against 0.314 m2 by its slices (raised
+    # by the review of #585).
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "H1",
+                    "segments": [
+                        {"t_supply": 200.0, "t_target": 150.0, "heat_flow": 1.0},
+                        {"t_supply": 150.0, "t_target": 100.0, "heat_flow": 3.0},
+                    ],
+                },
+                {
+                    "zone": "Site",
+                    "name": "C1",
+                    "t_supply": 60.0,
+                    "t_target": 160.0,
+                    "heat_flow": 4.0,
+                },
+                {
+                    "zone": "Site",
+                    "name": "H2",
+                    "t_supply": 300.0,
+                    "t_target": 250.0,
+                    "heat_flow": 50000.0,
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 350.0, "t_target": 349.99},
+                {"name": "CU", "type": "Cold", "t_supply": 20.0, "t_target": 20.01},
+            ],
+        }
+    )
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    hot = arrays.axis_maps["hot_process_streams"]
+    h1 = next(i for name, i in hot.items() if name.endswith("H1"))
+    h2 = next(i for name, i in hot.items() if name.endswith("H2"))
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(RecoveryMatch(hot=h1, cold=0, stage=0),),
+        utilities=(
+            UtilityMatch(side="cold", stream=h1, utility=0, after_stage=0),
+            UtilityMatch(side="cold", stream=h2, utility=0, after_stage=0),
+        ),
+    )
+    model = scipy_fixed_structure_model()(
+        name="small",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="total area",
+        default_approach=10.0,
+    )
+
+    model.optimise()
+
+    assert model.mSuccess == 1
+    result = model.recovery_results[0]
+    assert result.periods[0].duty == pytest.approx(4.0, abs=1e-3)
+    assert model.area_r[0].value[0] == pytest.approx(result.area, rel=0.01)
+
+
 def test_a_heater_on_a_kinked_stream_is_sized_in_the_solve_by_its_slices():
     # C1 takes 100 kW from 60 to 110 C (CP 2), then 300 kW to 160 C (CP 6),
     # all from steam at 200 C: the ends approach 40 and 140 K, the kink 90 K.

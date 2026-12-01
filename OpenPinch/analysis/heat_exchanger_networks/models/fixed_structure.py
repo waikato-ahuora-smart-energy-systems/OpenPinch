@@ -1119,6 +1119,9 @@ def _recovery_equations(owner, n: int, start: Mapping[str, Any]) -> None:
             owner._equal(_sum([y_row[r] for r in branches]), 1.0)
 
 
+# Smoothing width of a slice overlap, as a share of the exchanger's duty.
+_SLICE_WIDTH = 1e-4
+
 # Goals whose areas are sized by slices on segmented streams.
 _SIZED_GOALS = frozenset({"total area", "total cost", "rating", "retrofit"})
 
@@ -1228,12 +1231,15 @@ def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bo
     film coefficient is constant, so its area is its duty over that
     coefficient and the Chen LMTD of the approaches at its two ends. Each end
     is a boundary of one side or the other, whichever lies further in.
-    Overlaps use smooth maxima, so a pair that does not overlap adds next to
-    nothing; a pair whose hot segment is nowhere hotter than the cold one
-    never overlaps and is left out.
+    Overlaps use smooth maxima over a width that is a share of the
+    exchanger's own duty (``_SLICE_WIDTH``, with a floor so a unit at no
+    duty stays smooth), so a pair that does not overlap adds next to nothing
+    however small the exchanger is beside the model's largest load; a pair
+    whose hot segment is nowhere hotter than the cold one never overlaps and
+    is left out.
     """
 
-    width = float(owner.duty_tolerance)
+    width = _SLICE_WIDTH * q + 1e-6 * float(owner.duty_tolerance)
     theta_1, theta_2 = ends
     # Each boundary's position is a variable: every cell it bounds reads it,
     # and repeating its heat expression there made each solver iteration
