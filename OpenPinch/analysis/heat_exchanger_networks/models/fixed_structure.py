@@ -1294,27 +1294,40 @@ def _slice_cells(
 
 
 def _design_slice_area(owner, unit, n: int, point) -> float | None:
-    """The slice area the solver's own geometry gives a recovery match
-    (``unit`` a ``(side, index)``) at a design point ``(duty, theta_1,
-    theta_2, required, hot inlet, hot outlet, cold inlet, cold outlet, hot
-    split, cold split)``; ``None`` for a utility exchanger.
+    """The slice area the solver's own geometry gives an exchanger (``unit``
+    a ``(side, index)``) at a design point ``(duty, theta_1, theta_2,
+    required, source inlet, source outlet, sink inlet, sink outlet, source
+    split, sink split)``.
 
     The solver rounds each segment kink, which puts its slice area a few
     tenths of a percent from the exact slices'. The boundaries are clipped
     and their heat taken as the solve does, on one-element arrays (which
     round as the solver's expressions do); the outlets and each boundary's
-    partner follow from the inlets and the duty.
+    partner follow from the inlets and the duty. Against a utility without
+    a profile its temperature runs linearly in duty, as in
+    ``_linear_utility_interior``.
     """
-
-    import numpy as np
 
     side, index = unit
     if side != "recovery":
-        return None
+        return _design_utility_slice_area(owner, index, n, point)
     match = owner.spec.recovery[index]
-    hot, cold = owner.hot_profiles[n][match.hot], owner.cold_profiles[n][match.cold]
-    duty, h_in, c_in = float(point[0]), float(point[4]), float(point[6])
-    a, b = float(point[8] or 1.0), float(point[9] or 1.0)
+    return _design_pair_slice_area(
+        owner,
+        (owner.hot_profiles[n][match.hot], float(point[8] or 1.0), float(point[4])),
+        (owner.cold_profiles[n][match.cold], float(point[9] or 1.0), float(point[6])),
+        float(point[0]),
+    )
+
+
+def _design_pair_slice_area(owner, hot_side, cold_side, duty: float) -> float:
+    """``_design_slice_area`` between two profiles, each side given as
+    ``(profile, flow fraction, inlet)``."""
+
+    import numpy as np
+
+    hot, a, h_in = hot_side
+    cold, b, c_in = cold_side
     h_out = hot.temperature_at(hot.heat(h_in) + duty / a)
     c_out = cold.temperature_at(cold.heat(c_in) + duty / b)
     hot_bounds, cold_bounds = [], []
@@ -1334,6 +1347,63 @@ def _design_slice_area(owner, unit, n: int, point) -> float | None:
         _segments(cold),
         np.array([duty]),
         (np.array([h_in - c_out]), np.array([h_out - c_in])),
+        hot_bounds,
+        cold_bounds,
+    )
+    return float(np.asarray(sized).ravel()[0])
+
+
+def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None:
+    """``_design_slice_area`` for heater or cooler ``index``. Against a
+    utility without a profile the stream's boundaries carry the approach to
+    the utility's temperature, linear in duty. A segmented utility is a
+    profile like a stream's, its flow scale the duty over its heat from its
+    supply to its recorded outlet (rounded, as the solve's)."""
+
+    import numpy as np
+
+    match = owner.spec.utilities[index]
+    profile = stream_profile(owner, n, match)
+    own = utility_profile(owner, n, match)
+    if own is not None:
+        heater = match.side == HEATER
+        outlet = float(point[5] if heater else point[7])
+        scale = float(point[0]) / float(own.heat(np.array([outlet]))[0])
+        utility = (own, scale, own.supply)
+        stream = (profile, 1.0, float(point[6] if heater else point[4]))
+        hot_side, cold_side = (utility, stream) if heater else (stream, utility)
+        return _design_pair_slice_area(owner, hot_side, cold_side, float(point[0]))
+    util_in, util_out = utility_side_temperatures(owner, n, index)
+    duty = float(point[0])
+    heater = match.side == HEATER
+    stream_in = float(point[6] if heater else point[4])
+    stream_out = profile.temperature_at(profile.heat(stream_in) + duty)
+    bounds = []
+    for boundary, width in zip(profile.breakpoints, profile.rounding_widths):
+        low, high = (stream_in, stream_out) if heater else (stream_out, stream_in)
+        at = smooth_clip(np.array([boundary]), low, high, width)
+        d = profile.heat(at) - profile.heat(np.array([stream_in]))
+        if heater:
+            gap = duty * (util_in - at) - (util_in - util_out) * (duty - d)
+            bounds.append((duty - d, gap / duty))
+        else:
+            gap = duty * (at - util_in) - (util_out - util_in) * (duty - d)
+            bounds.append((d, gap / duty))
+    utility = [(min(util_in, util_out), max(util_in, util_out))]
+    utility = [(*utility[0], _utility_htc(owner, n, match))]
+    stream = _segments(profile)
+    if heater:
+        ends = (util_in - stream_out, util_out - stream_in)
+        hot, cold, hot_bounds, cold_bounds = utility, stream, [], bounds
+    else:
+        ends = (stream_in - util_out, stream_out - util_in)
+        hot, cold, hot_bounds, cold_bounds = stream, utility, bounds, []
+    sized = _slice_cells(
+        float(owner.duty_tolerance),
+        hot,
+        cold,
+        np.array([duty]),
+        tuple(np.array([end]) for end in ends),
         hot_bounds,
         cold_bounds,
     )

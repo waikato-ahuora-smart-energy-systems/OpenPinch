@@ -362,6 +362,152 @@ def test_the_solvers_slice_area_is_rebuilt_from_a_solved_point():
     assert rebuilt == pytest.approx(model.area_r[0].value[0], rel=1e-5)
 
 
+def test_a_heaters_slice_area_is_rebuilt_from_a_solved_point():
+    # As for a recovery match: a heater on the kinked cold stream, from steam
+    # at 200 C, whose temperature runs linearly in duty.
+    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
+
+    arrays = problem_to_solver_arrays(_kinked_cold_problem(), 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+    )
+    model = scipy_fixed_structure_model()(
+        name="sized",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="total area",
+        default_approach=10.0,
+    )
+    model.optimise()
+    period = model.utility_results[1].periods[0]
+    point = (period.duty, *period.approach, period.required_area)
+    point += (period.source_inlet, period.source_outlet)
+    point += (period.sink_inlet, period.sink_outlet, None, None)
+
+    rebuilt = fixed_structure._design_slice_area(model, ("utility", 1), 0, point)
+
+    assert rebuilt == pytest.approx(model.area_u[1].value[0], rel=1e-5)
+
+
+@pytest.mark.solver
+def test_a_segmented_utilitys_slice_area_is_rebuilt_from_a_solved_point():
+    # As for a recovery match: a heater fed by hot oil in two segments, whose
+    # flow scale follows from the duty and its outlet. On Ipopt: the SciPy
+    # stand-in takes no step from this model's start.
+    from pyomo.environ import value
+
+    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "H1",
+                    "t_supply": 150.0,
+                    "t_target": 100.0,
+                    "heat_flow": 100.0,
+                },
+                {
+                    "zone": "Site",
+                    "name": "C1",
+                    "t_supply": 60.0,
+                    "t_target": 160.0,
+                    "heat_flow": 150.0,
+                },
+            ],
+            "utilities": [
+                {
+                    "name": "HU",
+                    "type": "Hot",
+                    "segments": [
+                        {
+                            "t_supply": 250.0,
+                            "t_target": 225.0,
+                            "heat_flow": 50.0,
+                            "htc": 2.0,
+                        },
+                        {
+                            "t_supply": 225.0,
+                            "t_target": 200.0,
+                            "heat_flow": 100.0,
+                            "htc": 1.0,
+                        },
+                    ],
+                },
+                {"name": "CU", "type": "Cold", "t_supply": 20.0, "t_target": 20.01},
+            ],
+        }
+    )
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+    )
+    model = fixed_structure.FixedStructureModel(
+        name="oil",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="total area",
+        default_approach=10.0,
+    )
+
+    try:
+        model.optimise(print_output=False)
+        assert model.mSuccess == 1
+        period = model.utility_results[1].periods[0]
+        point = (period.duty, *period.approach, period.required_area)
+        point += (period.source_inlet, period.source_outlet)
+        point += (period.sink_inlet, period.sink_outlet, None, None)
+
+        rebuilt = fixed_structure._design_slice_area(model, ("utility", 1), 0, point)
+
+        assert rebuilt == pytest.approx(value(model.area_u[1]), rel=1e-5)
+    finally:
+        model.cleanup()
+
+
+def _kinked_cold_problem() -> PinchProblem:
+    """C1 takes 100 kW from 60 to 110 C (CP 2), then 300 kW to 160 C (CP 6);
+    steam at 200 C."""
+    return PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "H1",
+                    "t_supply": 150.0,
+                    "t_target": 100.0,
+                    "heat_flow": 100.0,
+                },
+                {
+                    "zone": "Site",
+                    "name": "C1",
+                    "segments": [
+                        {"t_supply": 60.0, "t_target": 110.0, "heat_flow": 100.0},
+                        {"t_supply": 110.0, "t_target": 160.0, "heat_flow": 300.0},
+                    ],
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 200.0, "t_target": 199.99},
+                {"name": "CU", "type": "Cold", "t_supply": 20.0, "t_target": 20.01},
+            ],
+        }
+    )
+
+
 def test_a_kinked_match_rated_at_its_design_area_stays_at_its_design_duty():
     # Designed at 380 kW: H1 gives 100 kW from 200 to 150 C and 280 kW on to
     # 103.33 C; C1 is heated from 60 to 155 C. Slices: 100 kW from 45 to
