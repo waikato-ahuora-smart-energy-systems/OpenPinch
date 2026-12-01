@@ -48,9 +48,13 @@ def _setup_over_periods(solver_cases):
             key=lambda item: (-float(item[1].args.Q_hpr_target), item[0]),
         )
     ]
+    # The first setup preflights every period's fluids and state; the
+    # others would repeat it for every period (N squared checks).
     setups = [
-        get_multiperiod_hpr_optimisation_setup(solver_cases, selected_case=case)
-        for case in ordered
+        get_multiperiod_hpr_optimisation_setup(
+            solver_cases, selected_case=case, preflight=index == 0
+        )
+        for index, case in enumerate(ordered)
     ]
     starts: list[tuple[float, ...]] = []
     for initial_points, *_rest in setups:

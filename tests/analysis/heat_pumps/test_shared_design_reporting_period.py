@@ -21,7 +21,7 @@ def test_a_shared_design_starts_from_the_same_period_whatever_the_reporting_peri
 ):
     seen = []
 
-    def capture(period_cases, *, selected_case):
+    def capture(period_cases, *, selected_case, preflight=True):
         seen.append(selected_case.period_id)
         raise _Captured
 
@@ -39,3 +39,39 @@ def test_a_shared_design_starts_from_the_same_period_whatever_the_reporting_peri
             )
 
     assert len(set(seen)) == 1
+
+
+def test_a_shared_design_preflights_each_period_once(monkeypatch):
+    # Every period's setup preflighted every period's fluids and a
+    # representative state, so N periods cost N squared CoolProp checks
+    # (raised by the review of #592): 9 each on this 3-period case.
+    from OpenPinch.analysis.heat_pumps._multiperiod import setup
+
+    calls = {"names": 0, "states": 0}
+    names = setup.preflight_coolprop_fluid_names
+    states = setup.preflight_coolprop_hpr_targeting
+
+    def count_names(*args, **kwargs):
+        calls["names"] += 1
+        return names(*args, **kwargs)
+
+    def count_states(*args, **kwargs):
+        calls["states"] += 1
+        return states(*args, **kwargs)
+
+    monkeypatch.setattr(setup, "preflight_coolprop_fluid_names", count_names)
+    monkeypatch.setattr(setup, "preflight_coolprop_hpr_targeting", count_states)
+    problem = PinchProblem("crude_preheat_train_multiperiod.json", project_name="x")
+
+    problem.target.vapour_compression_heat_pump(
+        period_id="base",
+        options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
+        refrigerants=["water"],
+        load_fraction=0.25,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=10,
+    )
+
+    assert calls == {"names": 3, "states": 3}

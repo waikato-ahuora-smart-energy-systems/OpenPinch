@@ -51,12 +51,15 @@ def get_multiperiod_hpr_optimisation_setup(
     period_cases: list[HPRPeriodCase],
     *,
     selected_case: HPRPeriodCase,
+    preflight: bool = True,
 ) -> tuple[np.ndarray | None, list, Callable, bool]:
     """Return starts, bounds, the period objective and whether the shared
     design is one installed machine, designed and operated per period
     (vapour compression cycles), rather than one shared vector (Carnot).
 
     The selected case's model family picks the setup from the cycle registry.
+    ``preflight`` checks every period's CoolProp fluids and a representative
+    state; a setup built again for another selected period skips it.
     """
     hpr_type = selected_case.args.hpr_type
     try:
@@ -67,7 +70,9 @@ def get_multiperiod_hpr_optimisation_setup(
         raise NotImplementedError(
             f"{hpr_type} HPR targeting is not supported for multi-period optimisation."
         )
-    return resolve_handler(handlers.multiperiod_setup)(period_cases, selected_case)
+    return resolve_handler(handlers.multiperiod_setup)(
+        period_cases, selected_case, preflight=preflight
+    )
 
 
 def multiperiod_idle_point(hpr_type: str) -> Callable | None:
@@ -84,12 +89,12 @@ def _preflight_fluid_names(period_cases, topology_id: str) -> None:
             preflight_coolprop_fluid_names(case.args, topology_id)
 
 
-def _cascade_carnot_setup(period_cases, selected_case):
+def _cascade_carnot_setup(period_cases, selected_case, *, preflight=True):
     x0_ls, bounds = _get_cascade_carnot_hp_opt_setup(selected_case.args)
     return x0_ls, bounds, _compute_cascade_carnot_cycle_obj, False
 
 
-def _parallel_carnot_setup(period_cases, selected_case):
+def _parallel_carnot_setup(period_cases, selected_case, *, preflight=True):
     n_stages = max(selected_case.args.n_cond, selected_case.args.n_evap)
     for case in period_cases:
         case.args.n_cond = case.args.n_evap = n_stages
@@ -97,8 +102,9 @@ def _parallel_carnot_setup(period_cases, selected_case):
     return x0_ls, bounds, _compute_parallel_carnot_hp_opt_obj, False
 
 
-def _cascade_vapour_compression_setup(period_cases, selected_case):
-    _preflight_fluid_names(period_cases, "cascade_vapour_compression")
+def _cascade_vapour_compression_setup(period_cases, selected_case, *, preflight=True):
+    if preflight:
+        _preflight_fluid_names(period_cases, "cascade_vapour_compression")
     num_stages = int(selected_case.args.n_cond + selected_case.args.n_evap - 1)
     initial_result = initialise_hpr_seed(
         optimise_cascade_carnot_heat_pump_placement, selected_case.args
@@ -112,7 +118,7 @@ def _cascade_vapour_compression_setup(period_cases, selected_case):
         initial_result,
         selected_case.args,
     )
-    if selected_case.args.simulation_backend == "coolprop":
+    if preflight and selected_case.args.simulation_backend == "coolprop":
         point = representative_hpr_point(x0_ls, bounds)
         for case in period_cases:
             state = _parse_cascade_hp_state_variables(point, case.args)
@@ -124,8 +130,9 @@ def _cascade_vapour_compression_setup(period_cases, selected_case):
     return x0_ls, bounds, _compute_cascade_hp_system_obj, True
 
 
-def _parallel_vapour_compression_setup(period_cases, selected_case):
-    _preflight_fluid_names(period_cases, "parallel_vapour_compression")
+def _parallel_vapour_compression_setup(period_cases, selected_case, *, preflight=True):
+    if preflight:
+        _preflight_fluid_names(period_cases, "parallel_vapour_compression")
     num_stages = max(selected_case.args.n_cond, selected_case.args.n_evap)
     for case in period_cases:
         case.args.n_cond = case.args.n_evap = int(num_stages)
@@ -141,7 +148,7 @@ def _parallel_vapour_compression_setup(period_cases, selected_case):
         initial_result,
         selected_case.args,
     )
-    if selected_case.args.simulation_backend == "coolprop":
+    if preflight and selected_case.args.simulation_backend == "coolprop":
         point = representative_hpr_point(x0_ls, bounds)
         for case in period_cases:
             preflight_coolprop_hpr_targeting(
@@ -152,10 +159,11 @@ def _parallel_vapour_compression_setup(period_cases, selected_case):
     return x0_ls, bounds, _compute_parallel_hp_system_obj, True
 
 
-def _vapour_compression_mvr_setup(period_cases, selected_case):
+def _vapour_compression_mvr_setup(period_cases, selected_case, *, preflight=True):
     for case in period_cases:
         use_mvr_cascade_fluids(case.args)
-    _preflight_fluid_names(period_cases, "vapour_compression_mvr")
+    if preflight:
+        _preflight_fluid_names(period_cases, "vapour_compression_mvr")
     if not selected_case.args.is_heat_pumping:
         raise ValueError(
             "Vapour compression with MVR cascade is heat-pump-only; "
@@ -171,7 +179,7 @@ def _vapour_compression_mvr_setup(period_cases, selected_case):
             case.args,
         )
     x0_ls, bounds = _get_vc_mvr_opt_setup(initial_result, selected_case.args)
-    if selected_case.args.simulation_backend == "coolprop":
+    if preflight and selected_case.args.simulation_backend == "coolprop":
         point = representative_hpr_point(x0_ls, bounds)
         for case in period_cases:
             preflight_coolprop_hpr_targeting(
