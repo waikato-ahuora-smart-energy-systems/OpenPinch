@@ -327,6 +327,42 @@ def test_a_small_kinked_exchanger_beside_a_large_stream_is_sized_by_its_slices()
     assert model.area_r[0].value[0] == pytest.approx(result.area, rel=0.01)
 
 
+def test_a_retrofit_slice_caps_slope_in_installed_area_leaves_out_its_factor():
+    # The calibrated cap is capacity >= factor * slices: one more m2 installed
+    # moves it by the widening (and enhancement) alone, so the area value the
+    # search ranks units by must not carry the factor (raised by the review
+    # of #585; it recorded 0.519). A design point whose slices are recorded
+    # at twice their Chen area gives a factor of about 0.5.
+    exact = 400.0 / (0.5 * exact_lmtd(40.0, 15.0))
+    chen = 400.0 / (0.5 * chen_lmtd(40.0, 15.0))
+    arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+        recovery_areas={0: 25.0},
+        utility_areas={0: 1000.0, 1: 1000.0},
+        recovery_design_points={0: {0: (400.0, 40.0, 40.0, exact, 2.0 * chen)}},
+        area_tolerance=0.05,
+    )
+    model = scipy_fixed_structure_model()(
+        name="retrofit",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="retrofit",
+        default_approach=10.0,
+    )
+
+    ((_constraint, slope, thetas),) = model.area_caps[("recovery", 0)]
+
+    assert thetas is None
+    assert slope == pytest.approx(1.05)
+
+
 def test_a_heater_on_a_kinked_stream_is_sized_in_the_solve_by_its_slices():
     # C1 takes 100 kW from 60 to 110 C (CP 2), then 300 kW to 160 C (CP 6),
     # all from steam at 200 C: the ends approach 40 and 140 K, the kink 90 K.

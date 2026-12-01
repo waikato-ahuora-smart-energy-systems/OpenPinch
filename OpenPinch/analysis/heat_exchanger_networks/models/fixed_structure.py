@@ -1702,9 +1702,15 @@ def _retrofit_areas(owner) -> None:
         owner.rating_terms[(side, index)] = [
             (factor, thetas) for _constraint, factor, thetas in caps
         ]
-        # The value of installed area counts its widening and enhancement.
+        # The value of installed area counts its widening and enhancement. A
+        # slice cap (``thetas`` ``None``) holds its factor on the slices'
+        # side, so its slope in installed area leaves the factor out.
         owner.area_caps[(side, index)] = [
-            (constraint, factor * widen * enhancement, thetas)
+            (
+                constraint,
+                (1.0 if thetas is None else factor) * widen * enhancement,
+                thetas,
+            )
             for constraint, factor, thetas in caps
         ]
         return installed, added
