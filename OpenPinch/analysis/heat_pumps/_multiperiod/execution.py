@@ -57,8 +57,10 @@ def _setup_over_periods(solver_cases):
         for index, case in enumerate(ordered)
     ]
     starts: list[tuple[float, ...]] = []
-    for initial_points, *_rest in setups:
-        for point in normalise_initial_points(initial_points):
+    own: dict[str, list[tuple[float, ...]]] = {}
+    for case, (initial_points, *_rest) in zip(ordered, setups, strict=True):
+        own[str(case.period_id)] = normalise_initial_points(initial_points)
+        for point in own[str(case.period_id)]:
             if point not in starts:
                 starts.append(point)
     boxes = np.asarray([np.asarray(bounds, dtype=float) for _x, bounds, *_ in setups])
@@ -67,7 +69,8 @@ def _setup_over_periods(solver_cases):
         for lower, upper in zip(boxes[:, :, 0].min(axis=0), boxes[:, :, 1].max(axis=0))
     ]
     _x0, _bounds, period_objective, operated = setups[0]
-    return (np.asarray(starts) if starts else None), bounds, period_objective, operated
+    joined = np.asarray(starts) if starts else None
+    return joined, bounds, period_objective, operated, own
 
 
 def get_multiperiod_hpr_targets(
@@ -99,8 +102,8 @@ def get_multiperiod_hpr_targets(
     )
     if args.simulation_backend == "tespy":
         preflight_tespy_hpr_targeting(args)
-    initial_points, bounds, period_objective, operated = _setup_over_periods(
-        solver_cases
+    initial_points, bounds, period_objective, operated, own_starts = (
+        _setup_over_periods(solver_cases)
     )
     if operated:
         # Vapour compression: one installed machine, operated per period.
@@ -110,6 +113,7 @@ def get_multiperiod_hpr_targets(
             bnds=bounds,
             args=args,
             idle_point=multiperiod_idle_point(args.hpr_type),
+            period_starts=own_starts,
         )
     else:
         result = solve_hpr_multiperiod_placement(
@@ -124,12 +128,19 @@ def solve_design_and_operate(
     bnds: list,
     args: MultiPeriodHPRTargetInputs,
     idle_point: Callable | None = None,
+    period_starts: dict | None = None,
 ) -> HPRBackendResult:
     """Design one installed machine for every period and operate it in each
-    (``design_and_operate``), checked and translated as a shared design."""
+    (``design_and_operate``), checked and translated as a shared design.
+    ``period_starts`` holds each period's own warm starts, by period id."""
     result = reject_penalised_periods(
         design_and_operate(
-            f_obj=f_obj, x0_ls=x0_ls, bnds=bnds, args=args, idle_point=idle_point
+            f_obj=f_obj,
+            x0_ls=x0_ls,
+            bnds=bnds,
+            args=args,
+            idle_point=idle_point,
+            period_starts=period_starts,
         ),
         args,
     )
