@@ -48,6 +48,18 @@ Heat exchanger network synthesis
   segmented cases change; unsegmented cases solve the same model as
   before (review finding 2, decided 2026-12-01).
 
+Exergy targeting
+~~~~~~~~~~~~~~~~
+
+- Exergy targets un-shift the curves with the contributions of the target
+  zone's own streams. They read the streams of the zone's parent instead, so
+  a top-level zone fell back to ``THERMAL_DT_CONT`` (5 K) whatever its
+  streams carried, and a subzone used the whole site's mix. Cases where
+  every contribution is 5 K are unchanged. On packaged samples
+  ``exergy_req_min`` moves by up to 22.8 % (``process_mvr``), 14.6 % on the
+  dairy case, and ``exergy_des_min`` by 17.8 % on ``chocolate_factory``;
+  ``ETE`` and ``exergy_released`` were already right (review finding 4).
+
 Testing and CI
 ~~~~~~~~~~~~~~
 
