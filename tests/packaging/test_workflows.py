@@ -141,6 +141,17 @@ def test_every_ci_lane_is_present():
     assert "SOURCE_DATE_EPOCH" in runs(jobs["build"])
 
 
+def test_floors_lane_resolves_afresh_instead_of_keeping_the_locked_versions():
+    steps = workflow("ci.yml")["jobs"]["compat"]["steps"]
+    floors = next(step for step in steps if step.get("if") == "${{ matrix.floors }}")
+    command = " ".join(floors["run"].split())
+
+    # Without --upgrade, uv keeps the locked versions the sync installed,
+    # since they satisfy the ranges, and the lane tests nothing below them.
+    assert "--resolution lowest-direct" in command
+    assert "--upgrade" in command
+
+
 def test_every_extra_has_a_smoke_surface_the_script_accepts():
     jobs = workflow("ci.yml")["jobs"]
     surfaces = set(jobs["smoke"]["strategy"]["matrix"]["surface"])
