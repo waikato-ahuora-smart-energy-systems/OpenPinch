@@ -18,6 +18,15 @@ Heat exchanger network synthesis
   reported for each network in the record. Selected networks change on
   multi-zone and site problems, and on any design that records utility
   level targets (review finding 1, decided 2026-12-01).
+- A network returned by ``design.optimise_duties`` with no
+  ``min_approach_temperature`` records the approach it was solved at: its
+  dt_cont multiplier with an approach share of 1. It recorded nothing and
+  was stamped as an evolution network, so a later rating, fit or retrofit
+  held a quarter of the contributions (``HENS_MIN_EXCHANGER_APPROACH_SHARE``).
+  On the Ciric and Floudas case a retrofit of such a network reported
+  12,824.6 kW of hot utility at a 5.93 K approach and 983,528 $/y saved for
+  2,410,931 $ of capital; it now holds 10 K, as the network was solved, and
+  reports 13,324.6 kW, 776,684 $/y and 1,668,161 $ (review finding 3).
 
 Testing and CI
 ~~~~~~~~~~~~~~

@@ -1148,6 +1148,29 @@ def test_a_network_solved_with_idle_periods_held_says_how_many(monkeypatch) -> N
     assert outcome.network.summary_metrics["idle_periods_held"] == 1
 
 
+def test_a_network_solved_at_the_contributions_records_them(monkeypatch) -> None:
+    # Review finding 3: with no approach given, the model holds every pair's
+    # contributions at the task's multiplier, whole, but the network records
+    # nothing, so a later rating or retrofit reads the configured share.
+    monkeypatch.setattr(duty_module, "verify_solution", lambda *_args: ())
+    problem = _four_stream_problem()
+    problem.target.direct_heat_integration()
+    request = _request(dt_cont_multiplier=1.5)
+    _ScriptedModel.calls = []
+    _ScriptedModel.zero_by_call = [set()]
+
+    (outcome,) = FixedStructureDutyExecutor(
+        request, model_factory=_ScriptedModel
+    ).execute(
+        (_scripted_task(request),), problem=problem, parent_outcomes={}, max_parallel=1
+    )
+
+    assert outcome.status == "success", outcome.error
+    metrics = outcome.network.summary_metrics
+    assert metrics.get("dt_cont_multiplier") == 1.5
+    assert metrics.get("min_exchanger_approach_share") == 1.0
+
+
 def test_executor_records_a_solve_stopped_at_its_limit(monkeypatch) -> None:
     # A fixed-structure solve that stopped at max_iter or the time limit is
     # recorded as unconverged, as a synthesis task is.

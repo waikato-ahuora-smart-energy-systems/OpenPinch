@@ -700,6 +700,14 @@ class FixedStructureDutyExecutor:
                 task_id=task.task_id,
                 removed=removed,
             )
+            if request.min_approach_temperature is None:
+                # What the model held, for a later rating, fit or retrofit
+                # to read: every pair's contributions at the task's
+                # multiplier, whole (an approach share of 1).
+                network.summary_metrics["dt_cont_multiplier"] = float(
+                    task.dt_cont_multiplier
+                )
+                network.summary_metrics["min_exchanger_approach_share"] = 1.0
             if structure.spec.recovery_idle:
                 network.summary_metrics["idle_periods_held"] = sum(
                     len(periods) for periods in structure.spec.recovery_idle.values()
