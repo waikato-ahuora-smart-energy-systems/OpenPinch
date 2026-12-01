@@ -28,7 +28,7 @@ from ..analysis.targeting.indirect import (
     compute_subzone_aggregate_target,
 )
 from ..contracts.input import TargetInput
-from ..domain.enums import TargetType
+from ..domain.enums import TargetType, ZoneType
 from ..domain.zone import Zone
 from ._problem.input.construction import prepare_problem
 
@@ -91,7 +91,15 @@ def direct_heat_integration_service(zone: Zone, args: dict | None = None) -> Zon
 
 
 def indirect_heat_integration_service(zone: Zone, args: dict | None = None) -> Zone:
-    """Run indirect heat integration targeting for a prepared zone."""
+    """Run indirect heat integration targeting for a prepared zone.
+
+    A process zone with no child zones has nothing to integrate through
+    utilities, so it gets no Total Site target (its row read 0 kW), whether
+    the traversal or ``include_subzones=False`` reaches it. Other indirect
+    services (utility heat pumps and refrigeration) still run there.
+    """
+    if zone.type == ZoneType.P.value and not zone.subzones:
+        return zone
     apply_zone_config_overrides(zone, args)
     if not target_matches_requested_period(
         zone.targets.get(TargetType.DI.value),
