@@ -1195,7 +1195,9 @@ class _Evaluator:
             )
             if any(m is None for m in modifications):
                 return None
-            modifications = self._with_slice_shortfalls(modifications, solved, results)
+            modifications = self._with_slice_shortfalls(
+                modifications, solved, results, state.enhanced
+            )
             if modifications is None:
                 return None
             if self.heat_pump is not None:
@@ -1570,7 +1572,11 @@ class _Evaluator:
         )
 
     def _with_slice_shortfalls(
-        self, modifications, solved: HeatExchangerNetwork, results
+        self,
+        modifications,
+        solved: HeatExchangerNetwork,
+        results,
+        enhanced: frozenset[str] = frozenset(),
     ) -> tuple | None:
         """``modifications`` with the slice area each existing unit needs
         beyond its installed area, tolerance and added area priced as an
@@ -1592,6 +1598,11 @@ class _Evaluator:
                 if unit in self.installed
             },
             float(self.settings.area_tolerance),
+            {
+                unit: float(factor)
+                for unit, factor in (self.settings.enhancement_factors or {}).items()
+                if unit in enhanced
+            },
         )
         if not shortfalls:
             return modifications
@@ -1705,21 +1716,25 @@ def slice_area_shortfalls(
     installed: Mapping[str, float],
     added: Mapping[str, float],
     tolerance: float,
+    factors: Mapping[str, float] | None = None,
 ) -> dict[str, float]:
     """Area (m2) each existing unit's slices need beyond what it may use.
 
     ``needed`` is each unit's slice design area (``None`` without slices),
     ``installed`` its installed area and ``added`` the area the design adds
-    to it. A unit may use its installed area widened by ``tolerance`` plus
-    what is added; slice area beyond that is a shortfall the design must
-    add and pay for (review finding 2, decided 2026-12-01). Shortfalls
-    below ``_MIN_ADDED_AREA`` are left out.
+    to it. ``factors`` holds an enhanced unit's enhancement factor, which
+    multiplies its capacity, so its slice area is divided by it. A unit may
+    use its installed area widened by ``tolerance`` plus what is added;
+    slice area beyond that is a shortfall the design must add and pay for
+    (review finding 2, decided 2026-12-01). Shortfalls below
+    ``_MIN_ADDED_AREA`` are left out.
     """
 
     shortfalls = {}
     for unit, area in needed.items():
         if area is None or unit not in installed:
             continue
+        area = float(area) / float((factors or {}).get(unit, 1.0))
         usable = float(installed[unit]) * (1.0 + tolerance) + float(
             added.get(unit, 0.0)
         )

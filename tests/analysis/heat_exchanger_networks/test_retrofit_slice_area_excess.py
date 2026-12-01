@@ -21,3 +21,17 @@ def test_slice_area_beyond_installed_and_tolerance_is_a_shortfall():
 
     assert shortfalls.keys() == {"E1"}
     assert shortfalls["E1"] == pytest.approx(5128.4 - 4303.2 * 1.05)
+
+
+def test_an_enhanced_unit_needs_its_slice_area_divided_by_its_factor():
+    # An insert multiplies the unit's capacity: 100 m2 enhanced 1.3 times
+    # covers 120 m2 of slices (raised by the review of #584).
+    shortfalls = slice_area_shortfalls(
+        needed={"E1": 120.0},
+        installed={"E1": 100.0},
+        added={},
+        tolerance=0.0,
+        factors={"E1": 1.3},
+    )
+
+    assert shortfalls == {}
