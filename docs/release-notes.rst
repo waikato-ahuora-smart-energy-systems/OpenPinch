@@ -4,6 +4,21 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Testing and CI
+~~~~~~~~~~~~~~
+
+- The ``floors`` CI lane installs the lowest allowed runtime dependencies.
+  It ran ``uv pip install --resolution lowest-direct`` on top of the locked
+  environment, and uv keeps an installed version that satisfies the range, so
+  the lane tested the locked versions (numpy 2.5.4, pandas 3.1.0) and nothing
+  below them. It now passes ``--upgrade``.
+- At the real floors 14 unit tests failed, so two floors are raised:
+  ``pint>=0.26`` (was 0.24.4; 0.24 and 0.25 reject the unit spelling
+  ``kW⋅h`` and fail inside pint's offset-unit check on some zone summaries)
+  and ``pydantic>=2.12.2`` (was 2.12; under 2.12.0 a stream given only a
+  ``heat_capacity_flowrate`` is refused as having no ``heat_flow``). numpy 2.3.2,
+  pandas 2.3.3, scipy 1.16.1 and CoolProp 8.0.0 pass as they are.
+
 0.10.2 (2026-11-30)
 -------------------
 

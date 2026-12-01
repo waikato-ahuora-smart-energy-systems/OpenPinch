@@ -31,10 +31,10 @@ name = "OpenPinch"
 # suite; CI's "floors" lane installs exactly these.
 dependencies=[
   "numpy>=2.3.2,<3",
-  "pint>=0.24.4,<1",
+  "pint>=0.26,<1",
   "pandas>=2.3.3,<4",
   "CoolProp>=8,<9",
-  "pydantic>=2.12,<3",
+  "pydantic>=2.12.2,<3",
   "scipy>=1.16.1,<2",
 ]
 version = "0.10.3"
