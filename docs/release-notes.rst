@@ -58,6 +58,18 @@ Cogeneration
   stage at 74 degC. The pulp mill's default work target falls from
   14,251.2 kW to 13,983.8 kW; all five turbine models move alike (review
   finding 23).
+- ``sun_smith_cogeneration`` no longer swaps a stage's result for the
+  efficiency floor when its back-pressure exit is slightly wet. The stage
+  switched to the condensing-turbine coefficients, which change sign at
+  exhausts of a few bar (-87,970 kW on the pulp mill's second stage); they
+  are now used only when their prediction is a turbine's. The pulp mill's
+  Sun and Smith work target is 13,167.0 kW, where it was 8,206 kW against
+  14,251 kW for the default model (review finding 5).
+- A turbine stage whose model predicts an efficiency below
+  ``POWER_MIN_EFF`` or above 1, and is held at that limit, is reported: a
+  diagnostic names the stage, ``turbine_converged`` is false and the target
+  warns. Such stages were silent; small stages on the default model are the
+  common case (``basic_pinch``'s 6.5 kW at 0.1) (review findings 5 and 24).
 
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~

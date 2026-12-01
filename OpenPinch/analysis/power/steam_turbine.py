@@ -37,6 +37,33 @@ def _apply_efficiency_limits(
     return work, efficiency
 
 
+def _limit_diagnostic(
+    stage: int, temperature: float, work: float, work_isentropic: float, min_eff: float
+) -> str | None:
+    """A message when the correlation's efficiency for a stage was replaced by
+    the floor (``POWER_MIN_EFF``) or the cap (1): its prediction lies outside
+    what a turbine can do, so the stage's work is not the model's (review
+    findings 5 and 24). ``None`` when it was not."""
+    if work_isentropic <= tol:
+        return None
+    efficiency = work / work_isentropic
+    # Exactly at the floor is the fixed isentropic model's own efficiency.
+    if min_eff - 1e-9 <= efficiency <= 1.0 + 1e-9:
+        return None
+    held = (
+        f"held at the efficiency floor POWER_MIN_EFF ({min_eff:g})"
+        if efficiency < min_eff
+        else "held at the isentropic cap"
+    )
+    return (
+        f"stage {stage} (to {temperature:.1f} degC): the turbine model predicts "
+        f"an isentropic efficiency of {efficiency:.3g}, outside what a turbine "
+        f"can do, so the stage is {held}; its work is not the model's "
+        "prediction. The stage is likely outside the correlation's range "
+        "(too small, or at an exhaust it was not fitted for)."
+    )
+
+
 # Water's liquid-vapour saturation range, degC: the triple point and the
 # critical point. Saturation lookups fail outside it.
 _T_TRIPLE = 0.01
@@ -126,6 +153,9 @@ class _TurbineState:
         self.w_isen_k = data["w_isen_k"]
         self.m_k = data["m_k"]
         self.eff_k = data["eff_k"]
+        # Per stage, a message when the efficiency limits replaced the
+        # correlation's prediction (``_limit_diagnostic``), else None.
+        self.limit_messages: dict[int, str | None] = {}
         self.dh_is_k = data["dh_is_k"]
         self.h_out = data["h_out"]
         self.h_tar = data["h_tar"]
@@ -213,6 +243,13 @@ def _iterate_turbine_state(state: _TurbineState) -> None:
             mass_flow_max=m_max,
         )
         work, efficiency = _apply_efficiency_limits(
+            work_guess,
+            state.w_isen_k[j],
+            state.min_eff,
+        )
+        state.limit_messages[j] = _limit_diagnostic(
+            j,
+            float(state.stage_temperatures[j]),
             work_guess,
             state.w_isen_k[j],
             state.min_eff,
@@ -640,6 +677,10 @@ class MultiStageSteamTurbine:
                 "are from the last iteration."
             )
         diagnostics.extend(_varbanov_band_diagnostics(state.model, state.w_k[1:]))
+        limited = [m for _j, m in sorted(state.limit_messages.items()) if m]
+        if limited:
+            diagnostics.extend(limited)
+            converged = False
 
         stages = []
         for j in range(1, state.s):
@@ -770,6 +811,11 @@ class MultiStageSteamTurbine:
                 min_eff=params["min_eff"],
             )
             w_act, eff = _apply_efficiency_limits(w_guess, w_is, params["min_eff"])
+            limit = _limit_diagnostic(
+                stage_no, float(T_source), w_guess, w_is, params["min_eff"]
+            )
+            if limit:
+                diagnostics.append(limit)
             h_out = _segment_enthalpy(h_in, w_act, m_stage, params["mech_eff"])
 
             stage = TurbineStageResult(

@@ -6,9 +6,14 @@ coefficients. At a 3.46 bar exhaust those give -87,970 kW, which the
 efficiency floor then silently replaced with a tenth of the isentropic work.
 """
 
+import numpy as np
 import pytest
 
-from OpenPinch.analysis.power.steam_turbine import _work_SunModel
+from OpenPinch.analysis.power.steam_turbine import (
+    MultiStageSteamTurbine,
+    _work_SunModel,
+)
+from OpenPinch.domain.enums import TurbineModel
 
 
 def test_a_wet_back_pressure_exit_keeps_its_coefficients_when_the_condensing_ones_do_not_apply():
@@ -16,3 +21,21 @@ def test_a_wet_back_pressure_exit_keeps_its_coefficients_when_the_condensing_one
 
     # The back-pressure coefficients' own prediction: efficiency 0.748.
     assert work == pytest.approx(5043.1, rel=1e-3)
+
+
+def test_a_stage_held_at_the_efficiency_floor_is_flagged():
+    # A 1,000 kW stage is too small for the default correlation, which
+    # predicts less than POWER_MIN_EFF of the isentropic work; the floor
+    # stands in silently (review findings 5 and 24).
+    _work, details = MultiStageSteamTurbine().solve(
+        np.array([160.0]),
+        np.array([1000.0]),
+        mode="above_pinch",
+        model=TurbineModel.MEDINA_FLORES.value,
+        T_in=450.0,
+        P_in=90.0,
+    )
+
+    assert details["stages"][0]["isentropic_efficiency"] == 0.1
+    assert details["converged"] is False
+    assert any("floor" in message for message in details["diagnostics"])
