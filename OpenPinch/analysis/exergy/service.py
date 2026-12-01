@@ -289,20 +289,25 @@ def build_exergy_nlp_curves(
     }
 
 
-def apply_exergy_targeting(target: Any, *, dt_cont_multiplier: float = 1.0) -> Any:
+def apply_exergy_targeting(
+    target: Any, *, dt_cont_multiplier: float = 1.0, zone: Any = None
+) -> Any:
     """Enrich one existing target with exergy graphs and scalar metrics.
 
     Exergy uses real temperatures. Each interval of a shifted GCC or NLP curve
     is un-shifted by the CP-weighted contribution of the target zone's streams
     and utilities in it, so streams with their own ``dt_cont`` are un-shifted by
-    what they were shifted by. Where no stream data covers an interval,
+    what they were shifted by. ``zone`` is the zone the target belongs to;
+    without it there is no stream data. Where no stream data covers an interval,
     ``THERMAL_DT_CONT`` times the zone's ``dt_cont_multiplier`` is used.
 
     Curves already on real temperatures are not moved: the Total Site utility
     profiles (indirect and indirect heat-pump targets) and heat-pump stream
     columns, whose streams carry no temperature contribution.
     """
-    spec = _resolve_target_exergy_spec(target, dt_cont_multiplier=dt_cont_multiplier)
+    spec = _resolve_target_exergy_spec(
+        target, dt_cont_multiplier=dt_cont_multiplier, zone=zone
+    )
     if spec is None:
         return target
 
@@ -372,7 +377,9 @@ def run_exergy_targeting_service(
         # Enrichment uses this invocation's settings, not the base run's settings.
         target = clone_target_with_zone_settings(target, zone, prefix="ENV_")
         enriched = (
-            apply_func(target, dt_cont_multiplier=float(zone.dt_cont_multiplier))
+            apply_func(
+                target, dt_cont_multiplier=float(zone.dt_cont_multiplier), zone=zone
+            )
             if apply_func is apply_exergy_targeting
             else apply_func(target)
         )
@@ -410,7 +417,7 @@ def _get_exergy_candidate_order(
 
 
 def _resolve_target_exergy_spec(
-    target: Any, *, dt_cont_multiplier: float = 1.0
+    target: Any, *, dt_cont_multiplier: float = 1.0, zone: Any = None
 ) -> dict[str, Any] | None:
     target_type = getattr(target, "type", None)
     config = getattr(target, "config", None)
@@ -420,7 +427,7 @@ def _resolve_target_exergy_spec(
     dt_cont_shift = abs(float(getattr(thermal, "dt_cont", 0.0))) * float(
         dt_cont_multiplier
     )
-    stream_shifts = _zone_stream_shift_sources(target)
+    stream_shifts = _zone_stream_shift_sources(zone, target)
 
     if target_type == TargetType.DI.value:
         pt = getattr(target, "pt", None)
@@ -636,9 +643,11 @@ def _curve_exergy_changes(
     return float(above), float(below)
 
 
-def _zone_stream_shift_sources(target: Any) -> tuple[list, list, int | None] | None:
-    """Return the hot and cold streams (with utilities) behind ``target``."""
-    zone = getattr(target, "parent_zone", None)
+def _zone_stream_shift_sources(
+    zone: Any, target: Any
+) -> tuple[list, list, int | None] | None:
+    """Return the hot and cold streams (with utilities) of ``zone``, the zone
+    ``target`` belongs to (not ``target.parent_zone``, its parent)."""
     if zone is None:
         return None
     try:
