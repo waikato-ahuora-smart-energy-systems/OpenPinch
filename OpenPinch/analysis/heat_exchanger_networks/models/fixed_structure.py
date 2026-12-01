@@ -1328,18 +1328,20 @@ def _design_pair_slice_area(owner, hot_side, cold_side, duty: float) -> float:
 
     hot, a, h_in = hot_side
     cold, b, c_in = cold_side
-    h_out = hot.temperature_at(hot.heat(h_in) + duty / a)
-    c_out = cold.temperature_at(cold.heat(c_in) + duty / b)
+    h_out = _rounded_temperature(hot, _rounded_heat(hot, h_in) + duty / a)
+    c_out = _rounded_temperature(cold, _rounded_heat(cold, c_in) + duty / b)
     hot_bounds, cold_bounds = [], []
     for k, boundary in enumerate(hot.breakpoints):
         at = smooth_clip(np.array([boundary]), h_out, h_in, hot.rounding_widths[k])
-        given = a * (hot.heat(at) - hot.heat(np.array([h_in])))
-        partner = cold.temperature_at(cold.heat(c_in) + (duty - given[0]) / b)
+        given = a * (hot.heat(at) - _rounded_heat(hot, h_in))
+        rest = (duty - given[0]) / b
+        partner = _rounded_temperature(cold, _rounded_heat(cold, c_in) + rest)
         hot_bounds.append((given, at - partner))
     for k, boundary in enumerate(cold.breakpoints):
         at = smooth_clip(np.array([boundary]), c_in, c_out, cold.rounding_widths[k])
-        received = b * (cold.heat(at) - cold.heat(np.array([c_in])))
-        partner = hot.temperature_at(hot.heat(h_in) + (duty - received[0]) / a)
+        received = b * (cold.heat(at) - _rounded_heat(cold, c_in))
+        rest = (duty - received[0]) / a
+        partner = _rounded_temperature(hot, _rounded_heat(hot, h_in) + rest)
         cold_bounds.append((duty - received, partner - at))
     sized = _slice_cells(
         float(owner.duty_tolerance),
@@ -1351,6 +1353,30 @@ def _design_pair_slice_area(owner, hot_side, cold_side, duty: float) -> float:
         cold_bounds,
     )
     return float(np.asarray(sized).ravel()[0])
+
+
+def _rounded_heat(profile: ThermalProfile, temperature: float) -> float:
+    """``profile``'s heat at ``temperature``, rounded at its kinks as the
+    solver's expressions are (an array takes that path; a number is exact)."""
+
+    import numpy as np
+
+    return float(profile.heat(np.array([float(temperature)]))[0])
+
+
+def _rounded_temperature(profile: ThermalProfile, heat: float) -> float:
+    """The inverse of ``_rounded_heat``, by bisection over the profile's
+    range: the solve finds each temperature on the rounded curve, which near
+    a kink parts from the exact one ``temperature_at`` inverts."""
+
+    low, high = float(profile.lowest), float(profile.highest)
+    for _ in range(100):
+        middle = 0.5 * (low + high)
+        if (_rounded_heat(profile, middle) < heat) == (profile.side == "cold"):
+            low = middle
+        else:
+            high = middle
+    return 0.5 * (low + high)
 
 
 def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None:
@@ -1377,7 +1403,7 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
     duty = float(point[0])
     heater = match.side == HEATER
     stream_in = float(point[6] if heater else point[4])
-    stream_out = profile.temperature_at(profile.heat(stream_in) + duty)
+    stream_out = _rounded_temperature(profile, _rounded_heat(profile, stream_in) + duty)
     bounds = []
     for boundary, width in zip(profile.breakpoints, profile.rounding_widths):
         low, high = (stream_in, stream_out) if heater else (stream_out, stream_in)
