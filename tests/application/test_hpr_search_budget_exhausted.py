@@ -63,6 +63,33 @@ def test_a_designed_and_operated_search_stopped_by_its_budget_says_so():
     assert target.hpr_details.search_budget_exhausted is True
 
 
+def test_an_operation_that_ran_out_before_fitting_says_so(monkeypatch):
+    # An operation search that runs out before any candidate fits the machine
+    # returns a failure, and that period runs idle; the failure carried no
+    # flag, so the target missed that the period may be idle only for want
+    # of evaluations (raised by the review of #589).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps import optimisation_adapter
+    from OpenPinch.analysis.heat_pumps._multiperiod import operation
+    from OpenPinch.contracts.hpr import HPRFailureCategory
+
+    spent = SimpleNamespace(category_counts={HPRFailureCategory.BUDGET_EXHAUSTION: 1})
+    monkeypatch.setattr(operation, "hpr_penalty_cost_scale", lambda args: 1.0)
+    monkeypatch.setattr(
+        operation,
+        "run_hpr_candidate_search",
+        lambda **kwargs: optimisation_adapter._HPRSearchCandidates((), spent),
+    )
+
+    result = operation.operate_installed_machine(
+        (), objective=None, initial_points=None, bounds=[], args=SimpleNamespace()
+    )
+
+    assert result.success is False
+    assert result.search_budget_exhausted is True
+
+
 def test_an_operation_search_stopped_by_its_budget_says_so(monkeypatch):
     # Each period's operation of the installed machine is a search of its
     # own. At 10 evaluations no search here runs out, so only the operations

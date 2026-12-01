@@ -92,7 +92,10 @@ def operate_installed_machine(
             return result.with_updates(
                 search_budget_exhausted=search_exhausted(candidates)
             )
-    return HPRBackendResult.failure(reason=DOES_NOT_FIT_REASON)
+    # A period left idle only because the search ran out still says so.
+    return HPRBackendResult.failure(reason=DOES_NOT_FIT_REASON).with_updates(
+        search_budget_exhausted=search_exhausted(candidates)
+    )
 
 
 def _turndown_gap(
