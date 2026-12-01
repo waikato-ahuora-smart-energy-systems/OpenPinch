@@ -151,7 +151,10 @@ def test_preprocess_utilities_builds_stage_arrays(monkeypatch):
 
     assert out is not None
     assert np.allclose(out["stage_heat_flows"], [120.0, 80.0])
-    assert np.allclose(out["stage_temperatures"], [146.0, 171.0])
+    # Each sensible utility condenses at its supply (hot end) plus twice its
+    # 3 K contribution, hot enough to heat it; the return end was used
+    # before, colder than the utility (review finding 23).
+    assert np.allclose(out["stage_temperatures"], [186.0, 176.0])
     assert np.array_equal(out["source_indices"], np.array([0, 1]))
 
 

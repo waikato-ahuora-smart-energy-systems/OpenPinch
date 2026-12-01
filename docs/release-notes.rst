@@ -48,6 +48,17 @@ Heat exchanger network synthesis
   segmented cases change; unsegmented cases solve the same model as
   before (review finding 2, decided 2026-12-01).
 
+Cogeneration
+~~~~~~~~~~~~
+
+- A sensible hot utility, such as a hot water loop, is a turbine stage that
+  condenses at its supply temperature plus twice its contribution. It
+  condensed at its return temperature plus twice its contribution, colder
+  than the water it must heat: the pulp mill's HTHW (80 to 70 degC) was a
+  stage at 74 degC. The pulp mill's default work target falls from
+  14,251.2 kW to 13,983.8 kW; all five turbine models move alike (review
+  finding 23).
+
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
