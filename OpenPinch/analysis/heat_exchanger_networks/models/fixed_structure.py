@@ -1416,18 +1416,21 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
     match = owner.spec.utilities[index]
     profile = stream_profile(owner, n, match)
     own = utility_profile(owner, n, match)
+    heater = match.side == HEATER
+    # Source then sink, each inlet and outlet: a heater's source is its
+    # utility, a cooler's its stream.
+    sides = (own, own, profile, profile) if heater else (profile, profile, own, own)
+    source_in, source_out, sink_in, sink_out = _solver_endpoints(point, sides)
     if own is not None:
-        heater = match.side == HEATER
-        outlet = float(point[5] if heater else point[7])
+        outlet = source_out if heater else sink_out
         scale = float(point[0]) / float(own.heat(np.array([outlet]))[0])
         utility = (own, scale, own.supply)
-        stream = (profile, 1.0, float(point[6] if heater else point[4]))
+        stream = (profile, 1.0, sink_in if heater else source_in)
         hot_side, cold_side = (utility, stream) if heater else (stream, utility)
         return _design_pair_slice_area(owner, hot_side, cold_side, float(point[0]))
     util_in, util_out = utility_side_temperatures(owner, n, index)
     duty = float(point[0])
-    heater = match.side == HEATER
-    stream_in = float(point[6] if heater else point[4])
+    stream_in = sink_in if heater else source_in
     stream_out = _rounded_temperature(profile, _rounded_heat(profile, stream_in) + duty)
     bounds = []
     for boundary, width in zip(profile.breakpoints, profile.rounding_widths):
