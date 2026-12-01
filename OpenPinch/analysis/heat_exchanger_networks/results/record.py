@@ -116,10 +116,9 @@ class HeatExchangerNetworkRecord:
     def _insert(self, outcome: HeatExchangerNetworkSynthesisTaskOutcome) -> bool:
         signature = network_structure_signature(outcome.network)
         key = hashlib.sha1(repr(signature).encode()).hexdigest()[:16]
-        # Networks that hold their utility levels first, then cheapest (by
-        # site total annual cost for a site network).
+        # Cheapest first (by site total annual cost for a site network),
+        # whether or not the network holds its utility levels.
         sort_key = (
-            not holds_utility_levels(outcome.network),
             float(ranking_cost(outcome.network, outcome.network.total_annual_cost)),
             outcome.task.task_id or "",
             key,

@@ -72,10 +72,9 @@ def execute_seeded_thermal_derivative_method_stage(
     """Build and execute one standalone seeded TDM stage.
 
     The step minimises hot utility, not total annual cost, so each seed is
-    ranked alongside its networks: under the usual ranking (networks that
-    hold their recorded utility levels first, then the cheapest) what the
-    step returns is never dearer than what it started from (review finding
-    29).
+    ranked alongside its networks: under the usual ranking (cheapest first)
+    what the step returns is never dearer than what it started from (review
+    finding 29).
     """
     tasks, outcomes = run_stage(
         build_seeded_thermal_derivative_method_tasks(settings, seed_networks),

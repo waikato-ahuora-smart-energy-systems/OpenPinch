@@ -162,19 +162,18 @@ def ranking_cost(network: HeatExchangerNetwork | None, fallback):
 
 def outcome_ranking_key(
     outcome: "HeatExchangerNetworkSynthesisTaskOutcome",
-) -> tuple[bool, float, str]:
+) -> tuple[float, str]:
     """Return the one key used both to accept and to rank outcomes.
 
-    Networks that hold their utility levels first (``holds_utility_levels``),
-    then lowest objective (a site network's site total annual cost,
-    ``ranking_cost``); ties go to the task id, so the choice never depends
-    on the order in which tasks finished.
+    Lowest objective (a site network's site total annual cost,
+    ``ranking_cost``) first, whether or not the network holds its utility
+    levels (``holds_utility_levels`` is reported, not ranked on); ties go to
+    the task id, so the choice never depends on the order in which tasks
+    finished.
     """
     network = getattr(outcome, "network", None)
     objective = ranking_cost(network, outcome.objective_value)
-    held = network is None or holds_utility_levels(network)
     return (
-        not held,
         float("inf") if objective is None else float(objective),
         outcome.task.task_id or "",
     )

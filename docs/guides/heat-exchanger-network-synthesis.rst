@@ -34,11 +34,12 @@ utility duty, and ``utility(name)``. Serialize the complete result with
 
 The ranked networks are every network the run verified and costed, one per
 topology (the cheapest): the networks each task ends with, and every network
-an evolution search finds that improves on its best so far. Networks that
-hold their utility levels at the targeted duties rank first, then the rest,
-each group in ascending total annual cost; a total site network ranks by the
-site's total annual cost (its net utility use after the site utility
-balance).
+an evolution search finds that improves on its best so far. They rank in
+ascending total annual cost alone; a total site network ranks by the site's
+total annual cost (its net utility use after the site utility balance).
+Whether a network holds its utility levels at the targeted duties is
+reported with it (``holds_utility_levels`` in the record) but does not move
+it in the ranking, so the selected network is the cheapest one verified.
 
 Networks as They Are Found
 --------------------------
@@ -127,8 +128,7 @@ settings down to the same floor: with cheap area, exchangers close toward
 it; with dear area, they open up and the network uses more utility than
 the target. A thermal derivative network can therefore cost more than its
 seed (9 % more on the four-stream example), so ``design.thermal_derivative()``
-ranks its seeds alongside its own networks and returns whichever ranks first,
-the cheapest unless only some hold their recorded utility levels; evolve the
+ranks its seeds alongside its own networks and returns the cheapest; evolve the
 result with ``design.network_evolution()``.
 
 ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` is the share. It defaults to 0.25, so
@@ -190,8 +190,9 @@ finished by the cheapest utility that reaches its target. In
   not others (a heat pump's evaporator kept and its condenser replaced by
   steam, for example).
   The thermal derivative and network evolution steps that follow do not
-  hold the levels: they trade utility for area by price, and only the
-  ranking keeps a level-holding network first.
+  hold the levels: they trade utility for area by price, and the ranking
+  is by cost alone, so a network that moved duty off a level is selected
+  when it is cheaper.
   ``HENS_EVOLUTION_LEVEL_HOLDS: "fixed"`` (default ``"none"``) holds each
   level at its target in those steps too, for a single process. On the
   four-stream Yee and Grossmann case with a second level added on each side,
