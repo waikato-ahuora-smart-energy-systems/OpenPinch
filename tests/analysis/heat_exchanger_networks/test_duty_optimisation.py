@@ -2008,12 +2008,14 @@ def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures
     assert spec.recovery_design_points[0][0] == (120.0, 20.0, 10.0, None)
 
 
-def test_a_design_point_with_slices_carries_their_area_at_chens_lmtd():
-    # The solve sizes slices at Chen's LMTD and the report at the exact one,
-    # so a rated unit's cap is calibrated by the two (review of #585). The
-    # kinked match: 100 kW from 40 to 15 K and 300 kW from 15 to 40 K, U 0.5.
+def test_a_design_point_with_slices_carries_its_temperatures_and_splits():
+    # A rated unit's slice cap is calibrated in the solver's own geometry at
+    # its design point, rebuilt from the recorded inlet and outlet
+    # temperatures and split fractions (review of #585, decided 2026-12-02:
+    # exact calibration). The kinked match: 100 kW from 40 to 15 K and 300 kW
+    # from 15 to 40 K, U 0.5; H1 from 473.15 to 373.15 K, C1 from 333.15 to
+    # 433.15 K, unsplit.
     from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
-        chen_lmtd,
         exact_lmtd,
     )
     from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
@@ -2055,6 +2057,10 @@ def test_a_design_point_with_slices_carries_their_area_at_chens_lmtd():
                     duty=400.0,
                     active=True,
                     approach_temperatures=(40.0, 40.0),
+                    source_inlet_temperature=473.15,
+                    source_outlet_temperature=373.15,
+                    sink_inlet_temperature=333.15,
+                    sink_outlet_temperature=433.15,
                 ),
             ),
             "area": exact,
@@ -2069,8 +2075,11 @@ def test_a_design_point_with_slices_carries_their_area_at_chens_lmtd():
     ).spec
 
     points = [p[0] for p in spec.recovery_design_points.values() if len(p[0]) > 4]
-    chen = 100.0 / (0.5 * chen_lmtd(40.0, 15.0)) + 300.0 / (0.5 * chen_lmtd(15.0, 40.0))
-    assert points == [pytest.approx((400.0, 40.0, 40.0, exact, chen))]
+    assert len(points) == 1
+    assert points[0][:8] == pytest.approx(
+        (400.0, 40.0, 40.0, exact, 473.15, 373.15, 333.15, 433.15)
+    )
+    assert points[0][8:] == (None, None)
 
 
 def test_utility_cost_goal_loads_the_cheaper_utility_first() -> None:

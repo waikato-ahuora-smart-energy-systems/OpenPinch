@@ -15,7 +15,6 @@ from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
     FixedStructureSpec,
     RecoveryMatch,
     UtilityMatch,
-    chen_lmtd,
     exact_lmtd,
 )
 from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
@@ -122,13 +121,13 @@ def test_a_rated_kinked_exchanger_carries_what_its_slices_fit_in_its_area():
 
 def test_a_kinked_exchanger_rated_at_its_design_area_carries_its_design_duty():
     # At 400 kW the slices are 100 kW from 40 to 15 K and 300 kW from 15 to
-    # 40 K, U = 0.5: 31.39 m2 at the exact LMTD, 0.12 % more at Chen's. A
-    # design point carries both, so the cap is calibrated to carry the design
-    # duty; uncalibrated it carried 399.96 kW, and on CI's Linux a designed
-    # condensing-stream network could not be rated at all.
+    # 40 K, U = 0.5: 31.39 m2 at the exact LMTD. The design point carries the
+    # recorded slice area and temperatures, so the cap is calibrated to carry
+    # the design duty; uncalibrated it carried 399.96 kW, and on CI's Linux a
+    # designed condensing-stream network could not be rated at all.
     exact = 400.0 / (0.5 * exact_lmtd(40.0, 15.0))
-    chen = 400.0 / (0.5 * chen_lmtd(40.0, 15.0))
     arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
+    point = (400.0, 40.0, 40.0, exact, 473.15, 373.15, 333.15, 433.15, 1.0, 1.0)
     spec = FixedStructureSpec(
         stage_count=1,
         recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
@@ -138,7 +137,7 @@ def test_a_kinked_exchanger_rated_at_its_design_area_carries_its_design_duty():
         ),
         recovery_areas={0: exact},
         utility_areas={0: 1000.0, 1: 1000.0},
-        recovery_design_points={0: {0: (400.0, 40.0, 40.0, exact, chen)}},
+        recovery_design_points={0: {0: point}},
     )
     model = scipy_fixed_structure_model()(
         name="rated",
@@ -162,8 +161,9 @@ def test_a_reverse_kinked_exchanger_rated_at_its_design_area_carries_its_duty():
     # The solver rounds the kink, which puts its slice area 3e-4 above the
     # same slices at Chen's LMTD: calibrated to the recorded slices alone,
     # the design area could not carry the design duty (as on CI's Linux for
-    # a designed condensing-stream network). On Ipopt: the SciPy stand-in
-    # cannot solve this rating at any area.
+    # a designed condensing-stream network); calibrated in the solver's own
+    # geometry it carries it exactly. On Ipopt: the SciPy stand-in cannot
+    # solve this rating at any area.
     from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
         FixedStructureModel,
     )
@@ -195,8 +195,8 @@ def test_a_reverse_kinked_exchanger_rated_at_its_design_area_carries_its_duty():
     )
     # Slices: 300 kW from 20 to 45 K, 100 kW from 45 to 20 K, U = 0.5.
     exact = 400.0 / (0.5 * exact_lmtd(20.0, 45.0))
-    chen = 400.0 / (0.5 * chen_lmtd(20.0, 45.0))
     arrays = problem_to_solver_arrays(problem, 10.0)
+    point = (400.0, 20.0, 20.0, exact, 473.15, 373.15, 353.15, 453.15, 1.0, 1.0)
     spec = FixedStructureSpec(
         stage_count=1,
         recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
@@ -206,7 +206,7 @@ def test_a_reverse_kinked_exchanger_rated_at_its_design_area_carries_its_duty():
         ),
         recovery_areas={0: exact},
         utility_areas={0: 1000.0, 1: 1000.0},
-        recovery_design_points={0: {0: (400.0, 20.0, 20.0, exact, chen)}},
+        recovery_design_points={0: {0: point}},
     )
     model = FixedStructureModel(
         name="rated",
@@ -327,12 +327,91 @@ def test_a_small_kinked_exchanger_beside_a_large_stream_is_sized_by_its_slices()
     assert model.area_r[0].value[0] == pytest.approx(result.area, rel=0.01)
 
 
+def test_the_solvers_slice_area_is_rebuilt_from_a_solved_point():
+    # A design point is calibrated against the solver's own slice area there,
+    # whose rounded kinks put it a few tenths of a percent from the exact
+    # slices'. Rebuilt from the duty and temperatures of a solved point, it
+    # is the area the solve found.
+    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
+
+    arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+    )
+    model = scipy_fixed_structure_model()(
+        name="sized",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="total area",
+        default_approach=10.0,
+    )
+    model.optimise()
+    period = model.recovery_results[0].periods[0]
+    point = (period.duty, *period.approach, period.required_area)
+    point += (period.source_inlet, period.source_outlet)
+    point += (period.sink_inlet, period.sink_outlet, None, None)
+
+    rebuilt = fixed_structure._design_slice_area(model, ("recovery", 0), 0, point)
+
+    assert rebuilt == pytest.approx(model.area_r[0].value[0], rel=1e-5)
+
+
+def test_a_kinked_match_rated_at_its_design_area_stays_at_its_design_duty():
+    # Designed at 380 kW: H1 gives 100 kW from 200 to 150 C and 280 kW on to
+    # 103.33 C; C1 is heated from 60 to 155 C. Slices: 100 kW from 45 to
+    # 20 K and 280 kW from 20 to 43.33 K, U = 0.5. The cap is calibrated in
+    # the solver's own rounded geometry at the design point, so the design
+    # area carries the design duty and no more: with a 1 % room for the
+    # rounding, rating ran it at 380.8 kW (review of #585, decided
+    # 2026-12-02: exact calibration).
+    hot_out = 150.0 - 280.0 / 6.0
+    exact = 100.0 / (0.5 * exact_lmtd(45.0, 20.0)) + 280.0 / (
+        0.5 * exact_lmtd(20.0, hot_out - 60.0)
+    )
+    arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
+    point = (380.0, 45.0, hot_out - 60.0, exact)
+    point += (473.15, hot_out + 273.15, 333.15, 428.15, 1.0, 1.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+        recovery_areas={0: exact},
+        utility_areas={0: 1000.0, 1: 1000.0},
+        recovery_design_points={0: {0: point}},
+    )
+    model = scipy_fixed_structure_model()(
+        name="rated",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="rating",
+        default_approach=10.0,
+    )
+
+    model.optimise()
+
+    assert model.mSuccess == 1
+    assert model.recovery_results[0].periods[0].duty == pytest.approx(380.0, abs=0.01)
+
+
 def test_a_rated_unit_reports_at_least_its_slice_area():
-    # A cap calibrated at a design point keeps room for the solver's rounded
-    # kinks, so the exact slices at the rated duty can need a little more
-    # than installed (25.25 m2 against 25 here). A network's exchanger may
-    # not have less area than its slices: on CI's Linux a rated
-    # condensing-stream network failed that check (review of #585).
+    # The design point records 25 m2 at 380 kW, where the exact slices need a
+    # little more, so the rated slices can need more than installed. A
+    # network's exchanger may not have less area than its slices: on CI's
+    # Linux a rated condensing-stream network failed that check (review of
+    # #585).
+    hot_out = 150.0 - 280.0 / 6.0 + 273.15
+    point = (380.0, 45.0, hot_out - 333.15, 25.0, 473.15, hot_out, 333.15, 428.15)
+    point += (1.0, 1.0)
     arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
     spec = FixedStructureSpec(
         stage_count=1,
@@ -343,7 +422,7 @@ def test_a_rated_unit_reports_at_least_its_slice_area():
         ),
         recovery_areas={0: 25.0},
         utility_areas={0: 1000.0, 1: 1000.0},
-        recovery_design_points={0: {0: (380.0, 45.0, 43.3, 25.0, 25.0)}},
+        recovery_design_points={0: {0: point}},
     )
     model = scipy_fixed_structure_model()(
         name="rated",
@@ -366,9 +445,10 @@ def test_a_retrofit_slice_caps_slope_in_installed_area_leaves_out_its_factor():
     # moves it by the widening (and enhancement) alone, so the area value the
     # search ranks units by must not carry the factor (raised by the review
     # of #585; it recorded 0.519). A design point whose slices are recorded
-    # at twice their Chen area gives a factor of about 0.5.
+    # at half their area gives a factor of about 0.5.
     exact = 400.0 / (0.5 * exact_lmtd(40.0, 15.0))
-    chen = 400.0 / (0.5 * chen_lmtd(40.0, 15.0))
+    point = (400.0, 40.0, 40.0, exact / 2.0, 473.15, 373.15, 333.15, 433.15)
+    point += (1.0, 1.0)
     arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
     spec = FixedStructureSpec(
         stage_count=1,
@@ -379,7 +459,7 @@ def test_a_retrofit_slice_caps_slope_in_installed_area_leaves_out_its_factor():
         ),
         recovery_areas={0: 25.0},
         utility_areas={0: 1000.0, 1: 1000.0},
-        recovery_design_points={0: {0: (400.0, 40.0, 40.0, exact, 2.0 * chen)}},
+        recovery_design_points={0: {0: point}},
         area_tolerance=0.05,
     )
     model = scipy_fixed_structure_model()(

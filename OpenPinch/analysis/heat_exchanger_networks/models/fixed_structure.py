@@ -110,8 +110,9 @@ class FixedStructureSpec:
     # by area * factor * U * Chen-LMTD, the factor making the installed area
     # carry its design duty: required area / Chen area at that point, or
     # exact over Chen LMTD when no required area is given. A point with
-    # slices adds a fifth field, their area at Chen's LMTD, and a unit capped
-    # on its slices takes required over that as its factor.
+    # slices adds the source and sink inlet and outlet temperatures and split
+    # fractions, and a unit capped on its slices takes the required area over
+    # its own slices rebuilt there as its factor (_design_slice_area).
     recovery_design_points: Mapping[int, Mapping[int, tuple]] = field(
         default_factory=dict
     )
@@ -1241,13 +1242,30 @@ def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bo
     is left out.
     """
 
-    width = _SLICE_WIDTH * q + 1e-6 * float(owner.duty_tolerance)
-    theta_1, theta_2 = ends
     # Each boundary's position is a variable: every cell it bounds reads it,
     # and repeating its heat expression there made each solver iteration
     # many times dearer (a Hallberg retrofit step took 257 s, not 6 s).
     hot_bounds = [(_position_var(owner, p), d) for p, d in hot_bounds]
     cold_bounds = [(_position_var(owner, p), d) for p, d in cold_bounds]
+    return _slice_cells(
+        float(owner.duty_tolerance),
+        hot_segments,
+        cold_segments,
+        q,
+        ends,
+        hot_bounds,
+        cold_bounds,
+    )
+
+
+def _slice_cells(
+    tolerance, hot_segments, cold_segments, q, ends, hot_bounds, cold_bounds
+):
+    """The cells of ``_slice_area`` summed, for solver expressions or for
+    numbers (one-element arrays round as the solver does)."""
+
+    width = _SLICE_WIDTH * q + 1e-6 * tolerance
+    theta_1, theta_2 = ends
     hot_marks = [(0.0, theta_1), *hot_bounds, (q, theta_2)]
     cold_marks = [(0.0, theta_1), *reversed(cold_bounds), (q, theta_2)]
     terms = []
@@ -1273,6 +1291,53 @@ def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bo
             overall = _overall(hot_htc, cold_htc)
             terms.append(length / (overall * chen_lmtd(first, last)))
     return _sum(terms)
+
+
+def _design_slice_area(owner, unit, n: int, point) -> float | None:
+    """The slice area the solver's own geometry gives a recovery match
+    (``unit`` a ``(side, index)``) at a design point ``(duty, theta_1,
+    theta_2, required, hot inlet, hot outlet, cold inlet, cold outlet, hot
+    split, cold split)``; ``None`` for a utility exchanger.
+
+    The solver rounds each segment kink, which puts its slice area a few
+    tenths of a percent from the exact slices'. The boundaries are clipped
+    and their heat taken as the solve does, on one-element arrays (which
+    round as the solver's expressions do); the outlets and each boundary's
+    partner follow from the inlets and the duty.
+    """
+
+    import numpy as np
+
+    side, index = unit
+    if side != "recovery":
+        return None
+    match = owner.spec.recovery[index]
+    hot, cold = owner.hot_profiles[n][match.hot], owner.cold_profiles[n][match.cold]
+    duty, h_in, c_in = float(point[0]), float(point[4]), float(point[6])
+    a, b = float(point[8] or 1.0), float(point[9] or 1.0)
+    h_out = hot.temperature_at(hot.heat(h_in) + duty / a)
+    c_out = cold.temperature_at(cold.heat(c_in) + duty / b)
+    hot_bounds, cold_bounds = [], []
+    for k, boundary in enumerate(hot.breakpoints):
+        at = smooth_clip(np.array([boundary]), h_out, h_in, hot.rounding_widths[k])
+        given = a * (hot.heat(at) - hot.heat(np.array([h_in])))
+        partner = cold.temperature_at(cold.heat(c_in) + (duty - given[0]) / b)
+        hot_bounds.append((given, at - partner))
+    for k, boundary in enumerate(cold.breakpoints):
+        at = smooth_clip(np.array([boundary]), c_in, c_out, cold.rounding_widths[k])
+        received = b * (cold.heat(at) - cold.heat(np.array([c_in])))
+        partner = hot.temperature_at(hot.heat(h_in) + (duty - received[0]) / a)
+        cold_bounds.append((duty - received, partner - at))
+    sized = _slice_cells(
+        float(owner.duty_tolerance),
+        _segments(hot),
+        _segments(cold),
+        np.array([duty]),
+        (np.array([h_in - c_out]), np.array([h_out - c_in])),
+        hot_bounds,
+        cold_bounds,
+    )
+    return float(np.asarray(sized).ravel()[0])
 
 
 def _position_var(owner, position):
@@ -1547,44 +1612,40 @@ def _design_factor(point, coefficient: float) -> float:
     return exact_lmtd(theta_1, theta_2) / chen
 
 
-# Room a slice cap calibrated at a design point keeps for the solver's
-# rounded kinks, which put its slice area a few tenths of a percent either
-# side of the same slices at Chen's LMTD (3e-4 above on a kink from CP 6 to
-# CP 2, 2.3e-3 below on a condensing stream).
-_SLICE_ROUNDING = 1e-2
-
-
-def _slice_factor(point) -> float:
+def _slice_factor(owner, unit, n: int, point) -> float:
     """A slice cap's factor at a unit's design point: its recorded slice
-    area (exact LMTD) over the same slices' area at Chen's LMTD, which the
-    solve sizes by, less ``_SLICE_ROUNDING``, so the installed area carries
-    the design duty; 1 without both."""
+    area (exact LMTD) over the area the solver's own slices give there
+    (``_design_slice_area``), so the installed area carries the design duty
+    and no more; 1 without a recorded slice area or a geometry to rebuild."""
 
-    if point is None or len(point) < 5:
+    if point is None or len(point) < 10 or not point[3]:
         return 1.0
-    required, chen = point[3], point[4]
-    if not required or not chen:
+    sized = _design_slice_area(owner, unit, n, point)
+    if sized is None or sized <= 0.0:
         return 1.0
-    return float(required) / float(chen) * (1.0 - _SLICE_ROUNDING)
+    return float(point[3]) / sized
 
 
 def _cap_installed(
-    owner, capacity, design, duties, coefficients, thetas, slices=None
+    owner, capacity, design, duties, coefficients, thetas, slices=None, unit=None
 ) -> list:
     """The unit's duty in every period fits ``capacity`` (an area).
 
     Returns each period's cap with its slope in area, as ``(constraint,
     factor, thetas)``: the cap's left side grows by ``factor *
     chen_lmtd(*thetas)`` per m2. A period with a slice area (``slices``,
-    from ``_slice_area``) caps that area instead, ``capacity >= slices[n]``,
-    returned with ``factor`` 1 and ``thetas`` ``None``.
+    from ``_slice_area``) caps that area times its design factor instead,
+    ``capacity >= factor * slices[n]`` (``_slice_factor`` of ``unit``, a
+    ``(side, index)``), returned with ``thetas`` ``None``.
     """
 
     caps = []
     for n in range(owner.N_periods):
         sliced = None if slices is None else slices[n]
         if sliced is not None:
-            factor = _slice_factor(design.get(n))
+            factor = (
+                1.0 if unit is None else _slice_factor(owner, unit, n, design.get(n))
+            )
             caps.append((owner._at_least(capacity, factor * sliced), factor, None))
             continue
         factor = _design_factor(design.get(n), coefficients[n]) * coefficients[n]
@@ -1633,6 +1694,7 @@ def _installed_areas(owner) -> None:
                     owner.slice_areas.get((f"{tag}{e}", n))
                     for n in range(owner.N_periods)
                 ],
+                unit=(side, e),
             )
             # Per period, the cap's factor per m2 and end approaches, to
             # compare with verification's exact sizing (``rating_allowances``).
@@ -1696,6 +1758,7 @@ def _retrofit_areas(owner) -> None:
                 owner.slice_areas.get((f"{tag}{index}", n))
                 for n in range(owner.N_periods)
             ],
+            unit=(side, index),
         )
         # Per period, the cap's factor per m2 (design calibration times U)
         # and end approaches, to compare with verification's sizing.
