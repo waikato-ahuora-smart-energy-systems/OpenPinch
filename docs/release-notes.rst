@@ -4,6 +4,21 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Heat exchanger network synthesis
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- Networks rank by total annual cost alone (a site network by its site total
+  annual cost). A network that held its utility levels at their targeted
+  duties used to rank ahead of every network that did not, whatever either
+  cost, so the selected network could be well above the cheapest one the
+  run verified: the default ``heat_exchanger_network()`` on a three-process
+  problem selected 19,717 $/y where its own list held 14,111 $/y at rank 63
+  of 70, and with ``HENS_SITE_LEVEL_HOLDS="at_least"`` a two-process site
+  selected 145,649 $/y over 31,526. ``holds_utility_levels`` is still
+  reported for each network in the record. Selected networks change on
+  multi-zone and site problems, and on any design that records utility
+  level targets (review finding 1, decided 2026-12-01).
+
 Testing and CI
 ~~~~~~~~~~~~~~
 

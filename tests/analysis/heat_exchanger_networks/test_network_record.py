@@ -798,24 +798,27 @@ def _heated(task_id: str, hps: float, lps: float, tac: float):
     return outcome.model_copy(update={"network": network})
 
 
-def test_a_network_that_holds_the_utility_levels_ranks_first():
+def test_networks_rank_by_cost_whether_or_not_they_hold_the_utility_levels():
+    """Decided 2026-12-01: cost alone ranks; holding the levels is reported."""
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
+        outcome_ranking_key,
+    )
+
     record = HeatExchangerNetworkRecord()
+    # Cheaper, but its heat comes from HPS, not the targeted LPS.
+    by_price = _heated("by-price", 40.0, 0.0, 100.0)
+    held = _heated("held", 0.0, 40.0, 120.0)
 
     with recording(record):
-        # Cheaper, but its heat comes from HPS, not the targeted LPS.
-        admit(_heated("by-price", 40.0, 0.0, 100.0))
-        admit(_heated("held", 0.0, 40.0, 120.0))
+        admit(held)
+        admit(by_price)
 
-    assert [entry.task.task_id for entry in record.outcomes()] == [
-        "held",
-        "by-price",
-    ]
+    assert [entry.task.task_id for entry in record.outcomes()] == ["by-price", "held"]
     assert [
         entry["holds_utility_levels"] for entry in record.snapshot()["entries"]
-    ] == [
-        True,
-        False,
-    ]
+    ] == [False, True]
+    ranked = sorted((held, by_price), key=outcome_ranking_key)
+    assert [outcome.task.task_id for outcome in ranked] == ["by-price", "held"]
 
 
 def _site_costed(outcome, site_tac: float):
