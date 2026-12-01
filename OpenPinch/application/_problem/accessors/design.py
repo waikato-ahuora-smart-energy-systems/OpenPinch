@@ -1303,10 +1303,18 @@ class _DesignAccessor:
             if multiplier is not None:
                 metadata["dt_cont_multiplier"] = float(multiplier)
                 metrics["dt_cont_multiplier"] = float(multiplier)
+            else:
+                metadata.pop("dt_cont_multiplier", None)
+                metrics.pop("dt_cont_multiplier", None)
             if recorded.get("min_exchanger_approach_share") is not None:
                 share = recorded["min_exchanger_approach_share"]
                 metadata["min_exchanger_approach_share"] = share
                 metrics["min_exchanger_approach_share"] = share
+            else:
+                # The fit records the share it held (1, at the design's
+                # multiplier times its share); the design's own is read again.
+                metadata.pop("min_exchanger_approach_share", None)
+                metrics.pop("min_exchanger_approach_share", None)
             network = view.selected_network.model_copy(
                 update={
                     "method": designed.method,

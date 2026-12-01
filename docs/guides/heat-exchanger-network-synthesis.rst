@@ -159,7 +159,10 @@ solved at one minimum approach on every exchanger (a duty optimisation or
 a retrofit given ``min_approach_temperature``, or a fit that fell back to
 1 K) records it as ``summary_metrics["approach_temperature"]``, and a
 later rating, overdesign or retrofit that is given no approach holds that
-one. ``exchanger_approach_temperatures`` are not recorded: give them again
+one. A duty optimisation given no ``min_approach_temperature`` held every
+pair's contributions at its dt_cont multiplier, and records that multiplier
+with an approach share of 1, so a later solve holds the same contributions.
+``exchanger_approach_temperatures`` are not recorded: give them again
 to a later solve that should hold them.
 
 Several Hot or Cold Utilities
