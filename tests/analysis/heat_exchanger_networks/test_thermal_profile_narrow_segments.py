@@ -104,6 +104,9 @@ def test_a_segment_of_no_width_does_not_take_the_rounding_away():
 class _Recorder:
     """Stands in for the model: keeps each approach constraint's left side."""
 
+    # A goal that sizes no area, so no slice approaches are added.
+    minimisation_goal = "utility cost"
+
     def __init__(self) -> None:
         self.approaches: list = []
 

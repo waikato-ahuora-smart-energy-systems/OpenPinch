@@ -2008,6 +2008,272 @@ def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures
     assert spec.recovery_design_points[0][0] == (120.0, 20.0, 10.0, None)
 
 
+def test_a_design_point_with_slices_carries_its_temperatures_and_splits():
+    # A rated unit's slice cap is calibrated in the solver's own geometry at
+    # its design point, rebuilt from the recorded inlet and outlet
+    # temperatures and split fractions (review of #585, decided 2026-12-02:
+    # exact calibration). The kinked match: 100 kW from 40 to 15 K and 300 kW
+    # from 15 to 40 K, U 0.5; H1 from 473.15 to 373.15 K, C1 from 333.15 to
+    # 433.15 K, unsplit.
+    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+        exact_lmtd,
+    )
+    from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
+    from OpenPinch.domain._heat_exchanger.period_state import (
+        HeatExchangerPeriodState,
+    )
+
+    def piece(duty, hot, cold):
+        lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
+        return HeatExchangerAreaSlice(
+            period="peak",
+            hot_segment_identity="H",
+            cold_segment_identity="C",
+            duty=duty,
+            hot_inlet_temperature=hot[0],
+            hot_outlet_temperature=hot[1],
+            cold_inlet_temperature=cold[0],
+            cold_outlet_temperature=cold[1],
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=lmtd,
+            area=duty / (0.5 * lmtd),
+        )
+
+    slices = (
+        piece(100.0, (473.15, 423.15), (408.15, 433.15)),
+        piece(300.0, (423.15, 373.15), (333.15, 408.15)),
+    )
+    exact = sum(s.area for s in slices)
+    network = _four_stream_structure()
+    exchangers = []
+    for index, exchanger in enumerate(network.exchangers):
+        update = {
+            "period_states": (
+                HeatExchangerPeriodState(
+                    period_id="peak",
+                    period_idx=0,
+                    duty=400.0,
+                    active=True,
+                    approach_temperatures=(40.0, 40.0),
+                    source_inlet_temperature=473.15,
+                    source_outlet_temperature=373.15,
+                    sink_inlet_temperature=333.15,
+                    sink_outlet_temperature=433.15,
+                ),
+            ),
+            "area": exact,
+        }
+        if index == 0:
+            update["segment_area_contributions"] = slices
+        exchangers.append(exchanger.model_copy(update=update))
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
+
+    spec = fixed_network_structure(
+        _request(network, objective="rating"), AXIS_MAPS | {"periods": {"peak": 0}}
+    ).spec
+
+    points = [p[0] for p in spec.recovery_design_points.values() if len(p[0]) > 4]
+    assert len(points) == 1
+    assert points[0][:8] == pytest.approx(
+        (400.0, 40.0, 40.0, exact, 473.15, 373.15, 333.15, 433.15)
+    )
+    assert points[0][8:] == (None, None, (False, False, False, False))
+
+
+def test_a_design_point_takes_its_temperatures_from_its_slices():
+    # A record with slices and approaches but no inlet or outlet temperatures
+    # gave a four-field point, and its slice cap went uncalibrated (raised by
+    # the review of #585). The slices span the exchanger: H1 from 473.15 to
+    # 373.15 K, C1 from 333.15 to 433.15 K.
+    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+        exact_lmtd,
+    )
+    from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
+    from OpenPinch.domain._heat_exchanger.period_state import (
+        HeatExchangerPeriodState,
+    )
+
+    def piece(duty, hot, cold):
+        lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
+        return HeatExchangerAreaSlice(
+            period="peak",
+            hot_segment_identity="H",
+            cold_segment_identity="C",
+            duty=duty,
+            hot_inlet_temperature=hot[0],
+            hot_outlet_temperature=hot[1],
+            cold_inlet_temperature=cold[0],
+            cold_outlet_temperature=cold[1],
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=lmtd,
+            area=duty / (0.5 * lmtd),
+        )
+
+    slices = (
+        piece(100.0, (473.15, 423.15), (408.15, 433.15)),
+        piece(300.0, (423.15, 373.15), (333.15, 408.15)),
+    )
+    exact = sum(s.area for s in slices)
+    network = _four_stream_structure()
+    exchangers = []
+    for index, exchanger in enumerate(network.exchangers):
+        update = {
+            "period_states": (
+                HeatExchangerPeriodState(
+                    period_id="peak",
+                    period_idx=0,
+                    duty=400.0,
+                    active=True,
+                    approach_temperatures=(40.0, 40.0),
+                ),
+            ),
+            "area": exact,
+        }
+        if index == 0:
+            update["segment_area_contributions"] = slices
+        exchangers.append(exchanger.model_copy(update=update))
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
+
+    spec = fixed_network_structure(
+        _request(network, objective="rating"), AXIS_MAPS | {"periods": {"peak": 0}}
+    ).spec
+
+    points = [p[0] for p in spec.recovery_design_points.values() if len(p[0]) > 4]
+    assert len(points) == 1
+    assert points[0][4:8] == pytest.approx((473.15, 373.15, 333.15, 433.15))
+
+
+def test_a_design_point_keeps_its_recorded_temperatures_and_flags_the_rest():
+    # Only the missing endpoints come from the slices, which are cut on the
+    # exact profiles; the point flags those so the model maps them back to
+    # its rounded curve (raised by the review of #585). Here the state records
+    # its source inlet only.
+    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+        exact_lmtd,
+    )
+    from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
+    from OpenPinch.domain._heat_exchanger.period_state import (
+        HeatExchangerPeriodState,
+    )
+
+    def piece(duty, hot, cold):
+        lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
+        return HeatExchangerAreaSlice(
+            period="peak",
+            hot_segment_identity="H",
+            cold_segment_identity="C",
+            duty=duty,
+            hot_inlet_temperature=hot[0],
+            hot_outlet_temperature=hot[1],
+            cold_inlet_temperature=cold[0],
+            cold_outlet_temperature=cold[1],
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=lmtd,
+            area=duty / (0.5 * lmtd),
+        )
+
+    slices = (
+        piece(100.0, (473.15, 423.15), (408.15, 433.15)),
+        piece(300.0, (423.15, 373.15), (333.15, 408.15)),
+    )
+    network = _four_stream_structure()
+    exchangers = []
+    for index, exchanger in enumerate(network.exchangers):
+        update = {
+            "period_states": (
+                HeatExchangerPeriodState(
+                    period_id="peak",
+                    period_idx=0,
+                    duty=400.0,
+                    active=True,
+                    approach_temperatures=(40.0, 40.0),
+                    source_inlet_temperature=473.2,
+                ),
+            ),
+            "area": sum(s.area for s in slices),
+        }
+        if index == 0:
+            update["segment_area_contributions"] = slices
+        exchangers.append(exchanger.model_copy(update=update))
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
+
+    spec = fixed_network_structure(
+        _request(network, objective="rating"), AXIS_MAPS | {"periods": {"peak": 0}}
+    ).spec
+
+    points = [p[0] for p in spec.recovery_design_points.values() if len(p[0]) > 4]
+    assert len(points) == 1
+    assert points[0][4:8] == pytest.approx((473.2, 373.15, 333.15, 433.15))
+    assert points[0][10] == (False, True, True, True)
+
+
+def test_a_design_point_takes_its_approaches_from_its_slices():
+    # A record with slices but neither approaches nor temperatures gave no
+    # design point at all, so its slice cap went uncalibrated (raised by the
+    # review of #585). The slices' ends give both: 473.15 - 433.15 and
+    # 373.15 - 333.15 K.
+    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+        exact_lmtd,
+    )
+    from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
+    from OpenPinch.domain._heat_exchanger.period_state import (
+        HeatExchangerPeriodState,
+    )
+
+    def piece(duty, hot, cold):
+        lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
+        return HeatExchangerAreaSlice(
+            period="peak",
+            hot_segment_identity="H",
+            cold_segment_identity="C",
+            duty=duty,
+            hot_inlet_temperature=hot[0],
+            hot_outlet_temperature=hot[1],
+            cold_inlet_temperature=cold[0],
+            cold_outlet_temperature=cold[1],
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=lmtd,
+            area=duty / (0.5 * lmtd),
+        )
+
+    slices = (
+        piece(100.0, (473.15, 423.15), (408.15, 433.15)),
+        piece(300.0, (423.15, 373.15), (333.15, 408.15)),
+    )
+    network = _four_stream_structure()
+    exchangers = []
+    for index, exchanger in enumerate(network.exchangers):
+        state = HeatExchangerPeriodState(
+            period_id="peak", period_idx=0, duty=400.0, active=True
+        )
+        if index != 0:
+            state = state.model_copy(update={"approach_temperatures": (40.0, 40.0)})
+        update = {"period_states": (state,), "area": sum(s.area for s in slices)}
+        if index == 0:
+            update["segment_area_contributions"] = slices
+        exchangers.append(exchanger.model_copy(update=update))
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
+
+    spec = fixed_network_structure(
+        _request(network, objective="rating"), AXIS_MAPS | {"periods": {"peak": 0}}
+    ).spec
+
+    points = [
+        p[0] for p in spec.recovery_design_points.values() if len(p.get(0, ())) > 4
+    ]
+    assert len(points) == 1
+    assert points[0][1:3] == pytest.approx((40.0, 40.0))
+    assert points[0][4:8] == pytest.approx((473.15, 373.15, 333.15, 433.15))
+
+
 def test_utility_cost_goal_loads_the_cheaper_utility_first() -> None:
     from OpenPinch.analysis.heat_exchanger_networks.context import (
         ensure_target_results,

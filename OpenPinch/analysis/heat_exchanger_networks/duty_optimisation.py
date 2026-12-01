@@ -943,8 +943,12 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
     ``(duty, theta_1, theta_2, required area or None)``: the end approaches
     are the recorded ones, else follow from the inlet and outlet temperatures
     (counter-current); the required area is the period's segment slice area
-    when the exchanger has slices. Periods the solver arrays lack are left
-    out, as are periods with no approaches.
+    when the exchanger has slices, and the point then adds the source and
+    sink inlet and outlet temperatures (the slices' extremes when the state
+    records none; the source is the hot side) and split fractions, from which
+    the model rebuilds its own slices there to calibrate its slice cap.
+    Periods the solver arrays lack are left out, as are periods with no
+    approaches.
     """
     slice_areas = exchanger.segment_area_by_period
     points: dict[int, tuple] = {}
@@ -961,17 +965,46 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             state.sink_inlet_temperature,
             state.sink_outlet_temperature,
         )
-        if len(thetas) < 2 and None not in temperatures:
-            source_in, source_out, sink_in, sink_out = temperatures
+        pieces = [
+            piece
+            for piece in exchanger.segment_area_contributions
+            if str(piece.period) == str(state.period_id)
+        ]
+        # A missing endpoint comes from the slices, which span the exchanger
+        # (its source is the hot side); they are cut on the exact profiles,
+        # so the point flags it for the model to map back to its rounded
+        # curve.
+        filled = temperatures
+        if pieces:
+            spans = (
+                max(piece.hot_inlet_temperature for piece in pieces),
+                min(piece.hot_outlet_temperature for piece in pieces),
+                min(piece.cold_inlet_temperature for piece in pieces),
+                max(piece.cold_outlet_temperature for piece in pieces),
+            )
+            filled = tuple(
+                span if recorded is None else recorded
+                for recorded, span in zip(temperatures, spans)
+            )
+        if len(thetas) < 2 and None not in filled:
+            source_in, source_out, sink_in, sink_out = filled
             thetas = (source_in - sink_out, source_out - sink_in)
         if len(thetas) < 2:
             continue
-        points[int(index)] = (
+        point = (
             float(state.duty),
             float(thetas[0]),
             float(thetas[1]),
             slice_areas.get(str(state.period_id)),
         )
+        if pieces:
+            point += (
+                *(float(t) for t in filled),
+                state.source_split_fraction,
+                state.sink_split_fraction,
+                tuple(recorded is None for recorded in temperatures),
+            )
+        points[int(index)] = point
     return points
 
 

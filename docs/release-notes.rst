@@ -27,15 +27,26 @@ Heat exchanger network synthesis
   12,824.6 kW of hot utility at a 5.93 K approach and 983,528 $/y saved for
   2,410,931 $ of capital; it now holds 10 K, as the network was solved, and
   reports 13,324.6 kW, 776,684 $/y and 1,668,161 $ (review finding 3).
-- A retrofit prices the slice area an existing unit on a segmented stream
-  needs beyond its installed area. The search could keep such a unit at a
-  duty its slices need far more area for, and priced nothing: on Hallberg
-  and Scribner's example 2, E1 needed 5,128.4 m2 against 4,303.2 m2
-  installed (4,518.4 with a 5 % tolerance) with no area addition. Slice
-  area beyond the installed area widened by ``area_tolerance``, plus any
-  area the design adds, is now an area addition on that unit, at
-  ``area_addition_cost`` and the area cost: 610.0 m2 on E1 (review
-  finding 2, decided 2026-12-01).
+- The fixed-structure solve sizes an exchanger on a segmented stream or
+  segmented utility by its slices, as the report does, in every goal that
+  sizes area: evolution and ``optimise_duties`` by cost or area, rating,
+  and retrofit. It sized each exchanger as one unit, at its streams' mean
+  film coefficients and the Chen LMTD of its two end approaches, so on a
+  segmented stream it minimised one area and reported another: a match on
+  a hot stream that kinks from CP 2 to CP 6 pinches at 15 K inside while
+  both ends approach 40 K, and was solved at 20 m2 where its slices need
+  31.4 m2. Each slice is now where a hot segment overlaps a cold one, with
+  its own film coefficients and the approaches at its ends. Rated, 25 m2 of
+  that exchanger carries 380 kW, not 400. In a retrofit an existing unit's
+  slices must fit its installed area plus what the design adds, so the
+  added area the solve prices covers them: on Hallberg and Scribner's
+  example 2, E1 had carried a duty its slices needed 5,128.4 m2 for
+  against 4,303.2 m2 installed, with no area addition. A designed network
+  rated again keeps its design: each exchanger's cap is calibrated at its
+  design point against the solver's own slices there, whose rounded kinks
+  put them a few tenths of a percent from the exact ones. Designs on
+  segmented cases change; unsegmented cases solve the same model as
+  before (review finding 2, decided 2026-12-01).
 
 Testing and CI
 ~~~~~~~~~~~~~~
