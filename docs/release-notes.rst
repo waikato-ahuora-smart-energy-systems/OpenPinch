@@ -70,6 +70,10 @@ Cogeneration
   diagnostic names the stage, ``turbine_converged`` is false and the target
   warns. Such stages were silent; small stages on the default model are the
   common case (``basic_pinch``'s 6.5 kW at 0.1) (review findings 5 and 24).
+- A turbine inlet at or below saturation at its pressure is liquid water,
+  not steam: it is now reported the same way. ``POWER_TURB_T_IN=300`` at
+  90 bar gave 10,664 kW from 1,444 kg/s of "steam" as a converged target
+  (review finding 24).
 
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~

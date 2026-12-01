@@ -39,3 +39,20 @@ def test_a_stage_held_at_the_efficiency_floor_is_flagged():
     assert details["stages"][0]["isentropic_efficiency"] == 0.1
     assert details["converged"] is False
     assert any("floor" in message for message in details["diagnostics"])
+
+
+def test_a_turbine_inlet_of_liquid_water_is_flagged():
+    # 300 degC at 90 bar is below saturation (303 degC): the "steam" is
+    # liquid water, which the solve accepted as a converged target
+    # (review finding 24).
+    _work, details = MultiStageSteamTurbine().solve(
+        np.array([160.0]),
+        np.array([20000.0]),
+        mode="above_pinch",
+        model=TurbineModel.MEDINA_FLORES.value,
+        T_in=300.0,
+        P_in=90.0,
+    )
+
+    assert details["converged"] is False
+    assert any("liquid" in message for message in details["diagnostics"])

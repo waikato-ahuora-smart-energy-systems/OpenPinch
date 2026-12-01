@@ -677,6 +677,17 @@ class MultiStageSteamTurbine:
                 "are from the last iteration."
             )
         diagnostics.extend(_varbanov_band_diagnostics(state.model, state.w_k[1:]))
+        # Above the critical pressure there is no liquid-vapour boundary.
+        if P_in < _P_CRITICAL and T_in <= Tsat_p(P_in) + tol:
+            # Below saturation at the inlet pressure the "steam" is liquid
+            # water, which no turbine expands (review finding 24).
+            diagnostics.append(
+                f"The turbine inlet, {T_in:g} degC at {P_in:g} bar, is at or "
+                f"below saturation ({Tsat_p(P_in):.1f} degC): it is liquid "
+                "water, not steam, so the work target is not a turbine's. "
+                "Raise POWER_TURB_T_IN or lower POWER_TURB_P_IN."
+            )
+            converged = False
         limited = [m for _j, m in sorted(state.limit_messages.items()) if m]
         if limited:
             diagnostics.extend(limited)
