@@ -1144,23 +1144,29 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
     for index, boundary in enumerate(hot.breakpoints):
         point = smooth_clip(boundary, h_out, h_in, hot.rounding_widths[index])
         given = a * (hot.heat(point) - hot.heat(h_in))
-        partner = owner._var(
-            f"bh{index}{tag}", _midpoint(cold), cold.lowest, cold.highest
-        )
+        at = _start_clip(boundary, h_out, h_in)
+        start = _midpoint(cold)
+        partner = owner._var(f"bh{index}{tag}", start, cold.lowest, cold.highest)
         owner._equal(b * (cold.heat(partner) - cold.heat(c_in)), q - given)
         owner._at_least(point - partner, dt)
         if sized:
-            approach = _approach_var(owner, f"dh{index}{tag}", dt)
+            approach = _approach_var(
+                owner, f"dh{index}{tag}", dt, None if at is None else at - start
+            )
             owner._equal(approach, point - partner)
             hot_bounds.append((given, approach))
     for index, boundary in enumerate(cold.breakpoints):
         point = smooth_clip(boundary, c_in, c_out, cold.rounding_widths[index])
         received = b * (cold.heat(point) - cold.heat(c_in))
-        partner = owner._var(f"bc{index}{tag}", _midpoint(hot), hot.lowest, hot.highest)
+        at = _start_clip(boundary, c_in, c_out)
+        start = _midpoint(hot)
+        partner = owner._var(f"bc{index}{tag}", start, hot.lowest, hot.highest)
         owner._equal(a * (hot.heat(partner) - hot.heat(h_in)), q - received)
         owner._at_least(partner - point, dt)
         if sized:
-            approach = _approach_var(owner, f"dc{index}{tag}", dt)
+            approach = _approach_var(
+                owner, f"dc{index}{tag}", dt, None if at is None else start - at
+            )
             owner._equal(approach, partner - point)
             cold_bounds.append((q - received, approach))
     if not sized:
@@ -1168,11 +1174,35 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
     return hot_bounds, cold_bounds
 
 
-def _approach_var(owner, name: str, dt: float):
+def _approach_var(owner, name: str, dt: float, start: float | None = None):
     """The approach at a boundary inside an exchanger, bounded at zero so the
-    slice LMTDs stay real while the solver moves."""
+    slice LMTDs stay real while the solver moves. It starts where the
+    temperatures around it start (``start``) when that is positive, so its
+    equation holds at the start."""
 
-    return owner._var(name, max(float(dt), 1.0), 0.0, None)
+    value = start if start is not None and start > 0.0 else max(float(dt), 1.0)
+    return owner._var(name, value, 0.0, None)
+
+
+def _start_clip(boundary: float, low, high) -> float | None:
+    """``boundary`` clipped between the start values of ``low`` and ``high``
+    (numbers or solver variables); ``None`` when one has no start value."""
+
+    lower, upper = _start_of(low), _start_of(high)
+    if lower is None or upper is None:
+        return None
+    lower, upper = sorted((lower, upper))
+    return min(max(float(boundary), lower), upper)
+
+
+def _start_of(value) -> float | None:
+    """The start value of a number or solver variable; ``None`` for an
+    expression, which has none of its own."""
+
+    try:
+        return _numeric(value)
+    except (TypeError, ValueError, AttributeError, IndexError):
+        return None
 
 
 def _segments(profile: ThermalProfile) -> list[tuple[float, float, float]]:
@@ -1293,11 +1323,48 @@ def _utility_equations(owner, n: int, start: Mapping[str, Any]) -> None:
                 if match.side == HEATER
                 else (stream_side, utility_side)
             )
-            _interior_approaches(owner, f"u{e}p{n}", hot_side, cold_side, q, dt)
-        elif profile.segmented and abs(util_in - util_out) > 1e-9:
-            _linear_utility_interior(
-                owner, match, profile, stream_in, stream_out, util_in, util_out, q, dt
+            bounds = _interior_approaches(
+                owner, f"u{e}p{n}", hot_side, cold_side, q, dt
             )
+            if bounds is not None:
+                owner.slice_areas[(f"au{e}", n)] = _slice_area(
+                    owner,
+                    _segments(hot_side[0]),
+                    _segments(cold_side[0]),
+                    q,
+                    (theta_1, theta_2),
+                    *bounds,
+                )
+        elif profile.segmented and (
+            abs(util_in - util_out) > 1e-9 or owner.minimisation_goal in _SIZED_GOALS
+        ):
+            bounds = _linear_utility_interior(
+                owner,
+                match,
+                profile,
+                stream_in,
+                stream_out,
+                util_in,
+                util_out,
+                q,
+                dt,
+                tag=f"u{e}p{n}",
+            )
+            if bounds is not None:
+                utility = [
+                    (
+                        min(util_in, util_out),
+                        max(util_in, util_out),
+                        _utility_htc(owner, n, match),
+                    )
+                ]
+                stream = _segments(profile)
+                hot, cold = (
+                    (utility, stream) if match.side == HEATER else (stream, utility)
+                )
+                owner.slice_areas[(f"au{e}", n)] = _slice_area(
+                    owner, hot, cold, q, (theta_1, theta_2), *bounds
+                )
         theta_row.append((theta_1, theta_2))
         fraction_row.append(fraction)
         outlet_row.append(util_outlet)
@@ -1320,29 +1387,44 @@ def _start_stream_inlet(owner, n: int, e: int, start) -> float:
 
 
 def _linear_utility_interior(
-    owner, match, profile, stream_in, stream_out, util_in, util_out, q, dt
-) -> None:
+    owner, match, profile, stream_in, stream_out, util_in, util_out, q, dt, tag=""
+):
     """Approach at stream segment boundaries against a sliding utility.
 
     A constant-flow utility's temperature is linear in duty, so with ``d`` the
     stream-side duty at the boundary the utility temperature there is
     ``util_in + (util_out - util_in) * (q - d) / q``. Multiplying by ``q``
     keeps the constraint smooth and trivially true at zero duty.
+
+    When the goal sizes areas by slices, returns the stream's boundaries as
+    ``(position, approach)`` on its side, none on the utility's, for
+    ``_slice_area``; otherwise ``None``. Each approach is a variable bounded
+    at zero that ``q`` times holds the constraint's left side.
     """
 
-    for boundary, width in zip(profile.breakpoints, profile.rounding_widths):
+    sized = owner.minimisation_goal in _SIZED_GOALS
+    bounds = []
+    for index, (boundary, width) in enumerate(
+        zip(profile.breakpoints, profile.rounding_widths)
+    ):
         if match.side == HEATER:
             point = smooth_clip(boundary, stream_in, stream_out, width)
             d = profile.heat(point) - profile.heat(stream_in)
-            owner._at_least(
-                q * (util_in - point) - (util_in - util_out) * (q - d), dt * q
-            )
+            gap = q * (util_in - point) - (util_in - util_out) * (q - d)
+            position = q - d
         else:
             point = smooth_clip(boundary, stream_out, stream_in, width)
             d = profile.heat(point) - profile.heat(stream_in)
-            owner._at_least(
-                q * (point - util_in) - (util_out - util_in) * (q - d), dt * q
-            )
+            gap = q * (point - util_in) - (util_out - util_in) * (q - d)
+            position = d
+        owner._at_least(gap, dt * q)
+        if sized:
+            approach = _approach_var(owner, f"ds{index}{tag}", dt)
+            owner._equal(q * approach, gap)
+            bounds.append((position, approach))
+    if not sized:
+        return None
+    return ([], bounds) if match.side == HEATER else (bounds, [])
 
 
 def _utility_caps(owner, n: int) -> None:

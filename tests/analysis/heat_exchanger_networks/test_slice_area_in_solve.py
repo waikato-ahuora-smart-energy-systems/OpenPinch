@@ -83,3 +83,141 @@ def test_a_kinked_exchanger_is_sized_in_the_solve_by_its_slices():
     # 400 / (0.5 * 40) = 20 m2.
     solved_area = model.area_r[0].value[0]
     assert solved_area == pytest.approx(result.area, rel=0.01)
+
+
+def test_a_heater_on_a_kinked_stream_is_sized_in_the_solve_by_its_slices():
+    # C1 takes 100 kW from 60 to 110 C (CP 2), then 300 kW to 160 C (CP 6),
+    # all from steam at 200 C: the ends approach 40 and 140 K, the kink 90 K.
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "H1",
+                    "t_supply": 150.0,
+                    "t_target": 100.0,
+                    "heat_flow": 100.0,
+                },
+                {
+                    "zone": "Site",
+                    "name": "C1",
+                    "segments": [
+                        {"t_supply": 60.0, "t_target": 110.0, "heat_flow": 100.0},
+                        {"t_supply": 110.0, "t_target": 160.0, "heat_flow": 300.0},
+                    ],
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 200.0, "t_target": 199.99},
+                {"name": "CU", "type": "Cold", "t_supply": 20.0, "t_target": 20.01},
+            ],
+        }
+    )
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+    )
+    model = scipy_fixed_structure_model()(
+        name="heater",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="total area",
+        default_approach=10.0,
+    )
+
+    model.optimise()
+
+    assert model.mSuccess == 1
+    heater = model.utility_results[1]
+    assert heater.periods[0].duty == pytest.approx(400.0, abs=0.5)
+    # With U = 0.5 the slices need 11.5 m2; lumped (Chen LMTD of 40 and
+    # 140 K), 10.0 m2.
+    assert model.area_u[1].value[0] == pytest.approx(heater.area, rel=0.01)
+
+
+@pytest.mark.solver
+def test_a_segmented_utility_is_sized_in_the_solve_by_its_slices():
+    # Hot oil gives its first 50 kW from 250 to 225 C at a film coefficient
+    # of 2, the next 100 kW to 200 C at 1; C1 takes 150 kW from 60 to 160 C.
+    # Lumped, the solve sized the heater at the oil's mean coefficient (2.04
+    # m2 against 1.75 by slices). On Ipopt: the SciPy stand-in takes no step
+    # from this model's start.
+    from pyomo.environ import value
+
+    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+        FixedStructureModel,
+    )
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "H1",
+                    "t_supply": 150.0,
+                    "t_target": 100.0,
+                    "heat_flow": 100.0,
+                },
+                {
+                    "zone": "Site",
+                    "name": "C1",
+                    "t_supply": 60.0,
+                    "t_target": 160.0,
+                    "heat_flow": 150.0,
+                },
+            ],
+            "utilities": [
+                {
+                    "name": "HU",
+                    "type": "Hot",
+                    "segments": [
+                        {
+                            "t_supply": 250.0,
+                            "t_target": 225.0,
+                            "heat_flow": 50.0,
+                            "htc": 2.0,
+                        },
+                        {
+                            "t_supply": 225.0,
+                            "t_target": 200.0,
+                            "heat_flow": 100.0,
+                            "htc": 1.0,
+                        },
+                    ],
+                },
+                {"name": "CU", "type": "Cold", "t_supply": 20.0, "t_target": 20.01},
+            ],
+        }
+    )
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+    )
+    model = FixedStructureModel(
+        name="oil",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="total area",
+        default_approach=10.0,
+    )
+
+    try:
+        model.optimise(print_output=False)
+        assert model.mSuccess == 1
+        heater = model.utility_results[1]
+        assert heater.periods[0].duty == pytest.approx(150.0, abs=0.5)
+        assert value(model.area_u[1]) == pytest.approx(heater.area, rel=0.01)
+    finally:
+        model.cleanup()
