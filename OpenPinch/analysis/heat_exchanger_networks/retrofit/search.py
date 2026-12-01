@@ -1195,9 +1195,7 @@ class _Evaluator:
             )
             if any(m is None for m in modifications):
                 return None
-            modifications = self._with_slice_shortfalls(
-                modifications, solved, results
-            )
+            modifications = self._with_slice_shortfalls(modifications, solved, results)
             if self.heat_pump is not None:
                 # The machine itself, ahead of the matches that serve it:
                 # its compressor is a constant of the step.

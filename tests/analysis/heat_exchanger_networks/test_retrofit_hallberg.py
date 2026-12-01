@@ -149,3 +149,31 @@ def test_a_candidate_whose_duty_misses_its_segment_profile_is_dropped():
     )
 
     assert len(result.frontier) == 3
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@_needs_live_solver
+def test_a_held_unit_pays_for_the_slice_area_it_needs_beyond_its_installed_area():
+    problem = PinchProblem(json.loads(CASE_JSON.read_text(encoding="utf-8")))
+    installed = {e["id"]: e["area"] for kind in EXISTING.values() for e in kind}
+
+    # At the first step E1 carries a duty that needs 5,128.4 m2 by its slices
+    # against 4,303.2 m2 installed (4,518.4 with the tolerance). The search
+    # may keep it there, but prices the slice area beyond the tolerance
+    # (review finding 2, decided 2026-12-01). Seen failing on develop at
+    # 1d1bdac4, where E1 was priced no addition.
+    result = problem.design.retrofit(
+        EXISTING, max_modifications=1, area_tolerance=0.05, area_addition_cost=8650.0
+    )
+
+    for design in result.frontier:
+        added: dict[str, float] = {}
+        for m in design.modifications:
+            added[m.exchanger_id] = added.get(m.exchanger_id, 0.0) + m.added_area
+        for e in design.network.exchangers:
+            if e.exchanger_id in installed and e.segment_design_area is not None:
+                usable = installed[e.exchanger_id] * 1.05 + added.get(
+                    e.exchanger_id, 0.0
+                )
+                assert e.segment_design_area <= usable + 1e-6, e.exchanger_id
