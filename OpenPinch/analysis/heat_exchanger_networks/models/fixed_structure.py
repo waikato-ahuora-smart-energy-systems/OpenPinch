@@ -109,7 +109,9 @@ class FixedStructureSpec:
     # goal: (duty, theta_1, theta_2, required area or None). Rating caps duty
     # by area * factor * U * Chen-LMTD, the factor making the installed area
     # carry its design duty: required area / Chen area at that point, or
-    # exact over Chen LMTD when no required area is given.
+    # exact over Chen LMTD when no required area is given. A point with
+    # slices adds a fifth field, their area at Chen's LMTD, and a unit capped
+    # on its slices takes required over that as its factor.
     recovery_design_points: Mapping[int, Mapping[int, tuple]] = field(
         default_factory=dict
     )
@@ -1536,13 +1538,27 @@ def _design_factor(point, coefficient: float) -> float:
 
     if point is None:
         return 1.0
-    duty, theta_1, theta_2, required = point
+    duty, theta_1, theta_2, required = point[:4]
     if duty <= 0.0 or min(theta_1, theta_2) <= 0.0:
         return 1.0
     chen = chen_lmtd(theta_1, theta_2)
     if required:
         return duty / (float(coefficient) * chen) / float(required)
     return exact_lmtd(theta_1, theta_2) / chen
+
+
+def _slice_factor(point) -> float:
+    """A slice cap's factor at a unit's design point: its recorded slice
+    area (exact LMTD) over the same slices' area at Chen's LMTD, which the
+    solve sizes by, so the installed area carries the design duty; 1 without
+    both."""
+
+    if point is None or len(point) < 5:
+        return 1.0
+    required, chen = point[3], point[4]
+    if not required or not chen:
+        return 1.0
+    return float(required) / float(chen)
 
 
 def _cap_installed(
@@ -1561,7 +1577,8 @@ def _cap_installed(
     for n in range(owner.N_periods):
         sliced = None if slices is None else slices[n]
         if sliced is not None:
-            caps.append((owner._at_least(capacity, sliced), 1.0, None))
+            factor = _slice_factor(design.get(n))
+            caps.append((owner._at_least(capacity, factor * sliced), factor, None))
             continue
         factor = _design_factor(design.get(n), coefficients[n]) * coefficients[n]
         constraint = owner._at_least(

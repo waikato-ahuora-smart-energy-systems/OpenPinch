@@ -66,6 +66,7 @@ from .models.fixed_structure import (
     FixedStructureSpec,
     RecoveryMatch,
     UtilityMatch,
+    chen_lmtd,
 )
 from .prepared_problem import SynthesisProblem
 from .reporting.verification import _TEMPERATURE_ABS_TOL, verify_network_feasibility
@@ -943,8 +944,10 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
     ``(duty, theta_1, theta_2, required area or None)``: the end approaches
     are the recorded ones, else follow from the inlet and outlet temperatures
     (counter-current); the required area is the period's segment slice area
-    when the exchanger has slices. Periods the solver arrays lack are left
-    out, as are periods with no approaches.
+    when the exchanger has slices, and the point then adds a fifth field, the
+    same slices' area at Chen's LMTD, which calibrates the model's slice cap.
+    Periods the solver arrays lack are left out, as are periods with no
+    approaches.
     """
     slice_areas = exchanger.segment_area_by_period
     points: dict[int, tuple] = {}
@@ -966,12 +969,33 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             thetas = (source_in - sink_out, source_out - sink_in)
         if len(thetas) < 2:
             continue
-        points[int(index)] = (
+        point = (
             float(state.duty),
             float(thetas[0]),
             float(thetas[1]),
             slice_areas.get(str(state.period_id)),
         )
+        pieces = [
+            piece
+            for piece in exchanger.segment_area_contributions
+            if str(piece.period) == str(state.period_id)
+        ]
+        if pieces:
+            # The same slices at Chen's LMTD, which the solve sizes them by.
+            point += (
+                sum(
+                    piece.duty
+                    / (
+                        piece.overall_htc
+                        * chen_lmtd(
+                            piece.hot_inlet_temperature - piece.cold_outlet_temperature,
+                            piece.hot_outlet_temperature - piece.cold_inlet_temperature,
+                        )
+                    )
+                    for piece in pieces
+                ),
+            )
+        points[int(index)] = point
     return points
 
 

@@ -15,6 +15,8 @@ from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
     FixedStructureSpec,
     RecoveryMatch,
     UtilityMatch,
+    chen_lmtd,
+    exact_lmtd,
 )
 from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
     problem_to_solver_arrays,
@@ -116,6 +118,41 @@ def test_a_rated_kinked_exchanger_carries_what_its_slices_fit_in_its_area():
     # The solve sizes each slice at Chen's LMTD, the report at the exact one:
     # about 1e-4 apart here (25.0027 m2 reported at the cap).
     assert match.required_area <= 25.0 * (1.0 + 1e-3)
+
+
+def test_a_kinked_exchanger_rated_at_its_design_area_carries_its_design_duty():
+    # At 400 kW the slices are 100 kW from 40 to 15 K and 300 kW from 15 to
+    # 40 K, U = 0.5: 31.39 m2 at the exact LMTD, 0.12 % more at Chen's. A
+    # design point carries both, so the cap is calibrated to carry the design
+    # duty; uncalibrated it carried 399.96 kW, and on CI's Linux a designed
+    # condensing-stream network could not be rated at all.
+    exact = 400.0 / (0.5 * exact_lmtd(40.0, 15.0))
+    chen = 400.0 / (0.5 * chen_lmtd(40.0, 15.0))
+    arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+        recovery_areas={0: exact},
+        utility_areas={0: 1000.0, 1: 1000.0},
+        recovery_design_points={0: {0: (400.0, 40.0, 40.0, exact, chen)}},
+    )
+    model = scipy_fixed_structure_model()(
+        name="rated",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="rating",
+        default_approach=10.0,
+    )
+
+    model.optimise()
+
+    assert model.mSuccess == 1
+    assert model.recovery_results[0].periods[0].duty == pytest.approx(400.0, abs=0.01)
 
 
 def test_a_retrofitted_kinked_exchanger_adds_the_area_its_slices_need():
