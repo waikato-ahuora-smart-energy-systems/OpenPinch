@@ -1120,7 +1120,7 @@ def _recovery_equations(owner, n: int, start: Mapping[str, Any]) -> None:
 
 
 # Goals whose areas are sized by slices on segmented streams.
-_SIZED_GOALS = frozenset({"total area", "total cost", "rating"})
+_SIZED_GOALS = frozenset({"total area", "total cost", "rating", "retrofit"})
 
 
 def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
@@ -1639,6 +1639,10 @@ def _retrofit_areas(owner) -> None:
             (installed * widen + added) * enhancement,
             points.get(index, {}),
             *terms,
+            slices=[
+                owner.slice_areas.get((f"{tag}{index}", n))
+                for n in range(owner.N_periods)
+            ],
         )
         # Per period, the cap's factor per m2 (design calibration times U)
         # and end approaches, to compare with verification's sizing.
@@ -2061,7 +2065,8 @@ def _area_values(owner) -> dict[tuple[str, int], float] | None:
     """Each installed unit's area value, keyed ``(side, index)``: what
     one more m2 of installed area would save in the objective ($/y per m2),
     the sum over periods of its cap's dual times the cap's slope in area.
-    ``None`` when the solver reported no duals."""
+    A cap on slices (``thetas`` ``None``) is in m2 already, so its slope is
+    its factor. ``None`` when the solver reported no duals."""
 
     read = getattr(owner.m, "dual", None)
     if read is None:
@@ -2073,6 +2078,9 @@ def _area_values(owner) -> dict[tuple[str, int], float] | None:
             dual = read(constraint)
             if dual is None:
                 return None
+            if thetas is None:
+                total += abs(dual) * float(factor)
+                continue
             theta_1, theta_2 = (max(_numeric(t), 1e-6) for t in thetas)
             total += abs(dual) * float(factor) * chen_lmtd(theta_1, theta_2)
         values[key] = total
