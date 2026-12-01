@@ -2201,7 +2201,11 @@ def _reported_area(
 
     goal = owner.minimisation_goal
     if goal == "rating":
-        return float(installed[index]), 0.0
+        # A slice cap keeps room for the solver's rounded kinks, so the exact
+        # slices can need a little more than installed; an exchanger may not
+        # have less area than its slices.
+        sliced = [p.required_area for p in periods if p.active and p.slices]
+        return max([float(installed[index]), *sliced]), 0.0
     if goal == "retrofit" and index in installed:
         added_areas = owner.added_area_r if side == "recovery" else owner.added_area_u
         added = max(0.0, _numeric(added_areas[index]))

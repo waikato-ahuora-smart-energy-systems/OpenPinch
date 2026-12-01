@@ -327,6 +327,40 @@ def test_a_small_kinked_exchanger_beside_a_large_stream_is_sized_by_its_slices()
     assert model.area_r[0].value[0] == pytest.approx(result.area, rel=0.01)
 
 
+def test_a_rated_unit_reports_at_least_its_slice_area():
+    # A cap calibrated at a design point keeps room for the solver's rounded
+    # kinks, so the exact slices at the rated duty can need a little more
+    # than installed (25.25 m2 against 25 here). A network's exchanger may
+    # not have less area than its slices: on CI's Linux a rated
+    # condensing-stream network failed that check (review of #585).
+    arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+        recovery_areas={0: 25.0},
+        utility_areas={0: 1000.0, 1: 1000.0},
+        recovery_design_points={0: {0: (380.0, 45.0, 43.3, 25.0, 25.0)}},
+    )
+    model = scipy_fixed_structure_model()(
+        name="rated",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="rating",
+        default_approach=10.0,
+    )
+
+    model.optimise()
+
+    assert model.mSuccess == 1
+    result = model.recovery_results[0]
+    assert result.area >= result.periods[0].required_area - 1e-9
+
+
 def test_a_retrofit_slice_caps_slope_in_installed_area_leaves_out_its_factor():
     # The calibrated cap is capacity >= factor * slices: one more m2 installed
     # moves it by the widening (and enhancement) alone, so the area value the
