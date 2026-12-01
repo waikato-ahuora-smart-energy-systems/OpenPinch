@@ -1235,6 +1235,11 @@ def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bo
 
     width = float(owner.duty_tolerance)
     theta_1, theta_2 = ends
+    # Each boundary's position is a variable: every cell it bounds reads it,
+    # and repeating its heat expression there made each solver iteration
+    # many times dearer (a Hallberg retrofit step took 257 s, not 6 s).
+    hot_bounds = [(_position_var(owner, p), d) for p, d in hot_bounds]
+    cold_bounds = [(_position_var(owner, p), d) for p, d in cold_bounds]
     hot_marks = [(0.0, theta_1), *hot_bounds, (q, theta_2)]
     cold_marks = [(0.0, theta_1), *reversed(cold_bounds), (q, theta_2)]
     terms = []
@@ -1244,14 +1249,32 @@ def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bo
             if hot_high <= cold_low:
                 continue
             (c0, dc0), (c1, dc1) = cold_marks[j], cold_marks[j + 1]
-            start = c0 + _smooth_max0(h0 - c0, width)
-            end = h1 - _smooth_max0(h1 - c1, width)
+            # Both sides share the ends (0 and ``q``): there the overlap
+            # starts or stops exactly, with no smoothing to take off.
+            if h0 is c0:
+                start, first = h0, dh0
+            else:
+                start = c0 + _smooth_max0(h0 - c0, width)
+                first = dc0 + _smooth_step(h0 - c0, width) * (dh0 - dc0)
+            if h1 is c1:
+                end, last = h1, dh1
+            else:
+                end = h1 - _smooth_max0(h1 - c1, width)
+                last = dc1 + _smooth_step(c1 - h1, width) * (dh1 - dc1)
             length = _smooth_max0(end - start, width)
-            first = dc0 + _smooth_step(h0 - c0, width) * (dh0 - dc0)
-            last = dc1 + _smooth_step(c1 - h1, width) * (dh1 - dc1)
             overall = _overall(hot_htc, cold_htc)
             terms.append(length / (overall * chen_lmtd(first, last)))
     return _sum(terms)
+
+
+def _position_var(owner, position):
+    """``position`` held by a variable of its own; a number stays as it is."""
+
+    if isinstance(position, int | float):
+        return position
+    held = owner._var("slice_position", 0.0, None, None)
+    owner._equal(held, position)
+    return held
 
 
 def _smooth_max0(x, width: float):
