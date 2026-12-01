@@ -965,8 +965,29 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             state.sink_inlet_temperature,
             state.sink_outlet_temperature,
         )
-        if len(thetas) < 2 and None not in temperatures:
-            source_in, source_out, sink_in, sink_out = temperatures
+        pieces = [
+            piece
+            for piece in exchanger.segment_area_contributions
+            if str(piece.period) == str(state.period_id)
+        ]
+        # A missing endpoint comes from the slices, which span the exchanger
+        # (its source is the hot side); they are cut on the exact profiles,
+        # so the point flags it for the model to map back to its rounded
+        # curve.
+        filled = temperatures
+        if pieces:
+            spans = (
+                max(piece.hot_inlet_temperature for piece in pieces),
+                min(piece.hot_outlet_temperature for piece in pieces),
+                min(piece.cold_inlet_temperature for piece in pieces),
+                max(piece.cold_outlet_temperature for piece in pieces),
+            )
+            filled = tuple(
+                span if recorded is None else recorded
+                for recorded, span in zip(temperatures, spans)
+            )
+        if len(thetas) < 2 and None not in filled:
+            source_in, source_out, sink_in, sink_out = filled
             thetas = (source_in - sink_out, source_out - sink_in)
         if len(thetas) < 2:
             continue
@@ -976,27 +997,9 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             float(thetas[1]),
             slice_areas.get(str(state.period_id)),
         )
-        pieces = [
-            piece
-            for piece in exchanger.segment_area_contributions
-            if str(piece.period) == str(state.period_id)
-        ]
         if pieces:
-            # A missing endpoint comes from the slices, which span the
-            # exchanger (its source is the hot side); they are cut on the
-            # exact profiles, so the point flags it for the model to map back
-            # to its rounded curve.
-            spans = (
-                max(piece.hot_inlet_temperature for piece in pieces),
-                min(piece.hot_outlet_temperature for piece in pieces),
-                min(piece.cold_inlet_temperature for piece in pieces),
-                max(piece.cold_outlet_temperature for piece in pieces),
-            )
             point += (
-                *(
-                    float(span if recorded is None else recorded)
-                    for recorded, span in zip(temperatures, spans)
-                ),
+                *(float(t) for t in filled),
                 state.source_split_fraction,
                 state.sink_split_fraction,
                 tuple(recorded is None for recorded in temperatures),
