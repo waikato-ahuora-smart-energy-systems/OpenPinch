@@ -944,9 +944,11 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
     are the recorded ones, else follow from the inlet and outlet temperatures
     (counter-current); the required area is the period's segment slice area
     when the exchanger has slices, and the point then adds the source and
-    sink inlet and outlet temperatures and split fractions, from which the
-    model rebuilds its own slices there to calibrate its slice cap. Periods
-    the solver arrays lack are left out, as are periods with no approaches.
+    sink inlet and outlet temperatures (the slices' extremes when the state
+    records none; the source is the hot side) and split fractions, from which
+    the model rebuilds its own slices there to calibrate its slice cap.
+    Periods the solver arrays lack are left out, as are periods with no
+    approaches.
     """
     slice_areas = exchanger.segment_area_by_period
     points: dict[int, tuple] = {}
@@ -979,7 +981,15 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             for piece in exchanger.segment_area_contributions
             if str(piece.period) == str(state.period_id)
         ]
-        if pieces and None not in temperatures:
+        if pieces and None in temperatures:
+            # The slices span the exchanger; its source is the hot side.
+            temperatures = (
+                max(piece.hot_inlet_temperature for piece in pieces),
+                min(piece.hot_outlet_temperature for piece in pieces),
+                min(piece.cold_inlet_temperature for piece in pieces),
+                max(piece.cold_outlet_temperature for piece in pieces),
+            )
+        if pieces:
             # What the model rebuilds its own slices from at this point.
             point += (
                 *(float(t) for t in temperatures),

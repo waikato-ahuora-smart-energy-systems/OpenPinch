@@ -418,6 +418,78 @@ def test_a_slice_area_is_rebuilt_with_an_outlet_at_a_kink():
     assert rebuilt == pytest.approx(model.area_r[0].value[0], rel=1e-5)
 
 
+def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
+    # H1 splits between C1 and C2 in one stage. A record need not carry the
+    # split fractions; taken as 1 the rebuilt areas were 30 % off the
+    # solver's. Each side's flow fraction follows from its recorded inlet
+    # and outlet and the duty, as the solve's heat balance holds it.
+    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "H1",
+                    "segments": [
+                        {"t_supply": 200.0, "t_target": 150.0, "heat_flow": 100.0},
+                        {"t_supply": 150.0, "t_target": 100.0, "heat_flow": 300.0},
+                    ],
+                },
+                {
+                    "zone": "Site",
+                    "name": "C1",
+                    "t_supply": 60.0,
+                    "t_target": 110.0,
+                    "heat_flow": 200.0,
+                },
+                {
+                    "zone": "Site",
+                    "name": "C2",
+                    "t_supply": 70.0,
+                    "t_target": 120.0,
+                    "heat_flow": 150.0,
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 250.0, "t_target": 249.99},
+                {"name": "CU", "type": "Cold", "t_supply": 20.0, "t_target": 20.01},
+            ],
+        }
+    )
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    cold = arrays.axis_maps["cold_process_streams"]
+    c1 = next(i for name, i in cold.items() if name.endswith("C1"))
+    c2 = next(i for name, i in cold.items() if name.endswith("C2"))
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(
+            RecoveryMatch(hot=0, cold=c1, stage=0),
+            RecoveryMatch(hot=0, cold=c2, stage=0),
+        ),
+        utilities=(UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),),
+    )
+    model = scipy_fixed_structure_model()(
+        name="sized",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="total area",
+        default_approach=10.0,
+    )
+    model.optimise()
+
+    for r in range(2):
+        period = model.recovery_results[r].periods[0]
+        point = (period.duty, *period.approach, period.required_area)
+        point += (period.source_inlet, period.source_outlet)
+        point += (period.sink_inlet, period.sink_outlet, None, None)
+
+        rebuilt = fixed_structure._design_slice_area(model, ("recovery", r), 0, point)
+
+        assert rebuilt == pytest.approx(model.area_r[r].value[0], rel=1e-5)
+
+
 def test_a_heaters_slice_area_is_rebuilt_from_a_solved_point():
     # As for a recovery match: a heater on the kinked cold stream, from steam
     # at 200 C, whose temperature runs linearly in duty.

@@ -1312,11 +1312,20 @@ def _design_slice_area(owner, unit, n: int, point) -> float | None:
     if side != "recovery":
         return _design_utility_slice_area(owner, index, n, point)
     match = owner.spec.recovery[index]
+    hot, cold = owner.hot_profiles[n][match.hot], owner.cold_profiles[n][match.cold]
+    duty = float(point[0])
+
+    def fraction(profile, inlet, outlet, recorded) -> float:
+        # Each side's flow fraction is the duty over its rounded heat from
+        # inlet to outlet, as the solve's balance holds it; a record need
+        # not carry its split.
+        span = abs(_rounded_heat(profile, outlet) - _rounded_heat(profile, inlet))
+        return duty / span if span > 1e-9 else float(recorded or 1.0)
+
+    a = fraction(hot, float(point[4]), float(point[5]), point[8])
+    b = fraction(cold, float(point[6]), float(point[7]), point[9])
     return _design_pair_slice_area(
-        owner,
-        (owner.hot_profiles[n][match.hot], float(point[8] or 1.0), float(point[4])),
-        (owner.cold_profiles[n][match.cold], float(point[9] or 1.0), float(point[6])),
-        float(point[0]),
+        owner, (hot, a, float(point[4])), (cold, b, float(point[6])), duty
     )
 
 
