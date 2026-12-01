@@ -285,7 +285,14 @@ def _work_SunModel(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, t_type=1):
     h_out = h_in - w_act / m  # fluid work; mechanical losses act on the shaft
 
     if h_out <= h_sat + tol and t_type_key == "BPST":
-        w_act = _work_SunModel(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, "CT")
+        # A wet back-pressure exit is a condensing turbine's case, but the
+        # condensing coefficients hold only near vacuum exhausts: at a few
+        # bar they change sign. Their prediction is taken only when it is a
+        # turbine's (an efficiency above 0 and at most 1); otherwise the
+        # back-pressure coefficients' own stands (review finding 5).
+        w_ct = _work_SunModel(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, "CT")
+        if 0.0 < w_ct <= m * dh_is:
+            w_act = w_ct
     return w_act
 
 
