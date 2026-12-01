@@ -35,3 +35,18 @@ def test_an_enhanced_unit_needs_its_slice_area_divided_by_its_factor():
     )
 
     assert shortfalls == {}
+
+
+def test_a_shortfall_the_existing_network_already_has_is_not_priced():
+    # Depth zero is the existing network as it runs: what its own slices
+    # need beyond installed is the baseline, and only a design's shortfall
+    # beyond it is an addition (raised by the review of #584).
+    shortfalls = slice_area_shortfalls(
+        needed={"E1": 160.0, "E2": 130.0},
+        installed={"E1": 100.0, "E2": 100.0},
+        added={},
+        tolerance=0.0,
+        baseline={"E1": 50.0, "E2": 40.0},
+    )
+
+    assert shortfalls == pytest.approx({"E1": 10.0})

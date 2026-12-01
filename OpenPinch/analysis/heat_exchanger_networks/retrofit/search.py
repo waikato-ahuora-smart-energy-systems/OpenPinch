@@ -972,6 +972,9 @@ class _Evaluator:
             self.arrays = with_loop_utilities(self.arrays, self.loops)
         # Savings are measured against the existing network: the first
         # design solved, or with a heat pump step the base search's.
+        # Each unit's slice shortfall in the existing network (depth zero),
+        # which runs as it is (``slice_area_shortfalls``'s baseline).
+        self.slice_baseline: dict[str, float] = {}
         self.base_utility_cost: float | None = (
             None if heat_pump is None else float(heat_pump.base.utility_cost)
         )
@@ -1196,7 +1199,7 @@ class _Evaluator:
             if any(m is None for m in modifications):
                 return None
             modifications = self._with_slice_shortfalls(
-                modifications, solved, results, state.enhanced
+                modifications, solved, results, state
             )
             if modifications is None:
                 return None
@@ -1576,14 +1579,17 @@ class _Evaluator:
         modifications,
         solved: HeatExchangerNetwork,
         results,
-        enhanced: frozenset[str] = frozenset(),
+        state: _State,
     ) -> tuple | None:
         """``modifications`` with the slice area each existing unit needs
         beyond its installed area, tolerance and added area priced as an
         area addition: added to the unit's own area addition when it has
         one, else as one more (``slice_area_shortfalls``). ``None`` when a
         unit's added area would then exceed ``max_added_area_fraction`` of
-        its installed area: the design is not allowed."""
+        its installed area: the design is not allowed. The existing network
+        (no moves) is left as it is and its shortfalls become the baseline.
+        """
+        enhanced = state.enhanced
 
         shortfalls = slice_area_shortfalls(
             {
@@ -1603,7 +1609,11 @@ class _Evaluator:
                 for unit, factor in (self.settings.enhancement_factors or {}).items()
                 if unit in enhanced
             },
+            None if not state.moves else self.slice_baseline,
         )
+        if not state.moves:
+            self.slice_baseline = shortfalls
+            return modifications
         if not shortfalls:
             return modifications
         fraction = self.settings.max_added_area_fraction
@@ -1717,13 +1727,16 @@ def slice_area_shortfalls(
     added: Mapping[str, float],
     tolerance: float,
     factors: Mapping[str, float] | None = None,
+    baseline: Mapping[str, float] | None = None,
 ) -> dict[str, float]:
     """Area (m2) each existing unit's slices need beyond what it may use.
 
     ``needed`` is each unit's slice design area (``None`` without slices),
     ``installed`` its installed area and ``added`` the area the design adds
     to it. ``factors`` holds an enhanced unit's enhancement factor, which
-    multiplies its capacity, so its slice area is divided by it. A unit may
+    multiplies its capacity, so its slice area is divided by it. ``baseline``
+    holds the shortfall each unit already has in the existing network, which
+    runs as it is: only a shortfall beyond it counts. A unit may
     use its installed area widened by ``tolerance`` plus what is added;
     slice area beyond that is a shortfall the design must add and pay for
     (review finding 2, decided 2026-12-01). Shortfalls below
@@ -1738,8 +1751,9 @@ def slice_area_shortfalls(
         usable = float(installed[unit]) * (1.0 + tolerance) + float(
             added.get(unit, 0.0)
         )
-        if float(area) - usable >= _MIN_ADDED_AREA:
-            shortfalls[unit] = float(area) - usable
+        short = float(area) - usable - float((baseline or {}).get(unit, 0.0))
+        if short >= _MIN_ADDED_AREA:
+            shortfalls[unit] = short
     return shortfalls
 
 
