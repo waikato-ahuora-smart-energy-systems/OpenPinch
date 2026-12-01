@@ -41,7 +41,10 @@ Heat exchanger network synthesis
   slices must fit its installed area plus what the design adds, so the
   added area the solve prices covers them: on Hallberg and Scribner's
   example 2, E1 had carried a duty its slices needed 5,128.4 m2 for
-  against 4,303.2 m2 installed, with no area addition. Designs on
+  against 4,303.2 m2 installed, with no area addition. A designed network
+  rated again keeps its design: each exchanger's cap is calibrated at its
+  design point against the solver's own slices there, whose rounded kinks
+  put them a few tenths of a percent from the exact ones. Designs on
   segmented cases change; unsegmented cases solve the same model as
   before (review finding 2, decided 2026-12-01).
 
