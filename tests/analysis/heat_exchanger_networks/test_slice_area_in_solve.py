@@ -1,0 +1,85 @@
+"""The fixed-structure solve sizes a segmented exchanger by its slices
+(review finding 2, decided 2026-12-01: exact slices in every goal).
+
+The solve sized each exchanger as one lumped unit (mean film coefficients and
+the Chen LMTD of its end approaches) and only the report cut it into slices,
+so on a segmented stream the area it minimised was not the area it reported.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+    FixedStructureSpec,
+    RecoveryMatch,
+    UtilityMatch,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+    problem_to_solver_arrays,
+)
+from tests.support.scipy_nlp import scipy_fixed_structure_model
+
+
+def _kinked_problem() -> PinchProblem:
+    """H1 gives 100 kW from 200 to 150 C (CP 2), then 300 kW to 100 C (CP 6);
+    C1 takes 400 kW from 60 to 160 C (CP 4). Counter-current, the ends both
+    approach 40 K but the kink pinches at 15 K inside the exchanger."""
+    return PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "H1",
+                    "segments": [
+                        {"t_supply": 200.0, "t_target": 150.0, "heat_flow": 100.0},
+                        {"t_supply": 150.0, "t_target": 100.0, "heat_flow": 300.0},
+                    ],
+                },
+                {
+                    "zone": "Site",
+                    "name": "C1",
+                    "t_supply": 60.0,
+                    "t_target": 160.0,
+                    "heat_flow": 400.0,
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 250.0, "t_target": 249.99},
+                {"name": "CU", "type": "Cold", "t_supply": 20.0, "t_target": 20.01},
+            ],
+        }
+    )
+
+
+def test_a_kinked_exchanger_is_sized_in_the_solve_by_its_slices():
+    arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+    )
+    model = scipy_fixed_structure_model()(
+        name="slices",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="total area",
+        default_approach=10.0,
+        # No heating: the match takes all 400 kW.
+        max_hot_utility=0.0,
+    )
+
+    model.optimise()
+
+    assert model.mSuccess == 1
+    result = model.recovery_results[0]
+    assert result.periods[0].duty == pytest.approx(400.0, abs=0.5)
+    # With U = 0.5 the slices need 400 / (0.5 * 25.49) = 31.4 m2; lumped,
+    # 400 / (0.5 * 40) = 20 m2.
+    solved_area = model.area_r[0].value[0]
+    assert solved_area == pytest.approx(result.area, rel=0.01)

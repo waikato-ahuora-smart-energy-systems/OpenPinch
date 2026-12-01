@@ -825,6 +825,9 @@ def build_fixed_structure_equations(owner) -> None:
         "utility_outlet",
     ):
         setattr(owner, name, [])
+    # Each segmented unit's slice area by (area name, period), for the goals
+    # that size areas (``_slice_area``).
+    owner.slice_areas = {}
     for n in range(owner.N_periods):
         start = initial_point(owner, n)
         _period_variables(owner, n, start)
@@ -1081,7 +1084,7 @@ def _recovery_equations(owner, n: int, start: Mapping[str, Any]) -> None:
         owner._equal(theta_1, th_in - t_cy)
         owner._equal(theta_2, t_hx - tc_in)
         if not _recovery_off(owner, n, match):
-            _interior_approaches(
+            bounds = _interior_approaches(
                 owner,
                 f"r{r}p{n}",
                 (hot, x, th_in, t_hx),
@@ -1089,6 +1092,15 @@ def _recovery_equations(owner, n: int, start: Mapping[str, Any]) -> None:
                 q,
                 dt,
             )
+            if bounds is not None:
+                owner.slice_areas[(f"ar{r}", n)] = _slice_area(
+                    owner,
+                    _segments(hot),
+                    _segments(cold),
+                    q,
+                    (theta_1, theta_2),
+                    *bounds,
+                )
         x_row.append(x)
         y_row.append(y)
         hx_row.append(t_hx)
@@ -1107,17 +1119,28 @@ def _recovery_equations(owner, n: int, start: Mapping[str, Any]) -> None:
             owner._equal(_sum([y_row[r] for r in branches]), 1.0)
 
 
-def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float) -> None:
+# Goals whose areas are sized by slices on segmented streams.
+_SIZED_GOALS = frozenset({"total area", "total cost"})
+
+
+def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
     """Minimum approach at segment boundaries inside a counter-current match.
 
     Each side is ``(profile, flow fraction, inlet, outlet)``. A boundary of one
     side is clipped (smoothly) into that side's temperature range; the other
     side's temperature at the same duty position follows from its heat
     balance and must stay ``dt`` away.
+
+    When the goal sizes areas by slices, returns each side's boundaries as
+    ``(position, approach)`` for ``_slice_area``; otherwise ``None``.
     """
 
     hot, a, h_in, h_out = hot_side
     cold, b, c_in, c_out = cold_side
+    sized = owner.minimisation_goal in _SIZED_GOALS and (
+        hot.segmented or cold.segmented
+    )
+    hot_bounds, cold_bounds = [], []
     for index, boundary in enumerate(hot.breakpoints):
         point = smooth_clip(boundary, h_out, h_in, hot.rounding_widths[index])
         given = a * (hot.heat(point) - hot.heat(h_in))
@@ -1126,12 +1149,95 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float) -> 
         )
         owner._equal(b * (cold.heat(partner) - cold.heat(c_in)), q - given)
         owner._at_least(point - partner, dt)
+        if sized:
+            approach = _approach_var(owner, f"dh{index}{tag}", dt)
+            owner._equal(approach, point - partner)
+            hot_bounds.append((given, approach))
     for index, boundary in enumerate(cold.breakpoints):
         point = smooth_clip(boundary, c_in, c_out, cold.rounding_widths[index])
         received = b * (cold.heat(point) - cold.heat(c_in))
         partner = owner._var(f"bc{index}{tag}", _midpoint(hot), hot.lowest, hot.highest)
         owner._equal(a * (hot.heat(partner) - hot.heat(h_in)), q - received)
         owner._at_least(partner - point, dt)
+        if sized:
+            approach = _approach_var(owner, f"dc{index}{tag}", dt)
+            owner._equal(approach, partner - point)
+            cold_bounds.append((q - received, approach))
+    if not sized:
+        return None
+    return hot_bounds, cold_bounds
+
+
+def _approach_var(owner, name: str, dt: float):
+    """The approach at a boundary inside an exchanger, bounded at zero so the
+    slice LMTDs stay real while the solver moves."""
+
+    return owner._var(name, max(float(dt), 1.0), 0.0, None)
+
+
+def _segments(profile: ThermalProfile) -> list[tuple[float, float, float]]:
+    """``profile``'s segments as ``(lowest, highest, film coefficient)``, in
+    the order a counter-current exchanger meets them from its hot inlet end:
+    a hot stream's from its supply, a cold stream's from its target."""
+
+    segments = [
+        (min(a, b), max(a, b), h)
+        for a, b, h in zip(profile.t_in, profile.t_out, profile.htc)
+    ]
+    return segments if profile.side == "hot" else segments[::-1]
+
+
+def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bounds):
+    """An exchanger's area as the sum of its slices, for the solver.
+
+    Positions run along the duty from the hot inlet end (0) to the hot outlet
+    end (``q``). Each side's segments lie between its boundaries there, given
+    as ``(position, approach)``: ``hot_bounds`` from the hot inlet end,
+    ``cold_bounds`` in profile order, so from the other end. A slice is where
+    a hot segment overlaps a cold one: both sides run linearly and the overall
+    film coefficient is constant, so its area is its duty over that
+    coefficient and the Chen LMTD of the approaches at its two ends. Each end
+    is a boundary of one side or the other, whichever lies further in.
+    Overlaps use smooth maxima, so a pair that does not overlap adds next to
+    nothing; a pair whose hot segment is nowhere hotter than the cold one
+    never overlaps and is left out.
+    """
+
+    width = float(owner.duty_tolerance)
+    theta_1, theta_2 = ends
+    hot_marks = [(0.0, theta_1), *hot_bounds, (q, theta_2)]
+    cold_marks = [(0.0, theta_1), *reversed(cold_bounds), (q, theta_2)]
+    terms = []
+    for k, (_hot_low, hot_high, hot_htc) in enumerate(hot_segments):
+        (h0, dh0), (h1, dh1) = hot_marks[k], hot_marks[k + 1]
+        for j, (cold_low, _cold_high, cold_htc) in enumerate(cold_segments):
+            if hot_high <= cold_low:
+                continue
+            (c0, dc0), (c1, dc1) = cold_marks[j], cold_marks[j + 1]
+            start = c0 + _smooth_max0(h0 - c0, width)
+            end = h1 - _smooth_max0(h1 - c1, width)
+            length = _smooth_max0(end - start, width)
+            first = dc0 + _smooth_step(h0 - c0, width) * (dh0 - dc0)
+            last = dc1 + _smooth_step(c1 - h1, width) * (dh1 - dc1)
+            overall = _overall(hot_htc, cold_htc)
+            terms.append(length / (overall * chen_lmtd(first, last)))
+    return _sum(terms)
+
+
+def _smooth_max0(x, width: float):
+    """Smooth ``max(x, 0)`` over ``width``; exact for plain numbers."""
+
+    if isinstance(x, int | float):
+        return max(float(x), 0.0)
+    return 0.5 * (x + (x * x + width * width) ** 0.5)
+
+
+def _smooth_step(x, width: float):
+    """Smooth step from 0 (``x`` well below zero) to 1 (well above)."""
+
+    if isinstance(x, int | float):
+        return 1.0 if x > 0.0 else (0.5 if x == 0.0 else 0.0)
+    return 0.5 + 0.5 * x / (x * x + width * width) ** 0.5
 
 
 def _midpoint(profile: ThermalProfile) -> float:
@@ -1287,20 +1393,30 @@ def _common_area(owner, name: str, duties, coefficients, thetas):
 
     With one period the area is the Chen-LMTD expression itself. With several
     periods it is a variable bounded below by each period's requirement, so
-    periods that need less area run with a bypass.
+    periods that need less area run with a bypass. A period whose area is
+    sized by slices (``_slice_area``) needs the slices' sum instead.
     """
 
+    slices = owner.slice_areas
+
+    def needed(n: int):
+        sliced = slices.get((name, n))
+        if sliced is not None:
+            return sliced
+        return duties[n] / (coefficients[n] * chen_lmtd(*thetas[n]))
+
     if owner.N_periods == 1:
-        return owner._intermediate(
-            duties[0] / (coefficients[0] * chen_lmtd(*thetas[0])), name
-        )
+        return owner._intermediate(needed(0), name)
     start = max(
         _numeric(duties[n]) / (coefficients[n] * _start_lmtd(thetas[n]))
         for n in range(owner.N_periods)
     )
     area = owner._var(name, start, 0.0, None)
     for n in range(owner.N_periods):
-        owner._at_least(area * coefficients[n] * chen_lmtd(*thetas[n]), duties[n])
+        if (name, n) in slices:
+            owner._at_least(area, slices[(name, n)])
+        else:
+            owner._at_least(area * coefficients[n] * chen_lmtd(*thetas[n]), duties[n])
     return area
 
 
