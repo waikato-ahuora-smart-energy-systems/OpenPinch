@@ -370,13 +370,15 @@ def test_core_dependencies_have_tested_floors_and_major_ceilings():
     dependencies = _read_pyproject()["project"]["dependencies"]
 
     # Floors: oldest releases with Python 3.14 wheels that pass the suite (CI
-    # "floors" lane). Ceilings: the next major version.
+    # "floors" lane). Ceilings: the next major version. pint 0.24 and 0.25
+    # and pydantic 2.12.0 failed unit tests once the lane really installed
+    # the floors (2026-12-01).
     assert dependencies == [
         "numpy>=2.3.2,<3",
-        "pint>=0.24.4,<1",
+        "pint>=0.26,<1",
         "pandas>=2.3.3,<4",
         "CoolProp>=8,<9",
-        "pydantic>=2.12,<3",
+        "pydantic>=2.12.2,<3",
         "scipy>=1.16.1,<2",
     ]
 
