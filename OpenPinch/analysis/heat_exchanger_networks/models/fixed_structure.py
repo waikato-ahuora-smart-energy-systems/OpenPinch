@@ -1547,18 +1547,25 @@ def _design_factor(point, coefficient: float) -> float:
     return exact_lmtd(theta_1, theta_2) / chen
 
 
+# Room a slice cap calibrated at a design point keeps for the solver's
+# rounded kinks, which put its slice area a few tenths of a percent either
+# side of the same slices at Chen's LMTD (3e-4 above on a kink from CP 6 to
+# CP 2, 2.3e-3 below on a condensing stream).
+_SLICE_ROUNDING = 1e-2
+
+
 def _slice_factor(point) -> float:
     """A slice cap's factor at a unit's design point: its recorded slice
     area (exact LMTD) over the same slices' area at Chen's LMTD, which the
-    solve sizes by, so the installed area carries the design duty; 1 without
-    both."""
+    solve sizes by, less ``_SLICE_ROUNDING``, so the installed area carries
+    the design duty; 1 without both."""
 
     if point is None or len(point) < 5:
         return 1.0
     required, chen = point[3], point[4]
     if not required or not chen:
         return 1.0
-    return float(required) / float(chen)
+    return float(required) / float(chen) * (1.0 - _SLICE_ROUNDING)
 
 
 def _cap_installed(

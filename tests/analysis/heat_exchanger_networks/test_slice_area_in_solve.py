@@ -155,6 +155,78 @@ def test_a_kinked_exchanger_rated_at_its_design_area_carries_its_design_duty():
     assert model.recovery_results[0].periods[0].duty == pytest.approx(400.0, abs=0.01)
 
 
+@pytest.mark.solver
+def test_a_reverse_kinked_exchanger_rated_at_its_design_area_carries_its_duty():
+    # H1 gives 300 kW from 200 to 150 C (CP 6), then 100 kW to 100 C (CP 2);
+    # C1 takes all 400 kW from 80 to 180 C, so the match's duty is fixed.
+    # The solver rounds the kink, which puts its slice area 3e-4 above the
+    # same slices at Chen's LMTD: calibrated to the recorded slices alone,
+    # the design area could not carry the design duty (as on CI's Linux for
+    # a designed condensing-stream network). On Ipopt: the SciPy stand-in
+    # cannot solve this rating at any area.
+    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+        FixedStructureModel,
+    )
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "H1",
+                    "segments": [
+                        {"t_supply": 200.0, "t_target": 150.0, "heat_flow": 300.0},
+                        {"t_supply": 150.0, "t_target": 100.0, "heat_flow": 100.0},
+                    ],
+                },
+                {
+                    "zone": "Site",
+                    "name": "C1",
+                    "t_supply": 80.0,
+                    "t_target": 180.0,
+                    "heat_flow": 400.0,
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 250.0, "t_target": 249.99},
+                {"name": "CU", "type": "Cold", "t_supply": 20.0, "t_target": 20.01},
+            ],
+        }
+    )
+    # Slices: 300 kW from 20 to 45 K, 100 kW from 45 to 20 K, U = 0.5.
+    exact = 400.0 / (0.5 * exact_lmtd(20.0, 45.0))
+    chen = 400.0 / (0.5 * chen_lmtd(20.0, 45.0))
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+        recovery_areas={0: exact},
+        utility_areas={0: 1000.0, 1: 1000.0},
+        recovery_design_points={0: {0: (400.0, 20.0, 20.0, exact, chen)}},
+    )
+    model = FixedStructureModel(
+        name="rated",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="rating",
+        default_approach=10.0,
+        max_hot_utility=0.0,
+    )
+
+    try:
+        model.optimise(print_output=False)
+        assert model.mSuccess == 1
+        duty = model.recovery_results[0].periods[0].duty
+        assert duty == pytest.approx(400.0, abs=0.01)
+    finally:
+        model.cleanup()
+
+
 def test_a_retrofitted_kinked_exchanger_adds_the_area_its_slices_need():
     # Lumped, 25 m2 carried all 400 kW with nothing added, where the slices
     # need 31.4 m2 (the shortfall #584 priced after the solve).
