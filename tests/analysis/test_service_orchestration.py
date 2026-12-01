@@ -348,9 +348,11 @@ def test_indirect_hpr_services_enable_flags_and_bootstrap_total_site_targets(
         assert args is None
         return _make_target(target_zone, target_id)
 
+    # The services build their base with the Total Site calculation itself,
+    # which, unlike the public service, also runs on a leaf process zone.
     monkeypatch.setattr(
         svc,
-        "indirect_heat_integration_service",
+        "_indirect_heat_integration",
         fake_indirect_heat_integration_service,
     )
     monkeypatch.setattr(
@@ -513,7 +515,7 @@ def test_indirect_service_skips_none_targets(monkeypatch):
 
     monkeypatch.setattr(
         svc,
-        "indirect_heat_integration_service",
+        "_indirect_heat_integration",
         lambda target_zone, args=None: (
             target_zone.add_target(_make_target(target_zone, TargetType.II.value))
             or target_zone
@@ -1125,7 +1127,7 @@ def test_indirect_heat_pump_service_refreshes_total_site_for_new_period(monkeypa
 
     monkeypatch.setattr(
         svc,
-        "indirect_heat_integration_service",
+        "_indirect_heat_integration",
         fake_indirect_heat_integration_service,
     )
     monkeypatch.setattr(
