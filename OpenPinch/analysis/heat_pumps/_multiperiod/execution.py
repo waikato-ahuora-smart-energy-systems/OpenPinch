@@ -32,6 +32,40 @@ from .setup import get_multiperiod_hpr_optimisation_setup, multiperiod_idle_poin
 from .state import _PreparedHPRPeriodCase
 
 
+def _setup_over_periods(solver_cases):
+    """Starts and bounds of the shared design built from every period, so
+    the design does not depend on the period reported (review finding 8).
+
+    Each period's setup gives its warm starts; they are joined, the largest
+    heat pump duty's first (the first period on a tie), and the bounds are
+    the box that holds every period's. The objective and whether the design
+    is operated per period do not depend on the period.
+    """
+    ordered = [
+        case
+        for _index, case in sorted(
+            enumerate(solver_cases),
+            key=lambda item: (-float(item[1].args.Q_hpr_target), item[0]),
+        )
+    ]
+    setups = [
+        get_multiperiod_hpr_optimisation_setup(solver_cases, selected_case=case)
+        for case in ordered
+    ]
+    starts: list[tuple[float, ...]] = []
+    for initial_points, *_rest in setups:
+        for point in normalise_initial_points(initial_points):
+            if point not in starts:
+                starts.append(point)
+    boxes = np.asarray([np.asarray(bounds, dtype=float) for _x, bounds, *_ in setups])
+    bounds = [
+        (float(lower), float(upper))
+        for lower, upper in zip(boxes[:, :, 0].min(axis=0), boxes[:, :, 1].max(axis=0))
+    ]
+    _x0, _bounds, period_objective, operated = setups[0]
+    return (np.asarray(starts) if starts else None), bounds, period_objective, operated
+
+
 def get_multiperiod_hpr_targets(
     *,
     period_cases: list[_PreparedHPRPeriodCase],
@@ -61,11 +95,8 @@ def get_multiperiod_hpr_targets(
     )
     if args.simulation_backend == "tespy":
         preflight_tespy_hpr_targeting(args)
-    initial_points, bounds, period_objective, operated = (
-        get_multiperiod_hpr_optimisation_setup(
-            solver_cases,
-            selected_case=selected_case,
-        )
+    initial_points, bounds, period_objective, operated = _setup_over_periods(
+        solver_cases
     )
     if operated:
         # Vapour compression: one installed machine, operated per period.
