@@ -56,3 +56,42 @@ def test_a_turbine_inlet_of_liquid_water_is_flagged():
 
     assert details["converged"] is False
     assert any("liquid" in message for message in details["diagnostics"])
+
+
+def test_a_turbine_inlet_at_saturation_is_flagged_not_raised():
+    # An inlet exactly at saturation reached the inlet enthalpy lookup first,
+    # where CoolProp raises on the phase-ambiguous state (raised by the review
+    # of #590). The liquid check now comes before any property lookup.
+    from OpenPinch.analysis.thermodynamics.water import Tsat_p
+
+    try:
+        _work, details = MultiStageSteamTurbine().solve(
+            np.array([160.0]),
+            np.array([20000.0]),
+            mode="above_pinch",
+            model=TurbineModel.MEDINA_FLORES.value,
+            T_in=Tsat_p(90.0),
+            P_in=90.0,
+        )
+    except ValueError as error:
+        raise AssertionError(f"raised instead of flagging: {error}") from None
+
+    assert details["converged"] is False
+    assert any("liquid" in message for message in details["diagnostics"])
+
+
+def test_a_compressed_liquid_inlet_above_the_critical_pressure_is_flagged():
+    # Above the critical pressure but below the critical temperature water is
+    # still a compressed liquid: 300 degC at 250 bar gave 1,829 kW as a
+    # converged target (raised by the review of #590).
+    _work, details = MultiStageSteamTurbine().solve(
+        np.array([160.0]),
+        np.array([20000.0]),
+        mode="above_pinch",
+        model=TurbineModel.MEDINA_FLORES.value,
+        T_in=300.0,
+        P_in=250.0,
+    )
+
+    assert details["converged"] is False
+    assert any("liquid" in message for message in details["diagnostics"])

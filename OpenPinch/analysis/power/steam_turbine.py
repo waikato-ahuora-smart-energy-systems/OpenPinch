@@ -64,6 +64,31 @@ def _limit_diagnostic(
     )
 
 
+def _liquid_inlet_message(T_in: float, P_in: float) -> str | None:
+    """Why a turbine inlet is liquid water, which no turbine expands, or
+    ``None`` for steam. Below the critical pressure an inlet at or below
+    saturation is liquid (review finding 24); at or above it, one below the
+    critical temperature is still a compressed liquid."""
+
+    if P_in < _P_CRITICAL:
+        saturation = Tsat_p(P_in)
+        if T_in > saturation + tol:
+            return None
+        where = f"at or below saturation ({saturation:.1f} degC)"
+    elif T_in < _T_CRITICAL:
+        where = (
+            f"above the critical pressure but below the critical temperature "
+            f"({_T_CRITICAL:g} degC), a compressed liquid"
+        )
+    else:
+        return None
+    return (
+        f"The turbine inlet, {T_in:g} degC at {P_in:g} bar, is {where}: it is "
+        "liquid water, not steam, so the work target is not a turbine's. Raise "
+        "POWER_TURB_T_IN or lower POWER_TURB_P_IN."
+    )
+
+
 # Water's liquid-vapour saturation range, degC: the triple point and the
 # critical point. Saturation lookups fail outside it.
 _T_TRIPLE = 0.01
@@ -570,6 +595,19 @@ class MultiStageSteamTurbine:
         P_in: float,
         params: dict,
     ) -> dict:
+        # A liquid inlet is no turbine's, and at saturation the inlet
+        # enthalpy lookup is phase-ambiguous (CoolProp raises): it is
+        # reported before any property lookup, with no work.
+        liquid = _liquid_inlet_message(T_in, P_in)
+        if liquid:
+            return self._empty_result(
+                mode="above_pinch",
+                params=params,
+                stage_temperatures=np.array([], dtype=float),
+                stage_heat_flows=np.array([], dtype=float),
+                inlet_pressure=P_in,
+                inlet_temperature=T_in,
+            ) | {"converged": False, "diagnostics": [liquid]}
         # Extraction stages condense, so they must lie in water's saturation
         # range; the inlet itself may be supercritical.
         in_range = (stage_temperatures > _T_TRIPLE) & (stage_temperatures < _T_CRITICAL)
@@ -677,17 +715,6 @@ class MultiStageSteamTurbine:
                 "are from the last iteration."
             )
         diagnostics.extend(_varbanov_band_diagnostics(state.model, state.w_k[1:]))
-        # Above the critical pressure there is no liquid-vapour boundary.
-        if P_in < _P_CRITICAL and T_in <= Tsat_p(P_in) + tol:
-            # Below saturation at the inlet pressure the "steam" is liquid
-            # water, which no turbine expands (review finding 24).
-            diagnostics.append(
-                f"The turbine inlet, {T_in:g} degC at {P_in:g} bar, is at or "
-                f"below saturation ({Tsat_p(P_in):.1f} degC): it is liquid "
-                "water, not steam, so the work target is not a turbine's. "
-                "Raise POWER_TURB_T_IN or lower POWER_TURB_P_IN."
-            )
-            converged = False
         limited = [m for _j, m in sorted(state.limit_messages.items()) if m]
         if limited:
             diagnostics.extend(limited)
