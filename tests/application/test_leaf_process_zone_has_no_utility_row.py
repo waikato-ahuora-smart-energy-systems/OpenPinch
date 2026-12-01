@@ -4,6 +4,8 @@ utilities, and its row read 0 kW hot and 0 kW cold."""
 
 from pathlib import Path
 
+import pytest
+
 import OpenPinch
 from OpenPinch import PinchProblem
 
@@ -30,6 +32,42 @@ def test_a_leaf_process_zone_gets_no_utility_row_without_traversal_either():
 
     rows = problem.summary_frame()
     assert rows[rows["Integration Type"] == "Utility"]["Scope"].tolist() == []
+
+
+@pytest.mark.parametrize("include_subzones", [False, True])
+def test_a_utility_heat_pump_on_a_leaf_process_zone_still_has_its_base(
+    include_subzones,
+):
+    # A utility heat pump builds on the zone's Total Site target. With the
+    # Total Site service returning a leaf zone unchanged, it raised
+    # KeyError: 'Indirect' (raised by the review of #586).
+    problem = PinchProblem(str(CASES / "Four-stream-Yee-and-Grossmann-1990-1.json"))
+
+    try:
+        problem.target.carnot_heat_pump(
+            zone="Process A",
+            is_utility_heat_pump=True,
+            include_subzones=include_subzones,
+            maximum_evaluations=20,
+            maximum_restarts=0,
+        )
+    except KeyError as error:
+        raise AssertionError(f"no base Total Site target: {error}") from None
+
+
+def test_a_utility_refrigerator_on_a_leaf_process_zone_still_has_its_base():
+    # As for a utility heat pump: it raised KeyError: 'Indirect'.
+    problem = PinchProblem(str(CASES / "Four-stream-Yee-and-Grossmann-1990-1.json"))
+
+    try:
+        problem.target.carnot_refrigeration(
+            zone="Process A",
+            is_utility_refrigeration=True,
+            maximum_evaluations=20,
+            maximum_restarts=0,
+        )
+    except KeyError as error:
+        raise AssertionError(f"no base Total Site target: {error}") from None
 
 
 def test_the_traversal_still_gives_a_leaf_process_zone_to_other_indirect_services():

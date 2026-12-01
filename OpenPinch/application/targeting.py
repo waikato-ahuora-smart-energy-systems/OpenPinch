@@ -95,11 +95,17 @@ def indirect_heat_integration_service(zone: Zone, args: dict | None = None) -> Z
 
     A process zone with no child zones has nothing to integrate through
     utilities, so it gets no Total Site target (its row read 0 kW), whether
-    the traversal or ``include_subzones=False`` reaches it. Other indirect
-    services (utility heat pumps and refrigeration) still run there.
+    the traversal or ``include_subzones=False`` reaches it. Utility heat pump
+    and refrigeration services still build their base on it
+    (``_indirect_heat_integration``).
     """
     if zone.type == ZoneType.P.value and not zone.subzones:
         return zone
+    return _indirect_heat_integration(zone, args)
+
+
+def _indirect_heat_integration(zone: Zone, args: dict | None = None) -> Zone:
+    """The zone's Total Site (indirect) targets, on any zone."""
     apply_zone_config_overrides(zone, args)
     if not target_matches_requested_period(
         zone.targets.get(TargetType.DI.value),
@@ -157,7 +163,7 @@ def indirect_heat_pump_service(zone: Zone, args: dict | None = None) -> Zone:
         period_ids=zone.period_ids,
         config=zone.config,
     ):
-        indirect_heat_integration_service(zone, args)
+        _indirect_heat_integration(zone, args)
     target = compute_indirect_heat_pump_or_refrigeration_target(
         zone,
         is_heat_pumping=True,
@@ -203,7 +209,7 @@ def indirect_refrigeration_service(zone: Zone, args: dict | None = None) -> Zone
         period_ids=zone.period_ids,
         config=zone.config,
     ):
-        indirect_heat_integration_service(zone, args)
+        _indirect_heat_integration(zone, args)
     target = compute_indirect_heat_pump_or_refrigeration_target(
         zone,
         is_heat_pumping=False,
