@@ -58,6 +58,19 @@ Zones and targeting
   the packaged samples; the focused ``indirect_heat_integration`` call
   already refused such a zone (review finding 9).
 
+Heat pump targeting
+~~~~~~~~~~~~~~~~~~~
+
+- A Carnot refrigeration target can reject its work to air. The condenser's
+  room on air was capped at twice the process heating plus the cooling,
+  which left no room for the work when the process has little or no heating
+  demand: a cold room of 500 kW (10 to -20 degC) was served 377.7 kW and
+  the warning blamed the Carnot model. The room now includes the most work
+  a machine in the search box can draw. The cold room is served in full at
+  195.9 kW of work, as by hand, and a one-evaluation refrigeration target
+  on ``basic_pinch`` serves 1,000 kW where it served 889.1 (review
+  finding 6).
+
 Exergy targeting
 ~~~~~~~~~~~~~~~~
 
