@@ -276,10 +276,13 @@ def solve_hpr_placement(
             best_objective=float(result.obj) if found else None,
         )
         if found:
+            diagnostics = getattr(candidates, "diagnostics", None)
             result = result.with_updates(
                 alternatives=_alternative_designs(
                     f_obj, args, result, getattr(candidates, "designs", ())
-                )
+                ),
+                search_budget_exhausted=HPRFailureCategory.BUDGET_EXHAUSTION
+                in (getattr(diagnostics, "category_counts", None) or {}),
             )
             return translate_hpr_result(result, ambient_args=args)
         failures.append((len(failures), result))
