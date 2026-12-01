@@ -85,6 +85,39 @@ def test_a_kinked_exchanger_is_sized_in_the_solve_by_its_slices():
     assert solved_area == pytest.approx(result.area, rel=0.01)
 
 
+def test_a_rated_kinked_exchanger_carries_what_its_slices_fit_in_its_area():
+    # Lumped, 25 m2 carried all 400 kW (20 m2 needed); by slices that duty
+    # needs 31.4 m2, and 25 m2 carries about 380 kW.
+    arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
+    spec = FixedStructureSpec(
+        stage_count=1,
+        recovery=(RecoveryMatch(hot=0, cold=0, stage=0),),
+        utilities=(
+            UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),
+            UtilityMatch(side="hot", stream=0, utility=0, after_stage=0),
+        ),
+        recovery_areas={0: 25.0},
+        utility_areas={0: 1000.0, 1: 1000.0},
+    )
+    model = scipy_fixed_structure_model()(
+        name="rated",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        spec=spec,
+        minimisation_goal="rating",
+        default_approach=10.0,
+    )
+
+    model.optimise()
+
+    assert model.mSuccess == 1
+    match = model.recovery_results[0].periods[0]
+    assert match.duty > 300.0
+    # The solve sizes each slice at Chen's LMTD, the report at the exact one:
+    # about 1e-4 apart here (25.0027 m2 reported at the cap).
+    assert match.required_area <= 25.0 * (1.0 + 1e-3)
+
+
 def test_a_heater_on_a_kinked_stream_is_sized_in_the_solve_by_its_slices():
     # C1 takes 100 kW from 60 to 110 C (CP 2), then 300 kW to 160 C (CP 6),
     # all from steam at 200 C: the ends approach 40 and 140 K, the kink 90 K.

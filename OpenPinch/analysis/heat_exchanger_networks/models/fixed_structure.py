@@ -1120,7 +1120,7 @@ def _recovery_equations(owner, n: int, start: Mapping[str, Any]) -> None:
 
 
 # Goals whose areas are sized by slices on segmented streams.
-_SIZED_GOALS = frozenset({"total area", "total cost"})
+_SIZED_GOALS = frozenset({"total area", "total cost", "rating"})
 
 
 def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
@@ -1516,16 +1516,24 @@ def _design_factor(point, coefficient: float) -> float:
     return exact_lmtd(theta_1, theta_2) / chen
 
 
-def _cap_installed(owner, capacity, design, duties, coefficients, thetas) -> list:
+def _cap_installed(
+    owner, capacity, design, duties, coefficients, thetas, slices=None
+) -> list:
     """The unit's duty in every period fits ``capacity`` (an area).
 
     Returns each period's cap with its slope in area, as ``(constraint,
     factor, thetas)``: the cap's left side grows by ``factor *
-    chen_lmtd(*thetas)`` per m2.
+    chen_lmtd(*thetas)`` per m2. A period with a slice area (``slices``,
+    from ``_slice_area``) caps that area instead, ``capacity >= slices[n]``,
+    returned with ``factor`` 1 and ``thetas`` ``None``.
     """
 
     caps = []
     for n in range(owner.N_periods):
+        sliced = None if slices is None else slices[n]
+        if sliced is not None:
+            caps.append((owner._at_least(capacity, sliced), 1.0, None))
+            continue
         factor = _design_factor(design.get(n), coefficients[n]) * coefficients[n]
         constraint = owner._at_least(
             capacity * factor * chen_lmtd(*thetas[n]), duties[n]
@@ -1560,6 +1568,7 @@ def _installed_areas(owner) -> None:
 
     def installed(side, areas, points, count):
         fixed = []
+        tag = "ar" if side == "recovery" else "au"
         for e in range(count):
             area = float(areas[e])
             caps = _cap_installed(
@@ -1567,6 +1576,10 @@ def _installed_areas(owner) -> None:
                 area * (1.0 + _RATING_SLACK),
                 points.get(e, {}),
                 *_unit_terms(owner, side, e),
+                slices=[
+                    owner.slice_areas.get((f"{tag}{e}", n))
+                    for n in range(owner.N_periods)
+                ],
             )
             # Per period, the cap's factor per m2 and end approaches, to
             # compare with verification's exact sizing (``rating_allowances``).
@@ -2073,7 +2086,8 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
     slice areas) over the area the cap needs at that duty (duty over the
     cap's factor and Chen LMTD), at least 1. Off its design point the cap's
     calibration and Chen's LMTD let an installed area carry more duty than
-    exact sizing allows."""
+    exact sizing allows. A cap on slices (``thetas`` ``None``) needs the
+    reported slices' areas at Chen's LMTD, times its factor."""
 
     allowances = {}
     for (side, index), terms in owner.rating_terms.items():
@@ -2081,16 +2095,31 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
             owner.recovery_results if side == "recovery" else owner.utility_results
         )
         worst = 1.0
-        for (factor, _thetas), period in zip(
-            terms, results[index].periods, strict=True
-        ):
+        for (factor, thetas), period in zip(terms, results[index].periods, strict=True):
             if not period.active or period.duty <= 0.0:
+                continue
+            if thetas is None:
+                capped = float(factor) * _chen_slice_area(period.slices)
+                if capped > 0.0:
+                    worst = max(worst, period.required_area / capped)
                 continue
             theta_1, theta_2 = (max(float(t), 1e-6) for t in period.approach)
             capped = period.duty / (float(factor) * chen_lmtd(theta_1, theta_2))
             worst = max(worst, period.required_area / capped)
         allowances[(side, index)] = worst
     return allowances
+
+
+def _chen_slice_area(slices) -> float:
+    """The summed area of ``slices`` at Chen's LMTD of each slice's end
+    approaches, as the solver sizes them (``_slice_area``)."""
+
+    total = 0.0
+    for piece in slices:
+        theta_1 = max(piece.hot_inlet_temperature - piece.cold_outlet_temperature, 1e-6)
+        theta_2 = max(piece.hot_outlet_temperature - piece.cold_inlet_temperature, 1e-6)
+        total += piece.duty / (piece.overall_htc * chen_lmtd(theta_1, theta_2))
+    return total
 
 
 def _reported_area(
