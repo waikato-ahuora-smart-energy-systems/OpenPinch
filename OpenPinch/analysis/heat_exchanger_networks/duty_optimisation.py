@@ -981,20 +981,25 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             for piece in exchanger.segment_area_contributions
             if str(piece.period) == str(state.period_id)
         ]
-        if pieces and None in temperatures:
-            # The slices span the exchanger; its source is the hot side.
-            temperatures = (
+        if pieces:
+            # A missing endpoint comes from the slices, which span the
+            # exchanger (its source is the hot side); they are cut on the
+            # exact profiles, so the point flags it for the model to map back
+            # to its rounded curve.
+            spans = (
                 max(piece.hot_inlet_temperature for piece in pieces),
                 min(piece.hot_outlet_temperature for piece in pieces),
                 min(piece.cold_inlet_temperature for piece in pieces),
                 max(piece.cold_outlet_temperature for piece in pieces),
             )
-        if pieces:
-            # What the model rebuilds its own slices from at this point.
             point += (
-                *(float(t) for t in temperatures),
+                *(
+                    float(span if recorded is None else recorded)
+                    for recorded, span in zip(temperatures, spans)
+                ),
                 state.source_split_fraction,
                 state.sink_split_fraction,
+                tuple(recorded is None for recorded in temperatures),
             )
         points[int(index)] = point
     return points

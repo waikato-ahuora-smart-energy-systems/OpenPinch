@@ -1322,11 +1322,27 @@ def _design_slice_area(owner, unit, n: int, point) -> float | None:
         span = abs(_rounded_heat(profile, outlet) - _rounded_heat(profile, inlet))
         return duty / span if span > 1e-9 else float(recorded or 1.0)
 
-    a = fraction(hot, float(point[4]), float(point[5]), point[8])
-    b = fraction(cold, float(point[6]), float(point[7]), point[9])
-    return _design_pair_slice_area(
-        owner, (hot, a, float(point[4])), (cold, b, float(point[6])), duty
-    )
+    h_in, h_out, c_in, c_out = _solver_endpoints(point, (hot, hot, cold, cold))
+    a = fraction(hot, h_in, h_out, point[8])
+    b = fraction(cold, c_in, c_out, point[9])
+    return _design_pair_slice_area(owner, (hot, a, h_in), (cold, b, c_in), duty)
+
+
+def _solver_endpoints(point, profiles) -> list[float]:
+    """A design point's source and sink inlet and outlet temperatures on the
+    solver's rounded heat curves. An endpoint the point flags as taken from
+    its slices (its eleventh field) is on the exact profile, so it is mapped
+    to the solver's temperature with the same heat; ``profiles`` gives each
+    endpoint's profile, ``None`` to leave it as it is."""
+
+    flags = point[10] if len(point) > 10 else (False,) * 4
+    endpoints = []
+    for temperature, profile, exact in zip(point[4:8], profiles, flags):
+        temperature = float(temperature)
+        if exact and profile is not None:
+            temperature = _rounded_temperature(profile, profile.heat(temperature))
+        endpoints.append(temperature)
+    return endpoints
 
 
 def _design_pair_slice_area(owner, hot_side, cold_side, duty: float) -> float:

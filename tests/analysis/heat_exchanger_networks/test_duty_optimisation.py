@@ -2079,7 +2079,7 @@ def test_a_design_point_with_slices_carries_its_temperatures_and_splits():
     assert points[0][:8] == pytest.approx(
         (400.0, 40.0, 40.0, exact, 473.15, 373.15, 333.15, 433.15)
     )
-    assert points[0][8:] == (None, None)
+    assert points[0][8:] == (None, None, (False, False, False, False))
 
 
 def test_a_design_point_takes_its_temperatures_from_its_slices():
@@ -2145,6 +2145,72 @@ def test_a_design_point_takes_its_temperatures_from_its_slices():
     points = [p[0] for p in spec.recovery_design_points.values() if len(p[0]) > 4]
     assert len(points) == 1
     assert points[0][4:8] == pytest.approx((473.15, 373.15, 333.15, 433.15))
+
+
+def test_a_design_point_keeps_its_recorded_temperatures_and_flags_the_rest():
+    # Only the missing endpoints come from the slices, which are cut on the
+    # exact profiles; the point flags those so the model maps them back to
+    # its rounded curve (raised by the review of #585). Here the state records
+    # its source inlet only.
+    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+        exact_lmtd,
+    )
+    from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
+    from OpenPinch.domain._heat_exchanger.period_state import (
+        HeatExchangerPeriodState,
+    )
+
+    def piece(duty, hot, cold):
+        lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
+        return HeatExchangerAreaSlice(
+            period="peak",
+            hot_segment_identity="H",
+            cold_segment_identity="C",
+            duty=duty,
+            hot_inlet_temperature=hot[0],
+            hot_outlet_temperature=hot[1],
+            cold_inlet_temperature=cold[0],
+            cold_outlet_temperature=cold[1],
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=lmtd,
+            area=duty / (0.5 * lmtd),
+        )
+
+    slices = (
+        piece(100.0, (473.15, 423.15), (408.15, 433.15)),
+        piece(300.0, (423.15, 373.15), (333.15, 408.15)),
+    )
+    network = _four_stream_structure()
+    exchangers = []
+    for index, exchanger in enumerate(network.exchangers):
+        update = {
+            "period_states": (
+                HeatExchangerPeriodState(
+                    period_id="peak",
+                    period_idx=0,
+                    duty=400.0,
+                    active=True,
+                    approach_temperatures=(40.0, 40.0),
+                    source_inlet_temperature=473.2,
+                ),
+            ),
+            "area": sum(s.area for s in slices),
+        }
+        if index == 0:
+            update["segment_area_contributions"] = slices
+        exchangers.append(exchanger.model_copy(update=update))
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
+
+    spec = fixed_network_structure(
+        _request(network, objective="rating"), AXIS_MAPS | {"periods": {"peak": 0}}
+    ).spec
+
+    points = [p[0] for p in spec.recovery_design_points.values() if len(p[0]) > 4]
+    assert len(points) == 1
+    assert points[0][4:8] == pytest.approx((473.2, 373.15, 333.15, 433.15))
+    assert points[0][10] == (False, True, True, True)
 
 
 def test_utility_cost_goal_loads_the_cheaper_utility_first() -> None:
