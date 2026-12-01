@@ -177,3 +177,27 @@ def test_a_held_unit_pays_for_the_slice_area_it_needs_beyond_its_installed_area(
                     e.exchanger_id, 0.0
                 )
                 assert e.segment_design_area <= usable + 1e-6, e.exchanger_id
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@_needs_live_solver
+def test_a_slice_shortfall_beyond_the_added_area_cap_rules_the_design_out():
+    problem = PinchProblem(json.loads(CASE_JSON.read_text(encoding="utf-8")))
+    installed = {e["id"]: e["area"] for kind in EXISTING.values() for e in kind}
+
+    # With no area to be added to existing units, a design that keeps E1 at
+    # a duty its slices need more area for is not allowed (raised by the
+    # review of #584).
+    result = problem.design.retrofit(
+        EXISTING,
+        max_modifications=1,
+        area_tolerance=0.05,
+        area_addition_cost=8650.0,
+        max_added_area_fraction=0.0,
+    )
+
+    for design in result.frontier:
+        for m in design.modifications:
+            if m.exchanger_id in installed:
+                assert m.added_area <= 1e-6, m.exchanger_id

@@ -1196,6 +1196,8 @@ class _Evaluator:
             if any(m is None for m in modifications):
                 return None
             modifications = self._with_slice_shortfalls(modifications, solved, results)
+            if modifications is None:
+                return None
             if self.heat_pump is not None:
                 # The machine itself, ahead of the matches that serve it:
                 # its compressor is a constant of the step.
@@ -1569,11 +1571,13 @@ class _Evaluator:
 
     def _with_slice_shortfalls(
         self, modifications, solved: HeatExchangerNetwork, results
-    ) -> tuple:
+    ) -> tuple | None:
         """``modifications`` with the slice area each existing unit needs
         beyond its installed area, tolerance and added area priced as an
         area addition: added to the unit's own area addition when it has
-        one, else as one more (``slice_area_shortfalls``)."""
+        one, else as one more (``slice_area_shortfalls``). ``None`` when a
+        unit's added area would then exceed ``max_added_area_fraction`` of
+        its installed area: the design is not allowed."""
 
         shortfalls = slice_area_shortfalls(
             {
@@ -1591,6 +1595,13 @@ class _Evaluator:
         )
         if not shortfalls:
             return modifications
+        fraction = self.settings.max_added_area_fraction
+        if fraction is not None and any(
+            float(results[unit].added_area) + short
+            > float(fraction) * self.installed[unit] + _MIN_ADDED_AREA
+            for unit, short in shortfalls.items()
+        ):
+            return None
         priced = []
         for modification in modifications:
             short = shortfalls.pop(modification.exchanger_id, None)
