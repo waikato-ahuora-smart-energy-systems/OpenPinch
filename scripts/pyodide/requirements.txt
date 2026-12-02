@@ -10,6 +10,9 @@
 # itself. Their versions are fixed by the pyodide npm version in
 # package-lock.json (pyodide-lock.json in the package) and can differ from
 # uv.lock; Pyodide's CoolProp 7.2 stands in for CoolProp 8.
+#
+# Held below uv.lock (HELD_FOR_PYODIDE in the pin test): tespy stays at 0.11.3,
+# since tespy 0.12 requires CoolProp 8.
 build==1.6.1
 et-xmlfile==2.0.0
 flexcache==0.3
@@ -24,4 +27,4 @@ pyproject-hooks==1.2.0
 pytest==9.2.0
 pyxlsb==1.0.10
 tabulate==0.10.0
-tespy==0.12.1
+tespy==0.11.3
