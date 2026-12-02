@@ -5,8 +5,9 @@ holding its utility levels at their targets; a seed then takes one network
 per process at a dt_cont multiplier, joins their recovery matches and staged
 heaters and coolers (which hold a stream's levels between its matches), and
 records each process's level duties (``source_metadata["site_processes"]``)
-so the evolution that refines it holds them and matches streams only within
-a process (``models/_stagewise/level_targets.py``).
+so the evolution that refines it matches streams only within a process and
+holds the duties as ``HENS_SITE_LEVEL_HOLDS`` says (not at all when relaxed,
+the default) (``models/_stagewise/level_targets.py``).
 """
 
 from __future__ import annotations

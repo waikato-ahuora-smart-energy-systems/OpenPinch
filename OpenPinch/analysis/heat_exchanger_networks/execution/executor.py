@@ -458,7 +458,8 @@ class LocalSynthesisExecutor:
                 min_approach_share=config.hens.min_exchanger_approach_share,
             ),
         )
-        # A site seed's task holds each process's levels within the process.
+        # A site seed's task holds each process's levels within the process
+        # as HENS_SITE_LEVEL_HOLDS says (not at all when relaxed).
         site_processes = task.settings.get("site_processes")
         stage_selection = _pdm_stage_selection(problem, task)
         decompositions = None
