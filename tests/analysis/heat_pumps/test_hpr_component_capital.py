@@ -673,3 +673,26 @@ def test_a_machine_stands_off_air_by_both_contributions():
 
     assert ambient_sink_temperature(args) == pytest.approx(26.0)
     assert ambient_source_temperature(args) == pytest.approx(4.0)
+
+
+def test_air_beside_the_process_stands_off_it_by_its_own_contribution():
+    # The cold process background is already shifted up by HPR_DT_CONT, so
+    # air that warms it stands off by its own contribution alone; the sum is
+    # the machine's standoff. Air at 20 C with 5 K: it warms the background
+    # (7 to 17 C shifted, 100 kW) up to 15 C, 80 kW, leaving 20 kW of hot
+    # utility. Shifting it by HPR_DT_CONT again left 70 kW (raised by the
+    # review of #607).
+    from OpenPinch.analysis.heat_pumps.common.shared import heating_allowance
+
+    from .helpers import _base_args
+
+    args = _base_args(
+        T_env=20.0,
+        dt_env_cont=5.0,
+        dtcont_hp=5.0,
+        Q_hpr_target=0.0,
+        T_cold=np.array([17.0, 7.0]),
+        H_cold=np.array([100.0, 0.0]),
+    )
+
+    assert heating_allowance(args) == pytest.approx(20.0)

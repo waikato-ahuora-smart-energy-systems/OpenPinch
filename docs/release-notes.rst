@@ -150,7 +150,9 @@ Heat pump targeting
   ``HPR_DT_CONT``: a cold room's ammonia refrigerator reported a 623.2 m2 air
   cooler where 682.8 m2 is needed against 15 degC. It now reports 737.3 m2,
   the hand value for its design, which condenses at 33.9 degC (review
-  finding 37, decided 2026-12-01).
+  finding 37, decided 2026-12-01). Air that warms or cools a process
+  stream directly keeps ``HPR_DT_ENV_CONT`` alone: the process side is
+  already shifted by ``HPR_DT_CONT``.
 - Changed default: a process MVR stage's ``mvr_stage_t_lift`` on a vapour
   is a lift of its saturation temperature. It raised the superheated
   discharge temperature, so the default 20 K on steam at 100 degC condensed
