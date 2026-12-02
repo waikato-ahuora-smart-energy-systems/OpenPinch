@@ -84,3 +84,24 @@ def _heat_at_electricity_price_where_marked(request):
             CONFIG_FIELD_SPECS, key, replace(CONFIG_FIELD_SPECS[key], default=1.0)
         )
         yield
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _carnot_lift_unlimited_where_marked(request):
+    """In a module marked ``carnot_lift_unlimited``, a Carnot target has no
+    maximum lift (``HPR_MAX_CARNOT_LIFT`` None), the default before the 140 K
+    limit came back (review finding 28). Its tests check heat pump mechanics
+    on designs or small searches that lift further."""
+    if request.node.get_closest_marker("carnot_lift_unlimited") is None:
+        yield
+        return
+    from dataclasses import replace
+
+    from OpenPinch.domain.configuration_fields import CONFIG_FIELD_SPECS
+
+    key = "HPR_MAX_CARNOT_LIFT"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(
+            CONFIG_FIELD_SPECS, key, replace(CONFIG_FIELD_SPECS[key], default=None)
+        )
+        yield

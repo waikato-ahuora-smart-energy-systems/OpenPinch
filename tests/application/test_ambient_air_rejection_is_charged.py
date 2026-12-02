@@ -13,6 +13,10 @@ import pytest
 
 from OpenPinch import PinchProblem
 
+# A refrigerator rejecting to air lifts further than HPR_MAX_CARNOT_LIFT
+# (140 K); these check how that heat is charged.
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 _SHORT = {"maximum_restarts": 0, "maximum_evaluations": 1}
 
 

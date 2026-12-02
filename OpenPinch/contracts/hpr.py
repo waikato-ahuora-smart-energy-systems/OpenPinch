@@ -337,6 +337,8 @@ class HeatPumpTargetInputs(BaseModel):
     max_discharge_pressure_co2: float | None = None
     min_suction_pressure: float | None = None
     min_stage_lift: float = 0.0
+    # The most a Carnot stage lifts (K); None: no limit (review finding 28).
+    max_carnot_lift: float | None = None
     simulation_backend: Literal["coolprop", "tespy"] = "coolprop"
     debug: bool
 

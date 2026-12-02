@@ -131,6 +131,7 @@ def construct_HPRTargetInputs(
         max_discharge_pressure_co2=hpr.max_discharge_pressure_co2 * 1e5,
         min_suction_pressure=hpr.screen_min_suction_pressure * 1e5,
         min_stage_lift=hpr.min_stage_lift,
+        max_carnot_lift=hpr.max_carnot_lift,
         enforce_heating_duty=hpr.enforce_heating_duty,
         turndown_duty=hpr.turndown_duty,
         turndown_pressure_ratio=hpr.turndown_pressure_ratio,

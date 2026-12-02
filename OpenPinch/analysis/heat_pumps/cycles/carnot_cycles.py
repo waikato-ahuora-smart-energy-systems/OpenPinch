@@ -216,6 +216,14 @@ class ParallelCarnotCycles:
         self._Q_evap = self._Q_evap_he + Qe_hx + Qe_hpr
         self._heat_recovery = float(Qc_hx.sum())
         self._Q_evap_hpr = float(Qe_hpr.sum())
+        # A heat pump lifting more than the maximum is penalised by the duty
+        # it carries times its relative excess, as a cascade stage is
+        # (review finding 28).
+        max_lift = getattr(args, "max_carnot_lift", None)
+        if max_lift is not None and float(max_lift) > 0.0:
+            self._penalty = np.minimum(Qc_hpr, Qe_hpr) * np.maximum(
+                T_diff / float(max_lift) - 1.0, 0.0
+            )
         self._solved = bool(
             np.isclose(
                 self._Q_cond.sum() + self._w_he.sum(),
@@ -384,7 +392,8 @@ class CascadeCarnotCycle:
         self._Q_cond = Qc_hpr + self._Q_cond_he
         self._Q_evap = Qe_hpr + self._Q_evap_he
         self._penalty = self._stage_lift_violations(
-            float(getattr(args, "min_stage_lift", 0.0) or 0.0)
+            float(getattr(args, "min_stage_lift", 0.0) or 0.0),
+            getattr(args, "max_carnot_lift", None),
         )
         self._solved = bool(
             np.isclose(
@@ -397,8 +406,11 @@ class CascadeCarnotCycle:
         )
         return self.work
 
-    def _stage_lift_violations(self, min_lift: float) -> np.ndarray:
-        """Return each cascade stage's shortfall from ``min_lift``, in kW.
+    def _stage_lift_violations(
+        self, min_lift: float, max_lift: float | None = None
+    ) -> np.ndarray:
+        """Return each cascade stage's shortfall from ``min_lift``, and its
+        excess over ``max_lift`` (``None``: no limit), in kW.
 
         The levels form one chain in layout order (condensers, then
         evaporators, each hottest first) and each stage lifts from one level
@@ -406,7 +418,9 @@ class CascadeCarnotCycle:
         the evaporator duty below it, the smaller of the two; one lifting
         less than ``min_lift`` is penalised by that duty times its relative
         shortfall, as a vapour compression stage is. A stage that carries
-        nothing is not penalised.
+        nothing is not penalised. One lifting more than ``max_lift`` is
+        penalised by that duty times its relative excess: a Carnot cycle has
+        a COP at any lift, which no machine has (review finding 28).
         """
         T = np.concatenate([self._T_cond, self._T_evap])
         Q_above = np.cumsum(np.concatenate([self._Q_cond, np.zeros_like(self._T_evap)]))
@@ -414,10 +428,13 @@ class CascadeCarnotCycle:
             np.concatenate([np.zeros_like(self._T_cond), self._Q_evap])[::-1]
         )[::-1]
         carried = np.minimum(Q_above[:-1], Q_below[1:])
-        if min_lift <= 0.0:
-            return np.zeros_like(carried)
-        shortfall = np.maximum(1.0 - (T[:-1] - T[1:]) / min_lift, 0.0)
-        return carried * shortfall
+        lift = T[:-1] - T[1:]
+        violation = np.zeros_like(carried)
+        if min_lift > 0.0:
+            violation += np.maximum(1.0 - lift / min_lift, 0.0)
+        if max_lift is not None and float(max_lift) > 0.0:
+            violation += np.maximum(lift / float(max_lift) - 1.0, 0.0)
+        return carried * violation
 
     def _get_unique_idx(self, is_on: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         i_c, i_e = np.nonzero(is_on)

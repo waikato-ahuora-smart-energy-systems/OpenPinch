@@ -279,6 +279,7 @@ class HprConfig:
     max_discharge_pressure: float
     max_discharge_pressure_co2: float
     min_stage_lift: float
+    max_carnot_lift: float | None
     screen_min_suction_pressure: float
     screen_critical_margin: float
     screen_max_stage_lift: float

@@ -206,11 +206,21 @@ def normalise_hpr_penalty_terms(value: object) -> tuple[float, ...]:
 
 
 def initialise_hpr_seed(initialiser, args):
-    """An optional screening failure must not rule out a physical cycle search."""
+    """An optional screening failure must not rule out a physical cycle search.
+
+    The seed is a starting point, not a Carnot target, so it is searched
+    without ``max_carnot_lift``: refused for its lift, it would leave the
+    vapour compression search unseeded.
+    """
     if not args.initialise_simulated_cycle:
         return None
     try:
-        return initialiser(args)
+        seed_args = (
+            args.model_copy(update={"max_carnot_lift": None})
+            if hasattr(args, "model_copy")
+            else args
+        )
+        return initialiser(seed_args)
     except HPRTargetingError:
         return None
 

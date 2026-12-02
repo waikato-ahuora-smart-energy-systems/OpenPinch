@@ -962,6 +962,17 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "lift less."
         ),
     ),
+    "HPR_MAX_CARNOT_LIFT": FieldText(
+        "HPR maximum Carnot lift", "delta_degC",
+        (
+            "The most a Carnot heat pump stage lifts from evaporating to "
+            "condensing: a cascade stage from one level to the next, a "
+            "parallel heat pump from its evaporator to its condenser. A stage "
+            "that lifts more is penalised and a final design that still does "
+            "is refused, as no machine has a Carnot COP at any lift. None sets "
+            "no limit."
+        ),
+    ),
     "HPR_SCREEN_MIN_SUCTION_PRESSURE": FieldText(
         "Refrigerant screen suction pressure floor", "bar",
         (
