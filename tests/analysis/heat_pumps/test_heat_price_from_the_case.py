@@ -83,3 +83,19 @@ def test_a_test_module_marked_for_it_prices_heat_at_electricity():
     costing = PinchProblem("basic_pinch.json").master_zone.config.costing
 
     assert costing.hpr_price_ratio_heat_to_ele is None
+
+
+def test_a_period_that_draws_no_steam_takes_its_own_cheapest_price():
+    # With no duty drawn the price fell back to the cheapest of every
+    # period, so a period of dear steam took another's cheaper price (raised
+    # by the review of #603).
+    import pytest
+
+    from OpenPinch.analysis.heat_pumps.common.prices import drawn_price
+    from OpenPinch.domain.value import Value
+
+    class _Utility:
+        price = Value([50.0, 10.0], "$/MWh")
+        heat_flow = Value([0.0, 100.0], "kW")
+
+    assert drawn_price([_Utility()], weights=(1.0, 0.0)) == pytest.approx(50.0)
