@@ -20,6 +20,10 @@ from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
 from tests.analysis.heat_pumps.two_level_site import recovering_two_level_site
 from tests.application.test_utility_heat_pump_site_design import _solvers_available
 
+# Heat pump network designs whose Carnot targets lift further than
+# HPR_MAX_CARNOT_LIFT (140 K): these check the design, not the lift.
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 # Heat at the electricity price, as these tests were written for: at the
 # site's own utility prices the target finds no heat pump that pays, and no
 # heat pump case is designed.
