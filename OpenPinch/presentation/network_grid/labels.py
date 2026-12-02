@@ -73,7 +73,7 @@ def add_duty_labels(renderer: Any) -> None:
                     renderer,
                     duty_x,
                     renderer.match_coords[(hot_index, cold_index, stage_index)][1],
-                    f"{match.duty / 1000:.2f} MW",
+                    duty_text(match.duty),
                     fontsize=renderer.duty_font_size,
                     color="purple",
                     ha="center",
@@ -89,7 +89,7 @@ def add_duty_labels(renderer: Any) -> None:
                 renderer,
                 hot_utility_x(renderer, match),
                 renderer.cold_y_coords[-1 - cold_index],
-                f"{match.duty / 1000:.2f} MW",
+                duty_text(match.duty),
                 fontsize=renderer.duty_font_size,
                 color="purple",
                 ha="center",
@@ -105,7 +105,7 @@ def add_duty_labels(renderer: Any) -> None:
                 renderer,
                 cold_utility_x(renderer, match),
                 renderer.hot_y_coords[-1 - hot_index],
-                f"{match.duty / 1000:.2f} MW",
+                duty_text(match.duty),
                 fontsize=renderer.duty_font_size,
                 color="purple",
                 ha="center",
@@ -120,8 +120,11 @@ def configure_figure(renderer: Any) -> None:
     """Configure axes, stream names, dimensions, and margins."""
     from .temperatures import stream_endpoint_temperatures
 
-    cold_stream_names = [f"C{index + 1}" for index in reversed(range(renderer.J))]
-    hot_stream_names = [f"H{index + 1}" for index in reversed(range(renderer.I))]
+    # Each row carries its stream's own name (review finding 12).
+    hot_names = row_names(renderer.grid_model.hot_streams)
+    cold_names = row_names(renderer.grid_model.cold_streams)
+    cold_stream_names = [cold_names[index] for index in reversed(range(renderer.J))]
+    hot_stream_names = [hot_names[index] for index in reversed(range(renderer.I))]
     renderer.ax.set_yticks(
         renderer.hot_y_coords + renderer.cold_y_coords,
         hot_stream_names + cold_stream_names,
@@ -239,6 +242,31 @@ def register_exchanger_artist(
     renderer.exchanger_tooltips[artist] = tooltip
 
 
+_ROW_NAME_LENGTH = 16
+
+
+def duty_text(duty_kw: float) -> str:
+    """A duty in a unit that shows its value: kW below 1 MW, MW from it
+    (a 9 kW duty read "0.00 MW")."""
+    if abs(duty_kw) < 1000.0:
+        return f"{duty_kw:,.1f} kW"
+    return f"{duty_kw / 1000:.2f} MW"
+
+
+def row_names(streams) -> list[str]:
+    """Each stream's row label: its short name, or its full key where two
+    short names clash, cut to ``_ROW_NAME_LENGTH`` characters."""
+    short = [short_stream_name(stream) for stream in streams]
+    names = [
+        stream if short.count(name) > 1 else name
+        for stream, name in zip(streams, short, strict=True)
+    ]
+    return [
+        name if len(name) <= _ROW_NAME_LENGTH else name[: _ROW_NAME_LENGTH - 1] + "…"
+        for name in names
+    ]
+
+
 def short_stream_name(stream: str) -> str:
     """Return the final user-facing portion of a qualified stream name."""
     for separator in (".", "/", ":"):
@@ -254,7 +282,7 @@ def exchanger_tooltip(match: GridDiagramMatch) -> str:
     return (
         f"{short_stream_name(match.source_stream)} -> "
         f"{short_stream_name(match.sink_stream)}{stage}\n"
-        f"Duty: {match.duty / 1000:.2f} MW\n"
+        f"Duty: {duty_text(match.duty)}\n"
         f"Area: {area}"
     )
 

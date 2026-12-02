@@ -1222,6 +1222,50 @@ def test_grid_diagram_labels_utility_markers_with_short_names() -> None:
     assert "Cold Utility/CU1" not in labels
 
 
+def test_grid_diagram_rows_carry_the_streams_own_names() -> None:
+    # Rows were labelled H1.., C1.. by first appearance, so the exchanger
+    # "Site.H3 -> Site.C2" was drawn on rows labelled H1 and C1 (review
+    # finding 12, answer 10).
+    _require_plotly()
+    network = HeatExchangerNetwork(
+        exchangers=(
+            _recovery("E1", "Site.Crude", "Site.Feed", 1, 1200.0),
+            _recovery("E2", "Site.Residue", "Site.Feed", 2, 900.0),
+        ),
+        run_id="result",
+        method="network_evolution_method",
+        stage_count=2,
+    )
+
+    diagram = build_result_grid_diagram(_result_for_network(network), solution_rank=1)
+
+    labels = {text.get_text() for text in diagram.ax.texts}
+    assert {"Crude", "Residue", "Feed"} <= labels
+    assert not {"H1", "H2", "C1"} & labels
+
+
+def test_grid_diagram_duty_labels_show_a_small_network_in_kw() -> None:
+    # Duties were printed in MW to two decimals, so a 9 kW network read
+    # "0.00 MW" on every label (review finding 63).
+    _require_plotly()
+    network = HeatExchangerNetwork(
+        exchangers=(
+            _recovery("E1", "H1", "C1", 1, 9.0),
+            _recovery("E2", "H1", "C1", 2, 2500.0),
+        ),
+        run_id="result",
+        method="network_evolution_method",
+        stage_count=2,
+    )
+
+    diagram = build_result_grid_diagram(_result_for_network(network), solution_rank=1)
+
+    labels = {text.get_text() for text in diagram.ax.texts}
+    assert "9.0 kW" in labels
+    assert "2.50 MW" in labels
+    assert "0.00 MW" not in labels
+
+
 def test_grid_diagram_places_endpoint_temperatures_outside_stream_lines() -> None:
     _require_plotly()
     result = _result()
@@ -1379,7 +1423,10 @@ def test_grid_diagram_uses_same_vertical_offset_for_utility_duty_labels() -> Non
         text for text in diagram.ax.texts if text.get_text() == "1.20 MW"
     )
     utility_duty = next(
-        text for text in diagram.ax.texts if text.get_text() == "0.20 MW"
+        # Below 1 MW a duty reads in kW (review finding 63).
+        text
+        for text in diagram.ax.texts
+        if text.get_text() == "200.0 kW"
     )
     assert utility_duty.get_position()[1] == recovery_duty.get_position()[1]
     assert utility_duty.get_ha() == "center"
