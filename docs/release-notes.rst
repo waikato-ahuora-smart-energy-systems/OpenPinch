@@ -176,7 +176,8 @@ Dashboard and grid diagram
   object identity, so each interaction reset the widgets: only the first
   target could be viewed and a save click wrote nothing. Widget keys now
   come from the zone's address (review finding 11). ``show_dashboard(key=...)``
-  tells apart two dashboards on one page; their charts and tables are keyed
+  tells apart two dashboards on one page (``PinchWorkspace.show_dashboard``
+  uses the case's name unless given one); their charts and tables are keyed
   too, as two on one page raised a duplicate element error.
 - The dashboard shows a multiperiod case: the utility cards formatted each
   utility's heat flow, a value per period, as one number and raised
