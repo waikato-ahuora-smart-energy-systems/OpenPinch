@@ -48,6 +48,16 @@ Heat exchanger network synthesis
   segmented cases change; unsegmented cases solve the same model as
   before (review finding 2, decided 2026-12-01).
 
+Zones and targeting
+~~~~~~~~~~~~~~~~~~~
+
+- ``all_heat_integration()`` no longer gives a process zone or unit
+  operation with no child zones a "Utility" (Total Site) target. The row read 0 kW hot and 0 kW cold
+  in ``summary_frame()``, the Excel summary, the dashboard and the Total Site
+  graphs, on Yee and Grossmann, Ciric and Floudas and ``process_mvr`` among
+  the packaged samples; the focused ``indirect_heat_integration`` call
+  already refused such a zone (review finding 9).
+
 Exergy targeting
 ~~~~~~~~~~~~~~~~
 
