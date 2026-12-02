@@ -26,20 +26,27 @@ __all__ = [
 
 
 def ambient_source_temperature(args) -> float:
-    """Shifted temperature at or below which air can supply heat."""
+    """Temperature at or below which air can supply heat to the machine.
+
+    The machine's levels are at their real temperatures and the cascade's
+    hot background is shifted down by ``HPR_DT_CONT``; air as a source is
+    shifted down by its own contribution and that, so a machine stands off
+    air by the sum of both (review finding 37).
+    """
     return (
         float(args.T_env)
         - float(getattr(args, "dt_env_cont", 0.0))
-        + float(getattr(args, "dtcont_hp", 0.0))
+        - float(getattr(args, "dtcont_hp", 0.0))
     )
 
 
 def ambient_sink_temperature(args) -> float:
-    """Shifted temperature at or above which air can take heat."""
+    """Temperature at or above which air can take heat from the machine,
+    its own contribution and ``HPR_DT_CONT`` above ``ENV_TEMPERATURE``."""
     return (
         float(args.T_env)
         + float(getattr(args, "dt_env_cont", 0.0))
-        - float(getattr(args, "dtcont_hp", 0.0))
+        + float(getattr(args, "dtcont_hp", 0.0))
     )
 
 

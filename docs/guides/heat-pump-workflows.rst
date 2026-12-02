@@ -121,7 +121,8 @@ HPR utilities are priced relative to the HPR electricity price
   price: heat rejected to air ends at ambient, so it is charged as cooling
   water is. It supplies and takes heat inside each HPR cascade, as
   far as its temperature allows: ``ENV_TEMPERATURE`` (default 15 °C) with a
-  ``dt_cont`` of ``HPR_DT_ENV_CONT`` (default 10 K). Set
+  ``dt_cont`` of ``HPR_DT_ENV_CONT`` (default 10 K), so a machine stands off
+  air by that and ``HPR_DT_CONT`` together (11 K by default). Set
   ``HPR_AMBIENT_AIR_ENABLED`` to ``False`` when air is not available as a heat
   source or sink. No air is then placed, results report zero ambient duty and
   add no ``AIR`` streams, and cooling water still applies.
@@ -175,9 +176,9 @@ temperatures and the cascade exchanger ``HPR_DT_CASCADE_HX``. The condensers
 and evaporators are matched interval by interval against the closest part of
 the sink below them and the source above them, with ``HPR_DT_CONT`` and the
 process streams' ``THERMAL_DT_CONT`` added. Heat a machine rejects to, or
-draws from, ambient air goes through an air cooler or heater sized against the
-air temperature, with ``HPR_U_AIR`` (default 50 W/m²K) in series with the heat
-pump side's ``U`` and ``HPR_DT_ENV_CONT`` added. Wrong-side heat, which is
+draws from, ambient air goes through an air cooler or heater sized against
+``ENV_TEMPERATURE`` itself, with ``HPR_U_AIR`` (default 50 W/m²K) in series
+with the heat pump side's ``U``. Wrong-side heat, which is
 penalised, has no exchanger. Parallel cycles are costed as
 separate machines; cascades and VC+MVR systems as one. Capital is annualized
 with ``COSTING_DISCOUNT_RATE`` and ``COSTING_SERVICE_LIFE``; set

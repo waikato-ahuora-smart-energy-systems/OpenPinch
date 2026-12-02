@@ -142,6 +142,15 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A heat pump stands off ambient air by ``HPR_DT_CONT`` and
+  ``HPR_DT_ENV_CONT`` together, and its air cooler or heater is sized
+  against ``ENV_TEMPERATURE``. The placement subtracted ``HPR_DT_CONT`` where
+  it should add it, so a condenser could reject to air 9 K above it, not
+  11 K, and the sizing then put air at ``ENV_TEMPERATURE`` less twice
+  ``HPR_DT_CONT``: a cold room's ammonia refrigerator reported a 623.2 m2 air
+  cooler where 682.8 m2 is needed against 15 degC. It now reports 737.3 m2,
+  the hand value for its design, which condenses at 33.9 degC (review
+  finding 37, decided 2026-12-01).
 - Changed default: a process MVR stage's ``mvr_stage_t_lift`` on a vapour
   is a lift of its saturation temperature. It raised the superheated
   discharge temperature, so the default 20 K on steam at 100 degC condensed

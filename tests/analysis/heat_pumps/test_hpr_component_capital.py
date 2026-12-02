@@ -462,6 +462,26 @@ def test_condenser_heat_rejected_to_air_is_sized_against_the_air():
     assert (evaporator, air_heater) == (0.0, 0.0)
 
 
+def test_an_air_cooler_is_sized_against_the_configured_air_temperature():
+    # With HPR_DT_CONT at 1 K the sizing put air at ENV_TEMPERATURE less twice
+    # it: a cold room's air cooler read 623.2 m2 where 682.8 m2 is needed
+    # against the configured 15 C (review finding 37, answer 11). 80 C
+    # against air at 20 C is a 60 K difference, whatever the contributions.
+    args = _air_args(
+        dtcont_hp=1.0, T_cold=np.array([70.0, 50.0]), H_cold=np.array([100.0, 0.0])
+    )
+
+    *_, air_cooler, _air_heater = process_side_areas(
+        _condenser_stream(80.0, 79.99, 150.0),
+        args,
+        condensing_temperatures=[80.0],
+        air_duties=(50.0, 0.0),
+    )
+
+    u = 1.0 / (1.0 / 2000.0 + 1.0 / 50.0)
+    assert air_cooler == pytest.approx(50e3 / (u * 60.0), rel=1e-3)
+
+
 def test_evaporator_heat_drawn_from_air_is_sized_against_the_air():
     # The source gives 100 kW from 30 to 10 C; the other 50 kW comes from air.
     args = _air_args(T_hot=np.array([30.0, 10.0]), H_hot=np.array([100.0, 0.0]))
@@ -477,6 +497,24 @@ def test_evaporator_heat_drawn_from_air_is_sized_against_the_air():
     u = 1.0 / (1.0 / 2000.0 + 1.0 / 50.0)
     assert air_heater == pytest.approx(50e3 / (u * 20.0), rel=1e-3)
     assert (condenser, air_cooler) == (0.0, 0.0)
+
+
+def test_an_air_heater_is_sized_against_the_configured_air_temperature():
+    # As the air cooler: 0 C against air at 20 C is a 20 K difference
+    # whatever HPR_DT_CONT is (review finding 37).
+    args = _air_args(
+        dtcont_hp=1.0, T_hot=np.array([30.0, 10.0]), H_hot=np.array([100.0, 0.0])
+    )
+
+    *_, air_heater = process_side_areas(
+        _evaporator_stream(-0.01, 0.0, 150.0),
+        args,
+        condensing_temperatures=[80.0],
+        air_duties=(0.0, 50.0),
+    )
+
+    u = 1.0 / (1.0 / 2000.0 + 1.0 / 50.0)
+    assert air_heater == pytest.approx(50e3 / (u * 20.0), rel=1e-3)
 
 
 def test_heat_on_the_wrong_side_of_the_process_has_no_process_exchanger():
@@ -615,3 +653,23 @@ def test_parallel_compressor_units_each_have_their_own_motor():
         )
     )
     assert split == pytest.approx(two)
+
+
+def test_a_machine_stands_off_air_by_both_contributions():
+    # The machine's levels are at their real temperatures; the cascade's
+    # backgrounds are shifted by HPR_DT_CONT (cold up, hot down). Air at
+    # 15 C with a 10 K contribution and HPR_DT_CONT at 1 K: a condenser
+    # rejects to it at or above 26 C and an evaporator draws from it at or
+    # below 4 C, 11 K away either way. It was 24 and 6 C, 9 K (review
+    # finding 37, answer 11).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.common._shared.air import (
+        ambient_sink_temperature,
+        ambient_source_temperature,
+    )
+
+    args = SimpleNamespace(T_env=15.0, dt_env_cont=10.0, dtcont_hp=1.0)
+
+    assert ambient_sink_temperature(args) == pytest.approx(26.0)
+    assert ambient_source_temperature(args) == pytest.approx(4.0)
