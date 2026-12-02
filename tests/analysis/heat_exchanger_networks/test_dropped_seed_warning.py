@@ -113,3 +113,41 @@ def test_a_seed_stopped_for_another_reason_is_not_told_to_raise_a_limit() -> Non
     ]
     assert "minStepLength" in message
     assert "Raise the limit" not in message
+
+
+def test_every_dropped_seed_warns_on_every_run() -> None:
+    # Two tasks with one label gave one message, which Python's registry
+    # showed once, and a second run not at all (raised by the review of
+    # #598).
+    import warnings
+
+    problem = _small_problem()
+    settings = workflow_settings_from_problem(problem)
+    tasks = build_pinch_design_method_tasks(settings)
+    first, *rest = FakeSynthesisExecutor().execute(
+        tasks, problem=problem, parent_outcomes={}, max_parallel=1
+    )
+    seeded = [
+        first.model_copy(
+            update={
+                "task": first.task.model_copy(
+                    update={"seed_network_index": 0, "task_id": f"seeded-{n}"}
+                ),
+                "diagnostics": {"unconverged_termination": "maxTimeLimit"},
+            }
+        )
+        for n in range(2)
+    ]
+
+    def messages():
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("default")
+            build_synthesis_result(settings, tasks, (*seeded, *rest))
+        return [
+            str(w.message)
+            for w in caught
+            if "stopped before converging" in str(w.message)
+        ]
+
+    assert len(messages()) == 2
+    assert len(messages()) == 2

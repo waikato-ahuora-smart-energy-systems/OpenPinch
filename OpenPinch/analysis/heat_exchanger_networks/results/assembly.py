@@ -161,6 +161,9 @@ def _warn_unconverged_seeds(
     demotion drops its network, so the result holds nothing evolved from
     that seed. A fixed-structure solve is kept, and its service warns."""
 
+    # The registry is this call's own, and each message names its task, so
+    # every dropped seed is shown on every run (as _warn_dropped_levels).
+    shown: dict = {}
     for outcome in outcomes:
         termination = outcome.diagnostics.get("unconverged_termination")
         seed = outcome.task.seed_network_index
@@ -180,8 +183,9 @@ def _warn_unconverged_seeds(
             if derivative
             else ("evolved", "HENS_SOLVER_OPTIONS_EVM")
         )
-        warnings.warn(
-            f"{_task_label(outcome.task)}: its solve stopped before converging "
+        warnings.warn_explicit(
+            f"{_task_label(outcome.task)} (task {outcome.task.task_id}): its "
+            "solve stopped before converging "
             f"({termination}), so the network {made} from seed {seed} was "
             f"dropped and the result holds nothing {made} from it."
             + (
@@ -190,7 +194,10 @@ def _warn_unconverged_seeds(
                 else ""
             ),
             UserWarning,
-            stacklevel=3,
+            filename=__file__,
+            lineno=_warn_unconverged_seeds.__code__.co_firstlineno,
+            module=__name__,
+            registry=shown,
         )
 
 
