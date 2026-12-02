@@ -40,3 +40,49 @@ def test_a_chosen_target_survives_the_rerun_that_follows(tmp_path):
     selector.select(chosen).run()
 
     assert test.sidebar.selectbox[0].value == chosen
+
+
+def test_a_multiperiod_case_renders(tmp_path):
+    # Each utility's heat flow is a value per period, and the utility cards
+    # formatted it as one number: "Cannot convert multiperiod Value to
+    # float" on every multiperiod case (review finding 62).
+    from streamlit.testing.v1 import AppTest
+
+    app = tmp_path / "app.py"
+    app.write_text(_APP.replace("basic_pinch.json", "crude_preheat_train_multiperiod.json"))
+    test = AppTest.from_file(str(app), default_timeout=300)
+
+    test.run()
+
+    assert [error.value for error in test.exception] == []
+
+
+def test_heat_flows_in_mw_keep_their_value(tmp_path):
+    # With OUTPUT_UNIT_HEAT_FLOW="MW" the overview printed 0.75, 1.00 and
+    # 5.15 MW as "1 MW", "1 MW" and "5 MW" (review finding 62).
+    import html
+    import re
+
+    from streamlit.testing.v1 import AppTest
+
+    app = tmp_path / "app.py"
+    app.write_text(
+        _APP.replace(
+            "problem.target",
+            'problem.update_options({"OUTPUT_UNIT_HEAT_FLOW": "MW"})\nproblem.target',
+        )
+    )
+    test = AppTest.from_file(str(app), default_timeout=300)
+
+    test.run()
+
+    text = html.unescape("\n".join(m.value for m in test.sidebar.markdown))
+    metrics = dict(
+        re.findall(
+            r'op-metric-label">([^<]+)</div>\s*<div class="op-metric-value">\s*'
+            r"([^<]+?)\s*</div>",
+            text,
+        )
+    )
+    assert metrics["Hot utility"].replace("\xa0", " ") == "0.75 MW"
+    assert metrics["Heat recovery"].replace("\xa0", " ") == "5.15 MW"

@@ -176,6 +176,13 @@ Dashboard and grid diagram
   object identity, so each interaction reset the widgets: only the first
   target could be viewed and a save click wrote nothing. Widget keys now
   come from the zone's address (review finding 11).
+- The dashboard shows a multiperiod case: the utility cards formatted each
+  utility's heat flow, a value per period, as one number and raised
+  "Cannot convert multiperiod Value to float". They now show the selected
+  target's period, in the configured heat flow unit (they were fixed to
+  kW). Heat flows keep three significant figures below 100, so with
+  ``OUTPUT_UNIT_HEAT_FLOW="MW"`` the overview reads 0.75, 1 and 5.15 MW,
+  not "1 MW", "1 MW" and "5 MW" (review finding 62).
 
 Testing and CI
 ~~~~~~~~~~~~~~
