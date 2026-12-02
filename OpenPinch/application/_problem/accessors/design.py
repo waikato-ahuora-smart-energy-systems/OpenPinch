@@ -1150,7 +1150,8 @@ class _DesignAccessor:
             # results/<task_id>.json.
             task = templates[0].task.model_copy(
                 update={
-                    "task_id": f"{templates[0].task.task_id}-joined-{len(outcomes)}"
+                    "task_id": f"{templates[0].task.task_id}-joined-{len(outcomes)}",
+                    "run_id": run_id or templates[0].task.run_id,
                 }
             )
             network = priced_network.model_copy(

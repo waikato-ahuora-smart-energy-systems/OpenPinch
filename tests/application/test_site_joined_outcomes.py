@@ -43,7 +43,11 @@ def test_each_joined_network_has_its_own_task(monkeypatch):
         levels, "priced_by_site_balance", lambda network, system: network
     )
 
-    outcomes = site._site().design._joined_outcomes({}, {}, [template], {})
+    outcomes = site._site().design._joined_outcomes(
+        {}, {}, [template], {}, run_id="site-run"
+    )
 
     assert len({outcome.task.task_id for outcome in outcomes}) == 2
+    # On the enclosing run, as its network is (raised by the review of #596).
+    assert {outcome.task.run_id for outcome in outcomes} == {"site-run"}
     assert all(outcome.network.task_id == outcome.task.task_id for outcome in outcomes)
