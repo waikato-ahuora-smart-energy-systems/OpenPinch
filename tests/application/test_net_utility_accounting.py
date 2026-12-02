@@ -16,6 +16,8 @@ import pytest
 
 from OpenPinch.application.problem import PinchProblem
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 
 def _quantity(value, unit):
     return {"value": value, "unit": unit}

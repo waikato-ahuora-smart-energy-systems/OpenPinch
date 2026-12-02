@@ -22,6 +22,9 @@ SMALL_SEARCH = {"restarts": 0, "evaluations": 1}
 ONE_LEVEL = {"condensers": 1, "evaporators": 1}
 
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
 def test_the_case_for_a_multiplier_targets_at_the_heat_pump_solved_there():
     problem = PinchProblem(source=basic_source(), project_name="basic")
 

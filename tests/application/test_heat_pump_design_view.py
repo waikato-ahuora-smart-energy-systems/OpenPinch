@@ -31,6 +31,7 @@ def _highs_available() -> bool:
 
 
 pytestmark = [
+    pytest.mark.carnot_lift_unlimited,
     pytest.mark.synthesis,
     pytest.mark.skipif(not _highs_available(), reason="needs highspy"),
 ]
