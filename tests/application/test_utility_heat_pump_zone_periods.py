@@ -17,7 +17,11 @@ from tests.analysis.heat_pumps.two_level_site import two_level_site_source
 
 # Heat pump mechanics with a small search: heat at the electricity price,
 # the default before it was drawn from the case (tests/conftest.py).
-pytestmark = pytest.mark.heat_at_electricity_price
+pytestmark = [
+    pytest.mark.heat_at_electricity_price,
+    # Carnot designs that lift further than HPR_MAX_CARNOT_LIFT (140 K).
+    pytest.mark.carnot_lift_unlimited,
+]
 
 
 PERIODS = {"PROBLEM_PERIOD_IDS": ["base", "peak"], "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5]}

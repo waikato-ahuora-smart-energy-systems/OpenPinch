@@ -337,6 +337,8 @@ class HeatPumpTargetInputs(BaseModel):
     max_discharge_pressure_co2: float | None = None
     min_suction_pressure: float | None = None
     min_stage_lift: float = 0.0
+    # The most a Carnot stage lifts (K); None: no limit (review finding 28).
+    max_carnot_lift: float | None = None
     simulation_backend: Literal["coolprop", "tespy"] = "coolprop"
     debug: bool
 
@@ -622,6 +624,10 @@ class HPRBackendResult(BaseModel):
     # Heat the machine draws from air and rejects to air (kW): air is on
     # one side of a machine only, so a final design with any is no target.
     Q_air_to_air: float = 0.0
+    # Duty a Carnot design carries past ``HPR_MAX_CARNOT_LIFT``, times each
+    # stage's relative excess (kW): the search penalises it and a final
+    # design with any is no target.
+    carnot_lift_excess: float = 0.0
     success: bool = True
     search_budget_exhausted: bool = False
     w_hpr: float | list | np.ndarray | None = None

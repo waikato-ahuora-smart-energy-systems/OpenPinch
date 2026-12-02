@@ -206,11 +206,21 @@ def normalise_hpr_penalty_terms(value: object) -> tuple[float, ...]:
 
 
 def initialise_hpr_seed(initialiser, args):
-    """An optional screening failure must not rule out a physical cycle search."""
+    """An optional screening failure must not rule out a physical cycle search.
+
+    The seed is a starting point, not a Carnot target, so it is searched
+    without ``max_carnot_lift``: refused for its lift, it would leave the
+    vapour compression search unseeded.
+    """
     if not args.initialise_simulated_cycle:
         return None
     try:
-        return initialiser(args)
+        seed_args = (
+            args.model_copy(update={"max_carnot_lift": None})
+            if hasattr(args, "model_copy")
+            else args
+        )
+        return initialiser(seed_args)
     except HPRTargetingError:
         return None
 
@@ -323,6 +333,8 @@ def reject_penalised_design(
     if _has_air_on_both_sides(result, args):
         return HPRBackendResult.failure(reason=AIR_ON_BOTH_SIDES_REASON)
     if "Carnot" in str(args.hpr_type):
+        if _lifts_past_the_maximum(result):
+            return HPRBackendResult.failure(reason=CARNOT_LIFT_REASON)
         return _reject_idle_carnot_design(result, args)
     allowed = PENALTY_TOLERANCE * abs(float(result.obj))
     if float(result.feasibility_penalty) <= allowed:
@@ -337,6 +349,22 @@ def reject_penalised_design(
             "heating duty it must meet."
         )
     return HPRBackendResult.failure(reason=reason)
+
+
+CARNOT_LIFT_REASON = (
+    "The Carnot design lifts more than HPR_MAX_CARNOT_LIFT in a stage: a "
+    "Carnot cycle has a COP at any lift, which no machine has."
+)
+
+
+def _lifts_past_the_maximum(result: HPRBackendResult) -> bool:
+    """Whether a Carnot design carries duty past the maximum lift.
+
+    A Carnot design keeps its penalty, so the lift limit is checked on its
+    own, held to the penalty's tolerance of the condenser duty.
+    """
+    duty = float(np.sum(np.abs(result.Q_cond))) if result.Q_cond is not None else 0.0
+    return float(result.carnot_lift_excess) > PENALTY_TOLERANCE * max(duty, 1.0)
 
 
 def _has_air_on_both_sides(

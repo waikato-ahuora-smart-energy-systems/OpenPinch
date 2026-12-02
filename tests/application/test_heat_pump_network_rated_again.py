@@ -30,6 +30,7 @@ def _available(solver: str) -> bool:
 
 
 pytestmark = [
+    pytest.mark.carnot_lift_unlimited,
     pytest.mark.synthesis,
     pytest.mark.solver,
     pytest.mark.skipif(

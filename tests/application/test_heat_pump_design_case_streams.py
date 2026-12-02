@@ -8,9 +8,13 @@ so the case can be built again from the problem and the network alone.
 
 from __future__ import annotations
 
+import pytest
+
 from OpenPinch import PinchProblem
 from OpenPinch.application.heat_pump_design import heat_pump_design_case
 from tests.application.heat_pump_stream_cases import basic_source
+
+pytestmark = pytest.mark.carnot_lift_unlimited
 
 
 def test_the_record_holds_the_stream_records_the_case_added():

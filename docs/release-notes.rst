@@ -132,6 +132,23 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- New key ``HPR_MAX_CARNOT_LIFT`` (default 140 K, above 0; ``None`` sets
+  no limit): a Carnot heat pump stage lifts no more than this from evaporating
+  to condensing. A Carnot cycle has a COP at any lift, which no machine has;
+  the 140 K limit the retired retrofit heat pump move applied comes back on
+  every Carnot target (process, site and the retrofit step). A cascade
+  stage or a parallel heat pump lifting more is penalised and a final
+  design that still does is refused. The limit is per stage: with heat
+  priced as electricity (``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` 1.0) the
+  guide's ``basic_pinch`` refrigeration example still condenses at
+  271.8 degC from -0.7 degC, now over four stages of 52 to 87 K, at a COP of
+  0.50; at the case's own prices (the default above) it condenses at
+  46 degC from -2 degC, COP 7.8. The Carnot seed of a vapour compression
+  search is not limited (review finding 28, decided 2026-12-01). Tutorial
+  08's single-stage refrigeration step now runs on the chocolate factory:
+  ``basic_pinch`` has no cooling below ambient, and its one-stage
+  refrigeration within the limit finds nothing better than the case
+  without one.
 - Changed default: a heat pump target prices the heat it displaces at the
   case's own hot utility price. ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
   defaulted to 1.0, so heat cost as much as electricity whatever the
