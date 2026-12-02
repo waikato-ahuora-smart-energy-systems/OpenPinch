@@ -275,10 +275,12 @@ def _preprocess_utilities(
         if t_supply >= T_CRIT or heat_flow <= tol:
             continue
 
+        # A sensible utility (a hot water loop) is heated by a stage that
+        # condenses above its supply, the hot end, by both contributions.
         T_stage = (
             t_target
             if abs(t_supply - t_target) < 1.0 + tol
-            else t_target + dt_cont_act * 2
+            else t_supply + dt_cont_act * 2
         )
         # A stage condenses steam, so it must lie in water's saturation range
         # (a hot-oil utility shifted above the critical point is skipped).
