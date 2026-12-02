@@ -9,7 +9,8 @@ def drawn_price(utilities, weights=None) -> float | None:
     """The price ($/MWh) of the heat ``utilities`` carry: each period's
     price weighted by the duty drawn in it and the period's weight
     (``weights``, equal when ``None``), over every utility and period; with
-    no duty drawn, the cheapest; with no utility, ``None``."""
+    no duty drawn, the cheapest in the periods ``weights`` selects; with no
+    utility, ``None``."""
     cost = drawn = 0.0
     cheapest = None
     for utility in utilities or ():
@@ -25,7 +26,9 @@ def drawn_price(utilities, weights=None) -> float | None:
         duties = np.maximum(duties, 0.0) * each
         cost += float(np.sum(prices * duties))
         drawn += float(np.sum(duties))
-        lowest = float(np.min(prices))
+        # The fallback is the cheapest of the periods the weights select.
+        selected = prices[each > 0.0] if np.any(each > 0.0) else prices
+        lowest = float(np.min(selected))
         cheapest = lowest if cheapest is None else min(cheapest, lowest)
     if cheapest is None:
         return None
