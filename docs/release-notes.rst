@@ -97,6 +97,14 @@ Heat pump targeting
   195.9 kW of work, as by hand, and a one-evaluation refrigeration target
   on ``basic_pinch`` serves 1,000 kW where it served 889.1 (review
   finding 6).
+- A shared multiperiod heat pump design no longer depends on the period
+  reported. Its search started and was bounded from the ``period_id`` asked
+  for, so the guide's example gave 134,847, 162,017 and 164,648 $/y of year
+  total for its three periods, and in two of them the peak period ran no
+  machine. It now starts from every period's warm starts and is bounded by
+  the box holding them all; the example gives 134,814 $/y whichever period
+  is reported. Two turndown tests' search budgets were re-chosen with it
+  (review finding 8).
 - A heat pump or refrigeration target whose search stopped at its
   evaluation budget says so: ``hpr_details.search_budget_exhausted`` is
   true and a ``UserWarning`` suggests raising ``maximum_evaluations``. Such

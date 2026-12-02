@@ -33,6 +33,47 @@ from .setup import get_multiperiod_hpr_optimisation_setup, multiperiod_idle_poin
 from .state import _PreparedHPRPeriodCase
 
 
+def _setup_over_periods(solver_cases):
+    """Starts and bounds of the shared design built from every period, so
+    the design does not depend on the period reported (review finding 8).
+
+    Each period's setup gives its warm starts; they are joined, the largest
+    heat pump duty's first (the first period on a tie), and the bounds are
+    the box that holds every period's. The objective and whether the design
+    is operated per period do not depend on the period.
+    """
+    ordered = [
+        case
+        for _index, case in sorted(
+            enumerate(solver_cases),
+            key=lambda item: (-float(item[1].args.Q_hpr_target), item[0]),
+        )
+    ]
+    # The first setup preflights every period's fluids and state; the
+    # others would repeat it for every period (N squared checks).
+    setups = [
+        get_multiperiod_hpr_optimisation_setup(
+            solver_cases, selected_case=case, preflight=index == 0
+        )
+        for index, case in enumerate(ordered)
+    ]
+    starts: list[tuple[float, ...]] = []
+    own: dict[str, list[tuple[float, ...]]] = {}
+    for case, (initial_points, *_rest) in zip(ordered, setups, strict=True):
+        own[str(case.period_id)] = normalise_initial_points(initial_points)
+        for point in own[str(case.period_id)]:
+            if point not in starts:
+                starts.append(point)
+    boxes = np.asarray([np.asarray(bounds, dtype=float) for _x, bounds, *_ in setups])
+    bounds = [
+        (float(lower), float(upper))
+        for lower, upper in zip(boxes[:, :, 0].min(axis=0), boxes[:, :, 1].max(axis=0))
+    ]
+    _x0, _bounds, period_objective, operated = setups[0]
+    joined = np.asarray(starts) if starts else None
+    return joined, bounds, period_objective, operated, own
+
+
 def get_multiperiod_hpr_targets(
     *,
     period_cases: list[_PreparedHPRPeriodCase],
@@ -62,11 +103,8 @@ def get_multiperiod_hpr_targets(
     )
     if args.simulation_backend == "tespy":
         preflight_tespy_hpr_targeting(args)
-    initial_points, bounds, period_objective, operated = (
-        get_multiperiod_hpr_optimisation_setup(
-            solver_cases,
-            selected_case=selected_case,
-        )
+    initial_points, bounds, period_objective, operated, own_starts = (
+        _setup_over_periods(solver_cases)
     )
     if operated:
         # Vapour compression: one installed machine, operated per period.
@@ -76,6 +114,7 @@ def get_multiperiod_hpr_targets(
             bnds=bounds,
             args=args,
             idle_point=multiperiod_idle_point(args.hpr_type),
+            period_starts=own_starts,
         )
     else:
         result = solve_hpr_multiperiod_placement(
@@ -90,12 +129,19 @@ def solve_design_and_operate(
     bnds: list,
     args: MultiPeriodHPRTargetInputs,
     idle_point: Callable | None = None,
+    period_starts: dict | None = None,
 ) -> HPRBackendResult:
     """Design one installed machine for every period and operate it in each
-    (``design_and_operate``), checked and translated as a shared design."""
+    (``design_and_operate``), checked and translated as a shared design.
+    ``period_starts`` holds each period's own warm starts, by period id."""
     result = reject_penalised_periods(
         design_and_operate(
-            f_obj=f_obj, x0_ls=x0_ls, bnds=bnds, args=args, idle_point=idle_point
+            f_obj=f_obj,
+            x0_ls=x0_ls,
+            bnds=bnds,
+            args=args,
+            idle_point=idle_point,
+            period_starts=period_starts,
         ),
         args,
     )
