@@ -700,8 +700,8 @@ class _DesignAccessor:
                 "zone, so it allows any inter-process match with no piping "
                 "cost and places utilities by temperature for the site. Use "
                 "design.total_site_heat_exchanger_network() for a network that "
-                "recovers heat within each process and holds each process's "
-                "utility levels.",
+                "recovers heat within each process and pays only for the "
+                "site's net utility use.",
                 UserWarning,
                 stacklevel=2,
             )
@@ -763,11 +763,14 @@ class _DesignAccessor:
         and held at the duties targeting gives them. At each multiplier the
         fewest-unit network of each run (then the lowest total annual cost)
         is joined, one per process, into a lowest-cost and a level-held site
-        seed, and network evolution refines the seeds as one problem: every
-        process keeps each utility level at its seed's duty, heat is
-        recovered only between streams of one process, and the model
+        seed, and network evolution refines the seeds as one problem: heat
+        is recovered only between streams of one process, and the model
         carries the site utility balance, so the site pays only for its net
-        utility use. There is no thermal derivative step.
+        utility use. By default (``HENS_SITE_LEVEL_HOLDS`` ``"relaxed"``) no
+        process's utility levels are held, and the balance prices what each
+        process takes; ``"fixed"`` keeps each level at its seed's duty and
+        ``"at_least"`` at or above it. The joined process networks are
+        ranked with the evolved ones. There is no thermal derivative step.
 
         ``depth`` sets the evolution's breadth as in
         ``heat_exchanger_network``, and at 2 and above the MILP pinch
