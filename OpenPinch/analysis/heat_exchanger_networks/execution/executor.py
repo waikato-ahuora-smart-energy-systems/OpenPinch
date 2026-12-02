@@ -701,6 +701,11 @@ def evolution_deadline(deadline: float | None):
         _EVOLUTION_DEADLINE.reset(token)
 
 
+def current_evolution_deadline() -> float | None:
+    """The deadline evolution tasks started now would stop at, if any."""
+    return _EVOLUTION_DEADLINE.get()
+
+
 # Where a worker sends the outcomes it admits; unset, they are admitted here.
 _CANDIDATE_SINK: ContextVar[Callable[[Any], None] | None] = ContextVar(
     "openpinch_hen_candidate_sink", default=None

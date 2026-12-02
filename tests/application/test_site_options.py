@@ -135,6 +135,54 @@ def test_a_given_levels_design_runs_its_evolutions_to_the_time_limit(
     assert not [w for w in recwarn if "HENS_SITE_TIME_LIMIT" in str(w.message)]
 
 
+def test_a_site_heat_pump_design_runs_within_one_deadline(monkeypatch):
+    # With a heat pump the call designed each variant through a fresh call,
+    # each starting its own clock (raised by the review of #599).
+    import time
+
+    from OpenPinch.analysis.heat_exchanger_networks.execution import executor
+    from OpenPinch.application import heat_pump_design
+
+    seen = []
+    monkeypatch.setattr(
+        heat_pump_design,
+        "design_with_heat_pump",
+        lambda *args, **kwargs: seen.append(executor._EVOLUTION_DEADLINE.get()),
+    )
+    start = time.time()
+
+    _site().design.total_site_heat_exchanger_network(
+        heat_pump="carnot", options={"HENS_SITE_TIME_LIMIT": 60.0}
+    )
+
+    (deadline,) = seen
+    assert start + 60.0 <= deadline <= time.time() + 60.0
+
+
+def test_a_site_design_within_an_earlier_deadline_keeps_it(monkeypatch):
+    # A heat pump design's variants are site designs called within the
+    # outer one: each kept its own full limit (raised by the review of #599).
+    import time
+
+    from OpenPinch.analysis.heat_exchanger_networks.execution import executor
+    from OpenPinch.application._problem.accessors import design
+
+    seen = []
+    monkeypatch.setattr(
+        design._DesignAccessor,
+        "_site_design",
+        lambda self, **kwargs: seen.append(executor._EVOLUTION_DEADLINE.get()),
+    )
+    earlier = time.time() + 5.0
+
+    with executor.evolution_deadline(earlier):
+        _site().design.total_site_heat_exchanger_network(
+            levels="given", options={"HENS_SITE_TIME_LIMIT": 60.0}
+        )
+
+    assert seen == [earlier]
+
+
 def test_a_given_levels_design_without_site_options_does_not_warn(
     given_design, recwarn
 ):

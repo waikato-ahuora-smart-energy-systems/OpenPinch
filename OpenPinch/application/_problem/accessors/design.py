@@ -839,6 +839,27 @@ class _DesignAccessor:
                 "a site network needs more than one process zone; design a "
                 "single process with heat_exchanger_network()."
             )
+        from ....analysis.heat_exchanger_networks.execution.executor import (
+            current_evolution_deadline,
+            evolution_deadline,
+        )
+
+        # Every evolution the call starts stops at the limit (review
+        # finding 49); a wall-clock time, as worker processes read it. A
+        # call made within another's (a heat pump design's variants) keeps
+        # the earlier deadline, so the limit bounds the outer call.
+        limit = self._effective_hens(options).site_time_limit
+        wall_deadline = min(
+            (
+                deadline
+                for deadline in (
+                    current_evolution_deadline(),
+                    None if limit is None else time.time() + limit,
+                )
+                if deadline is not None
+            ),
+            default=None,
+        )
         if heat_pump is not None:
             from ....analysis.heat_exchanger_networks.execution.search import (
                 resolve_search,
@@ -854,33 +875,26 @@ class _DesignAccessor:
                 # The prices and annualisation this call costs its networks
                 # with, for the heat pump's electricity and compressor.
                 costing = copy(root.config.costing)
-            return design_with_heat_pump(
-                self._problem,
-                heat_pump,
-                cost_per_kw=heat_pump_cost,
-                costing=costing,
-                max_exchangers=hens.heat_pump_stream_exchangers,
-                multipliers=resolve_search(hens).dt_cont_multipliers,
-                arguments=dict(
-                    width=width,
-                    depth=depth,
-                    options=options,
-                    levels=levels,
-                    level_counts=level_counts,
-                    placement=placement,
-                ),
-                placement="utility",
-            )
-        from ....analysis.heat_exchanger_networks.execution.executor import (
-            evolution_deadline,
-        )
-
+            with evolution_deadline(wall_deadline):
+                return design_with_heat_pump(
+                    self._problem,
+                    heat_pump,
+                    cost_per_kw=heat_pump_cost,
+                    costing=costing,
+                    max_exchangers=hens.heat_pump_stream_exchangers,
+                    multipliers=resolve_search(hens).dt_cont_multipliers,
+                    arguments=dict(
+                        width=width,
+                        depth=depth,
+                        options=options,
+                        levels=levels,
+                        level_counts=level_counts,
+                        placement=placement,
+                    ),
+                    placement="utility",
+                )
         hens = self._effective_hens(options)
         levels = hens.site_levels if levels is None else levels
-        limit = hens.site_time_limit
-        # Every evolution the call starts stops at the limit (review
-        # finding 49); a wall-clock time, as worker processes read it.
-        wall_deadline = None if limit is None else time.time() + limit
         if levels == "given":
             ignored = [
                 name
@@ -903,7 +917,11 @@ class _DesignAccessor:
                 return self._site_design(width=width, depth=depth, options=options)
         if levels != "placed":
             raise ValueError('levels must be "given" or "placed".')
-        deadline = None if limit is None else time.monotonic() + limit
+        deadline = (
+            None
+            if wall_deadline is None
+            else time.monotonic() + (wall_deadline - time.time())
+        )
 
         def expired() -> bool:
             return time.monotonic() >= deadline
