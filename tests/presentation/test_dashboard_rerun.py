@@ -49,7 +49,9 @@ def test_a_multiperiod_case_renders(tmp_path):
     from streamlit.testing.v1 import AppTest
 
     app = tmp_path / "app.py"
-    app.write_text(_APP.replace("basic_pinch.json", "crude_preheat_train_multiperiod.json"))
+    app.write_text(
+        _APP.replace("basic_pinch.json", "crude_preheat_train_multiperiod.json")
+    )
     test = AppTest.from_file(str(app), default_timeout=300)
 
     test.run()
