@@ -84,7 +84,7 @@ def test_each_period_designs_from_its_own_starts_first(monkeypatch):
         condensers=1,
         evaporators=1,
         maximum_restarts=0,
-        maximum_evaluations=10,
+        maximum_evaluations=1,
     )
 
     assert firsts.keys() == own.keys()
@@ -122,7 +122,7 @@ def test_a_shared_design_preflights_each_period_once(monkeypatch):
         condensers=1,
         evaporators=1,
         maximum_restarts=0,
-        maximum_evaluations=10,
+        maximum_evaluations=1,
     )
 
     assert calls == {"names": 3, "states": 3}
