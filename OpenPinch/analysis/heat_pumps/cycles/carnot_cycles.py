@@ -226,6 +226,7 @@ class ParallelCarnotCycles:
         # it carries times its relative excess, as a cascade stage is
         # (review finding 28).
         max_lift = getattr(args, "max_carnot_lift", None)
+        self._lift_excess = 0.0
         if max_lift is not None:
             self._penalty = np.minimum(Qc_hpr, Qe_hpr) * np.maximum(
                 T_diff / float(max_lift) - 1.0, 0.0
@@ -443,6 +444,7 @@ class CascadeCarnotCycle:
         carried = np.minimum(Q_above[:-1], Q_below[1:])
         lift = T[:-1] - T[1:]
         violation = np.zeros_like(carried)
+        self._lift_excess = 0.0
         if min_lift > 0.0:
             violation += np.maximum(1.0 - lift / min_lift, 0.0)
         if max_lift is not None:
