@@ -32,6 +32,9 @@ def test_a_process_whose_level_held_design_fails_is_named(monkeypatch):
     monkeypatch.setattr(
         design._DesignAccessor, "network_evolution", lambda self, seeds, **_: seeds
     )
+    monkeypatch.setattr(
+        design._DesignAccessor, "_with_joined_networks", lambda self, view, *_: view
+    )
 
     with pytest.warns(UserWarning, match="Cooling") as caught:
         site._site().design._site_design(width=0, depth=1, options=None)

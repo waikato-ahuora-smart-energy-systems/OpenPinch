@@ -381,6 +381,40 @@ def test_joined_process_networks_keep_every_exchanger_and_add_up_the_capital():
     }
 
 
+def test_a_joined_network_adds_up_its_processes_units_and_utility_loads():
+    # A joined network can be the selected site network, and it reported no
+    # units and no utility load: the summary read "units None, HU 0.0".
+    from OpenPinch.analysis.heat_exchanger_networks.site import (
+        joined_process_networks,
+    )
+
+    def process(name, units, recovery, hot, cold):
+        network = _network(
+            [_recovery(f"{name}.H1", f"{name}.C1", 1), _heater(LPS, f"{name}.C1", hot)]
+        )
+        return network.model_copy(
+            update={
+                "summary_metrics": {
+                    **network.summary_metrics,
+                    "total_units": units,
+                    "recovery_units": recovery,
+                    "hot_utility_load": hot,
+                    "cold_utility_load": cold,
+                }
+            }
+        )
+
+    (joined,) = joined_process_networks(
+        {"A": (process("A", 3, 1, 10.0, 4.0),), "B": (process("B", 2, 1, 3.0, 0.0),)}
+    )
+
+    metrics = joined.summary_metrics
+    assert metrics["total_units"] == 5
+    assert metrics["recovery_units"] == 2
+    assert metrics["hot_utility_load"] == 13.0
+    assert metrics["cold_utility_load"] == 4.0
+
+
 def test_joined_process_networks_keep_networks_that_differ_only_in_cost():
     """Two multipliers can give a process the same matches and utility
     duties with different areas. As seeds they are one starting point; as

@@ -34,6 +34,51 @@ def _failing_evolution(self, seeds, **arguments):
     )
 
 
+def _ten_times_dearer(outcome):
+    network = outcome.network
+    metrics = dict(network.summary_metrics or {})
+    if "site_total_annual_cost" in metrics:
+        metrics["site_total_annual_cost"] *= 10.0
+    return outcome.model_copy(
+        update={
+            "network": network.model_copy(
+                update={
+                    "total_annual_cost": 10.0 * network.total_annual_cost,
+                    "summary_metrics": metrics,
+                }
+            ),
+            "objective_value": 10.0 * outcome.objective_value,
+        }
+    )
+
+
+def test_a_site_design_selects_its_joined_process_networks_over_a_dearer_evolution(
+    monkeypatch,
+):
+    # The joined process networks were returned only when every evolution
+    # task failed; an evolution that ended dearer than them won (review
+    # finding 51, answer 6: they start as the best networks).
+    from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
+        select_network,
+    )
+
+    evolve = design._DesignAccessor.network_evolution
+
+    def dearer_evolution(self, seeds, **arguments):
+        view = evolve(self, seeds, **arguments)
+        view.result.ranked_networks = tuple(
+            _ten_times_dearer(outcome) for outcome in view.result.ranked_networks
+        )
+        select_network(view.result)
+        return view
+
+    monkeypatch.setattr(design._DesignAccessor, "network_evolution", dearer_evolution)
+
+    view = site._site().design.total_site_heat_exchanger_network(width=0, depth=1)
+
+    assert view.selected_network.method == "site_pinch_design"
+
+
 def test_a_site_design_whose_evolution_fails_returns_the_joined_process_networks(
     monkeypatch,
 ):

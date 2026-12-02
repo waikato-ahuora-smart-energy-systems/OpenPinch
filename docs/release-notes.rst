@@ -7,6 +7,18 @@ Unreleased
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- ``design.total_site_heat_exchanger_network()`` ranks the process
+  networks it seeds the site evolution from, joined whole and costed by the
+  site utility balance, beside the evolved networks, and selects the
+  cheapest. They were returned only when every evolution task failed, so an
+  evolution that ended dearer than its own starting networks replaced them:
+  on a two-process site at width 0 the design selected an evolved network
+  at 1,561,100 $/y over the joined one at 1,542,783 $/y, which it now
+  selects. A joined network reports its units and utility loads (the sum of
+  its processes'), and is priced with the call's options, so
+  ``HENS_SITE_LETDOWN_PRICE`` given in ``options`` now reaches it. Selected
+  site networks change where a joined network is the cheapest (review
+  finding 51, decided 2026-12-01).
 - Networks rank by total annual cost alone (a site network by its site total
   annual cost). A network that held its utility levels at their targeted
   duties used to rank ahead of every network that did not, whatever either

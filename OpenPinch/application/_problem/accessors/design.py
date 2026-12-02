@@ -1052,7 +1052,7 @@ class _DesignAccessor:
                 ),
             )
         try:
-            return self.network_evolution(
+            view = self.network_evolution(
                 seeds, options=options, width=width, depth=depth
             )
         except WorkflowContractError as failure:
@@ -1061,19 +1061,36 @@ class _DesignAccessor:
             return self._joined_process_design(
                 priced, held, failure, templates, configuration
             )
+        return self._with_joined_networks(view, priced, held, templates, configuration)
 
-    def _joined_process_design(
-        self, priced, held, failure, templates, configuration, *, message=None
-    ):
-        """The site design when its evolution failed, or ``message`` says
-        why there was none: each seed's process networks joined into one
-        site network, costed by the site utility balance of their own
-        utility use, with a warning."""
-        from ....analysis.heat_exchanger_networks.execution.executor import (
-            _site_letdown_price,
+    def _with_joined_networks(self, view, priced, held, templates, configuration):
+        """The site design with its joined process networks ranked beside
+        what the evolution made: they start as the best networks, and an
+        evolution that ends dearer than one of them does not replace it."""
+        from ....analysis.heat_exchanger_networks.reporting.ranking import (
+            rank_unique_network_outcomes,
         )
         from ....analysis.heat_exchanger_networks.results.selection import (
             select_network,
+        )
+
+        result = view.result
+        result.ranked_networks = (
+            *result.ranked_networks,
+            *self._joined_outcomes(priced, held, templates, configuration),
+        )
+        result.ranked_networks = rank_unique_network_outcomes(result)
+        select_network(result)
+        if self._problem._results is not None:
+            self._problem._results.design = result
+        return view
+
+    def _joined_outcomes(self, priced, held, templates, configuration):
+        """Each seed's process networks joined into one site network, costed
+        by the site utility balance of their own utility use at the call's
+        options (``configuration``), as outcomes."""
+        from ....analysis.heat_exchanger_networks.execution.executor import (
+            _site_letdown_price,
         )
         from ....analysis.heat_exchanger_networks.site import joined_process_networks
         from ....analysis.heat_exchanger_networks.site.levels import (
@@ -1085,38 +1102,54 @@ class _DesignAccessor:
             nominal_approach_temperature,
             problem_to_solver_arrays,
         )
-        from ....contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
-        from ....domain.enums import StreamLoc
-        from ..targeting.provenance import make_provenance
 
         root = self._problem.master_zone
-        config = root.config
-        networks = []
+        outcomes = []
         for network in joined_process_networks(priced, level_held=held):
-            arrays = problem_to_solver_arrays(
-                self._problem,
-                nominal_approach_temperature(
-                    config, network.summary_metrics["dt_cont_multiplier"]
-                ),
-            )
-            system = site_utility_system(
-                arrays,
-                capacities=utility_capacities(root),
-                letdown_price=_site_letdown_price(config),
-            )
-            networks.append(priced_by_site_balance(network, system))
-        result = HeatExchangerNetworkSynthesisResult(
-            network=networks[0],
-            run_id=networks[0].run_id,
-            ranked_networks=tuple(
+            with temporary_zone_configuration(root, configuration):
+                config = root.config
+                arrays = problem_to_solver_arrays(
+                    self._problem,
+                    nominal_approach_temperature(
+                        config, network.summary_metrics["dt_cont_multiplier"]
+                    ),
+                )
+                system = site_utility_system(
+                    arrays,
+                    capacities=utility_capacities(root),
+                    letdown_price=_site_letdown_price(config),
+                )
+            network = priced_by_site_balance(network, system)
+            outcomes.append(
                 templates[0].model_copy(
                     update={
                         "network": network,
                         "objective_value": network.total_annual_cost,
                     }
                 )
-                for network in networks
-            ),
+            )
+        return tuple(outcomes)
+
+    def _joined_process_design(
+        self, priced, held, failure, templates, configuration, *, message=None
+    ):
+        """The site design when its evolution failed, or ``message`` says
+        why there was none: each seed's process networks joined into one
+        site network, costed by the site utility balance of their own
+        utility use, with a warning."""
+        from ....analysis.heat_exchanger_networks.results.selection import (
+            select_network,
+        )
+        from ....contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
+        from ....domain.enums import StreamLoc
+        from ..targeting.provenance import make_provenance
+
+        root = self._problem.master_zone
+        outcomes = self._joined_outcomes(priced, held, templates, configuration)
+        result = HeatExchangerNetworkSynthesisResult(
+            network=outcomes[0].network,
+            run_id=outcomes[0].network.run_id,
+            ranked_networks=outcomes,
         )
         select_network(result)
         result.provenance = make_provenance(

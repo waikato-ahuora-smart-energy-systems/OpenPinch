@@ -101,11 +101,30 @@ def joined_process_networks(
     return tuple(_from_each_choice(pools, level_held, _joined))
 
 
+_ADDED_METRICS = (
+    "total_units",
+    "recovery_units",
+    "hot_utility_load",
+    "cold_utility_load",
+)
+
+
 def _joined(
     networks: Mapping[str, HeatExchangerNetwork], m: float, kind: str
 ) -> HeatExchangerNetwork:
-    return _seed(networks, m, kind).model_copy(
+    seed = _seed(networks, m, kind)
+    metrics = dict(seed.summary_metrics or {})
+    for key in _ADDED_METRICS:
+        values = [
+            (network.summary_metrics or {}).get(key) for network in networks.values()
+        ]
+        # Only when every process network reports it: a part sum would read
+        # as the whole site's.
+        if values and all(isinstance(v, int | float) for v in values):
+            metrics[key] = sum(values)
+    return seed.model_copy(
         update={
+            "summary_metrics": metrics,
             "exchangers": tuple(
                 exchanger
                 for network in networks.values()

@@ -373,6 +373,12 @@ def test_each_process_is_designed_by_price_and_by_its_level_targets(monkeypatch)
         "network_evolution",
         lambda self, seeds, **kwargs: seeds,
     )
+    # The fake pools hold no networks to join and price.
+    monkeypatch.setattr(
+        design._DesignAccessor,
+        "_with_joined_networks",
+        lambda self, view, *args: view,
+    )
     monkeypatch.setattr(
         "OpenPinch.analysis.heat_exchanger_networks.site.site_seeds", fake_seeds
     )
@@ -415,6 +421,12 @@ def _fake_process_designs(monkeypatch, failing):
         design._DesignAccessor,
         "network_evolution",
         lambda self, seeds, **kwargs: seeds,
+    )
+    # The fake pools hold no networks to join and price.
+    monkeypatch.setattr(
+        design._DesignAccessor,
+        "_with_joined_networks",
+        lambda self, view, *args: view,
     )
     return seeded
 
