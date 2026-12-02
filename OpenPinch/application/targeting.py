@@ -94,10 +94,11 @@ def indirect_heat_integration_service(zone: Zone, args: dict | None = None) -> Z
     """Run indirect heat integration targeting for a prepared zone.
 
     A process zone with no child zones has nothing to integrate through
-    utilities, so it gets no Total Site target (its row read 0 kW), whether
-    the traversal or ``include_subzones=False`` reaches it. Utility heat pump
-    and refrigeration services still build their base on it
-    (``_indirect_heat_integration``).
+    utilities, so this service adds no Total Site target to it (its row read
+    0 kW), whether the traversal or ``include_subzones=False`` reaches it.
+    Utility heat pump and refrigeration services still build their base on
+    it (``_indirect_heat_integration``), and that base row stays: the leaf is
+    returned as it is, not cleared.
     """
     if zone.type == ZoneType.P.value and not zone.subzones:
         return zone
