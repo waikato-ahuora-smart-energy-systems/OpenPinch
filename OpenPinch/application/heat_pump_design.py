@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -446,6 +447,7 @@ def design_with_heat_pump(
     # multiplier varies the approach the machine stands off by.
     approaches = [levels.minimum_approach_temperature]
     runs = []
+    skipped = 0
     for multiplier in multipliers:
         # The kinks of the profile as the design at this multiplier sees it:
         # scaling the contributions moves the pinch and the profile's kinks.
@@ -461,6 +463,11 @@ def design_with_heat_pump(
             ]
         for load in loads:
             for approach in approaches:
+                if _past_deadline():
+                    # A site design's time limit (HENS_SITE_TIME_LIMIT) bounds
+                    # its variants too: none starts past it.
+                    skipped += 1
+                    continue
                 try:
                     run = heat_pump_design_case(
                         problem,
@@ -487,7 +494,25 @@ def design_with_heat_pump(
                     )
                     continue
                 runs.append((run, view))
+    if skipped:
+        warnings.warn(
+            f"{skipped} heat pump design{'s were' if skipped > 1 else ' was'} "
+            "not started: the time limit (HENS_SITE_TIME_LIMIT) ran out; the "
+            "best design so far is returned.",
+            UserWarning,
+            stacklevel=2,
+        )
     return heat_pump_design_view(problem, plain, runs, max_exchangers=max_exchangers)
+
+
+def _past_deadline() -> bool:
+    """Whether the site design's evolution deadline, if any, has passed."""
+    from ..analysis.heat_exchanger_networks.execution.executor import (
+        current_evolution_deadline,
+    )
+
+    deadline = current_evolution_deadline()
+    return deadline is not None and time.time() >= deadline
 
 
 def capped_heat_pump_streams(case) -> set[str]:

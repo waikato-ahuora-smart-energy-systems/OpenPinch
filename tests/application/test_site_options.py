@@ -183,6 +183,49 @@ def test_a_site_design_within_an_earlier_deadline_keeps_it(monkeypatch):
     assert seen == [earlier]
 
 
+def test_no_heat_pump_variant_starts_past_the_deadline(monkeypatch):
+    # The shared deadline stopped evolution steps, but every remaining heat
+    # pump variant still started its process designs (raised by the review
+    # of #599). The plain design is always made.
+    import time
+
+    from OpenPinch.analysis.heat_exchanger_networks.execution import executor
+    from OpenPinch.application import heat_pump_design
+    from OpenPinch.application._problem.accessors import design
+
+    plain, started = [], []
+    monkeypatch.setattr(
+        design._DesignAccessor,
+        "total_site_heat_exchanger_network",
+        lambda self, **kwargs: plain.append(kwargs) or "plain",
+    )
+    monkeypatch.setattr(
+        heat_pump_design,
+        "heat_pump_design_case",
+        lambda *args, **kwargs: started.append(kwargs),
+    )
+    monkeypatch.setattr(
+        heat_pump_design,
+        "heat_pump_design_view",
+        lambda problem, plain, runs, **kwargs: (plain, runs),
+    )
+
+    with executor.evolution_deadline(time.time() - 1.0):
+        with pytest.warns(UserWarning, match="HENS_SITE_TIME_LIMIT"):
+            result = heat_pump_design.design_with_heat_pump(
+                _site(),
+                "carnot",
+                cost_per_kw=100.0,
+                multipliers=[1.0, 1.5],
+                arguments={},
+                placement="utility",
+            )
+
+    assert result == ("plain", [])
+    assert len(plain) == 1
+    assert started == []
+
+
 def test_a_given_levels_design_without_site_options_does_not_warn(
     given_design, recwarn
 ):
