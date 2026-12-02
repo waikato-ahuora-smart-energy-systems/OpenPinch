@@ -88,8 +88,9 @@ def utility_heat_pump_target(problem: PinchProblem, **arguments):
 
     One evaluation of the search takes its starting point as it is, which
     is enough for what the target is sized on; the levels it lands at are
-    not an optimum.
+    not an optimum, and its lift is not held to ``HPR_MAX_CARNOT_LIFT``.
     """
+    arguments["options"] = {"HPR_MAX_CARNOT_LIFT": None} | arguments.get("options", {})
     return problem.target.heat_pump_and_refrigeration(
         "carnot",
         placement="utility",

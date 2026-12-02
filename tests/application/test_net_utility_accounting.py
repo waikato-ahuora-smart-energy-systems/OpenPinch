@@ -16,6 +16,8 @@ import pytest
 
 from OpenPinch.application.problem import PinchProblem
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 
 def _quantity(value, unit):
     return {"value": value, "unit": unit}
@@ -269,3 +271,31 @@ def test_the_cheapest_utility_rejecting_to_ambient_sets_the_cooling_price():
 
     for name in ("LPS", "CW", "Air"):
         assert cold[name] == pytest.approx(1.0), name
+
+
+def test_a_capped_cheapest_rejector_leaves_the_margin_to_an_uncapped_one():
+    # Air at 1 $/MWh is capped at 50 kW beside uncapped cooling water at 5,
+    # which reaches the stream's cold end, so no default CU is added. Heat beyond the air's cap leaves through
+    # the cooling water, whose price is the cooling price at the margin;
+    # the air keeps its own (raised by the review of #605).
+    air = _utility("Air", "Cold", 25.0, 35.0, 1.0)
+    air["maximum_heat_flow"] = _quantity(50.0, "kW")
+    problem = PinchProblem(
+        {
+            "streams": [_stream("H1", 200.0, 40.0, 100.0)],
+            "utilities": [
+                _utility("HPS", "Hot", 250.0, 249.9, 40.0),
+                _utility("LPS", "Cold", 120.0, 120.1, 0.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+                air,
+            ],
+            "options": {"ENV_TEMPERATURE": 15.0},
+        }
+    )
+
+    cold = _prices(problem._require_prepared_root_zone().cold_utilities)
+
+    assert "CU" not in cold
+    assert cold["Air"] == pytest.approx(1.0)
+    assert cold["CW"] == pytest.approx(5.0)
+    assert cold["LPS"] == pytest.approx(5.0)

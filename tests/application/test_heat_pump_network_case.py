@@ -7,6 +7,8 @@ loaded under another project name, whose zones have other addresses.
 
 from __future__ import annotations
 
+import pytest
+
 from OpenPinch import PinchProblem
 from OpenPinch.application.heat_pump_design import (
     heat_pump_design_case,
@@ -14,6 +16,8 @@ from OpenPinch.application.heat_pump_design import (
 )
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 from tests.application.heat_pump_stream_cases import basic_source
+
+pytestmark = pytest.mark.carnot_lift_unlimited
 
 
 def test_the_streams_join_their_zone_of_a_problem_of_another_name():

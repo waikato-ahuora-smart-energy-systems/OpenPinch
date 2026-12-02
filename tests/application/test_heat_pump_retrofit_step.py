@@ -29,6 +29,9 @@ from tests.analysis.heat_exchanger_networks.test_retrofit_heat_pump_targets impo
 LIMITS = {"maximum_evaluations": 1}
 
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
 def test_the_step_holds_the_as_piped_machine_priced_by_the_search():
     problem = _problem()
     base = SimpleNamespace(network=_solved_network())

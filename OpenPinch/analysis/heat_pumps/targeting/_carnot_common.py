@@ -247,7 +247,7 @@ def compute_carnot_objective(
             ),
         )
 
-    return evaluate(
+    result = evaluate(
         args=args,
         state=state_vars,
         w_net=cycle.work,
@@ -264,6 +264,9 @@ def compute_carnot_objective(
         artifact_mode=artifact_mode,
         **topology.extra_result_kwargs(cycle),
     )
+    if not result.success:
+        return result
+    return result.with_updates(carnot_lift_excess=cycle.lift_excess)
 
 
 def _solve_carnot_cycle(

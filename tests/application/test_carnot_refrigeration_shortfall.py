@@ -13,6 +13,8 @@ import pytest
 from OpenPinch import PinchProblem
 from OpenPinch.resources import read_sample_case
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 
 def test_a_carnot_refrigeration_target_warns_of_cooling_it_does_not_serve():
     problem = PinchProblem(
