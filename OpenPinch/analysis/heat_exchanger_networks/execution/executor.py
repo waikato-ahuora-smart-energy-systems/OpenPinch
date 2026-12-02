@@ -636,6 +636,7 @@ def _solve_built_task(
     is_evolution = task.method == HeatExchangerNetworkDesignMethod.NetworkEvolution
     evolution_options = dict(evolution_options)
     solved_topologies = evolution_options.pop("solved_topologies", None)
+    deadline = evolution_options.pop("deadline", None)
     try:
         solve_kwargs: dict[str, Any] = {
             "print_output": print_output,
@@ -644,6 +645,8 @@ def _solve_built_task(
         }
         if is_evolution and solved_topologies is not None:
             solve_kwargs["evolution_solved_topologies"] = solved_topologies
+        if is_evolution and deadline is not None:
+            solve_kwargs["evolution_deadline"] = deadline
         if is_evolution and evolution_options != {
             "n_ad_branches": 1,
             "n_rm_branches": 1,
@@ -677,6 +680,24 @@ def _solve_built_task(
             exc_info=True,
         )
         return task, _failed_task_outcome(task, str(exc)), None
+
+
+# The wall-clock time (``time.time()``) past which a network evolution
+# starts no further step: a site design's ``HENS_SITE_TIME_LIMIT``.
+_EVOLUTION_DEADLINE: ContextVar[float | None] = ContextVar(
+    "openpinch_hen_evolution_deadline", default=None
+)
+
+
+@contextmanager
+def evolution_deadline(deadline: float | None):
+    """Evolution tasks started within stop at ``deadline`` (``time.time()``
+    seconds; ``None``: no deadline)."""
+    token = _EVOLUTION_DEADLINE.set(deadline)
+    try:
+        yield
+    finally:
+        _EVOLUTION_DEADLINE.reset(token)
 
 
 # Where a worker sends the outcomes it admits; unset, they are admitted here.
@@ -771,6 +792,9 @@ def _solved_outcome(
     dropped = sorted(getattr(internal_problem, "_sides_without_levels", ()))
     if dropped:
         diagnostics["levels_dropped"] = " and ".join(dropped)
+    # An evolution the call's time limit stopped: results assembly warns.
+    if getattr(solved, "evolution_stopped_at_deadline", False):
+        diagnostics["evolution_stopped_at_deadline"] = True
     return HeatExchangerNetworkSynthesisTaskOutcome(
         task=task,
         status="success",
@@ -1088,6 +1112,7 @@ def _evolution_options(
             task_settings.get("evolution_no_improvement_patience")
         ),
         "beam_width": max(1, int(getattr(hens, "evm_beam_width", 4) or 4)),
+        "deadline": _EVOLUTION_DEADLINE.get(),
     }
 
 

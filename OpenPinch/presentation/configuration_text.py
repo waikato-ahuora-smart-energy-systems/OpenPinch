@@ -516,10 +516,11 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "HENS_SITE_TIME_LIMIT": FieldText(
         "Total site time limit", "s",
         (
-            "Wall-clock budget (s) for a placed total site design. Once it runs "
-            "out, no further level count or level move is started and the best "
-            "design so far is returned; a design already running finishes. At "
-            "least one level count is always designed. None sets no limit."
+            "Wall-clock budget (s) for a total site design. Once it runs out, "
+            "no further level count, level move or given-levels design is "
+            "started, each network evolution keeps the best network it has "
+            "found, and the best design so far is returned. At least one "
+            "level count is always designed. None sets no limit."
         ),
     ),
     "HENS_SITE_LETDOWN_PRICE": FieldText(

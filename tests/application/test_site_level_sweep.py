@@ -903,3 +903,18 @@ def test_each_periods_fallback_is_matched_at_that_periods_temperatures():
     kept = site_levels._stand_ins(problem, site_levels._fallback_utilities(placed))
 
     assert [u["name"] for u in kept] == ["A"]
+
+
+def test_the_given_levels_are_not_designed_past_the_time_limit():
+    # Since #558 the given-levels design ran after the sweep whatever the
+    # time left: at a 1 s limit it started at 13.9 s (review finding 49).
+    from OpenPinch.application.site_levels import given_levels_run
+
+    def design():
+        raise AssertionError("designed past the time limit")
+
+    run = given_levels_run(design, expired=lambda: True)
+
+    assert run.given
+    assert run.status == "not run"
+    assert run.message == "time limit"
