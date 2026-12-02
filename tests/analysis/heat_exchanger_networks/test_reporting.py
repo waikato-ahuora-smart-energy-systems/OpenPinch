@@ -1293,6 +1293,16 @@ def test_grid_diagram_left_margin_fits_the_row_names() -> None:
     assert margin("Site.CrudeTowerBottoms") > margin("Site.H")
 
 
+def test_grid_diagram_row_of_a_key_ending_in_a_separator_is_labelled() -> None:
+    # "Process." shortens to "", which drew a blank row label (raised by the
+    # review of #602).
+    from OpenPinch.presentation.network_grid.labels import row_names
+
+    hot, _cold = row_names(("Process.",), ())
+
+    assert hot == ["Process."]
+
+
 def test_grid_diagram_duty_labels_show_a_small_network_in_kw() -> None:
     # Duties were printed in MW to two decimals, so a 9 kW network read
     # "0.00 MW" on every label (review finding 63).

@@ -267,7 +267,8 @@ def row_names(hot_streams, cold_streams) -> tuple[list[str], list[str]]:
     streams = [*hot_streams, *cold_streams]
     short = [short_stream_name(stream) for stream in streams]
     names = [
-        stream if short.count(name) > 1 else name
+        # A key that ends in a separator shortens to nothing: keep it whole.
+        stream if short.count(name) > 1 or not name else name
         for stream, name in zip(streams, short, strict=True)
     ]
     cut = [_cut(name) for name in names]
