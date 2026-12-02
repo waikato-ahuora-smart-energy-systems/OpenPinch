@@ -14,6 +14,8 @@ import pytest
 from OpenPinch import PinchProblem
 from OpenPinch.resources import read_sample_case
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 
 def _basic_pinch() -> PinchProblem:
     return PinchProblem(

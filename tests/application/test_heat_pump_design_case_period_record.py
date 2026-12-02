@@ -23,6 +23,9 @@ MULTIPERIOD = (
 )
 
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
 def test_the_record_weighs_work_by_period_and_takes_the_peak_capacity():
     problem = PinchProblem(
         source=json.loads(MULTIPERIOD.read_text(encoding="utf-8")),

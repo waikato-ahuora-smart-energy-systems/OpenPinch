@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 import OpenPinch
 from OpenPinch import PinchProblem
 from OpenPinch.application.heat_pump_design import heat_pump_design_case
@@ -18,6 +20,9 @@ MULTIPERIOD = (
     Path(OpenPinch.__file__).parent
     / "tutorials/sample_cases/crude_preheat_train_multiperiod.json"
 )
+
+
+pytestmark = pytest.mark.carnot_lift_unlimited
 
 
 def test_the_case_on_several_periods_holds_streams_for_every_period():
