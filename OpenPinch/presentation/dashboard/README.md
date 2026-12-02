@@ -12,7 +12,7 @@ Renders a solved zone as a Streamlit page: a sidebar of target metrics and utili
 
 ## Invariants
 - Only targets with `reportable` set are listed; a repeated target name gets the scope (or object id) appended so none is hidden. [rendering.py:_collect_targets]
-- Metrics are shown in the zone's configured output units, converted from degC and kW; failure to convert falls back to the canonical unit; absent values show "n/a". Only the overview metrics are converted: the sidebar utility cards are fixed to kW. [rendering.py:_display] [rendering.py:render_streamlit_dashboard]
+- Metrics and the sidebar utility cards are shown in the zone's configured output units, converted from degC and kW; failure to convert falls back to the canonical unit; absent values show "n/a". Heat flows are whole numbers from 100 up and three significant figures below (0.75 MW, not "1 MW"). On a multiperiod case a utility's heat flow is shown in the target's period. [rendering.py:_display, _significant, _in_period] [rendering.py:render_streamlit_dashboard]
 - Widget, chart and table keys come from the zone's address (prefixed by `key` when given), not its object identity, so a widget keeps its state across Streamlit's reruns of a script that builds the zone again. [rendering.py:render_streamlit_dashboard]
 - Free text put into HTML is escaped. [rendering.py:render_streamlit_dashboard]
 - The stylesheet is read from the package as UTF-8 beside `rendering.py`. [rendering.py:_dashboard_css]

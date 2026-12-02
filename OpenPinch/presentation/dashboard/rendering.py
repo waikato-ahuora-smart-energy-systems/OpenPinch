@@ -49,7 +49,24 @@ def _display(value, *, canonical: str, unit: str, fmt: str) -> str:
         magnitude = float(Value(float(value), canonical).to(unit).value)
     except Exception:
         magnitude, unit = float(value), canonical
-    return f"{magnitude:{fmt}}&nbsp;{html.escape(str(unit))}"
+    text = _significant(magnitude) if fmt == "significant" else f"{magnitude:{fmt}}"
+    return f"{text}&nbsp;{html.escape(str(unit))}"
+
+
+def _significant(magnitude: float) -> str:
+    """Whole numbers from 100 up; three significant figures below, so a
+    heat flow in MW keeps its value (0.75 MW, not "1 MW")."""
+    if abs(magnitude) >= 100.0:
+        return f"{magnitude:,.0f}"
+    return f"{magnitude:.3g}"
+
+
+def _in_period(value, target):
+    """``value`` in the target's period: a utility's heat flow is a value per
+    period on a multiperiod case, and the target is one period's."""
+    if isinstance(value, Value) and value.num_periods > 1:
+        return value[getattr(target, "period_idx", None) or 0]
+    return value
 
 
 def render_streamlit_dashboard(
@@ -121,9 +138,9 @@ def render_streamlit_dashboard(
         for attr, canon, unit, fmt in (
             ("cold_pinch", "degC", temperature_unit, ".1f"),
             ("hot_pinch", "degC", temperature_unit, ".1f"),
-            ("hot_utility_target", "kW", heat_flow_unit, ",.0f"),
-            ("cold_utility_target", "kW", heat_flow_unit, ",.0f"),
-            ("heat_recovery_target", "kW", heat_flow_unit, ",.0f"),
+            ("hot_utility_target", "kW", heat_flow_unit, "significant"),
+            ("cold_utility_target", "kW", heat_flow_unit, "significant"),
+            ("heat_recovery_target", "kW", heat_flow_unit, "significant"),
         )
     }
     degree_text = "n/a" if degree_of_int is None else f"{degree_of_int:.0%}"
@@ -180,6 +197,15 @@ def render_streamlit_dashboard(
         "Hot utilities": target.hot_utilities,
         "Cold utilities": target.cold_utilities,
     }
+
+    def heat_flow(utility) -> str:
+        return _display(
+            _in_period(utility.heat_flow, target),
+            canonical="kW",
+            unit=heat_flow_unit,
+            fmt="significant",
+        )
+
     for entry, utilities in ut_dict.items():
         st.sidebar.divider()
         st.sidebar.markdown(
@@ -190,7 +216,7 @@ def render_streamlit_dashboard(
             cards = "".join(
                 f'<div class="op-utility-card">'
                 f'<div class="op-utility-name">{html.escape(str(u.name))}</div>'
-                f'<div class="op-utility-value">{u.heat_flow:,.0f}&nbsp;kW</div>'
+                f'<div class="op-utility-value">{heat_flow(u)}</div>'
                 f"</div>"
                 for u in utilities
             )

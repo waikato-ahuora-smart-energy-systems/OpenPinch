@@ -179,6 +179,13 @@ Dashboard and grid diagram
   tells apart two dashboards on one page (``PinchWorkspace.show_dashboard``
   uses the case's name unless given one); their charts and tables are keyed
   too, as two on one page raised a duplicate element error.
+- The dashboard shows a multiperiod case: the utility cards formatted each
+  utility's heat flow, a value per period, as one number and raised
+  "Cannot convert multiperiod Value to float". They now show the selected
+  target's period, in the configured heat flow unit (they were fixed to
+  kW). Heat flows keep three significant figures below 100, so with
+  ``OUTPUT_UNIT_HEAT_FLOW="MW"`` the overview reads 0.75, 1 and 5.15 MW,
+  not "1 MW", "1 MW" and "5 MW" (review finding 62).
 
 Testing and CI
 ~~~~~~~~~~~~~~
