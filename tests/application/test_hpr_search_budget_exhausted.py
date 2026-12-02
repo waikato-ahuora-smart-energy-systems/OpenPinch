@@ -56,8 +56,9 @@ def test_a_designed_and_operated_search_stopped_by_its_budget_says_so():
             condensers=1,
             evaporators=1,
             maximum_restarts=0,
-            # At 10 every search here happens to finish within its budget.
-            maximum_evaluations=8,
+            # At 10 every search here happens to finish within its budget;
+            # one evaluation keeps the Pyodide shard inside its time limit.
+            maximum_evaluations=1,
         )
 
     assert target.hpr_details.search_budget_exhausted is True
