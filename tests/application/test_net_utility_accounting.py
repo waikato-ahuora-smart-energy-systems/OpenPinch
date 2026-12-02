@@ -244,3 +244,28 @@ def test_the_ambient_rejector_keeps_its_own_segment_prices():
     (cu,) = root._require_prepared_root_zone().cold_utilities
 
     assert [float(s.price.to("$/MW/h").value) for s in cu.segments] == [30.0, 90.0]
+
+
+def test_the_cheapest_utility_rejecting_to_ambient_sets_the_cooling_price():
+    # Air at 1 $/MWh beside cooling water at 5: the coldest (cooling water)
+    # set the price, so the air cooler cost 5. The cheapest of the cold
+    # utilities near ambient now sets it; steam raised at 0 $/MWh is not one
+    # of them, so cooling is not free (review finding 48, answer 7, decided
+    # 2026-12-03).
+    problem = PinchProblem(
+        {
+            "streams": [_stream("H1", 200.0, 30.0, 100.0)],
+            "utilities": [
+                _utility("HPS", "Hot", 250.0, 249.9, 40.0),
+                _utility("LPS", "Cold", 120.0, 120.1, 0.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+                _utility("Air", "Cold", 25.0, 35.0, 1.0),
+            ],
+            "options": {"ENV_TEMPERATURE": 15.0},
+        }
+    )
+
+    cold = _prices(problem._require_prepared_root_zone().cold_utilities)
+
+    for name in ("LPS", "CW", "Air"):
+        assert cold[name] == pytest.approx(1.0), name

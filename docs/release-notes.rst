@@ -122,6 +122,16 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- Changed default: one cooling price, that of the cheapest utility that
+  rejects to ambient. The coldest cold utility at or above
+  ``ENV_TEMPERATURE`` set the price every other cold utility above ambient
+  was charged, so an air cooler at 1 $/MWh beside cooling water at 5 cost
+  5: 4,150 $/y on a one-stream case, not 830, and air had no cost advantage
+  in any design. The cold utilities near ambient (at or above it and within
+  10 K of the coldest one's target: cooling water and air, not steam
+  levels) now set it, the cheapest whose price is not a credit. Packaged
+  cases are unchanged: their cold utilities above ambient share one price
+  (review finding 48, decided 2026-12-01 and 2026-12-03).
 - ``all_heat_integration()`` no longer gives a process zone or unit
   operation with no child zones a "Utility" (Total Site) target. The row read 0 kW hot and 0 kW cold
   in ``summary_frame()``, the Excel summary, the dashboard and the Total Site

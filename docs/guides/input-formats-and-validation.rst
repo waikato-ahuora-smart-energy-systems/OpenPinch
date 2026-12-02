@@ -247,10 +247,13 @@ How utility prices are charged
 
 Only net heating and cooling are charged, as in Total Site targeting. A hot
 utility costs its own price. Every heat a cold utility takes ends at
-ambient, so it is charged at the price of the utility that rejects to
-ambient: the coldest cold utility whose supply is not below
-``ENV_TEMPERATURE`` (15 degC by default), or, with none, the warmest one
-(cooling water colder than the ambient given). When that utility has a
+ambient, so it is charged at the price of the cheapest utility that
+rejects to ambient: of the cold utilities whose supply is not below
+``ENV_TEMPERATURE`` (15 degC by default) and within 10 K of the coldest
+one's target (cooling water and air, not steam levels), the cheapest whose
+price is not a credit; with none above ambient, the warmest cold utility
+(cooling water colder than the ambient given). Air at 1 $/MWh beside
+cooling water at 5 sets the price at 1. When that utility has a
 ``maximum_heat_flow``, heat beyond it leaves through the default ``CU``,
 whose price is then the price at the margin. These keep their own price, and any other cold utility above
 ambient costs the same: raising steam is not a cost in itself, and steam no
