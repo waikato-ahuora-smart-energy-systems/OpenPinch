@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 
 import numpy as np
@@ -70,9 +71,11 @@ def get_multiperiod_hpr_optimisation_setup(
         raise NotImplementedError(
             f"{hpr_type} HPR targeting is not supported for multi-period optimisation."
         )
-    return resolve_handler(handlers.multiperiod_setup)(
-        period_cases, selected_case, preflight=preflight
-    )
+    handler = resolve_handler(handlers.multiperiod_setup)
+    if "preflight" not in inspect.signature(handler).parameters:
+        # A setup registered with the two-argument protocol preflights itself.
+        return handler(period_cases, selected_case)
+    return handler(period_cases, selected_case, preflight=preflight)
 
 
 def multiperiod_idle_point(hpr_type: str) -> Callable | None:
