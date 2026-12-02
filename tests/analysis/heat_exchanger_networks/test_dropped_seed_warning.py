@@ -18,6 +18,7 @@ from OpenPinch.analysis.heat_exchanger_networks.execution.settings import (
 )
 from OpenPinch.analysis.heat_exchanger_networks.results.assembly import (
     build_synthesis_result,
+    demote_infeasible_outcomes,
 )
 from OpenPinch.analysis.heat_exchanger_networks.targeting.pinch_design_method import (
     build_pinch_design_method_tasks,
@@ -40,11 +41,49 @@ def test_a_seed_dropped_for_stopping_before_converging_is_named() -> None:
         }
     )
 
+    # Demoted first, as both production callers do (raised by the review of
+    # #598: the warning required the success the demotion removes).
+    demoted = demote_infeasible_outcomes((seeded, *rest))
+
     with pytest.warns(UserWarning, match="stopped before converging") as caught:
-        build_synthesis_result(settings, tasks, (seeded, *rest))
+        build_synthesis_result(settings, tasks, demoted)
 
     (message,) = [
         str(w.message) for w in caught if "stopped before converging" in str(w.message)
     ]
     assert "seed 1" in message
     assert "maxTimeLimit" in message
+
+
+def test_a_seeded_derivative_points_to_its_own_solver_options() -> None:
+    # A seeded thermal derivative task was told to raise the evolution's
+    # limit, HENS_SOLVER_OPTIONS_EVM (raised by the review of #598).
+    from OpenPinch.domain.enums import HeatExchangerNetworkDesignMethod
+
+    problem = _small_problem()
+    settings = workflow_settings_from_problem(problem)
+    tasks = build_pinch_design_method_tasks(settings)
+    outcomes = FakeSynthesisExecutor().execute(
+        tasks, problem=problem, parent_outcomes={}, max_parallel=1
+    )
+    first, *rest = outcomes
+    seeded = first.model_copy(
+        update={
+            "task": first.task.model_copy(
+                update={
+                    "seed_network_index": 0,
+                    "method": HeatExchangerNetworkDesignMethod.ThermalDerivative,
+                }
+            ),
+            "diagnostics": {"unconverged_termination": "maxIterations"},
+        }
+    )
+
+    with pytest.warns(UserWarning, match="stopped before converging") as caught:
+        build_synthesis_result(settings, tasks, (seeded, *rest))
+
+    (message,) = [
+        str(w.message) for w in caught if "stopped before converging" in str(w.message)
+    ]
+    assert "HENS_SOLVER_OPTIONS_TDM" in message
+    assert "EVM" not in message
