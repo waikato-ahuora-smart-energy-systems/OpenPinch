@@ -1382,6 +1382,16 @@ class _DesignAccessor:
                     "no synthesised heat exchanger network could be fitted to "
                     "every period and rated."
                 ) from (failures[-1] if failures else None)
+            if failures:
+                count = len(failures)
+                warnings.warn(
+                    f"{count} synthesised network{'s' if count > 1 else ''} "
+                    "could not be fitted to every period and rated, and "
+                    f"{'were' if count > 1 else 'was'} dropped ({failures[0]}); "
+                    "the selected network is the cheapest of the rest.",
+                    UserWarning,
+                    stacklevel=4,
+                )
             _final, view, fitted, origin = finalised[id(ranked[0])]
             view.result.provenance = self._finalised_provenance(
                 view, fitted, origin, margin=margin

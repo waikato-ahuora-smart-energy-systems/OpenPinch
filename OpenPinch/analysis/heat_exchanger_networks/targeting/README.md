@@ -38,7 +38,7 @@ Orchestrates the HEN synthesis methods: it builds the task graph for pinch desig
 
 ## Side Effects
 - Constructs the executor from the `default_executor` factory its caller passes (`LocalSynthesisExecutor`, solver processes, for the OpenHENS methods) when none is supplied [_stage.py:run_stage].
-- Emits a `RuntimeWarning` for the Couenne fallback [open_hens_method.py:execute_open_hens_method].
+- Emits a `RuntimeWarning` for the Couenne fallback, and one when every network evolution task failed, judged after `demote_infeasible_outcomes`, so evolution tasks that all stopped before converging or failed their feasibility checks count as failed [open_hens_method.py:execute_open_hens_method].
 - Times workflows with `perf_counter`; no file IO.
 
 ## Verification

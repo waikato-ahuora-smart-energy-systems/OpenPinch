@@ -376,6 +376,32 @@ def test_a_warning_says_when_every_evolution_task_fails():
         )
 
 
+def test_a_warning_says_when_every_evolution_task_stops_before_converging():
+    # Unconverged outcomes stay successes until they are demoted, after the
+    # "not evolved" test ran, so a run whose every evolution task stopped at
+    # a solver limit returned the pinch design with no warning (review
+    # finding 47).
+    class UnconvergedEvolution(FakeSynthesisExecutor):
+        def execute(self, tasks, **kwargs):
+            return tuple(
+                outcome.model_copy(
+                    update={"diagnostics": {"unconverged_termination": "maxTimeLimit"}}
+                )
+                if outcome.task.method == EVM
+                else outcome
+                for outcome in super().execute(tasks, **kwargs)
+            )
+
+    problem = _problem({"HENS_SEARCH_DEPTH": 1, "HENS_SEARCH_WIDTH": 0})
+
+    with pytest.warns(RuntimeWarning, match="Every network evolution task failed"):
+        workflow_module.execute_open_hens_method(
+            problem,
+            workflow_settings_from_problem(problem),
+            executor=UnconvergedEvolution(),
+        )
+
+
 def test_heuristic_networks_scale_down_with_the_case_size():
     # Up to 30 streams a case keeps the level's count; above, it falls with
     # the square of the stream count, to no fewer than 10.

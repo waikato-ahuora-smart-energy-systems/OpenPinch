@@ -53,6 +53,7 @@ def build_synthesis_result(
 
     _warn_skipped_evolutions(outcomes)
     _warn_dropped_levels(outcomes)
+    _warn_unconverged_seeds(outcomes)
     outcomes = demote_infeasible_outcomes(outcomes)
     ranked = run_record(outcomes).outcomes()
     if not ranked:
@@ -148,6 +149,34 @@ def _warn_skipped_evolutions(
         warnings.warn(
             f"{_task_label(outcome.task)}: its initial model was not solved "
             f"({reason}), so its network evolution was skipped.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
+def _warn_unconverged_seeds(
+    outcomes: Sequence[HeatExchangerNetworkSynthesisTaskOutcome],
+) -> None:
+    """Warn for each seeded task whose solve stopped before converging:
+    demotion drops its network, so the result holds nothing evolved from
+    that seed. A fixed-structure solve is kept, and its service warns."""
+
+    for outcome in outcomes:
+        termination = outcome.diagnostics.get("unconverged_termination")
+        seed = outcome.task.seed_network_index
+        if (
+            outcome.status != "success"
+            or termination is None
+            or seed is None
+            or (outcome.task.settings or {}).get("fixed_structure")
+        ):
+            continue
+        warnings.warn(
+            f"{_task_label(outcome.task)}: its solve stopped before converging "
+            f"({termination}), so the network evolved from seed {seed} was "
+            "dropped and the result holds nothing evolved from it. Raise the "
+            "limit (time_limit for HiGHS, max_iter for Ipopt) in "
+            "HENS_SOLVER_OPTIONS_EVM.",
             UserWarning,
             stacklevel=3,
         )

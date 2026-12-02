@@ -7,6 +7,16 @@ Unreleased
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Three failures now reach the caller as warnings. A seeded network
+  evolution (a site design's seeds, or networks given to
+  ``network_evolution``) whose solve stopped at a solver limit was dropped
+  with no message, so a site design could return its other seed's network
+  alone, 43 % dearer; it now names the task, the limit it stopped at and the
+  seed. The "Every network evolution task failed" warning now counts tasks
+  that all stopped before converging, which returned the pinch design
+  silently. A network whose fit to the periods or rating at a margin failed
+  was dropped silently; one warning now gives how many were dropped and the
+  first error (review findings 10 and 47).
 - Changed default: ``HENS_SITE_LEVEL_HOLDS`` takes a third value,
   ``"relaxed"``, and it is the default. The network evolution of a site
   design held each process's utility levels at the duties its own pinch

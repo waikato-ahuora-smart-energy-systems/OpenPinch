@@ -184,7 +184,11 @@ def _execute_stages(
             esm_tasks = tuple(esm_tasks + after_tasks)
             esm_outcomes = tuple(esm_outcomes + after_outcomes)
 
-    if esm_outcomes and not any(o.status == "success" for o in esm_outcomes):
+    # Judged after demotion: an outcome that stopped before converging, or
+    # fails its feasibility check, is not an evolved network.
+    if esm_outcomes and not any(
+        o.status == "success" for o in demote_infeasible_outcomes(esm_outcomes)
+    ):
         warnings.warn(
             "Every network evolution task failed, so the result is a network "
             "that was not evolved.",
