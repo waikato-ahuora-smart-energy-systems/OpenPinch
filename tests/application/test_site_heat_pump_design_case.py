@@ -16,6 +16,9 @@ from tests.analysis.heat_pumps.two_level_site import recovering_two_level_site
 ONE_EVALUATION = {"restarts": 0, "evaluations": 1}
 
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
 def test_a_utility_heat_pump_case_holds_the_machine_as_zones_of_the_site():
     run = heat_pump_design_case(
         recovering_two_level_site(),

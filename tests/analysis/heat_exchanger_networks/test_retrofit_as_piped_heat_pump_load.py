@@ -23,6 +23,9 @@ from tests.analysis.heat_exchanger_networks.test_retrofit_heat_pump_targets impo
 HEATERS = 17518.7
 
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
 def _delivered(machine) -> float:
     return sum(float(s.heat_flow.value) for _key, s in machine.hpr_hot_streams.items())
 

@@ -129,7 +129,9 @@ Zones and targeting
   5: 4,150 $/y on a one-stream case, not 830, and air had no cost advantage
   in any design. The cold utilities near ambient (at or above it and within
   10 K of the coldest one's target: cooling water and air, not steam
-  levels) now set it, the cheapest whose price is not a credit. Packaged
+  levels) now set it, the cheapest whose price is not a credit; when that
+  one is capped, heat beyond its cap is priced at the default ``CU`` or,
+  with none, the cheapest uncapped one near ambient. Packaged
   cases are unchanged: their cold utilities above ambient share one price
   (review finding 48, decided 2026-12-01 and 2026-12-03).
 - ``all_heat_integration()`` no longer gives a process zone or unit
@@ -151,8 +153,8 @@ Heat pump targeting
   temperature, as it has no condensing temperature, and so does a vapour
   at or above its critical pressure or lifted past its critical
   temperature (review finding 35).
-- New key ``HPR_MAX_CARNOT_LIFT`` (default 140 K; ``None`` sets no
-  limit): a Carnot heat pump stage lifts no more than this from evaporating
+- New key ``HPR_MAX_CARNOT_LIFT`` (default 140 K, above 0; ``None`` sets
+  no limit): a Carnot heat pump stage lifts no more than this from evaporating
   to condensing. A Carnot cycle has a COP at any lift, which no machine has;
   the 140 K limit the retired retrofit heat pump move applied comes back on
   every Carnot target (process, site and the retrofit step). A cascade
