@@ -486,12 +486,13 @@ from a linear model that chooses its staged heaters and coolers; that model
 is given 60 s (or the time limit in ``HENS_SOLVER_OPTIONS_EVM``), and one
 stopped there starts the evolution from the best it found.
 
-When every seed's evolution fails, the design still returns a site network:
-the process networks each seed was made from, joined whole with their own
+The process networks each seed was made from, joined whole with their own
 heaters and coolers and costed by the site utility balance of what they use
-and raise. A warning says the site evolution failed and that nothing was
-refined across the site; such a network's ``method`` is
-``"site_pinch_design"``.
+and raise, are ranked with the evolved networks, and the cheapest is
+selected: the evolution starts from them and only replaces one by a cheaper
+network. Such a network's ``method`` is ``"site_pinch_design"``. When every
+seed's evolution fails, they are returned alone, with a warning that the
+site evolution failed and that nothing was refined across the site.
 The same is returned, with its own warning, when no process recovers heat
 within itself: the processes are then linked only through the utilities,
 and there is nothing for the evolution to refine.
