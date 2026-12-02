@@ -120,7 +120,8 @@ def test_a_given_levels_design_without_site_options_does_not_warn(
 def test_the_site_level_holds_are_a_configuration_key():
     spec = USER_CONFIG_FIELD_SPECS["HENS_SITE_LEVEL_HOLDS"]
 
-    assert spec.default == "fixed"
+    # Relaxed by default (review finding 50, answer 3, decided 2026-12-01).
+    assert spec.default == "relaxed"
     assert spec.config_path == ("hens", "site_level_holds")
     with pytest.raises(ValueError, match="HENS_SITE_LEVEL_HOLDS"):
         _site().design.total_site_heat_exchanger_network(

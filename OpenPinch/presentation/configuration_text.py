@@ -534,9 +534,11 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Total site level holds", None,
         (
             "How network evolution of a total site network design holds each "
-            "process's utility levels: fixed holds each at its targeted duty; "
-            "at_least holds each at or above it, so a process may take more "
-            "of a level when the site utility balance makes that cheaper."
+            "process's utility levels: relaxed holds none, so the site "
+            "utility balance prices what each process takes; fixed holds "
+            "each at its targeted duty; at_least holds each at or above it, "
+            "so a process may take more of a level when the site utility "
+            "balance makes that cheaper."
         ),
     ),
     "HENS_EVOLUTION_LEVEL_HOLDS": FieldText(
