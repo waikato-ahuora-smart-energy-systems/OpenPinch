@@ -186,6 +186,9 @@ def solve_direct_gas_mvr_stream(
                 liquid_injection=liquid_injection,
                 dt_diff_max=settings.dt_diff_max,
                 output_units=output_units,
+                # A vapour's lift raises its condensing temperature; a gas has
+                # none, so its lift raises its discharge (review finding 35).
+                saturation_lift=_is_vapour(stream),
             )
             if not source_condenses:
                 _reject_stage_below_saturation(
@@ -304,6 +307,12 @@ def _reject_stage_below_saturation(
         )
 
 
+def _is_vapour(stream) -> bool:
+    """Whether ``stream`` is a condensable vapour, not a gas."""
+    phase = getattr(stream, "fluid_phase", None)
+    return getattr(phase, "value", phase) == "vapour"
+
+
 def _solve_compression_stage(
     *,
     fluid: str,
@@ -320,6 +329,7 @@ def _solve_compression_stage(
     liquid_injection: bool,
     dt_diff_max: float,
     output_units: _DirectGasMVROutputUnits,
+    saturation_lift: bool = False,
 ) -> _DirectGasMVRStageResult:
     _validate_efficiencies(eta_comp, eta_motor)
 
@@ -340,6 +350,13 @@ def _solve_compression_stage(
     )
 
     target_type, target_value = compression_target
+    if target_type == "stage_t_lift" and saturation_lift:
+        # Condensing ``target_value`` above the inlet's saturation.
+        t_sat_in = PropsSI("T", "P", p_in, "Q", 1.0, fluid)
+        target_type = "pressure_ratio"
+        target_value = (
+            PropsSI("P", "T", t_sat_in + target_value, "Q", 1.0, fluid) / p_in
+        )
     if target_type == "pressure_ratio":
         p_out = p_in * target_value
         h_out, t_discharge_k = _actual_outlet_at_pressure(

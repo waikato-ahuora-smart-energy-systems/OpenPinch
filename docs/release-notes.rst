@@ -142,6 +142,13 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- Changed default: a process MVR stage's ``mvr_stage_t_lift`` on a vapour
+  is a lift of its saturation temperature. It raised the superheated
+  discharge temperature, so the default 20 K on steam at 100 degC condensed
+  only 4.5 K higher, for 18.2 kW of work on 1,000 kW; it now condenses at
+  120 degC, for about 85 kW. A gas (``fluid_phase`` ``"gas"``, as the
+  packaged ``process_mvr`` case's air) keeps a rise of its discharge
+  temperature, as it has no condensing temperature (review finding 35).
 - New key ``HPR_MAX_CARNOT_LIFT`` (default 140 K; ``None`` sets no
   limit): a Carnot heat pump stage lifts no more than this from evaporating
   to condensing. A Carnot cycle has a COP at any lift, which no machine has;

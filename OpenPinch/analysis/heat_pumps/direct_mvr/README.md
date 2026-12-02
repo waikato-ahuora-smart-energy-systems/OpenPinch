@@ -17,6 +17,7 @@ Solves mechanical vapour recompression (MVR) of a hot gas or vapour process stre
 
 ## Invariants
 - Specify at most one of `mvr_stage_t_lift` and `mvr_stage_pressure_ratio`; the default lift is 20 K, a lift above 200 K raises `ValueError`, and the pressure ratio must be in (1, 20] [execution.py:_resolve_compression_target].
+- For a source whose `fluid_phase` is `vapour` the lift raises its saturation (condensing) temperature: the stage compresses to the saturation pressure at the inlet's saturation temperature plus the lift, so steam at 100 degC with the default 20 K condenses at 120 degC. For a `gas` it raises the discharge temperature (a gas has no condensing temperature to raise) (review finding 35). [execution.py:_solve_compression_stage, _is_vapour]
 - `eta_mvr_comp` and `eta_motor` must be in (0, 1] [execution.py:_validate_efficiencies].
 - The source needs positive duty, `p_supply`, finite states and `t_supply > t_target` [execution.py:solve_direct_gas_mvr_stream].
 - Stage count must be a finite integer of at least 1; booleans are rejected [execution.py:coerce_positive_mvr_stage_count].
