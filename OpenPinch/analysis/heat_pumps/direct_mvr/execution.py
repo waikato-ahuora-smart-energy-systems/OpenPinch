@@ -313,6 +313,20 @@ def _is_vapour(stream) -> bool:
     return getattr(phase, "value", phase) == "vapour"
 
 
+def _saturation_lift_target(fluid: str, p_in: float, lift: float) -> tuple[str, float]:
+    """The pressure ratio that condenses a vapour ``lift`` above its inlet's
+    saturation temperature. A vapour above its critical pressure, or one the
+    lift takes past its critical temperature, has no condensing temperature
+    to raise: it keeps a rise of its discharge temperature, as a gas does
+    (raised by the review of #606)."""
+    if p_in >= PropsSI("Pcrit", fluid):
+        return "stage_t_lift", lift
+    t_sat_in = PropsSI("T", "P", p_in, "Q", 1.0, fluid)
+    if t_sat_in + lift >= PropsSI("Tcrit", fluid):
+        return "stage_t_lift", lift
+    return "pressure_ratio", PropsSI("P", "T", t_sat_in + lift, "Q", 1.0, fluid) / p_in
+
+
 def _solve_compression_stage(
     *,
     fluid: str,
@@ -351,12 +365,7 @@ def _solve_compression_stage(
 
     target_type, target_value = compression_target
     if target_type == "stage_t_lift" and saturation_lift:
-        # Condensing ``target_value`` above the inlet's saturation.
-        t_sat_in = PropsSI("T", "P", p_in, "Q", 1.0, fluid)
-        target_type = "pressure_ratio"
-        target_value = (
-            PropsSI("P", "T", t_sat_in + target_value, "Q", 1.0, fluid) / p_in
-        )
+        target_type, target_value = _saturation_lift_target(fluid, p_in, target_value)
     if target_type == "pressure_ratio":
         p_out = p_in * target_value
         h_out, t_discharge_k = _actual_outlet_at_pressure(

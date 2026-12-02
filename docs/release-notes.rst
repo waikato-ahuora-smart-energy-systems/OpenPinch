@@ -140,7 +140,9 @@ Zones and targeting
   5: 4,150 $/y on a one-stream case, not 830, and air had no cost advantage
   in any design. The cold utilities near ambient (at or above it and within
   10 K of the coldest one's target: cooling water and air, not steam
-  levels) now set it, the cheapest whose price is not a credit. Packaged
+  levels) now set it, the cheapest whose price is not a credit; when that
+  one is capped, heat beyond its cap is priced at the default ``CU`` or,
+  with none, the cheapest uncapped one near ambient. Packaged
   cases are unchanged: their cold utilities above ambient share one price
   (review finding 48, decided 2026-12-01 and 2026-12-03).
 - ``all_heat_integration()`` no longer gives a process zone or unit
@@ -161,16 +163,20 @@ Heat pump targeting
   ``HPR_DT_CONT``: a cold room's ammonia refrigerator reported a 623.2 m2 air
   cooler where 682.8 m2 is needed against 15 degC. It now reports 737.3 m2,
   the hand value for its design, which condenses at 33.9 degC (review
-  finding 37, decided 2026-12-01).
+  finding 37, decided 2026-12-01). Air that warms or cools a process
+  stream directly keeps ``HPR_DT_ENV_CONT`` alone: the process side is
+  already shifted by ``HPR_DT_CONT``.
 - Changed default: a process MVR stage's ``mvr_stage_t_lift`` on a vapour
   is a lift of its saturation temperature. It raised the superheated
   discharge temperature, so the default 20 K on steam at 100 degC condensed
   only 4.5 K higher, for 18.2 kW of work on 1,000 kW; it now condenses at
   120 degC, for about 85 kW. A gas (``fluid_phase`` ``"gas"``, as the
   packaged ``process_mvr`` case's air) keeps a rise of its discharge
-  temperature, as it has no condensing temperature (review finding 35).
-- New key ``HPR_MAX_CARNOT_LIFT`` (default 140 K; ``None`` sets no
-  limit): a Carnot heat pump stage lifts no more than this from evaporating
+  temperature, as it has no condensing temperature, and so does a vapour
+  at or above its critical pressure or lifted past its critical
+  temperature (review finding 35).
+- New key ``HPR_MAX_CARNOT_LIFT`` (default 140 K, above 0; ``None`` sets
+  no limit): a Carnot heat pump stage lifts no more than this from evaporating
   to condensing. A Carnot cycle has a COP at any lift, which no machine has;
   the 140 K limit the retired retrofit heat pump move applied comes back on
   every Carnot target (process, site and the retrofit step). A cascade

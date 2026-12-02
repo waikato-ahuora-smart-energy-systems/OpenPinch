@@ -11,7 +11,7 @@ conversion of solved Carnot or ambient duties into utility streams
 ## Interface
 What the parent and siblings import from this package:
 - `cascade_with_air`, `CascadeWithAir` (`air.py`): place free air, then optional cooling water, in a cascade and return external top and bottom duties and the air and water duties; `CascadeWithAir` is a frozen dataclass.
-- `ambient_source_temperature`, `ambient_sink_temperature`, `cooling_water_sink_temperature` (`air.py`): shifted temperatures at which air supplies or takes heat and at which cooling water takes heat (`None` when no cooling water is defined).
+- `ambient_source_temperature`, `ambient_sink_temperature`, `process_air_source_temperature`, `process_air_sink_temperature`, `cooling_water_sink_temperature` (`air.py`): shifted temperatures at which air supplies heat to or takes heat from the machine (both contributions) or the process (air's own contribution alone), and at which cooling water takes heat (`None` when no cooling water is defined).
 - `get_Q_vals_at_T_hpr_from_bckgrd_profile` (`streams.py`): stage duties read from a background T-H profile at proposed HPR temperatures.
 - `get_carnot_hpr_cycle_streams` (`streams.py`): one `StreamCollection` of latent condenser (hot) and evaporator (cold) streams for a Carnot summary.
 - `get_ambient_air_stream` (`streams.py`): `AIR_H*` and `AIR_C*` process streams for the ambient heat given and taken by a solved result.

@@ -25,6 +25,9 @@ from tests.analysis.heat_exchanger_networks.test_retrofit_heat_pump_targets impo
 BUDGET = {"maximum_evaluations": 1}
 
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
 def _duties(streams) -> list[float]:
     return sorted(float(stream.heat_flow.value) for _key, stream in streams.items())
 

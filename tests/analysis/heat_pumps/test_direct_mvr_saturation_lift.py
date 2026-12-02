@@ -49,3 +49,32 @@ def test_a_vapours_stage_lift_raises_its_saturation_temperature(tmp_path):
     (stage, *_rest) = next(iter(component.stage_results_by_period.values()))
     condensing = PropsSI("T", "P", stage.p_out * 1000.0, "Q", 1, "Water") - 273.15
     assert condensing == pytest.approx(120.0, abs=0.05)
+
+
+def test_a_supercritical_vapour_keeps_a_rise_of_its_discharge_temperature(
+    tmp_path,
+):
+    # Water at 400 degC and 30 MPa is above its critical pressure: it has no
+    # saturation temperature to raise, so the lift raises the discharge
+    # temperature as a gas's does (raised by the review of #606).
+    data = json.load(open(_CASE))
+    data["streams"][0].update(
+        {
+            "t_supply": 400.0,
+            "t_target": 390.0,
+            "p_supply": 30000.0,
+            "heat_flow": 1000.0,
+            "fluid_name": "Water",
+            "fluid_phase": "vapour",
+        }
+    )
+    path = tmp_path / "supercritical.json"
+    path.write_text(json.dumps(data))
+    problem = PinchProblem(str(path), project_name="Site")
+
+    component = problem.components.add_process_mvr(
+        "Evaporator vapour", liquid_injection=False, mvr_stage_t_lift=20.0
+    )
+
+    (stage, *_rest) = next(iter(component.stage_results_by_period.values()))
+    assert stage.t_discharge - stage.t_in == pytest.approx(20.0, abs=0.5)

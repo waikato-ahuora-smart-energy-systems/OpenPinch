@@ -19,6 +19,8 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
     levels_problem,
 )
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 
 def _options_asked(monkeypatch, problem, **case):
     asked = {}
