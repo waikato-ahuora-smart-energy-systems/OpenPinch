@@ -28,7 +28,9 @@ def _highs_available() -> bool:
     return True
 
 
-pytestmark = pytest.mark.synthesis
+# Heat pump network designs whose Carnot targets lift further than
+# HPR_MAX_CARNOT_LIFT (140 K): these check the design, not the lift.
+pytestmark = [pytest.mark.synthesis, pytest.mark.carnot_lift_unlimited]
 
 
 # The solver lane: the heat pump search takes 2 s a multiplier.
