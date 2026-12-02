@@ -186,6 +186,13 @@ Dashboard and grid diagram
   kW). Heat flows keep three significant figures below 100, so with
   ``OUTPUT_UNIT_HEAT_FLOW="MW"`` the overview reads 0.75, 1 and 5.15 MW,
   not "1 MW", "1 MW" and "5 MW" (review finding 62).
+- Grid diagram rows carry the streams' own names. They were labelled H1,
+  H2, C1 and so on by first appearance, so on the packaged five-stream case
+  the exchanger "H3 -> C2" was drawn on the rows labelled H1 and C1, and a
+  saved image had only those labels. A row takes its stream's short name, or
+  its full key where two short names clash; long names are cut to 16
+  characters. Duty labels read in kW below 1 MW: a 9 kW network read
+  "0.00 MW" on every label (review findings 12 and 63).
 
 Testing and CI
 ~~~~~~~~~~~~~~
