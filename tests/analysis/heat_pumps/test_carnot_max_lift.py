@@ -277,3 +277,41 @@ def test_a_zero_maximum_lift_is_refused_not_taken_as_no_limit():
 
     with pytest.raises(ValueError, match="HPR_MAX_CARNOT_LIFT"):
         Configuration(options={"HPR_MAX_CARNOT_LIFT": 0.0})
+
+
+def test_a_reused_cycle_solved_without_a_limit_reports_no_excess():
+    # The excess was set only under a limit, so a cycle solved again with
+    # None kept the earlier solve's (raised by the review of #604).
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from OpenPinch.analysis.heat_pumps.common.encoding import (
+        DutyAllocationRequest,
+        StageDutyRequest,
+    )
+    from OpenPinch.analysis.heat_pumps.cycles.carnot_cycles import (
+        CascadeCarnotCycle,
+        ParallelCarnotCycles,
+    )
+
+    for cycle in (CascadeCarnotCycle(), ParallelCarnotCycles()):
+        for max_lift in (140.0, None):
+            cycle.solve(
+                T_cond=np.array([200.0]),
+                T_evap=np.array([40.0]),
+                duty_allocation=DutyAllocationRequest(
+                    heat=StageDutyRequest(
+                        Q_base=100.0,
+                        x_split=np.ones(1),
+                        Q_available=np.array([100.0]),
+                    ),
+                    cool=StageDutyRequest(Q_available=np.array([1000.0])),
+                ),
+                eta_ii_hpr_carnot=0.6,
+                eta_ii_he_carnot=0.0,
+                args=SimpleNamespace(min_stage_lift=0.0, max_carnot_lift=max_lift),
+            )
+            if max_lift is not None:
+                assert cycle.lift_excess > 0.0
+        assert cycle.lift_excess == 0.0, type(cycle).__name__
