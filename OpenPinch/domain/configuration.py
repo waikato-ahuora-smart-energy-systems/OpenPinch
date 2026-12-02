@@ -161,7 +161,7 @@ class CostingConfig:
     discount_rate: float
     service_life: float
     hpr_ele_price: float
-    hpr_price_ratio_heat_to_ele: float
+    hpr_price_ratio_heat_to_ele: float | None
     hpr_price_ratio_cooling_water_to_ele: float
     hpr_cooling_water_temperature: float
     hpr_cooling_water_dt_min: float

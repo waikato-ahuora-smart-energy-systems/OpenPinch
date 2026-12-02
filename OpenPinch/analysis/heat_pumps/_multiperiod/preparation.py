@@ -21,6 +21,7 @@ from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
 from ..common.load_selection import resolve_hpr_target_load
 from ..common.preprocessing import construct_HPRTargetInputs
+from ..common.prices import period_heat_price
 from .state import _PreparedHPRPeriodCase
 
 
@@ -101,6 +102,9 @@ def build_multiperiod_hpr_cases(
                 simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
                 search_budget=_hpr_search_budget(args),
                 background_is_utility=not is_direct,
+                heat_price=period_heat_price(
+                    case["base_target"], period_idx, len(zone.period_ids or ())
+                ),
             ),
         )
         period_cases.append(

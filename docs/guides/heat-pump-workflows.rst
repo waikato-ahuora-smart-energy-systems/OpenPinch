@@ -110,9 +110,13 @@ Heat pumps have no penalty requiring them to consume all low-grade heat.
 Refrigeration retains a feasibility term for unserved selected cooling.
 
 HPR utilities are priced relative to the HPR electricity price
-(``COSTING_HPR_ELE_PRICE``, default $100/MWh), not from utility stream prices:
+(``COSTING_HPR_ELE_PRICE``, default $100/MWh):
 
-- External heating costs ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` (default 1.0).
+- External heating costs the price of the hot utility the zone's direct
+  integration target draws (weighted by its duty in the target's period),
+  over the electricity price; ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
+  overrides that ratio when set. A heat pump that cannot beat the steam it
+  saves at the steam's own price is no target.
 - Ambient air supplies heat for free and takes heat at the cooling water
   price: heat rejected to air ends at ambient, so it is charged as cooling
   water is. It supplies and takes heat inside each HPR cascade, as
@@ -413,8 +417,8 @@ pump targeted at 1.0 would sit at the wrong levels there.
 
 The target is priced as the networks are ranked: heat and cooling at the
 utilities the direct integration target draws, weighted by their duties,
-over ``COSTING_HPR_ELE_PRICE``, in place of the default
-``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` of 1.0. A heat pump that cannot
+over ``COSTING_HPR_ELE_PRICE``, as a heat pump target draws its heat price.
+A heat pump that cannot
 beat the steam it saves at the steam's own price is not designed at all.
 To size it on other prices, set ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
 (or the cooling ratio) in the problem's options or in ``heat_pump``'s

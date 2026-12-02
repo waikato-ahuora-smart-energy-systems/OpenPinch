@@ -13,6 +13,10 @@ from OpenPinch.contracts.graphs import Graph
 from OpenPinch.contracts.input import TargetInput
 from OpenPinch.domain.hpr import HPRResidualProfile
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 @pytest.fixture(scope="module")
 def solved_hpr():

@@ -33,6 +33,10 @@ from tests.analysis.heat_exchanger_networks.test_hen_period_handling import (
     _two_period_problem,
 )
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 CHEAP = dict(
     load=HprLoad(fraction=0.25),
     levels=HprLevels(condensers=1, evaporators=1),

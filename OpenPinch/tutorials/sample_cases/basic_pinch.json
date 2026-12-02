@@ -186,7 +186,7 @@
                 "unit": "degC"
             },
             "price": {
-                "value": 10,
+                "value": 30,
                 "unit": "$/MWh"
             },
             "htc": {

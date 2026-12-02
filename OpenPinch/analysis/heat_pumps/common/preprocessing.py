@@ -49,6 +49,7 @@ def construct_HPRTargetInputs(
     simulation_backend: str = "coolprop",
     search_budget: HPRSearchBudget | None = None,
     background_is_utility: bool = False,
+    heat_price: float | None = None,
 ) -> HeatPumpTargetInputs:
     """Prepare normalised background cascades and solver arguments for HPR targeting."""
     T_vals, H_hot, H_cold = T_vals.copy(), H_hot.copy(), H_cold.copy()
@@ -149,7 +150,7 @@ def construct_HPRTargetInputs(
         bb_minimiser=hpr.bb_minimiser,
         allow_integrated_expander=hpr.integrated_expander_enabled,
         initialise_simulated_cycle=hpr.initialise_simulated_cycle,
-        heat_to_power_ratio=costing.hpr_price_ratio_heat_to_ele,
+        heat_to_power_ratio=heat_to_power_ratio(costing, heat_price),
         cooling_water_to_power_ratio=costing.hpr_price_ratio_cooling_water_to_ele,
         refrigeration_to_power_ratio=default_refrigeration_to_power_ratio(
             T_min=float(np.min(T_vals)),
@@ -162,6 +163,19 @@ def construct_HPRTargetInputs(
         discount_rate=costing.discount_rate,
         serv_life=costing.service_life,
     )
+
+
+def heat_to_power_ratio(costing, heat_price: float | None) -> float:
+    """The price of the heat a heat pump displaces, over electricity's:
+    ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` when set, else ``heat_price``
+    ($/MWh, the zone's drawn hot utility price) over the electricity price,
+    else 1 (no price to draw, or electricity free)."""
+    if costing.hpr_price_ratio_heat_to_ele is not None:
+        return float(costing.hpr_price_ratio_heat_to_ele)
+    electricity = float(costing.hpr_ele_price)
+    if heat_price is None or electricity <= 0.0:
+        return 1.0
+    return max(float(heat_price), 0.0) / electricity
 
 
 def default_refrigeration_to_power_ratio(*, T_min: float, costing) -> float:

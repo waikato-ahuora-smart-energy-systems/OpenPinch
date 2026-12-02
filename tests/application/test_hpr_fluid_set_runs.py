@@ -14,6 +14,11 @@ from OpenPinch.contracts.hpr_fluid_set_runs import HprFluidSetRunsResult
 from OpenPinch.contracts.hpr_refrigerant_screen import HprRefrigerantScreenResult
 from OpenPinch.domain.value import Value
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
+
 T_CRIT = {"Ammonia": 132.4, "n-Butane": 152.0, "Isobutane": 134.7, "Water": 374.0}
 
 

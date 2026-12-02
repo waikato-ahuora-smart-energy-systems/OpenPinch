@@ -238,7 +238,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR heating to electricity price ratio", None,
         (
             "Price of external heating in HPR costing, as a multiple of the HPR "
-            "electricity price."
+            "electricity price. Unset (the default), it is the price of the hot "
+            "utility the zone's direct integration target draws, over the "
+            "electricity price; set, it overrides that."
         ),
     ),
     "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": FieldText(

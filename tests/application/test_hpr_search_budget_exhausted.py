@@ -9,6 +9,10 @@ import pytest
 from OpenPinch import PinchProblem
 from OpenPinch.resources import read_sample_case
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 def test_a_heat_pump_search_stopped_by_its_budget_says_so():
     problem = PinchProblem(

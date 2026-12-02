@@ -101,7 +101,7 @@ Costing
    "``COSTING_DISCOUNT_RATE``","number","``0.07``","",">= 0","Annual discount rate as a fraction (0.07 is 7 %), used with the service life to annualise capital."
    "``COSTING_SERVICE_LIFE``","number","``20.0``","year",">= 1","Equipment life in years, used with the discount rate to annualise capital."
    "``COSTING_HPR_ELE_PRICE``","number","``100.0``","$/MWh",">= 0","Electricity price for heat pump and refrigeration costing. HPR heating and cooling prices are set relative to it."
-   "``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``","number","``1.0``","",">= 0","Price of external heating in HPR costing, as a multiple of the HPR electricity price."
+   "``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``","number","``None``","",">= 0","Price of external heating in HPR costing, as a multiple of the HPR electricity price. Unset (the default), it is the price of the hot utility the zone's direct integration target draws, over the electricity price; set, it overrides that."
    "``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``","number","``0.025``","",">= 0","Price of cooling water in HPR costing, as a multiple of the HPR electricity price."
    "``COSTING_HPR_COOLING_WATER_TEMPERATURE``","number","``25.0``","degC","","Supply temperature of the default cooling water in HPR costing."
    "``COSTING_HPR_COOLING_WATER_DT_MIN``","number","``5.0``","delta_degC",">= 0","Minimum approach to the cooling water; heat is rejected at its temperature plus this difference."

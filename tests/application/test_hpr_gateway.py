@@ -22,6 +22,11 @@ from OpenPinch.contracts.hpr import (
     VapourCompressionCycleOptions,
 )
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
+
 LEGACY_CALLS = {
     "carnot_heat_pump": dict(
         is_utility_heat_pump=True,

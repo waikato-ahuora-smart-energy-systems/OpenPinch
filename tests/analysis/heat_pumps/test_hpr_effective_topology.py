@@ -26,6 +26,10 @@ from OpenPinch.presentation.reporting.hpr import hpr_summary
 
 from .helpers import _base_args
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 def _parallel_with_one_idle_machine():
     cycle = ParallelVapourCompressionCycles()
