@@ -121,8 +121,9 @@ def configure_figure(renderer: Any) -> None:
     from .temperatures import stream_endpoint_temperatures
 
     # Each row carries its stream's own name (review finding 12).
-    hot_names = row_names(renderer.grid_model.hot_streams)
-    cold_names = row_names(renderer.grid_model.cold_streams)
+    hot_names, cold_names = row_names(
+        renderer.grid_model.hot_streams, renderer.grid_model.cold_streams
+    )
     cold_stream_names = [cold_names[index] for index in reversed(range(renderer.J))]
     hot_stream_names = [hot_names[index] for index in reversed(range(renderer.I))]
     renderer.ax.set_yticks(
@@ -157,6 +158,7 @@ def configure_figure(renderer: Any) -> None:
     left_margin, right_margin = side_margins(
         renderer,
         stream_endpoint_temperatures(renderer.grid_model),
+        row_labels=hot_stream_names + cold_stream_names,
     )
     renderer.fig.update_layout(
         width=renderer.figure_width,
@@ -173,8 +175,11 @@ def configure_figure(renderer: Any) -> None:
 def side_margins(
     renderer: Any,
     temperatures: dict[str, dict[str, float]],
+    *,
+    row_labels=None,
 ) -> tuple[int, int]:
-    """Compute margins from visible endpoint and stream-label lengths."""
+    """Compute margins from visible endpoint and stream-label lengths:
+    ``row_labels`` when given, else ``H1..`` and ``C1..``."""
     endpoint_labels = [
         f"{temperature - 273.15:.0f} °C"
         for values in temperatures.values()
@@ -189,6 +194,8 @@ def side_margins(
         stream_label_chars,
         max((len(f"C{index + 1}") for index in range(renderer.J)), default=0),
     )
+    if row_labels is not None:
+        stream_label_chars = max((len(label) for label in row_labels), default=0)
     character_width = renderer.size_of_font * 0.55
     left = font_points(renderer, renderer.size_of_font, 3.7) + character_width * (
         stream_label_chars + longest_endpoint
@@ -253,18 +260,36 @@ def duty_text(duty_kw: float) -> str:
     return f"{duty_kw / 1000:.2f} MW"
 
 
-def row_names(streams) -> list[str]:
-    """Each stream's row label: its short name, or its full key where two
-    short names clash, cut to ``_ROW_NAME_LENGTH`` characters."""
+def row_names(hot_streams, cold_streams) -> tuple[list[str], list[str]]:
+    """Each hot and cold stream's row label: its short name, or its full
+    key where two short names clash (over the hot and cold rows together),
+    cut to ``_ROW_NAME_LENGTH`` characters."""
+    streams = [*hot_streams, *cold_streams]
     short = [short_stream_name(stream) for stream in streams]
     names = [
         stream if short.count(name) > 1 else name
         for stream, name in zip(streams, short, strict=True)
     ]
-    return [
-        name if len(name) <= _ROW_NAME_LENGTH else name[: _ROW_NAME_LENGTH - 1] + "…"
-        for name in names
+    cut = [_cut(name) for name in names]
+    # Two long names that differ only at the end keep their ends instead.
+    cut = [
+        _cut(name, tail=_ROW_NAME_LENGTH // 2) if cut.count(short) > 1 else short
+        for name, short in zip(names, cut, strict=True)
     ]
+    cut = [
+        f"{short[: _ROW_NAME_LENGTH - 3]}…{index}" if cut.count(short) > 1 else short
+        for index, short in enumerate(cut, start=1)
+    ]
+    return cut[: len(hot_streams)], cut[len(hot_streams) :]
+
+
+def _cut(name: str, *, tail: int = 0) -> str:
+    """``name`` within ``_ROW_NAME_LENGTH`` characters: its start, an
+    ellipsis and its last ``tail`` characters."""
+    if len(name) <= _ROW_NAME_LENGTH:
+        return name
+    head = _ROW_NAME_LENGTH - 1 - tail
+    return name[:head] + "…" + (name[-tail:] if tail else "")
 
 
 def short_stream_name(stream: str) -> str:
