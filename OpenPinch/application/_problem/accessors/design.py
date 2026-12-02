@@ -1077,7 +1077,14 @@ class _DesignAccessor:
         result = view.result
         result.ranked_networks = (
             *result.ranked_networks,
-            *self._joined_outcomes(priced, held, templates, configuration),
+            *self._joined_outcomes(
+                priced,
+                held,
+                templates,
+                configuration,
+                run_id=result.run_id,
+                skip_unbalanced=True,
+            ),
         )
         result.ranked_networks = rank_unique_network_outcomes(result)
         select_network(result)
@@ -1085,10 +1092,24 @@ class _DesignAccessor:
             self._problem._results.design = result
         return view
 
-    def _joined_outcomes(self, priced, held, templates, configuration):
+    def _joined_outcomes(
+        self,
+        priced,
+        held,
+        templates,
+        configuration,
+        run_id=None,
+        *,
+        skip_unbalanced=False,
+    ):
         """Each seed's process networks joined into one site network, costed
         by the site utility balance of their own utility use at the call's
-        options (``configuration``), as outcomes."""
+        options (``configuration``), as outcomes. Each network takes
+        ``run_id`` (the enclosing result's, when given) and the task of the
+        outcome it is recorded under, so a result that selects it verifies.
+        With ``skip_unbalanced``, a network the site balance cannot close
+        (``ValueError``: a level beyond its import capacity) is left out
+        rather than raised, as an evolved result stands without it."""
         from ....analysis.heat_exchanger_networks.execution.executor import (
             _site_letdown_price,
         )
@@ -1119,10 +1140,27 @@ class _DesignAccessor:
                     capacities=utility_capacities(root),
                     letdown_price=_site_letdown_price(config),
                 )
-            network = priced_by_site_balance(network, system)
+            try:
+                priced_network = priced_by_site_balance(network, system)
+            except ValueError:
+                if skip_unbalanced:
+                    continue
+                raise
+            # A task of its own: an export writes each outcome to
+            # results/<task_id>.json.
+            task = templates[0].task.model_copy(
+                update={
+                    "task_id": f"{templates[0].task.task_id}-joined-{len(outcomes)}",
+                    "run_id": run_id or templates[0].task.run_id,
+                }
+            )
+            network = priced_network.model_copy(
+                update={"run_id": run_id or network.run_id, "task_id": task.task_id}
+            )
             outcomes.append(
                 templates[0].model_copy(
                     update={
+                        "task": task,
                         "network": network,
                         "objective_value": network.total_annual_cost,
                     }

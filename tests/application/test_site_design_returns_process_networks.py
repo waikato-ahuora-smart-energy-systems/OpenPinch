@@ -14,6 +14,7 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
 from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
     verify_network_feasibility,
+    verify_synthesis_result,
 )
 from OpenPinch.application._problem.accessors import design
 from OpenPinch.domain.enums import HeatExchangerKind
@@ -77,6 +78,8 @@ def test_a_site_design_selects_its_joined_process_networks_over_a_dearer_evoluti
     view = site._site().design.total_site_heat_exchanger_network(width=0, depth=1)
 
     assert view.selected_network.method == "site_pinch_design"
+    # Its run and task are the result's (raised by the review of #596).
+    assert verify_synthesis_result(view.result) == ()
 
 
 def test_a_site_design_whose_evolution_fails_returns_the_joined_process_networks(
@@ -110,3 +113,19 @@ def test_a_site_design_whose_evolution_fails_returns_the_joined_process_networks
     assert network.summary_metrics["site_total_annual_cost"] == pytest.approx(
         network.total_annual_cost
     )
+
+
+def test_a_joined_network_the_site_balance_cannot_close_is_left_out(monkeypatch):
+    # A joined network beyond a level's import capacity raises when it is
+    # priced; ranked beside a successful evolution, it aborted the design
+    # (raised by the review of #596).
+    from OpenPinch.analysis.heat_exchanger_networks.site import levels
+
+    def unbalanced(network, system):
+        raise ValueError("period 0 cannot be balanced")
+
+    monkeypatch.setattr(levels, "priced_by_site_balance", unbalanced)
+
+    view = site._site().design.total_site_heat_exchanger_network(width=0, depth=1)
+
+    assert view.selected_network.method != "site_pinch_design"
