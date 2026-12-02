@@ -424,6 +424,7 @@ jobs:
               tests/application/test_hpr_performance_map_accessor.py
               tests/application/test_hpr_period_batch_boundaries.py
               tests/application/test_hpr_refrigerant_screen.py
+              tests/application/test_hpr_search_budget_exhausted.py
               tests/application/test_hpr_shared_heat_pump_turndown.py
           - shard: application-heat-pump-workflows
             paths: >-
@@ -453,6 +454,7 @@ jobs:
               --ignore=tests/application/test_hpr_period_batch_boundaries.py
               --ignore=tests/application/test_hpr_refrigerant_screen.py
               --ignore=tests/application/test_hpr_residual_workflow.py
+              --ignore=tests/application/test_hpr_search_budget_exhausted.py
               --ignore=tests/application/test_hpr_shared_heat_pump_turndown.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

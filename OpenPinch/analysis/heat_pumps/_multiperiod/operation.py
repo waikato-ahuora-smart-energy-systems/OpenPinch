@@ -19,6 +19,7 @@ from ..optimisation_adapter import (
     evaluate_hpr_candidate,
     reject_penalised_design,
     run_hpr_candidate_search,
+    search_exhausted,
 )
 
 __all__ = ["DOES_NOT_FIT_REASON", "operate_installed_machine"]
@@ -88,8 +89,13 @@ def operate_installed_machine(
             args,
         )
         if result.success and shortfall(result) <= _SHORTFALL_TOLERANCE:
-            return result
-    return HPRBackendResult.failure(reason=DOES_NOT_FIT_REASON)
+            return result.with_updates(
+                search_budget_exhausted=search_exhausted(candidates)
+            )
+    # A period left idle only because the search ran out still says so.
+    return HPRBackendResult.failure(reason=DOES_NOT_FIT_REASON).with_updates(
+        search_budget_exhausted=search_exhausted(candidates)
+    )
 
 
 def _turndown_gap(

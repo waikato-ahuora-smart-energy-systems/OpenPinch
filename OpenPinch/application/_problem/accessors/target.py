@@ -196,6 +196,22 @@ def _warn_of_idle_levels(target) -> None:
         )
 
 
+def _warn_of_exhausted_budget(target, evaluations) -> None:
+    """Warn when the search stopped at its evaluation budget: the design may
+    be well short of the best in the search space (review finding 27)."""
+    details = getattr(target, "hpr_details", None)
+    if not getattr(details, "search_budget_exhausted", False):
+        return
+    budget = "its" if evaluations is None else f"its {int(evaluations)}"
+    warnings.warn(
+        f"the heat pump search stopped at {budget} evaluation budget, so its "
+        "design may be short of the best in the search space; raise "
+        "maximum_evaluations to search further.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
 def _warn_of_unserved_cooling(target) -> None:
     """Warn when a Carnot refrigeration target serves part of its duty.
 
@@ -1011,6 +1027,7 @@ class _TargetAccessor:
         if spec.id == "carnot":
             _warn_of_idle_levels(target)
             _warn_of_unserved_cooling(target)
+        _warn_of_exhausted_budget(target, limits.evaluations)
         return target
 
     def _gateway_fluid_set_runs(self, spec, request, topology, cycle_options, zone):

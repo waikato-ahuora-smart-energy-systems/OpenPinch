@@ -478,6 +478,9 @@ class HeatPumpTargetOutputs(BaseModel):
     eta_he: Optional[float | list | np.ndarray] = None
     obj: float
     success: bool
+    # The search stopped at its evaluation budget, so the design may be short
+    # of the best one in the search space (review finding 27).
+    search_budget_exhausted: bool = False
     hpr_hot_streams: StreamCollection
     hpr_cold_streams: StreamCollection
     amb_streams: StreamCollection
@@ -620,6 +623,7 @@ class HPRBackendResult(BaseModel):
     # one side of a machine only, so a final design with any is no target.
     Q_air_to_air: float = 0.0
     success: bool = True
+    search_budget_exhausted: bool = False
     w_hpr: float | list | np.ndarray | None = None
     w_he: float | list | np.ndarray | None = None
     heat_recovery: float | list | np.ndarray | None = None
@@ -715,6 +719,7 @@ class HPRBackendResult(BaseModel):
             "eta_he": self.eta_he,
             "obj": self.obj,
             "success": self.success,
+            "search_budget_exhausted": self.search_budget_exhausted,
             "hpr_hot_streams": self.hpr_hot_streams,
             "hpr_cold_streams": self.hpr_cold_streams,
             "amb_streams": self.amb_streams,

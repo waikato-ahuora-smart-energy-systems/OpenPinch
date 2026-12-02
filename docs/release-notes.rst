@@ -81,6 +81,11 @@ Heat pump targeting
   195.9 kW of work, as by hand, and a one-evaluation refrigeration target
   on ``basic_pinch`` serves 1,000 kW where it served 889.1 (review
   finding 6).
+- A heat pump or refrigeration target whose search stopped at its
+  evaluation budget says so: ``hpr_details.search_budget_exhausted`` is
+  true and a ``UserWarning`` suggests raising ``maximum_evaluations``. Such
+  a search returned success with no public trace; the guide's own example
+  at 50 evaluations was 1.94 times the optimum (review finding 27).
 
 Exergy targeting
 ~~~~~~~~~~~~~~~~
