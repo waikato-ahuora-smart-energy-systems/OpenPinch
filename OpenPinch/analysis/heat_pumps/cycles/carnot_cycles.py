@@ -37,6 +37,7 @@ class ParallelCarnotCycles:
         self._heat_recovery = 0.0
         self._Q_evap_hpr = 0.0
         self._penalty = np.empty(0, dtype=float)
+        self._lift_excess = 0.0
         self._args: Any = None
 
     @property
@@ -98,6 +99,11 @@ class ParallelCarnotCycles:
     @property
     def penalty(self) -> np.ndarray:
         return self._penalty
+
+    @property
+    def lift_excess(self) -> float:
+        """Duty carried past ``max_carnot_lift`` times its relative excess."""
+        return self._lift_excess
 
     @property
     def COP_h(self) -> float:
@@ -220,10 +226,11 @@ class ParallelCarnotCycles:
         # it carries times its relative excess, as a cascade stage is
         # (review finding 28).
         max_lift = getattr(args, "max_carnot_lift", None)
-        if max_lift is not None and float(max_lift) > 0.0:
+        if max_lift is not None:
             self._penalty = np.minimum(Qc_hpr, Qe_hpr) * np.maximum(
                 T_diff / float(max_lift) - 1.0, 0.0
             )
+            self._lift_excess = float(self._penalty.sum())
         self._solved = bool(
             np.isclose(
                 self._Q_cond.sum() + self._w_he.sum(),
@@ -263,6 +270,7 @@ class CascadeCarnotCycle:
         self._cop = 1.0
         self._cop_c = 1.0
         self._penalty = np.empty(0, dtype=float)
+        self._lift_excess = 0.0
         self._args: Any = None
 
     @property
@@ -324,6 +332,11 @@ class CascadeCarnotCycle:
     @property
     def penalty(self) -> np.ndarray:
         return self._penalty
+
+    @property
+    def lift_excess(self) -> float:
+        """Duty carried past ``max_carnot_lift`` times its relative excess."""
+        return self._lift_excess
 
     @property
     def COP_h(self) -> float:
@@ -432,8 +445,10 @@ class CascadeCarnotCycle:
         violation = np.zeros_like(carried)
         if min_lift > 0.0:
             violation += np.maximum(1.0 - lift / min_lift, 0.0)
-        if max_lift is not None and float(max_lift) > 0.0:
-            violation += np.maximum(lift / float(max_lift) - 1.0, 0.0)
+        if max_lift is not None:
+            excess = carried * np.maximum(lift / float(max_lift) - 1.0, 0.0)
+            self._lift_excess = float(excess.sum())
+            return carried * violation + excess
         return carried * violation
 
     def _get_unique_idx(self, is_on: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:

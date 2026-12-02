@@ -36,6 +36,7 @@ def _highs_available() -> bool:
 
 # The solver lane: six sizes are designed and fitted to three periods, 15 s.
 pytestmark = [
+    pytest.mark.carnot_lift_unlimited,
     pytest.mark.synthesis,
     pytest.mark.solver,
     pytest.mark.skipif(not _highs_available(), reason="needs highspy"),

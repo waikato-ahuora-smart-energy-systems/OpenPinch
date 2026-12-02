@@ -17,6 +17,9 @@ from OpenPinch import PinchProblem
 _SHORT = {"maximum_restarts": 0, "maximum_evaluations": 1}
 
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
 def test_the_cooling_left_after_the_evaporator_is_cold_utility():
     problem = PinchProblem("basic_pinch.json")
     base = problem.target.direct_heat_integration()

@@ -48,8 +48,13 @@ def full_load_target(problem: PinchProblem, **options):
     initial design, which meets the full load on the cases here (750 kW of
     condenser on the basic pinch case); the builder's case reproduces
     whatever target it is given.
+
+    One stage over the basic pinch case's whole load lifts 242 K (236 degC
+    from -6 degC), past ``HPR_MAX_CARNOT_LIFT``, so the limit is off: these
+    tests build cases from a target, whatever its lift.
     """
 
+    options["options"] = {"HPR_MAX_CARNOT_LIFT": None} | options.get("options", {})
     return problem.target.carnot_heat_pump(
         **{
             "load_fraction": 1.0,

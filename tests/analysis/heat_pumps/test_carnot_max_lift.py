@@ -209,3 +209,71 @@ def test_a_vapour_compression_seed_is_searched_without_the_carnot_limit():
 
     assert seen == [None]
     assert args.max_carnot_lift == 140.0
+
+
+def test_a_final_carnot_design_lifting_more_than_the_maximum_is_refused():
+    # The penalty steers the search, but a Carnot design keeps its penalty,
+    # so a final design still over the limit was accepted (raised by the
+    # review of #604).
+    import numpy as np
+
+    from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
+        reject_penalised_design,
+    )
+    from OpenPinch.contracts.hpr import HPRBackendResult
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    from .helpers import _base_args
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        Q_hpr_target=100.0,
+    )
+    design = HPRBackendResult(
+        obj=0.5,
+        utility_tot=0.5,
+        w_net=0.5,
+        Q_ext_heat=0.0,
+        Q_ext_cold=0.0,
+        Q_amb_hot=0.0,
+        Q_amb_cold=0.0,
+        Q_cond=np.array([100.0]),
+        Q_evap=np.array([50.0]),
+    ).with_updates(carnot_lift_excess=10.0)
+
+    rejected = reject_penalised_design(design, args)
+
+    assert not rejected.success
+    assert "HPR_MAX_CARNOT_LIFT" in rejected.failure_reason
+
+
+def test_a_cascade_carnot_result_carries_its_excess_over_the_maximum_lift():
+    # The final check reads the excess from the result, not the penalty: a
+    # Carnot design keeps its penalty (raised by the review of #604).
+    import numpy as np
+
+    from OpenPinch.analysis.heat_pumps.targeting.cascade_carnot import (
+        _compute_cascade_carnot_cycle_obj,
+    )
+
+    from .helpers import _base_args
+
+    def excess(max_lift):
+        args = _base_args(n_cond=1, n_evap=1, period_idx=0, max_carnot_lift=max_lift)
+        out = _compute_cascade_carnot_cycle_obj(np.array([0.7, 0.0, 1.0]), args)
+        assert out.success
+        return out.carnot_lift_excess
+
+    assert excess(5.0) > 0.0
+    assert excess(None) == 0.0
+
+
+def test_a_zero_maximum_lift_is_refused_not_taken_as_no_limit():
+    # None is the no-limit value; a limit of 0 switched the limit off
+    # (raised by the review of #604).
+    import pytest
+
+    from OpenPinch.domain.configuration import Configuration
+
+    with pytest.raises(ValueError, match="HPR_MAX_CARNOT_LIFT"):
+        Configuration(options={"HPR_MAX_CARNOT_LIFT": 0.0})

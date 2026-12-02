@@ -14,6 +14,8 @@ from OpenPinch import PinchProblem
 from OpenPinch.application.heat_pump_design import heat_pump_design_case
 from tests.application.heat_pump_stream_cases import basic_source
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 
 def test_the_case_prices_its_heat_pump_at_the_problems_electricity_price():
     problem = PinchProblem(source=basic_source(), project_name="basic")

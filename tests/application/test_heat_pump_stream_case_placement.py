@@ -25,6 +25,9 @@ BASIC_PINCH = (
 )
 
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
 def test_a_refrigeration_target_is_refused():
     problem = PinchProblem(
         source=json.loads(BASIC_PINCH.read_text(encoding="utf-8")),

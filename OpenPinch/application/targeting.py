@@ -28,7 +28,7 @@ from ..analysis.targeting.indirect import (
     compute_subzone_aggregate_target,
 )
 from ..contracts.input import TargetInput
-from ..domain.enums import TargetType
+from ..domain.enums import TargetType, ZoneType
 from ..domain.zone import Zone
 from ._problem.input.construction import prepare_problem
 
@@ -124,6 +124,19 @@ def _indirect_heat_integration(zone: Zone, args: dict | None = None) -> Zone:
             config=subzone.config,
         ):
             direct_heat_integration_service(subzone, args)
+        # A child Site, Community or Region takes part through its own Total
+        # Site result, built for this period (raised by the review of #608).
+        if (
+            subzone.subzones
+            and subzone.type != ZoneType.P.value
+            and not target_matches_requested_period(
+                subzone.targets.get(TargetType.II.value),
+                args=args,
+                period_ids=subzone.period_ids,
+                config=subzone.config,
+            )
+        ):
+            _indirect_heat_integration(subzone, args)
     record_selected_period(zone, args)
     zone.add_target(compute_subzone_aggregate_target(zone, args))
     target = compute_indirect_integration_targets(zone, args)

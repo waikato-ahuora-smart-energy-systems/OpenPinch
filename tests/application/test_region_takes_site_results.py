@@ -64,8 +64,8 @@ def _utility_targets(target):
     return float(target.hot_utility_target), float(target.cold_utility_target)
 
 
-def test_a_region_reports_no_less_utility_than_one_flat_site():
-    region = PinchProblem(
+def _region() -> PinchProblem:
+    return PinchProblem(
         {
             "streams": [
                 _stream(f"{site}/{zone}", name, a, b, q)
@@ -91,6 +91,10 @@ def test_a_region_reports_no_less_utility_than_one_flat_site():
         },
         project_name="Top",
     )
+
+
+def test_a_region_reports_no_less_utility_than_one_flat_site():
+    region = _region()
     flat = PinchProblem(
         {
             "streams": [
@@ -115,4 +119,15 @@ def test_a_region_reports_no_less_utility_than_one_flat_site():
     # 400 kW of LP steam it cannot use; S2 lets half its 100 kW of MP steam
     # down to its own LP need and has 50 kW over, which S1 takes. Never less
     # than the flat site.
+    assert _utility_targets(top) == pytest.approx((150.0, 400.0), abs=1e-3)
+
+
+def test_the_focused_call_on_a_fresh_region_takes_each_sites_result():
+    # indirect_heat_integration() prepares only each child's Direct target,
+    # so with no child Site target the region fell back to the pooled
+    # Direct result (raised by the review of #608).
+    region = _region()
+
+    top = region.target.indirect_heat_integration()
+
     assert _utility_targets(top) == pytest.approx((150.0, 400.0), abs=1e-3)
