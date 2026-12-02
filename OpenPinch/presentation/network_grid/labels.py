@@ -277,11 +277,26 @@ def row_names(hot_streams, cold_streams) -> tuple[list[str], list[str]]:
         _cut(name, tail=_ROW_NAME_LENGTH // 2) if cut.count(short) > 1 else short
         for name, short in zip(names, cut, strict=True)
     ]
-    cut = [
-        f"{short[: _ROW_NAME_LENGTH - 3]}…{index}" if cut.count(short) > 1 else short
-        for index, short in enumerate(cut, start=1)
-    ]
-    return cut[: len(hot_streams)], cut[len(hot_streams) :]
+    # Any still alike end in a number no other label has.
+    taken = {short for short in cut if cut.count(short) == 1}
+    labels = []
+    for index, short in enumerate(cut, start=1):
+        if cut.count(short) == 1:
+            labels.append(short)
+            continue
+        number = index
+        while (label := _numbered(short, number)) in taken:
+            number += 1
+        taken.add(label)
+        labels.append(label)
+    return labels[: len(hot_streams)], labels[len(hot_streams) :]
+
+
+def _numbered(label: str, number: int) -> str:
+    """``label`` cut to end in an ellipsis and ``number``, within
+    ``_ROW_NAME_LENGTH`` characters."""
+    suffix = f"…{number}"
+    return label[: _ROW_NAME_LENGTH - len(suffix)] + suffix
 
 
 def _cut(name: str, *, tail: int = 0) -> str:
