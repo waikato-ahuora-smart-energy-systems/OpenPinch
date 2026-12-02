@@ -34,6 +34,11 @@ from OpenPinch.domain.stream_collection import StreamCollection
 from OpenPinch.tutorials import sample_cases
 from tests.support.paths import REPOSITORY_ROOT
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
+
 needs_threads = pytest.mark.skipif(
     sys.platform == "emscripten", reason="Pyodide cannot start threads"
 )

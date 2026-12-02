@@ -16,6 +16,7 @@ from ..analysis.heat_exchanger_networks.heat_pump_cost import (
     network_with_heat_pumps,
 )
 from ..analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
+from ..analysis.heat_pumps.common.prices import drawn_price as _drawn_price
 from ..contracts.hpr import HprLevels, HprLoad, HPRTargetingError
 from .case_derivation import (
     _case_with_heat_pump_streams,
@@ -144,33 +145,6 @@ _PRICE_RATIO_KEYS = {
     "hot": "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE",
     "cold": "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE",
 }
-
-
-def _drawn_price(utilities, weights=None) -> float | None:
-    """The price ($/MWh) of the heat ``utilities`` carry: each period's
-    price weighted by the duty drawn in it and the period's weight
-    (``weights``, equal when ``None``), over every utility and period; with
-    no duty drawn, the cheapest; with no utility, ``None``."""
-    cost = drawn = 0.0
-    cheapest = None
-    for utility in utilities or ():
-        prices = np.atleast_1d(np.asarray(utility.price.to("$/MWh").value, float))
-        duties = np.atleast_1d(np.asarray(utility.heat_flow.value, float))
-        periods = max(prices.size, duties.size)
-        prices, duties = np.resize(prices, periods), np.resize(duties, periods)
-        each = (
-            np.full(periods, 1.0 / periods)
-            if weights is None or len(weights) != periods
-            else np.asarray(weights, float)
-        )
-        duties = np.maximum(duties, 0.0) * each
-        cost += float(np.sum(prices * duties))
-        drawn += float(np.sum(duties))
-        lowest = float(np.min(prices))
-        cheapest = lowest if cheapest is None else min(cheapest, lowest)
-    if cheapest is None:
-        return None
-    return cost / drawn if drawn > 0.0 else cheapest
 
 
 def _at_drawn_utility_prices(problem, scaled, options, costing=None):

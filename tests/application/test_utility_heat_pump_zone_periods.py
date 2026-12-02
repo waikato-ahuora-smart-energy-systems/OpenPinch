@@ -9,9 +9,16 @@ several periods can be designed with its heat pump.
 
 from __future__ import annotations
 
+import pytest
+
 from OpenPinch import PinchProblem
 from OpenPinch.application.case_derivation import _case_with_utility_heat_pump_zones
 from tests.analysis.heat_pumps.two_level_site import two_level_site_source
+
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 PERIODS = {"PROBLEM_PERIOD_IDS": ["base", "peak"], "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5]}
 

@@ -15,6 +15,10 @@ from OpenPinch.contracts.hpr_refrigerant_screen import (
     RefrigerantScreenVerdict,
 )
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 def test_explicit_levels_screen_every_layout_of_the_topology():
     problem = PinchProblem("basic_pinch.json", project_name="Site")

@@ -61,3 +61,26 @@ def _pools_where_marked(request, _real_pool_worker_count):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(execution, "_pool_worker_count", _real_pool_worker_count)
         yield
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _heat_at_electricity_price_where_marked(request):
+    """In a module marked ``heat_at_electricity_price``, heat pump targets
+    price heat at the electricity price (ratio 1), the default before it was
+    drawn from the case (decided 2026-12-03). Its tests check heat pump
+    mechanics with a one-evaluation search, which at the case's cheaper heat
+    finds no heat pump worth its work. Module scope reaches module fixtures.
+    """
+    if request.node.get_closest_marker("heat_at_electricity_price") is None:
+        yield
+        return
+    from dataclasses import replace
+
+    from OpenPinch.domain.configuration_fields import CONFIG_FIELD_SPECS
+
+    key = "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(
+            CONFIG_FIELD_SPECS, key, replace(CONFIG_FIELD_SPECS[key], default=1.0)
+        )
+        yield

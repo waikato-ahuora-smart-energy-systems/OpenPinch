@@ -468,8 +468,8 @@ def test_the_targets_are_sized_at_the_prices_they_are_reported_at(monkeypatch):
         assert costing.hpr_price_ratio_cooling_water_to_ele == pytest.approx(
             piped.cold_utility_price / piped.electricity_price
         )
-    # The problem's own configuration is left as it was.
-    assert problem.master_zone.config.costing.hpr_price_ratio_heat_to_ele == 1.0
+    # The problem's own configuration is left as it was (unset by default).
+    assert problem.master_zone.config.costing.hpr_price_ratio_heat_to_ele is None
 
 
 def test_the_targets_price_refrigeration_at_the_networks_cold_utility(monkeypatch):

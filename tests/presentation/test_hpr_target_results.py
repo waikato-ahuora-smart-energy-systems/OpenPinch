@@ -4,6 +4,10 @@ import pytest
 
 from OpenPinch import PinchProblem
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 def _carnot_heat_pump(problem):
     return problem.target.carnot_heat_pump(

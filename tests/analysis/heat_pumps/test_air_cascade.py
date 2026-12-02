@@ -15,6 +15,10 @@ from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
 
 from .helpers import _sc, _stream
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 def test_air_takes_surplus_rejected_above_its_sink_temperature():
     # 100 kW flows down from 150 C to 50 C, then 60 kW more is released

@@ -132,6 +132,23 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- Changed default: a heat pump target prices the heat it displaces at the
+  case's own hot utility price. ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
+  defaulted to 1.0, so heat cost as much as electricity whatever the
+  steam's price, and a Carnot target took a lift no case's prices would
+  pay for. It is now unset by default: a target draws the price of the hot
+  utility its zone's direct integration target draws, in its period, over
+  ``COSTING_HPR_ELE_PRICE``; a value set overrides it, as before. On
+  ``chocolate_factory`` (steam at 30 $/MWh, electricity at 100) the default
+  Carnot target leaves 573.4 kW of hot utility, not 18.9 kW (review
+  finding 28, decided 2026-12-01).
+- ``basic_pinch``, ``crude_preheat_train`` and
+  ``crude_preheat_train_multiperiod`` buy steam at 30 $/MWh, as most
+  packaged cases do, not 10. At 10 against electricity at 100 no heat pump
+  paid for its work, so their heat pump targets found none. Every cost
+  figure of these cases changes with it: ``basic_pinch``'s direct
+  integration utility cost is 32.5 $/h, not 17.5, and its default Carnot
+  target leaves 450.2 kW of hot utility, not 0.
 - A Carnot refrigeration target can reject its work to air. The condenser's
   room on air was capped at twice the process heating plus the cooling,
   which left no room for the work when the process has little or no heating
