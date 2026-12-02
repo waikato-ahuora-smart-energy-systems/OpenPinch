@@ -59,7 +59,8 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         # heater and cooler (``_stagewise/site_utilities.py``).
         self.site_utilities = site_utilities
         # Each level held at a duty over a group of streams, as a site
-        # network holds each process's levels (``_stagewise/level_targets.py``).
+        # network holds each process's levels as ``HENS_SITE_LEVEL_HOLDS`` says
+        # (``_stagewise/level_targets.py``).
         self.level_targets = tuple(level_targets)
         # A group label per hot and per cold stream: recovery matches only
         # streams of one group, as a site network matches within a process.

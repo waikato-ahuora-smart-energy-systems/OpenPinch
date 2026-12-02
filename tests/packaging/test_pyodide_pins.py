@@ -12,6 +12,10 @@ from tests.support.paths import REPOSITORY_ROOT
 
 PYODIDE_DIR = REPOSITORY_ROOT / "scripts" / "pyodide"
 
+# Pins held below uv.lock because Pyodide cannot install the locked version:
+# tespy from 0.12 requires CoolProp 8, and Pyodide ships CoolProp 7.2.
+HELD_FOR_PYODIDE = {"tespy": "0.11.3"}
+
 
 def pinned_requirements():
     lines = (PYODIDE_DIR / "requirements.txt").read_text().splitlines()
@@ -42,7 +46,8 @@ def test_every_pyodide_pin_is_exact_and_matches_uv_lock():
     for requirement in pins:
         name = canonicalize_name(requirement.name)
         assert name in locked, f"{name} is pinned for Pyodide but not in uv.lock"
-        assert pinned_version(requirement) == locked[name], name
+        expected = HELD_FOR_PYODIDE.get(name, locked[name])
+        assert pinned_version(requirement) == expected, name
 
 
 def test_the_pyodide_runner_installs_only_the_pinned_requirements():
