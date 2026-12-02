@@ -92,6 +92,18 @@ def _carnot_layout(args: HeatPumpTargetInputs) -> HPRoptVectorLayout:
     )
 
 
+def _most_work(args: HeatPumpTargetInputs) -> float:
+    """The most work (kW) a Carnot refrigerator in the search box can draw:
+    all the cooling at the largest lift, condensing at the top of the sink
+    profile and evaporating at the bottom of the source profile."""
+    t_evap = float(args.T_hot[-1]) + 273.15
+    lift = float(args.T_cold[0]) - float(args.T_hot[-1])
+    eta = float(getattr(args, "eta_ii_hpr_carnot", 1.0) or 1.0)
+    if lift <= 0.0 or t_evap <= 0.0:
+        return 0.0
+    return float(args.Q_cool_max) * lift / (eta * t_evap)
+
+
 def parse_carnot_state_variables(
     x: np.ndarray,
     args: HeatPumpTargetInputs,
@@ -108,7 +120,13 @@ def parse_carnot_state_variables(
         if getattr(args, "ambient_air_enabled", True)
         else 0.0
     )
-    heat_air = 0.0 if args.is_heat_pumping else air_allowance
+    # A refrigerator's condenser also rejects its work, which can exceed the
+    # duty at a large lift: air must have room for that too (review finding 6).
+    heat_air = (
+        0.0
+        if args.is_heat_pumping
+        else air_allowance + (_most_work(args) if air_allowance > 0.0 else 0.0)
+    )
     cool_air = air_allowance if args.is_heat_pumping else 0.0
     H_cold_available = args.H_cold + args.z_amb_cold * heat_air
     H_hot_available = args.H_hot + args.z_amb_hot * cool_air

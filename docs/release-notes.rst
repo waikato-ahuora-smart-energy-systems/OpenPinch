@@ -48,6 +48,69 @@ Heat exchanger network synthesis
   segmented cases change; unsegmented cases solve the same model as
   before (review finding 2, decided 2026-12-01).
 
+Cogeneration
+~~~~~~~~~~~~
+
+- A sensible hot utility, such as a hot water loop, is a turbine stage that
+  condenses at its supply temperature plus twice its contribution. It
+  condensed at its return temperature plus twice its contribution, colder
+  than the water it must heat: the pulp mill's HTHW (80 to 70 degC) was a
+  stage at 74 degC. The pulp mill's default work target falls from
+  14,251.2 kW to 13,983.8 kW; all five turbine models move alike (review
+  finding 23).
+- ``sun_smith_cogeneration`` no longer swaps a stage's result for the
+  efficiency floor when its back-pressure exit is slightly wet. The stage
+  switched to the condensing-turbine coefficients, which change sign at
+  exhausts of a few bar (-87,970 kW on the pulp mill's second stage); they
+  are now used only when their prediction is a turbine's. The pulp mill's
+  Sun and Smith work target is 13,167.0 kW, where it was 8,206 kW against
+  14,251 kW for the default model (review finding 5).
+- A turbine stage whose model predicts an efficiency below
+  ``POWER_MIN_EFF`` or above 1, and is held at that limit, is reported: a
+  diagnostic names the stage, ``turbine_converged`` is false and the target
+  warns. Such stages were silent; small stages on the default model are the
+  common case (``basic_pinch``'s 6.5 kW at 0.1) (review findings 5 and 24).
+- A turbine inlet at or below saturation at its pressure is liquid water,
+  not steam: it is now reported the same way. ``POWER_TURB_T_IN=300`` at
+  90 bar gave 10,664 kW from 1,444 kg/s of "steam" as a converged target
+  (review finding 24).
+
+Zones and targeting
+~~~~~~~~~~~~~~~~~~~
+
+- ``all_heat_integration()`` no longer gives a process zone or unit
+  operation with no child zones a "Utility" (Total Site) target. The row read 0 kW hot and 0 kW cold
+  in ``summary_frame()``, the Excel summary, the dashboard and the Total Site
+  graphs, on Yee and Grossmann, Ciric and Floudas and ``process_mvr`` among
+  the packaged samples; the focused ``indirect_heat_integration`` call
+  already refused such a zone (review finding 9).
+
+Heat pump targeting
+~~~~~~~~~~~~~~~~~~~
+
+- A Carnot refrigeration target can reject its work to air. The condenser's
+  room on air was capped at twice the process heating plus the cooling,
+  which left no room for the work when the process has little or no heating
+  demand: a cold room of 500 kW (10 to -20 degC) was served 377.7 kW and
+  the warning blamed the Carnot model. The room now includes the most work
+  a machine in the search box can draw. The cold room is served in full at
+  195.9 kW of work, as by hand, and a one-evaluation refrigeration target
+  on ``basic_pinch`` serves 1,000 kW where it served 889.1 (review
+  finding 6).
+- A shared multiperiod heat pump design no longer depends on the period
+  reported. Its search started and was bounded from the ``period_id`` asked
+  for, so the guide's example gave 134,847, 162,017 and 164,648 $/y of year
+  total for its three periods, and in two of them the peak period ran no
+  machine. It now starts from every period's warm starts and is bounded by
+  the box holding them all; the example gives 134,814 $/y whichever period
+  is reported. Two turndown tests' search budgets were re-chosen with it
+  (review finding 8).
+- A heat pump or refrigeration target whose search stopped at its
+  evaluation budget says so: ``hpr_details.search_budget_exhausted`` is
+  true and a ``UserWarning`` suggests raising ``maximum_evaluations``. Such
+  a search returned success with no public trace; the guide's own example
+  at 50 evaluations was 1.94 times the optimum (review finding 27).
+
 Exergy targeting
 ~~~~~~~~~~~~~~~~
 

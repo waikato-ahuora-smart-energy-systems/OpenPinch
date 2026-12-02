@@ -279,7 +279,8 @@ def solve_hpr_placement(
             result = result.with_updates(
                 alternatives=_alternative_designs(
                     f_obj, args, result, getattr(candidates, "designs", ())
-                )
+                ),
+                search_budget_exhausted=search_exhausted(candidates),
             )
             return translate_hpr_result(result, ambient_args=args)
         failures.append((len(failures), result))
@@ -731,6 +732,15 @@ def run_hpr_candidate_search(
         diagnostics,
         sorted(cached_scalar.designs.items(), key=lambda item: item[1]),
     )
+
+
+def search_exhausted(candidates) -> bool:
+    """Whether the search that returned ``candidates`` stopped at its
+    evaluation budget (its diagnostics count a budget exhaustion)."""
+
+    diagnostics = getattr(candidates, "diagnostics", None)
+    counts = getattr(diagnostics, "category_counts", None) or {}
+    return HPRFailureCategory.BUDGET_EXHAUSTION in counts
 
 
 def _latin_hypercube_starts(

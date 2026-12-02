@@ -26,6 +26,7 @@ from ..optimisation_adapter import (
     aggregate_hpr_period_results,
     evaluate_hpr_candidate,
     run_hpr_candidate_search,
+    search_exhausted,
 )
 from .aggregation import _as_idle_period, _with_installed_capital, selected_period_case
 from .operation import operate_installed_machine
@@ -40,6 +41,7 @@ def design_and_operate(
     bnds: Sequence[Sequence[float]],
     args: MultiPeriodHPRTargetInputs,
     idle_point: Callable | None = None,
+    period_starts: dict | None = None,
 ) -> HPRBackendResult:
     """Return the selected period's result of the designed and operated machine.
 
@@ -50,7 +52,18 @@ def design_and_operate(
     """
     cases = args.period_cases
     weights = np.asarray([case.weight for case in cases], dtype=float)
-    alone = [_solve_alone(f_obj, x0_ls, bnds, case.args) for case in cases]
+    # Each period's own design search starts from its own warm starts, then
+    # the others': on a tight budget the joined list, largest duty first,
+    # could leave a smaller period no evaluations for its own.
+    alone = [
+        _solve_alone(
+            f_obj,
+            _own_first((period_starts or {}).get(str(case.period_id)), x0_ls),
+            bnds,
+            case.args,
+        )
+        for case in cases
+    ]
     # Periods whose own best is no heat pump size nothing.
     sized = [
         result.hpr_machine_components
@@ -123,6 +136,11 @@ def design_and_operate(
         ),
         period_ids=[str(case.period_id) for case in cases],
         period_weights=[float(case.weight) for case in cases],
+        # Any period's design or operation search stopped at its budget.
+        search_budget_exhausted=any(
+            result.search_budget_exhausted
+            for result in [*(result for _, result in alone), *operated]
+        ),
     )
 
 
@@ -210,15 +228,31 @@ def _idle(f_obj, off: np.ndarray, args: HeatPumpTargetInputs) -> HPRBackendResul
 def _solve_alone(
     f_obj, x0_ls, bnds, args: HeatPumpTargetInputs
 ) -> tuple[np.ndarray, HPRBackendResult]:
-    """One period's own best design and its point."""
-    best = min(
-        run_hpr_candidate_search(
-            objective=f_obj, initial_points=x0_ls, bounds=bnds, args=args
-        ),
-        key=lambda candidate: candidate.objective,
+    """One period's own best design and its point; the result says whether
+    its search stopped at the evaluation budget."""
+    candidates = run_hpr_candidate_search(
+        objective=f_obj, initial_points=x0_ls, bounds=bnds, args=args
     )
+    best = min(candidates, key=lambda candidate: candidate.objective)
     point = np.asarray(best.point, dtype=float)
-    return point, evaluate_hpr_candidate(objective=f_obj, point=point, args=args)
+    result = evaluate_hpr_candidate(objective=f_obj, point=point, args=args)
+    return point, result.with_updates(
+        search_budget_exhausted=search_exhausted(candidates)
+    )
+
+
+def _own_first(own, joined):
+    """``own`` starts, then the rest of ``joined``; ``joined`` alone without
+    ``own``."""
+    if not own:
+        return joined
+    rows = [tuple(float(v) for v in point) for point in own]
+    if joined is not None:
+        for point in np.atleast_2d(np.asarray(joined, dtype=float)):
+            row = tuple(float(v) for v in point)
+            if row not in rows:
+                rows.append(row)
+    return np.asarray(rows, dtype=float)
 
 
 def _starts(index: int, points: Sequence[np.ndarray], x0_ls) -> np.ndarray:

@@ -508,7 +508,7 @@ def test_supported_hpr_cycles_prepare_shared_target_inputs(
         lambda **_kwargs: None,
     )
 
-    def fake_solve(*, f_obj, x0_ls, bnds, args, idle_point=None):
+    def fake_solve(*, f_obj, x0_ls, bnds, args, idle_point=None, period_starts=None):
         captured["period_ids"] = [case.period_id for case in args.period_cases]
         captured["hpr_type"] = args.hpr_type
         captured["has_bounds"] = bool(bnds)
@@ -1151,6 +1151,24 @@ def test_a_vapour_compression_setup_is_designed_and_operated(monkeypatch):
     )
 
     assert operated is True
+
+
+def test_a_registered_setup_without_a_preflight_flag_still_runs(monkeypatch):
+    # A cycle registered with the two-argument ``multiperiod_setup`` protocol
+    # failed on the ``preflight`` keyword (raised by the review of #592); it
+    # runs, preflighting as it always did.
+    case = SimpleNamespace(
+        args=SimpleNamespace(hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value)
+    )
+
+    def two_argument_setup(period_cases, selected_case):
+        return None, [(0.0, 1.0)], None, False
+
+    monkeypatch.setattr(hp_setup, "resolve_handler", lambda _path: two_argument_setup)
+
+    assert hp_setup.get_multiperiod_hpr_optimisation_setup(
+        [case], selected_case=case, preflight=False
+    ) == (None, [(0.0, 1.0)], None, False)
 
 
 def test_a_carnot_setup_shares_one_vector():
