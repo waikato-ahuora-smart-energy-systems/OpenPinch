@@ -1146,15 +1146,20 @@ class _DesignAccessor:
                 if skip_unbalanced:
                     continue
                 raise
-            network = priced_network.model_copy(
+            # A task of its own: an export writes each outcome to
+            # results/<task_id>.json.
+            task = templates[0].task.model_copy(
                 update={
-                    "run_id": run_id or network.run_id,
-                    "task_id": templates[0].task.task_id,
+                    "task_id": f"{templates[0].task.task_id}-joined-{len(outcomes)}"
                 }
+            )
+            network = priced_network.model_copy(
+                update={"run_id": run_id or network.run_id, "task_id": task.task_id}
             )
             outcomes.append(
                 templates[0].model_copy(
                     update={
+                        "task": task,
                         "network": network,
                         "objective_value": network.total_annual_cost,
                     }
