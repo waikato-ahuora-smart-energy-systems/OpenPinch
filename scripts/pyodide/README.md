@@ -31,7 +31,9 @@ only to supply the tests. It is driven by the Pyodide lane of `.github/workflows
 - Tests import the installed wheel, not the checkout: `sys.path` drops `""` and `/work`, appends
   `/work` last, and pytest runs with `--import-mode=importlib` and `-o pythonpath=`
   [run_tests.mjs:runPythonAsync].
-- Pins equal the `uv.lock` versions, checked by `tests/packaging/test_pyodide_pins.py`.
+- Pins equal the `uv.lock` versions, checked by `tests/packaging/test_pyodide_pins.py`, except those
+  held in its `HELD_FOR_PYODIDE`: tespy stays at 0.11.3, since tespy 0.12 requires CoolProp 8 and
+  Pyodide ships CoolProp 7.2. Do not raise a held pin to the lock in a dependency bump.
 - Uncaught exceptions and rejections print only the error message, then exit 1
   [run_tests.mjs:reportAndExit].
 
