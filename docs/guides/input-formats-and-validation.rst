@@ -254,7 +254,8 @@ one's target (cooling water and air, not steam levels), the cheapest whose
 price is not a credit; with none above ambient, the warmest cold utility
 (cooling water colder than the ambient given). Air at 1 $/MWh beside
 cooling water at 5 sets the price at 1. When that utility has a
-``maximum_heat_flow``, heat beyond it leaves through the default ``CU``,
+``maximum_heat_flow``, heat beyond it leaves through the default ``CU``
+(or, with none, the cheapest uncapped utility that rejects to ambient),
 whose price is then the price at the margin. These keep their own price, and any other cold utility above
 ambient costs the same: raising steam is not a cost in itself, and steam no
 one uses is vented or condensed on cooling water. Steam that another
