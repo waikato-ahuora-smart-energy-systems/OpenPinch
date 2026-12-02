@@ -28,7 +28,7 @@ from ..analysis.targeting.indirect import (
     compute_subzone_aggregate_target,
 )
 from ..contracts.input import TargetInput
-from ..domain.enums import TargetType, ZoneType
+from ..domain.enums import TargetType
 from ..domain.zone import Zone
 from ._problem.input.construction import prepare_problem
 
@@ -93,14 +93,15 @@ def direct_heat_integration_service(zone: Zone, args: dict | None = None) -> Zon
 def indirect_heat_integration_service(zone: Zone, args: dict | None = None) -> Zone:
     """Run indirect heat integration targeting for a prepared zone.
 
-    A process zone with no child zones has nothing to integrate through
-    utilities, so this service adds no Total Site target to it (its row read
-    0 kW), whether the traversal or ``include_subzones=False`` reaches it.
+    A zone with no child zones (a leaf process zone or unit operation) has
+    nothing to integrate through utilities, so this service adds no Total
+    Site target to it (its row read 0 kW), whether the traversal or
+    ``include_subzones=False`` reaches it.
     Utility heat pump and refrigeration services still build their base on
     it (``_indirect_heat_integration``), and that base row stays: the leaf is
     returned as it is, not cleared.
     """
-    if zone.type == ZoneType.P.value and not zone.subzones:
+    if not zone.subzones:
         return zone
     return _indirect_heat_integration(zone, args)
 

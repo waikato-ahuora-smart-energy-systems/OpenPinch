@@ -166,6 +166,10 @@ def test_indirect_heat_integration_service_records_total_process_and_site_target
 ):
     zone = _make_zone()
     zone.add_target(_make_target(zone, TargetType.DI.value, period_idx=0))
+    # A zone with no child zones gets no Total Site target.
+    child = Zone(name="Process", type=ZoneType.P.value, config=Configuration())
+    child.add_target(_make_target(child, TargetType.DI.value, period_idx=0))
+    zone.add_zone(child)
     calls = []
 
     def fake_compute_total(target_zone: Zone, args: dict | None = None):

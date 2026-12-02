@@ -55,6 +55,68 @@ def test_a_utility_heat_pump_on_a_leaf_process_zone_still_has_its_base(
         raise AssertionError(f"no base Total Site target: {error}") from None
 
 
+def test_a_leaf_unit_operation_gets_no_utility_row_without_traversal():
+    # The leaf check knew only process zones, so a unit operation targeted
+    # with include_subzones=False got a Utility row (raised by the review of
+    # #586).
+    def quantity(value, unit):
+        return {"value": value, "unit": unit}
+
+    def stream(zone, name, supply, target, heat_flow):
+        return {
+            "zone": zone,
+            "name": name,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "heat_flow": quantity(heat_flow, "kW"),
+            "dt_cont": quantity(5.0, "delta_degC"),
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "dt_cont": quantity(2.5, "delta_degC"),
+            "price": quantity(price, "$/MWh"),
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+            "heat_flow": None,
+        }
+
+    problem = PinchProblem(
+        source={
+            "streams": [
+                stream("Site/A", "H1", 200.0, 60.0, 140.0),
+                stream("Site/A", "C1", 50.0, 150.0, 100.0),
+                stream("Site/A/U", "H2", 180.0, 90.0, 90.0),
+                stream("Site/A/U", "C2", 40.0, 120.0, 60.0),
+            ],
+            "utilities": [
+                utility("HPS", "Hot", 250.0, 249.9, 40.0),
+                utility("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [
+                    {
+                        "name": "A",
+                        "type": "Process Zone",
+                        "children": [{"name": "U", "type": "Unit Operation"}],
+                    }
+                ],
+            },
+        }
+    )
+
+    problem.target.all_heat_integration(zone="Site/A/U", include_subzones=False)
+
+    rows = problem.summary_frame()
+    assert rows[rows["Integration Type"] == "Utility"]["Scope"].tolist() == []
+
+
 def test_a_utility_refrigerator_on_a_leaf_process_zone_still_has_its_base():
     # As for a utility heat pump: it raised KeyError: 'Indirect'.
     problem = PinchProblem(str(CASES / "Four-stream-Yee-and-Grossmann-1990-1.json"))
