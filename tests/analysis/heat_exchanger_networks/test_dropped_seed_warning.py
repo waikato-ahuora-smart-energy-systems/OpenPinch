@@ -87,3 +87,29 @@ def test_a_seeded_derivative_points_to_its_own_solver_options() -> None:
     ]
     assert "HENS_SOLVER_OPTIONS_TDM" in message
     assert "EVM" not in message
+
+
+def test_a_seed_stopped_for_another_reason_is_not_told_to_raise_a_limit() -> None:
+    # Only a limit termination improves with a larger limit (raised by the
+    # review of #598).
+    problem = _small_problem()
+    settings = workflow_settings_from_problem(problem)
+    tasks = build_pinch_design_method_tasks(settings)
+    first, *rest = FakeSynthesisExecutor().execute(
+        tasks, problem=problem, parent_outcomes={}, max_parallel=1
+    )
+    seeded = first.model_copy(
+        update={
+            "task": first.task.model_copy(update={"seed_network_index": 0}),
+            "diagnostics": {"unconverged_termination": "minStepLength"},
+        }
+    )
+
+    with pytest.warns(UserWarning, match="stopped before converging") as caught:
+        build_synthesis_result(settings, tasks, (seeded, *rest))
+
+    (message,) = [
+        str(w.message) for w in caught if "stopped before converging" in str(w.message)
+    ]
+    assert "minStepLength" in message
+    assert "Raise the limit" not in message

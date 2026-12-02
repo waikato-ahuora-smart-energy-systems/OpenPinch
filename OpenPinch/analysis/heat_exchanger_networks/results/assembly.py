@@ -183,8 +183,12 @@ def _warn_unconverged_seeds(
         warnings.warn(
             f"{_task_label(outcome.task)}: its solve stopped before converging "
             f"({termination}), so the network {made} from seed {seed} was "
-            f"dropped and the result holds nothing {made} from it. Raise the "
-            f"limit (time_limit for HiGHS, max_iter for Ipopt) in {key}.",
+            f"dropped and the result holds nothing {made} from it."
+            + (
+                f" Raise the limit (time_limit for HiGHS, max_iter for Ipopt) in {key}."
+                if termination in LIMIT_TERMINATION_CONDITIONS
+                else ""
+            ),
             UserWarning,
             stacklevel=3,
         )
