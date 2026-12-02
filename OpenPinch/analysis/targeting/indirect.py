@@ -13,7 +13,7 @@ from typing import Tuple
 import numpy as np
 
 from ...domain._problem_table.types import ProblemTableUpdateKwargs
-from ...domain.enums import GraphType, ProblemTableLabel, TargetType
+from ...domain.enums import GraphType, ProblemTableLabel, TargetType, ZoneType
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_collection import StreamCollection
 from ...domain.targets import IndirectIntegrationTarget, SubzoneAggregateTarget
@@ -46,7 +46,9 @@ def compute_subzone_aggregate_target(
     hot_totals = [0.0] * len(zone.hot_utilities)
     cold_totals = [0.0] * len(zone.cold_utilities)
     for subzone in zone.subzones.values():
-        t = subzone.targets[TargetType.DI.value]
+        # A child Site takes part through its Total Site result (review
+        # finding 19); any other child through its Direct Integration.
+        t = _child_site_target(subzone) or subzone.targets[TargetType.DI.value]
         hot_utility_target += t.hot_utility_target
         cold_utility_target += t.cold_utility_target
         heat_recovery_target += t.heat_recovery_target
@@ -210,6 +212,22 @@ def _reconstruct_subzone_direct_profiles(
     net_cold_streams = zone.subzone_net_cold_streams
 
     for subzone in zone.subzones.values():
+        site_target = _child_site_target(subzone)
+        if site_target is not None:
+            # A child Site takes part through its own Total Site result:
+            # its cold utilities give heat and its hot utilities take it
+            # (review finding 19).
+            child_hot_streams = site_target.cold_utilities.get_hot_streams(
+                invert_utility=True
+            )
+            child_cold_streams = site_target.hot_utilities.get_cold_streams(
+                invert_utility=True
+            )
+            for key, stream in child_hot_streams.items():
+                net_hot_streams.add(stream, key=f"{subzone.name}.{key}")
+            for key, stream in child_cold_streams.items():
+                net_cold_streams.add(stream, key=f"{subzone.name}.{key}")
+            continue
         direct_target = subzone.targets[TargetType.DI.value]
         target_period_idx = (
             direct_target.period_idx
@@ -231,6 +249,15 @@ def _reconstruct_subzone_direct_profiles(
             net_cold_streams.add(stream, key=f"{subzone.name}.{key}")
 
     return net_hot_streams, net_cold_streams
+
+
+def _child_site_target(subzone: Zone):
+    """A child zone's Total Site target when it has zones of its own and is
+    not a Process zone (a Site, Community or Region); else ``None``, and the
+    child takes part through its Direct Integration target."""
+    if not subzone.subzones or subzone.type == ZoneType.P.value:
+        return None
+    return subzone.targets.get(TargetType.II.value)
 
 
 def _target_site_utilities(

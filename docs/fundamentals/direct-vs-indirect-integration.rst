@@ -56,6 +56,16 @@ Direct integration is usually meaningful at unit-operation or process-zone
 scope. Indirect integration becomes meaningful when multiple solved subzones
 can be aggregated into a higher-level system.
 
+Each child takes part in its parent's indirect target through the utilities
+it needs. A process zone (with or without unit operations inside) brings its
+direct integration target: its processes may exchange heat directly. A child
+Site, Community or Region brings its own Total Site result: its processes
+exchange heat only through their utilities, and the parent shares only the
+steam and cooling each site has left over or still needs. A Region of sites
+therefore never reports less utility than one flat site over the same
+processes, and can report more, since each site settles its own utilities
+first.
+
 Practical Reading Rule
 ----------------------
 
