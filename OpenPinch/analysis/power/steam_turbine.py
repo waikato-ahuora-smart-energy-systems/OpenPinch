@@ -37,6 +37,58 @@ def _apply_efficiency_limits(
     return work, efficiency
 
 
+def _limit_diagnostic(
+    stage: int, temperature: float, work: float, work_isentropic: float, min_eff: float
+) -> str | None:
+    """A message when the correlation's efficiency for a stage was replaced by
+    the floor (``POWER_MIN_EFF``) or the cap (1): its prediction lies outside
+    what a turbine can do, so the stage's work is not the model's (review
+    findings 5 and 24). ``None`` when it was not."""
+    if work_isentropic <= tol:
+        return None
+    efficiency = work / work_isentropic
+    # Exactly at the floor is the fixed isentropic model's own efficiency.
+    if min_eff - 1e-9 <= efficiency <= 1.0 + 1e-9:
+        return None
+    held = (
+        f"held at the efficiency floor POWER_MIN_EFF ({min_eff:g})"
+        if efficiency < min_eff
+        else "held at the isentropic cap"
+    )
+    return (
+        f"stage {stage} (to {temperature:.1f} degC): the turbine model predicts "
+        f"an isentropic efficiency of {efficiency:.3g}, outside what a turbine "
+        f"can do, so the stage is {held}; its work is not the model's "
+        "prediction. The stage is likely outside the correlation's range "
+        "(too small, or at an exhaust it was not fitted for)."
+    )
+
+
+def _liquid_inlet_message(T_in: float, P_in: float) -> str | None:
+    """Why a turbine inlet is liquid water, which no turbine expands, or
+    ``None`` for steam. Below the critical pressure an inlet at or below
+    saturation is liquid (review finding 24); at or above it, one below the
+    critical temperature is still a compressed liquid."""
+
+    if P_in < _P_CRITICAL:
+        saturation = Tsat_p(P_in)
+        if T_in > saturation + tol:
+            return None
+        where = f"at or below saturation ({saturation:.1f} degC)"
+    elif T_in < _T_CRITICAL:
+        where = (
+            f"above the critical pressure but below the critical temperature "
+            f"({_T_CRITICAL:g} degC), a compressed liquid"
+        )
+    else:
+        return None
+    return (
+        f"The turbine inlet, {T_in:g} degC at {P_in:g} bar, is {where}: it is "
+        "liquid water, not steam, so the work target is not a turbine's. Raise "
+        "POWER_TURB_T_IN or lower POWER_TURB_P_IN."
+    )
+
+
 # Water's liquid-vapour saturation range, degC: the triple point and the
 # critical point. Saturation lookups fail outside it.
 _T_TRIPLE = 0.01
@@ -126,6 +178,9 @@ class _TurbineState:
         self.w_isen_k = data["w_isen_k"]
         self.m_k = data["m_k"]
         self.eff_k = data["eff_k"]
+        # Per stage, a message when the efficiency limits replaced the
+        # correlation's prediction (``_limit_diagnostic``), else None.
+        self.limit_messages: dict[int, str | None] = {}
         self.dh_is_k = data["dh_is_k"]
         self.h_out = data["h_out"]
         self.h_tar = data["h_tar"]
@@ -217,6 +272,13 @@ def _iterate_turbine_state(state: _TurbineState) -> None:
             state.w_isen_k[j],
             state.min_eff,
         )
+        state.limit_messages[j] = _limit_diagnostic(
+            j,
+            float(state.stage_temperatures[j]),
+            work_guess,
+            state.w_isen_k[j],
+            state.min_eff,
+        )
         state.w_k[j] = work
         state.eff_k[j] = efficiency
         state.h_out[j] = _segment_enthalpy(
@@ -285,7 +347,14 @@ def _work_SunModel(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, t_type=1):
     h_out = h_in - w_act / m  # fluid work; mechanical losses act on the shaft
 
     if h_out <= h_sat + tol and t_type_key == "BPST":
-        w_act = _work_SunModel(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, "CT")
+        # A wet back-pressure exit is a condensing turbine's case, but the
+        # condensing coefficients hold only near vacuum exhausts: at a few
+        # bar they change sign. Their prediction is taken only when it is a
+        # turbine's (an efficiency above 0 and at most 1); otherwise the
+        # back-pressure coefficients' own stands (review finding 5).
+        w_ct = _work_SunModel(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, "CT")
+        if 0.0 < w_ct <= m * dh_is:
+            w_act = w_ct
     return w_act
 
 
@@ -526,6 +595,19 @@ class MultiStageSteamTurbine:
         P_in: float,
         params: dict,
     ) -> dict:
+        # A liquid inlet is no turbine's, and at saturation the inlet
+        # enthalpy lookup is phase-ambiguous (CoolProp raises): it is
+        # reported before any property lookup, with no work.
+        liquid = _liquid_inlet_message(T_in, P_in)
+        if liquid:
+            return self._empty_result(
+                mode="above_pinch",
+                params=params,
+                stage_temperatures=np.array([], dtype=float),
+                stage_heat_flows=np.array([], dtype=float),
+                inlet_pressure=P_in,
+                inlet_temperature=T_in,
+            ) | {"converged": False, "diagnostics": [liquid]}
         # Extraction stages condense, so they must lie in water's saturation
         # range; the inlet itself may be supercritical.
         in_range = (stage_temperatures > _T_TRIPLE) & (stage_temperatures < _T_CRITICAL)
@@ -633,6 +715,10 @@ class MultiStageSteamTurbine:
                 "are from the last iteration."
             )
         diagnostics.extend(_varbanov_band_diagnostics(state.model, state.w_k[1:]))
+        limited = [m for _j, m in sorted(state.limit_messages.items()) if m]
+        if limited:
+            diagnostics.extend(limited)
+            converged = False
 
         stages = []
         for j in range(1, state.s):
@@ -763,6 +849,11 @@ class MultiStageSteamTurbine:
                 min_eff=params["min_eff"],
             )
             w_act, eff = _apply_efficiency_limits(w_guess, w_is, params["min_eff"])
+            limit = _limit_diagnostic(
+                stage_no, float(T_source), w_guess, w_is, params["min_eff"]
+            )
+            if limit:
+                diagnostics.append(limit)
             h_out = _segment_enthalpy(h_in, w_act, m_stage, params["mech_eff"])
 
             stage = TurbineStageResult(
