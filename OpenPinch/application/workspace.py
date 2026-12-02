@@ -616,13 +616,18 @@ class PinchWorkspace:
         graph_data: Optional[dict[str, Any]] = None,
         page_title: Optional[str] = "OpenPinch Dashboard",
         value_rounding: int = 2,
+        key: Optional[str] = None,
     ) -> None:
-        """Launch the dashboard for one case."""
-        self.case(case_name).show_dashboard(
+        """Launch the dashboard for one case. Its widgets are keyed by
+        ``key``, else the case's name, so two cases' dashboards on one page
+        are told apart."""
+        resolved_name = self._resolve_case_name(case_name)
+        self.case(resolved_name).show_dashboard(
             zone=zone,
             graph_data=graph_data,
             page_title=page_title,
             value_rounding=value_rounding,
+            key=resolved_name if key is None else key,
         )
 
     def compare_to(

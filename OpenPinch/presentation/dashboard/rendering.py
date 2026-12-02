@@ -58,8 +58,10 @@ def render_streamlit_dashboard(
     graph_data: Mapping[str, Mapping[str, object]] | None = None,
     page_title: str | None = None,
     value_rounding: int = 2,
+    key: str | None = None,
 ) -> None:
-    """Render a basic Streamlit dashboard for ``zone``."""
+    """Render a basic Streamlit dashboard for ``zone``; ``key`` tells apart
+    two on one page whose zones share an address."""
     st = _require_streamlit()
 
     st.set_page_config(
@@ -98,7 +100,9 @@ def render_streamlit_dashboard(
         for name, graph_set_data in graph_data.items()
     }
 
-    base_key = f"{zone.name}_{id(zone)}"
+    # The zone's address, not its identity: Streamlit reruns the app script
+    # on every interaction, which builds the zone again (review finding 11).
+    base_key = zone.address if key is None else f"{key}:{zone.address}"
 
     target_names = sorted(targets.keys())
     selected_target_name = st.sidebar.selectbox(
@@ -233,6 +237,7 @@ def render_streamlit_dashboard(
                         figure,
                         use_container_width=True,
                         config={"displaylogo": False},
+                        key=f"graph_{base_key}_{selected_target_name}_{idx}",
                     )
 
     with tabs[1]:
@@ -245,7 +250,9 @@ def render_streamlit_dashboard(
                 "Note: interval delta values are shown with zeros at the top "
                 "of the columns."
             )
-            st.dataframe(pt_df, width="stretch")
+            st.dataframe(
+                pt_df, width="stretch", key=f"shifted_{base_key}_{selected_target_name}"
+            )
             default_loc = (
                 f"results/{selected_target_name.replace('/', '-')}_shifted.xlsx"
             )
@@ -272,7 +279,11 @@ def render_streamlit_dashboard(
                 "Note: interval delta values are shown with zeros at the top "
                 "of the columns."
             )
-            st.dataframe(pt_real_df, width="stretch")
+            st.dataframe(
+                pt_real_df,
+                width="stretch",
+                key=f"real_{base_key}_{selected_target_name}",
+            )
             default_loc = f"results/{selected_target_name.replace('/', '-')}_real.xlsx"
 
             render_table_export(

@@ -558,7 +558,8 @@ def test_show_dashboard_builds_graph_data(monkeypatch):
     class ResultContainer:
         graphs = {"g1": GraphWithDump(), "g2": {"y": 2}}
 
-    def fake_render(zone, graph_data, page_title, value_rounding):
+    def fake_render(zone, graph_data, page_title, value_rounding, key):
+        captured["key"] = key
         captured["zone"] = zone
         captured["graph_data"] = graph_data
         captured["title"] = page_title
