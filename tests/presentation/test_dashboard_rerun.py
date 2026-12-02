@@ -88,3 +88,23 @@ def test_heat_flows_in_mw_keep_their_value(tmp_path):
     )
     assert metrics["Hot utility"].replace("\xa0", " ") == "0.75 MW"
     assert metrics["Heat recovery"].replace("\xa0", " ") == "5.15 MW"
+
+
+def test_two_dashboards_on_one_page_are_told_apart_by_their_keys(tmp_path):
+    # Keyed by the zone's address alone, two problems whose root zones share
+    # a name would register the same widgets (raised by the review of #600).
+    from streamlit.testing.v1 import AppTest
+
+    app = tmp_path / "app.py"
+    app.write_text(
+        _APP.replace(
+            "problem.show_dashboard()",
+            'problem.show_dashboard(key="first")\nproblem.show_dashboard(key="second")',
+        )
+    )
+    test = AppTest.from_file(str(app), default_timeout=300)
+
+    test.run()
+
+    assert [error.value for error in test.exception] == []
+    assert len(test.sidebar.selectbox) == 2

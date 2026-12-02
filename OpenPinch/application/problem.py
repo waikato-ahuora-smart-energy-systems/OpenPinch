@@ -733,8 +733,13 @@ class PinchProblem:
         graph_data: Optional[Dict[str, Any]] = None,
         page_title: Optional[str] = "OpenPinch Dashboard",
         value_rounding: int = 2,
+        key: Optional[str] = None,
     ) -> None:
-        """Launch the Streamlit dashboard for the analysed problem."""
+        """Launch the Streamlit dashboard for the analysed problem.
+
+        ``key`` tells apart two dashboards on one page whose zones share an
+        address; widget keys otherwise come from the zone's address alone.
+        """
         if self._results is None:
             raise RuntimeError(
                 "No target analysis is available. Run a problem.target.<method>() "
@@ -753,6 +758,7 @@ class PinchProblem:
             graph_data=dashboard_graph_data,
             page_title=page_title,
             value_rounding=value_rounding,
+            key=key,
         )
 
     def _refresh_results_from_master_zone(self) -> TargetOutput:
