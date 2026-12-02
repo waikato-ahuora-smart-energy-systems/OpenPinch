@@ -475,6 +475,26 @@ def _solver_array_mapping(
     def utility_solver_target(stream: Stream, _record, n: int) -> float:
         return _utility_solver_target(stream, zone, period_idx=n)
 
+    def default_shift(stream: Stream, n: int) -> float:
+        """How far a default utility moves at this task's multiplier: it was
+        placed one contribution beyond the process at the zone's multiplier,
+        and its contribution scales with the task's (old P13)."""
+        if not is_default_utility(stream):
+            return 0.0
+        placed = _temperature_contribution(
+            stream,
+            nominal_approach_temperature(zone.config, zone.dt_cont_multiplier),
+            period_idx=n,
+            reference_dt_cont=zone.config.thermal.dt_cont,
+            locked=stream.delta_t_contribution_multiplier_locked,
+        )
+        return temperature_contribution(stream, None, n) - placed
+
+    def shifted(getter, sign: float):
+        return lambda stream, record, n: (
+            getter(stream, record, n) + sign * default_shift(stream, n)
+        )
+
     def heat_capacity_flowrate(stream: Stream, record, n: int) -> float:
         return _stream_heat_capacity_flowrate(stream, record, period_idx=n)
 
@@ -494,9 +514,11 @@ def _solver_array_mapping(
             cold_items, stream_attr("target_temperature", temp_unit)
         ),
         "T_cu_in_period": period_values(
-            cu, stream_attr("supply_temperature", temp_unit)
+            cu, shifted(stream_attr("supply_temperature", temp_unit), -1.0)
         ),
-        "T_cu_out_period": period_values(cold_utility_items, utility_solver_target),
+        "T_cu_out_period": period_values(
+            cold_utility_items, shifted(utility_solver_target, -1.0)
+        ),
         "T_cu_cont_period": period_values(cold_utility_items, temperature_contribution),
         "T_h_cont_period": period_values(hot_items, temperature_contribution),
         "T_h_in_period": period_values(
@@ -506,9 +528,11 @@ def _solver_array_mapping(
             hot_items, stream_attr("target_temperature", temp_unit)
         ),
         "T_hu_in_period": period_values(
-            hu, stream_attr("supply_temperature", temp_unit)
+            hu, shifted(stream_attr("supply_temperature", temp_unit), 1.0)
         ),
-        "T_hu_out_period": period_values(hot_utility_items, utility_solver_target),
+        "T_hu_out_period": period_values(
+            hot_utility_items, shifted(utility_solver_target, 1.0)
+        ),
         "T_hu_cont_period": period_values(hot_utility_items, temperature_contribution),
         "c_cost_period": period_values(cold_items, annual_price),
         "cold_names": _str_array(stream.name for _, stream, _ in cold_items),
