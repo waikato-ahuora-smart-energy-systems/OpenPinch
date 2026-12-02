@@ -13,6 +13,7 @@ Renders a solved zone as a Streamlit page: a sidebar of target metrics and utili
 ## Invariants
 - Only targets with `reportable` set are listed; a repeated target name gets the scope (or object id) appended so none is hidden. [rendering.py:_collect_targets]
 - Metrics are shown in the zone's configured output units, converted from degC and kW; failure to convert falls back to the canonical unit; absent values show "n/a". Only the overview metrics are converted: the sidebar utility cards are fixed to kW. [rendering.py:_display] [rendering.py:render_streamlit_dashboard]
+- Widget keys come from the zone's address, not its object identity, so a widget keeps its state across Streamlit's reruns of a script that builds the zone again. [rendering.py:render_streamlit_dashboard]
 - Free text put into HTML is escaped. [rendering.py:render_streamlit_dashboard]
 - The stylesheet is read from the package as UTF-8 beside `rendering.py`. [rendering.py:_dashboard_css]
 - Exported Excel text cells are stored as plain strings, not formulas. [exports.py:render_table_export]
@@ -25,4 +26,4 @@ Renders a solved zone as a Streamlit page: a sidebar of target metrics and utili
 - Imports openpyxl lazily. [dependencies.py:_require_openpyxl]
 
 ## Verification
-- Run: `uv run --no-sync pytest tests/presentation/test_dashboard.py`
+- Run: `uv run --no-sync pytest tests/presentation/test_dashboard.py tests/presentation/test_dashboard_rerun.py` (the second runs Streamlit's headless `AppTest`, skipped where Streamlit is missing)

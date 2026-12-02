@@ -98,7 +98,9 @@ def render_streamlit_dashboard(
         for name, graph_set_data in graph_data.items()
     }
 
-    base_key = f"{zone.name}_{id(zone)}"
+    # The zone's address, not its identity: Streamlit reruns the app script
+    # on every interaction, which builds the zone again (review finding 11).
+    base_key = zone.address
 
     target_names = sorted(targets.keys())
     selected_target_name = st.sidebar.selectbox(

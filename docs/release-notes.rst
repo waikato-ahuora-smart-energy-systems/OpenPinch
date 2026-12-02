@@ -167,6 +167,16 @@ Exergy targeting
   dairy case, and ``exergy_des_min`` by 17.8 % on ``chocolate_factory``;
   ``ETE`` and ``exergy_released`` were already right (review finding 4).
 
+Dashboard and grid diagram
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- The dashboard's zone selector, save path and Save button work in the
+  documented ``app.py``. Streamlit reruns the script on every interaction,
+  which builds the problem again, and every widget key held the zone's
+  object identity, so each interaction reset the widgets: only the first
+  target could be viewed and a save click wrote nothing. Widget keys now
+  come from the zone's address (review finding 11).
+
 Testing and CI
 ~~~~~~~~~~~~~~
 
