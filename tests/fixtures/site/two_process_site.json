@@ -1,0 +1,536 @@
+{
+ "options": {
+  "HENS_LOG_LEVEL": "WARNING"
+ },
+ "zone_tree": {
+  "name": "Site",
+  "type": "Site",
+  "children": [
+   {
+    "name": "Crude Unit A",
+    "type": "Process Zone",
+    "children": null
+   },
+   {
+    "name": "Dairy A",
+    "type": "Process Zone",
+    "children": null
+   }
+  ]
+ },
+ "streams": [
+  {
+   "zone": "Site/Crude Unit A",
+   "name": "CA Desalted crude to preheat train",
+   "t_supply": {
+    "value": 20.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 140.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 2400.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 5.0,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Crude Unit A",
+   "name": "CA Crude charge heater feed",
+   "t_supply": {
+    "value": 140.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 180.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 800.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 5.0,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Crude Unit A",
+   "name": "CA Kerosene side-draw preheat",
+   "t_supply": {
+    "value": 140.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 230.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 2700.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 5.0,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Crude Unit A",
+   "name": "CA Atmospheric residue pumparound",
+   "t_supply": {
+    "value": 196.666667,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 40.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 2350.000005,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 5.0,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Crude Unit A",
+   "name": "CA Overhead reflux trim cooler",
+   "t_supply": {
+    "value": 104.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 80.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 600.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 5.0,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Crude Unit A",
+   "name": "CA Diesel pumparound return",
+   "t_supply": {
+    "value": 200.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 104.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 2400.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 5.0,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Crude Unit A",
+   "name": "CA Atmospheric residue rundown",
+   "t_supply": {
+    "value": 250.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 196.666667,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 800.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 5.0,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Dairy A",
+   "name": "DA Raw milk chilling",
+   "t_supply": {
+    "value": 25.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 4.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 1000.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 2.5,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Dairy A",
+   "name": "DA Ice-water return",
+   "t_supply": {
+    "value": 8.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 2.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 400.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 2.5,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Dairy A",
+   "name": "DA Pasteurised milk final cooling",
+   "t_supply": {
+    "value": 30.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 5.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 450.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 2.5,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Dairy A",
+   "name": "DA Condensate cooling",
+   "t_supply": {
+    "value": 70.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 30.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 200.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 2.5,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Dairy A",
+   "name": "DA CIP water heating",
+   "t_supply": {
+    "value": 15.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 75.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 550.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 2.5,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Dairy A",
+   "name": "DA Process hot water",
+   "t_supply": {
+    "value": 20.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 60.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 500.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 2.5,
+    "unit": "degC"
+   }
+  },
+  {
+   "zone": "Site/Dairy A",
+   "name": "DA Pasteuriser top heating",
+   "t_supply": {
+    "value": 60.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 78.0,
+    "unit": "degC"
+   },
+   "heat_flow": {
+    "value": 450.0,
+    "unit": "kW"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "dt_cont": {
+    "value": 2.5,
+    "unit": "degC"
+   }
+  }
+ ],
+ "utilities": [
+  {
+   "name": "VHPS",
+   "type": "Hot",
+   "t_supply": {
+    "value": 300.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 299.9,
+    "unit": "degC"
+   },
+   "dt_cont": {
+    "value": 1.0,
+    "unit": "degC"
+   },
+   "price": {
+    "value": 45.0,
+    "unit": "$/MWh"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "heat_flow": null
+  },
+  {
+   "name": "HPS",
+   "type": "Both",
+   "t_supply": {
+    "value": 234.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 233.9,
+    "unit": "degC"
+   },
+   "dt_cont": {
+    "value": 1.0,
+    "unit": "degC"
+   },
+   "price": {
+    "value": 38.0,
+    "unit": "$/MWh"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "heat_flow": null
+  },
+  {
+   "name": "MPS",
+   "type": "Both",
+   "t_supply": {
+    "value": 180.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 179.9,
+    "unit": "degC"
+   },
+   "dt_cont": {
+    "value": 1.0,
+    "unit": "degC"
+   },
+   "price": {
+    "value": 32.0,
+    "unit": "$/MWh"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "heat_flow": null
+  },
+  {
+   "name": "LPS",
+   "type": "Both",
+   "t_supply": {
+    "value": 138.5,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 138.4,
+    "unit": "degC"
+   },
+   "dt_cont": {
+    "value": 1.0,
+    "unit": "degC"
+   },
+   "price": {
+    "value": 26.0,
+    "unit": "$/MWh"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "heat_flow": null
+  },
+  {
+   "name": "HW",
+   "type": "Both",
+   "t_supply": {
+    "value": 90.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 70.0,
+    "unit": "degC"
+   },
+   "dt_cont": {
+    "value": 1.0,
+    "unit": "degC"
+   },
+   "price": {
+    "value": 15.0,
+    "unit": "$/MWh"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "heat_flow": null
+  },
+  {
+   "name": "CW",
+   "type": "Cold",
+   "t_supply": {
+    "value": 20.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": 30.0,
+    "unit": "degC"
+   },
+   "dt_cont": {
+    "value": 1.0,
+    "unit": "degC"
+   },
+   "price": {
+    "value": 3.0,
+    "unit": "$/MWh"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "heat_flow": null
+  },
+  {
+   "name": "Glycol",
+   "type": "Cold",
+   "t_supply": {
+    "value": -8.0,
+    "unit": "degC"
+   },
+   "t_target": {
+    "value": -3.0,
+    "unit": "degC"
+   },
+   "dt_cont": {
+    "value": 1.0,
+    "unit": "degC"
+   },
+   "price": {
+    "value": 60.0,
+    "unit": "$/MWh"
+   },
+   "htc": {
+    "value": 1.0,
+    "unit": "kW/m^2/degC"
+   },
+   "heat_flow": null
+  }
+ ]
+}

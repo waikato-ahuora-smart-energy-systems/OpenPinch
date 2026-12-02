@@ -7,6 +7,18 @@ Unreleased
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Changed default: ``HENS_SITE_LEVEL_HOLDS`` takes a third value,
+  ``"relaxed"``, and it is the default. The network evolution of a site
+  design held each process's utility levels at the duties its own pinch
+  design targeted (``"fixed"``), so no process could take steam another
+  raised: a two-process site with a Total Site target of 914.2 kW imported
+  1,914.2 kW. Relaxed, no level is held, streams still match only within
+  their process, and the site utility balance prices what each process
+  takes: that site imports 1,121.5 kW at width 0 and depth 1 (1,091.8 kW at
+  the default width and depth) and its network costs 1,303,677 $/y instead
+  of 1,542,783 $/y. The selected network changes on every site design;
+  ``"fixed"`` and ``"at_least"`` keep their meaning (review finding 50,
+  decided 2026-12-01).
 - ``design.total_site_heat_exchanger_network()`` ranks the process
   networks it seeds the site evolution from, joined whole and costed by the
   site utility balance, beside the evolved networks, and selects the

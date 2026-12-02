@@ -110,7 +110,8 @@ class InternalHeatExchangerNetworkProblem:
     # (``_stagewise/level_targets.py:site_level_targets``).
     site_processes: Mapping[str, Mapping[str, Sequence[float]]] | None = None
     # How a site design holds each process's levels: "fixed" at its targets,
-    # "at_least" at or above them (``HENS_SITE_LEVEL_HOLDS``).
+    # "at_least" at or above them, "relaxed" not at all (the site utility
+    # balance prices them) (``HENS_SITE_LEVEL_HOLDS``).
     site_level_holds: str = "fixed"
     # Whether a single process's stage-wise model keeps the levels its pinch
     # design held (``utility_level_targets``): "none", or "fixed" at the
@@ -166,7 +167,11 @@ class InternalHeatExchangerNetworkProblem:
                 self.site_processes,
                 at_least=self.site_level_holds == "at_least",
             )
-            self.args["level_targets"] = targets
+            # "relaxed" holds no level: the site utility balance prices what
+            # each process takes, and its streams still match within it.
+            self.args["level_targets"] = (
+                () if self.site_level_holds == "relaxed" else targets
+            )
             self.args["stream_groups"] = groups
         elif (
             self.level_holds != "none"

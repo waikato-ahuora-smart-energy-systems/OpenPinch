@@ -603,9 +603,16 @@ def test_the_level_held_seed_raises_steam_from_a_hot_streams_hottest_part():
     canonical stages put that match in stage 1, and staged coolers sit only
     between stages, so the seed's task needs an empty stage at each end;
     without one its first model was infeasible, and the site imported all
-    its LP."""
+    its LP. Held at its levels ("fixed"): relaxed, the default since review
+    finding 50, the site raises 45 kW of LP and imports none."""
     view = _main_site().design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1, "HENS_MAX_PARALLEL": 1}
+        width=0,
+        depth=1,
+        options={
+            "HENS_EVM_N_AD_BRANCHES": 1,
+            "HENS_MAX_PARALLEL": 1,
+            "HENS_SITE_LEVEL_HOLDS": "fixed",
+        },
     )
 
     balance = {
