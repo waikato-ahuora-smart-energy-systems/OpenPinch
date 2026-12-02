@@ -7,6 +7,16 @@ Unreleased
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- ``HENS_SITE_TIME_LIMIT`` bounds the whole site design again. Since 0.10.2
+  a placed design started the design of the case's own levels after the
+  sweep whatever the time left (at a 1 s limit it started at 13.9 s), and a
+  ``levels="given"`` design ignored the limit with a warning. Now no count,
+  move or given-levels design starts past the limit, and every network
+  evolution the call starts takes no step past it, keeps the best network
+  it has found and is reported in one warning. On the two-process site at
+  width 0 and depth 1, a 5 s limit returns in 15 s (about 90 s without it)
+  at 0.7 % more cost; the process designs before the evolutions are not
+  interrupted (review finding 49).
 - Three failures now reach the caller as warnings. A seeded network
   evolution (a site design's seeds, or networks given to
   ``network_evolution``) whose solve stopped at a solver limit was dropped

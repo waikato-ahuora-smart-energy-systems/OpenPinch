@@ -569,13 +569,15 @@ skipped as already designed, is listed in
 ``result.provenance.effective_settings["HENS_SITE_LEVEL_MOVES"]``. The level
 count stays fixed while levels move. Each move runs a site evolution, so the
 moves can take several times as long as the sweep's design of one count.
-``HENS_SITE_TIME_LIMIT`` (seconds, default none) bounds the sweep and the
-moves together: once it runs out, no further count or move is started and
-the cheapest design so far is returned; a design already running finishes,
-and the first count is always designed. A ``levels="given"`` design is a
-single design with no point to stop between, so the limit does not apply to
-it; it warns when the limit, ``level_counts`` or ``placement`` is set, as it
-ignores all three.
+``HENS_SITE_TIME_LIMIT`` (seconds, default none) bounds the whole call:
+once it runs out, no further count, move or design of the given levels is
+started, and every network evolution the call started takes no further step
+and keeps the best network it has found, with a warning that it stopped at
+the limit; the cheapest design so far is returned, and the first count is
+always designed. The same limit bounds a ``levels="given"`` design's
+evolutions; the process designs before them are not interrupted. A
+``levels="given"`` design warns when ``level_counts`` or ``placement`` is
+set, as it ignores both.
 
 .. code-block:: python
 

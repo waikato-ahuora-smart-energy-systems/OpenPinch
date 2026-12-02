@@ -54,6 +54,7 @@ def build_synthesis_result(
     _warn_skipped_evolutions(outcomes)
     _warn_dropped_levels(outcomes)
     _warn_unconverged_seeds(outcomes)
+    _warn_stopped_at_deadline(outcomes)
     outcomes = demote_infeasible_outcomes(outcomes)
     ranked = run_record(outcomes).outcomes()
     if not ranked:
@@ -198,6 +199,28 @@ def _warn_unconverged_seeds(
             lineno=_warn_unconverged_seeds.__code__.co_firstlineno,
             module=__name__,
             registry=shown,
+        )
+
+
+def _warn_stopped_at_deadline(
+    outcomes: Sequence[HeatExchangerNetworkSynthesisTaskOutcome],
+) -> None:
+    """Warn once when any evolution stopped at the call's time limit
+    (``diagnostics["evolution_stopped_at_deadline"]``)."""
+
+    stopped = [
+        outcome
+        for outcome in outcomes
+        if outcome.diagnostics.get("evolution_stopped_at_deadline")
+    ]
+    if stopped:
+        warnings.warn(
+            f"{len(stopped)} network evolution task"
+            f"{'s' if len(stopped) > 1 else ''} stopped at the time limit "
+            "(HENS_SITE_TIME_LIMIT) and returned the best network found so "
+            "far; a longer limit may find cheaper networks.",
+            UserWarning,
+            stacklevel=3,
         )
 
 

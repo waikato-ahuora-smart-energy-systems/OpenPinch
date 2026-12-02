@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
@@ -86,6 +87,7 @@ def get_net_benefit_evolution(
     *,
     beam_width: int = 4,
     solved_topologies: dict | None = None,
+    deadline: float | None = None,
 ):
     """Evolve topology using branched add/remove net-benefit heuristics.
 
@@ -97,6 +99,10 @@ def get_net_benefit_evolution(
     ``solved_topologies`` is a store shared by the searches of one run: a
     topology another search already solved, on the same model inputs, is
     reused rather than solved again.
+
+    ``deadline`` (``time.time()`` seconds) stops the search: past it no
+    further step is started, the best so far stands, and the owner's
+    ``evolution_stopped_at_deadline`` is set.
     """
 
     if owner.mSuccess != 1:
@@ -117,6 +123,7 @@ def get_net_benefit_evolution(
             print_output=print_output,
             max_depth=max_depth,
             solved=solved,
+            deadline=deadline,
         )
     beam_width = max(1, int(beam_width))
     seen_signatures: set[tuple[tuple[int, int, int], ...]] = set()
@@ -132,6 +139,8 @@ def get_net_benefit_evolution(
     ]
 
     for unit in range(max_depth):
+        if _past(owner, deadline):
+            break
         logger.debug(
             "Evolution step %s/%s: active branches %s, best TAC %s",
             unit + 1,
@@ -217,12 +226,21 @@ def get_net_benefit_evolution(
     return owner
 
 
+def _past(owner, deadline: float | None) -> bool:
+    """Whether ``deadline`` has passed; flags ``owner`` when it has."""
+    if deadline is None or time.time() < deadline:
+        return False
+    owner.evolution_stopped_at_deadline = True
+    return True
+
+
 def _get_source_net_benefit_evolution(
     owner,
     *,
     print_output: bool,
     max_depth: int,
     solved: dict | None = None,
+    deadline: float | None = None,
 ):
     """Run the original OpenHENS single-path add/remove evolution search."""
 
@@ -233,6 +251,8 @@ def _get_source_net_benefit_evolution(
     if solved is None:
         solved = {}
     for unit in range(max_depth):
+        if _past(owner, deadline):
+            break
         logger.debug(
             "Evolution step %s/%s - Current TAC: %s",
             unit + 1,

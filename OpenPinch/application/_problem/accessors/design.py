@@ -803,12 +803,12 @@ class _DesignAccessor:
         ``HENS_SITE_LEVEL_STEP_MIN`` (1 K); each set of level positions is
         designed once. The moves are recorded as
         ``HENS_SITE_LEVEL_MOVES``. ``HENS_SITE_TIME_LIMIT`` (seconds, default
-        none) bounds the sweep and the moves together: once it runs out no
-        further count or move is started and the cheapest design so far is
-        returned; the first count is always designed. A ``"given"`` design
-        is one design with nothing to stop between, so it ignores
-        ``level_counts``, ``placement`` and ``HENS_SITE_TIME_LIMIT`` and
-        warns when any is set. ``HENS_SITE_LETDOWN_PRICE`` ($/MWh, default
+        none) bounds the call: once it runs out no further count, move or
+        given-levels design is started, every network evolution it started
+        keeps the best network it has found, and the cheapest design so far
+        is returned; the first count is always designed. A ``"given"``
+        design ignores ``level_counts`` and ``placement`` and warns when
+        either is set. ``HENS_SITE_LETDOWN_PRICE`` ($/MWh, default
         0) prices heat the site balance lets down to a colder level.
 
         ``heat_pump`` (a cycle name or a mapping as for
@@ -839,6 +839,27 @@ class _DesignAccessor:
                 "a site network needs more than one process zone; design a "
                 "single process with heat_exchanger_network()."
             )
+        from ....analysis.heat_exchanger_networks.execution.executor import (
+            current_evolution_deadline,
+            evolution_deadline,
+        )
+
+        # Every evolution the call starts stops at the limit (review
+        # finding 49); a wall-clock time, as worker processes read it. A
+        # call made within another's (a heat pump design's variants) keeps
+        # the earlier deadline, so the limit bounds the outer call.
+        limit = self._effective_hens(options).site_time_limit
+        wall_deadline = min(
+            (
+                deadline
+                for deadline in (
+                    current_evolution_deadline(),
+                    None if limit is None else time.time() + limit,
+                )
+                if deadline is not None
+            ),
+            default=None,
+        )
         if heat_pump is not None:
             from ....analysis.heat_exchanger_networks.execution.search import (
                 resolve_search,
@@ -854,23 +875,24 @@ class _DesignAccessor:
                 # The prices and annualisation this call costs its networks
                 # with, for the heat pump's electricity and compressor.
                 costing = copy(root.config.costing)
-            return design_with_heat_pump(
-                self._problem,
-                heat_pump,
-                cost_per_kw=heat_pump_cost,
-                costing=costing,
-                max_exchangers=hens.heat_pump_stream_exchangers,
-                multipliers=resolve_search(hens).dt_cont_multipliers,
-                arguments=dict(
-                    width=width,
-                    depth=depth,
-                    options=options,
-                    levels=levels,
-                    level_counts=level_counts,
-                    placement=placement,
-                ),
-                placement="utility",
-            )
+            with evolution_deadline(wall_deadline):
+                return design_with_heat_pump(
+                    self._problem,
+                    heat_pump,
+                    cost_per_kw=heat_pump_cost,
+                    costing=costing,
+                    max_exchangers=hens.heat_pump_stream_exchangers,
+                    multipliers=resolve_search(hens).dt_cont_multipliers,
+                    arguments=dict(
+                        width=width,
+                        depth=depth,
+                        options=options,
+                        levels=levels,
+                        level_counts=level_counts,
+                        placement=placement,
+                    ),
+                    placement="utility",
+                )
         hens = self._effective_hens(options)
         levels = hens.site_levels if levels is None else levels
         if levels == "given":
@@ -879,7 +901,6 @@ class _DesignAccessor:
                 for name, value in (
                     ("level_counts", level_counts),
                     ("placement", placement),
-                    ("HENS_SITE_TIME_LIMIT", hens.site_time_limit),
                 )
                 if value is not None
             ]
@@ -892,11 +913,15 @@ class _DesignAccessor:
                     UserWarning,
                     stacklevel=2,
                 )
-            return self._site_design(width=width, depth=depth, options=options)
+            with evolution_deadline(wall_deadline):
+                return self._site_design(width=width, depth=depth, options=options)
         if levels != "placed":
             raise ValueError('levels must be "given" or "placed".')
-        limit = hens.site_time_limit
-        deadline = None if limit is None else time.monotonic() + limit
+        deadline = (
+            None
+            if wall_deadline is None
+            else time.monotonic() + (wall_deadline - time.time())
+        )
 
         def expired() -> bool:
             return time.monotonic() >= deadline
@@ -906,38 +931,39 @@ class _DesignAccessor:
             if level_counts is None
             else _site_level_counts("level_counts", level_counts)
         )
-        runs = run_level_counts(
-            self._problem,
-            counts,
-            design=lambda case: case.design._site_design(
-                width=width, depth=depth, options=options
-            ),
-            early_stop=hens.site_level_early_stop,
-            placement=placement,
-            expired=None if deadline is None else expired,
-        )
-        runs, moves = refine_selected(
-            runs,
-            evaluate=lambda case, view: case.design.network_evolution(
-                [move_seed(case, view.selected_network)],
-                options=options,
-                width=width,
-                depth=depth,
-            ),
-            step=hens.site_level_step,
-            step_min=hens.site_level_step_min,
-            expired=None if deadline is None else expired,
-        )
-        # The case's own levels are a candidate too; their design is the
-        # problem's own, kept as its design only if it wins.
-        before = self._problem._results
-        previous = None if before is None else before.design
-        runs = (
-            *runs,
-            given_levels_run(
-                lambda: self._site_design(width=width, depth=depth, options=options)
-            ),
-        )
+        # Every evolution started below stops at the limit too.
+        with evolution_deadline(wall_deadline):
+            runs = run_level_counts(
+                self._problem,
+                counts,
+                design=lambda case: case.design._site_design(
+                    width=width, depth=depth, options=options
+                ),
+                early_stop=hens.site_level_early_stop,
+                placement=placement,
+                expired=None if deadline is None else expired,
+            )
+            runs, moves = refine_selected(
+                runs,
+                evaluate=lambda case, view: case.design.network_evolution(
+                    [move_seed(case, view.selected_network)],
+                    options=options,
+                    width=width,
+                    depth=depth,
+                ),
+                step=hens.site_level_step,
+                step_min=hens.site_level_step_min,
+                expired=None if deadline is None else expired,
+            )
+            # The case's own levels are a candidate too; their design is the
+            # problem's own, kept as its design only if it wins.
+            before = self._problem._results
+            previous = None if before is None else before.design
+            given = given_levels_run(
+                lambda: self._site_design(width=width, depth=depth, options=options),
+                expired=None if deadline is None else expired,
+            )
+        runs = (*runs, given)
         # The given design may have made the problem's results.
         results = self._problem._results
         if results is not None:

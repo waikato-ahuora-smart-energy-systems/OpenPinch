@@ -293,6 +293,7 @@ class InternalHeatExchangerNetworkProblem:
         evolution_no_improvement_patience: int | None = None,
         evolution_beam_width: int = 4,
         evolution_solved_topologies: dict | None = None,
+        evolution_deadline: float | None = None,
         model_factories: Mapping[str, Any] | None = None,
     ) -> Any:
         """Load, solve, and return the private solved model for this task."""
@@ -326,6 +327,7 @@ class InternalHeatExchangerNetworkProblem:
                     no_improvement_patience=evolution_no_improvement_patience,
                     beam_width=evolution_beam_width,
                     solved_topologies=evolution_solved_topologies,
+                    deadline=evolution_deadline,
                 )
                 if evolved is not None:
                     self.case = evolved

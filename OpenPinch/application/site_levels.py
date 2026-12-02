@@ -384,17 +384,21 @@ def run_level_counts(
     return tuple(runs)
 
 
-def given_levels_run(design: Callable[[], Any]) -> LevelCountRun:
+def given_levels_run(
+    design: Callable[[], Any], *, expired: Callable[[], bool] | None = None
+) -> LevelCountRun:
     """The case's own levels designed (``design()``) as a run of the sweep,
     so the cheapest of the placed counts and the given levels is selected.
     A missing synthesis solver or dependency is raised; any other failure is
-    recorded."""
+    recorded. Once ``expired()`` it is ``"not run"``, as a count would be."""
     from ..analysis.heat_exchanger_networks.solver.dependencies import (
         MissingSynthesisDependencyError,
         MissingSynthesisSolverError,
     )
 
     given = {"count": 0, "isothermal": 0, "sensible": 0, "given": True}
+    if expired is not None and expired():
+        return LevelCountRun(**given, status="not run", message="time limit")
     try:
         view = design()
     except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
