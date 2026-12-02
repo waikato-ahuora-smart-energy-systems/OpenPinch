@@ -53,6 +53,7 @@ def build_synthesis_result(
 
     _warn_skipped_evolutions(outcomes)
     _warn_dropped_levels(outcomes)
+    _warn_unconverged_seeds(outcomes)
     outcomes = demote_infeasible_outcomes(outcomes)
     ranked = run_record(outcomes).outcomes()
     if not ranked:
@@ -150,6 +151,53 @@ def _warn_skipped_evolutions(
             f"({reason}), so its network evolution was skipped.",
             UserWarning,
             stacklevel=3,
+        )
+
+
+def _warn_unconverged_seeds(
+    outcomes: Sequence[HeatExchangerNetworkSynthesisTaskOutcome],
+) -> None:
+    """Warn for each seeded task whose solve stopped before converging:
+    demotion drops its network, so the result holds nothing evolved from
+    that seed. A fixed-structure solve is kept, and its service warns."""
+
+    # The registry is this call's own, and each message names its task, so
+    # every dropped seed is shown on every run (as _warn_dropped_levels).
+    shown: dict = {}
+    for outcome in outcomes:
+        termination = outcome.diagnostics.get("unconverged_termination")
+        seed = outcome.task.seed_network_index
+        # Read from the diagnostic, which demotion keeps: callers demote
+        # before the result is built, so the outcome is a failure by now.
+        if (
+            termination is None
+            or seed is None
+            or (outcome.task.settings or {}).get("fixed_structure")
+        ):
+            continue
+        derivative = (
+            outcome.task.method == HeatExchangerNetworkDesignMethod.ThermalDerivative
+        )
+        made, key = (
+            ("derived", "HENS_SOLVER_OPTIONS_TDM")
+            if derivative
+            else ("evolved", "HENS_SOLVER_OPTIONS_EVM")
+        )
+        warnings.warn_explicit(
+            f"{_task_label(outcome.task)} (task {outcome.task.task_id}): its "
+            "solve stopped before converging "
+            f"({termination}), so the network {made} from seed {seed} was "
+            f"dropped and the result holds nothing {made} from it."
+            + (
+                f" Raise the limit (time_limit for HiGHS, max_iter for Ipopt) in {key}."
+                if termination in LIMIT_TERMINATION_CONDITIONS
+                else ""
+            ),
+            UserWarning,
+            filename=__file__,
+            lineno=_warn_unconverged_seeds.__code__.co_firstlineno,
+            module=__name__,
+            registry=shown,
         )
 
 
