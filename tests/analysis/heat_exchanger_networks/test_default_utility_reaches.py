@@ -38,3 +38,51 @@ def test_the_default_utilities_reach_the_process_at_a_larger_multiplier():
     cu = arrays["T_cu_in_period"] + arrays["T_cu_cont_period"]
     assert np.all(hu >= hottest_need - 1e-9)
     assert np.all(cu <= coldest_need + 1e-9)
+
+
+def test_a_zone_multiplier_is_not_applied_twice():
+    # A utility's effective contribution already holds the zone's
+    # multiplier, so at a task multiplier of 1 the defaults stay where they
+    # were placed; scaling by the zone's multiplier again moved the default
+    # HU down by twice its base contribution (raised by the review of #609).
+    def quantity(value, unit):
+        return {"value": value, "unit": unit}
+
+    def stream(name, supply, target, heat_flow):
+        return {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "heat_flow": quantity(heat_flow, "kW"),
+            "dt_cont": quantity(5.0, "delta_degC"),
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("H1", 150.0, 40.0, 200.0),
+                stream("C1", 30.0, 140.0, 300.0),
+            ],
+            "utilities": [],
+            "zone_tree": {
+                "name": "Plant",
+                "type": "Process Zone",
+                "dt_cont_multiplier": 2.0,
+            },
+        },
+        project_name="Plant",
+    )
+    config = problem._require_prepared_root_zone().config
+
+    arrays = problem_to_solver_arrays(
+        problem, nominal_approach_temperature(config, 1.0)
+    ).arrays
+
+    hottest_need = np.max(arrays["T_c_out_period"] + arrays["T_c_cont_period"])
+    coldest_need = np.min(arrays["T_h_out_period"] - arrays["T_h_cont_period"])
+    hu = arrays["T_hu_in_period"] - arrays["T_hu_cont_period"]
+    cu = arrays["T_cu_in_period"] + arrays["T_cu_cont_period"]
+    assert np.all(hu >= hottest_need - 1e-9)
+    assert np.all(cu <= coldest_need + 1e-9)

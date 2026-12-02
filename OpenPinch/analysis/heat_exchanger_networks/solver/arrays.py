@@ -477,16 +477,14 @@ def _solver_array_mapping(
 
     def default_shift(stream: Stream, n: int) -> float:
         """How far a default utility moves at this task's multiplier: it was
-        placed one contribution beyond the process at the zone's multiplier,
-        and its contribution scales with the task's (old P13)."""
+        placed one contribution beyond the process when prepared, and its
+        contribution scales with the task's (old P13). The effective
+        contribution already holds the zone's multiplier, so it is the
+        placed one as it is (raised by the review of #609)."""
         if not is_default_utility(stream):
             return 0.0
-        placed = _temperature_contribution(
-            stream,
-            nominal_approach_temperature(zone.config, zone.dt_cont_multiplier),
-            period_idx=n,
-            reference_dt_cont=zone.config.thermal.dt_cont,
-            locked=stream.delta_t_contribution_multiplier_locked,
+        placed = _value(
+            stream.effective_delta_t_contribution, "delta_degC", period_idx=n
         )
         return temperature_contribution(stream, None, n) - placed
 
