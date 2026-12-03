@@ -130,6 +130,17 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A segment is counted by the cascade or refused, never dropped.
+  Validation accepted a segment spanning more than 1e-6 K, but the cascade
+  counts a stream only past 1e-5 K of overlap, so a 1,000 kW latent
+  segment over 5e-6 K vanished: hot composite 250 kW instead of 1,250 and
+  targets 250 / 0 instead of 0 / 750, with no warning. Both now use one
+  threshold, and the refusal says to give a latent segment at least
+  ``THERMAL_DT_PHASE_CHANGE`` (review finding 17).
+- ``Stream(..., segments=[...], delta_t_contribution=5,
+  heat_transfer_coefficient=2)`` applies both to its segments, as it does
+  the price; they came out at 0 and 1. The JSON input path was right
+  (review finding 20).
 - A profile stream's ``linearisation_tolerance`` is a temperature
   tolerance at every duty. The simplification measured a point's distance
   from its chord in the kW-degC plane, so a cubic profile at 3 kW was kept

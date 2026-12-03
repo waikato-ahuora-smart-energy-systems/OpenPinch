@@ -13,7 +13,7 @@ import numpy as np
 
 from ...domain._problem_table.intervals import canonical_temperature_values
 from ...domain._problem_table.types import ProblemTableUpdateKwargs
-from ...domain.configuration import tol
+from ...domain.configuration import INTERVAL_SPAN_TOL, tol
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_collection import StreamCollection
@@ -228,7 +228,7 @@ def problem_table_algorithm(
         cold_streams=cold_streams,
         is_shifted=is_shifted,
         idx=idx,
-        interval_tolerance=tol * 10,
+        interval_tolerance=INTERVAL_SPAN_TOL,
         delta_tolerance=tol,
     )
 
@@ -382,7 +382,7 @@ def _sum_mcp_between_temperature_boundaries(
     is_shifted: bool = True,
     idx: int | None = None,
     *,
-    interval_tolerance: float = tol * 10,
+    interval_tolerance: float = INTERVAL_SPAN_TOL,
 ) -> tuple[list[float], list[float]]:
     """Vectorized CP and rCP summation across temperature intervals."""
     return_lists = not isinstance(streams, StreamCollection)

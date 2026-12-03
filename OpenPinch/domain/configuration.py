@@ -24,6 +24,10 @@ tol: float = 1e-6
 # zero and balance tests on heat flows use this tolerance relative to the
 # problem's largest heat flow.
 DUTY_RTOL: float = 1e-6
+# The least temperature span the cascade counts a stream over in an interval;
+# a segment spanning no more is refused, so its duty cannot vanish from the
+# cascade (review finding 17).
+INTERVAL_SPAN_TOL: float = 10 * tol
 T_CRIT: float = 373.9  # C
 ACTIVATE_TIMING = False
 LOG_TIMING = False

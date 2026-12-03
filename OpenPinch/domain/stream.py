@@ -76,6 +76,11 @@ class _ValueField(property):
         stream.set_value_attr(self.public_name, value)
 
 
+def _is_default_number(value, default: float) -> bool:
+    """Whether a constructor argument is its plain numeric default."""
+    return isinstance(value, (int, float)) and float(value) == default
+
+
 class Stream:
     """Generic thermal stream used for both process and utility duties.
 
@@ -321,6 +326,18 @@ class Stream:
             self.replace_segments(segments)
             if price is not None:
                 self.price = price
+            # The parent's contribution and coefficient, when given, apply to
+            # every segment, as the price does; they were dropped, and the
+            # segments came out at 0 and 1 (review finding 20).
+            if not _is_default_number(delta_t_contribution, 0.0):
+                self.delta_t_contribution = delta_t_contribution
+            if not _is_default_number(heat_transfer_coefficient, 1.0):
+                self.update_segments(
+                    {
+                        index: {"heat_transfer_coefficient": heat_transfer_coefficient}
+                        for index in range(len(self._segments))
+                    }
+                )
 
     # === Core Properties ===
 

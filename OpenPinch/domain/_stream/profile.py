@@ -110,8 +110,14 @@ def validate_segments(
     parent_num_periods: int | None,
     tolerance: float,
     allow_targeting_duties: bool = False,
+    minimum_span: float | None = None,
 ) -> None:
-    """Validate an ordered segment profile across every operating period."""
+    """Validate an ordered segment profile across every operating period.
+
+    A segment must span more than ``minimum_span`` (default ``tolerance``)
+    in every period.
+    """
+    minimum_span = tolerance if minimum_span is None else minimum_span
     if not segments:
         raise ValueError("A segmented stream requires at least one segment.")
     period_sizes = [segment._period_vector_size() for segment in segments]
@@ -145,9 +151,13 @@ def validate_segments(
         if not np.isfinite(htc).all() or np.any(htc <= tolerance):
             raise ValueError(f"Segment {index + 1} HTC must be positive and finite.")
         delta = target - supply
-        if np.any(np.abs(delta) <= tolerance):
+        # A margin over the threshold: shifting by a contribution rounds a
+        # span that only just clears it back under it in the cascade.
+        if np.any(np.abs(delta) <= minimum_span * (1.0 + 1e-6)):
             raise ValueError(
-                f"Segment {index + 1} must span a non-zero temperature range."
+                f"Segment {index + 1} must span a non-zero temperature range "
+                f"(more than {minimum_span:g} K, the least the cascade counts; "
+                "give a latent segment at least THERMAL_DT_PHASE_CHANGE)."
             )
         signs = np.sign(delta)
         if not np.all(signs == signs[0]):
