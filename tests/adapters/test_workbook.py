@@ -477,7 +477,9 @@ def test_parse_options_sheet_to_python_none_and_item_exception_paths(monkeypatch
     df = pd.DataFrame([["alpha", "sentinel"], ["beta", _BadItem()]])
     monkeypatch.setattr(wkbook_to_json.pd, "ExcelFile", lambda excel_file: _FakeExcel())
     monkeypatch.setattr(
-        wkbook_to_json.pd, "read_excel", lambda xls, sheet_name, header=None: df.copy()
+        wkbook_to_json.pd,
+        "read_excel",
+        lambda xls, sheet_name, header=None, dtype=None: df.copy(),
     )
     monkeypatch.setattr(
         wkbook_to_json.pd,
@@ -816,3 +818,60 @@ def test_a_workbook_with_no_units_row_is_refused_not_short_a_stream(tmp_path: Pa
 
     with pytest.raises(ValueError, match="units row"):
         get_problem_from_excel(path)
+
+
+def _options_workbook(path: Path, rows: list[list]) -> Path:
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        pd.DataFrame(rows).to_excel(xw, sheet_name="Options", header=False, index=False)
+    return path
+
+
+def test_an_options_sheet_of_numbers_and_booleans_keeps_each_cells_type(
+    tmp_path: Path,
+):
+    # Read as one column, 2 beside 7.5 became 2.0 ("must be an integer")
+    # and False beside 2 became 0 (review finding 58,
+    # G-APP/s05_options_sheet.py).
+    from OpenPinch.domain.configuration import Configuration
+
+    options = wkbook_to_json._parse_options_sheet(
+        _options_workbook(
+            tmp_path / "options.xlsx",
+            [
+                ["HENS_SEARCH_WIDTH", 2],
+                ["THERMAL_DT_CONT", 7.5],
+                ["DIRECT_BALANCED_CC_ENABLED", False],
+            ],
+        )
+    )
+
+    assert options == {
+        "HENS_SEARCH_WIDTH": 2,
+        "THERMAL_DT_CONT": 7.5,
+        "DIRECT_BALANCED_CC_ENABLED": False,
+    }
+    assert type(options["HENS_SEARCH_WIDTH"]) is int
+    assert type(options["DIRECT_BALANCED_CC_ENABLED"]) is bool
+    Configuration(options=options)
+
+
+def test_an_options_sheet_cell_can_hold_a_list(tmp_path: Path):
+    # A multiperiod case could not be configured from a workbook: a list
+    # typed into a cell stayed text (review finding 58).
+    from OpenPinch.domain.configuration import Configuration
+
+    options = wkbook_to_json._parse_options_sheet(
+        _options_workbook(
+            tmp_path / "periods.xlsx",
+            [
+                ["PROBLEM_PERIOD_IDS", "['base', 'peak']"],
+                ["PROBLEM_PERIOD_WEIGHTS", "[0.75, 0.25]"],
+            ],
+        )
+    )
+
+    assert options == {
+        "PROBLEM_PERIOD_IDS": ["base", "peak"],
+        "PROBLEM_PERIOD_WEIGHTS": [0.75, 0.25],
+    }
+    Configuration(options=options)

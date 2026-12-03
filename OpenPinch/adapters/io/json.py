@@ -13,8 +13,9 @@ def parse_json(text: str) -> Any:
 
 
 def read_json(path: str | Path) -> Any:
-    """Read and parse one UTF-8 JSON document."""
-    return parse_json(Path(path).read_text(encoding="utf-8"))
+    """Read and parse one UTF-8 JSON document, with or without a byte-order
+    mark (Windows Notepad and PowerShell write one; review finding 57)."""
+    return parse_json(Path(path).read_text(encoding="utf-8-sig"))
 
 
 def write_json(
