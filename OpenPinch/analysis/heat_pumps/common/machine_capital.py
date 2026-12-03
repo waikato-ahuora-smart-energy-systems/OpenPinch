@@ -25,7 +25,6 @@ from ....contracts.hpr import HeatPumpTargetInputs
 from ....domain.configuration import tol
 from ....domain.stream_collection import StreamCollection
 from ...targeting.temperature_driving_force import get_temperature_driving_forces
-from ._shared.air import ambient_sink_temperature, ambient_source_temperature
 from .capital import CompressorDuty, MachineComponents, matched_area
 
 __all__ = ["machine_components", "process_side_areas"]
@@ -55,7 +54,6 @@ def process_side_areas(
     """
     dtcont_hp = float(getattr(args, "dtcont_hp", 0.0))
     extra_dt = dtcont_hp + float(getattr(args, "process_dt_cont", 0.0))
-    air_dt = dtcont_hp + float(getattr(args, "dt_env_cont", 0.0))
     Q_air_cooling, Q_air_heating = (max(float(q), 0.0) for q in air_duties)
     Q_below_sink, Q_above_source = (max(float(q), 0.0) for q in wrong_side_duties)
 
@@ -94,12 +92,14 @@ def process_side_areas(
                 heat_transfer_coefficient=condenser_u,
             )
         if Q_air > tol:
-            T_air = ambient_sink_temperature(args)
+            # The machine's curve is at its real temperatures; air is at
+            # ENV_TEMPERATURE (review finding 37).
+            T_air = float(args.T_env)
             air_cooler = matched_area(
                 *_window(T_hp, H_hp, Q_wrong, Q_wrong + Q_air),
                 np.array([T_air, T_air]),
                 np.array([Q_air, 0.0]),
-                extra_dt=air_dt,
+                extra_dt=0.0,
                 heat_transfer_coefficient=with_air(condenser_u),
             )
 
@@ -122,12 +122,12 @@ def process_side_areas(
                 heat_transfer_coefficient=evaporator_u,
             )
         if Q_air > tol:
-            T_air = ambient_source_temperature(args)
+            T_air = float(args.T_env)
             air_heater = matched_area(
                 np.array([T_air, T_air]),
                 np.array([Q_air, 0.0]),
                 *_window(T_hp, H_hp, total - Q_wrong - Q_air, total - Q_wrong),
-                extra_dt=air_dt,
+                extra_dt=0.0,
                 heat_transfer_coefficient=with_air(evaporator_u),
             )
     return condenser, evaporator, air_cooler, air_heater

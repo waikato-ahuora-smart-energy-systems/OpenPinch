@@ -53,6 +53,12 @@ from ._shared.air import (
     cooling_water_sink_temperature as _cooling_water_sink_temperature,
 )
 from ._shared.air import (
+    process_air_sink_temperature as _process_air_sink_temperature,
+)
+from ._shared.air import (
+    process_air_source_temperature as _process_air_source_temperature,
+)
+from ._shared.air import (
     utility_bands as _utility_bands,
 )
 from .capital import installed_capital
@@ -269,8 +275,8 @@ def refrigeration_allowance(args: HeatPumpTargetInputs) -> float:
         args.bckgrd_hot_streams,
         StreamCollection(),
         args,
-        _ambient_source_temperature(args),
-        _ambient_sink_temperature(args),
+        _process_air_source_temperature(args),
+        _process_air_sink_temperature(args),
         _cooling_water_sink_temperature(args),
         T_background=args.T_hot,
     ).Q_ext_bottom
@@ -298,8 +304,8 @@ def heating_allowance(args: HeatPumpTargetInputs) -> float:
         StreamCollection(),
         args.bckgrd_cold_streams,
         args,
-        _ambient_source_temperature(args),
-        _ambient_sink_temperature(args),
+        _process_air_source_temperature(args),
+        _process_air_sink_temperature(args),
         T_background=args.T_cold,
     ).Q_ext_top
     allowance = max(float(full_need) - float(args.Q_hpr_target), 0.0)
@@ -388,22 +394,23 @@ def evaluate_carnot_hpr_result(
         Q_evap_total,
         args,
     )
-    T_air_source = _ambient_source_temperature(args)
-    T_air_sink = _ambient_sink_temperature(args)
+    # Air beside the process (warming a cold process stream, cooling a hot
+    # one) stands off it by its own contribution; air beside the machine
+    # (taking condenser heat, feeding an evaporator) by both (review of #607).
     cond = _cascade_air_duties(
         hpr_streams.get_hot_utility_streams(),
         args.bckgrd_cold_streams,
         args,
-        T_air_source,
-        T_air_sink,
+        _process_air_source_temperature(args),
+        _ambient_sink_temperature(args),
         T_background=args.T_cold,
     )
     evap = _cascade_air_duties(
         args.bckgrd_hot_streams,
         hpr_streams.get_cold_utility_streams(),
         args,
-        T_air_source,
-        T_air_sink,
+        _ambient_source_temperature(args),
+        _process_air_sink_temperature(args),
         _cooling_water_sink_temperature(args),
         T_background=args.T_hot,
     )
@@ -499,17 +506,17 @@ def evaluate_vapour_hpr_result(
     # Ambient air is a free utility in each cascade: it supplies heat below its
     # source temperature and takes heat above its sink temperature, only as
     # far as the cascade needs it.
-    T_air_source = _ambient_source_temperature(args)
-    T_air_sink = _ambient_sink_temperature(args)
-
+    # Air beside the process (warming a cold process stream, cooling a hot
+    # one) stands off it by its own contribution; air beside the machine
+    # (taking condenser heat, feeding an evaporator) by both (review of #607).
     cond_hot_streams = hpr_streams.get_hot_utility_streams()
     cond_cold_streams = args.bckgrd_cold_streams
     cond = _cascade_air_duties(
         cond_hot_streams,
         cond_cold_streams,
         args,
-        T_air_source,
-        T_air_sink,
+        _process_air_source_temperature(args),
+        _ambient_sink_temperature(args),
         T_background=args.T_cold,
     )
     Q_ext_heat = cond.Q_ext_top
@@ -521,8 +528,8 @@ def evaluate_vapour_hpr_result(
         evap_hot_streams,
         evap_cold_streams,
         args,
-        T_air_source,
-        T_air_sink,
+        _ambient_source_temperature(args),
+        _process_air_sink_temperature(args),
         _cooling_water_sink_temperature(args),
         T_background=args.T_hot,
     )

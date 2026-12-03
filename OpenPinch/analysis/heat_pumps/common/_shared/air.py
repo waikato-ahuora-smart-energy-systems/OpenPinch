@@ -20,27 +20,53 @@ __all__ = [
     "ambient_sink_temperature",
     "ambient_source_temperature",
     "cascade_with_air",
+    "process_air_sink_temperature",
+    "process_air_source_temperature",
     "cooling_water_sink_temperature",
     "utility_bands",
 ]
 
 
 def ambient_source_temperature(args) -> float:
-    """Shifted temperature at or below which air can supply heat."""
+    """Temperature at or below which air can supply heat to the machine.
+
+    The machine's levels are at their real temperatures and the cascade's
+    hot background is shifted down by ``HPR_DT_CONT``; air as a source is
+    shifted down by its own contribution and that, so a machine stands off
+    air by the sum of both (review finding 37).
+    """
     return (
         float(args.T_env)
         - float(getattr(args, "dt_env_cont", 0.0))
-        + float(getattr(args, "dtcont_hp", 0.0))
+        - float(getattr(args, "dtcont_hp", 0.0))
     )
 
 
 def ambient_sink_temperature(args) -> float:
-    """Shifted temperature at or above which air can take heat."""
+    """Temperature at or above which air can take heat from the machine,
+    its own contribution and ``HPR_DT_CONT`` above ``ENV_TEMPERATURE``."""
     return (
         float(args.T_env)
         + float(getattr(args, "dt_env_cont", 0.0))
-        - float(getattr(args, "dtcont_hp", 0.0))
+        + float(getattr(args, "dtcont_hp", 0.0))
     )
+
+
+def process_air_source_temperature(args) -> float:
+    """Temperature at or below which air can warm a cold process stream.
+
+    The cold process background is already shifted up by ``HPR_DT_CONT``, so
+    air beside the process stands off it by its own contribution alone; the
+    sum is the machine's standoff (raised by the review of #607).
+    """
+    return float(args.T_env) - float(getattr(args, "dt_env_cont", 0.0))
+
+
+def process_air_sink_temperature(args) -> float:
+    """Temperature at or above which air can cool a hot process stream, its
+    own contribution above ``ENV_TEMPERATURE`` (the hot background is
+    already shifted down by ``HPR_DT_CONT``)."""
+    return float(args.T_env) + float(getattr(args, "dt_env_cont", 0.0))
 
 
 def cooling_water_sink_temperature(args) -> float | None:
