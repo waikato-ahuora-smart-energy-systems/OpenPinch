@@ -315,11 +315,12 @@ def _is_vapour(stream) -> bool:
 
 def _saturation_lift_target(fluid: str, p_in: float, lift: float) -> tuple[str, float]:
     """The pressure ratio that condenses a vapour ``lift`` above its inlet's
-    saturation temperature. A vapour above its critical pressure, or one the
-    lift takes past its critical temperature, has no condensing temperature
-    to raise: it keeps a rise of its discharge temperature, as a gas does
-    (raised by the review of #606)."""
-    if p_in >= PropsSI("Pcrit", fluid):
+    saturation temperature. A vapour above its critical pressure or at or
+    below its triple-point pressure, or one the lift takes past its critical
+    temperature, has no condensing temperature to raise: it keeps a rise of
+    its discharge temperature, as a gas does (raised by the review of
+    #606)."""
+    if not PropsSI("ptriple", fluid) < p_in < PropsSI("Pcrit", fluid):
         return "stage_t_lift", lift
     t_sat_in = PropsSI("T", "P", p_in, "Q", 1.0, fluid)
     if t_sat_in + lift >= PropsSI("Tcrit", fluid):

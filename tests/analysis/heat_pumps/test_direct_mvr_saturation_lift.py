@@ -78,3 +78,32 @@ def test_a_supercritical_vapour_keeps_a_rise_of_its_discharge_temperature(
 
     (stage, *_rest) = next(iter(component.stage_results_by_period.values()))
     assert stage.t_discharge - stage.t_in == pytest.approx(20.0, abs=0.5)
+
+
+def test_a_vapour_below_its_triple_point_keeps_a_rise_of_its_discharge_temperature(
+    tmp_path,
+):
+    # Water at 0.1 kPa is below its triple-point pressure (0.61 kPa): it has
+    # no liquid to condense to, so the lift raises the discharge temperature
+    # (raised by the review of #606).
+    data = json.load(open(_CASE))
+    data["streams"][0].update(
+        {
+            "t_supply": 20.0,
+            "t_target": 10.0,
+            "p_supply": 0.1,
+            "heat_flow": 10.0,
+            "fluid_name": "Water",
+            "fluid_phase": "vapour",
+        }
+    )
+    path = tmp_path / "sub_triple.json"
+    path.write_text(json.dumps(data))
+    problem = PinchProblem(str(path), project_name="Site")
+
+    component = problem.components.add_process_mvr(
+        "Evaporator vapour", liquid_injection=False, mvr_stage_t_lift=20.0
+    )
+
+    (stage, *_rest) = next(iter(component.stage_results_by_period.values()))
+    assert stage.t_discharge - stage.t_in == pytest.approx(20.0, abs=0.5)
