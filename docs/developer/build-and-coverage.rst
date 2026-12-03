@@ -43,7 +43,8 @@ CI Lanes
 (``notebooks-hpr``), TESPy, optional-install and cross-platform wheel smoke
 tests, and the Pyodide lane, which is required for ``CI OK``. A dependency
 audit (pip-audit) runs on every change but is informational and not required
-by ``CI OK``. Pull requests into ``main`` and every push to ``main`` also run the
+by ``CI OK``: a failed audit is reported as a warning on the run and never
+fails it, so it cannot block a release. Pull requests into ``main`` and every push to ``main`` also run the
 solver tests, the performance lane, the py312 and py313 unit lanes and the
 ``floors`` lane (runtime dependencies installed at the lowest versions
 ``pyproject.toml`` allows). Branch coverage must stay at or above 95 percent.

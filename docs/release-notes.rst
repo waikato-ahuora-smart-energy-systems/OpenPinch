@@ -322,6 +322,12 @@ Input
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- A failed dependency audit no longer fails the CI run, so it cannot block
+  a release. It is informational and outside ``CI OK``, but its job failing
+  failed the run (develop's run 47025880637, where the audit timed out),
+  and the release workflow calls CI, so ``plan`` would have been skipped and
+  nothing published. The audit step may fail, within a shorter limit than
+  its job's, and a warning on the run says so (review finding 70).
 - Core formulas on default paths are pinned to values worked by hand: the
   entropic mean temperature, a stream's log-mean entropic temperature, the
   exergetic temperature against its reference, and the fixed isentropic,
