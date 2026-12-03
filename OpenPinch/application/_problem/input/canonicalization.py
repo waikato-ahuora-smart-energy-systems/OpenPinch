@@ -63,7 +63,17 @@ def _build_zone_config(
     top_zone_name: str,
     top_zone_identifier: str,
 ) -> Configuration:
-    """Construct a zone config without discarding caller-provided settings."""
+    """Construct a zone config without discarding caller-provided settings.
+
+    A ``PROBLEM_TOP_ZONE_NAME`` option names the root as ``project_name``
+    does, so its dots become dashes too (review finding 56)."""
+    if isinstance(options, dict) and isinstance(
+        options.get("PROBLEM_TOP_ZONE_NAME"), str
+    ):
+        options = {
+            **options,
+            "PROBLEM_TOP_ZONE_NAME": _zone_label(options["PROBLEM_TOP_ZONE_NAME"]),
+        }
     if options is None:
         return Configuration(
             top_zone_name=top_zone_name,

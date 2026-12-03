@@ -294,6 +294,13 @@ Input
   float values are not JSON compliant" when it fingerprinted the input;
   it now targets as the same case with the value left out (review finding
   55).
+- Three name defects (review finding 56). A ``PROBLEM_TOP_ZONE_NAME``
+  with a dot has it written as a dash, as ``project_name`` does, so
+  ``update_options``, ``set_dt_cont_multiplier`` and workspace scenarios no
+  longer fail after the case targets. A project name with "/" takes a
+  zone multiplier and a scenario. Two zones whose names become one after
+  clean-up ("Unit 1.0" and "Unit 1-0") are refused, not merged into one
+  zone that halved the site's utility row.
 
 Testing and CI
 ~~~~~~~~~~~~~~

@@ -221,9 +221,19 @@ def find_zone_tree_node(
     zone_tree: dict[str, Any],
     zone_name: str,
 ) -> dict[str, Any]:
-    """Return one zone-tree node addressed by absolute or relative name."""
+    """Return one zone-tree node addressed by absolute or relative name.
+
+    The root's own name is matched whole before the address is split at
+    "/", so a root named for a project with a slash in it is found (review
+    finding 56).
+    """
     root_name = str(zone_tree.get("name") or "")
-    path_parts = [part.strip() for part in str(zone_name).split("/") if part.strip()]
+    address = str(zone_name).strip()
+    if root_name and address == root_name:
+        return zone_tree
+    if root_name and address.startswith(f"{root_name}/"):
+        address = address.removeprefix(f"{root_name}/")
+    path_parts = [part.strip() for part in address.split("/") if part.strip()]
     if not path_parts:
         raise ValueError("zone_name must identify a zone in the zone_tree.")
 
