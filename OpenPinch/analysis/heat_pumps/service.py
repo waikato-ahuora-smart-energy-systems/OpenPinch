@@ -306,6 +306,9 @@ def _compute_single_period_hpr_target(
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
     )
+    util_results = _with_machine_electricity(
+        util_results, hpr_results, config=zone.config
+    )
     model_cls = _hpr_target_model_cls(
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
@@ -408,10 +411,28 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         is_heat_pumping=is_heat_pumping,
     )
     util_results.pop("residual_profile")
+    util_results = _with_machine_electricity(
+        util_results, hpr_results, config=zone.config
+    )
     return _hpr_target_model_cls(
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
     ).model_validate(general_results | hpr_results | util_results)
+
+
+def _with_machine_electricity(util_results: dict, hpr_results: dict, *, config):
+    """Add the machine's electricity to the target's ``utility_cost`` ($/h).
+
+    A network's ``utility_cost`` includes its heat pumps' electricity, so a
+    heat pump or refrigeration target's does too, at the HPR electricity
+    price.
+    """
+    work = max(float(hpr_results.get("hpr_work") or 0.0), 0.0)
+    price = float(config.costing.hpr_ele_price)
+    return {
+        **util_results,
+        "utility_cost": float(util_results["utility_cost"]) + work * price / 1000.0,
+    }
 
 
 def _hpr_target_type(*, is_direct: bool, is_heat_pumping: bool) -> str:

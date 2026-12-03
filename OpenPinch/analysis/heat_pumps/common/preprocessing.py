@@ -69,6 +69,7 @@ def construct_HPRTargetInputs(
         is_heat_pumping=is_heat_pumping,
         is_cold=False,
     )
+    full_heating = float(np.max(np.abs(H_cold))) if np.size(H_cold) else 0.0
     T_cold, H_cold, z_amb_cold, s_cold = _prepare_hpr_background_profile(
         Q_hpr_target=Q_hpr_target,
         T_vals=T_cold,
@@ -94,6 +95,9 @@ def construct_HPRTargetInputs(
         bckgrd_hot_streams=s_hot,
         bckgrd_cold_streams=s_cold,
         background_is_utility=background_is_utility,
+        untargeted_heating=(
+            max(full_heating - float(Q_hpr_target), 0.0) if is_heat_pumping else 0.0
+        ),
         is_heat_pumping=bool(is_heat_pumping),
         debug=debug,
         period_idx=period_idx,

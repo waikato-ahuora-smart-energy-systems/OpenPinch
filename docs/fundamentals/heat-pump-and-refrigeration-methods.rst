@@ -312,7 +312,12 @@ the Grand Composite Curve and net-load profiles.
 Simulated-cycle integration accounting ranks targets by annualized cost:
 electricity, external heating, cooling water and default refrigeration, the
 heat pump's installed capital, and the installed capital of the default
-utilities the design still needs. Heat-pump capital scales with heating capacity to the power 0.7, with
+utilities the design still needs. The costs cover the whole process at every
+load fraction: a heat pump targets the coldest share of the heating, and the
+heating outside it is priced as hot utility, so a target's costs compare
+across load fractions and tend to the plain target's as the load falls. A
+target's ``utility_cost`` ($/h) includes the machine's electricity at the HPR
+electricity price, as a network's does. Heat-pump capital scales with heating capacity to the power 0.7, with
 the number of compression stages and with the delivery temperature above
 75 °C; its defaults are fitted to the IEA HPT Project 68 cost data. Heat pumps
 do not always pay, particularly at high lift. Multiperiod summaries weight

@@ -312,6 +312,10 @@ class HeatPumpTargetInputs(BaseModel):
     # the hot utility the untargeted heating needs on its own.
     enforce_heating_duty: bool = False
     heating_allowance: float | None = None
+    # Heat pumps: the heating outside the targeted coldest Q_hpr_target, which
+    # hot utility serves; priced into every design's operating cost so a
+    # target's costs cover the whole process at any load fraction.
+    untargeted_heating: float = 0.0
     # An installed machine's running compressors move at least this share of
     # their installed suction volume flow, or are off.
     turndown_duty: float = 0.0
