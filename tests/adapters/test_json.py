@@ -54,3 +54,15 @@ def test_json_adapter_propagates_invalid_document_errors(tmp_path: Path) -> None
 
     with pytest.raises(ValueError):
         read_json(source)
+
+
+def test_a_json_file_with_a_byte_order_mark_loads(tmp_path):
+    # Windows Notepad and PowerShell write a UTF-8 byte-order mark by
+    # default; the CSV reader took one and the JSON reader refused it
+    # (review finding 57, G-APP/s17_json_misc.py).
+    from OpenPinch.adapters.io.json import read_json
+
+    path = tmp_path / "bom.json"
+    path.write_bytes(b"\xef\xbb\xbf" + b'{"streams": []}')
+
+    assert read_json(path) == {"streams": []}

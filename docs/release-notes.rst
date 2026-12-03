@@ -301,6 +301,14 @@ Input
   zone multiplier and a scenario. Two zones whose names become one after
   clean-up ("Unit 1.0" and "Unit 1-0") are refused, not merged into one
   zone that halved the site's utility row.
+- Loud input refusals made quiet (review findings 57, 58 and 59). A JSON
+  case file with a UTF-8 byte-order mark, as Windows Notepad and
+  PowerShell write, loads. A workbook ``Options`` sheet keeps each cell's
+  type: an all-number column turned 2 into 2.0 ("must be an integer") and
+  ``False`` beside a number into 0. A cell for a list or dict option takes
+  a literal (``['base', 'peak']``), so a multiperiod case can be set up
+  from a workbook. A CSV units row may hold text such as "-" under
+  ``zone``, ``name`` and ``type``, as a workbook's may.
 
 Testing and CI
 ~~~~~~~~~~~~~~
