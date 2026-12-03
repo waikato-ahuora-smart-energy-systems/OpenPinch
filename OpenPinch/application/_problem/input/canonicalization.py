@@ -63,7 +63,17 @@ def _build_zone_config(
     top_zone_name: str,
     top_zone_identifier: str,
 ) -> Configuration:
-    """Construct a zone config without discarding caller-provided settings."""
+    """Construct a zone config without discarding caller-provided settings.
+
+    A ``PROBLEM_TOP_ZONE_NAME`` option names the root as ``project_name``
+    does, so its dots become dashes too (review finding 56)."""
+    if isinstance(options, dict) and isinstance(
+        options.get("PROBLEM_TOP_ZONE_NAME"), str
+    ):
+        options = {
+            **options,
+            "PROBLEM_TOP_ZONE_NAME": _zone_label(options["PROBLEM_TOP_ZONE_NAME"]),
+        }
     if options is None:
         return Configuration(
             top_zone_name=top_zone_name,
@@ -324,8 +334,11 @@ def _validate_zone_tree_structure(
             if not parent_schema.children:
                 return parent_schema
 
+            originals: dict[str, str] = {}
             for child_schema in parent_schema.children:
+                original = child_schema.name
                 _check_zone_tree(child_schema, depth + 1)
+                _refuse_collision(originals, child_schema.name, original)
 
             return parent_schema
 
@@ -351,11 +364,18 @@ def _validate_zone_tree_structure(
             return "/".join([root["name"], *path_components, operation_zone_name])
         return "/".join([root["name"], operation_zone_name])
 
+    originals: dict[tuple, str] = {}
     for stream in sorted(stream_iter, key=lambda item: (item.zone, item.name)):
         z_path = _split_zone_name(stream.zone)
         current = root
         path_components: List[str] = []
-        for zone_name in z_path:
+        for raw_name in z_path:
+            # A zone's name has its dots written as dashes wherever it comes
+            # from; two that become one are refused (review of #612).
+            zone_name = _zone_label(raw_name)
+            _refuse_collision(
+                originals, (*path_components, zone_name), raw_name, zone_name
+            )
             if zone_name not in current["children"]:
                 current["children"][zone_name] = {
                     "name": zone_name,
@@ -386,6 +406,19 @@ def _validate_zone_tree_structure(
         )
 
     return ZoneTreeSchema.model_validate(_build_tree(root))
+
+
+def _refuse_collision(originals: dict, key, original: str, cleaned=None) -> None:
+    """Refuse two zone names that become one when their dots become dashes
+    ("Unit 1.0" and "Unit 1-0"): they would be merged into one zone
+    (review finding 56)."""
+    cleaned = key if cleaned is None else cleaned
+    earlier = originals.setdefault(key, original)
+    if earlier != original:
+        raise ValueError(
+            f"Zone names {earlier!r} and {original!r} both become "
+            f"{cleaned!r}; rename one of them."
+        )
 
 
 def _validate_streams_passed_in(streams: List[StreamSchema]) -> list:
