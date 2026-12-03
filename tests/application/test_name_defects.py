@@ -98,3 +98,42 @@ def test_two_zones_whose_cleaned_names_collide_are_refused():
 
     with pytest.raises(ValueError, match="both become"):
         PinchProblem(case)
+
+
+def test_colliding_zone_names_in_a_target_input_are_refused():
+    # A TargetInput skips the record clean-up, so the check there did not
+    # see it (raised by the review of #612).
+    from OpenPinch.contracts.input import TargetInput
+
+    case = _case()
+    for index, zone in (
+        (0, "Unit 1.0"),
+        (2, "Unit 1.0"),
+        (1, "Unit 1-0"),
+        (3, "Unit 1-0"),
+    ):
+        case["streams"][index]["zone"] = zone
+
+    with pytest.raises(ValueError, match="both become"):
+        PinchProblem(TargetInput.model_validate(case))
+
+
+def test_zone_tree_siblings_whose_names_collide_are_refused():
+    from OpenPinch.contracts.input import TargetInput
+
+    case = _case()
+    for index, zone in ((0, "A"), (2, "A"), (1, "B"), (3, "B")):
+        case["streams"][index]["zone"] = zone
+    case["zone_tree"] = {
+        "name": "Site",
+        "type": "Site",
+        "children": [
+            {"name": "A", "type": "Process Zone"},
+            {"name": "B", "type": "Process Zone"},
+            {"name": "Unit 1.0", "type": "Process Zone"},
+            {"name": "Unit 1-0", "type": "Process Zone"},
+        ],
+    }
+
+    with pytest.raises(ValueError, match="both become"):
+        PinchProblem(TargetInput.model_validate(case))
