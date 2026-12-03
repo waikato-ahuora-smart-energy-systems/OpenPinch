@@ -256,6 +256,8 @@ def _couenne_available() -> bool:
     return True
 
 
+# The solver lane: the unit lane has no Couenne (review finding 71).
+@pytest.mark.solver
 @pytest.mark.skipif("not _couenne_available()", reason="needs couenne")
 @pytest.mark.parametrize("periods", [1, 2])
 @pytest.mark.parametrize("goal", ["total cost", "variable total cost"])

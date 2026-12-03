@@ -322,6 +322,12 @@ Input
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- Four instances of ``test_total_cost_prices_a_staged_heaters_area`` ran
+  in no CI lane: gated on Couenne, which the unit lane lacks, with no
+  ``solver`` mark for the solver lane. They carry the mark now, a test
+  checks that no test in a lane is gated on Couenne without it, and
+  ``--strict-markers`` is on, so a misspelt mark stops the run (review
+  finding 71).
 - The ``floors`` CI lane installs the lowest allowed runtime dependencies.
   It ran ``uv pip install --resolution lowest-direct`` on top of the locked
   environment, and uv keeps an installed version that satisfies the range, so
