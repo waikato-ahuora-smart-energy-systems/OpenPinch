@@ -180,7 +180,7 @@ class UtilityPlacementOptions(_FrozenContract):
     method: UtilityPlacementOptimisationMethod = (
         UtilityPlacementOptimisationMethod.CMA_ES
     )
-    run_count: int = 1
+    run_count: int = 3
     cluster_tolerance: Annotated[
         float,
         finite_float(

@@ -93,6 +93,7 @@ class PlacementTaskReport(BaseModel):
     diagnostic_counts: tuple[tuple[str, int], ...] = ()
     diagnostic_representatives: tuple[CandidateDiagnostic, ...] = ()
     best_objective: float | None = None
+    phase: str = "search"
 
 
 # Share of the request's evaluation limit kept back for polishing the best
@@ -130,6 +131,8 @@ class PlacementEvaluationSession:
         self.allocation_adapter = allocation_adapter
         # Evaluations this session may spend; ``None`` means the request limit.
         self._evaluation_budget: int | None = None
+        # The batch a task session belongs to; ``None`` for the top level.
+        self._phase: str | None = None
         self._reset_process_state()
 
     def _reset_process_state(self) -> None:
@@ -142,6 +145,8 @@ class PlacementEvaluationSession:
         self._diagnostic_representatives: list[CandidateDiagnostic] = []
         # Lowest scalar objective of a feasible evaluation, for progress.
         self._best_objective: float | None = None
+        # Best objective of each merged search run, in run order.
+        self._run_objectives: list[float | None] = []
 
     def __getstate__(self):
         return {
@@ -150,10 +155,12 @@ class PlacementEvaluationSession:
             "model": self.model,
             "allocation_adapter": self.allocation_adapter,
             "_evaluation_budget": self._evaluation_budget,
+            "_phase": self._phase,
         }
 
     def __setstate__(self, state):
         state.setdefault("_evaluation_budget", None)
+        state.setdefault("_phase", None)
         self.__dict__.update(state)
         self._reset_process_state()
 
@@ -172,6 +179,11 @@ class PlacementEvaluationSession:
     def best_objective(self) -> float | None:
         """Lowest scalar objective of the feasible evaluations spent here."""
         return self._best_objective
+
+    @property
+    def run_objectives(self) -> tuple[float | None, ...]:
+        """Best objective of each merged search run (``None``: none feasible)."""
+        return tuple(self._run_objectives)
 
     @property
     def memo_hit_count(self) -> int:
@@ -214,6 +226,7 @@ class PlacementEvaluationSession:
             allocation_adapter=self.allocation_adapter,
         )
         task._evaluation_budget = share + (1 if index < extra else 0)
+        task._phase = phase
         return task
 
     def task_report(self) -> PlacementTaskReport:
@@ -225,6 +238,7 @@ class PlacementEvaluationSession:
             diagnostic_counts=self.diagnostic_counts,
             diagnostic_representatives=self.diagnostic_representatives,
             best_objective=self._best_objective,
+            phase=self._phase or "search",
         )
 
     def merge_task_reports(self, reports) -> None:
@@ -235,6 +249,8 @@ class PlacementEvaluationSession:
                 self._memo_hit_count += report.memo_hit_count
                 self._budget_exhausted_count += report.budget_exhausted_count
                 self._note_objective(report.best_objective)
+                if report.phase == "search":
+                    self._run_objectives.append(report.best_objective)
                 self._diagnostic_counts.update(dict(report.diagnostic_counts))
                 room = 10 - len(self._diagnostic_representatives)
                 self._diagnostic_representatives.extend(

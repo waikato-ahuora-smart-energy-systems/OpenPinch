@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict
@@ -251,6 +252,35 @@ def map_optimisation_options(
     )
 
 
+# Search runs agree when their best objectives lie within this fraction of the
+# larger one; a wider spread means a run stopped at another local optimum.
+RUN_AGREEMENT_RTOL = 1e-3
+
+
+def _run_spread(objectives: tuple[float | None, ...]) -> float | None:
+    """How far the worst search run ends above the best, when they disagree.
+
+    The runs report the search's scalar, ``0.5 + atan(cost/scale)/pi`` for a
+    feasible placement, which squashes costs together; they are compared as
+    ``cost/scale`` again. Infinite when only some runs found a feasible
+    placement; ``None`` when the runs agree or there is only one.
+    """
+    costs = [
+        math.tan((item - 0.5) * math.pi)
+        for item in objectives
+        if item is not None and item < 1.0
+    ]
+    if len(objectives) < 2 or not costs:
+        return None
+    if len(costs) < len(objectives):
+        return math.inf
+    low, high = min(costs), max(costs)
+    largest = max(abs(low), abs(high))
+    if high - low <= RUN_AGREEMENT_RTOL * largest:
+        return None
+    return (high - low) / (abs(low) or largest)
+
+
 def coordinate_optimisation(
     *,
     session: PlacementEvaluationSession,
@@ -350,11 +380,25 @@ def coordinate_optimisation(
 
     # The limit is reached only when the whole budget is spent: a task that
     # used up its own share while others stopped early has not hit the limit.
+    run_objectives = session.run_objectives
     if session.limit_reached:
         status = "evaluation_limit_reached"
         message = (
             "Optimization stopped at the evaluation limit; feasible placements "
             "were canonically replayed."
+        )
+    elif (spread := _run_spread(run_objectives)) is not None:
+        status = "runs_disagree"
+        worst = (
+            "a run found no feasible placement"
+            if math.isinf(spread)
+            else f"the worst run's objective is {spread:.0%} above the best"
+        )
+        message = (
+            f"The {len(run_objectives)} search runs ended at different "
+            f"objectives ({worst}), so the best placement may be a local "
+            "optimum; raise run_count or evaluation_limit to check. Feasible "
+            "placements were canonically replayed."
         )
     else:
         status = "complete"

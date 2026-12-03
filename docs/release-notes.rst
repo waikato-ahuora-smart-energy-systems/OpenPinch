@@ -4,6 +4,19 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Utility placement
+~~~~~~~~~~~~~~~~~
+
+- Utility placement runs its search three times by default
+  (``run_count=3``; the evaluation limit is split between the runs) and
+  reports ``status="runs_disagree"`` when the runs end at different
+  objectives. One CMA-ES run stopped at a local optimum on ``basic_pinch``
+  with three isothermal levels for three seeds in eight (0.288 against
+  0.202 kW/K, a level left idle) and reported ``"complete"``; three runs find
+  0.202 kW/K for seven seeds in eight, and the eighth (0.212) says its runs
+  disagree. ``"evaluation_limit_reached"`` still takes precedence (review
+  finding 21).
+
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
