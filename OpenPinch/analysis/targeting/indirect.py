@@ -356,7 +356,7 @@ def _pass_over_caps(
         if cap is None or duties[i] <= cap:
             continue
         excess = duties[i] - cap
-        for k in _receivers(i, spans, utilities, hotter_first):
+        for k in _receivers(i, spans, utilities, hotter_first, idx):
             room = _cap(utilities[k], idx)
             take = excess if room is None else min(excess, max(room - duties[k], 0.0))
             duties[k] += take
@@ -367,7 +367,7 @@ def _pass_over_caps(
     return duties
 
 
-def _receivers(i, spans, utilities, cold_side: bool) -> list[int]:
+def _receivers(i, spans, utilities, cold_side: bool, idx=None) -> list[int]:
     """The utilities that can serve what utility ``i`` served: given ones
     with its profile or that dominate it, nearest first, then generated
     backups."""
@@ -380,10 +380,7 @@ def _receivers(i, spans, utilities, cold_side: bool) -> list[int]:
         and (
             # The same profile replaces it exactly (raised by the review of
             # #623); otherwise the receiver must lie wholly beyond it.
-            (
-                abs(spans[k][0] - low_i) <= _LEVEL_TOL
-                and abs(spans[k][1] - high_i) <= _LEVEL_TOL
-            )
+            _same_profile(utilities[i], utilities[k], idx)
             or (
                 spans[k][1] <= low_i + _LEVEL_TOL
                 if cold_side
@@ -396,6 +393,28 @@ def _receivers(i, spans, utilities, cold_side: bool) -> list[int]:
         k for k in range(len(spans)) if k != i and is_default_utility(utilities[k])
     ]
     return given + backups
+
+
+def _same_profile(a, b, idx: int | None) -> bool:
+    """Whether two utilities carry their heat over the same temperatures in
+    the same shares: the same pieces at the same temperatures, each with the
+    same fraction of the duty. Matching ends alone do not make segmented
+    utilities interchangeable (raised by the review of #623)."""
+    pieces_a, pieces_b = _utility_spans(a, idx), _utility_spans(b, idx)
+    if len(pieces_a) != len(pieces_b):
+        return False
+    if len(pieces_a) == 1:
+        # One piece carries all the heat, whatever duty it has so far.
+        (ha, la, _qa), (hb, lb, _qb) = pieces_a[0], pieces_b[0]
+        return abs(ha - hb) <= _LEVEL_TOL and abs(la - lb) <= _LEVEL_TOL
+    total_a = sum(q for *_t, q in pieces_a) or 1.0
+    total_b = sum(q for *_t, q in pieces_b) or 1.0
+    return all(
+        abs(ha - hb) <= _LEVEL_TOL
+        and abs(la - lb) <= _LEVEL_TOL
+        and abs(qa / total_a - qb / total_b) <= 1e-9
+        for (ha, la, qa), (hb, lb, qb) in zip(pieces_a, pieces_b)
+    )
 
 
 # Two levels within this of each other count as one temperature.

@@ -165,7 +165,7 @@ def test_overflow_goes_to_a_utility_with_the_same_profile():
         name="MPS2",
         supply_temperature=150.0,
         target_temperature=149.9,
-        heat_flow=1.0,
+        heat_flow=0.0,
         is_process_stream=False,
     )
     utilities = StreamCollection()
@@ -175,3 +175,36 @@ def test_overflow_goes_to_a_utility_with_the_same_profile():
     duties = _pass_over_caps(utilities, [200.0, 100.0], None, hotter_first=False)
 
     assert duties == [100.0, 200.0]
+
+
+def test_segmented_utilities_with_the_same_ends_are_not_twins():
+    # Both run 300 to 200 to 100 degC, but one gives 90 % of its heat above
+    # 200 degC and the other 10 %: the second cannot replace the first
+    # (raised by the review of #623).
+    from OpenPinch.analysis.targeting.indirect import _pass_over_caps
+    from OpenPinch.domain._stream.segment import StreamSegment
+    from OpenPinch.domain.stream import Stream
+    from OpenPinch.domain.stream_collection import StreamCollection
+
+    def oil(name, upper, lower, **extra):
+        return Stream(
+            name=name,
+            segments=[
+                StreamSegment(
+                    supply_temperature=300.0, target_temperature=200.0, heat_flow=upper
+                ),
+                StreamSegment(
+                    supply_temperature=200.0, target_temperature=100.0, heat_flow=lower
+                ),
+            ],
+            is_process_stream=False,
+            **extra,
+        )
+
+    utilities = StreamCollection()
+    utilities.add(oil("Oil1", 90.0, 10.0, maximum_heat_flow=100.0))
+    utilities.add(oil("Oil2", 10.0, 90.0))
+
+    duties = _pass_over_caps(utilities, [200.0, 0.0], None, hotter_first=False)
+
+    assert duties == [200.0, 0.0]
