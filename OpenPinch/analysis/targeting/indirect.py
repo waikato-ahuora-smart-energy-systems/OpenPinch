@@ -407,14 +407,32 @@ def _same_profile(a, b, idx: int | None) -> bool:
         # One piece carries all the heat, whatever duty it has so far.
         (ha, la, _qa), (hb, lb, _qb) = pieces_a[0], pieces_b[0]
         return abs(ha - hb) <= _LEVEL_TOL and abs(la - lb) <= _LEVEL_TOL
-    total_a = sum(q for *_t, q in pieces_a) or 1.0
-    total_b = sum(q for *_t, q in pieces_b) or 1.0
+    shares_a, shares_b = _segment_shares(a, idx), _segment_shares(b, idx)
+    if shares_a is None or shares_b is None:
+        return False
     return all(
         abs(ha - hb) <= _LEVEL_TOL
         and abs(la - lb) <= _LEVEL_TOL
-        and abs(qa / total_a - qb / total_b) <= 1e-9
-        for (ha, la, qa), (hb, lb, qb) in zip(pieces_a, pieces_b)
+        and abs(qa - qb) <= 1e-9
+        for (ha, la, _a), (hb, lb, _b), qa, qb in zip(
+            pieces_a, pieces_b, shares_a, shares_b
+        )
     )
+
+
+def _segment_shares(utility, idx: int | None) -> list[float] | None:
+    """Each segment's share of a utility's duty in the period: from its
+    duties, or, for an idle utility, the shares it keeps for when it runs
+    (raised by the review of #623); ``None`` when it has neither."""
+    pieces = _utility_spans(utility, idx)
+    total = sum(q for *_t, q in pieces)
+    if total > 0.0:
+        return [q / total for *_t, q in pieces]
+    period = 0 if idx is None else int(idx)
+    cached = getattr(utility, "_segment_targeting_fractions", {}).get(period)
+    if cached is None or len(cached) != len(pieces):
+        return None
+    return [float(share) for share in cached]
 
 
 # Two levels within this of each other count as one temperature.

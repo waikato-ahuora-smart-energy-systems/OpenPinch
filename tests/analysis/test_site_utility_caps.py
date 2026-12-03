@@ -208,3 +208,38 @@ def test_segmented_utilities_with_the_same_ends_are_not_twins():
     duties = _pass_over_caps(utilities, [200.0, 0.0], None, hotter_first=False)
 
     assert duties == [200.0, 0.0]
+
+
+def test_an_idle_segmented_twin_takes_the_overflow():
+    # A segmented utility set to no duty keeps its shares; reading them from
+    # its zero segment duties rejected an identical twin (raised by the
+    # review of #623).
+    from OpenPinch.analysis.targeting.indirect import _pass_over_caps
+    from OpenPinch.domain._stream.segment import StreamSegment
+    from OpenPinch.domain.stream import Stream
+    from OpenPinch.domain.stream_collection import StreamCollection
+
+    def oil(name, **extra):
+        return Stream(
+            name=name,
+            segments=[
+                StreamSegment(
+                    supply_temperature=300.0, target_temperature=200.0, heat_flow=90.0
+                ),
+                StreamSegment(
+                    supply_temperature=200.0, target_temperature=100.0, heat_flow=10.0
+                ),
+            ],
+            is_process_stream=False,
+            **extra,
+        )
+
+    idle = oil("Oil2")
+    idle._set_segmented_total_heat_flow_at_idx(0.0, idx=0)
+    utilities = StreamCollection()
+    utilities.add(oil("Oil1", maximum_heat_flow=100.0))
+    utilities.add(idle)
+
+    duties = _pass_over_caps(utilities, [200.0, 0.0], None, hotter_first=False)
+
+    assert duties == [100.0, 100.0]
