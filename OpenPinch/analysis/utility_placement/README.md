@@ -35,6 +35,7 @@ A pure model for choosing the supply temperatures and spans of utility levels so
 - Memoisation is keyed on exact coordinates with negative zero normalised [evaluation.py:PlacementEvaluationSession.evaluate].
 - The evaluation budget is split evenly across tasks, earlier tasks taking the remainder; a search batch from the top-level session leaves a polish reserve [evaluation.py:PlacementEvaluationSession.task_session].
 - Only the error codes `invalid_balanced_composite`, `negative_entropy_generation`, `zero_utility_temperature_span` and `nonpositive_kelvin` reject one candidate; any other raises [evaluation.py:PlacementEvaluationSession.evaluate].
+- The termination status is `"evaluation_limit_reached"` when the whole budget is spent, else `"runs_disagree"` when the search runs disagree: their best evaluations' physical objectives or fallback penalties differ by more than `RUN_AGREEMENT_RTOL` of the larger, or only some runs found a feasible placement, else `"complete"` [optimisation.py:coordinate_optimisation] [optimisation.py:_run_disagreement].
 - The model's initial points and the optimiser's candidates are de-duplicated and re-evaluated in a fresh session, with the evaluation limit raised to cover them, before ranking [optimisation.py:coordinate_optimisation].
 - Allocation adapter exceptions other than `PlacementTargetingError` are wrapped in one [allocation.py:allocate_placement_period].
 

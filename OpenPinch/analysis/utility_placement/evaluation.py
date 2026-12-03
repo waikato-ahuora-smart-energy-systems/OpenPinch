@@ -93,6 +93,9 @@ class PlacementTaskReport(BaseModel):
     diagnostic_counts: tuple[tuple[str, int], ...] = ()
     diagnostic_representatives: tuple[CandidateDiagnostic, ...] = ()
     best_objective: float | None = None
+    best_physical_objective: float | None = None
+    best_fallback_penalty: float | None = None
+    phase: str = "search"
 
 
 # Share of the request's evaluation limit kept back for polishing the best
@@ -130,6 +133,8 @@ class PlacementEvaluationSession:
         self.allocation_adapter = allocation_adapter
         # Evaluations this session may spend; ``None`` means the request limit.
         self._evaluation_budget: int | None = None
+        # The batch a task session belongs to; ``None`` for the top level.
+        self._phase: str | None = None
         self._reset_process_state()
 
     def _reset_process_state(self) -> None:
@@ -142,6 +147,12 @@ class PlacementEvaluationSession:
         self._diagnostic_representatives: list[CandidateDiagnostic] = []
         # Lowest scalar objective of a feasible evaluation, for progress.
         self._best_objective: float | None = None
+        # Physical objective and fallback penalty of that evaluation.
+        self._best_physical: float | None = None
+        self._best_penalty: float | None = None
+        # (physical objective, fallback penalty) of each merged search run's
+        # best evaluation, in run order; ``None`` for a run with none feasible.
+        self._run_costs: list[tuple[float, float] | None] = []
 
     def __getstate__(self):
         return {
@@ -150,10 +161,12 @@ class PlacementEvaluationSession:
             "model": self.model,
             "allocation_adapter": self.allocation_adapter,
             "_evaluation_budget": self._evaluation_budget,
+            "_phase": self._phase,
         }
 
     def __setstate__(self, state):
         state.setdefault("_evaluation_budget", None)
+        state.setdefault("_phase", None)
         self.__dict__.update(state)
         self._reset_process_state()
 
@@ -172,6 +185,11 @@ class PlacementEvaluationSession:
     def best_objective(self) -> float | None:
         """Lowest scalar objective of the feasible evaluations spent here."""
         return self._best_objective
+
+    @property
+    def run_costs(self) -> tuple[tuple[float, float] | None, ...]:
+        """Physical objective and fallback penalty of each search run's best."""
+        return tuple(self._run_costs)
 
     @property
     def memo_hit_count(self) -> int:
@@ -214,6 +232,7 @@ class PlacementEvaluationSession:
             allocation_adapter=self.allocation_adapter,
         )
         task._evaluation_budget = share + (1 if index < extra else 0)
+        task._phase = phase
         return task
 
     def task_report(self) -> PlacementTaskReport:
@@ -225,6 +244,9 @@ class PlacementEvaluationSession:
             diagnostic_counts=self.diagnostic_counts,
             diagnostic_representatives=self.diagnostic_representatives,
             best_objective=self._best_objective,
+            best_physical_objective=self._best_physical,
+            best_fallback_penalty=self._best_penalty,
+            phase=self._phase or "search",
         )
 
     def merge_task_reports(self, reports) -> None:
@@ -234,7 +256,20 @@ class PlacementEvaluationSession:
                 self._evaluation_count += report.evaluation_count
                 self._memo_hit_count += report.memo_hit_count
                 self._budget_exhausted_count += report.budget_exhausted_count
-                self._note_objective(report.best_objective)
+                self._note_objective(
+                    report.best_objective,
+                    report.best_physical_objective,
+                    report.best_fallback_penalty,
+                )
+                if report.phase == "search":
+                    self._run_costs.append(
+                        None
+                        if report.best_physical_objective is None
+                        else (
+                            report.best_physical_objective,
+                            report.best_fallback_penalty or 0.0,
+                        )
+                    )
                 self._diagnostic_counts.update(dict(report.diagnostic_counts))
                 room = 10 - len(self._diagnostic_representatives)
                 self._diagnostic_representatives.extend(
@@ -249,11 +284,18 @@ class PlacementEvaluationSession:
     def diagnostic_representatives(self) -> tuple[CandidateDiagnostic, ...]:
         return tuple(self._diagnostic_representatives)
 
-    def _note_objective(self, objective: float | None) -> None:
+    def _note_objective(
+        self,
+        objective: float | None,
+        physical: float | None = None,
+        penalty: float | None = None,
+    ) -> None:
         if objective is not None and (
             self._best_objective is None or objective < self._best_objective
         ):
             self._best_objective = objective
+            self._best_physical = physical
+            self._best_penalty = penalty
 
     def _record(self, diagnostics: tuple[CandidateDiagnostic, ...]) -> None:
         for diagnostic in diagnostics:
@@ -474,7 +516,11 @@ class PlacementEvaluationSession:
         with self._lock:
             self._memo[key] = result
             if result.feasible:
-                self._note_objective(result.scalar_objective)
+                self._note_objective(
+                    result.scalar_objective,
+                    result.physical_objective,
+                    result.fallback_penalty,
+                )
         return result
 
     def objective(self, coordinates, *args) -> float:

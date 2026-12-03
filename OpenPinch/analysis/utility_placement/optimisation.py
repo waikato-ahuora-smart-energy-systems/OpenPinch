@@ -251,6 +251,45 @@ def map_optimisation_options(
     )
 
 
+# Search runs agree when their best objectives lie within this fraction of the
+# larger one; a wider spread means a run stopped at another local optimum.
+RUN_AGREEMENT_RTOL = 1e-3
+
+
+# Fallback penalties below this are rounding residue (1000 times the squared
+# share of a duty left on a default utility: a 0.003 % share), not a run that
+# leans on the default utility.
+RUN_PENALTY_FLOOR = 1e-6
+
+
+def _apart(values: list[float], *, floor: float = 0.0) -> bool:
+    low, high = min(values), max(values)
+    return high - low > max(RUN_AGREEMENT_RTOL * max(abs(low), abs(high)), floor)
+
+
+def _run_disagreement(runs: tuple[tuple[float, float] | None, ...]) -> str | None:
+    """Say how the search runs' best placements differ, or ``None`` if they agree.
+
+    Each run is the physical objective and fallback penalty of its best
+    evaluation, not the search's scalar: that squashes costs by ``atan`` and
+    pushes them towards 1 by the penalty, so runs 10 % apart in cost can end a
+    few parts in ten thousand apart as scalars.
+    """
+    found = [item for item in runs if item is not None]
+    if len(runs) < 2 or not found:
+        return None
+    if len(found) < len(runs):
+        return "a run found no feasible placement"
+    if _apart([penalty for _, penalty in found], floor=RUN_PENALTY_FLOOR):
+        return "the runs leave different duties on the default utilities"
+    costs = [cost for cost, _ in found]
+    if not _apart(costs):
+        return None
+    low, high = min(costs), max(costs)
+    spread = (high - low) / (abs(low) or max(abs(low), abs(high)))
+    return f"the worst run's objective is {spread:.0%} above the best"
+
+
 def coordinate_optimisation(
     *,
     session: PlacementEvaluationSession,
@@ -350,10 +389,19 @@ def coordinate_optimisation(
 
     # The limit is reached only when the whole budget is spent: a task that
     # used up its own share while others stopped early has not hit the limit.
+    run_costs = session.run_costs
     if session.limit_reached:
         status = "evaluation_limit_reached"
         message = (
             "Optimization stopped at the evaluation limit; feasible placements "
+            "were canonically replayed."
+        )
+    elif (disagreement := _run_disagreement(run_costs)) is not None:
+        status = "runs_disagree"
+        message = (
+            f"The {len(run_costs)} search runs ended at different objectives "
+            f"({disagreement}), so the best placement may be a local optimum; "
+            "raise run_count or evaluation_limit to check. Feasible placements "
             "were canonically replayed."
         )
     else:

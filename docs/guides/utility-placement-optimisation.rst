@@ -215,6 +215,16 @@ the selected periods, termination evidence, alternatives, diagnostics, entropy
 generation, and exergy destruction, but normal use does not require traversing
 that specialist structure.
 
+The search runs three times by default (``run_count``), from different seeds,
+splitting the evaluation limit between the runs. One run can stop at a local
+optimum: on ``basic_pinch`` with three isothermal levels a single run did so
+for three seeds in eight, at 0.288 kW/K against 0.202. The termination
+``status`` is ``"evaluation_limit_reached"`` when the whole budget was spent,
+``"runs_disagree"`` when the runs ended at different objectives (the message
+says how far apart), and ``"complete"`` otherwise. Under ``"runs_disagree"``
+the best placement may still be a local optimum; raise ``run_count`` or
+``evaluation_limit`` and compare.
+
 Interpretation
 --------------
 
