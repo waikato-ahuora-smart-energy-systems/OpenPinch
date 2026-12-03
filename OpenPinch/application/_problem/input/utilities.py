@@ -124,6 +124,39 @@ def _get_hot_and_cold_utilities(
     return prepared
 
 
+# The cold utilities that reject to ambient: those at or above it whose
+# supply is within this of the coldest one's target (cooling water and air,
+# not steam or hot water levels; decided 2026-12-03).
+_NEAR_AMBIENT = 10.0
+
+
+def _cheapest_rejector(above, supply, own, n: int, *, uncapped: bool = False):
+    """The cold utility whose price is the cooling price: the cheapest of
+    those near ambient (``_NEAR_AMBIENT``) with a price that is not a credit,
+    the coldest on a tie; the coldest when every one is a credit (review
+    finding 48). With ``uncapped``, the cheapest such one with no cap, or
+    ``None``: where heat beyond a capped rejector leaves."""
+    coldest = min(above, key=lambda u: supply[id(u)])
+    reach = _at(coldest.target_temperature, "degC", n) + _NEAR_AMBIENT
+    near = [u for u in above if supply[id(u)] <= reach and own[id(u)] >= 0.0]
+    if uncapped:
+        near = [u for u in near if not _capped(u, n)]
+        if not near:
+            return None
+    if not near:
+        return coldest
+    return min(near, key=lambda u: (own[id(u)], supply[id(u)]))
+
+
+def _at(value, unit: str, n: int) -> float:
+    if value is None:
+        return 0.0
+    converted = value.to(unit)
+    if getattr(converted, "num_periods", 1) > 1:
+        return float(converted[n].value)
+    return float(converted.value)
+
+
 def _price_rejection_at_ambient(
     cold_utilities: StreamCollection, config: Configuration
 ) -> None:
@@ -131,11 +164,14 @@ def _price_rejection_at_ambient(
 
     Only net heating and cooling are charged: every rejected heat ends at
     ambient. The coldest given cold utility whose supply is not below
-    ``ENV_TEMPERATURE`` rejects to ambient (with none, the warmest given one:
-    cooling water colder than the ambient given). Its price is the ambient
-    price, unless it is capped or there is none, when heat beyond it leaves
-    through the default CU and the default CU's price is the ambient price
-    at the margin; both keep their own price. Any other cold utility above
+    ``ENV_TEMPERATURE`` and the others near it (``_NEAR_AMBIENT``) reject to
+    ambient, and the cheapest of them whose price is not a credit sets the
+    ambient price (with none above ambient, the warmest given one: cooling
+    water colder than the ambient given). Its price is the ambient price,
+    unless it is capped or there is none, when heat beyond it leaves
+    through the default CU (with none, the cheapest uncapped one near
+    ambient) and that one's price is the ambient price at the margin; both
+    keep their own price. Any other cold utility above
     ambient, steam raising included, costs the ambient price. Refrigeration
     (a supply below ambient) costs its own price for the work, plus the
     ambient price on the heat it takes and that work, the work per unit of
@@ -149,13 +185,7 @@ def _price_rejection_at_ambient(
     t_env = float(config.environment.temperature)
     electricity = float(config.costing.hpr_ele_price)
 
-    def at(value: Value | None, unit: str, n: int) -> float:
-        if value is None:
-            return 0.0
-        converted = value.to(unit)
-        if getattr(converted, "num_periods", 1) > 1:
-            return float(converted[n].value)
-        return float(converted.value)
+    at = _at
 
     priced: dict[int, list[float]] = {id(u): [] for u in utilities}
     notes: list[str] = []
@@ -169,13 +199,17 @@ def _price_rejection_at_ambient(
         # With none above ambient, the warmest given cold utility is taken
         # to reject to it (cooling water colder than the ambient given).
         rejector = (
-            min(above, key=lambda u: supply[id(u)])
+            _cheapest_rejector(above, supply, own, n)
             if above
             else max(given, key=lambda u: supply[id(u)], default=None)
         )
         # Heat beyond a capped rejector, or with none, leaves through the
         # default CU: its price is then the ambient price at the margin.
+        # With no default CU, it leaves through the cheapest uncapped one
+        # near ambient (raised by the review of #605).
         backup = next((u for u in utilities if is_default_utility(u)), None)
+        if backup is None and rejector is not None and above:
+            backup = _cheapest_rejector(above, supply, own, n, uncapped=True)
         marginal = (
             backup
             if backup is not None and (rejector is None or _capped(rejector, n))
@@ -199,7 +233,7 @@ def _price_rejection_at_ambient(
         if rejector is not None and marginal is not rejector:
             notes.append(
                 f"{rejector.name} rejects heat to ambient but is capped, so heat "
-                f"beyond its cap leaves through the default {marginal.name}, "
+                f"beyond its cap leaves through {marginal.name}, "
                 f"whose price ({ambient:g} $/MWh) is the cooling price at the "
                 "margin."
             )

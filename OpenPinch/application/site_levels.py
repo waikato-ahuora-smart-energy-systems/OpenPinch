@@ -175,8 +175,10 @@ def _ambient_sinks(problem: "PinchProblem") -> list[dict]:
 
     Every rejected heat ends at ambient, so a placed case keeps them whatever
     the placed levels are: in each period, the coldest given cold utility
-    whose supply is not below ``ENV_TEMPERATURE`` (with none, the warmest),
-    as the utility pricing takes it (``_problem/input/utilities.py``).
+    whose supply is not below ``ENV_TEMPERATURE`` (with none, the warmest).
+    The utility pricing (``_problem/input/utilities.py``) takes the cheapest
+    of the cold utilities near ambient to set the cooling price, which on
+    equal prices is this one.
     """
     from ..analysis.targeting.utilities import is_default_utility
 
