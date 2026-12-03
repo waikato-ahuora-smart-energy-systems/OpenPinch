@@ -57,7 +57,7 @@ def test_carnot_orc_turns_surplus_into_power_without_extra_hot_utility():
     )
     assert target.hot_utility_target == pytest.approx(base.hot_utility_target)
     assert target.cold_utility_target == pytest.approx(
-        base.cold_utility_target - target.orc_heat_in, rel=1e-8
+        base.cold_utility_target - target.orc_net_power, rel=1e-8
     )
     assert all(t > 30.0 for t in target.orc_evaporating_temperatures)
 
@@ -153,7 +153,7 @@ def test_simulated_orc_reports_its_fluid_and_beats_no_orc():
     assert target.orc_total_annualized_cost_change < 0.0
     assert target.hot_utility_target == pytest.approx(base.hot_utility_target)
     assert target.cold_utility_target == pytest.approx(
-        base.cold_utility_target - target.orc_heat_in, rel=1e-8, abs=1e-6
+        base.cold_utility_target - target.orc_net_power, rel=1e-8, abs=1e-6
     )
     row = next(
         row

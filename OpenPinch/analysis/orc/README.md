@@ -28,6 +28,7 @@ Targets an organic Rankine cycle (ORC) that takes the process surplus below the 
 - A design counts as beneficial only if it saves at least 1 $/y; otherwise `OrcTargetingError`. [search.py:require_beneficial]
 - The simulated search is seeded from the Carnot design when it exists. [service.py:compute_direct_orc_target] [simulated.py:_seed_from_carnot]
 - `ORC_MODEL` must be `"carnot"` or `"simulated"`, otherwise `ValueError`, which is raised only after a surplus is found (with no surplus the result is `None`); `OrcTargetingError` and `OrcCycleError` also subclass `ValueError`. [service.py:compute_direct_orc_target]
+- Utilities are re-targeted on the GCC less each evaporator's heat plus the condenser's reject as a source at `T_cond - dt_cont` (shifted), so a cold utility takes the reject and the cold utility falls by the net power only. [service.py:_residual_utility_summary] [service.py:_with_condenser]
 - The residual GCC is lifted so it is non-negative before utilities are re-targeted. [service.py:_residual_utility_summary]
 
 ## Side Effects
