@@ -24,6 +24,7 @@ Targets an organic Rankine cycle (ORC) that takes the process surplus below the 
 - Designs never take more than the cascaded heat available, so no extra hot utility is needed. [carnot.py:carnot_orc_design] [simulated.py:simulated_orc_design] [profile.py:OrcHeatSource.max_sink_duty]
 - Carnot net power is `eta_ii * (1 - T_cond/T_evap) * Q_in` on absolute temperatures. [carnot.py:carnot_orc_work]
 - The decision vector lies in [0, 1]: 2 variables per unit for Carnot, 3 for simulated; a wrong length raises `ValueError`. [carnot.py:carnot_orc_design] [simulated.py:simulated_orc_design]
+- A simulated evaporator's preheat and superheat follow the fluid's enthalpy at the evaporating pressure through `PROFILE_POINTS - 1` interior points each, closer together towards saturation, so the cascade check holds the approach near the critical point. [cycle.py:_enthalpy_curve] [cycle.py:OrcCycle.evaporator_profile]
 - Evaporation stays 5 K below the fluid's critical temperature, and the evaporating temperature must exceed the condensing one. [cycle.py:CRITICAL_MARGIN] [cycle.py:solve_orc_cycle]
 - A design counts as beneficial only if it saves at least 1 $/y; otherwise `OrcTargetingError`. [search.py:require_beneficial]
 - The simulated search is seeded from the Carnot design when it exists. [service.py:compute_direct_orc_target] [simulated.py:_seed_from_carnot]

@@ -40,6 +40,15 @@ Organic Rankine cycles
   cooling. Where no given cold utility reaches the condenser (``pulp_mill``'s
   cooling water at the default 30 degC), the default ``CU`` takes it (review
   finding 25).
+- A simulated ORC holds its evaporator approach when the fluid evaporates
+  near its critical point. The preheat was drawn as one straight segment,
+  but near the critical point the liquid's heat capacity nearly triples on
+  the way up, so most of the preheat is taken near the evaporating
+  temperature: R1233zd(E) at 160.7 degC needed 107.8 kW more above
+  144.75 degC than the cascade had, and held 0.69 K, not 5 K. The preheat and
+  superheat now follow the fluid's enthalpy at the evaporating pressure in
+  twelve segments each; the same design holds 4.94 K and takes 3,133 kW, not
+  3,449 kW (review finding 26).
 
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
