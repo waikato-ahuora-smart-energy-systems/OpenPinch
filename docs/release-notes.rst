@@ -266,6 +266,18 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A heat pump target's costs cover the whole process at every load
+  fraction. A heat pump targets the coldest share of the heating, and
+  ``hpr_operating_cost`` and ``hpr_total_annualized_cost`` priced all of the
+  cooling but only that share of the heating: on ``basic_pinch`` 28,286 $/y
+  at load 0.05 against 304,969 at 1.0, where the whole process costs 619,661
+  and 304,969. The heating outside the target is now priced as hot utility
+  (and in the hot utility capital) in every design, so totals compare across
+  load fractions; the search's choice at one load is unchanged, since every
+  design carries the same amount. A target's ``utility_cost`` also includes
+  the machine's electricity at ``COSTING_HPR_ELE_PRICE``, as a network's does:
+  ``basic_pinch`` at full load reported 5.13 $/h with 26.3 $/h of electricity
+  outside it (review findings 29 and 30).
 - A heat pump stands off ambient air by ``HPR_DT_CONT`` and
   ``HPR_DT_ENV_CONT`` together, and its air cooler or heater is sized
   against ``ENV_TEMPERATURE``. The placement subtracted ``HPR_DT_CONT`` where
@@ -462,6 +474,18 @@ Testing and CI
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A heat pump target's costs cover the whole process at every load
+  fraction. A heat pump targets the coldest share of the heating, and
+  ``hpr_operating_cost`` and ``hpr_total_annualized_cost`` priced all of the
+  cooling but only that share of the heating: on ``basic_pinch`` 28,286 $/y
+  at load 0.05 against 304,969 at 1.0, where the whole process costs 619,661
+  and 304,969. The heating outside the target is now priced as hot utility
+  (and in the hot utility capital) in every design, so totals compare across
+  load fractions; the search's choice at one load is unchanged, since every
+  design carries the same amount. A target's ``utility_cost`` also includes
+  the machine's electricity at ``COSTING_HPR_ELE_PRICE``, as a network's does:
+  ``basic_pinch`` at full load reported 5.13 $/h with 26.3 $/h of electricity
+  outside it (review findings 29 and 30).
 - The cascade Carnot target places its idle levels. A level carrying less
   than 1% of its side's duty does not affect the target, so its temperature
   was wherever the search left it, and the refrigerant screen took it as

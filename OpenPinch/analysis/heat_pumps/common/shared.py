@@ -180,6 +180,9 @@ def calc_simulated_hpr_annualized_costs(
     cw_price = ele_price * max(float(args.cooling_water_to_power_ratio), 0.0)
     ref_price = ele_price * max(float(args.refrigeration_to_power_ratio), 0.0)
 
+    # The heating outside a heat pump's target is served by hot utility in
+    # every design, so the costs cover the whole process's heating.
+    Q_ext_heat = float(Q_ext_heat) + float(getattr(args, "untargeted_heating", 0.0))
     operating_cost = (
         compute_annual_energy_cost(work, ele_price, annual_hours)
         + compute_annual_energy_cost(Q_ext_heat, heat_price, annual_hours)
