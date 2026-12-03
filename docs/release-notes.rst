@@ -7,6 +7,16 @@ Unreleased
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Network synthesis holds a utility to its ``maximum_heat_flow``. A
+  process design ignored the cap: with every given hot utility capped at
+  50 kW, a sink process's design took 440 kW of MPS, and the site design
+  raised "the site utility balance of these loads has no solution", since
+  the site balance enforces caps. The pinch design and stage-wise models
+  now hold each capped utility (all its slices together) to its cap in each
+  period, and the default backup utility stays in the synthesis when a
+  given utility is capped, to take the rest: the review's site designs with
+  HPS, MPS and LPS at 50 kW each and the backup at 290 kW. Models with no
+  cap are built as before (review finding 53).
 - A default hot or cold utility reaches the process at every multiplier
   of a design sweep. It is placed one contribution beyond the process when
   the problem is prepared, and the sweep scaled its contribution without
@@ -130,6 +140,13 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- The Total Site target honours a utility's ``maximum_heat_flow``. Each
+  process held a capped utility to its cap on its own, so two sinks each
+  drew 100 kW of an LPS capped at 100 kW site-wide and the site reported
+  200 kW; the pooled direct target gave 100. Use beyond a hot utility's cap
+  now passes to a hot utility that can serve every temperature it served
+  (here MPS, 500 kW), then to the default backup, and surplus beyond a cold
+  utility's cap likewise to a colder one (review finding 18).
 - A segment is counted in full or refused, never dropped. Validation
   accepted a segment spanning more than 1e-6 K, but the cascade counts a
   stream only past 1e-5 K of overlap, so a 1,000 kW latent segment over
