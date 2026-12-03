@@ -526,6 +526,13 @@ def _solver_array_mapping(
             getter(stream, record, n) + sign * default_shift(stream, n)
         )
 
+    def utility_cap(stream: Stream, _record, n: int) -> float:
+        """A utility's ``maximum_heat_flow`` in the period (kW), infinite
+        when it has none: synthesis holds the utility to it (review finding
+        53)."""
+        cap = _optional_value(stream.maximum_heat_flow, "kW", period_idx=n)
+        return float("inf") if cap is None or not np.isfinite(cap) else float(cap)
+
     def heat_capacity_flowrate(stream: Stream, record, n: int) -> float:
         return _stream_heat_capacity_flowrate(stream, record, period_idx=n)
 
@@ -558,6 +565,8 @@ def _solver_array_mapping(
         "T_h_out_period": period_values(
             hot_items, stream_attr("target_temperature", temp_unit)
         ),
+        "Q_hu_max_period": period_values(hot_utility_items, utility_cap),
+        "Q_cu_max_period": period_values(cold_utility_items, utility_cap),
         "T_hu_in_period": period_values(
             hu, shifted(stream_attr("supply_temperature", temp_unit), 1.0)
         ),
@@ -876,9 +885,22 @@ def _ordered_utility_items(problem: PreparedProblem, items) -> list[_PreparedIte
     if len(ordered) <= 1:
         return ordered
     # Input preparation adds a default HU or CU as a backup where the given
-    # utilities fall short; synthesis uses it only when it is the only one.
+    # utilities fall short; synthesis uses it only when it is the only one,
+    # or when a given utility is capped, since synthesis holds a cap and the
+    # backup then takes what the capped ones cannot (review finding 53).
     real_utilities = [item for item in ordered if not is_default_utility(item[1])]
+    if any(_has_finite_cap(stream) for _key, stream, _record in real_utilities):
+        return ordered
     return real_utilities or ordered
+
+
+def _has_finite_cap(stream: Stream) -> bool:
+    """Whether a utility has a finite ``maximum_heat_flow`` in any period."""
+    cap = getattr(stream, "maximum_heat_flow", None)
+    if cap is None:
+        return False
+    values = np.atleast_1d(np.asarray(getattr(cap, "value", cap), dtype=float))
+    return bool(np.isfinite(values).any())
 
 
 def _items_in_input_order(

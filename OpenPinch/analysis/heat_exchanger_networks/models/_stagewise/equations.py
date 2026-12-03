@@ -6,6 +6,7 @@ from ...indexing import build_index_grid
 from .._base import approach as _approach
 from .._base import interior_approach as _interior
 from .._base import piecewise as _piecewise
+from .._base import utility_caps as _caps
 from .._base import utility_slices as _slices
 from .._base.superstructure import create_match_binaries, create_utility_duty_grids
 from . import level_targets as _levels
@@ -266,6 +267,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
         _approach._set_multiperiod_utility_approach_equations(owner)
         _staged.set_staged_utility_equations(owner)
         _slices.set_utility_slice_coupling(owner)
+        _caps.set_utility_cap_equations(owner)
         _levels.set_level_target_equations(owner)
 
     if owner.non_isothermal_model:

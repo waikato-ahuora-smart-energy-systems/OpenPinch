@@ -7,6 +7,16 @@ Unreleased
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Network synthesis holds a utility to its ``maximum_heat_flow``. A
+  process design ignored the cap: with every given hot utility capped at
+  50 kW, a sink process's design took 440 kW of MPS, and the site design
+  raised "the site utility balance of these loads has no solution", since
+  the site balance enforces caps. The pinch design and stage-wise models
+  now hold each capped utility (all its slices together) to its cap in each
+  period, and the default backup utility stays in the synthesis when a
+  given utility is capped, to take the rest: the review's site designs with
+  HPS, MPS and LPS at 50 kW each and the backup at 290 kW. Models with no
+  cap are built as before (review finding 53).
 - A default hot or cold utility reaches the process at every multiplier
   of a design sweep. It is placed one contribution beyond the process when
   the problem is prepared, and the sweep scaled its contribution without
