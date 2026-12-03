@@ -130,6 +130,12 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- ``DIRECT_VERTICAL_GCC_ENABLED`` no longer gives the hot utility nothing on
+  a problem with no heat recovery. An exact comparison of the hot
+  composite's top with the cold utility target took the wrong branch when
+  rounding put it a fraction below (2849.9999999999995 against 2850): HPS
+  got 0 of 1,850 kW without a warning and the area target raised. The
+  comparison now has a tolerance (review finding 14).
 - ``DIRECT_ASSISTED_HT_ENABLED`` gives a pocket's surplus above the pinch
   a cold utility. The cold utilities were assigned from the cold pinch down,
   where the profile is flat, so a pocket's 1,600 kW at 260 to 180 degC met
