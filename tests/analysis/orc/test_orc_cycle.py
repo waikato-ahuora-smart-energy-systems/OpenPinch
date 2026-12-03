@@ -189,3 +189,23 @@ def test_simulated_orc_makes_less_power_than_its_carnot_limit():
     assert result.costs.total_annualized_cost_change < 0.0
     for T_e, Q, W in zip(design.T_evap, design.Q_in, design.W_net, strict=True):
         assert W < _carnot_efficiency(T_e, inputs.T_cond) * Q
+
+
+def test_evaporator_profile_follows_the_liquid_near_the_critical_point():
+    # R1233zd(E) evaporating at 160.7 degC (critical 166.5): the liquid's heat
+    # capacity nearly triples on the way up, so most of the preheat is taken
+    # near the evaporating temperature. A straight preheat put 206 kW of a
+    # 3,449 kW evaporator too low and held a 0.69 K approach, not 5 K
+    # (review finding 26).
+    from OpenPinch.analysis.orc.cycle import _h_pt, _sat
+
+    cycle = solve_orc_cycle("R1233zd(E)", T_evap=160.71, T_cond=30.0)
+    T, share = cycle.evaporator_profile(0.01)
+    p_evap = _sat("R1233zd(E)", 160.71, 0.0)[0]
+
+    checks = np.linspace(cycle.T2r + 0.5, 160.71 - 0.5, 60)
+    true = np.array(
+        [(cycle.h3 - _h_pt("R1233zd(E)", p_evap, t)) / cycle.q_in for t in checks]
+    )
+
+    assert np.max(np.abs(share_at(checks, T, share) - true)) < 0.005
