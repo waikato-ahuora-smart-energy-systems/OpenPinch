@@ -134,8 +134,9 @@ Zones and targeting
   process held a capped utility to its cap on its own, so two sinks each
   drew 100 kW of an LPS capped at 100 kW site-wide and the site reported
   200 kW; the pooled direct target gave 100. Use beyond a hot utility's cap
-  now passes to the next hotter one (here MPS, 500 kW), and surplus beyond
-  a cold utility's cap to the next colder one (review finding 18).
+  now passes to a hot utility that can serve every temperature it served
+  (here MPS, 500 kW), then to the default backup, and surplus beyond a cold
+  utility's cap likewise to a colder one (review finding 18).
 - A segment is counted in full or refused, never dropped. Validation
   accepted a segment spanning more than 1e-6 K, but the cascade counts a
   stream only past 1e-5 K of overlap, so a 1,000 kW latent segment over

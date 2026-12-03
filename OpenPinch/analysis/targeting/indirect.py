@@ -21,7 +21,7 @@ from ...domain.zone import Zone
 from ..numerics import get_period_index
 from .cascade import get_process_heat_cascade
 from .direct import _create_net_hot_and_cold_stream_collections_for_site_analysis
-from .utilities import _apply_utility_duties
+from .utilities import _apply_utility_duties, is_default_utility
 
 __all__ = [
     "compute_subzone_aggregate_target",
@@ -327,30 +327,77 @@ def _pass_over_caps(
     *,
     hotter_first: bool,
 ) -> list[float]:
-    """Move each utility's duty beyond its ``maximum_heat_flow`` on to the
-    next utility in line: for hot utilities the next hotter (which can serve
-    what a colder one could), for cold ones the next colder. What the last
-    one cannot take stays on it, and the unmet-utility warning reports it.
+    """Move each utility's duty beyond its ``maximum_heat_flow`` on to other
+    utilities that can take it.
+
+    A hot utility takes another's overflow only when it is no colder
+    anywhere than that one is at its hottest, so it can serve every
+    temperature the overflow was served at (a cold utility, when it is no
+    warmer than the other at its coldest); the nearest such goes first. A
+    generated backup (the default HU or CU) can serve any process
+    temperature, so it takes what is left, last whatever its level, as the
+    canonical allocator orders it. What no utility can take stays on the
+    capped one, and the unmet-utility warning reports it (review finding
+    18 and the review of #623).
     """
     duties = list(duties)
+    spans = [_span(utilities[i], idx) for i in range(len(duties))]
+    # Least valuable first, so overflow moves towards the more valuable
+    # levels, whose own overflow is handled after; backups last.
     order = sorted(
         range(len(duties)),
-        key=lambda i: _level(utilities[i], idx),
-        reverse=hotter_first,
+        key=lambda i: (
+            is_default_utility(utilities[i]),
+            -spans[i][1] if hotter_first else spans[i][0],
+        ),
     )
-    for position, i in enumerate(order[:-1]):
+    for i in order:
         cap = _cap(utilities[i], idx)
-        if cap is not None and duties[i] > cap:
-            duties[order[position + 1]] += duties[i] - cap
-            duties[i] = cap
+        if cap is None or duties[i] <= cap:
+            continue
+        excess = duties[i] - cap
+        for k in _receivers(i, spans, utilities, hotter_first):
+            room = _cap(utilities[k], idx)
+            take = excess if room is None else min(excess, max(room - duties[k], 0.0))
+            duties[k] += take
+            excess -= take
+            if excess <= 0.0:
+                break
+        duties[i] = cap + excess
     return duties
 
 
-def _level(utility, idx: int | None) -> float:
-    """A utility's temperature level: the mean of its supply and target."""
-    return 0.5 * (
-        float(utility.supply_temperature[idx]) + float(utility.target_temperature[idx])
-    )
+def _receivers(i, spans, utilities, cold_side: bool) -> list[int]:
+    """The utilities that can serve what utility ``i`` served: given ones
+    that dominate it, nearest first, then generated backups."""
+    low_i, high_i = spans[i]
+    given = [
+        k
+        for k in range(len(spans))
+        if k != i
+        and not is_default_utility(utilities[k])
+        and (
+            spans[k][1] <= low_i + _LEVEL_TOL
+            if cold_side
+            else spans[k][0] >= high_i - _LEVEL_TOL
+        )
+    ]
+    given.sort(key=lambda k: -spans[k][1] if cold_side else spans[k][0])
+    backups = [
+        k for k in range(len(spans)) if k != i and is_default_utility(utilities[k])
+    ]
+    return given + backups
+
+
+# Two levels within this of each other count as one temperature.
+_LEVEL_TOL = 1e-6
+
+
+def _span(utility, idx: int | None) -> tuple[float, float]:
+    """A utility's lowest and highest temperature in the period."""
+    t_s = float(utility.supply_temperature[idx])
+    t_t = float(utility.target_temperature[idx])
+    return min(t_s, t_t), max(t_s, t_t)
 
 
 def _cap(utility, idx: int | None) -> float | None:

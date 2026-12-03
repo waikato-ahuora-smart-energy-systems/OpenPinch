@@ -78,3 +78,68 @@ def test_the_total_site_target_holds_a_capped_utility_to_its_cap():
     hot = _duties(site.hot_utilities)
     assert hot["LPS"] == pytest.approx(100.0)
     assert hot["MPS"] == pytest.approx(500.0)
+
+
+def test_overflow_beyond_the_hottest_utilitys_cap_goes_to_the_backup():
+    # HPS (250 degC) is the only hot utility hot enough for streams to 230
+    # degC, so a default HU is added as the backup, placed just above the
+    # process and so colder than HPS. A temperature-only order put the
+    # backup first and left HPS's overflow above its cap (raised by the
+    # review of #623).
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("B1", "C1", 200, 230, 150),
+                _stream("B2", "C2", 200, 230, 150),
+            ],
+            "utilities": [
+                _utility(
+                    "HPS",
+                    "Hot",
+                    250,
+                    249.9,
+                    40.0,
+                    maximum_heat_flow=_value(200.0, "kW"),
+                ),
+                _utility("CW", "Cold", 20, 25, 5.0),
+            ],
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+
+    hot = _duties(problem.master_zone.targets["Indirect"].hot_utilities)
+    assert hot["HPS"] == pytest.approx(200.0)
+    assert sum(hot.values()) == pytest.approx(300.0)
+
+
+def test_overflow_goes_only_to_a_utility_that_can_serve_its_temperatures():
+    # A utility from 200 to 100 degC served demand up to 200 degC; one at 160
+    # to 159 degC cannot take its overflow, though its mean temperature is
+    # higher (raised by the review of #623).
+    from OpenPinch.analysis.targeting.indirect import _pass_over_caps
+    from OpenPinch.domain.stream import Stream
+    from OpenPinch.domain.stream_collection import StreamCollection
+
+    sensible = Stream(
+        name="Hot oil",
+        supply_temperature=200.0,
+        target_temperature=100.0,
+        heat_flow=1.0,
+        maximum_heat_flow=200.0,
+        is_process_stream=False,
+    )
+    level = Stream(
+        name="Steam",
+        supply_temperature=160.0,
+        target_temperature=159.0,
+        heat_flow=1.0,
+        is_process_stream=False,
+    )
+    utilities = StreamCollection()
+    utilities.add(sensible)
+    utilities.add(level)
+
+    duties = _pass_over_caps(utilities, [300.0, 0.0], None, hotter_first=False)
+
+    assert duties == [300.0, 0.0]
