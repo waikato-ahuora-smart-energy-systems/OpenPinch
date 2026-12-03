@@ -288,6 +288,12 @@ Input
   300 kW in place of 75 / 100 / 515, and the validation report said
   valid. A units row that holds a number is now a data row, and the load
   says so, in a workbook and a CSV table alike (review finding 54).
+- A stream or utility value of NaN, as a blank cell of a pandas frame
+  gives, is "not given" all the way through. The input contract took it
+  as not given, but every target call then failed with "Out of range
+  float values are not JSON compliant" when it fingerprinted the input;
+  it now targets as the same case with the value left out (review finding
+  55).
 
 Testing and CI
 ~~~~~~~~~~~~~~

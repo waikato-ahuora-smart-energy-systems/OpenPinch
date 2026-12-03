@@ -35,7 +35,7 @@ success, and `provenance.py` fingerprints inputs and stamps targets so later cal
 - Every `target_transaction` call runs on `snapshot_problem` and publishes only on success; published results keep only rows and graphs in the invocation's scope. [state.py:target_transaction]
 - A frozen HPR residual basis only allows `direct_heat_integration`. [state.py:target_transaction]
 - A `base_target` must be a current local target of the same owner, input fingerprint, zone and period, with a single period. [provenance.py:validate_base_target], [provenance.py:resolve_target_selection]
-- Fingerprints are SHA-256 of canonical JSON with sorted keys and no NaN; unserialisable types raise `TypeError`. [provenance.py:canonical_json], [provenance.py:input_fingerprint]
+- Fingerprints are SHA-256 of canonical JSON with sorted keys and no NaN; unserialisable types raise `TypeError`. An input value the contract takes as not given (NaN, or a value object whose magnitude is NaN, as a blank table cell arrives) is fingerprinted as `None` (review finding 55). [provenance.py:canonical_json], [provenance.py:input_fingerprint], [provenance.py:_absent_as_none]
 - Targets are stamped children and prerequisites first. [provenance.py:stamp_targets]
 - Committed components keep their identity: existing handles are updated in place and re-pointed at the problem. [state.py:commit_problem]
 
