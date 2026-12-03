@@ -43,6 +43,16 @@ class HprLoadKinkKind(StrEnum):
 
 
 LOGICAL_LOAD_KINDS = frozenset({HprLoadKinkKind.STEP, HprLoadKinkKind.STEEPENS})
+# Refrigeration walks its source profile up from the cold end, so the end of
+# a steep cold tail is where the profile flattens.
+REFRIGERATION_LOGICAL_LOAD_KINDS = frozenset(
+    {HprLoadKinkKind.STEP, HprLoadKinkKind.FLATTENS}
+)
+
+
+def logical_load_kinds(is_refrigeration: bool) -> frozenset[HprLoadKinkKind]:
+    """The vertex kinds that are logical loads for a heat pump or refrigeration."""
+    return REFRIGERATION_LOGICAL_LOAD_KINDS if is_refrigeration else LOGICAL_LOAD_KINDS
 
 
 class HprLoadKink(_FrozenContract):
@@ -112,21 +122,22 @@ class HprLoadKinksResult(_FrozenContract):
         fractions = [vertex.load_fraction for vertex in self.vertices]
         if any(later <= earlier for earlier, later in zip(fractions, fractions[1:])):
             raise ValueError("vertex load fractions must be strictly increasing")
+        kinds = logical_load_kinds(self.is_refrigeration)
         expected = tuple(
-            vertex.load_fraction
-            for vertex in self.vertices
-            if vertex.kind in LOGICAL_LOAD_KINDS
+            vertex.load_fraction for vertex in self.vertices if vertex.kind in kinds
         ) + (1.0,)
         if self.logical_load_fractions != expected:
             raise ValueError(
                 "logical_load_fractions must list the step and steepens "
-                "vertices followed by 1.0"
+                "(refrigeration: flattens) vertices followed by 1.0"
             )
         return self
 
 
 __all__ = [
     "LOGICAL_LOAD_KINDS",
+    "REFRIGERATION_LOGICAL_LOAD_KINDS",
+    "logical_load_kinds",
     "HprLoadKink",
     "HprLoadKinkKind",
     "HprLoadKinksResult",

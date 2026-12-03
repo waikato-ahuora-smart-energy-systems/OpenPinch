@@ -58,7 +58,12 @@ def test_flattening_and_isothermal_vertices_are_classified() -> None:
     assert profile.logical_load_fractions == pytest.approx((0.9, 1.0), abs=1e-12)
 
 
-def test_refrigeration_walks_the_source_profile_down_from_the_pinch() -> None:
+def test_refrigeration_walks_the_source_profile_up_from_its_cold_end() -> None:
+    # Refrigeration targets the coldest share of the cooling, so a load
+    # fraction counts from the cold end: 60 kW below 40 degC is 0.6, and the
+    # machine that ends at the 50-60 degC step serves 0.7. Counted from the
+    # pinch down, the step was reported at 0.3, a load that served the warm
+    # end instead (review finding 31).
     temperatures = np.array([100.0, 80.0, 60.0, 50.0, 40.0, 0.0])
     source = np.array([0.0, 0.0, -30.0, -30.0, -40.0, -100.0])
 
@@ -68,12 +73,12 @@ def test_refrigeration_walks_the_source_profile_down_from_the_pinch() -> None:
 
     assert profile.maximum_duty == pytest.approx(100.0, abs=1e-12)
     assert _kinds(profile) == [
-        (pytest.approx(0.3, abs=1e-12), HprLoadKinkKind.STEP),
-        (pytest.approx(0.4, abs=1e-12), HprLoadKinkKind.MINOR),
+        (pytest.approx(0.6, abs=1e-12), HprLoadKinkKind.MINOR),
+        (pytest.approx(0.7, abs=1e-12), HprLoadKinkKind.STEP),
     ]
-    assert profile.vertices[0].temperature == pytest.approx(60.0, abs=1e-12)
-    assert profile.vertices[0].slope_before == pytest.approx(200.0 / 3.0, rel=1e-12)
-    assert profile.logical_load_fractions == pytest.approx((0.3, 1.0), abs=1e-12)
+    assert profile.vertices[1].temperature == pytest.approx(50.0, abs=1e-12)
+    assert profile.vertices[1].slope_before == pytest.approx(100.0, rel=1e-12)
+    assert profile.logical_load_fractions == pytest.approx((0.7, 1.0), abs=1e-12)
 
 
 def test_repeated_and_collinear_rows_do_not_create_kinks() -> None:

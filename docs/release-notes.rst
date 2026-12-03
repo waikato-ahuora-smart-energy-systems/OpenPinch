@@ -266,6 +266,16 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- Refrigeration load kinks count from the cold end, as the refrigeration
+  target takes the coldest share of the cooling. ``hpr_load_kinks(
+  is_refrigeration=True)`` walked the source profile down from the pinch, so
+  with a warm product (600 kW) and a freezer (400 kW) it reported the step at
+  0.6, and ``carnot_refrigeration(load_fraction=0.6)`` served the freezer and
+  200 kW of the warm product. The step is now at 0.4, which serves the
+  freezer. Walking up from the cold end, the end of a steep cold tail is a
+  flattening kink, so refrigeration's logical loads are its steps and
+  flattening kinks; ``chocolate_factory``'s logical load is 0.001, not 0.999
+  (review finding 31).
 - A heat pump target's costs cover the whole process at every load
   fraction. A heat pump targets the coldest share of the heating, and
   ``hpr_operating_cost`` and ``hpr_total_annualized_cost`` priced all of the
