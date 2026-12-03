@@ -116,6 +116,7 @@ def compute_direct_orc_target(
         base_target=base_target,
         design=result.design,
         dt_phase_change=inputs.dt_phase_change,
+        dt_cont=inputs.dt_cont,
         period_idx=idx,
     )
     return DirectOrcTarget.model_validate(
@@ -217,6 +218,35 @@ def orc_residual_gcc(
     return grid, columns["H"] - taken
 
 
+def _with_condenser(
+    T_vals: np.ndarray,
+    H_net: np.ndarray,
+    design: OrcDesign,
+    *,
+    dt_cont: float,
+    dt_phase_change: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Add the condenser's reject to a cascade as a source at its temperature."""
+    T_shifted = float(design.T_cond) - float(dt_cont)
+    T_profile = (T_shifted, T_shifted - dt_phase_change)
+    T = np.asarray(T_vals, dtype=float)
+    H = np.asarray(H_net, dtype=float)
+    new_T = np.array(
+        sorted({t for t in T_profile if not np.any(np.abs(T - t) <= tol)}),
+        dtype=float,
+    )
+    grid = np.concatenate([T, new_T])
+    order = np.argsort(-grid, kind="stable")
+    ascending = np.argsort(T, kind="stable")
+    values = np.concatenate([H, np.interp(new_T, T[ascending], H[ascending])])
+    grid = grid[order]
+    # The cascade gains the reject at and below the condenser.
+    rejected = design.Q_out_total * share_at(
+        grid, np.asarray(T_profile), np.asarray((0.0, 1.0))
+    )
+    return grid, values[order] + rejected
+
+
 def orc_graphs(
     pt: ProblemTable,
     design: OrcDesign,
@@ -265,14 +295,24 @@ def _residual_utility_summary(
     base_target,
     design: OrcDesign,
     dt_phase_change: float,
+    dt_cont: float,
     period_idx: int,
 ) -> dict:
-    """Retarget the zone's utilities against the GCC with the ORC in place."""
+    """Retarget the zone's utilities against the GCC with the ORC in place.
+
+    The evaporators take their heat from the cascade, and the condenser puts
+    its reject back as a source at its shifted temperature (``T_cond`` less
+    the working fluid's contribution), so a cold utility takes it and only
+    the net power leaves the cooling.
+    """
     T_vals, residual = orc_residual_gcc(
         pt[ProblemTableLabel.T],
         pt[ProblemTableLabel.H_NET_A],
         design,
         dt_phase_change,
+    )
+    T_vals, residual = _with_condenser(
+        T_vals, residual, design, dt_cont=dt_cont, dt_phase_change=dt_phase_change
     )
     residual = residual - min(float(residual.min()), 0.0)
     residual[np.abs(residual) <= tol] = 0.0

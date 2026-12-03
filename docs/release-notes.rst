@@ -27,6 +27,20 @@ Utility placement
   with one utility per side, still needs ``isothermal`` given (review finding
   22).
 
+Organic Rankine cycles
+~~~~~~~~~~~~~~~~~~~~~~
+
+- An ORC target charges its condenser's reject as cooling. The target
+  dropped the cold utility by the whole evaporator duty and put the
+  condenser's duty in no utility: on ``basic_pinch`` the cold utility fell
+  from 1,000 to 0 kW while the ORC rejected 917 kW at 30 degC. The reject now
+  enters the residual cascade at the condensing temperature less the working
+  fluid's contribution, so a cold utility takes it, the cold utility falls by
+  the net power only (1,000 to 917 kW) and ``utility_cost`` counts the
+  cooling. Where no given cold utility reaches the condenser (``pulp_mill``'s
+  cooling water at the default 30 degC), the default ``CU`` takes it (review
+  finding 25).
+
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
