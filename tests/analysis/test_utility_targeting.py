@@ -640,3 +640,54 @@ def test_assisted_heat_transfer_gives_a_pockets_surplus_a_cold_utility():
     assert hot - cold == pytest.approx(
         float(target.hot_utility_target) - float(target.cold_utility_target)
     )
+
+
+def test_the_vertical_gcc_does_not_turn_on_a_rounding_residue():
+    # Review finding 14 (G-CORE/s20_vertical_float.py): no recovery, so the
+    # hot composite's top equals the cold utility target, but with a second
+    # cold utility it read 2849.9999999999995 against 2850.0. The exact
+    # comparison took the other branch: HPS got 0 of 1,850 kW, no warning,
+    # 55.48 against 73.98 $/h, and the area target raised.
+    def quantity(value, unit):
+        return {"value": value, "unit": unit}
+
+    def stream(name, supply, target, heat_flow):
+        return {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "heat_flow": quantity(heat_flow, "kW"),
+            "dt_cont": quantity(5.0, "delta_degC"),
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+
+    def utility(name, kind, supply, target):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "dt_cont": quantity(1.0, "delta_degC"),
+            "price": quantity(10.0, "$/MWh"),
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+
+    data = {
+        "streams": [
+            stream("H0", 95, 35, 200),
+            stream("H1", 95, 30, 2650),
+            stream("C0", 235, 295, 1850),
+        ],
+        "utilities": [
+            utility("HPS", "Hot", 450, 449),
+            utility("CW", "Cold", 10, 11),
+            utility("CU1", "Cold", 80, 81),
+        ],
+        "options": {"DIRECT_VERTICAL_GCC_ENABLED": True},
+    }
+
+    target = PinchProblem(data).target.direct_heat_integration()
+
+    hot = sum(float(u.heat_flow[0]) for u in target.hot_utilities)
+    assert hot == pytest.approx(1850.0)

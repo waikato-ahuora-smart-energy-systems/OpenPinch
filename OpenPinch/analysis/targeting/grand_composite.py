@@ -252,8 +252,12 @@ def get_GCC_with_vertical_heat_transfer(
     base = np.where(h_cold > hcc_max, h_cold - hcc_max, 0.0)
 
     cu_tar = h_net[-1]
+    # A hot composite that only rounds below the cold utility target is not
+    # below it: with no recovery its top equals the target, and the exact
+    # comparison sent the top row to the wrong branch (review finding 14).
+    below = (h_hot < cu_tar) & ~np.isclose(h_hot, cu_tar, rtol=1e-9, atol=tol)
     h_net_v = np.where(
-        h_hot < cu_tar,
+        below,
         cu_tar - h_hot,
         base,
     )
