@@ -309,10 +309,56 @@ def _target_site_utilities(
             unmet[j] += demand
     for k, q in stack:
         surplus[k] += q
+    # A site honours each utility's cap, as a process does: use beyond a
+    # hot utility's cap passes to the next hotter one, and surplus beyond a
+    # cold utility's cap to the next colder one (review finding 18).
+    unmet = _pass_over_caps(hot_utilities, unmet, idx, hotter_first=False)
+    surplus = _pass_over_caps(cold_utilities, surplus, idx, hotter_first=True)
     return (
         _apply_utility_duties(hot_utilities, tuple(unmet), idx=idx),
         _apply_utility_duties(cold_utilities, tuple(surplus), idx=idx),
     )
+
+
+def _pass_over_caps(
+    utilities: StreamCollection,
+    duties: list[float],
+    idx: int | None,
+    *,
+    hotter_first: bool,
+) -> list[float]:
+    """Move each utility's duty beyond its ``maximum_heat_flow`` on to the
+    next utility in line: for hot utilities the next hotter (which can serve
+    what a colder one could), for cold ones the next colder. What the last
+    one cannot take stays on it, and the unmet-utility warning reports it.
+    """
+    duties = list(duties)
+    order = sorted(
+        range(len(duties)),
+        key=lambda i: _level(utilities[i], idx),
+        reverse=hotter_first,
+    )
+    for position, i in enumerate(order[:-1]):
+        cap = _cap(utilities[i], idx)
+        if cap is not None and duties[i] > cap:
+            duties[order[position + 1]] += duties[i] - cap
+            duties[i] = cap
+    return duties
+
+
+def _level(utility, idx: int | None) -> float:
+    """A utility's temperature level: the mean of its supply and target."""
+    return 0.5 * (
+        float(utility.supply_temperature[idx]) + float(utility.target_temperature[idx])
+    )
+
+
+def _cap(utility, idx: int | None) -> float | None:
+    """A utility's finite ``maximum_heat_flow`` in the period, or ``None``."""
+    if utility.maximum_heat_flow is None:
+        return None
+    cap = StreamCollection._value_at_idx(utility._maximum_heat_flow, idx)
+    return float(cap) if np.isfinite(cap) else None
 
 
 def _utility_spans(utility, idx: int | None) -> list[tuple[float, float, float]]:
