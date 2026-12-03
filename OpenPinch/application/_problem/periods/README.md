@@ -21,7 +21,7 @@ module and its `_TargetRunSpec`.
 - Subdirectories: none.
 
 ## Invariants
-- `periods` must be one of `SUMMARY_PERIOD_MODES`; `selected` returns a deep copy of the cached results, or, when only an all-periods run has been made, every period's results as `all` does (review finding 61). [aggregation.py:summary_results]
+- `periods` must be one of `SUMMARY_PERIOD_MODES`; `selected` returns a deep copy of the cached results. [aggregation.py:summary_results]
 - Period outputs are ordered by the root zone's `period_ids`, not publication order. [aggregation.py:summary_results]
 - Weighted averaging needs identical target rows (keyed by scope, zone type, integration type, method, row type) in every period, with no duplicates. [aggregation.py:_aligned_target_groups]
 - A period without a heat pump or refrigeration row gets a zero-load row built from its own base row. [aggregation.py:_fill_zero_load_hpr_rows]

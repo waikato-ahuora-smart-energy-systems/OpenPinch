@@ -69,3 +69,40 @@ def test_exergy_takes_the_base_a_cogeneration_call_used():
     fresh, fresh_base = _base()
     alone = fresh.target.exergy(base_target=fresh_base).ETE
     assert float(after) == pytest.approx(float(alone))
+
+
+def test_validating_a_base_target_changes_nothing():
+    # Refrigerant screening validates a base outside a transaction: the
+    # zone's target must stay the enriched one its results describe
+    # (raised by the review of #614).
+    from OpenPinch.application._problem.targeting.provenance import (
+        resolve_target_selection,
+        validate_base_target,
+    )
+
+    problem, base = _base()
+    problem.target.cogeneration(base_target=base)
+    zone, _period = resolve_target_selection(problem, base)
+    enriched = zone.targets[base.type]
+
+    validate_base_target(problem, base, zone=None, period_id=None)
+
+    assert zone.targets[base.type] is enriched
+
+
+def test_one_base_serves_every_cogeneration_model_and_keeps_its_provenance():
+    # The guide's comparison of five models from one base; the base the
+    # caller holds is never stamped again.
+    problem, base = _base()
+    provenance = base.provenance
+
+    for model in (
+        "cogeneration",
+        "sun_smith_cogeneration",
+        "varbanov_small_turbine_cogeneration",
+        "varbanov_large_turbine_cogeneration",
+    ):
+        getattr(problem.target, model)(base_target=base)
+    problem.target.isentropic_cogeneration(efficiency=0.75, base_target=base)
+
+    assert base.provenance == provenance

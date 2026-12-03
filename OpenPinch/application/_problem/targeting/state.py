@@ -12,7 +12,12 @@ from ....domain.zone import Zone
 from ..arguments import split_runtime_and_configuration_options
 from .catalog import require_available
 from .execution import resolve_runtime_period_options, walk_zone_tree
-from .provenance import resolve_target_selection, stamp_targets
+from .provenance import (
+    BUILDS_ON_BASE_TARGET,
+    resolve_target_selection,
+    restore_base_target,
+    stamp_targets,
+)
 
 
 @dataclass(frozen=True)
@@ -155,6 +160,14 @@ def target_transaction(method):
         require_available("target." + surface)
         context = AnalysisExecutionContext.prepare(problem, kwargs)
         isolated = context.problem
+        if kwargs.get("base_target") is not None and surface in BUILDS_ON_BASE_TARGET:
+            restore_base_target(
+                isolated,
+                kwargs["base_target"],
+                zone=kwargs.get("zone"),
+                period_id=kwargs.get("period_id"),
+                options=kwargs.get("options"),
+            )
         previous = {
             id(target): target
             for zone in (

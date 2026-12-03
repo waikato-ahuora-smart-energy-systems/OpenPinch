@@ -79,3 +79,17 @@ def test_the_default_summary_after_an_all_periods_run_shows_every_period():
     pd.testing.assert_frame_equal(
         problem.summary_frame(), problem.summary_frame(include_periods=True)
     )
+
+
+def test_a_comparison_of_all_periods_runs_does_not_take_the_first_period():
+    # The fallback is for the reports: a comparison of two problems with
+    # all-period results only took the first period's row of each without
+    # a word (raised by the review of #614).
+    import pytest
+
+    base, other = _two_periods(), _two_periods()
+    base.target.all_periods.direct_heat_integration()
+    other.target.all_periods.direct_heat_integration()
+
+    with pytest.raises(RuntimeError, match="No target analysis"):
+        base.compare_to(other)

@@ -177,11 +177,38 @@ def validate_base_target(problem, target, *, zone, period_id, options=None):
         raise ValueError(
             "base_target must reference a current local target for this zone and period"
         )
-    # A post-processing call on this base (cogeneration, exergy) leaves its
-    # own result as the zone's target of the type; the base is put back so
-    # the next call on it starts from it (review finding 60).
-    selected.targets[target.type] = target
     return target.type
+
+
+def restore_base_target(problem, target, *, zone, period_id, options=None) -> None:
+    """Validate ``target`` and put a copy of it back as its zone's target of
+    its type.
+
+    A post-processing call on a base (cogeneration, exergy) leaves its own
+    result as that target, so the next call on the base would start from
+    the result (review finding 60). Only the target transaction does this,
+    on its isolated problem before it records the targets there, so the
+    copy is not stamped again; validation itself changes nothing (review of
+    #614).
+    """
+    validate_base_target(
+        problem, target, zone=zone, period_id=period_id, options=options
+    )
+    selected, _period = resolve_target_selection(problem, target, zone=zone)
+    selected.targets[target.type] = target.model_copy(deep=True)
+
+
+# Calls that build on a base_target's zone target of its type.
+BUILDS_ON_BASE_TARGET = frozenset(
+    {
+        "exergy",
+        "cogeneration",
+        "sun_smith_cogeneration",
+        "varbanov_small_turbine_cogeneration",
+        "varbanov_large_turbine_cogeneration",
+        "isentropic_cogeneration",
+    }
+)
 
 
 def _is_or_derives_from(current, base) -> bool:
