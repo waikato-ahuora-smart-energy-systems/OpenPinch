@@ -254,8 +254,11 @@ def get_GCC_with_vertical_heat_transfer(
     cu_tar = h_net[-1]
     # A hot composite that only rounds below the cold utility target is not
     # below it: with no recovery its top equals the target, and the exact
-    # comparison sent the top row to the wrong branch (review finding 14).
-    below = (h_hot < cu_tar) & ~np.isclose(h_hot, cu_tar, rtol=1e-9, atol=tol)
+    # comparison sent the top row to the wrong branch (review finding 14). The
+    # floor scales with the duties, so a sub-watt load stays a load.
+    below = (h_hot < cu_tar) & ~np.isclose(
+        h_hot, cu_tar, rtol=1e-9, atol=heat_resolution(h_hot, h_cold, h_net)
+    )
     h_net_v = np.where(
         below,
         cu_tar - h_hot,

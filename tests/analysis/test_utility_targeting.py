@@ -691,3 +691,23 @@ def test_the_vertical_gcc_does_not_turn_on_a_rounding_residue():
 
     hot = sum(float(u.heat_flow[0]) for u in target.hot_utilities)
     assert hot == pytest.approx(1850.0)
+
+
+def test_the_vertical_gcc_keeps_a_micro_duty_load():
+    # A fixed 1e-6 kW tolerance took a real sub-watt load for rounding
+    # (raised by the review of #619): the tolerance scales with the duties.
+    from OpenPinch.analysis.targeting.grand_composite import (
+        get_GCC_with_vertical_heat_transfer,
+    )
+    from OpenPinch.domain.enums import ProblemTableLabel
+
+    out = get_GCC_with_vertical_heat_transfer(
+        np.array([200.0, 100.0]),
+        h_cold=np.array([5e-7, 1e-6]),
+        h_hot=np.array([5e-7, 0.0]),
+        h_net=np.array([0.0, 1e-6]),
+    )
+
+    np.testing.assert_allclose(
+        out["updates"][ProblemTableLabel.H_NET_V], [5e-7, 1e-6], rtol=1e-9
+    )
