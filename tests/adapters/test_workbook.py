@@ -787,3 +787,32 @@ def test_outdated_excel_engine_error_is_unchanged(monkeypatch):
         get_problem_from_excel("case.xlsx")
 
     assert exc_info.value is outdated
+
+
+def test_a_workbook_with_no_units_row_is_refused_not_short_a_stream(tmp_path: Path):
+    # With a header row and no units row the first stream was read as the
+    # units row and dropped without a word: 290 / 0 / 300 kW in place of
+    # 75 / 100 / 515 (review finding 54, G-APP/s15_more_input.py). A units
+    # row that holds numbers is data; the load fails, as the CSV route does.
+    head = ["zone", "name", "t_supply", "t_target", "heat_flow", "dt_cont", "htc"]
+    rows = [
+        ["Plant", "H1", 250, 40, 315, 5, 1],
+        ["Plant", "H2", 200, 80, 300, 5, 1],
+        ["Plant", "C1", 20, 180, 320, 5, 1],
+        ["Plant", "C2", 140, 230, 270, 5, 1],
+    ]
+    path = tmp_path / "no_units.xlsx"
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        pd.DataFrame([head, *rows]).to_excel(
+            xw, sheet_name="Stream Data", header=False, index=False
+        )
+        pd.DataFrame(
+            [
+                ["name", "type", "t_supply", "t_target", "dt_cont", "price", "htc"],
+                [None, None, "degC", "degC", "delta_degC", "$/MWh", "kW/m^2/K"],
+                ["Steam", "Hot", 260, 259, 5, 30, 5],
+            ]
+        ).to_excel(xw, sheet_name="Utility Data", header=False, index=False)
+
+    with pytest.raises(ValueError, match="units row"):
+        get_problem_from_excel(path)

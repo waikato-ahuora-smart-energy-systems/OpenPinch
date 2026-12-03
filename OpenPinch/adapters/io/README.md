@@ -23,6 +23,7 @@ Readers and writers that turn external problem sources (JSON, Excel workbooks, C
 - Columns are matched by header text through aliases; with no recognised header, the fixed column order is used and a `UserWarning` is issued. Two columns for one field raise `ValueError`. [tabular.py:_map_header_row] [tabular.py:problem_frame_from_sheet]
 - Degrees signs in units are replaced with `deg`. [tabular.py:get_column_names_and_units]
 - Table layout defaults: names row 0, units row 1, data from row 2 for problem tables; units row 2, data from row 4 for summaries. [csv.py:get_problem_from_csv] [csv.py:get_results_from_csv]
+- A problem table's units row that holds a number under a recognised column is a data row: the load raises `ValueError` ("the table has no units row") rather than drop the first stream or utility (review finding 54). [tabular.py:_refuse_data_as_units]
 - `zone`, `name` and `type` columns stay text in CSV input, so leading zeros survive. [csv.py:_parse_csv_with_units]
 - Stream names have dots replaced by dashes and numeric names prefixed (`S`, or `Z` for zones); two different names in one zone that normalise to the same name raise `ValueError`; exact duplicates are not rejected here; empty rows are dropped and a missing name becomes `S<n>`. Missing zones inherit the previous zone, defaulting to "Process Zone". [records.py:validate_stream_data]
 - Summary `degree_of_integration` is multiplied by 100 and `pinch_temp` is split on `;` into cold and hot temperatures. [tabular.py:_summary_field_data] [tabular.py:_parse_temp_pinch]
