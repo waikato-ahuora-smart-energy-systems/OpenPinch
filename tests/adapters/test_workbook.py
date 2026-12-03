@@ -875,3 +875,16 @@ def test_an_options_sheet_cell_can_hold_a_list(tmp_path: Path):
         "PROBLEM_PERIOD_WEIGHTS": [0.75, 0.25],
     }
     Configuration(options=options)
+
+
+def test_an_options_sheet_cell_can_hold_json(tmp_path: Path):
+    # A dict option written as JSON ({"presolve": true}) did not parse as a
+    # Python literal and stayed text (raised by the review of #613).
+    options = wkbook_to_json._parse_options_sheet(
+        _options_workbook(
+            tmp_path / "json.xlsx",
+            [["HENS_SOLVER_OPTIONS_PDM", '{"presolve": true, "time_limit": 30}']],
+        )
+    )
+
+    assert options == {"HENS_SOLVER_OPTIONS_PDM": {"presolve": True, "time_limit": 30}}
