@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
+from ....contracts.input import _is_missing_value
 from ....domain.analysis import AnalysisProvenance
 from .execution import resolve_runtime_period_options, walk_zone_tree
 
@@ -29,10 +31,30 @@ def canonical_json(value) -> str:
     return json.dumps(value, sort_keys=True, default=_json_default, allow_nan=False)
 
 
+def _absent_as_none(value):
+    """The input with each value the contract takes as not given (NaN, or a
+    value object whose magnitude is NaN) as ``None``: a blank table cell
+    arrives as NaN, which JSON cannot hold (review finding 55)."""
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    if isinstance(value, dict):
+        if _is_missing_value(value) and "value" in value:
+            return None
+        return {key: _absent_as_none(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_absent_as_none(item) for item in value]
+    return value
+
+
+def _plain_inputs(data):
+    """The stored input as plain JSON types, NaN kept for ``_absent_as_none``."""
+    return json.loads(json.dumps(data, default=_json_default))
+
+
 def input_fingerprint(problem) -> str:
     root = problem._master_zone
     payload = {
-        "inputs": problem._problem_data,
+        "inputs": _absent_as_none(_plain_inputs(problem._problem_data)),
         "project_name": problem.project_name,
         "zones": []
         if root is None
