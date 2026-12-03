@@ -578,3 +578,65 @@ def test_assisted_heat_transfer_utilities_close_the_energy_balance(case):
     assert hot - cold == pytest.approx(
         target.hot_utility_target - target.cold_utility_target, abs=1e-6 * scale
     )
+
+
+def test_assisted_heat_transfer_gives_a_pockets_surplus_a_cold_utility():
+    # Review finding 13 (G-CORE/s41_assisted_pocket_above_pinch.py): H1
+    # gives 1,600 kW at 260 to 180 degC in a pocket above the pinch. Assisted
+    # heat transfer sends that surplus to cold utility, but the cold utility
+    # segment began at the cold pinch, where the profile is flat, so none of
+    # the 1,800 kW cold target was assigned (2,800 kW hot, 28 against 10 $/h).
+    def quantity(value, unit):
+        return {"value": value, "unit": unit}
+
+    def stream(name, supply, target, heat_flow):
+        return {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "heat_flow": quantity(heat_flow, "kW"),
+            "dt_cont": quantity(5.0, "delta_degC"),
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+
+    def utility(name, kind, supply, target):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "dt_cont": quantity(1.0, "delta_degC"),
+            "price": quantity(10.0, "$/MWh"),
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+
+    data = {
+        "streams": [
+            stream("H0", 260, 180, 1600),
+            stream("H1", 90, 40, 500),
+            stream("C0", 100, 160, 1200),
+            stream("C1", 250, 300, 1000),
+            stream("C2", 30, 60, 900),
+        ],
+        "utilities": [
+            utility("HPS", "Hot", 350, 349),
+            utility("LPS", "Hot", 130, 129),
+            utility("LPgen", "Cold", 150, 151),
+            utility("CW", "Cold", 15, 20),
+        ],
+        "options": {"DIRECT_ASSISTED_HT_ENABLED": True},
+    }
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        target = PinchProblem(data).target.direct_heat_integration()
+
+    # The pocket is serviced by utilities, not recovered: the utilities
+    # carry 1,800 kW more each way than the targets, and balance as they do.
+    hot = sum(float(u.heat_flow[0]) for u in target.hot_utilities)
+    cold = sum(float(u.heat_flow[0]) for u in target.cold_utilities)
+    assert cold == pytest.approx(1800.0)
+    assert hot - cold == pytest.approx(
+        float(target.hot_utility_target) - float(target.cold_utility_target)
+    )

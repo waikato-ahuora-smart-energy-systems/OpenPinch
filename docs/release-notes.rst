@@ -130,6 +130,14 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- ``DIRECT_ASSISTED_HT_ENABLED`` gives a pocket's surplus above the pinch
+  a cold utility. The cold utilities were assigned from the cold pinch down,
+  where the profile is flat, so a pocket's 1,600 kW at 260 to 180 degC met
+  none of the 1,800 kW it put on the cold utilities: 2,800 kW of hot
+  utility and none of cold, and the area target then raised. The cold
+  segment now starts where the surplus profile does, as the hot segment
+  already ran on to a pocket below the pinch; the steam raised at 150 degC
+  takes the 1,600 kW (review finding 13).
 - Changed default: a Region, Community or outer Site takes each child
   Site's Total Site result. It built its indirect target from each child
   Site's pooled direct integration target, as if a site's processes could

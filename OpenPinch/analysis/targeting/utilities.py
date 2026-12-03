@@ -290,13 +290,18 @@ def _calculate_assigned_utility_duties(
     # the demand profile that has any, so the utility balance closes. Without
     # such a pocket the profile is flat there and nothing changes; a residue
     # below 1 W (or a millionth of the profile) is rounding, not demand.
+    # The same holds for a pocket above the pinch whose surplus still needs
+    # cold utility: the cold segment starts at the first row of the surplus
+    # profile that has any (review finding 13).
+    threshold = max(_UNMET_DEMAND_ABS_TOL, 1e-6 * float(np.max(H_vals, initial=0.0)))
     if is_hot_ut:
-        threshold = max(
-            _UNMET_DEMAND_ABS_TOL, 1e-6 * float(np.max(H_vals, initial=0.0))
-        )
         loaded = np.flatnonzero(H_vals > threshold)
         if loaded.size:
             pinch_row = min(max(pinch_row, int(loaded[-1]) + 1), len(H_vals) - 1)
+    else:
+        loaded = np.flatnonzero(H_vals > threshold)
+        if loaded.size:
+            pinch_row = max(min(pinch_row, int(loaded[0]) - 1), 0)
     if is_hot_ut:
         T_segment = T_vals[: pinch_row + 1]
         H_segment = H_vals[: pinch_row + 1]
