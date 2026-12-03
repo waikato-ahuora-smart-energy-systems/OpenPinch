@@ -369,7 +369,8 @@ def _pass_over_caps(
 
 def _receivers(i, spans, utilities, cold_side: bool) -> list[int]:
     """The utilities that can serve what utility ``i`` served: given ones
-    that dominate it, nearest first, then generated backups."""
+    with its profile or that dominate it, nearest first, then generated
+    backups."""
     low_i, high_i = spans[i]
     given = [
         k
@@ -377,9 +378,17 @@ def _receivers(i, spans, utilities, cold_side: bool) -> list[int]:
         if k != i
         and not is_default_utility(utilities[k])
         and (
-            spans[k][1] <= low_i + _LEVEL_TOL
-            if cold_side
-            else spans[k][0] >= high_i - _LEVEL_TOL
+            # The same profile replaces it exactly (raised by the review of
+            # #623); otherwise the receiver must lie wholly beyond it.
+            (
+                abs(spans[k][0] - low_i) <= _LEVEL_TOL
+                and abs(spans[k][1] - high_i) <= _LEVEL_TOL
+            )
+            or (
+                spans[k][1] <= low_i + _LEVEL_TOL
+                if cold_side
+                else spans[k][0] >= high_i - _LEVEL_TOL
+            )
         )
     ]
     given.sort(key=lambda k: -spans[k][1] if cold_side else spans[k][0])

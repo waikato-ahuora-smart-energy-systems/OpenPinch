@@ -6,7 +6,8 @@ did not, so a process design could take 440 kW of a utility capped at
 finding 53). A utility's duty in a period, over every exchanger and every
 slice it is cut into (stream-end and staged duties together), is at most
 its cap. Only a finite cap adds an equation, so a model with none is built
-exactly as before.
+exactly as before. A site model leaves caps to its utility balance, which
+reads them as import capacity.
 """
 
 from __future__ import annotations
@@ -25,6 +26,12 @@ def set_utility_cap_equations(owner) -> None:
 
     arrays = getattr(owner, "solver_arrays", None)
     if arrays is None:
+        return
+    # On a site a cap is the level's import capacity: the site utility
+    # balance bounds imports apart from generation and use, and steam raised
+    # by one process may run through the level to another's heaters
+    # (raised by the review of #623).
+    if getattr(owner, "site_utilities", None) is not None:
         return
     slices = utility_slices(arrays)
     for side, axis, key in (

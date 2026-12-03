@@ -117,11 +117,12 @@ def test_a_process_design_holds_a_capped_utility_to_its_cap(placement):
 @pytest.mark.solver
 def test_a_site_design_with_every_hot_utility_capped_has_a_network():
     # The site balance enforces the caps; with the process designs ignoring
-    # them it had no solution and the design raised.
+    # them it had no solution and the design raised. On a site a cap is the
+    # level's import capacity: steam raised by one process may run through
+    # the level to another (raised by the review of #623).
     view = _site().design.total_site_heat_exchanger_network(width=1, depth=1)
 
-    duties = _hot_utility_duties(view.selected_network)
-    for name in ("Hot Utility.HPS", "Hot Utility.MPS", "Hot Utility.LPS"):
-        assert duties.get(name, 0.0) <= 50.0 * (1 + 1e-6)
-    # The backup takes the rest of the site's 440 kW.
-    assert sum(duties.values()) == pytest.approx(440.0, rel=1e-6)
+    balances = view.selected_network.site["site_utility_balance"]["balances"]
+    imported = {row["level"]: row["imported"] for row in balances}
+    for level in ("HPS", "MPS", "LPS"):
+        assert imported[level] <= 50.0 * (1 + 1e-6)

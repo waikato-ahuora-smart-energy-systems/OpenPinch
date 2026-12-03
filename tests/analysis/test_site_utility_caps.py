@@ -143,3 +143,35 @@ def test_overflow_goes_only_to_a_utility_that_can_serve_its_temperatures():
     duties = _pass_over_caps(utilities, [300.0, 0.0], None, hotter_first=False)
 
     assert duties == [300.0, 0.0]
+
+
+def test_overflow_goes_to_a_utility_with_the_same_profile():
+    # Two levels at 150 to 149.9 degC, one capped: the other replaces it
+    # exactly, but the rule wanted its lowest temperature at or above the
+    # capped one's highest (raised by the review of #623).
+    from OpenPinch.analysis.targeting.indirect import _pass_over_caps
+    from OpenPinch.domain.stream import Stream
+    from OpenPinch.domain.stream_collection import StreamCollection
+
+    capped = Stream(
+        name="MPS1",
+        supply_temperature=150.0,
+        target_temperature=149.9,
+        heat_flow=1.0,
+        maximum_heat_flow=100.0,
+        is_process_stream=False,
+    )
+    twin = Stream(
+        name="MPS2",
+        supply_temperature=150.0,
+        target_temperature=149.9,
+        heat_flow=1.0,
+        is_process_stream=False,
+    )
+    utilities = StreamCollection()
+    utilities.add(capped)
+    utilities.add(twin)
+
+    duties = _pass_over_caps(utilities, [200.0, 100.0], None, hotter_first=False)
+
+    assert duties == [100.0, 200.0]
