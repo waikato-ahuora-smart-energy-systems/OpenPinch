@@ -323,7 +323,9 @@ no heat pump and changes nothing in the problem:
    )
 
 A heat pump walks the sink profile (``H_NET_COLD``) up from the pinch;
-``is_refrigeration=True`` walks the source profile (``H_NET_HOT``) down from it.
+``is_refrigeration=True`` walks the source profile (``H_NET_HOT``) up from its
+cold end. Both targets take the coldest share of their profile, so a load
+fraction counts from the cold end in both.
 The slope at each vertex is the shifted-temperature change per unit load
 fraction. Each vertex has a ``kind``:
 
@@ -336,7 +338,9 @@ fraction. Each vertex has a ``kind``:
 
 A heat pump sized up to a step or steepening kink condenses below it; one sized
 past it condenses across the step. ``logical_load_fractions`` lists the step and
-steepens vertices in profile order, followed by 1.0. The fractions are exact,
+steepens vertices in profile order, followed by 1.0. For refrigeration it lists
+the step and flattens vertices: walking up from the cold end, a flattening
+kink ends a steep cold tail, such as a freezer below a chilled product. The fractions are exact,
 not rounded, so passing one as ``load_fraction`` sizes the target to the kink.
 
 ``HprLoadKinksResult`` is frozen and contains ``scope``, canonical
