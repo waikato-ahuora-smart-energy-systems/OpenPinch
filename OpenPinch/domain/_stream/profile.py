@@ -151,13 +151,12 @@ def validate_segments(
         if not np.isfinite(htc).all() or np.any(htc <= tolerance):
             raise ValueError(f"Segment {index + 1} HTC must be positive and finite.")
         delta = target - supply
-        # A margin over the threshold: shifting by a contribution rounds a
-        # span that only just clears it back under it in the cascade.
-        if np.any(np.abs(delta) <= minimum_span * (1.0 + 1e-6)):
+        # A span of exactly the minimum, rounded by a subtraction, passes.
+        if np.any(np.abs(delta) < minimum_span * (1.0 - 1e-9)):
             raise ValueError(
                 f"Segment {index + 1} must span a non-zero temperature range "
-                f"(more than {minimum_span:g} K, the least the cascade counts; "
-                "give a latent segment at least THERMAL_DT_PHASE_CHANGE)."
+                f"(at least {minimum_span:g} K, for the targeting grid's "
+                "resolution; give a latent segment THERMAL_DT_PHASE_CHANGE)."
             )
         signs = np.sign(delta)
         if not np.all(signs == signs[0]):

@@ -227,7 +227,7 @@ def detached(segment, *, segment_type: type):
 
 def validate(parent, segments: tuple) -> None:
     """Validate child ordering, continuity, direction, and period shape."""
-    from ...domain.configuration import INTERVAL_SPAN_TOL, tol
+    from ...domain.configuration import MIN_SEGMENT_SPAN, tol
     from .profile import validate_segments
 
     validate_segments(
@@ -235,7 +235,7 @@ def validate(parent, segments: tuple) -> None:
         parent_num_periods=parent._num_periods,
         tolerance=tol,
         allow_targeting_duties=parent._allow_targeting_segment_duties,
-        minimum_span=INTERVAL_SPAN_TOL,
+        minimum_span=MIN_SEGMENT_SPAN,
     )
 
 

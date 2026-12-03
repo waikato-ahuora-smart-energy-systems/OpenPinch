@@ -37,10 +37,6 @@ __all__ = [
 ################################################################################
 
 
-# Rounding allowance for a stream that covers an interval end to end.
-_COVER_TOL = 1e-9
-
-
 def get_process_heat_cascade(
     hot_streams: StreamCollection = None,
     cold_streams: StreamCollection = None,
@@ -422,9 +418,13 @@ def _sum_mcp_between_temperature_boundaries(
     # that covers the whole of it is in it however narrow it is. A segment
     # split by another stream's end into intervals narrower than the
     # tolerance was in none of them (raised by the review of #622).
+    # The allowance follows the grid: the ordinary grid rounds temperatures
+    # to six decimals, the precise one not at all, and strict overlap holds
+    # there (raised again by the review of #622).
+    cover_tolerance = interval_tolerance / 10.0
     covers = (
-        (t_max[np.newaxis, :] >= upper_bounds[:, np.newaxis] - _COVER_TOL)
-        & (t_min[np.newaxis, :] <= lower_bounds[:, np.newaxis] + _COVER_TOL)
+        (t_max[np.newaxis, :] >= upper_bounds[:, np.newaxis] - cover_tolerance)
+        & (t_min[np.newaxis, :] <= lower_bounds[:, np.newaxis] + cover_tolerance)
         & (upper_bounds > lower_bounds)[:, np.newaxis]
     )
     active |= covers

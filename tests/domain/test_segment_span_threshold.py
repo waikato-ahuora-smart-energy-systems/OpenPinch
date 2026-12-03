@@ -43,10 +43,12 @@ def _steam(plateau: float) -> dict:
     }
 
 
-@pytest.mark.parametrize("plateau", [5e-6, 1e-5])
-def test_a_segment_too_narrow_for_the_cascade_is_refused(plateau):
-    # 1e-5 K exactly passed validation at 1.00000000003e-5 and lost its duty
-    # once the shift by the contribution rounded it under the threshold.
+@pytest.mark.parametrize("plateau", [5e-6, 1e-5, 2e-4])
+def test_a_segment_too_narrow_for_the_grid_is_refused(plateau):
+    # The canonical grid rounds temperatures to six decimals, so a segment
+    # narrower than 1e-3 K is laid over a grid span that can differ from it
+    # by several percent: 1.46e-5 K counted 1,277 kW for 1,250 (raised by
+    # the review of #622). Below 1e-5 K its duty simply vanished.
     with pytest.raises(ValueError, match="non-zero temperature range"):
         PinchProblem(
             {
@@ -64,6 +66,48 @@ def test_a_segment_too_narrow_for_the_cascade_is_refused(plateau):
                 "utilities": [],
             }
         )
+
+
+@pytest.mark.parametrize(
+    "split",
+    [
+        # Another stream's end 4e-6 K below the segment's top left an
+        # interval narrower than the cascade's 1e-5 K overlap test, and the
+        # segment's share of it was dropped (raised by the review of #622).
+        100.001996,
+        # Not on the six-decimal grid: the interval's bound is rounded.
+        100.0019962,
+    ],
+)
+def test_a_segment_split_by_another_streams_end_keeps_its_duty(split):
+    hot = _steam(2e-3)
+    hot["dt_cont"] = _value(0.0, "delta_degC")
+    hot["segments"][0]["t_target"] = _value(100.002, "degC")
+    hot["segments"][1]["t_supply"] = _value(100.002, "degC")
+    hot["segments"][1]["t_target"] = _value(100.0, "degC")
+    hot["segments"][2]["t_supply"] = _value(100.0, "degC")
+    target = PinchProblem(
+        {
+            "streams": [
+                hot,
+                {
+                    "zone": "P",
+                    "name": "C1",
+                    "t_supply": 20,
+                    "t_target": split,
+                    "heat_flow": 500,
+                    "dt_cont": 0,
+                },
+            ],
+            "utilities": [],
+        }
+    ).target.direct_heat_integration()
+
+    from OpenPinch.domain.enums import ProblemTableLabel
+
+    assert float(target.pt[ProblemTableLabel.H_HOT][0]) == pytest.approx(
+        1250.0, rel=1e-6
+    )
 
 
 def test_a_segmented_streams_contribution_and_coefficient_reach_its_segments():
@@ -89,39 +133,6 @@ def test_a_segmented_streams_contribution_and_coefficient_reach_its_segments():
 
     assert [float(s.delta_t_contribution) for s in stream.segments] == [5.0, 5.0]
     assert [float(s.heat_transfer_coefficient) for s in stream.segments] == [2.0, 2.0]
-
-
-def test_a_segment_split_by_another_streams_end_keeps_its_duty():
-    # A 15e-6 K latent segment passes validation, but a cold stream ending
-    # inside it at 100.000008 degC split it into two intervals narrower than
-    # the cascade's 1e-5 K overlap test, and both dropped it: the segment is
-    # counted in every interval it covers (raised by the review of #622).
-    hot = _steam(15e-6)
-    hot["dt_cont"] = _value(0.0, "delta_degC")
-    hot["segments"][1]["t_target"] = _value(100.0, "degC")
-    hot["segments"][1]["t_supply"] = _value(100.000015, "degC")
-    hot["segments"][0]["t_target"] = _value(100.000015, "degC")
-    hot["segments"][2]["t_supply"] = _value(100.0, "degC")
-    target = PinchProblem(
-        {
-            "streams": [
-                hot,
-                {
-                    "zone": "P",
-                    "name": "C1",
-                    "t_supply": 20,
-                    "t_target": 100.000008,
-                    "heat_flow": 500,
-                    "dt_cont": 0,
-                },
-            ],
-            "utilities": [],
-        }
-    ).target.direct_heat_integration()
-
-    from OpenPinch.domain.enums import ProblemTableLabel
-
-    assert float(target.pt[ProblemTableLabel.H_HOT][0]) == pytest.approx(1250.0)
 
 
 def test_a_none_argument_leaves_the_segments_their_own_values():

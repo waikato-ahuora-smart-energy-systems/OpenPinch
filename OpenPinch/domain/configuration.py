@@ -24,10 +24,14 @@ tol: float = 1e-6
 # zero and balance tests on heat flows use this tolerance relative to the
 # problem's largest heat flow.
 DUTY_RTOL: float = 1e-6
-# The least temperature span the cascade counts a stream over in an interval;
-# a segment spanning no more is refused, so its duty cannot vanish from the
-# cascade (review finding 17).
+# The least temperature span the cascade counts a stream over in an interval
+# it does not cover end to end (review finding 17).
 INTERVAL_SPAN_TOL: float = 10 * tol
+# The least span of a stream segment. The canonical grid rounds temperatures
+# to six decimals, so a narrower segment's grid span can differ from its own
+# by more than 0.1 % of its duty; below 1e-5 K its duty vanished (review
+# finding 17 and the review of #622).
+MIN_SEGMENT_SPAN: float = 1e-3
 T_CRIT: float = 373.9  # C
 ACTIVATE_TIMING = False
 LOG_TIMING = False
