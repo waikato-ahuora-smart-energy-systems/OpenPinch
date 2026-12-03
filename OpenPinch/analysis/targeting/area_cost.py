@@ -300,6 +300,12 @@ def _count_crossing_ranges(
         | ((t_min >= T_low - tol) & (t_min < T_high - tol))
         | ((t_min < T_low - tol) & (t_max > T_high + tol))
     )
+    # A stream that carries no duty in the period, or is inactive, needs no
+    # exchanger: it added a unit (review finding 15).
+    carries = numeric.active & (
+        np.abs(numeric.heat_flow) > heat_resolution(numeric.heat_flow)
+    )
+    crossings &= carries[:, np.newaxis]
     return sum(
         int(np.unique(numeric.parent_index[crossings[:, interval]]).size)
         for interval in range(crossings.shape[1])

@@ -130,6 +130,11 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- The minimum number of units no longer counts a stream that carries no
+  duty: one at 0 kW in a period (a stream off in one period of a
+  multiperiod case), or with ``"active": false``, added a unit, 3 against
+  2 on the review's case, for 17.6 % more capital and 8.5 % more total
+  cost (review finding 15).
 - ``DIRECT_VERTICAL_GCC_ENABLED`` no longer gives the hot utility nothing on
   a problem with no heat recovery. An exact comparison of the hot
   composite's top with the cold utility target took the wrong branch when
