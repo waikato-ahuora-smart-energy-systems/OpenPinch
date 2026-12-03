@@ -313,3 +313,29 @@ def test_dependabot_watches_actions_and_the_uv_lock():
     assert "target-branch" not in updates["uv"]
     # Version updates must not widen the dependency ranges users install with.
     assert updates["uv"]["versioning-strategy"] == "lockfile-only"
+
+
+def test_a_failed_dependency_audit_cannot_fail_the_ci_run():
+    # The audit is informational, outside CI OK, but a failed job still
+    # failed the run: run 47025880637 on develop (audit timed out, CI OK
+    # green) concluded "failure". release.yml calls ci.yml, and a called
+    # workflow that fails fails its caller's job, so `plan` (needs: ci)
+    # would skip and the release would not publish (review finding 70).
+    # The audit step may fail without failing its job, and a later step
+    # says so on the run as a warning; failing the job would fail the run,
+    # and continue-on-error on the job would report it to CI OK as success.
+    audit = workflow("ci.yml")["jobs"]["audit"]
+    steps = audit["steps"]
+    check = next(step for step in steps if "pip-audit" in step.get("run", ""))
+    after = steps[steps.index(check) + 1 :]
+
+    assert check.get("continue-on-error") == "true"
+    assert "continue-on-error" not in audit
+    # Run 47025880637's audit was cut off by the job's own timeout, which
+    # fails the job whatever its steps allow: the step times out first.
+    assert int(check["timeout-minutes"]) < int(audit["timeout-minutes"])
+    assert any(
+        f"steps.{check['id']}.outcome" in step.get("if", "")
+        and "::warning" in step.get("run", "")
+        for step in after
+    )

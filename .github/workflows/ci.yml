@@ -529,12 +529,24 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
+      # A failed job failed the run, and release.yml calls this workflow, so
+      # a failed audit blocked the release (review finding 70): the audit
+      # step may fail without failing the job, and the next step says so.
       - name: Audit every locked package against known advisories
+        id: pip-audit
+        continue-on-error: true
+        # Inside the job's own limit: a job that times out fails the run.
+        timeout-minutes: 7
         run: |
           uv export --frozen --all-groups --all-extras --no-emit-project \
             --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
           uvx --from pip-audit==2.9.0 pip-audit --disable-pip --require-hashes \
             -r "$RUNNER_TEMP/requirements.txt"
+      - name: Report a failed audit
+        if: ${{ steps.pip-audit.outcome != 'success' }}
+        run: |
+          echo "::warning title=Dependency audit::The dependency audit did not pass (${{ steps.pip-audit.outcome }}); see its step log."
+          echo "- Dependency audit: ${{ steps.pip-audit.outcome }}" >> "$GITHUB_STEP_SUMMARY"
 
   ci-ok:
     # A distinct name for main-bound runs: a push to develop and a PR from
