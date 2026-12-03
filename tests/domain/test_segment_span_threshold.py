@@ -89,3 +89,69 @@ def test_a_segmented_streams_contribution_and_coefficient_reach_its_segments():
 
     assert [float(s.delta_t_contribution) for s in stream.segments] == [5.0, 5.0]
     assert [float(s.heat_transfer_coefficient) for s in stream.segments] == [2.0, 2.0]
+
+
+def test_a_segment_split_by_another_streams_end_keeps_its_duty():
+    # A 15e-6 K latent segment passes validation, but a cold stream ending
+    # inside it at 100.000008 degC split it into two intervals narrower than
+    # the cascade's 1e-5 K overlap test, and both dropped it: the segment is
+    # counted in every interval it covers (raised by the review of #622).
+    hot = _steam(15e-6)
+    hot["dt_cont"] = _value(0.0, "delta_degC")
+    hot["segments"][1]["t_target"] = _value(100.0, "degC")
+    hot["segments"][1]["t_supply"] = _value(100.000015, "degC")
+    hot["segments"][0]["t_target"] = _value(100.000015, "degC")
+    hot["segments"][2]["t_supply"] = _value(100.0, "degC")
+    target = PinchProblem(
+        {
+            "streams": [
+                hot,
+                {
+                    "zone": "P",
+                    "name": "C1",
+                    "t_supply": 20,
+                    "t_target": 100.000008,
+                    "heat_flow": 500,
+                    "dt_cont": 0,
+                },
+            ],
+            "utilities": [],
+        }
+    ).target.direct_heat_integration()
+
+    from OpenPinch.domain.enums import ProblemTableLabel
+
+    assert float(target.pt[ProblemTableLabel.H_HOT][0]) == pytest.approx(1250.0)
+
+
+def test_a_none_argument_leaves_the_segments_their_own_values():
+    # None means not given, as on a flat stream; it overwrote every
+    # segment's coefficient and the profile was refused (raised by the
+    # review of #622).
+    from OpenPinch.domain._stream.segment import StreamSegment
+    from OpenPinch.domain.stream import Stream
+
+    stream = Stream(
+        name="H1",
+        segments=[
+            StreamSegment(
+                supply_temperature=200.0,
+                target_temperature=150.0,
+                heat_flow=100.0,
+                delta_t_contribution=3.0,
+                heat_transfer_coefficient=4.0,
+            ),
+            StreamSegment(
+                supply_temperature=150.0,
+                target_temperature=100.0,
+                heat_flow=50.0,
+                delta_t_contribution=3.0,
+                heat_transfer_coefficient=4.0,
+            ),
+        ],
+        delta_t_contribution=None,
+        heat_transfer_coefficient=None,
+    )
+
+    assert [float(s.delta_t_contribution) for s in stream.segments] == [3.0, 3.0]
+    assert [float(s.heat_transfer_coefficient) for s in stream.segments] == [4.0, 4.0]

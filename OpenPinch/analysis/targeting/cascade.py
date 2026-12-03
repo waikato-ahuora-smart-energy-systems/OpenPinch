@@ -37,6 +37,10 @@ __all__ = [
 ################################################################################
 
 
+# Rounding allowance for a stream that covers an interval end to end.
+_COVER_TOL = 1e-9
+
+
 def get_process_heat_cascade(
     hot_streams: StreamCollection = None,
     cold_streams: StreamCollection = None,
@@ -414,6 +418,16 @@ def _sum_mcp_between_temperature_boundaries(
     active = (
         t_max[np.newaxis, :] > lower_bounds[:, np.newaxis] + interval_tolerance
     ) & (t_min[np.newaxis, :] < upper_bounds[:, np.newaxis] - interval_tolerance)
+    # The tolerance keeps out a stream that only touches an interval; one
+    # that covers the whole of it is in it however narrow it is. A segment
+    # split by another stream's end into intervals narrower than the
+    # tolerance was in none of them (raised by the review of #622).
+    covers = (
+        (t_max[np.newaxis, :] >= upper_bounds[:, np.newaxis] - _COVER_TOL)
+        & (t_min[np.newaxis, :] <= lower_bounds[:, np.newaxis] + _COVER_TOL)
+        & (upper_bounds > lower_bounds)[:, np.newaxis]
+    )
+    active |= covers
 
     cp_array = np.empty(temperatures.size, dtype=float)
     rcp_array = np.empty(temperatures.size, dtype=float)

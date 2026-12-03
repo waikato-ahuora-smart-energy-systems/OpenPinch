@@ -77,8 +77,11 @@ class _ValueField(property):
 
 
 def _is_default_number(value, default: float) -> bool:
-    """Whether a constructor argument is its plain numeric default."""
-    return isinstance(value, (int, float)) and float(value) == default
+    """Whether a constructor argument is not given: ``None`` or its plain
+    numeric default."""
+    return value is None or (
+        isinstance(value, (int, float)) and float(value) == default
+    )
 
 
 class Stream:

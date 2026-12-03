@@ -136,7 +136,9 @@ Zones and targeting
   segment over 5e-6 K vanished: hot composite 250 kW instead of 1,250 and
   targets 250 / 0 instead of 0 / 750, with no warning. Both now use one
   threshold, and the refusal says to give a latent segment at least
-  ``THERMAL_DT_PHASE_CHANGE`` (review finding 17).
+  ``THERMAL_DT_PHASE_CHANGE``. The cascade also counts a stream in every
+  interval it covers, however narrow, so a segment split by another
+  stream's end keeps its duty (review finding 17).
 - ``Stream(..., segments=[...], delta_t_contribution=5,
   heat_transfer_coefficient=2)`` applies both to its segments, as it does
   the price; they came out at 0 and 1. The JSON input path was right
