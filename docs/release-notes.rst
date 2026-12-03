@@ -12,8 +12,9 @@ Heat exchanger network synthesis
   the problem is prepared, and the sweep scaled its contribution without
   moving it, so at a multiplier of 1.5 ``process_mvr``'s default HU (105 degC)
   could no longer heat its product to 100 degC and the design failed. A
-  default utility now moves with its contribution: ``process_mvr`` designs at
-  0.75, 1 and 1.5 (old P13, decided 2026-12-01).
+  default utility now moves with its own contribution and with the shifted
+  process end it was placed beyond: ``process_mvr`` designs at 0.75, 1 and
+  1.5 (old P13, decided 2026-12-01).
 - ``HENS_SITE_TIME_LIMIT`` bounds the whole site design again. Since 0.10.2
   a placed design started the design of the case's own levels after the
   sweep whatever the time left (at a 1 s limit it started at 13.9 s), and a

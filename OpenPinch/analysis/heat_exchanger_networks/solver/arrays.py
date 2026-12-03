@@ -475,18 +475,51 @@ def _solver_array_mapping(
     def utility_solver_target(stream: Stream, _record, n: int) -> float:
         return _utility_solver_target(stream, zone, period_idx=n)
 
-    def default_shift(stream: Stream, n: int) -> float:
-        """How far a default utility moves at this task's multiplier: it was
-        placed one contribution beyond the process when prepared, and its
-        contribution scales with the task's (old P13). The effective
-        contribution already holds the zone's multiplier, so it is the
-        placed one as it is (raised by the review of #609)."""
-        if not is_default_utility(stream):
-            return 0.0
-        placed = _value(
+    def placed_contribution(stream: Stream, n: int) -> float:
+        # The effective contribution already holds the zone's multiplier, so
+        # it is the one preparation used as it is (review of #609).
+        return _value(
             stream.effective_delta_t_contribution, "delta_degC", period_idx=n
         )
-        return temperature_contribution(stream, None, n) - placed
+
+    def process_end(items, n: int, *, hottest: bool, task: bool) -> float:
+        """The process's hottest shifted cold end or coldest shifted hot
+        end, at the task's contributions or at the placed ones."""
+        ends = []
+        for _, stream, record in items:
+            cont = (
+                temperature_contribution(stream, record, n)
+                if task
+                else placed_contribution(stream, n)
+            )
+            for attr in ("supply_temperature", "target_temperature"):
+                t = _value(getattr(stream, attr), temp_unit, period_idx=n)
+                ends.append(t + cont if hottest else t - cont)
+        if not ends:
+            return 0.0
+        return max(ends) if hottest else min(ends)
+
+    hot_utility_ids = {id(stream) for _, stream, _ in hot_utility_items}
+
+    def default_shift(stream: Stream, n: int) -> float:
+        """How far a default utility moves at this task's multiplier (old
+        P13): it was placed one contribution beyond the shifted process
+        end when prepared, so it follows that end's move and its own
+        contribution's growth (raised by the review of #609)."""
+        if not is_default_utility(stream):
+            return 0.0
+        own = temperature_contribution(stream, None, n) - placed_contribution(
+            stream, n
+        )
+        if id(stream) in hot_utility_ids:
+            moved = process_end(
+                cold_items, n, hottest=True, task=True
+            ) - process_end(cold_items, n, hottest=True, task=False)
+        else:
+            moved = process_end(
+                hot_items, n, hottest=False, task=False
+            ) - process_end(hot_items, n, hottest=False, task=True)
+        return own + moved
 
     def shifted(getter, sign: float):
         return lambda stream, record, n: (
