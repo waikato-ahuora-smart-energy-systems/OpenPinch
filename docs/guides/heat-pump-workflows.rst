@@ -761,7 +761,11 @@ only when the downstream study needs one:
 
 The map backend comes from ``tespy_target`` rather than current configuration.
 An explicit ``reference_capacity`` on the request overrides the winning useful
-duty; otherwise that duty is the fixed reference capacity. The returned schema
+duty; otherwise that duty is the fixed reference capacity. Likewise a request
+without ``motor_efficiency`` takes the target's (``HPR_ETA_MOTOR`` for a
+CoolProp vapour compression target), so the map's ``electric_power`` at the
+design point equals the target's electric work; a TESPy target maps shaft
+power (1.0). The returned schema
 contains active operating points only. OpenUtility or another MILP package can
 consume ``plain_json_data`` without importing OpenPinch.
 

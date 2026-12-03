@@ -266,6 +266,13 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A performance map made from a target carries the target's motor
+  efficiency. The request's ``motor_efficiency`` defaulted to 1.0, so a map
+  of a target with ``HPR_ETA_MOTOR`` 0.95 reported shaft power as electric
+  power: 58.98 kW at the design point where the target said 62.09 kW. A
+  request without ``motor_efficiency`` now takes the target's (kept in the
+  CoolProp simulation record's assumptions), and the two agree; an explicit
+  value still wins (review finding 36).
 - The results JSON of a heat pump or refrigeration target reloads.
   ``hpr_hot_streams`` and ``hpr_cold_streams`` were written as stream rows
   but read back only as live collections, so

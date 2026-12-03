@@ -422,6 +422,7 @@ jobs:
               tests/application/test_hpr_load_kinks.py
               tests/application/test_hpr_load_kinks_api.py
               tests/application/test_hpr_performance_map_accessor.py
+              tests/application/test_hpr_performance_map_motor.py
               tests/application/test_hpr_period_batch_boundaries.py
               tests/application/test_hpr_refrigerant_screen.py
           - shard: application-heat-pump-workflows
@@ -453,6 +454,7 @@ jobs:
               --ignore=tests/application/test_hpr_load_kinks.py
               --ignore=tests/application/test_hpr_load_kinks_api.py
               --ignore=tests/application/test_hpr_performance_map_accessor.py
+              --ignore=tests/application/test_hpr_performance_map_motor.py
               --ignore=tests/application/test_hpr_period_batch_boundaries.py
               --ignore=tests/application/test_hpr_refrigerant_screen.py
               --ignore=tests/application/test_hpr_residual_workflow.py

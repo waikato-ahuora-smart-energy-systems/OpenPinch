@@ -114,6 +114,7 @@ def build_coolprop_target_simulation_record(
             "saturation_anchor": "evaporation_dew_condensation_bubble",
             "candidate_solve_mode": "steady_state",
             "modeled_auxiliaries": [],
+            "motor_efficiency": float(getattr(args, "eta_motor", 1.0)),
             **_compressor_model_assumption(args),
         },
         loops=loops,
