@@ -152,6 +152,10 @@ def summary_results(
         raise ValueError(
             "periods must be one of: " + ", ".join(sorted(SUMMARY_PERIOD_MODES)) + "."
         )
+    if periods == "selected" and problem._results is None and problem._period_results:
+        # Only an all-periods run has been made: the default summary shows
+        # it, period by period (review finding 61).
+        periods = "all"
     if periods == "selected":
         if problem._results is None:
             raise RuntimeError(

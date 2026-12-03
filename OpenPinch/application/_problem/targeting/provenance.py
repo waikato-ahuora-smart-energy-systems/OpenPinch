@@ -172,12 +172,21 @@ def validate_base_target(problem, target, *, zone, period_id, options=None):
         or provenance.zone_address != selected.address
         or getattr(target, "period_idx", None) != runtime["period_idx"]
         or current is None
-        or current.provenance != provenance
+        or not _is_or_derives_from(current.provenance, provenance)
     ):
         raise ValueError(
             "base_target must reference a current local target for this zone and period"
         )
+    # A post-processing call on this base (cogeneration, exergy) leaves its
+    # own result as the zone's target of the type; the base is put back so
+    # the next call on it starts from it (review finding 60).
+    selected.targets[target.type] = target
     return target.type
+
+
+def _is_or_derives_from(current, base) -> bool:
+    """Whether ``current`` is ``base`` or a result computed from it."""
+    return current == base or base.identity in current.prerequisite_ids
 
 
 def stamp_targets(problem, surface: str, previous: dict[int, Any]) -> None:

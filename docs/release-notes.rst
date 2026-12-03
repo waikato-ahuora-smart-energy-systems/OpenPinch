@@ -309,6 +309,15 @@ Input
   a literal (``['base', 'peak']``), so a multiperiod case can be set up
   from a workbook. A CSV units row may hold text such as "-" under
   ``zone``, ``name`` and ``type``, as a workbook's may.
+- A ``base_target`` serves more than one call. After
+  ``cogeneration(base_target=base)`` a second cogeneration model, or
+  ``exergy(base_target=base)``, raised "base_target must reference a
+  current local target", so the cogeneration guide's comparison of five
+  models from one base failed (review finding 60).
+- After an all-periods run, ``summary_frame()``, ``metrics()``, ``report()``
+  and the ``report`` command show that run, period by period, as
+  ``include_periods=True`` does; they said no target had been run and
+  told the user to run what they just ran (review finding 61).
 
 Testing and CI
 ~~~~~~~~~~~~~~
