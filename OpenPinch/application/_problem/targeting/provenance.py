@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from copy import deepcopy
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
@@ -195,7 +196,28 @@ def restore_base_target(problem, target, *, zone, period_id, options=None) -> No
         problem, target, zone=zone, period_id=period_id, options=options
     )
     selected, _period = resolve_target_selection(problem, target, zone=zone)
-    selected.targets[target.type] = target.model_copy(deep=True)
+    # The problem's own copy, not the caller's object: a returned target is
+    # detached and may have been edited since (raised by the review of #614).
+    owned = getattr(problem, "_retained_base_targets", {}).get(
+        target.provenance.identity
+    )
+    if owned is not None:
+        selected.targets[target.type] = deepcopy(owned)
+    elif selected.targets[target.type].provenance != target.provenance:
+        raise ValueError(
+            "base_target must reference a current local target for this zone and period"
+        )
+
+
+def retain_base_target(problem, target) -> None:
+    """Keep the problem's own copy of a returned target, by its provenance
+    identity, for a later call that builds on it as a base."""
+    provenance = getattr(target, "provenance", None)
+    if provenance is None:
+        return
+    registry = dict(getattr(problem, "_retained_base_targets", {}))
+    registry[provenance.identity] = deepcopy(target)
+    problem._retained_base_targets = registry
 
 
 # Calls that build on a base_target's zone target of its type.

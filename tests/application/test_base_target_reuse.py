@@ -106,3 +106,17 @@ def test_one_base_serves_every_cogeneration_model_and_keeps_its_provenance():
     problem.target.isentropic_cogeneration(efficiency=0.75, base_target=base)
 
     assert base.provenance == provenance
+
+
+def test_a_base_edited_by_the_caller_is_not_what_a_call_builds_on():
+    # A returned target is detached and mutable; putting the caller's
+    # object back would build on its edits, not on what was solved (raised
+    # by the review of #614).
+    problem, base = _base()
+    first = problem.target.cogeneration(base_target=base).work_target
+    for utility in base.hot_utilities:
+        utility.heat_flow = 0.0
+
+    second = problem.target.cogeneration(base_target=base).work_target
+
+    assert float(second) == pytest.approx(float(first))

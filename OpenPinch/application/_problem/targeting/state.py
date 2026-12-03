@@ -16,6 +16,7 @@ from .provenance import (
     BUILDS_ON_BASE_TARGET,
     resolve_target_selection,
     restore_base_target,
+    retain_base_target,
     stamp_targets,
 )
 
@@ -126,6 +127,7 @@ def invalidate_analysis(problem) -> None:
     problem._last_target_run_spec = None
     problem._utility_placement_result = None
     problem._retained_hpr_targets = {}
+    problem._retained_base_targets = {}
 
 
 def target_transaction(method):
@@ -232,6 +234,7 @@ def target_transaction(method):
         from ...hpr_selection import retain_hpr_target
 
         retain_hpr_target(problem, detached)
+        retain_base_target(problem, result)
         return detached
 
     return execute
