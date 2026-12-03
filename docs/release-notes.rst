@@ -16,6 +16,16 @@ Utility placement
   0.202 kW/K for seven seeds in eight, and the eighth (0.212) says its runs
   disagree. ``"evaluation_limit_reached"`` still takes precedence (review
   finding 21).
+- Templates inferred from a case's own utilities (no counts given) are
+  ranked by temperature, bounded by the process, and count a utility as
+  isothermal within 1 K. They were ranked by name, so a utility called VHPS
+  became the coldest hot level at 159.7 degC and kept its 40 $/MWh; at a Site
+  their bounds were where the existing utilities sat, so four cold levels
+  ended at 19.97 to 20.01 degC with S = 0.890 kW/K (basic_pinch with six
+  utilities; now 0.074); and a 0.01 K isothermal test refused ``pulp_mill``
+  and ``zonal_site``, whose steam spans 0.1 or 1 K. ``crude_preheat_train``,
+  with one utility per side, still needs ``isothermal`` given (review finding
+  22).
 
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
