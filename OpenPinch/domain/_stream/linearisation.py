@@ -199,7 +199,8 @@ def _rdp(curve: np.array, epsilon: float) -> np.array:
     Linearize and simplify a curve using the Ramer-Douglas-Peucker (_rdp) algorithm.
 
     :param curve: Array of points (N, 2).
-    :param epsilon: Maximum allowed perpendicular distance for simplification
+    :param epsilon: Maximum allowed temperature difference from the chord at
+        the same heat, in the curve's temperature unit.
     :returns: Simplified array of points.
     """
     n = len(curve)
@@ -216,14 +217,24 @@ def _rdp(curve: np.array, epsilon: float) -> np.array:
         if line_length == 0:
             continue
 
-        # Get point with max distance from line
+        # Get the point furthest from the chord, in temperature: the
+        # distance in the heat-temperature plane mixed kW with K, so at small
+        # duties the tolerance was no temperature tolerance (review finding
+        # 16). A chord with no heat span keeps the perpendicular distance.
         for i in range(start + 1, end):
             point_vector = curve[i] - curve[start]
-            # Use a determinant form to avoid NumPy 2D cross deprecation.
-            cross_magnitude = (
-                line_vector[0] * point_vector[1] - line_vector[1] * point_vector[0]
-            )
-            distance = abs(cross_magnitude) / line_length
+            if abs(line_vector[0]) > np.finfo(float).eps * max(
+                1.0, abs(curve[start][0]), abs(curve[end][0])
+            ):
+                distance = abs(
+                    point_vector[1] - line_vector[1] * point_vector[0] / line_vector[0]
+                )
+            else:
+                # Use a determinant form to avoid NumPy 2D cross deprecation.
+                cross_magnitude = (
+                    line_vector[0] * point_vector[1] - line_vector[1] * point_vector[0]
+                )
+                distance = abs(cross_magnitude) / line_length
             if distance > dmax:
                 dmax = distance
                 index = i
@@ -298,12 +309,19 @@ def _refine_pw_points_for_heating_or_cooling(
 
     # Perform the optimisation
     res = minimize(fun=obj, x0=x0, constraints=nlc, args=args, method="SLSQP", tol=1e-6)
+    x = res.x
     refined_pw_points = np.vstack(
-        (args["first_point"], res.x.reshape(-1, 2), args["last_point"])
+        (args["first_point"], x.reshape(-1, 2), args["last_point"])
     )
+    # The search does not hold the heat coordinates in order: one that moves
+    # them past each other (or out of the profile) is no linearisation, and
+    # the simplified points stand (review finding 16).
+    if not (np.all(np.isfinite(x)) and np.all(np.diff(refined_pw_points[:, 0]) > 0.0)):
+        x = x0
+        refined_pw_points = pw_points
     if reversed_order:
         refined_pw_points = np.flipud(refined_pw_points)
-    return refined_pw_points, np.max(np.abs(delta_pw_and_data(res.x, args)))
+    return refined_pw_points, np.max(np.abs(delta_pw_and_data(x, args)))
 
 
 def _get_piecewise_breakpoints(
