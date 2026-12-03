@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from copy import deepcopy
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
@@ -172,12 +173,69 @@ def validate_base_target(problem, target, *, zone, period_id, options=None):
         or provenance.zone_address != selected.address
         or getattr(target, "period_idx", None) != runtime["period_idx"]
         or current is None
-        or current.provenance != provenance
+        or not _is_or_derives_from(current.provenance, provenance)
     ):
         raise ValueError(
             "base_target must reference a current local target for this zone and period"
         )
     return target.type
+
+
+def restore_base_target(problem, target, *, zone, period_id, options=None) -> None:
+    """Validate ``target`` and put a copy of it back as its zone's target of
+    its type.
+
+    A post-processing call on a base (cogeneration, exergy) leaves its own
+    result as that target, so the next call on the base would start from
+    the result (review finding 60). Only the target transaction does this,
+    on its isolated problem before it records the targets there, so the
+    copy is not stamped again; validation itself changes nothing (review of
+    #614).
+    """
+    validate_base_target(
+        problem, target, zone=zone, period_id=period_id, options=options
+    )
+    selected, _period = resolve_target_selection(problem, target, zone=zone)
+    # The problem's own copy, not the caller's object: a returned target is
+    # detached and may have been edited since (raised by the review of #614).
+    owned = getattr(problem, "_retained_base_targets", {}).get(
+        target.provenance.identity
+    )
+    if owned is not None:
+        selected.targets[target.type] = deepcopy(owned)
+    elif selected.targets[target.type].provenance != target.provenance:
+        raise ValueError(
+            "base_target must reference a current local target for this zone and period"
+        )
+
+
+def retain_base_target(problem, target) -> None:
+    """Keep the problem's own copy of a returned target, by its provenance
+    identity, for a later call that builds on it as a base."""
+    provenance = getattr(target, "provenance", None)
+    if provenance is None:
+        return
+    registry = dict(getattr(problem, "_retained_base_targets", {}))
+    registry[provenance.identity] = deepcopy(target)
+    problem._retained_base_targets = registry
+
+
+# Calls that build on a base_target's zone target of its type.
+BUILDS_ON_BASE_TARGET = frozenset(
+    {
+        "exergy",
+        "cogeneration",
+        "sun_smith_cogeneration",
+        "varbanov_small_turbine_cogeneration",
+        "varbanov_large_turbine_cogeneration",
+        "isentropic_cogeneration",
+    }
+)
+
+
+def _is_or_derives_from(current, base) -> bool:
+    """Whether ``current`` is ``base`` or a result computed from it."""
+    return current == base or base.identity in current.prerequisite_ids
 
 
 def stamp_targets(problem, surface: str, previous: dict[int, Any]) -> None:

@@ -5,6 +5,7 @@ Use-case orchestration for OpenPinch. `PinchProblem` loads, validates and prepar
 
 ## Interface
 - `PinchProblem` (`problem.py`): load, validate (`source_validation_report` reports on a source without raising), prepare, target (via accessors), summarise (`summary_frame`, `metrics`, `report`), export Excel, compare, update options and `dt_cont` multipliers, derive residual and utility-transfer cases, show the dashboard.
+- After an all-periods run alone, `summary_frame()`, `metrics()` and `report()` with no period flags show that run period by period, as `include_periods=True` does; `compare_to()` asks for the selected results and still refuses (review finding 61). [problem.py:PinchProblem._reporting_period_mode]
 - `PinchWorkspace` (`workspace.py`, in `__all__`): named cases, scenarios, active-case delegation, batches (`cases(...)`), comparison, bundle save and load.
 - `CaseBatchResult` (`workspace.py`): frozen dataclass of per-case `results` and `errors` mappings.
 - `run_command`, `run_command_json`, `MAX_BATCH_CASES`, `UnknownSessionError` (`commands.py`): engine commands over fresh problems or stored sessions; `run_command_json` is the Pyodide entry point.

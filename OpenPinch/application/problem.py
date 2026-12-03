@@ -117,6 +117,7 @@ class PinchProblem:
         self._master_zone = None
         self._process_components = {}
         self._retained_hpr_targets = {}
+        self._retained_base_targets = {}
         self._last_target_run_spec = None
         self._suspend_target_run_recording = False
         self._period_results = {}
@@ -395,6 +396,25 @@ class PinchProblem:
             return load_failure_report(error)
         return report
 
+    def _reporting_period_mode(
+        self, *, include_periods: bool, include_weighted_average: bool
+    ) -> str:
+        """The period mode of a summary, metrics or report: after an
+        all-periods run alone, that run period by period rather than an
+        error (review finding 61). A comparison asks for the selected
+        results and keeps refusing (review of #614)."""
+        if (
+            self._results is None
+            and self._period_results
+            and not include_periods
+            and not include_weighted_average
+        ):
+            return "all"
+        return _period_mode(
+            include_periods=include_periods,
+            include_weighted_average=include_weighted_average,
+        )
+
     def summary_frame(
         self,
         *,
@@ -404,7 +424,7 @@ class PinchProblem:
     ) -> pd.DataFrame:
         """Return the solved target summary as a pandas DataFrame."""
         results = self._summary_results(
-            periods=_period_mode(
+            periods=self._reporting_period_mode(
                 include_periods=include_periods,
                 include_weighted_average=include_weighted_average,
             )
@@ -419,7 +439,7 @@ class PinchProblem:
     ) -> list[ReportMetric]:
         """Return typed summary metrics for the current solved result."""
         results = self._summary_results(
-            periods=_period_mode(
+            periods=self._reporting_period_mode(
                 include_periods=include_periods,
                 include_weighted_average=include_weighted_average,
             )
@@ -434,7 +454,7 @@ class PinchProblem:
     ) -> ProblemReport:
         """Return a typed report without writing any files."""
         results = self._summary_results(
-            periods=_period_mode(
+            periods=self._reporting_period_mode(
                 include_periods=include_periods,
                 include_weighted_average=include_weighted_average,
             )
