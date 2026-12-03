@@ -340,6 +340,14 @@ class TargetResults(_ReportModel):
         "orc_stage_net_power", "exclude", None, representation="structured"
     )
 
+    @field_validator("hpr_hot_streams", "hpr_cold_streams", mode="before")
+    @classmethod
+    def _coerce_hpr_streams(cls, value):
+        # The JSON form is the rows ``StreamCollection.to_dict`` writes.
+        if isinstance(value, Mapping):
+            return StreamCollection.from_dict(value)
+        return value
+
     @field_validator(
         "degree_of_integration",
         "Qh",

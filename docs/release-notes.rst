@@ -266,6 +266,13 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- The results JSON of a heat pump or refrigeration target reloads.
+  ``hpr_hot_streams`` and ``hpr_cold_streams`` were written as stream rows
+  but read back only as live collections, so
+  ``TargetOutput.model_validate_json`` raised on the results of every such
+  target. The rows are now rebuilt into a ``StreamCollection``
+  (``StreamCollection.from_dict``), one period's values, as written (review
+  finding 32).
 - Refrigeration load kinks count from the cold end, as the refrigeration
   target takes the coldest share of the cooling. ``hpr_load_kinks(
   is_refrigeration=True)`` walked the source profile down from the pinch, so

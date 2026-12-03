@@ -492,6 +492,13 @@ class StreamCollection:
             expand_segments=expand_segments,
         )
 
+    @classmethod
+    def from_dict(cls, data: dict[str, list[Any]]) -> "StreamCollection":
+        """Rebuild a collection from the rows ``to_dict`` returns."""
+        from ._stream_collection.serialization import collection_from_dict
+
+        return collection_from_dict(cls, data)
+
     @staticmethod
     def _descending_sort_value(value: float) -> float:
         if math.isnan(value):

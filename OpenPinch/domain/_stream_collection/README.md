@@ -9,6 +9,7 @@ Private helpers behind `OpenPinch.domain.stream_collection.StreamCollection`: fi
 - `build_numeric_view`, `build_segment_numeric_view` (`numeric_view.py`): build the view per parent stream, or expanded to segments.
 - `value_at_idx` (`numeric_view.py`): magnitude of a scalar or multiperiod value at a period index, NaN for `None`.
 - `collection_to_dict` (`serialization.py`): column-oriented rows in reporting order, optionally expanded to segments.
+- `collection_from_dict` (`serialization.py`): rebuild a collection of plain streams from those rows (name, type flag, temperatures, duty, contribution and multiplier, htc, active); one period's values, no segments.
 - `_sort_by_attr`, `_sort_by_attrs`, `_stream_attr_value`, `_is_picklable` (`sorting.py`): the private functions the collection imports for sort keys, per-period attribute reads and the pickle probe.
 
 ## Invariants
