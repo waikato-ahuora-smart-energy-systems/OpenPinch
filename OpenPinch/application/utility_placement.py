@@ -237,11 +237,20 @@ def _utility_kind(
             strict=True,
         )
     )
+    isothermal_span = max(
+        INFERRED_ISOTHERMAL_SPAN, options.default_isothermal_span.value
+    )
     return (
         UtilityLevelKind.ISOTHERMAL
-        if maximum_span <= options.default_isothermal_span.value
+        if maximum_span <= isothermal_span * (1.0 + 1e-9)
         else UtilityLevelKind.SENSIBLE
     )
+
+
+# An existing utility whose temperatures differ by at most this much (K) is
+# inferred as an isothermal level: steam is often given a 0.1 or 1 K span to
+# keep its line visible, and a 0.01 K test made the mode a knife edge.
+INFERRED_ISOTHERMAL_SPAN = 1.0
 
 
 def _template_for_existing_utility(
@@ -296,6 +305,7 @@ def _infer_problem_utility_templates(
         UtilitySide.HOT: [],
         UtilitySide.COLD: [],
     }
+    rank = _utility_rank_temperatures(problem, selected_zone)
     for utility in sorted(utilities, key=lambda item: item.name.casefold()):
         kind = _utility_kind(utility, options=options, config=selected_zone.config)
         sides = {
@@ -357,13 +367,53 @@ def _infer_problem_utility_templates(
                         ),
                     )
                 )
-        templates.sort(key=lambda item: (item.kind.value, item.name.casefold()))
+        # Hot supplies descend and cold supplies ascend in template order, so
+        # rank each kind by temperature (padding levels last) and the names,
+        # with their prices, keep their temperature order.
+        hot = side is UtilitySide.HOT
+        templates.sort(
+            key=lambda item, hot=hot, side=side: (
+                item.kind.value,
+                _template_rank(rank, item, side=side, hot=hot),
+                item.name.casefold(),
+            )
+        )
     return (
         counts[UtilityLevelKind.ISOTHERMAL],
         counts[UtilityLevelKind.SENSIBLE],
         tuple(by_side[UtilitySide.HOT]),
         tuple(by_side[UtilitySide.COLD]),
     )
+
+
+def _utility_rank_temperatures(problem, selected_zone) -> dict:
+    """Each existing utility's hottest (hot side) or coldest (cold side) degC."""
+    rank = {}
+    for side, attribute, pick in (
+        (UtilitySide.HOT, "hot_utilities", max),
+        (UtilitySide.COLD, "cold_utilities", min),
+    ):
+        # A subzone without its own utilities draws on the site's.
+        utilities = getattr(selected_zone, attribute) or getattr(
+            problem.master_zone, attribute
+        )
+        for utility in utilities:
+            rank[(side, utility.name)] = pick(
+                float(get_scalar_value(utility.supply_temperature)),
+                float(get_scalar_value(utility.target_temperature)),
+            )
+    return rank
+
+
+def _template_rank(rank, template, *, side, hot) -> float:
+    name = template.name
+    suffix = f" ({side.value})"
+    temperature = rank.get((side, name))
+    if temperature is None and name.endswith(suffix):
+        temperature = rank.get((side, name[: -len(suffix)]))
+    if temperature is None:
+        return math.inf
+    return -temperature if hot else temperature
 
 
 def _build_problem_placement_request(
@@ -637,6 +687,26 @@ def _snapshot_from_target(
     return snapshot, residual_hot_duty, residual_cold_duty
 
 
+def _bound_supports(isolated, request, scope, target, snapshot):
+    """Profiles whose temperatures bound the levels' supplies.
+
+    Beyond a process the residual profile is the existing utilities' own
+    picture (``H_NET_UT``): a level allocated there can sit only where an
+    existing utility sat. Generated pairs span both sides' range, but
+    templates inferred from the existing utilities keep each side's own
+    range, so they take it from the process profile (``H_NET``) instead.
+    """
+    from .residual_utility import residual_basis
+
+    if (
+        scope is UtilityPlacementBaseTarget.DIRECT
+        or request.uses_generated_pairs
+        or residual_basis(isolated) is not None
+    ):
+        return snapshot.hot_load_profile, snapshot.cold_load_profile
+    return _load_profiles(target.pt)
+
+
 def _period_weight(problem: "PinchProblem", period_id: str) -> float:
     index = problem.period_ids[period_id]
     weights = problem._master_zone.weights
@@ -670,6 +740,9 @@ def _extract_period(
         period_id,
         target,
     )
+    hot_support, cold_support = _bound_supports(
+        isolated, request, scope, target, snapshot
+    )
     return PlacementPeriodInput(
         period_id=period_id,
         weight=_period_weight(problem, period_id),
@@ -688,8 +761,8 @@ def _extract_period(
             request,
             blueprints,
             snapshot.shifted_temperatures,
-            hot_profile=snapshot.hot_load_profile,
-            cold_profile=snapshot.cold_load_profile,
+            hot_profile=hot_support,
+            cold_profile=cold_support,
         ),
     )
 

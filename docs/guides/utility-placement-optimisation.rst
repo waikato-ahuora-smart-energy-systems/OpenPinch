@@ -42,9 +42,15 @@ zone address, or owned ``Zone`` object to select another node. There is no
 public target-type string to coordinate separately.
 
 If both counts are omitted, OpenPinch infers templates from the existing utilities.
-A missing or near-equal target temperature is isothermal; a larger
-span, segmented utility, or multi-point profile is sensible. ``Both`` utilities
-form paired hot and cold templates. Supplying ``isothermal`` replaces the
+A missing target temperature, or one within 1 K of the supply, is isothermal
+(steam is often given a 0.1 or 1 K span); a larger span, segmented utility, or
+multi-point profile is sensible. ``Both`` utilities form paired hot and cold
+templates. The templates keep the existing utilities' temperature order (hot
+from the hottest, cold from the coldest), so each placed level keeps the name
+and price of the utility at its rank; levels added to even up the sides come
+last. Their supply temperatures are bounded by the process profile: at a Site,
+Community or Region the residual profile shows only where the existing
+utilities sat, so it would hold each level next to one of them. Supplying ``isothermal`` replaces the
 existing templates with generated levels; ``sensible`` is optional with it, and
 supplying ``sensible`` without ``isothermal`` is rejected. ``HU`` and ``CU`` are reserved
 balancing fallbacks and are never inferred as placement options.
