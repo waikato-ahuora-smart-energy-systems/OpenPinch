@@ -181,6 +181,9 @@ def _t_ph(fluid: str, p: float, h: float) -> float:
 # Points drawn inside the preheat and the superheat, closer together towards
 # saturation, where the heat capacity changes fastest near the critical point.
 PROFILE_POINTS = 12
+# Interior points closer than this (K) to saturation or the segment's end
+# are left out.
+_PROFILE_END_MARGIN = 1e-3
 
 
 def _enthalpy_curve(
@@ -188,14 +191,19 @@ def _enthalpy_curve(
 ) -> tuple[tuple[float, float], ...]:
     """Interior (T, h) points at pressure ``p`` between two temperatures."""
     span = float(T_high) - float(T_low)
-    if span <= 1e-6:
-        return ()
     points = []
     for k in range(1, PROFILE_POINTS):
         u = k / PROFILE_POINTS
         fraction = 1.0 - (1.0 - u) ** 2 if dense_high else u**2
         T = float(T_low) + span * fraction
-        points.append((T, _h_pt(fluid, p, T)))
+        # A point this close to an end adds nothing to the straight segment,
+        # and CoolProp's flash refuses states inside its saturation tolerance.
+        if min(T - float(T_low), float(T_high) - T) < _PROFILE_END_MARGIN:
+            continue
+        try:
+            points.append((T, _h_pt(fluid, p, T)))
+        except ValueError:
+            continue
     return tuple(points)
 
 

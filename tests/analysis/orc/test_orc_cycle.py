@@ -209,3 +209,17 @@ def test_evaporator_profile_follows_the_liquid_near_the_critical_point():
     )
 
     assert np.max(np.abs(share_at(checks, T, share) - true)) < 0.005
+
+
+@pytest.mark.parametrize("superheat", [0.001, 0.0001])
+def test_a_tiny_superheat_still_solves(superheat):
+    # Profile points drawn within CoolProp's saturation tolerance must not
+    # reject a valid cycle.
+    cycle = solve_orc_cycle(
+        "R1233zd(E)", T_evap=120.0, T_cond=30.0, superheat=superheat
+    )
+
+    T, share = cycle.evaporator_profile(0.01)
+
+    assert np.all(np.diff(T) < 0.0)
+    assert share[-1] == pytest.approx(1.0)
