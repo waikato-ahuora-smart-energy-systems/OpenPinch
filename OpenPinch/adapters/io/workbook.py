@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import typing
 
 import pandas as pd
@@ -227,7 +228,13 @@ def _container_cell(key, value):
     }
     if not kinds & {list, dict}:
         return value
+    text = value.strip()
     try:
-        return ast.literal_eval(value.strip())
+        return ast.literal_eval(text)
     except (SyntaxError, ValueError):
+        pass
+    # JSON's true, false and null are not Python literals (review of #613).
+    try:
+        return json.loads(text)
+    except ValueError:
         return value
