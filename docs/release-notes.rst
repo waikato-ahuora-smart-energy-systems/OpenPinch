@@ -322,6 +322,13 @@ Input
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- Core formulas on default paths are pinned to values worked by hand: the
+  entropic mean temperature, a stream's log-mean entropic temperature, the
+  exergetic temperature against its reference, and the fixed isentropic,
+  Medina-Flores and Sun and Smith turbine models. A mutant of each (an
+  arithmetic mean, a reference fixed at 15 degC, a coefficient ten times
+  low, an efficiency ignored) passed the whole unit lane; each now fails
+  its test (review finding 69).
 - Four instances of ``test_total_cost_prices_a_staged_heaters_area`` ran
   in no CI lane: gated on Couenne, which the unit lane lacks, with no
   ``solver`` mark for the solver lane. They carry the mark now, a test
