@@ -180,8 +180,8 @@ Heat pump targeting
   120 degC, for about 85 kW. A gas (``fluid_phase`` ``"gas"``, as the
   packaged ``process_mvr`` case's air) keeps a rise of its discharge
   temperature, as it has no condensing temperature, and so does a vapour
-  at or above its critical pressure or lifted past its critical
-  temperature (review finding 35).
+  at or above its critical pressure, at or below its triple-point
+  pressure, or lifted past its critical temperature (review finding 35).
 - New key ``HPR_MAX_CARNOT_LIFT`` (default 140 K, above 0; ``None`` sets
   no limit): a Carnot heat pump stage lifts no more than this from evaporating
   to condensing. A Carnot cycle has a COP at any lift, which no machine has;

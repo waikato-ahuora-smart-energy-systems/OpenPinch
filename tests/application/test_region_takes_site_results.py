@@ -131,3 +131,36 @@ def test_the_focused_call_on_a_fresh_region_takes_each_sites_result():
     top = region.target.indirect_heat_integration()
 
     assert _utility_targets(top) == pytest.approx((150.0, 400.0), abs=1e-3)
+
+
+def test_each_period_of_a_shared_heat_pump_takes_that_periods_site_results():
+    # A multiperiod utility heat pump refreshed only the Direct targets for
+    # each period, so every period reused the child Sites' Total Site
+    # targets from the one first built (raised by the review of #608).
+    from OpenPinch.analysis.heat_pumps._multiperiod.preparation import (
+        _compute_hpr_base_target_for_period,
+    )
+    from OpenPinch.application.targeting import _indirect_heat_integration
+
+    def two_periods():
+        source = _region().to_problem_json()
+        for record in source["streams"]:
+            duty = record["heat_flow"]["value"]
+            record["heat_flow"] = {"values": [duty, 2.0 * duty], "unit": "kW"}
+        source["options"] = {
+            "PROBLEM_PERIOD_IDS": ["low", "high"],
+            "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+        }
+        return PinchProblem(source, project_name="Top")
+
+    fresh = two_periods().target.indirect_heat_integration(period_id="high")
+    root = two_periods()._require_prepared_root_zone()
+    _indirect_heat_integration(root, {"period_id": "low", "period_idx": 0})
+
+    high = _compute_hpr_base_target_for_period(
+        zone=root,
+        period_args={"period_id": "high", "period_idx": 1},
+        is_direct=False,
+    )
+
+    assert _utility_targets(high) == pytest.approx(_utility_targets(fresh), abs=1e-3)
