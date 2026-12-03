@@ -279,6 +279,16 @@ Dashboard and grid diagram
   characters. Duty labels read in kW below 1 MW: a 9 kW network read
   "0.00 MW" on every label (review findings 12 and 63).
 
+Input
+~~~~~
+
+- A stream or utility table with no units row is refused. A workbook with
+  a header row and no units row read its first stream and first utility
+  as the units row and dropped them without a word: targets of 290 / 0 /
+  300 kW in place of 75 / 100 / 515, and the validation report said
+  valid. A units row that holds a number is now a data row, and the load
+  says so, in a workbook and a CSV table alike (review finding 54).
+
 Testing and CI
 ~~~~~~~~~~~~~~
 

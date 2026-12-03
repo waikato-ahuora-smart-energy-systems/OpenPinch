@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import warnings
 from typing import Any, Optional
@@ -153,10 +154,33 @@ def problem_frame_from_sheet(
         count = min(len(df_full.columns), len(col_names))
         fields = col_names[:count] + [None] * (len(df_full.columns) - count)
     positions = [index for index, field in enumerate(fields) if field]
+    _refuse_data_as_units(df_full.iloc[row_units].tolist(), fields, sheet_name)
     df_data = df_full.iloc[row_data:, positions].copy()
     df_data.columns = [fields[index] for index in positions]
     units_map = {fields[index]: raw_units[index] for index in positions}
     return df_data, units_map
+
+
+def _refuse_data_as_units(units_row: list, fields: list, sheet_name: str) -> None:
+    """Refuse a units row that holds a number: no unit is a number, so it is
+    a data row, and a table with no units row would lose its first stream
+    or utility to it (review finding 54)."""
+    for cell, field in zip(units_row, fields):
+        if not field:
+            continue
+        if isinstance(cell, bool):
+            continue
+        try:
+            number = float(cell)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(number):
+            raise ValueError(
+                f"{sheet_name}'s units row (the row after the column names) "
+                f"holds {cell!r} under {field!r}, a number, not a unit: the "
+                "table has no units row. Add one (for example degC under "
+                "t_supply, kW under heat_flow) or the first data row is lost."
+            )
 
 
 def summary_frame_from_sheet(
