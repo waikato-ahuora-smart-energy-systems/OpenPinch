@@ -122,6 +122,17 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- Changed default: a Region, Community or outer Site takes each child
+  Site's Total Site result. It built its indirect target from each child
+  Site's pooled direct integration target, as if a site's processes could
+  exchange heat directly, so it reported less utility than one flat Total
+  Site over the same processes: on two sites of two processes each, 50 and
+  300 kW against the flat site's 100 and 350. It now reports 150 and 400 kW,
+  each site settling its own utilities before the Region shares what is left
+  over, through ``all_heat_integration()`` or a focused
+  ``indirect_heat_integration()`` alike. A process zone with unit
+  operations stays directly integrated (review finding 19, decided
+  2026-12-01).
 - Changed default: one cooling price, that of the cheapest utility that
   rejects to ambient. The coldest cold utility at or above
   ``ENV_TEMPERATURE`` set the price every other cold utility above ambient

@@ -15,7 +15,7 @@ from ....analysis.targeting.indirect import (
 from ....contracts.hpr import HPRPeriodCase, HPRSearchBudget
 from ....domain._stream.value_state import resolve_period_weights
 from ....domain.configuration import tol
-from ....domain.enums import ProblemTableLabel
+from ....domain.enums import ProblemTableLabel, ZoneType
 from ....domain.problem_table import ProblemTable
 from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
@@ -154,6 +154,8 @@ def _compute_hpr_base_target_for_period(
     if is_direct:
         return compute_direct_integration_targets(zone, period_args)
     _refresh_direct_targets_for_subtree(zone, period_args)
+    for subzone in zone.subzones.values():
+        _refresh_site_targets_for_subtree(subzone, period_args)
     zone.add_target(compute_subzone_aggregate_target(zone, period_args))
     return compute_indirect_integration_targets(zone, period_args)
 
@@ -179,6 +181,19 @@ def _refresh_direct_targets_for_subtree(zone: Zone, period_args: dict) -> None:
     for subzone in zone.subzones.values():
         _refresh_direct_targets_for_subtree(subzone, period_args)
     zone.add_target(compute_direct_integration_targets(zone, period_args))
+
+
+def _refresh_site_targets_for_subtree(zone: Zone, period_args: dict) -> None:
+    """Rebuild, for this period, the Total Site target of every Site,
+    Community or Region below the base zone, innermost first: its parent
+    takes part through it (raised by the review of #608)."""
+    for subzone in zone.subzones.values():
+        _refresh_site_targets_for_subtree(subzone, period_args)
+    if zone.subzones and zone.type != ZoneType.P.value:
+        zone.add_target(compute_subzone_aggregate_target(zone, period_args))
+        target = compute_indirect_integration_targets(zone, period_args)
+        if target is not None:
+            zone.add_target(target)
 
 
 def _optimizer_problem_table_for_hpr(
