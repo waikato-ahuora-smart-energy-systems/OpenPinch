@@ -130,6 +130,13 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A profile stream's ``linearisation_tolerance`` is a temperature
+  tolerance at every duty. The simplification measured a point's distance
+  from its chord in the kW-degC plane, so a cubic profile at 3 kW was kept
+  within 4.3 K and at 1 kW within 17 K, the hot utility target 12 % and
+  43 % high; it now holds 0.1 K from 1 kW to 100 MW. And a refinement that
+  moved heat coordinates past each other is dropped, so a valid profile is
+  no longer refused as "not strictly monotonic" (review finding 16).
 - The minimum number of units no longer counts a stream that carries no
   duty: one at 0 kW in a period (a stream off in one period of a
   multiperiod case), or with ``"active": false``, added a unit, 3 against
