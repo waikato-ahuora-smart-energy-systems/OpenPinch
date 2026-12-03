@@ -17,7 +17,10 @@ from OpenPinch.analysis.utility_placement.evaluation import (
 from OpenPinch.analysis.utility_placement.optimisation import (
     coordinate_optimisation,
 )
-from OpenPinch.analysis.utility_placement.penalties import feasible_objective_scalar
+from OpenPinch.analysis.utility_placement.penalties import (
+    feasible_objective_scalar,
+    penalized_feasible_objective_scalar,
+)
 from OpenPinch.optimisation.models import (
     OptimisationCandidate,
     OptimisationMethod,
@@ -77,10 +80,12 @@ def test_search_runs_ending_at_different_objectives_say_so() -> None:
 
 
 class _ReportedRunsRunner:
-    """Hand the coordinator search runs that ended at the given scalars."""
+    """Hand the coordinator search runs that ended at the given costs."""
 
-    def __init__(self, scalars):
-        self.scalars = scalars
+    def __init__(self, costs, *, penalty=0.0, scale=30.0):
+        self.costs = costs
+        self.penalty = penalty
+        self.scale = scale
 
     def __call__(self, problem, *, method, options):
         problem.objective.merge_task_reports(
@@ -89,19 +94,23 @@ class _ReportedRunsRunner:
                     evaluation_count=1,
                     memo_hit_count=0,
                     budget_exhausted_count=0,
-                    best_objective=scalar,
+                    best_objective=penalized_feasible_objective_scalar(
+                        feasible_objective_scalar(cost, scale=self.scale),
+                        self.penalty,
+                    ),
+                    best_physical_objective=cost,
+                    best_fallback_penalty=self.penalty,
                 )
-                for scalar in self.scalars
+                for cost in self.costs
             ]
         )
         return OptimisationResult(method=OptimisationMethod(method), candidates=())
 
 
-def test_runs_are_compared_by_their_costs_not_the_squashed_scalar() -> None:
-    # The search sees cost/scale squashed by 0.5 + atan(.)/pi, so the 43 %
-    # apart local optima of basic_pinch (0.2882 and 0.2018 kW/K) end only
-    # 0.0006 apart as scalars.
-    scalars = [feasible_objective_scalar(cost, scale=30.0) for cost in (0.2018, 0.2882)]
+def test_runs_are_compared_by_their_costs_not_the_search_scalar() -> None:
+    # The search sees cost/scale squashed by 0.5 + atan(.)/pi and then pushed
+    # towards 1 by any fallback penalty, so costs 0.20 and 0.22 under a
+    # penalty of 80 end 0.0003 apart as scalars.
     request, context, model = _case()
     session = PlacementEvaluationSession(
         request=request,
@@ -111,8 +120,8 @@ def test_runs_are_compared_by_their_costs_not_the_squashed_scalar() -> None:
     )
 
     outcome = coordinate_optimisation(
-        session=session, runner=_ReportedRunsRunner(scalars)
+        session=session, runner=_ReportedRunsRunner((0.20, 0.22), penalty=80.0)
     )
 
     assert outcome.termination.status == "runs_disagree"
-    assert "43" in outcome.termination.message
+    assert "10%" in outcome.termination.message
