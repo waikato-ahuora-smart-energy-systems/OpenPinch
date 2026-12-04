@@ -418,14 +418,17 @@ def test_a_slice_area_is_rebuilt_with_an_outlet_at_a_kink():
     assert rebuilt == pytest.approx(model.area_r[0].value[0], rel=1e-5)
 
 
+@pytest.mark.solver
 def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
     # H1 splits between C1 and C2 in one stage. A record need not carry the
     # split fractions; taken as 1 the rebuilt areas were 30 % off the
     # solver's. Each side's flow fraction follows from its recorded inlet
-    # and outlet and the duty, as the solve's heat balance holds it. (H1's
-    # kink is an ordinary CP step, CP 3 to 5: the SLSQP stand-in stalls on
-    # the narrower rounding of a step over twice the smaller CP, which Ipopt
-    # solves.)
+    # and outlet and the duty, as the solve's heat balance holds it. On
+    # Ipopt: the SciPy stand-in stops at its evaluation limit within a
+    # whisker of its 1e-4 feasibility test here, and failed it on CI's Linux
+    # (and locally under PYTHONHASHSEED=7) once the kink's rounding narrowed.
+    from pyomo.environ import value
+
     from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
 
     problem = PinchProblem(
@@ -435,8 +438,8 @@ def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
                     "zone": "Site",
                     "name": "H1",
                     "segments": [
-                        {"t_supply": 200.0, "t_target": 150.0, "heat_flow": 150.0},
-                        {"t_supply": 150.0, "t_target": 100.0, "heat_flow": 250.0},
+                        {"t_supply": 200.0, "t_target": 150.0, "heat_flow": 100.0},
+                        {"t_supply": 150.0, "t_target": 100.0, "heat_flow": 300.0},
                     ],
                 },
                 {
@@ -472,7 +475,7 @@ def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
         ),
         utilities=(UtilityMatch(side="cold", stream=0, utility=0, after_stage=0),),
     )
-    model = scipy_fixed_structure_model()(
+    model = fixed_structure.FixedStructureModel(
         name="sized",
         solver="ipopt-pyomo",
         solver_arrays=arrays,
@@ -480,17 +483,23 @@ def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
         minimisation_goal="total area",
         default_approach=10.0,
     )
-    model.optimise()
 
-    for r in range(2):
-        period = model.recovery_results[r].periods[0]
-        point = (period.duty, *period.approach, period.required_area)
-        point += (period.source_inlet, period.source_outlet)
-        point += (period.sink_inlet, period.sink_outlet, None, None)
+    try:
+        model.optimise(print_output=False)
+        assert model.mSuccess == 1
+        for r in range(2):
+            period = model.recovery_results[r].periods[0]
+            point = (period.duty, *period.approach, period.required_area)
+            point += (period.source_inlet, period.source_outlet)
+            point += (period.sink_inlet, period.sink_outlet, None, None)
 
-        rebuilt = fixed_structure._design_slice_area(model, ("recovery", r), 0, point)
+            rebuilt = fixed_structure._design_slice_area(
+                model, ("recovery", r), 0, point
+            )
 
-        assert rebuilt == pytest.approx(model.area_r[r].value[0], rel=1e-5)
+            assert rebuilt == pytest.approx(value(model.area_r[r]), rel=1e-5)
+    finally:
+        model.cleanup()
 
 
 def test_a_heaters_slice_area_is_rebuilt_from_a_solved_point():
