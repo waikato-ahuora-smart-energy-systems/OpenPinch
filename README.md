@@ -149,6 +149,17 @@ on Apple silicon it runs under emulation and is slower.
 It syncs the locked environment with `uv` first and prints a pass/fail summary per lane.
 The solver lane downloads the IDAES solver binaries on first use.
 
+To run only the unit tests a branch can affect, build a map of which test files run
+which source files once, then select from it. Rebuild the map after large changes; a
+change the map cannot trace (dependencies, conftests, test helpers, package data, a new
+source file) selects the whole suite.
+
+```bash
+uv run --no-sync pytest -n auto --cov=OpenPinch --cov-context=test --cov-report= -m "not solver and not tespy and not performance and not docs" --hypothesis-seed=20260715
+uv run --no-sync python scripts/select_tests.py build --output reports/test-map.json
+uv run --no-sync pytest $(uv run --no-sync python scripts/select_tests.py select --map reports/test-map.json) -m "not solver and not tespy and not performance and not docs" --hypothesis-seed=20260715
+```
+
 To have this run automatically before every `git push`, enable the repository's
 hooks once per clone (skip a run with `git push --no-verify`):
 
