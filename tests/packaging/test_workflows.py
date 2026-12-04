@@ -128,9 +128,13 @@ def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():
     assert tests["permissions"] == {"contents": "read", "actions": "read"}
     release_ci = workflow("release.yml")["jobs"]["ci"]
     assert release_ci["permissions"] == {"contents": "read", "actions": "read"}
-    # The selection diffs the change against its base branch.
+    # The selection diffs the change against its base branch, so the unit
+    # lane needs full history. In an expression 0 is falsy, so `&& 0 || 1`
+    # always gave 1: the depth must be the string '0'.
     checkout = tests["steps"][0]
-    assert checkout["with"]["fetch-depth"] == "${{ matrix.lane == 'unit' && 0 || 1 }}"
+    assert checkout["with"]["fetch-depth"] == (
+        "${{ matrix.lane == 'unit' && '0' || '1' }}"
+    )
 
     (choose,) = [
         s

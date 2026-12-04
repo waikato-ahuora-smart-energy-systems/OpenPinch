@@ -106,8 +106,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The unit lane diffs a pull request against its base branch.
-          fetch-depth: ${{ matrix.lane == 'unit' && 0 || 1 }}
+          # The unit lane diffs a pull request against its base branch, so it
+          # needs full history. 0 is falsy in an expression, hence '0'.
+          fetch-depth: ${{ matrix.lane == 'unit' && '0' || '1' }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
