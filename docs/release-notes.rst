@@ -66,6 +66,12 @@ Heat exchanger network synthesis
   models are unchanged. Verification also reads the approaches at the
   boundaries (each area slice's ends, on the exact profiles, allowed the
   0.05 K rounding), where it read the two ends only (review finding 39).
+- Overdesign finishes on a single-period case with a condensing segment.
+  Every rating of a synthesised network failed as infeasible, so
+  ``heat_exchanger_network(overdesign_percentage=...)`` raised "no
+  synthesised heat exchanger network could be fitted to every period and
+  rated"; the boundary rounding above was the cause, and the ratings now
+  hold (review finding 40).
 - Network synthesis holds a utility to its ``maximum_heat_flow``. A
   process design ignored the cap: with every given hot utility capped at
   50 kW, a sink process's design took 440 kW of MPS, and the site design
