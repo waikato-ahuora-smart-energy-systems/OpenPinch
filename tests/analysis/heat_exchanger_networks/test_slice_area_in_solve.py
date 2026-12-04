@@ -422,7 +422,10 @@ def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
     # H1 splits between C1 and C2 in one stage. A record need not carry the
     # split fractions; taken as 1 the rebuilt areas were 30 % off the
     # solver's. Each side's flow fraction follows from its recorded inlet
-    # and outlet and the duty, as the solve's heat balance holds it.
+    # and outlet and the duty, as the solve's heat balance holds it. (H1's
+    # kink is an ordinary CP step, CP 3 to 5: the SLSQP stand-in stalls on
+    # the narrower rounding of a step over twice the smaller CP, which Ipopt
+    # solves.)
     from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
 
     problem = PinchProblem(
@@ -432,8 +435,8 @@ def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
                     "zone": "Site",
                     "name": "H1",
                     "segments": [
-                        {"t_supply": 200.0, "t_target": 150.0, "heat_flow": 100.0},
-                        {"t_supply": 150.0, "t_target": 100.0, "heat_flow": 300.0},
+                        {"t_supply": 200.0, "t_target": 150.0, "heat_flow": 150.0},
+                        {"t_supply": 150.0, "t_target": 100.0, "heat_flow": 250.0},
                     ],
                 },
                 {

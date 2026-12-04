@@ -11,6 +11,7 @@ from ....domain.enums import HeatExchangerKind
 from ....domain.heat_exchanger import HeatExchanger
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ..indexing import ordered_mapping_keys
+from ..models.thermal_profiles import SMOOTHING_K
 
 _DUTY_ABS_TOL = 1.0
 _DUTY_REL_TOL = 1e-4
@@ -324,10 +325,19 @@ def _check_minimum_approach(
         approaches = state.approach_temperatures
         if not approaches:
             approaches = _terminal_approaches(state)
-        if approaches and min(approaches) + _TEMPERATURE_ABS_TOL < limit:
+        # On a segmented stream each slice's ends are the approaches at the
+        # segment boundaries inside the exchanger, on the exact profiles. The
+        # model holds them on profiles rounded at the boundaries, which
+        # displaces up to SMOOTHING_K / 2 of a partner's temperature at an
+        # ordinary step, so they are allowed SMOOTHING_K.
+        checked = [(value, _TEMPERATURE_ABS_TOL) for value in approaches] + [
+            (value, SMOOTHING_K) for value in _slice_approaches(exchanger, period_id)
+        ]
+        if any(value + allowance < limit for value, allowance in checked):
+            lowest = min(value for value, _ in checked)
             failures.append(
                 f"{exchanger.exchanger_id or exchanger.kind.value} minimum "
-                f"approach {min(approaches):.6g} is below its required "
+                f"approach {lowest:.6g} is below its required "
                 f"approach {limit:.6g}"
             )
     return failures
@@ -815,6 +825,18 @@ def _heat_added(
     if inlet_temperature is None or outlet_temperature is None:
         return None
     return heat_capacity_flowrate * (outlet_temperature - inlet_temperature)
+
+
+def _slice_approaches(exchanger, period_id: str) -> tuple[float, ...]:
+    """Counter-current approaches at both ends of each of a segmented
+    exchanger's slices in one period."""
+    values: list[float] = []
+    for piece in getattr(exchanger, "segment_area_contributions", None) or ():
+        if str(piece.period) != str(period_id):
+            continue
+        values.append(piece.hot_inlet_temperature - piece.cold_outlet_temperature)
+        values.append(piece.hot_outlet_temperature - piece.cold_inlet_temperature)
+    return tuple(values)
 
 
 def _terminal_approaches(state) -> tuple[float, ...]:
