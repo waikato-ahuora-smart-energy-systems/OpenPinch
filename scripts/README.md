@@ -62,7 +62,7 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   nine-stream OpenHENS run with eight workers, checked against the expected values. Can take
   hours, no CI use.
 
-- Subdirectories: [pyodide](./pyodide/README.md): Node runner for the suite under Pyodide.
+- Subdirectories: none.
 
 ## Invariants
 - Release versions must match `X.Y.Z` exactly and, with a base file, be no lower than it; an equal
@@ -119,8 +119,8 @@ OpenHENS migration and benchmarks (manual, not run in CI)
 - `release_plan.py` reads the tag and release files named on its command line.
 
 ## Verification
-- Run: `uv run --no-sync pytest tests/packaging` (covers the build, release, entrypoint, workflow and
-  Pyodide scripts; the generators and OpenHENS tools are covered by
+- Run: `uv run --no-sync pytest tests/packaging` (covers the build, release, entrypoint and workflow
+  scripts; the generators and OpenHENS tools are covered by
   `tests/application/test_analysis_contracts.py`, `tests/contracts/test_hpr_performance_map.py`,
   `tests/analysis/heat_exchanger_networks/test_benchmark_performance.py` and
   `tests/analysis/heat_exchanger_networks/test_heat_exchanger_network_array_adapter.py`).

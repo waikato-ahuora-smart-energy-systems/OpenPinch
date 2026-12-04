@@ -63,9 +63,15 @@ def test_ci_triggers_and_single_required_check():
         "tests",
         "build",
         "smoke",
-        "pyodide",
         "solver",
     ]
+
+
+def test_ci_has_no_pyodide_lane():
+    # The Pyodide (WebAssembly) test lane and its runner were removed to save
+    # Actions minutes.
+    assert "pyodide" not in workflow("ci.yml")["jobs"]
+    assert not (REPOSITORY_ROOT / "scripts" / "pyodide").exists()
 
 
 def test_main_only_lanes():
@@ -186,61 +192,6 @@ def test_full_smoke_runs_every_other_optional_surface(monkeypatch):
         )
     assert optional_install_smoke.main(["full"]) == 0
     assert sorted(checked) == sorted(surfaces)
-
-
-def test_pyodide_shards_cover_the_presentation_tests():
-    matrix = workflow("ci.yml")["jobs"]["pyodide"]["strategy"]["matrix"]
-    shards = {row["shard"]: row["paths"].split() for row in matrix["include"]}
-    assert "tests/presentation" in shards["core"]
-
-
-def test_pyodide_heat_pump_shards_cover_the_directory_between_them():
-    matrix = workflow("ci.yml")["jobs"]["pyodide"]["strategy"]["matrix"]
-    shards = {row["shard"]: row["paths"].split() for row in matrix["include"]}
-    targets = shards["heat-pump-targets"]
-    assert targets
-    assert all((REPOSITORY_ROOT / path).is_file() for path in targets)
-    assert shards["heat-pumps"] == [
-        "tests/analysis/heat_pumps",
-        *(f"--ignore={path}" for path in targets),
-    ]
-
-
-def test_pyodide_application_shards_split_the_heat_pump_tests_out():
-    # One shard of the application tests ran past its 20 minutes on a slow
-    # runner; the heat pump ones, about two thirds of the time, run apart.
-    matrix = workflow("ci.yml")["jobs"]["pyodide"]["strategy"]["matrix"]
-    shards = {row["shard"]: row["paths"].split() for row in matrix["include"]}
-    heat_pumps = sorted(
-        str(path.relative_to(REPOSITORY_ROOT))
-        for path in (REPOSITORY_ROOT / "tests/application").glob("test_hpr_*.py")
-    )
-
-    # The heat pump shard itself ran 16 to 20 minutes and timed out the
-    # 0.10.1 release run on main, so its files are split over two shards.
-    screens = shards["application-heat-pumps"]
-    workflows = shards["application-heat-pump-workflows"]
-    assert screens and workflows
-    assert sorted(screens + workflows) == heat_pumps
-    application = shards["application"]
-    assert all(f"--ignore={path}" in application for path in heat_pumps)
-
-
-def test_pyodide_job_runs_the_runner_test_once_its_node_packages_are_installed():
-    # The runner test skips without scripts/pyodide/node_modules, which only
-    # the Pyodide job installs, so it runs there (on CPython, in one shard)
-    # and fails if it was skipped.
-    steps = workflow("ci.yml")["jobs"]["pyodide"]["steps"]
-    names = [step.get("name") for step in steps]
-    install = names.index("Install Pyodide")
-    runner = next(
-        i
-        for i, step in enumerate(steps)
-        if "tests/packaging/test_pyodide_runner.py" in step.get("run", "")
-    )
-    assert runner > install
-    assert steps[runner]["if"] == "${{ matrix.shard == 'core' }}"
-    assert "skipped" in steps[runner]["run"]
 
 
 def test_release_publishes_the_bytes_ci_built():
