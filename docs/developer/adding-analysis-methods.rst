@@ -165,7 +165,7 @@ Contribution checklist
     ``docs/_data/tutorial-coverage.csv``.
 11. **Verify.** Run ``scripts/ci_local.sh all`` (lint, unit, docs, TESPy,
     performance, solver, notebooks and build lanes). It does not run the
-    Pyodide lane, the ``floors`` lane (runtime dependencies at their lowest
+    ``floors`` lane (runtime dependencies at their lowest
     supported versions), the py312 and py313 unit lanes, the non-core and
     non-Linux smoke tests, or the dependency audit; CI runs those. See
     :doc:`build-and-coverage`.

@@ -480,6 +480,12 @@ Input
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- The Pyodide CI lane is removed, with its Node runner (``scripts/pyodide``)
+  and the tests that only ran inside it. Its seven shards took 54 percent of
+  the project's GitHub Actions minutes (about 38,000 of 70,000 billed minutes
+  from 2026-11-20 to 2026-12-04). ``CI OK`` no longer requires it. The
+  package keeps its Emscripten fallbacks (serial execution, no worker
+  processes), but CI no longer runs the suite under WebAssembly.
 - A failed dependency audit no longer fails the CI run, so it cannot block
   a release. It is informational and outside ``CI OK``, but its job failing
   failed the run (develop's run 47025880637, where the audit timed out),

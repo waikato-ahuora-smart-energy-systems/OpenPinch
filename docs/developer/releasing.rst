@@ -26,7 +26,7 @@ Validation profiles
    :header-rows: 1
 
    * - Change
-     - Lint, unit tests (95% branch coverage), docs, HPR tutorial notebooks, TESPy, build, install smoke, Pyodide
+     - Lint, unit tests (95% branch coverage), docs, HPR tutorial notebooks, TESPy, build, install smoke
      - Solver tests (external Couenne and IPOPT solver binaries), unit tests on Python 3.12 and 3.13, floors, performance
      - Version-bump check (the **Version bump** job in ``ci.yml``)
    * - PR into ``develop`` / push to ``develop``

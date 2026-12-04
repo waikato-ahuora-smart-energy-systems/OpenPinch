@@ -352,172 +352,6 @@ jobs:
             full) uv run --no-sync python scripts/artifact_install_smoke.py --surface tespy ;;
           esac
 
-  pyodide:
-    # The OpenPinch web app runs the built wheel in Pyodide (CPython on
-    # WebAssembly). Node runs the same WebAssembly runtime as the browser.
-    # WebAssembly is several times slower than native CPython, so the suite
-    # is split into shards that run in parallel. Required by CI OK: Pyodide's
-    # own packages come from the jsDelivr CDN for the version pinned in
-    # scripts/pyodide/package-lock.json, and the test dependencies from PyPI
-    # at the uv.lock versions in scripts/pyodide/requirements.txt, so a
-    # failure is a real one or a download to re-run, not a new release.
-    #
-    # Outside every shard, and covered by the CPython lanes: tests/e2e (over
-    # two minutes on CPython, so too long for a shard, and its CLI tests
-    # start subprocesses), tests/architecture (it inspects the checkout's
-    # source tree and imports in fresh subprocesses), tests/packaging apart
-    # from the wheel, pin and Hypothesis checks (docs builds, notebooks and
-    # release checks that run git, uv or other subprocesses), and
-    # test_coolprop_hpr_audit.py (over 12 minutes in Pyodide).
-    name: Tests (Pyodide, ${{ matrix.shard }})
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: core
-            paths: >-
-              tests/domain tests/contracts tests/adapters tests/optimisation
-              tests/presentation
-              tests/packaging/test_installed_wheel.py
-              tests/packaging/test_pyodide_pins.py
-              tests/packaging/test_hypothesis_profile.py
-              tests/analysis --ignore=tests/analysis/heat_pumps
-          - shard: heat-pump-targets
-            # The slowest heat pump files; a new file runs in heat-pumps.
-            paths: >-
-              tests/analysis/heat_pumps/test_hpr_pressure_ratio_limit.py
-              tests/analysis/heat_pumps/test_ihx_thermodynamic_bounds.py
-              tests/analysis/heat_pumps/test_cascade_vapour_compression.py
-              tests/analysis/heat_pumps/test_multiperiod_hpr.py
-              tests/analysis/heat_pumps/test_design_and_operate.py
-          - shard: heat-pumps
-            paths: >-
-              tests/analysis/heat_pumps
-              --ignore=tests/analysis/heat_pumps/test_hpr_pressure_ratio_limit.py
-              --ignore=tests/analysis/heat_pumps/test_ihx_thermodynamic_bounds.py
-              --ignore=tests/analysis/heat_pumps/test_cascade_vapour_compression.py
-              --ignore=tests/analysis/heat_pumps/test_multiperiod_hpr.py
-              --ignore=tests/analysis/heat_pumps/test_design_and_operate.py
-          - shard: placement
-            paths: >-
-              tests/application/test_utility_placement.py
-              tests/application/test_utility_placement_batch.py
-              tests/application/test_utility_placement_maximum_duties.py
-              tests/application/test_total_site_profile_hierarchy.py
-          - shard: application-heat-pumps
-            # The heat pump application tests, about two thirds of the
-            # application tests' time in Pyodide: one shard of them ran past
-            # 20 minutes on a slow runner. A new heat pump file runs in
-            # application unless it is listed in one of these two shards
-            # and ignored there. Together they ran 16 to 20 minutes as one
-            # shard and timed out the 0.10.1 release run, so they are split
-            # by time: the refrigerant screen is about a third of it.
-            paths: >-
-              tests/application/test_hpr_compressor_model.py
-              tests/application/test_hpr_fluid_set_runs.py
-              tests/application/test_hpr_gateway.py
-              tests/application/test_hpr_load_kinks.py
-              tests/application/test_hpr_load_kinks_api.py
-              tests/application/test_hpr_performance_map_accessor.py
-              tests/application/test_hpr_performance_map_motor.py
-              tests/application/test_hpr_period_batch_boundaries.py
-              tests/application/test_hpr_refrigerant_screen.py
-          - shard: application-heat-pump-workflows
-            # The last two design and operate a shared vapour compression
-            # machine over three periods, about two minutes a test in Pyodide.
-            paths: >-
-              tests/application/test_hpr_change_audit.py
-              tests/application/test_hpr_derived_case_api.py
-              tests/application/test_hpr_discovery.py
-              tests/application/test_hpr_residual_workflow.py
-              tests/application/test_hpr_search_budget_exhausted.py
-              tests/application/test_hpr_shared_heat_pump_turndown.py
-          - shard: application
-            # test_coolprop_hpr_audit.py takes over 12 minutes in Pyodide;
-            # the CPython test lanes cover it.
-            paths: >-
-              tests/application
-              --ignore=tests/application/test_coolprop_hpr_audit.py
-              --ignore=tests/application/test_utility_placement.py
-              --ignore=tests/application/test_utility_placement_batch.py
-              --ignore=tests/application/test_utility_placement_maximum_duties.py
-              --ignore=tests/application/test_total_site_profile_hierarchy.py
-              --ignore=tests/application/test_hpr_change_audit.py
-              --ignore=tests/application/test_hpr_compressor_model.py
-              --ignore=tests/application/test_hpr_derived_case_api.py
-              --ignore=tests/application/test_hpr_discovery.py
-              --ignore=tests/application/test_hpr_fluid_set_runs.py
-              --ignore=tests/application/test_hpr_gateway.py
-              --ignore=tests/application/test_hpr_load_kinks.py
-              --ignore=tests/application/test_hpr_load_kinks_api.py
-              --ignore=tests/application/test_hpr_performance_map_accessor.py
-              --ignore=tests/application/test_hpr_performance_map_motor.py
-              --ignore=tests/application/test_hpr_period_batch_boundaries.py
-              --ignore=tests/application/test_hpr_refrigerant_screen.py
-              --ignore=tests/application/test_hpr_residual_workflow.py
-              --ignore=tests/application/test_hpr_search_budget_exhausted.py
-              --ignore=tests/application/test_hpr_shared_heat_pump_turndown.py
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-      - name: Install Pyodide
-        working-directory: scripts/pyodide
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      # The runner's own regression test (a failed run prints its traceback)
-      # runs on CPython and skips without the Node packages installed above,
-      # so it runs here, once, and a skip fails the step.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        if: ${{ matrix.shard == 'core' }}
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-      - name: Check the runner reports a failed run
-        if: ${{ matrix.shard == 'core' }}
-        run: |
-          uv sync --frozen --group dev
-          uv run --no-sync pytest tests/packaging/test_pyodide_runner.py -rs -q | tee runner.log
-          if grep -q skipped runner.log; then echo "The runner test was skipped." >&2; exit 1; fi
-      - name: Run the tests in Pyodide against the built wheel
-        env:
-          PATHS: ${{ matrix.paths }}
-        run: |
-          read -ra paths <<< "$PATHS"
-          excluded=(
-            # Emscripten cannot start processes: these check import
-            # isolation in a fresh interpreter.
-            --deselect tests/analysis/heat_exchanger_networks/test_full_sequence.py::test_synthesis_imports_do_not_load_live_solver_dependencies
-            --deselect tests/analysis/heat_exchanger_networks/test_pinch_design_method.py::test_models_package_import_is_optional_and_lazy
-            --deselect tests/analysis/heat_exchanger_networks/test_synthesis_dependency_boundaries.py::test_import_openpinch_does_not_import_synthesis_only_packages
-            # Emscripten cannot start threads: these start threads
-            # themselves to check thread safety and parallel speed-up.
-            --deselect tests/analysis/heat_exchanger_networks/test_pinch_design_method.py::test_local_executor_honours_max_parallel_for_stage_tasks
-            --deselect tests/analysis/orc/test_orc_cycle.py::test_each_thread_has_its_own_coolprop_state
-            --deselect tests/analysis/orc/test_orc_cycle.py::test_parallel_cycle_solves_match_serial_solves
-            --deselect tests/analysis/orc/test_orc_cycle.py::test_parallel_isopentane_sweep_matches_serial_solves
-            --deselect tests/presentation/test_workbook_reporting.py::test_workbook_path_reservation_is_unique_under_concurrency
-            # Kaleido image export drives a headless Chrome.
-            --deselect tests/analysis/heat_exchanger_networks/test_reporting.py::test_grid_diagram_save_writes_image
-            # Pyodide ships CoolProp 7.2, which cannot flash this ternary
-            # mixture; the app and the CPython lanes use CoolProp 8.
-            --deselect "tests/analysis/heat_pumps/test_hpr_coolprop_simulator.py::test_coolprop_point_matches_existing_cycle_oracle[HEOS::R32[0.3]&R125[0.3]&R143a[0.4]-heat_pump]"
-            --deselect "tests/analysis/heat_pumps/test_hpr_coolprop_simulator.py::test_coolprop_point_matches_existing_cycle_oracle[HEOS::R32[0.3]&R125[0.3]&R143a[0.4]-refrigeration]"
-          )
-          node scripts/pyodide/run_tests.mjs dist/*.whl -q --durations=10 \
-            --hypothesis-seed="$HYPOTHESIS_SEED" \
-            -m "not solver and not tespy and not performance and not docs" \
-            "${excluded[@]}" "${paths[@]}"
-
   audit:
     name: Dependency audit
     # Informational: listed in the CI OK summary but not required, so a newly
@@ -556,7 +390,7 @@ jobs:
     # only be satisfied by the full profile.
     name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main') && 'CI OK (main)' || 'CI OK' }}
     if: ${{ always() }}
-    needs: [lint, tests, compat, solver, version, build, smoke, pyodide, audit]
+    needs: [lint, tests, compat, solver, version, build, smoke, audit]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -569,8 +403,8 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "- \(.key): \(.value.result)"' | tee -a "$GITHUB_STEP_SUMMARY"
           # audit stays informational: a newly published advisory must not
-          # block unrelated merges. pyodide is required (see its job).
-          required='["lint","tests","build","smoke","pyodide","solver"]'
+          # block unrelated merges.
+          required='["lint","tests","build","smoke","solver"]'
           [ "$FULL" = true ] && required="$(jq -c '. + ["compat"]' <<< "$required")"
           [ "$PR_TO_MAIN" = true ] && required="$(jq -c '. + ["version"]' <<< "$required")"
           failed="$(jq -r --argjson req "$required" \
