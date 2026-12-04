@@ -53,6 +53,19 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- An exchanger on a segmented stream holds its approach at a segment
+  boundary inside it. The fixed-structure model rounds each boundary of a
+  segmented profile, which displaces about ``step * width / 2`` of heat
+  there; beside a condensing or boiling segment the step is huge, and a
+  network fitted to every period closed 2.13 K inside an exchanger against a
+  2.5 K floor (0.5 % of a 1,500 kW condensing segment, over the partner's
+  20 kW/K), crossing at a 0.1 K floor. A boundary whose heat capacity step
+  exceeds the smaller flowrate beside it is now rounded over
+  ``SMOOTHING_K * smaller / step``, so it displaces no more than an ordinary
+  step; other boundaries keep their rounding, and the integer solvers'
+  models are unchanged. Verification also reads the approaches at the
+  boundaries (each area slice's ends, on the exact profiles, allowed the
+  0.05 K rounding), where it read the two ends only (review finding 39).
 - Network synthesis holds a utility to its ``maximum_heat_flow``. A
   process design ignored the cap: with every given hot utility capped at
   50 kW, a sink process's design took 440 kW of MPS, and the site design
