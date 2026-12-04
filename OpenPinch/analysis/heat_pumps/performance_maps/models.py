@@ -33,6 +33,9 @@ class HprTargetMapBasis:
     internal_hx_gas_temperature_change: float
     source_provenance: dict[str, JsonValue]
     internal_hx_approach_temperature: float = 0.0
+    # The target's motor efficiency (HPR_ETA_MOTOR): its work is electric
+    # power, the compressor's shaft power over this.
+    motor_efficiency: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)

@@ -420,6 +420,11 @@ class _TargetAccessor:
         basis = build_hpr_target_map_basis(target)
         if not isinstance(request, HprPerformanceMapRequest):
             raise TypeError("request must be an HprPerformanceMapRequest")
+        if "motor_efficiency" not in request.model_fields_set:
+            # A map made from a target reports the target's electric power.
+            request = request.model_copy(
+                update={"motor_efficiency": basis.motor_efficiency}
+            )
         result = generate_hpr_performance_map(basis, request)
         if target.provenance is not None:
             from ..targeting.provenance import canonical_json
