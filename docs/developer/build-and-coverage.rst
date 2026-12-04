@@ -48,6 +48,11 @@ fails it, so it cannot block a release. Pull requests into ``main`` and every pu
 solver tests, the Windows and macOS wheel smoke tests, the performance lane, the py312 and py313 unit lanes and the
 ``floors`` lane (runtime dependencies installed at the lowest versions
 ``pyproject.toml`` allows). Branch coverage must stay at or above 95 percent.
+A pull request into ``develop`` runs only the unit test files its changes can
+affect, chosen by ``scripts/select_tests.py`` from the test map the latest
+release run published; with no map, or a change the map cannot trace, it runs
+them all. The coverage floor applies whenever the whole unit suite runs, so a
+selected subset skips it and the pull request into ``main`` enforces it.
 The unit lane runs on parallel test workers, and tests run optimisation tasks
 serially unless marked ``process_pools``. The main-only compat lanes (unit-py312,
 unit-py313, floors and performance) set ``OPENPINCH_TEST_REAL_POOLS=1`` so
@@ -104,7 +109,8 @@ Current Quality Gates
 
 - CI runs Ruff, a warning-free docs build, and the unit suite (everything except
   solver, TESPy, performance, and docs tests) with a 95% branch-aware coverage
-  floor.
+  floor; pull requests into ``develop`` run the unit test files their changes
+  can affect.
 - Every published optional extra, including ``synthesis`` and the aggregate
   ``full``, has an isolated installation smoke check.
 - Generated wheels are installed and smoke-tested on Ubuntu for every change,

@@ -480,6 +480,15 @@ Input
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- On a pull request into ``develop`` the unit lane runs only the test files
+  the change can affect (``scripts/select_tests.py``). Each run headed for
+  ``main`` records which tests ran which source file and publishes the map
+  as the ``test-map`` artifact; pull requests take the latest release run's
+  map, and run every unit test when there is none or a change cannot be
+  traced. Replayed on recent merges this runs a median of 15 percent of the
+  unit tests. The 95 percent coverage floor is enforced whenever the whole
+  suite runs, so for a selected subset it waits for the pull request into
+  ``main``.
 - The install smoke tests run in one Ubuntu job, each surface in its own
   environment, instead of nine one-surface jobs: each finished in under a
   minute and was billed a whole one. The Windows and macOS smoke of the core
