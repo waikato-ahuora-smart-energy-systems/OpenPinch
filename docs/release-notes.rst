@@ -480,6 +480,13 @@ Input
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- A merge into ``develop`` no longer runs CI a second time. The
+  ``push: develop`` run repeated the standard profile the pull request had
+  just passed (a quarter of the project's Actions minutes from 2026-11-20 to
+  2026-12-04); the pull request's run is now the only check, and a breakage
+  that only shows once branches are combined surfaces at release, where
+  every push to ``main`` runs the full profile. ``bump-version.yml`` still
+  runs on each push to ``develop``.
 - The Pyodide CI lane is removed, with its Node runner (``scripts/pyodide``)
   and the tests that only ran inside it. Its seven shards took 54 percent of
   the project's GitHub Actions minutes (about 38,000 of 70,000 billed minutes
