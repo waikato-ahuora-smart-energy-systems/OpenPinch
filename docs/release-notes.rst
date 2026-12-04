@@ -486,6 +486,15 @@ Testing and CI
   from 2026-11-20 to 2026-12-04). ``CI OK`` no longer requires it. The
   package keeps its Emscripten fallbacks (serial execution, no worker
   processes), but CI no longer runs the suite under WebAssembly.
+- ``scripts/select_tests.py`` selects the unit test files a branch can
+  affect. ``build`` turns a unit run with ``--cov-context=test`` into a map
+  from each source file to the test files that ran it; ``select`` prints the
+  test files for the changes since the merge base with develop, or the whole
+  suite when a change cannot be traced (dependencies, conftests, test
+  helpers, package data, a source file no test ran). Replayed on the 58
+  merges into develop from 2026-11-20, it selects a median of 15 percent of
+  the unit tests; an import graph selected about 60 percent, because most
+  tests reach ``PinchProblem`` and it imports nearly every module.
 - A failed dependency audit no longer fails the CI run, so it cannot block
   a release. It is informational and outside ``CI OK``, but its job failing
   failed the run (develop's run 47025880637, where the audit timed out),
