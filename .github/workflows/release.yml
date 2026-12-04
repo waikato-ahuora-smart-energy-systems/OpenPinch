@@ -23,6 +23,11 @@ jobs:
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
+    # CI's unit lane reads artifacts (the test map), which a called workflow
+    # may only do when its caller grants it.
+    permissions:
+      contents: read
+      actions: read
 
   plan:
     name: Plan release

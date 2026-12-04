@@ -44,6 +44,11 @@ Validation profiles
      - yes
      - no
 
+On a pull request into ``develop`` the unit lane runs only the test files the
+change can affect (``scripts/select_tests.py``), from the test map that the
+latest release run's unit lane builds and publishes as the ``test-map``
+artifact (kept 30 days). Without a map it runs every unit test.
+
 Install smoke tests install the built wheel, not the checkout: every surface,
 the core and each optional extra including the aggregate ``full``, in its own
 environment in one Ubuntu job, and the core surface on Windows and macOS for

@@ -37,7 +37,9 @@ Developer tooling
   `build --output <map.json> [--coverage-file .coverage]` turns a unit run with
   `--cov-context=test` into a JSON map from each `OpenPinch/` source file to the test files that
   ran it; `select --map <map.json> [--base origin/develop]` prints the test files a branch's
-  changes can affect, one per line, or `tests` for the whole suite.
+  changes can affect, one per line, or `tests` for the whole suite. Used by the unit lane of
+  `ci.yml`: main-bound runs build the map and publish it as the `test-map` artifact, and pull
+  requests into `develop` select from the latest release run's map.
 
 Generators
 - `generate_analysis_catalog.py` (`generate_analysis_catalog.py`): `render_catalog`, `DESTINATION`;

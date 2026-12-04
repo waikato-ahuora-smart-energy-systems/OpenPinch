@@ -149,8 +149,9 @@ on Apple silicon it runs under emulation and is slower.
 It syncs the locked environment with `uv` first and prints a pass/fail summary per lane.
 The solver lane downloads the IDAES solver binaries on first use.
 
-To run only the unit tests a branch can affect, build a map of which test files run
-which source files once, then select from it. Rebuild the map after large changes; a
+CI does this on pull requests into `develop`, with the map from the latest release
+run. To run only the unit tests a branch can affect locally, build a map of which
+test files run which source files once, then select from it. Rebuild the map after large changes; a
 change the map cannot trace (dependencies, conftests, test helpers, package data, a new
 source file) selects the whole suite.
 

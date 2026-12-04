@@ -70,6 +70,10 @@ jobs:
   tests:
     name: Tests (${{ matrix.lane }})
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      # The unit lane downloads the test map from the latest release run.
+      actions: read
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
@@ -102,6 +106,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The unit lane diffs a pull request against its base branch.
+          fetch-depth: ${{ matrix.lane == 'unit' && 0 || 1 }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
@@ -112,16 +118,52 @@ jobs:
         run: |
           read -ra sync_args <<< "$SYNC_ARGS"
           uv sync --frozen "${sync_args[@]}"
+      # A pull request into develop runs only the unit test files its changes
+      # can affect, from the test map the latest release run published (see
+      # scripts/select_tests.py). With no map, or a change the map cannot
+      # trace, it runs them all.
+      - name: Choose the unit tests this change can affect
+        if: ${{ matrix.lane == 'unit' && github.event_name == 'pull_request' && github.base_ref != 'main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          map="$RUNNER_TEMP/test-map/test-map.json"
+          run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --branch main --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -n "$run_id" ]; then
+            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name test-map --dir "$RUNNER_TEMP/test-map" \
+              || echo "::warning title=Test map::Release run $run_id has no test map; running every unit test."
+          fi
+          uv run --no-sync python scripts/select_tests.py select --map "$map" --base "origin/$BASE_REF" \
+            > "$RUNNER_TEMP/selected-tests.txt"
+          echo "Selected $(wc -l < "$RUNNER_TEMP/selected-tests.txt") test paths:" >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/- /' "$RUNNER_TEMP/selected-tests.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Run pytest
         env:
           MARKERS: ${{ matrix.markers }}
           COVERAGE: ${{ matrix.coverage && 'true' || 'false' }}
           LANE: ${{ matrix.lane }}
+          FULL: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
         run: |
           args=(--hypothesis-seed="$HYPOTHESIS_SEED" -m "$MARKERS" --junitxml="reports/$LANE.xml" --durations=20)
-          if [ "$COVERAGE" = true ]; then
-            uv run --no-sync pytest -n auto --cov=OpenPinch --cov-branch --cov-report= "${args[@]}"
+          selected=()
+          if [ -s "$RUNNER_TEMP/selected-tests.txt" ]; then
+            while IFS= read -r path; do selected+=("$path"); done < "$RUNNER_TEMP/selected-tests.txt"
+          fi
+          if [ "${#selected[@]}" -gt 0 ] && [ "${selected[*]}" != tests ]; then
+            # A subset cannot meet the coverage floor: full runs enforce it.
+            uv run --no-sync pytest -n auto "${args[@]}" "${selected[@]}"
+          elif [ "$COVERAGE" = true ]; then
+            # On the way to main, record which tests ran which source file:
+            # scripts/select_tests.py builds the test map from it.
+            contexts=()
+            [ "$FULL" = true ] && contexts=(--cov-context=test)
+            uv run --no-sync pytest -n auto --cov=OpenPinch --cov-branch "${contexts[@]}" --cov-report= "${args[@]}"
             uv run --no-sync coverage report --fail-under=95
+            if [ "$FULL" = true ]; then
+              uv run --no-sync python scripts/select_tests.py build --output reports/test-map.json
+            fi
           else
             uv run --no-sync pytest "${args[@]}"
           fi
@@ -132,6 +174,15 @@ jobs:
           path: reports/
           retention-days: 14
           if-no-files-found: warn
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ matrix.lane == 'unit' && (github.base_ref == 'main' || github.ref == 'refs/heads/main') }}
+        with:
+          name: test-map
+          path: reports/test-map.json
+          # Releases come every few days; the map must outlive the gap.
+          retention-days: 30
+          if-no-files-found: error
           overwrite: true
 
   compat:

@@ -98,6 +98,60 @@ def test_solver_tests_run_on_every_pull_request_and_notebooks_only_for_main():
     assert '-m "$MARKERS"' in step["run"]
 
 
+def test_main_bound_unit_runs_publish_the_test_map():
+    # The full unit run on the way to main records which tests ran which
+    # source file, for the pull requests into develop that follow.
+    tests = workflow("ci.yml")["jobs"]["tests"]
+    (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
+    assert run["env"]["FULL"] == (
+        "${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}"
+    )
+    assert "--cov-context=test" in run["run"]
+    assert "select_tests.py build --output reports/test-map.json" in run["run"]
+    (upload,) = [
+        s for s in tests["steps"] if s.get("with", {}).get("name") == "test-map"
+    ]
+    assert upload["if"] == (
+        "${{ matrix.lane == 'unit' && (github.base_ref == 'main' "
+        "|| github.ref == 'refs/heads/main') }}"
+    )
+    assert upload["with"]["path"] == "reports/test-map.json"
+    # Releases come every few days; the map must outlive the gap.
+    assert upload["with"]["retention-days"] == "30"
+
+
+def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():
+    ci = workflow("ci.yml")
+    tests = ci["jobs"]["tests"]
+    # Downloading the map from a release run needs actions: read, and the
+    # release workflow, which calls CI, must grant it too.
+    assert tests["permissions"] == {"contents": "read", "actions": "read"}
+    release_ci = workflow("release.yml")["jobs"]["ci"]
+    assert release_ci["permissions"] == {"contents": "read", "actions": "read"}
+    # The selection diffs the change against its base branch.
+    checkout = tests["steps"][0]
+    assert checkout["with"]["fetch-depth"] == "${{ matrix.lane == 'unit' && 0 || 1 }}"
+
+    (choose,) = [
+        s
+        for s in tests["steps"]
+        if s.get("name") == "Choose the unit tests this change can affect"
+    ]
+    assert choose["if"] == (
+        "${{ matrix.lane == 'unit' && github.event_name == 'pull_request' "
+        "&& github.base_ref != 'main' }}"
+    )
+    script = " ".join(choose["run"].split())
+    assert "--workflow release.yml --branch main --status success" in script
+    assert "--name test-map" in script
+    assert 'select_tests.py select --map "$map" --base "origin/$BASE_REF"' in script
+
+    (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
+    # A subset cannot meet the coverage floor: full runs enforce it.
+    assert "selected-tests.txt" in run["run"]
+    assert 'pytest -n auto "${args[@]}" "${selected[@]}"' in run["run"]
+
+
 def test_every_ci_lane_is_present():
     jobs = workflow("ci.yml")["jobs"]
     include = jobs["tests"]["strategy"]["matrix"]["include"]
