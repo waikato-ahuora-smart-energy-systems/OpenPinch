@@ -5,7 +5,9 @@ OpenPinch has three GitHub Actions workflows:
 
 ``ci.yml``
    Validates every change. It runs on pull requests into ``develop`` and
-   ``main``, on pushes to ``develop``, on demand, and inside ``release.yml``.
+   ``main``, on demand, and inside ``release.yml``. A merge into ``develop``
+   runs no CI: the pull request's run is the check, so a breakage that only
+   shows once branches are combined surfaces at release.
    Its final job is the only check branch rules need to require: it reports
    as **CI OK** for ``develop`` work and as **CI OK (main)** for pull requests
    into ``main`` and pushes to ``main``, which run the full profile.
@@ -29,7 +31,7 @@ Validation profiles
      - Lint, unit tests (95% branch coverage), docs, HPR tutorial notebooks, TESPy, build, install smoke
      - Solver tests (external Couenne and IPOPT solver binaries), unit tests on Python 3.12 and 3.13, floors, performance
      - Version-bump check (the **Version bump** job in ``ci.yml``)
-   * - PR into ``develop`` / push to ``develop``
+   * - PR into ``develop``
      - yes
      - no
      - no

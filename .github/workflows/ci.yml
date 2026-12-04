@@ -7,8 +7,11 @@
 #   pull_request -> main    : full profile (+ solver notebook runs, + other
 #                             Python and dependency-floor lanes, + performance,
 #                             + version-bump check)
-#   push develop            : standard profile (post-merge health)
+#   workflow_dispatch       : on demand, the profile of the branch it runs on
 #   workflow_call           : used by release.yml on every push to main (full)
+#
+# A merge into develop runs no CI: the pull request's run is the check, and a
+# breakage that only shows once branches combine surfaces at release.
 #
 # Branch rules require one check: "CI OK" on develop, "CI OK (main)" on main.
 name: CI
@@ -16,8 +19,6 @@ name: CI
 on:
   pull_request:
     branches: [develop, main, "claude/**"]
-  push:
-    branches: [develop]
   workflow_dispatch:
   workflow_call:
 
@@ -385,9 +386,9 @@ jobs:
           echo "- Dependency audit: ${{ steps.pip-audit.outcome }}" >> "$GITHUB_STEP_SUMMARY"
 
   ci-ok:
-    # A distinct name for main-bound runs: a push to develop and a PR from
-    # develop into main test the same commit, and main's branch rule must
-    # only be satisfied by the full profile.
+    # A distinct name for main-bound runs: a manual run on develop and a PR
+    # from develop into main test the same commit, and main's branch rule
+    # must only be satisfied by the full profile.
     name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main') && 'CI OK (main)' || 'CI OK' }}
     if: ${{ always() }}
     needs: [lint, tests, compat, solver, version, build, smoke, audit]

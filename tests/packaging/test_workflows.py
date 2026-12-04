@@ -31,23 +31,24 @@ def test_only_the_pipeline_workflows_exist():
 
 def test_ci_triggers_and_single_required_check():
     ci = workflow("ci.yml")
+    # No run after a merge into develop: the pull request's run is the
+    # check, and a breakage that only shows once branches combine surfaces
+    # at release (pushes to main run CI through release.yml).
     assert set(ci["on"]) == {
         "pull_request",
-        "push",
         "workflow_dispatch",
         "workflow_call",
     }
     # A stacked pull request (based on another claude/ branch) gets the
     # standard profile too.
     assert ci["on"]["pull_request"]["branches"] == ["develop", "main", "claude/**"]
-    assert ci["on"]["push"]["branches"] == ["develop"]
     # Metadata edits must never re-run (and so never re-report) the gate.
     assert "types" not in ci["on"]["pull_request"]
     assert ci["permissions"] == {"contents": "read"}
 
     gate = ci["jobs"]["ci-ok"]
     # Main-bound runs report under their own name so a standard-profile run on
-    # the same commit (push to develop) can never satisfy main's branch rule.
+    # the same commit (a manual run on develop) can never satisfy main's rule.
     assert gate["name"] == (
         "${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main') "
         "&& 'CI OK (main)' || 'CI OK' }}"
