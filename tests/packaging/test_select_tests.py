@@ -10,6 +10,7 @@ from scripts.select_tests import (
     Selection,
     build_map,
     changed_files,
+    find_test_importers,
     main,
     select_tests,
 )
@@ -228,3 +229,141 @@ def test_build_writes_the_map_as_sorted_json(tmp_path):
     assert json.loads(output.read_text()) == {
         "OpenPinch/domain/value.py": ["tests/domain/test_value.py"]
     }
+
+
+def test_a_test_file_the_branch_deleted_is_not_selected_from_the_map():
+    # The map still names test_hen.py, which this branch removed.
+    remaining = [path for path in TEST_FILES if path != "tests/analysis/test_hen.py"]
+
+    selection = select_tests(["OpenPinch/domain/value.py"], MAP, remaining)
+
+    assert selection.tests == (
+        "tests/analysis/test_pinch.py",
+        "tests/packaging/test_package_readmes.py",
+    )
+
+
+def test_build_creates_the_output_directory(tmp_path):
+    # reports/ is ignored by git, so a fresh checkout has no such folder.
+    coverage_file = record(
+        tmp_path,
+        {"tests/domain/test_value.py::test_units|run": ["OpenPinch/domain/value.py"]},
+    )
+    output = tmp_path / "reports" / "test-map.json"
+
+    main(
+        [
+            "build",
+            "--coverage-file",
+            str(coverage_file),
+            "--output",
+            str(output),
+            "--root",
+            str(tmp_path),
+        ]
+    )
+
+    assert output.is_file()
+
+
+def test_a_changed_test_file_also_selects_the_test_files_that_import_it():
+    # test_site imports a helper from test_hen, and test_report one from
+    # test_site; the map knows only the package code each test ran.
+    test_map = {
+        **MAP,
+        "OpenPinch/presentation/report.py": [
+            "tests/application/test_site.py",
+            "tests/presentation/test_report.py",
+        ],
+    }
+    test_files = [
+        *TEST_FILES,
+        "tests/application/test_site.py",
+        "tests/presentation/test_report.py",
+    ]
+    importers = {
+        "tests/analysis/test_hen.py": ["tests/application/test_site.py"],
+        "tests/application/test_site.py": ["tests/presentation/test_report.py"],
+    }
+
+    selection = select_tests(
+        ["tests/analysis/test_hen.py"], test_map, test_files, importers
+    )
+
+    assert selection.tests == (
+        "tests/analysis/test_hen.py",
+        "tests/application/test_site.py",
+        "tests/packaging/test_package_readmes.py",
+        "tests/presentation/test_report.py",
+    )
+
+
+def test_an_unmapped_test_file_still_selects_the_test_files_that_import_it():
+    # test_package_readmes always runs; test_pinch imports a helper from it.
+    importers = {
+        "tests/packaging/test_package_readmes.py": ["tests/analysis/test_pinch.py"]
+    }
+
+    selection = select_tests(
+        ["tests/packaging/test_package_readmes.py"], MAP, TEST_FILES, importers
+    )
+
+    assert selection.tests == (
+        "tests/analysis/test_pinch.py",
+        "tests/packaging/test_package_readmes.py",
+    )
+
+
+def test_find_test_importers_reads_every_kind_of_import_between_test_files(tmp_path):
+    files = {
+        "tests/analysis/test_hen.py": "def helper():\n    pass\n",
+        "tests/analysis/test_pinch.py": "from .test_hen import helper\n",
+        "tests/application/test_site.py": (
+            "def test_site():\n    from tests.analysis.test_hen import helper\n"
+        ),
+        "tests/application/test_report.py": "from tests.analysis import test_pinch\n",
+        "tests/application/test_other.py": "import tests.application.test_site\n",
+        "tests/domain/test_value.py": "from OpenPinch.domain import value\n",
+    }
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+
+    assert find_test_importers(tmp_path, sorted(files)) == {
+        "tests/analysis/test_hen.py": [
+            "tests/analysis/test_pinch.py",
+            "tests/application/test_site.py",
+        ],
+        "tests/analysis/test_pinch.py": ["tests/application/test_report.py"],
+        "tests/application/test_site.py": ["tests/application/test_other.py"],
+    }
+
+
+def test_select_adds_the_test_files_that_import_a_changed_test(tmp_path, capsys):
+    repo = repository(tmp_path)
+    # The import is already on develop; the branch changes only test_pinch.
+    git(repo, "switch", "-q", "develop")
+    (repo / "tests/analysis/test_hen.py").write_text(
+        "from tests.analysis.test_pinch import helper\n"
+    )
+    git(repo, "commit", "-q", "-am", "test_hen shares a helper")
+    git(repo, "switch", "-q", "feature")
+    git(repo, "merge", "-q", "develop")
+    (repo / "tests/analysis/test_pinch.py").write_text("def helper():\n    pass\n")
+
+    main(
+        [
+            "select",
+            "--map",
+            str(repo / "test-map.json"),
+            "--base",
+            "develop",
+            "--root",
+            str(repo),
+        ]
+    )
+
+    assert capsys.readouterr().out.splitlines() == [
+        "tests/analysis/test_hen.py",
+        "tests/analysis/test_pinch.py",
+    ]

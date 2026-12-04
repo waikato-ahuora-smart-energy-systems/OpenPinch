@@ -32,7 +32,8 @@ Developer tooling
 - `update_toolchain.py` (`update_toolchain.py`): runs `uv python install`, `uv python pin`,
   `uv lock --upgrade` and `uv sync` for the version in `.python-version`.
 - `format_repo.py` (`format_repo.py`): runs `uv run --group dev ruff format .`.
-- `select_tests.py` (`select_tests.py`): `build_map`, `select_tests`, `changed_files`, `Selection`.
+- `select_tests.py` (`select_tests.py`): `build_map`, `select_tests`, `changed_files`, `find_test_importers`,
+  `Selection`.
   `build --output <map.json> [--coverage-file .coverage]` turns a unit run with
   `--cov-context=test` into a JSON map from each `OpenPinch/` source file to the test files that
   ran it; `select --map <map.json> [--base origin/develop]` prints the test files a branch's
@@ -73,8 +74,10 @@ OpenHENS migration and benchmarks (manual, not run in CI)
 - Release versions must match `X.Y.Z` exactly and, with a base file, be no lower than it; an equal
   version re-releases one merged into main but never published, and the CI job refuses it once
   its tag exists [check_release_version.py:validate_version_advance].
-- `select_tests.py` selects test files, never single tests. It always adds the test files the map
-  never saw (they run no package code: READMEs, architecture and packaging checks), and selects
+- `select_tests.py` selects test files, never single tests. A changed test file also selects the
+  test files that import from it, transitively, since the map sees only package code; mapped
+  test files the branch deleted are dropped [select_tests.py:select_tests, find_test_importers].
+  It always adds the test files the map never saw (they run no package code: READMEs, architecture and packaging checks), and selects
   the whole suite when a change cannot be traced: `pyproject.toml`, `uv.lock`, `.python-version`,
   any file under `tests/` other than a `test_*.py`, package data under `OpenPinch/`, or a source
   file missing from the map (new, renamed, or only run at import)
@@ -130,7 +133,7 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   helpers in `tests/analysis/heat_exchanger_networks/test_solver_regressions.py` when run.
 - `release_plan.py` reads the tag and release files named on its command line.
 - `select_tests.py select` runs `git merge-base`, `git diff` and `git ls-files`; `build` writes the
-  map file named by `--output`.
+  map file named by `--output`, creating its folder.
 
 ## Verification
 - Run: `uv run --no-sync pytest tests/packaging` (covers the build, release, entrypoint and workflow

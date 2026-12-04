@@ -7,6 +7,7 @@ under ``OpenPinch/``, the test files that executed at least one of its lines.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import subprocess
 import sys
@@ -53,18 +54,66 @@ def select_tests(
     changed: Iterable[str],
     test_map: Mapping[str, Sequence[str]],
     test_files: Iterable[str],
+    test_importers: Mapping[str, Iterable[str]] | None = None,
 ) -> Selection:
-    """Choose the test files a change to the given paths can affect."""
+    """Choose the test files a change to the given paths can affect.
+
+    ``test_importers`` maps a test file to the test files that import from it
+    (shared helpers): the map sees only package code, so a changed test file
+    also selects its importers, and theirs.
+    """
     test_files = set(test_files)
+    test_importers = test_importers or {}
     mapped = {test for tests in test_map.values() for test in tests}
     chosen = test_files - mapped
+    walked: set[str] = set()
     for path in changed:
         if _untraceable(path, test_map):
             return Selection(tests=EVERYTHING, everything_because=path)
         if path in test_files:
-            chosen.add(path)
-        chosen.update(test_map.get(path, ()))
+            todo = [path]
+            while todo:
+                test = todo.pop()
+                if test not in walked:
+                    walked.add(test)
+                    todo.extend(test_importers.get(test, ()))
+            chosen.update(walked & test_files)
+        # The map can name test files this branch deleted or renamed.
+        chosen.update(test_files.intersection(test_map.get(path, ())))
     return Selection(tests=tuple(sorted(chosen)))
+
+
+def _imported_modules(path: str, tree: ast.Module) -> set[str]:
+    """Every module an import in ``tree`` names, at any depth, resolved."""
+    package = path.removesuffix(".py").replace("/", ".").rpartition(".")[0]
+    modules = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                anchor = package.rsplit(".", node.level - 1)[0]
+                base = f"{anchor}.{base}" if base else anchor
+            modules.add(base)
+            # `from tests.analysis import test_pinch` imports a module too.
+            modules.update(f"{base}.{alias.name}" for alias in node.names)
+    return modules
+
+
+def find_test_importers(root: Path, test_files: Iterable[str]) -> dict[str, list[str]]:
+    """Map each test file to the test files that import from it."""
+    test_files = sorted(test_files)
+    by_module = {
+        path.removesuffix(".py").replace("/", "."): path for path in test_files
+    }
+    importers: dict[str, set[str]] = defaultdict(set)
+    for path in test_files:
+        tree = ast.parse((root / path).read_text(), filename=path)
+        for module in _imported_modules(path, tree):
+            if module in by_module and by_module[module] != path:
+                importers[by_module[module]].add(path)
+    return {test: sorted(paths) for test, paths in sorted(importers.items())}
 
 
 def _git_lines(root: Path, *args: str) -> list[str]:
@@ -123,6 +172,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     root = args.root.resolve()
     if args.command == "build":
         test_map = build_map(args.coverage_file, root)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(test_map, indent=1, sort_keys=True) + "\n")
         return 0
     if not args.map.is_file():
@@ -131,7 +181,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     test_map = json.loads(args.map.read_text())
     changed = changed_files(args.base, root)
-    selection = select_tests(changed, test_map, _test_files(root))
+    test_files = _test_files(root)
+    importers = find_test_importers(root, test_files)
+    selection = select_tests(changed, test_map, test_files, importers)
     if selection.everything_because:
         print(
             f"Running every test: the map cannot trace {selection.everything_because}",
