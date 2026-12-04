@@ -45,7 +45,7 @@ tests. A dependency
 audit (pip-audit) runs on every change but is informational and not required
 by ``CI OK``: a failed audit is reported as a warning on the run and never
 fails it, so it cannot block a release. Pull requests into ``main`` and every push to ``main`` also run the
-solver tests, the performance lane, the py312 and py313 unit lanes and the
+solver tests, the Windows and macOS wheel smoke tests, the performance lane, the py312 and py313 unit lanes and the
 ``floors`` lane (runtime dependencies installed at the lowest versions
 ``pyproject.toml`` allows). Branch coverage must stay at or above 95 percent.
 The unit lane runs on parallel test workers, and tests run optimisation tasks
@@ -107,7 +107,8 @@ Current Quality Gates
   floor.
 - Every published optional extra, including ``synthesis`` and the aggregate
   ``full``, has an isolated installation smoke check.
-- Generated wheels are installed and smoke-tested on Ubuntu, Windows, and macOS.
+- Generated wheels are installed and smoke-tested on Ubuntu for every change,
+  and on Windows and macOS for pull requests into ``main`` and releases.
 - Docs consistency checks run under pytest as part of the normal suite.
 - The docs build helper fails on Sphinx warnings by default.
 

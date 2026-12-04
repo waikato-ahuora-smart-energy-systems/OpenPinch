@@ -56,7 +56,7 @@ def test_ci_triggers_and_single_required_check():
     assert gate["if"] == "${{ always() }}"
     assert set(gate["needs"]) == set(ci["jobs"]) - {"ci-ok"}
     assert '"solver"' in runs(gate) and '"version"' in runs(gate)
-    assert """'. + ["compat"]'""" in runs(gate)
+    assert """'. + ["compat","smoke-platforms"]'""" in runs(gate)
     (required,) = re.findall(r"^required='(.*)'$", runs(gate), re.MULTILINE)
     # audit stays informational; every other always-on lane blocks a merge.
     assert json.loads(required) == [
@@ -132,8 +132,12 @@ def test_every_ci_lane_is_present():
     # HPR tutorial notebooks run once, in their own long-timeout lane.
     assert markers["tespy"] == "tespy and not tutorial_profile"
     assert markers["notebooks-hpr"] == "tespy and tutorial_profile"
-    smoke = jobs["smoke"]["strategy"]["matrix"]
-    assert set(smoke["surface"]) == {
+    # One Linux job smoke-tests every surface: as a matrix, nine jobs of
+    # under a minute each were billed a whole minute apiece.
+    smoke = jobs["smoke"]
+    assert "strategy" not in smoke
+    assert smoke["runs-on"] == "ubuntu-latest"
+    assert smoke["env"]["SURFACES"].split() == [
         "core",
         "dashboard",
         "notebook",
@@ -143,9 +147,20 @@ def test_every_ci_lane_is_present():
         "highs",
         "couenne",
         "full",
-    }
-    assert {row["os"] for row in smoke["include"]} == {"windows-latest", "macos-latest"}
+    ]
     assert "SOURCE_DATE_EPOCH" in runs(jobs["build"])
+
+
+def test_windows_and_macos_smoke_run_only_when_headed_for_main():
+    # Billed at about 2 and 10 times Linux, so a release runs them, not every
+    # pull request; CI OK (main) requires them.
+    job = workflow("ci.yml")["jobs"]["smoke-platforms"]
+    assert job["if"] == (
+        "${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}"
+    )
+    assert job["strategy"]["matrix"]["os"] == ["windows-latest", "macos-latest"]
+    assert "optional_install_smoke.py core" in runs(job)
+    assert "artifact_install_smoke.py --surface core" in runs(job)
 
 
 def test_floors_lane_resolves_afresh_instead_of_keeping_the_locked_versions():
@@ -161,17 +176,14 @@ def test_floors_lane_resolves_afresh_instead_of_keeping_the_locked_versions():
 
 def test_every_extra_has_a_smoke_surface_the_script_accepts():
     jobs = workflow("ci.yml")["jobs"]
-    surfaces = set(jobs["smoke"]["strategy"]["matrix"]["surface"])
+    surfaces = set(jobs["smoke"]["env"]["SURFACES"].split())
     pyproject = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text())
     assert surfaces == {"core", *pyproject["project"]["optional-dependencies"]}
     parser = optional_install_smoke.build_parser()
     for surface in surfaces:
         assert parser.parse_args([surface]).surface == surface
     # full contains the tespy extra, so its wheel runs the tespy artifact path.
-    assert (
-        "full) uv run --no-sync python scripts/artifact_install_smoke.py --surface tespy"
-        in runs(jobs["smoke"])
-    )
+    assert "full) artifact=tespy" in runs(jobs["smoke"])
 
 
 def test_full_smoke_runs_every_other_optional_surface(monkeypatch):

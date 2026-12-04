@@ -176,8 +176,9 @@ The script does not run every CI lane. CI also runs the lowest-allowed-versions 
 and the Python 3.12 and 3.13 unit lanes (both for pull requests into `main` only), the wheel smoke tests of the optional surfaces
 and other operating systems, and the dependency audit.
 
-Ubuntu runs the complete CI suite. Windows and macOS install the generated
-wheel and verify the core import, CLI, and packaged resources. Tests marked
+Ubuntu runs the complete CI suite. For pull requests into `main` and releases,
+Windows and macOS also install the generated wheel and verify the core import,
+CLI, and packaged resources. Tests marked
 `solver` require external solver binaries; CI installs the IDAES extensions
 and runs them on every pull request and release (the packaged notebook runs
 only for pull requests into `main` and releases).

@@ -309,20 +309,68 @@ jobs:
           overwrite: true
 
   smoke:
-    name: Install smoke (${{ matrix.surface }}, ${{ matrix.os }})
+    # One job for every install surface: as a matrix, nine jobs of under a
+    # minute each were billed a whole minute apiece. Each surface gets its own
+    # environment, and every failing surface is reported, not just the first.
+    name: Install smoke (every surface, ubuntu-latest)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SURFACES: core dashboard notebook brayton_cycle tespy synthesis highs couenne full
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Install locked dependencies and the built wheel (not the checkout), then smoke-test each surface
+        run: |
+          failed=()
+          for surface in $SURFACES; do
+            echo "::group::$surface"
+            venv=".venv-$surface"
+            extra=()
+            [ "$surface" = core ] || extra=(--extra "$surface")
+            artifact=""
+            case "$surface" in
+              core|tespy) artifact="$surface" ;;
+              full) artifact=tespy ;;
+            esac
+            if UV_PROJECT_ENVIRONMENT="$venv" uv sync --frozen --no-default-groups --no-install-project "${extra[@]}" \
+              && uv pip install --python "$venv" --no-deps dist/*.whl \
+              && "$venv/bin/python" scripts/optional_install_smoke.py "$surface" \
+              && { [ -z "$artifact" ] || "$venv/bin/python" scripts/artifact_install_smoke.py --surface "$artifact"; }
+            then
+              echo "- $surface: passed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              failed+=("$surface")
+              echo "::error title=Install smoke::The $surface surface failed"
+              echo "- $surface: failed" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "::endgroup::"
+          done
+          [ "${#failed[@]}" -eq 0 ] || { echo "Failed surfaces: ${failed[*]}" >&2; exit 1; }
+
+  smoke-platforms:
+    # Windows and macOS runners are billed at about 2 and 10 times Linux, so
+    # only runs headed for main (and so every release) check the core wheel
+    # there; CI OK (main) requires them.
+    name: Install smoke (core, ${{ matrix.os }})
+    if: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
     needs: build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        surface: [core, dashboard, notebook, brayton_cycle, tespy, synthesis, highs, couenne, full]
-        include:
-          - os: windows-latest
-            surface: core
-          - os: macos-latest
-            surface: core
+        os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -336,22 +384,13 @@ jobs:
           name: dist
           path: dist
       - name: Install locked dependencies, then the built wheel (not the checkout)
-        env:
-          SURFACE: ${{ matrix.surface }}
         run: |
-          extra=()
-          [ "$SURFACE" = core ] || extra=(--extra "$SURFACE")
-          uv sync --frozen --no-default-groups --no-install-project "${extra[@]}"
+          uv sync --frozen --no-default-groups --no-install-project
           uv pip install --python .venv --no-deps dist/*.whl
-      - name: Smoke-test the installed surface
-        env:
-          SURFACE: ${{ matrix.surface }}
+      - name: Smoke-test the core surface
         run: |
-          uv run --no-sync python scripts/optional_install_smoke.py "$SURFACE"
-          case "$SURFACE" in
-            core|tespy) uv run --no-sync python scripts/artifact_install_smoke.py --surface "$SURFACE" ;;
-            full) uv run --no-sync python scripts/artifact_install_smoke.py --surface tespy ;;
-          esac
+          uv run --no-sync python scripts/optional_install_smoke.py core
+          uv run --no-sync python scripts/artifact_install_smoke.py --surface core
 
   audit:
     name: Dependency audit
@@ -391,14 +430,15 @@ jobs:
     # must only be satisfied by the full profile.
     name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main') && 'CI OK (main)' || 'CI OK' }}
     if: ${{ always() }}
-    needs: [lint, tests, compat, solver, version, build, smoke, audit]
+    needs: [lint, tests, compat, solver, version, build, smoke, smoke-platforms, audit]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Every required job passed
         env:
           RESULTS: ${{ toJSON(needs) }}
-          # Headed for (or already on) main: the compat lane is mandatory too.
+          # Headed for (or already on) main: the compat lane and the Windows and
+          # macOS smoke are mandatory too.
           FULL: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
           PR_TO_MAIN: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         run: |
@@ -406,7 +446,7 @@ jobs:
           # audit stays informational: a newly published advisory must not
           # block unrelated merges.
           required='["lint","tests","build","smoke","solver"]'
-          [ "$FULL" = true ] && required="$(jq -c '. + ["compat"]' <<< "$required")"
+          [ "$FULL" = true ] && required="$(jq -c '. + ["compat","smoke-platforms"]' <<< "$required")"
           [ "$PR_TO_MAIN" = true ] && required="$(jq -c '. + ["version"]' <<< "$required")"
           failed="$(jq -r --argjson req "$required" \
             'to_entries | map(select((.key | IN($req[])) and .value.result != "success") | .key) | join(", ")' <<< "$RESULTS")"
