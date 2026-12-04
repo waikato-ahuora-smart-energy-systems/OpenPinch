@@ -480,6 +480,13 @@ Input
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- The install smoke tests run in one Ubuntu job, each surface in its own
+  environment, instead of nine one-surface jobs: each finished in under a
+  minute and was billed a whole one. The Windows and macOS smoke of the core
+  surface, billed at about 2 and 10 times Linux, runs only for pull requests
+  into ``main`` and releases, where ``CI OK (main)`` requires it. Together
+  the smoke jobs were about a fifth of the project's billed Actions minutes,
+  and nearly half by price.
 - A merge into ``develop`` no longer runs CI a second time. The
   ``push: develop`` run repeated the standard profile the pull request had
   just passed (a quarter of the project's Actions minutes from 2026-11-20 to

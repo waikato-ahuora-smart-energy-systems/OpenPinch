@@ -29,7 +29,7 @@ Validation profiles
 
    * - Change
      - Lint, unit tests (95% branch coverage), docs, HPR tutorial notebooks, TESPy, build, install smoke
-     - Solver tests (external Couenne and IPOPT solver binaries), unit tests on Python 3.12 and 3.13, floors, performance
+     - Solver tests (external Couenne and IPOPT solver binaries), unit tests on Python 3.12 and 3.13, floors, performance, install smoke on Windows and macOS
      - Version-bump check (the **Version bump** job in ``ci.yml``)
    * - PR into ``develop``
      - yes
@@ -44,8 +44,10 @@ Validation profiles
      - yes
      - no
 
-Install smoke tests install the built wheel, not the checkout: the core
-surface on Ubuntu, Windows and macOS, and every optional extra, including the aggregate ``full``, on Ubuntu.
+Install smoke tests install the built wheel, not the checkout: every surface,
+the core and each optional extra including the aggregate ``full``, in its own
+environment in one Ubuntu job, and the core surface on Windows and macOS for
+runs headed for ``main``.
 Tests use Hypothesis seed ``20260715``. Python comes from ``.python-version``, except the ``unit-py312`` and
 ``unit-py313`` lanes, which pin their own version.
 
