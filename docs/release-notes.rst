@@ -480,6 +480,10 @@ Input
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- The HPR request models (``HprLoad``, ``HprLevels``, ``HprSearchLimits``,
+  the four cycle options and ``HprTargetRequest``) and ``HprFluidSetRun`` no
+  longer allow arbitrary types: none of their fields holds one, so the
+  setting only hid a field that might.
 - ``contract_json_schemas()`` and ``openpinch schema`` also publish
   ``ProblemReport``, ``ReportMetric``, ``HprCycleCatalog``,
   ``HprFluidSetRunsResult``, ``HeatExchangerNetworkRetrofitResult``,
