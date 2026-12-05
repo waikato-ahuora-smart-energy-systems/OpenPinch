@@ -7,14 +7,21 @@ from typing import Any
 from pydantic import BaseModel
 
 from .heat_recovery_dt_min import HeatRecoveryDtMinResult
+from .hpr import HprCycleCatalog
+from .hpr_fluid_set_runs import HprFluidSetRunsResult
 from .hpr_load_kinks import HprLoadKinksResult
 from .hpr_performance_map import HprPerformanceMap, HprPerformanceMapRequest
 from .hpr_refrigerant_screen import HprRefrigerantScreenResult
 from .input import TargetInput
 from .output import TargetOutput
+from .reporting import ProblemReport, ReportMetric
 from .synthesis.basis import HenDesignBasis
 from .synthesis.result import HeatExchangerNetworkSynthesisResult
-from .synthesis.view import HeatExchangerNetworkView
+from .synthesis.retrofit import (
+    HeatExchangerNetworkRetrofitResult,
+    RetrofitHeatPumpTargets,
+)
+from .synthesis.view import HeatExchangerNetworkGridLayout, HeatExchangerNetworkView
 from .utility_placement import UtilityPlacementResult
 from .workspace import (
     ConfigurationFieldMetadata,
@@ -42,6 +49,19 @@ CONTRACTS: dict[str, tuple[type[BaseModel], str]] = {
     ),
     "HeatExchangerNetworkView": (HeatExchangerNetworkView, "serialization"),
     "HenDesignBasis": (HenDesignBasis, "serialization"),
+    "ProblemReport": (ProblemReport, "serialization"),
+    "ReportMetric": (ReportMetric, "serialization"),
+    "HprCycleCatalog": (HprCycleCatalog, "serialization"),
+    "HprFluidSetRunsResult": (HprFluidSetRunsResult, "serialization"),
+    "HeatExchangerNetworkRetrofitResult": (
+        HeatExchangerNetworkRetrofitResult,
+        "serialization",
+    ),
+    "RetrofitHeatPumpTargets": (RetrofitHeatPumpTargets, "serialization"),
+    "HeatExchangerNetworkGridLayout": (
+        HeatExchangerNetworkGridLayout,
+        "serialization",
+    ),
 }
 
 

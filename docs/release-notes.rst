@@ -480,6 +480,13 @@ Input
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- ``contract_json_schemas()`` and ``openpinch schema`` also publish
+  ``ProblemReport``, ``ReportMetric``, ``HprCycleCatalog``,
+  ``HprFluidSetRunsResult``, ``HeatExchangerNetworkRetrofitResult``,
+  ``RetrofitHeatPumpTargets`` and ``HeatExchangerNetworkGridLayout``: public
+  results (from ``report()``, ``metrics()``, ``target.hpr_cycles()``, the
+  screened HPR targets, ``design.retrofit()``, ``retrofit_heat_pumps()``
+  and ``grid_layout()``) that typed clients received without a schema.
 - The HPR records and solver bundles in ``OpenPinch.contracts.hpr``
   (``HeatPumpTargetInputs``, ``HPRPeriodCase``,
   ``MultiPeriodHPRTargetInputs``, ``HPRActiveStage``,
