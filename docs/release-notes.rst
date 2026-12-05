@@ -477,6 +477,22 @@ Input
   ``include_periods=True`` does; they said no target had been run and
   told the user to run what they just ran (review finding 61).
 
+Results and JSON
+~~~~~~~~~~~~~~~~
+
+- ``TargetOutput``, ``TargetResults`` and ``ProblemReport`` give their JSON
+  Schema through Pydantic's own ``model_json_schema()``: ``Value`` and
+  ``StreamCollection`` fields are typed ``ReportValue`` and
+  ``ReportStreamCollection`` (``OpenPinch.contracts.domain_types``), which
+  carry their validation, JSON form and schema. Before, the default
+  generator raised on them and only ``contract_json_schemas()`` worked,
+  through a private generator. The schemas are unchanged apart from
+  per-field ``title`` keys on those fields, which fields referencing any
+  other shared definition never had. ``VALUE_JSON_SCHEMA`` and
+  ``STREAM_COLLECTION_JSON_SCHEMA`` move from ``contracts.schema`` to
+  ``contracts.domain_types``, and the report models no longer need
+  ``arbitrary_types_allowed``.
+
 Testing and CI
 ~~~~~~~~~~~~~~
 

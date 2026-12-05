@@ -8,11 +8,13 @@ import jsonschema
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.contracts.schema import (
+from OpenPinch.contracts.domain_types import (
     STREAM_COLLECTION_JSON_SCHEMA,
     VALUE_JSON_SCHEMA,
-    contract_json_schemas,
 )
+from OpenPinch.contracts.output import TargetOutput
+from OpenPinch.contracts.reporting import ProblemReport
+from OpenPinch.contracts.schema import contract_json_schemas
 
 
 def test_problem_input_schema_lists_streams_and_utilities():
@@ -157,3 +159,15 @@ def test_domain_types_are_one_shared_definition(title, definition):
         ]
         assert inline == [schema["$defs"][title]], name
     assert "TargetOutput" in referencing
+
+
+@pytest.mark.parametrize("model", [TargetOutput, ProblemReport])
+def test_report_contracts_describe_their_domain_values_with_pydantics_own_generator(
+    model,
+):
+    # Value and StreamCollection carry their own validation, serialisation
+    # and JSON Schema, so no private schema generator is needed.
+    schema = model.model_json_schema(mode="serialization")
+
+    assert schema["$defs"]["Value"] == VALUE_JSON_SCHEMA
+    assert schema["$defs"]["StreamCollection"] == STREAM_COLLECTION_JSON_SCHEMA
