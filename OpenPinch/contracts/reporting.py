@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..domain.analysis import AnalysisProvenance
 from .domain_types import ReportStreamCollection, ReportValue, report_value
@@ -13,9 +13,15 @@ from .report_metrics import report_field
 from .turbine import TurbineSolveResult
 from .workspace import ValidationReport
 
+# Report results are mutable, but a value assigned to a field is validated
+# (and coerced) as on construction.
+_REPORT_RESULT_CONFIG = ConfigDict(validate_assignment=True)
+
 
 class HeatUtility(BaseModel):
     """Report-friendly representation of a utility contribution."""
+
+    model_config = _REPORT_RESULT_CONFIG
 
     name: str
     heat_flow: ReportValue
@@ -30,12 +36,16 @@ class HeatUtility(BaseModel):
 class PinchTemp(BaseModel):
     """Hot and cold pinch temperatures attached to a targeting record."""
 
+    model_config = _REPORT_RESULT_CONFIG
+
     cold_temp: ReportValue | None = None
     hot_temp: ReportValue | None = None
 
 
 class TargetResults(BaseModel):
     """Summary metrics for a single zone/target returned by the analysis."""
+
+    model_config = _REPORT_RESULT_CONFIG
 
     scope: str = report_field("scope", "consensus", representation="structured")
     provenance: AnalysisProvenance | None = report_field(
