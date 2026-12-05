@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import field_validator, model_validator
 
 from OpenPinch.contracts.utility_placement import (
     CoordinateKey,
@@ -22,13 +22,10 @@ from OpenPinch.contracts.utility_placement import (
     UtilitySide,
 )
 
+from ...domain.frozen_model import StrictFrozenModel
 from .errors import PlacementContextError
 from .normalization import convert_placement_value
 from .units import INTERNAL_TEMPERATURE_DIFFERENCE
-
-
-class _FrozenContext(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 def _finite(value: float) -> float:
@@ -38,7 +35,7 @@ def _finite(value: float) -> float:
     return 0.0 if result == 0.0 else result
 
 
-class ProcessEntropySlice(_FrozenContext):
+class ProcessEntropySlice(StrictFrozenModel):
     """One real-temperature process contribution used by entropy accounting."""
 
     interval_index: int
@@ -84,7 +81,7 @@ class ProcessEntropySlice(_FrozenContext):
         return self
 
 
-class PlacementTargetSnapshot(_FrozenContext):
+class PlacementTargetSnapshot(StrictFrozenModel):
     """Detached targeting arrays needed to replay one process period."""
 
     shifted_temperatures: tuple[float, ...]
@@ -146,7 +143,7 @@ class PlacementTargetSnapshot(_FrozenContext):
         return self
 
 
-class PlacementPeriodInput(_FrozenContext):
+class PlacementPeriodInput(StrictFrozenModel):
     """Detached process and physical-bound input for one weighted period."""
 
     period_id: str
@@ -208,7 +205,7 @@ class PlacementPeriodInput(_FrozenContext):
         return self
 
 
-class UtilityPlacementContext(_FrozenContext):
+class UtilityPlacementContext(StrictFrozenModel):
     """Complete immutable numerical input to Unit 2 evaluation."""
 
     scope: UtilityPlacementBaseTarget

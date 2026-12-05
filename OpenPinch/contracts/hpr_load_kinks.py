@@ -5,20 +5,15 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import field_validator, model_validator
 
 from ..domain._validation import non_empty_str
 from ..domain.analysis import AnalysisProvenance
+from ..domain.frozen_model import StrictFrozenModel
 from ..domain.value import Value
 from .heat_recovery_dt_min import HeatRecoveryQuantity
 
 _NonEmptyText = Annotated[str, non_empty_str("value must not be empty")]
-
-
-class _FrozenContract(BaseModel):
-    """Strict immutable base for load-kink values."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 def _canonical(quantity: HeatRecoveryQuantity, unit: str, field: str) -> float:
@@ -55,7 +50,7 @@ def logical_load_kinds(is_refrigeration: bool) -> frozenset[HprLoadKinkKind]:
     return REFRIGERATION_LOGICAL_LOAD_KINDS if is_refrigeration else LOGICAL_LOAD_KINDS
 
 
-class HprLoadKink(_FrozenContract):
+class HprLoadKink(StrictFrozenModel):
     """One interior vertex of the sink or source net load profile.
 
     Slopes are shifted-temperature changes per unit load fraction, so a slope
@@ -91,7 +86,7 @@ class HprLoadKink(_FrozenContract):
         return self
 
 
-class HprLoadKinksResult(_FrozenContract):
+class HprLoadKinksResult(StrictFrozenModel):
     """Vertices of a net load profile and the logical HPR load fractions.
 
     ``logical_load_fractions`` are the step and steepens vertices in profile

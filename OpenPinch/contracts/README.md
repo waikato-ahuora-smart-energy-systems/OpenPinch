@@ -11,6 +11,7 @@ application layer builds on these models.
 
 ## Interface
 - `ValueWithUnit`, `PeriodValueWithUnit`, `PeriodValueWithUnitAndWeights`, `PeriodValueWithUnitAndIds`, `ScalarOrVU`, `MaybeVU`, `HPRMetric` (`common.py`): value-with-unit containers and aliases.
+- `FiniteQuantity` (`common.py`): the frozen, finite value-with-unit that result contracts report; `QuantityValue`, `HeatRecoveryQuantity` and `RefrigerantScreenQuantity` subclass it.
 - `TargetInput`, `StreamSchema`, `HeatPumpStreamSchema`, `UtilitySchema`, `StreamSegmentSchema`, `TemperatureHeatProfileSchema`, `ZoneTreeSchema`, `HeatExchangerSchema`, `HeatExchangerNetworkSchema`, `PlantProfileSchema`, `ProcessComponentSchema`, `ProcessComponentSourceSchema`, `NonLinearStream` and related (`input.py`): validated case input.
 - `TargetOutput` (`output.py`): cached targeting output with targets, graphs and optional design result.
 - `TargetResults`, `HeatUtility`, `PinchTemp`, `ReportMetric`, `GraphAvailability`, `ProblemReport` (`reporting.py`): report-facing results.
@@ -59,7 +60,8 @@ application layer builds on these models.
 - `HprLoadKinksResult` requires `steepening > 1`, a positive `maximum_duty`, vertex load fractions strictly increasing inside (0, 1), and `logical_load_fractions` equal to the step and steepens vertices followed by 1.0; a vertex has no `slope_after` exactly when it is a step [hpr_load_kinks.py:HprLoadKinksResult] [hpr_load_kinks.py:HprLoadKink].
 - Output metrics `heat_recovery_dt_min` and `hpr_load_kink_slope` are temperature differences, so a temperature display override resolves to its delta unit [units.py:coerce_output_value].
 - Controllability scores and interaction entries lie in 0..1 [controllability.py:_validate_score].
-- Utility-placement values are frozen and finite, and period ids are unique and aligned with weights [utility_placement.py:_FrozenContract, UtilityPlacementResult].
+- Utility-placement values are frozen and finite, and period ids are unique and aligned with weights [utility_placement.py:UtilityPlacementResult] [../domain/frozen_model.py:StrictFrozenModel].
+- The specialist results' value-with-unit models (`QuantityValue`, `HeatRecoveryQuantity`, `RefrigerantScreenQuantity`) keep their names, which are schema definitions, and share one rule: a finite real value that is not a boolean, negative zero normalised to `0.0`, and a stripped, non-empty unit [common.py:FiniteQuantity].
 - Inputs use the validation JSON schema and results the serialisation schema [schema.py:CONTRACTS].
 
 ## Side Effects

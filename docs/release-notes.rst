@@ -480,6 +480,20 @@ Input
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- Immutable records and results share one base,
+  ``OpenPinch.domain.frozen_model.StrictFrozenModel`` (unknown keys,
+  reassignment and non-finite floats fail), instead of eight identical
+  private copies in the utility placement, heat recovery dt_min, HPR load
+  kink, performance map, refrigerant screen and HPR residual modules.
+  ``QuantityValue``, ``HeatRecoveryQuantity`` and
+  ``RefrigerantScreenQuantity`` keep their names and subclass one
+  ``FiniteQuantity`` with ``HeatRecoveryQuantity``'s rule: a finite real
+  number, negative zero as ``0.0``, and a stripped, non-empty unit.
+  ``QuantityValue`` and ``RefrigerantScreenQuantity`` accepted ``True`` as
+  1.0 and a numeric string such as ``"2.5"``, and the screen kept ``-0.0``;
+  both now refuse booleans and strings. That includes a utility level
+  template's ``fixed_span``, so a span given as text must now be a number.
+  The JSON Schemas are unchanged.
 - ``TargetOutput``, ``TargetResults`` and ``ProblemReport`` give their JSON
   Schema through Pydantic's own ``model_json_schema()``: ``Value`` and
   ``StreamCollection`` fields are typed ``ReportValue`` and

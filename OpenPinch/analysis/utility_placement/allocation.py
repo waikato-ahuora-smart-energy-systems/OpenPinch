@@ -6,7 +6,7 @@ import math
 from typing import Any, Protocol, Self
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import field_validator, model_validator
 
 from OpenPinch.analysis.targeting.utilities import target_utilities_for_load_profiles
 from OpenPinch.contracts.utility_placement import (
@@ -22,15 +22,12 @@ from OpenPinch.contracts.utility_placement import (
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
 
+from ...domain.frozen_model import StrictFrozenModel
 from .context import PlacementPeriodInput, PlacementTargetSnapshot
 from .errors import PlacementTargetingError
 
 
-class _FrozenAllocation(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
-
-
-class AllocationAdapterResult(_FrozenAllocation):
+class AllocationAdapterResult(StrictFrozenModel):
     """Raw level duties returned by one detached allocation replay."""
 
     hot_duties: tuple[float, ...]
@@ -91,14 +88,14 @@ class AllocationAdapterResult(_FrozenAllocation):
         return result
 
 
-class UtilityAllocationSlice(_FrozenAllocation):
+class UtilityAllocationSlice(StrictFrozenModel):
     """Stable assignment of one level's duty to one target interval."""
 
     interval_index: int
     duty: float
 
 
-class AllocatedUtilityLevel(_FrozenAllocation):
+class AllocatedUtilityLevel(StrictFrozenModel):
     """Decoded utility level plus its candidate-local assigned duty."""
 
     template_key: TemplateKey
@@ -112,7 +109,7 @@ class AllocatedUtilityLevel(_FrozenAllocation):
     slices: tuple[UtilityAllocationSlice, ...] = ()
 
 
-class PlacementPeriodAllocation(_FrozenAllocation):
+class PlacementPeriodAllocation(StrictFrozenModel):
     """Complete conservation result for one candidate and period."""
 
     period_id: str

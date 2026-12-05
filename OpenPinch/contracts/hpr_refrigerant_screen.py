@@ -7,19 +7,15 @@ from collections.abc import Sequence
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from ..domain._validation import non_empty_str
 from ..domain.analysis import AnalysisProvenance
+from ..domain.frozen_model import StrictFrozenModel
+from .common import FiniteQuantity
 from .hpr import HPRTopologyIdentifier
 
 _Text = Annotated[str, non_empty_str("value must not be empty")]
-
-
-class _FrozenContract(BaseModel):
-    """Strict immutable base for refrigerant screening values."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class RefrigerantScreenVerdict(StrEnum):
@@ -80,14 +76,11 @@ def ordered_fluid_sets(columns: FluidColumns) -> tuple[tuple[str, ...], ...]:
     return tuple(extend(0, math.inf, ()))
 
 
-class RefrigerantScreenQuantity(_FrozenContract):
+class RefrigerantScreenQuantity(FiniteQuantity):
     """One finite magnitude with explicit unit metadata."""
 
-    value: float
-    unit: _Text
 
-
-class RefrigerantScreenTolerance(_FrozenContract):
+class RefrigerantScreenTolerance(StrictFrozenModel):
     """Where a fluid that fails at a stage's levels passes within the tolerance.
 
     Each level is within the screen's ``level_tolerance`` of the stage's,
@@ -110,7 +103,7 @@ class RefrigerantScreenTolerance(_FrozenContract):
         return self
 
 
-class RefrigerantScreenRow(_FrozenContract):
+class RefrigerantScreenRow(StrictFrozenModel):
     """One fluid screened on one stage.
 
     Saturation pressures, the pressure ratio and the suction volumetric
@@ -153,7 +146,7 @@ class RefrigerantScreenRow(_FrozenContract):
         return self
 
 
-class RefrigerantScreenStage(_FrozenContract):
+class RefrigerantScreenStage(StrictFrozenModel):
     """One compression stage of a layout, with every candidate screened.
 
     The feasible rows come first, ranked from 1; an MVR stage screens water
@@ -181,7 +174,7 @@ class RefrigerantScreenStage(_FrozenContract):
         return self
 
 
-class RefrigerantScreenLayout(_FrozenContract):
+class RefrigerantScreenLayout(StrictFrozenModel):
     """One targeting method on one choice of Carnot levels, hottest first.
 
     ``n_fluid_sets`` counts the fluid sets that can run every stage with
@@ -232,7 +225,7 @@ class RefrigerantScreenLayout(_FrozenContract):
         return ordered_fluid_sets(self._columns()) if self._mvr_runs() else ()
 
 
-class HprRefrigerantScreenResult(_FrozenContract):
+class HprRefrigerantScreenResult(StrictFrozenModel):
     """Every layout a parallel or cascade Carnot target's levels allow.
 
     A row passing within the tolerance does so within ``level_tolerance``

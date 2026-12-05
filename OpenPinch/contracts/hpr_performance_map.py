@@ -7,17 +7,13 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import Literal, Self, cast
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
+
+from ..domain.frozen_model import StrictFrozenModel
 
 type JsonValue = (
     None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
 )
-
-
-class _FrozenContract(BaseModel):
-    """Strict immutable base shared by performance-map values."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 def _require_name(value: str, label: str) -> str:
@@ -70,7 +66,7 @@ def _validate_json_value(value: object, *, path: str) -> JsonValue:
     raise ValueError(f"{path} contains a non-JSON value of type {type(value).__name__}")
 
 
-class HprPerformanceMapRequest(_FrozenContract):
+class HprPerformanceMapRequest(StrictFrozenModel):
     """Canonical grid request consumed by an HPR map generator."""
 
     map_id: str
@@ -106,7 +102,7 @@ class HprPerformanceMapRequest(_FrozenContract):
         )
 
 
-class HprPerformanceMapUnits(_FrozenContract):
+class HprPerformanceMapUnits(StrictFrozenModel):
     """Closed canonical units for performance-map schema 1.0."""
 
     source_temperature: Literal["degC"]
@@ -116,7 +112,7 @@ class HprPerformanceMapUnits(_FrozenContract):
     electric_power: Literal["kW"]
 
 
-class HprPerformancePoint(_FrozenContract):
+class HprPerformancePoint(StrictFrozenModel):
     """One active point on a fixed-temperature part-load curve."""
 
     name: str
@@ -140,7 +136,7 @@ class HprPerformancePoint(_FrozenContract):
         return _require_name(value, "curve_id")
 
 
-class HprPerformanceMap(_FrozenContract):
+class HprPerformanceMap(StrictFrozenModel):
     """Complete versioned physical HPR performance map."""
 
     schema_version: Literal["1.0"]
