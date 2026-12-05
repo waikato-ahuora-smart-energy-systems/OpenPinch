@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 
 import OpenPinch.analysis.heat_pumps.service as hp
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
 from OpenPinch.analysis.heat_pumps.common.preprocessing import (
     construct_HPRTargetInputs,
 )
@@ -14,7 +15,6 @@ from OpenPinch.application._problem.periods.aggregation import (
     _TargetRunSpec,
     target_output_for_recorded_period,
 )
-from OpenPinch.contracts.hpr import HPRBackendResult
 from OpenPinch.contracts.output import TargetOutput
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import (

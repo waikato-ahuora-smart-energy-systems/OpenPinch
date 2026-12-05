@@ -218,7 +218,8 @@ def test_convergence_rejects_threshold_and_selected_objective_misses() -> None:
 
 def test_search_observer_delegates_once_and_restores_the_boundary(monkeypatch) -> None:
     import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
-    from OpenPinch.contracts.hpr import HPRBackendResult, HPREvaluationMode
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
+    from OpenPinch.contracts.hpr import HPREvaluationMode
 
     calls = []
 

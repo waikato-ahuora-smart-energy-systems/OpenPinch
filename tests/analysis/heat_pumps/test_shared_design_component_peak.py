@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import pytest
 
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRThermoArtifacts,
+)
 from OpenPinch.analysis.heat_pumps.common.capital import (
     CompressorDuty,
     MachineComponents,
@@ -18,7 +22,6 @@ from OpenPinch.analysis.heat_pumps.common.capital import (
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
     aggregate_hpr_period_results,
 )
-from OpenPinch.contracts.hpr import HPRBackendResult, HPRThermoArtifacts
 from OpenPinch.domain.stream_collection import StreamCollection
 from OpenPinch.domain.value import Value
 

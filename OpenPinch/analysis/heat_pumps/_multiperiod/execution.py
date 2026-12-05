@@ -7,7 +7,7 @@ from typing import Callable
 
 import numpy as np
 
-from ....contracts.hpr import (
+from ..common.bundles import (
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetOutputs,
     HPRBackendResult,

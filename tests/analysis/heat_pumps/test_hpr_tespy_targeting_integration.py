@@ -9,6 +9,10 @@ import pytest
 
 import OpenPinch.analysis.heat_pumps.service as hp_service
 import OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression as cascade
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRThermoArtifacts,
+)
 from OpenPinch.analysis.heat_pumps.common.layout import HPRoptVectorLayout
 from OpenPinch.analysis.heat_pumps.performance_maps.targeting import (
     HprTargetEvaluatorCoordinator,
@@ -17,7 +21,6 @@ from OpenPinch.analysis.heat_pumps.performance_maps.targeting import (
 from OpenPinch.analysis.heat_pumps.performance_maps.targeting_models import (
     HprTargetEvaluatorError,
 )
-from OpenPinch.contracts.hpr import HPRBackendResult, HPRThermoArtifacts
 from OpenPinch.domain.stream_collection import StreamCollection
 from tests.analysis.heat_pumps.helpers import _patch_output_model_validate
 from tests.analysis.heat_pumps.hpr_targeting_fakes import FakeHprTargetEvaluator

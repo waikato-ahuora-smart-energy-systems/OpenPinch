@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 import OpenPinch.analysis.heat_pumps._multiperiod.aggregation as hp_aggregation
-from OpenPinch.contracts.hpr import (
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     HPRBackendResult,
     HPRPeriodCase,
     HPRThermoArtifacts,

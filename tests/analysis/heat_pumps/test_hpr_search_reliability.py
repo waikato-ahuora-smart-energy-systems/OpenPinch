@@ -10,6 +10,10 @@ from hypothesis import given, seed
 from hypothesis import strategies as st
 
 import OpenPinch.analysis.heat_pumps.targeting.parallel_vapour_compression as parallel_vc
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRParsedState,
+)
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
     run_hpr_candidate_search,
     solve_hpr_placement,
@@ -19,8 +23,6 @@ from OpenPinch.analysis.heat_pumps.performance_maps.coolprop_preflight import (
 )
 from OpenPinch.application._problem.accessors.target import _TargetAccessor
 from OpenPinch.contracts.hpr import (
-    HPRBackendResult,
-    HPRParsedState,
     HPRSearchBudget,
     HPRTargetingError,
     HPRTopologyIdentifier,

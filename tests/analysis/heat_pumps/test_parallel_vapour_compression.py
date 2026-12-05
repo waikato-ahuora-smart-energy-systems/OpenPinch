@@ -9,8 +9,8 @@ import OpenPinch.analysis.targeting.cascade as target_cascade
 from OpenPinch.analysis.heat_pumps.common._shared.streams import (
     get_carnot_hpr_cycle_streams,
 )
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
 from OpenPinch.analysis.heat_pumps.common.encoding import decode_available_fractions
-from OpenPinch.contracts.hpr import HPRParsedState
 
 from .helpers import (
     _base_args,

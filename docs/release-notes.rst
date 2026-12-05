@@ -480,6 +480,16 @@ Input
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- The HPR solver bundles move from ``OpenPinch.contracts.hpr`` to
+  ``OpenPinch.analysis.heat_pumps.common.bundles``: ``HeatPumpTargetInputs``,
+  ``HPRPeriodCase``, ``MultiPeriodHPRTargetInputs``,
+  ``HeatPumpTargetOutputs``, ``SimulatedHPRAnnualizedCostAccounting``,
+  ``HPRParsedState``, ``HPRThermoArtifacts``, ``HPRBackendResult`` and the
+  failure reasons such as ``ZERO_USEFUL_DUTY_REASON``. They hold numpy
+  arrays, stream collections and callables, had no JSON form, and only the
+  heat pump solvers use them; ``contracts`` now holds only models with a
+  JSON form, and a test keeps it so. Code importing them from
+  ``contracts.hpr`` must import them from the new module.
 - ``TargetOutput``, ``TargetResults``, ``HeatUtility`` and ``PinchTemp``
   validate a value assigned to one of their fields, as on construction:
   ``results.targets[0].Qh = "abc"`` was accepted and left a string where a

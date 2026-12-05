@@ -9,6 +9,11 @@ import pytest
 from hypothesis import given, seed
 from hypothesis import strategies as st
 
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRParsedState,
+    HPRThermoArtifacts,
+)
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
     build_hpr_accounting,
     evaluate_hpr_candidate,
@@ -19,14 +24,11 @@ from OpenPinch.analysis.heat_pumps.performance_maps.target_records import (
     build_coolprop_target_simulation_record,
 )
 from OpenPinch.contracts.hpr import (
-    HPRBackendResult,
     HPREvaluationMode,
     HPRFailureCategory,
     HPRFailureDiagnostic,
     HPRFailureSummary,
-    HPRParsedState,
     HPRSearchBudget,
-    HPRThermoArtifacts,
     HPRTopologyIdentifier,
 )
 from OpenPinch.domain.stream_collection import StreamCollection

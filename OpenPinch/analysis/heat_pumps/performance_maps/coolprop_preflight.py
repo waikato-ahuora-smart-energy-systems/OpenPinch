@@ -8,16 +8,15 @@ from typing import Literal
 import numpy as np
 
 from ....contracts.hpr import (
-    HeatPumpTargetInputs,
     HPRFailureCategory,
     HPRFailureDiagnostic,
     HPRFailureSummary,
-    HPRParsedState,
     HPRSearchBudget,
     HPRTargetingError,
     HPRTopologyIdentifier,
 )
 from ....domain.fluids import build_coolprop_abstract_state
+from ..common.bundles import HeatPumpTargetInputs, HPRParsedState
 from .fluids import parse_hpr_working_fluid, resolve_hpr_working_fluid
 
 

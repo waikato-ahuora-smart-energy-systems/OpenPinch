@@ -15,7 +15,7 @@ import numpy as np
 from OpenPinch.analysis.heat_pumps._multiperiod.execution import (
     reject_penalised_periods,
 )
-from OpenPinch.contracts.hpr import HPRBackendResult
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
 
 from .helpers import _base_args
 

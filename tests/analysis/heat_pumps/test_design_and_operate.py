@@ -19,6 +19,12 @@ from OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate import (
     design_and_operate,
 )
 from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    ZERO_USEFUL_DUTY_REASON,
+    HPRBackendResult,
+    HPRPeriodCase,
+    MultiPeriodHPRTargetInputs,
+)
 from OpenPinch.analysis.heat_pumps.common.capital import (
     installed_capital,
     installed_machine,
@@ -27,14 +33,7 @@ from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
     evaluate_hpr_candidate,
     run_hpr_candidate_search,
 )
-from OpenPinch.contracts.hpr import (
-    ZERO_USEFUL_DUTY_REASON,
-    HPRBackendResult,
-    HPREvaluationMode,
-    HPRPeriodCase,
-    HPRSearchBudget,
-    MultiPeriodHPRTargetInputs,
-)
+from OpenPinch.contracts.hpr import HPREvaluationMode, HPRSearchBudget
 from OpenPinch.domain.configuration import Configuration
 
 _SCALES = {"base": 1.0, "peak": 1.6}

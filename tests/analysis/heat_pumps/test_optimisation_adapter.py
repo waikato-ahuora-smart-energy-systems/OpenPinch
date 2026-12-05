@@ -6,13 +6,13 @@ import numpy as np
 import pytest
 
 import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
-from OpenPinch.contracts.hpr import (
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     INFEASIBLE_HEAT_PUMP_REASON,
     INFEASIBLE_REFRIGERATION_REASON,
     HPRBackendResult,
-    HPRTargetingError,
     HPRThermoArtifacts,
 )
+from OpenPinch.contracts.hpr import HPRTargetingError
 from OpenPinch.domain import progress
 from OpenPinch.domain.enums import BB_Minimiser, HeatPumpAndRefrigerationCycle
 from OpenPinch.domain.stream_collection import StreamCollection

@@ -6,13 +6,14 @@ import numpy as np
 
 from ....analysis.graphs.composite import clean_composite_curve
 from ....analysis.numerics import delta_vals, linear_interpolation
-from ....contracts.hpr import HeatPumpTargetInputs, HPRSearchBudget
+from ....contracts.hpr import HPRSearchBudget
 from ....domain.configuration import Configuration, tol
 from ....domain.enums import HeatPumpAndRefrigerationCycle, ProblemTableLabel
 from ....domain.problem_table import ProblemTable
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ..performance_maps.targeting import normalize_hpr_simulation_backend
+from .bundles import HeatPumpTargetInputs
 from .compressor_efficiency import compressor_efficiency_model
 
 # Cycles whose CoolProp models apply a compressor efficiency model; Brayton

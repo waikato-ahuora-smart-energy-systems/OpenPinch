@@ -8,12 +8,14 @@ import numpy as np
 import pytest
 
 import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRThermoArtifacts,
+)
 from OpenPinch.contracts.hpr import (
     HPRActiveStage,
-    HPRBackendResult,
     HPREffectiveTopology,
     HPREvaluationMode,
-    HPRThermoArtifacts,
 )
 from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 from OpenPinch.domain.stream_collection import StreamCollection

@@ -7,12 +7,12 @@ import OpenPinch.analysis.heat_pumps.common._shared.plotting as hp_plotting
 import OpenPinch.analysis.heat_pumps.common._shared.streams as hp_streams
 import OpenPinch.analysis.heat_pumps.service as hp
 from OpenPinch.analysis.graphs.service import _create_graph_set
-from OpenPinch.analysis.heat_pumps.common.load_selection import (
-    resolve_hpr_target_load,
-)
-from OpenPinch.contracts.hpr import (
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     HPRBackendResult,
     HPRThermoArtifacts,
+)
+from OpenPinch.analysis.heat_pumps.common.load_selection import (
+    resolve_hpr_target_load,
 )
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import (

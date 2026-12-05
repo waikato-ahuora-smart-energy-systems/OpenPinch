@@ -9,7 +9,7 @@ import numpy as np
 
 from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
-from ...contracts.hpr import HeatPumpTargetOutputs, HPRPeriodCase, HPRSearchBudget
+from ...contracts.hpr import HPRSearchBudget
 from ...domain.configuration import Configuration, tol
 from ...domain.enums import (
     GraphType,
@@ -38,6 +38,7 @@ from ._multiperiod.preparation import (
     period_id_for_index,
 )
 from ._multiperiod.state import _PreparedHPRPeriodCase
+from .common.bundles import HeatPumpTargetOutputs, HPRPeriodCase
 from .common.load_selection import resolve_hpr_target_load
 from .common.postprocessing import _get_hpr_residual_utility_summary
 from .common.preprocessing import (

@@ -15,20 +15,22 @@ import OpenPinch.application.targeting as svc
 from OpenPinch.analysis.heat_pumps._multiperiod.state import (
     _PreparedHPRPeriodCase,
 )
-from OpenPinch.analysis.heat_pumps.optimisation_adapter import translate_hpr_output
-from OpenPinch.application.problem import PinchProblem
-from OpenPinch.contracts.hpr import (
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     INFEASIBLE_HEAT_PUMP_REASON,
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HeatPumpTargetOutputs,
     HPRBackendResult,
-    HPREvaluationMode,
-    HPRFailureCategory,
     HPRPeriodCase,
-    HPRTargetingError,
     HPRThermoArtifacts,
     MultiPeriodHPRTargetInputs,
+)
+from OpenPinch.analysis.heat_pumps.optimisation_adapter import translate_hpr_output
+from OpenPinch.application.problem import PinchProblem
+from OpenPinch.contracts.hpr import (
+    HPREvaluationMode,
+    HPRFailureCategory,
+    HPRTargetingError,
 )
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import (

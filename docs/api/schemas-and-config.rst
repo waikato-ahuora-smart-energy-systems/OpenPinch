@@ -290,27 +290,28 @@ returned to users or exported.
 HPR Schemas
 -----------
 
-The HPR schema layer carries the prepared configuration values, parsed backend
-state, and simulated-cycle annualized cost accounting used by the targeting
-services. Report-facing HPR cost fields use ``Value`` instances with serialized
+The HPR solver bundles (``OpenPinch.analysis.heat_pumps.common.bundles``)
+carry the prepared configuration values, parsed backend state, and
+simulated-cycle annualized cost accounting used by the targeting services.
+They hold arrays and callables, so they are internal, not JSON contracts. Report-facing HPR cost fields use ``Value`` instances with serialized
 units ``$`` and ``$/y``. Internal parsed-state and backend-result records are
 attribute-only; call ``model_dump()`` only when mapping data is required. HPR
 optimiser configuration accepts the exact identifiers ``dual_annealing``,
 ``cmaes``, ``bo``, and ``rbf_surrogate``.
 
-.. autoclass:: OpenPinch.contracts.hpr.HPRParsedState
+.. autoclass:: OpenPinch.analysis.heat_pumps.common.bundles.HPRParsedState
    :members:
    :no-index:
 
-.. autoclass:: OpenPinch.contracts.hpr.HeatPumpTargetInputs
+.. autoclass:: OpenPinch.analysis.heat_pumps.common.bundles.HeatPumpTargetInputs
    :members:
    :no-index:
 
-.. autoclass:: OpenPinch.contracts.hpr.HPRBackendResult
+.. autoclass:: OpenPinch.analysis.heat_pumps.common.bundles.HPRBackendResult
    :members:
    :no-index:
 
-.. autoclass:: OpenPinch.contracts.hpr.SimulatedHPRAnnualizedCostAccounting
+.. autoclass:: OpenPinch.analysis.heat_pumps.common.bundles.SimulatedHPRAnnualizedCostAccounting
    :members:
    :no-index:
 

@@ -13,14 +13,14 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 
-from ....contracts.hpr import (
+from ....contracts.hpr import HPREvaluationMode
+from ....domain.value import Value
+from ..common.bundles import (
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HPRBackendResult,
-    HPREvaluationMode,
     MultiPeriodHPRTargetInputs,
 )
-from ....domain.value import Value
 from ..common.capital import MachineComponents, installed_capital, installed_machine
 from ..optimisation_adapter import (
     aggregate_hpr_period_results,

@@ -1,7 +1,8 @@
-"""HPR and turbine records refuse unknown keys instead of dropping them."""
+"""HPR and turbine records and the HPR solver bundles refuse unknown keys."""
 
 import pytest
 
+from OpenPinch.analysis.heat_pumps.common import bundles
 from OpenPinch.contracts import hpr
 from OpenPinch.contracts.hpr_fluid_set_runs import HprFluidSetRun, HprFluidSetRunsResult
 from OpenPinch.contracts.turbine import TurbineStageResult
@@ -14,18 +15,18 @@ from OpenPinch.contracts.turbine import TurbineStageResult
         hpr.HPRActiveStage,
         hpr.HPREffectiveTopology,
         hpr.HPRAlternativeDesign,
-        hpr.SimulatedHPRAnnualizedCostAccounting,
+        bundles.SimulatedHPRAnnualizedCostAccounting,
         HprFluidSetRun,
         HprFluidSetRunsResult,
         # TurbineSolveResult, beside it, already forbids them.
         TurbineStageResult,
         # Solver bundles: a misspelt optional keyword was dropped silently.
-        hpr.HeatPumpTargetInputs,
-        hpr.HPRPeriodCase,
-        hpr.MultiPeriodHPRTargetInputs,
-        hpr.HPRParsedState,
-        hpr.HPRThermoArtifacts,
-        hpr.HPRBackendResult,
+        bundles.HeatPumpTargetInputs,
+        bundles.HPRPeriodCase,
+        bundles.MultiPeriodHPRTargetInputs,
+        bundles.HPRParsedState,
+        bundles.HPRThermoArtifacts,
+        bundles.HPRBackendResult,
     ],
 )
 def test_hpr_and_turbine_records_forbid_unknown_keys(model):

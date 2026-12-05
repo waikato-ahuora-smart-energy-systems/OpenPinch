@@ -21,10 +21,10 @@ from typing import Any
 import CoolProp.CoolProp as CoolProp
 import numpy as np
 
-from ....contracts.hpr import HeatPumpTargetInputs
 from ....domain.configuration import tol
 from ....domain.stream_collection import StreamCollection
 from ...targeting.temperature_driving_force import get_temperature_driving_forces
+from .bundles import HeatPumpTargetInputs
 from .capital import CompressorDuty, MachineComponents, matched_area
 
 __all__ = ["machine_components", "process_side_areas"]

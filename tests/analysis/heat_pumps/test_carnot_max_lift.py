@@ -217,10 +217,10 @@ def test_a_final_carnot_design_lifting_more_than_the_maximum_is_refused():
     # review of #604).
     import numpy as np
 
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
     from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
         reject_penalised_design,
     )
-    from OpenPinch.contracts.hpr import HPRBackendResult
     from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 
     from .helpers import _base_args

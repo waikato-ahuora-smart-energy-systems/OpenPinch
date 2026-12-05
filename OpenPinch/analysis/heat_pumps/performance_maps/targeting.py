@@ -11,8 +11,8 @@ from typing import Literal, cast
 from CoolProp.CoolProp import PropsSI
 
 from ....adapters.optional_dependencies import optional_dependency_error
-from ....contracts.hpr import HeatPumpTargetInputs, MultiPeriodHPRTargetInputs
 from ....domain.enums import HeatPumpAndRefrigerationCycle
+from ..common.bundles import HeatPumpTargetInputs, MultiPeriodHPRTargetInputs
 from .fluids import (
     resolve_hpr_working_fluid,
     to_tespy_fluid_token,

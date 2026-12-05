@@ -12,10 +12,13 @@ import numpy as np
 import pytest
 
 import OpenPinch.analysis.heat_pumps.common.shared as hp_shared
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRParsedState,
+)
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
     reject_penalised_design,
 )
-from OpenPinch.contracts.hpr import HPRBackendResult, HPRParsedState
 from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 
 from .helpers import _base_args, _sc, _stream
