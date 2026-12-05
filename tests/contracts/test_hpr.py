@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pytest
 
-from OpenPinch.contracts.hpr import (
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     HPRBackendResult,
     HPRParsedState,
     HPRThermoArtifacts,

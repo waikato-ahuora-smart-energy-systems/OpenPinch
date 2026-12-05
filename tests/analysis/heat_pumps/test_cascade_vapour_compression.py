@@ -13,11 +13,12 @@ from OpenPinch.analysis.heat_pumps.common._shared.streams import (
     get_carnot_hpr_cycle_streams,
     get_Q_vals_at_T_hpr_from_bckgrd_profile,
 )
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
 from OpenPinch.analysis.heat_pumps.common.encoding import (
     decode_available_fractions,
     limit_available_duty,
 )
-from OpenPinch.contracts.hpr import HPRParsedState, HPRTopologyIdentifier
+from OpenPinch.contracts.hpr import HPRTopologyIdentifier
 
 from .helpers import (
     _base_args,

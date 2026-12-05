@@ -6,7 +6,10 @@ import pytest
 import OpenPinch.analysis.heat_pumps.targeting.cascade_carnot as cascade_carnot
 import OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression as cascade_vapour_compression
 import OpenPinch.analysis.heat_pumps.targeting.parallel_vapour_compression as parallel_vapour_compression
-from OpenPinch.contracts.hpr import HPRBackendResult, HPRParsedState
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRParsedState,
+)
 
 from .helpers import _base_args
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
-from OpenPinch.contracts.hpr import HPRBackendResult
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
 from OpenPinch.domain.configuration_fields import CONFIG_FIELD_SPECS
 from OpenPinch.optimisation.errors import NoOptimisationCandidatesError
 

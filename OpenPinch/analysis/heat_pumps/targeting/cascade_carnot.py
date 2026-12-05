@@ -2,12 +2,8 @@
 
 import numpy as np
 
-from ....contracts.hpr import (
-    HeatPumpTargetInputs,
-    HPRBackendResult,
-    HPREvaluationMode,
-    HPRParsedState,
-)
+from ....contracts.hpr import HPREvaluationMode
+from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
 from ..common.shared import (
     evaluate_carnot_hpr_result,
 )

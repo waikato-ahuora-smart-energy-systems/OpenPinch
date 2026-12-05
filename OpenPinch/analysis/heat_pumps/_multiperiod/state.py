@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ....contracts.hpr import HPRPeriodCase
 from ....domain.problem_table import ProblemTable
+from ..common.bundles import HPRPeriodCase
 
 
 @dataclass(slots=True)

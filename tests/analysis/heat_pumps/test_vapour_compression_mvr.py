@@ -11,6 +11,10 @@ import OpenPinch.analysis.targeting.cascade as target_cascade
 from OpenPinch.analysis.heat_pumps.common._shared.streams import (
     get_carnot_hpr_cycle_streams,
 )
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRThermoArtifacts,
+)
 from OpenPinch.analysis.heat_pumps.common.encoding import (
     DutyAllocationRequest,
     StageDutyRequest,
@@ -26,11 +30,7 @@ from OpenPinch.analysis.heat_pumps.cycles.vapour_compression_mvr_cascade import 
     VapourCompressionMvrCascade,
 )
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import evaluate_hpr_candidate
-from OpenPinch.contracts.hpr import (
-    HPRBackendResult,
-    HPREvaluationMode,
-    HPRThermoArtifacts,
-)
+from OpenPinch.contracts.hpr import HPREvaluationMode
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 

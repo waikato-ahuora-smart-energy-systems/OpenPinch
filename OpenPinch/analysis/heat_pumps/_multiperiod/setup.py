@@ -7,8 +7,8 @@ from collections.abc import Callable
 
 import numpy as np
 
-from ....contracts.hpr import HPRPeriodCase
 from ....domain.enums import HeatPumpAndRefrigerationCycle
+from ..common.bundles import HPRPeriodCase
 from ..common.shared import validate_vapour_hp_refrigerant_ls
 from ..cycles.registry import family_handlers, resolve_handler
 from ..optimisation_adapter import initialise_hpr_seed

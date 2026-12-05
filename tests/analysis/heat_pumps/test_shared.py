@@ -7,14 +7,14 @@ import OpenPinch.analysis.heat_pumps.common._shared.plotting as hp_plotting
 import OpenPinch.analysis.heat_pumps.common._shared.streams as hp_streams
 import OpenPinch.analysis.heat_pumps.common.preprocessing as hp_preprocessing
 import OpenPinch.analysis.heat_pumps.common.shared as hp_shared
-from OpenPinch.analysis.heat_pumps.common.postprocessing import (
-    _compute_utility_cost,
-)
-from OpenPinch.contracts.hpr import (
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     HPRBackendResult,
     HPRParsedState,
     HPRThermoArtifacts,
     SimulatedHPRAnnualizedCostAccounting,
+)
+from OpenPinch.analysis.heat_pumps.common.postprocessing import (
+    _compute_utility_cost,
 )
 from OpenPinch.domain.enums import ProblemTableLabel
 from OpenPinch.domain.problem_table import ProblemTable

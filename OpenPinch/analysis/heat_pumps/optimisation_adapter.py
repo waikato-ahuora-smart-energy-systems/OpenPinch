@@ -14,15 +14,8 @@ from scipy.optimize import minimize
 from scipy.stats import qmc
 
 from ...contracts.hpr import (
-    AIR_ON_BOTH_SIDES_REASON,
-    INFEASIBLE_HEAT_PUMP_REASON,
-    INFEASIBLE_REFRIGERATION_REASON,
-    ZERO_USEFUL_DUTY_REASON,
-    HeatPumpTargetInputs,
-    HeatPumpTargetOutputs,
     HPRActiveStage,
     HPRAlternativeDesign,
-    HPRBackendResult,
     HPREffectiveTopology,
     HPREvaluationMode,
     HPRFailureCategory,
@@ -34,7 +27,6 @@ from ...contracts.hpr import (
     HPRTargetingError,
     HprTargetSimulationRecord,
     HPRTopologyIdentifier,
-    MultiPeriodHPRTargetInputs,
 )
 from ...domain.enums import HeatPumpAndRefrigerationCycle
 from ...domain.progress import emit as emit_progress
@@ -51,6 +43,16 @@ from ...optimisation.models import (
 )
 from ...optimisation.service import run_multistart_minimisation
 from .common._shared.streams import get_ambient_air_stream
+from .common.bundles import (
+    AIR_ON_BOTH_SIDES_REASON,
+    INFEASIBLE_HEAT_PUMP_REASON,
+    INFEASIBLE_REFRIGERATION_REASON,
+    ZERO_USEFUL_DUTY_REASON,
+    HeatPumpTargetInputs,
+    HeatPumpTargetOutputs,
+    HPRBackendResult,
+    MultiPeriodHPRTargetInputs,
+)
 from .common.capital import installed_capital, installed_machine
 from .cycles.registry import family_handlers
 

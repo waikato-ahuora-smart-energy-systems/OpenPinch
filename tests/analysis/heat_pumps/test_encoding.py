@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
 from OpenPinch.analysis.heat_pumps.common.encoding import (
     DutyAllocationRequest,
     StageDutyRequest,
@@ -16,7 +17,6 @@ from OpenPinch.analysis.heat_pumps.common.encoding import (
     map_x_arr_to_T_arr,
     require_stage_duty_allocation,
 )
-from OpenPinch.contracts.hpr import HPRParsedState
 
 
 def test_map_x_to_T_returns_expected_descending_temperatures():

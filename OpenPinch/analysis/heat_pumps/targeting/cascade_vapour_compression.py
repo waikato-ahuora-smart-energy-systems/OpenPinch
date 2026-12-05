@@ -8,12 +8,9 @@ import CoolProp
 import numpy as np
 
 from ....contracts.hpr import (
-    HeatPumpTargetInputs,
     HPRActiveStage,
-    HPRBackendResult,
     HPREffectiveTopology,
     HPREvaluationMode,
-    HPRParsedState,
     HPRTopologyIdentifier,
 )
 from ....domain.configuration import tol
@@ -21,6 +18,7 @@ from ....domain.fluids import build_coolprop_abstract_state
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ..common._shared.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
+from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
 from ..common.encoding import (
     DutyAllocation,
     DutyAllocationRequest,

@@ -6,15 +6,15 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 
-from ....contracts.hpr import (
+from ....contracts.hpr import HPREvaluationMode
+from ....domain.stream_collection import StreamCollection
+from ..common.bundles import (
     ZERO_USEFUL_DUTY_REASON,
     HPRBackendResult,
-    HPREvaluationMode,
     HPRPeriodCase,
     HPRThermoArtifacts,
     MultiPeriodHPRTargetInputs,
 )
-from ....domain.stream_collection import StreamCollection
 from ..optimisation_adapter import (
     aggregate_hpr_period_results,
     evaluate_hpr_candidate,

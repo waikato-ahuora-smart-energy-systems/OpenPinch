@@ -8,13 +8,12 @@ from typing import Any
 import numpy as np
 
 from ....contracts.hpr import (
-    HeatPumpTargetInputs,
-    HPRParsedState,
     HPRSimulationLoopRecord,
     HPRSimulationStageRecord,
     HprTargetSimulationRecord,
     HPRTopologyIdentifier,
 )
+from ..common.bundles import HeatPumpTargetInputs, HPRParsedState
 from .targeting_models import (
     HprFrozenJson,
     HprTargetEvaluatorMetadata,

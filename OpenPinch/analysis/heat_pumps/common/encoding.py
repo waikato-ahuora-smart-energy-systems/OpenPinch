@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from ....contracts.hpr import HPRParsedState
+    from .bundles import HPRParsedState
 
 __all__ = [
     "DutyAllocation",

@@ -14,14 +14,7 @@ from ....analysis.economics import (
     compute_annual_capital_cost,
     compute_annual_energy_cost,
 )
-from ....contracts.hpr import (
-    HeatPumpTargetInputs,
-    HPRBackendResult,
-    HPREvaluationMode,
-    HPRParsedState,
-    HPRThermoArtifacts,
-    SimulatedHPRAnnualizedCostAccounting,
-)
+from ....contracts.hpr import HPREvaluationMode
 from ....domain.configuration import tol as _tol
 from ....domain.enums import ProblemTableLabel
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
@@ -60,6 +53,13 @@ from ._shared.air import (
 )
 from ._shared.air import (
     utility_bands as _utility_bands,
+)
+from .bundles import (
+    HeatPumpTargetInputs,
+    HPRBackendResult,
+    HPRParsedState,
+    HPRThermoArtifacts,
+    SimulatedHPRAnnualizedCostAccounting,
 )
 from .capital import installed_capital
 from .machine_capital import machine_components, process_side_areas

@@ -6,14 +6,9 @@ from typing import Any
 
 import numpy as np
 
-from ....contracts.hpr import (
-    HeatPumpTargetInputs,
-    HPRBackendResult,
-    HPREvaluationMode,
-    HPRParsedState,
-    HPRTopologyIdentifier,
-)
+from ....contracts.hpr import HPREvaluationMode, HPRTopologyIdentifier
 from ..common._shared.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
+from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
 from ..common.encoding import (
     DutyAllocationRequest,
     decode_available_fractions,

@@ -12,7 +12,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from ....contracts.hpr import HeatPumpTargetInputs, HPRBackendResult
+from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult
 from ..common.capital import MachineComponents
 from ..common.shared import hpr_penalty_cost_scale
 from ..optimisation_adapter import (
