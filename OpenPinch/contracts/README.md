@@ -70,6 +70,7 @@ application layer builds on these models.
 - `HPRTargetingError` defines `__reduce__` so it pickles with its diagnostics [hpr.py:HPRTargetingError].
 - `PlacementUnitSystem` imports `Value` lazily and checks by trial conversion that the temperature units convert to `degC` and `delta_degC`; unit strings are kept as given [utility_placement.py:_require_convertible].
 - Report models serialise `Value` and `StreamCollection` fields to dictionaries in JSON mode only; a Python-mode dump keeps the domain objects [domain_types.py:ReportValue, ReportStreamCollection].
+- Report values are finite or missing: an infinite value (scalar or any period's) is refused, since JSON would write it as null and reload it as NaN; NaN and `None` are allowed as missing [domain_types.py:report_value].
 - `TargetOutput`, `TargetResults`, `HeatUtility` and `PinchTemp` are mutable but validate an assigned value as on construction, so a wrong type fails and a plain number takes its metric's display unit [output.py:TargetOutput] [reporting.py:TargetResults].
 - No file or network IO in this directory.
 

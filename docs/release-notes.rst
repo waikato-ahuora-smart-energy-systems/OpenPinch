@@ -477,9 +477,26 @@ Input
   ``include_periods=True`` does; they said no target had been run and
   told the user to run what they just ran (review finding 61).
 
+Workspaces
+~~~~~~~~~~
+
+- ``PinchWorkspace.set_dt_cont_multiplier`` returns the case's
+  ``PinchProblem``, as ``PinchWorkspace.update_options`` does. It returned
+  the case's ``Zone``; code that needs the zone can call
+  ``workspace.case(name).set_dt_cont_multiplier(...)``, which still returns
+  it (though only the workspace method keeps the stored case input in sync).
+
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- Report results refuse an infinite value: ``TargetResults``,
+  ``HeatUtility`` and ``PinchTemp`` raise ``ValidationError`` for ``inf`` or
+  ``-inf``, scalar or in any period, on construction and on assignment. JSON
+  has no infinity, so it was written as ``null`` and reloaded as NaN. A
+  missing value (NaN or ``None``) is still allowed. Area targeting with a
+  zero or negative approach temperature therefore raises ``ValueError``
+  instead of warning and returning infinite area and capital cost; direct
+  heat integration still gives the energy targets.
 - The HPR solver bundles move from ``OpenPinch.contracts.hpr`` to
   ``OpenPinch.analysis.heat_pumps.common.bundles``: ``HeatPumpTargetInputs``,
   ``HPRPeriodCase``, ``MultiPeriodHPRTargetInputs``,
