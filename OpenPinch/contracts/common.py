@@ -2,9 +2,49 @@
 
 from __future__ import annotations
 
+import math
+from decimal import Decimal
+from numbers import Real
 from typing import Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from ..domain.frozen_model import StrictFrozenModel
+
+
+class FiniteQuantity(StrictFrozenModel):
+    """One finite magnitude with its unit, as result contracts report it.
+
+    The value is a finite real number (not a boolean), with negative zero
+    normalised to ``0.0``; the unit is non-empty text, stripped.
+    """
+
+    value: float
+    unit: str
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _validate_value(cls, value: object) -> float:
+        if isinstance(value, (bool, np.bool_)) or not isinstance(
+            value,
+            (Real, Decimal, np.integer, np.floating),
+        ):
+            raise ValueError("value must be a finite number")
+        result = float(value)
+        if not math.isfinite(result):
+            raise ValueError("value must be finite")
+        return 0.0 if result == 0.0 else result
+
+    @field_validator("unit", mode="before")
+    @classmethod
+    def _validate_unit(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("unit must be text")
+        unit = value.strip()
+        if not unit:
+            raise ValueError("unit must not be empty")
+        return unit
 
 
 class ValueWithUnit(BaseModel):
@@ -79,6 +119,7 @@ HPRMetric = Union[ValueWithUnit, None]
 
 
 __all__ = [
+    "FiniteQuantity",
     "HPRMetric",
     "MaybeVU",
     "ScalarOrVU",

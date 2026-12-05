@@ -22,6 +22,7 @@ Core in-memory state of OpenPinch: unit-aware values, streams and stream collect
 - `build_coolprop_abstract_state`, `validate_coolprop_fluid_name` (`fluids.py`): parse single and mixture CoolProp fluid specs; `critical_point` is a cached helper, and `coolprop_fluid_spelling` returns a spec upper-cased, or as given when CoolProp rejects the upper-cased form (`HprConfig.normalised_refrigerants` uses it).
 - `Progress`, `reporting`, `scope`, `emit` (`progress.py`): progress reports from long analyses through a context-variable reporter.
 - `non_empty_str`, `finite_float` (`_validation.py`): reusable Pydantic validator factories.
+- `StrictFrozenModel` (`frozen_model.py`): the one base for immutable records and results: unknown keys, reassignment and non-finite floats fail. Contracts and analysis models build on it too.
 - Subdirectories:
   - [_heat_exchanger](./_heat_exchanger/README.md): exchanger period state, area slices and shared validation rules.
   - [_heat_exchanger_network](./_heat_exchanger_network/README.md): a label key type alias, currently unused.

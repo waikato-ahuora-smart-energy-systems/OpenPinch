@@ -2,14 +2,12 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+
+from .frozen_model import StrictFrozenModel
 
 
-class _FrozenRecord(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
-
-
-class HPRLoadSummary(_FrozenRecord):
+class HPRLoadSummary(StrictFrozenModel):
     """Selected service and achieved cycle duty, in kW."""
 
     mode: Literal["heat_pump", "refrigeration"]
@@ -24,7 +22,7 @@ class HPRLoadSummary(_FrozenRecord):
     heat_flow_unit: Literal["kW"] = "kW"
 
 
-class HPRResidualProfile(_FrozenRecord):
+class HPRResidualProfile(StrictFrozenModel):
     """Normalized net cascade and positive utility demands on one exact grid."""
 
     temperatures: tuple[float, ...]
@@ -51,7 +49,7 @@ class HPRResidualProfile(_FrozenRecord):
         return self
 
 
-class HPRThermalSlice(_FrozenRecord):
+class HPRThermalSlice(StrictFrozenModel):
     """Physical thermal boundary segment, including fixed HPR and ambient ports."""
 
     side: Literal["hot", "cold"]
@@ -60,7 +58,7 @@ class HPRThermalSlice(_FrozenRecord):
     duty: float = Field(ge=0)
 
 
-class HPRResidualData(_FrozenRecord):
+class HPRResidualData(StrictFrozenModel):
     """Finite residual and physical-temperature boundary for one selected period."""
 
     profile: HPRResidualProfile
@@ -90,7 +88,7 @@ class HPRResidualData(_FrozenRecord):
         return self
 
 
-class HPRResidualSnapshot(_FrozenRecord):
+class HPRResidualSnapshot(StrictFrozenModel):
     """Detached numerical basis and its source provenance."""
 
     data: HPRResidualData
