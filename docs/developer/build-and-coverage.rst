@@ -19,7 +19,7 @@ The generated site is written to ``docs/_build/html``.
 The helper runs Sphinx with ``--fail-on-warning --keep-going`` so stale
 ``automodule`` paths, broken cross references, and other warning-level Read the
 Docs problems fail before publication. This is the command to run before
-pushing a documentation change; the docs lane in CI runs the same build.
+pushing a documentation change; CI's **Lint, docs and audit** job runs the same build.
 
 Release Build
 -------------
