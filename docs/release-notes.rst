@@ -480,6 +480,11 @@ Input
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- ``TargetOutput``, ``TargetResults``, ``HeatUtility`` and ``PinchTemp``
+  validate a value assigned to one of their fields, as on construction:
+  ``results.targets[0].Qh = "abc"`` was accepted and left a string where a
+  ``Value`` belongs; it now raises ``ValidationError``, and a plain number
+  takes the metric's display unit.
 - The HPR request models (``HprLoad``, ``HprLevels``, ``HprSearchLimits``,
   the four cycle options and ``HprTargetRequest``) and ``HprFluidSetRun`` no
   longer allow arbitrary types: none of their fields holds one, so the
