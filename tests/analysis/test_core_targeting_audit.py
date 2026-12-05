@@ -181,28 +181,31 @@ def _two_stream_payload(*, dt_cont=None, options=None) -> dict:
     return {"streams": streams, "utilities": [], "options": options or {}}
 
 
-def test_zero_approach_gives_infinite_area_but_keeps_energy_targets():
+def test_zero_approach_fails_area_targeting_but_not_energy_targeting():
+    # An infinite area has no JSON form, so area targeting refuses it rather
+    # than report it (it was written as null and reloaded as NaN). The energy
+    # targets come from direct heat integration, which needs no area.
     problem = PinchProblem(
         _two_stream_payload(options={"THERMAL_DT_CONT": 0.0}), project_name="Site"
     )
 
-    with pytest.warns(UserWarning, match="area and capital cost targets are infinite"):
-        target = problem.target.heat_exchanger_area_and_cost()
+    with pytest.raises(ValueError, match="area and capital cost targets"):
+        problem.target.heat_exchanger_area_and_cost()
 
-    assert target.hot_utility_target == pytest.approx(50.0)
-    assert target.area == float("inf")
+    direct = problem.target.direct_heat_integration()
+    assert direct.hot_utility_target == pytest.approx(50.0)
 
 
-def test_negative_dt_cont_runs_through_direct_and_area_targeting():
+def test_negative_dt_cont_runs_direct_targeting_and_fails_area_targeting():
     problem = PinchProblem(_two_stream_payload(dt_cont=-2.0), project_name="Site")
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         direct = problem.target.direct_heat_integration()
-        area = problem.target.heat_exchanger_area_and_cost()
+        with pytest.raises(ValueError, match="area and capital cost targets"):
+            problem.target.heat_exchanger_area_and_cost()
 
     assert direct.hot_utility_target >= 0.0
-    assert area.area == float("inf")
 
 
 def test_negative_dt_cont_warning_states_its_consequence():

@@ -64,9 +64,11 @@ scenario; passing them in a single ``target.*`` or ``design.*`` call's
 
 A negative ``dt_cont`` is allowed, with a validation warning, as a deliberate
 modelling choice. It lets the real composite curves cross, so the degree of
-integration can exceed 1, and area targeting reports infinite area and capital
-cost (with a warning) instead of failing. A zero approach (``THERMAL_DT_CONT``
-of 0 or a zero ``dt_cont_multiplier``) gives infinite area in the same way.
+integration can exceed 1, and area targeting raises a ``ValueError``: the area
+and capital cost targets would be infinite, which report results refuse (JSON
+has no infinity). A zero approach (``THERMAL_DT_CONT`` of 0 or a zero
+``dt_cont_multiplier``) fails area targeting in the same way; direct heat
+integration still gives the energy targets.
 Streams whose supply and target temperatures differ by less than
 ``THERMAL_DT_PHASE_CHANGE`` are widened to that span, with the same duty, so
 they are never lost between temperature intervals.

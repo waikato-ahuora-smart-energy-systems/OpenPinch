@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
-
 import numpy as np
 
 from ...domain._problem_table.types import ProblemTableUpdateKwargs
@@ -169,18 +167,17 @@ def get_area_targets(
     delta_T1 = np.asarray(tdf["delta_T1"], dtype=float)
     delta_T2 = np.asarray(tdf["delta_T2"], dtype=float)
     # A zero or negative approach (THERMAL_DT_CONT = 0, a zero multiplier or a
-    # negative dt_cont) needs infinite area. Report that, not an error, so the
-    # energy targets still come back.
+    # negative dt_cont) needs infinite area. Report results refuse infinity,
+    # which JSON cannot carry, so area targeting fails here with the reason;
+    # direct heat integration still gives the energy targets.
     no_driving_force = (delta_T1.round(6) <= 0.0) | (delta_T2.round(6) <= 0.0)
     if np.any(no_driving_force & (Q_i > resolution)):
-        warnings.warn(
+        raise ValueError(
             "The balanced composite curves touch or cross (zero or negative "
-            "approach temperature), so the area and capital cost targets are "
-            "infinite. Use a positive THERMAL_DT_CONT for area targeting.",
-            UserWarning,
-            stacklevel=2,
+            "approach temperature), so the area and capital cost targets "
+            "would be infinite. Use a positive THERMAL_DT_CONT for area "
+            "targeting; direct heat integration gives the energy targets."
         )
-        return float("inf")
     keep = ~no_driving_force
     Q_i = Q_i[keep]
     dt_lm_i = compute_LMTD_from_dts(delta_T1[keep], delta_T2[keep])

@@ -480,6 +480,14 @@ Input
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- Report results refuse an infinite value: ``TargetResults``,
+  ``HeatUtility`` and ``PinchTemp`` raise ``ValidationError`` for ``inf`` or
+  ``-inf``, scalar or in any period, on construction and on assignment. JSON
+  has no infinity, so it was written as ``null`` and reloaded as NaN. A
+  missing value (NaN or ``None``) is still allowed. Area targeting with a
+  zero or negative approach temperature therefore raises ``ValueError``
+  instead of warning and returning infinite area and capital cost; direct
+  heat integration still gives the energy targets.
 - The HPR solver bundles move from ``OpenPinch.contracts.hpr`` to
   ``OpenPinch.analysis.heat_pumps.common.bundles``: ``HeatPumpTargetInputs``,
   ``HPRPeriodCase``, ``MultiPeriodHPRTargetInputs``,

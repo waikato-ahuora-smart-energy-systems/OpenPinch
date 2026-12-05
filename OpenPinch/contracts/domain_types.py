@@ -9,6 +9,7 @@ Pydantic's own schema generator describes the contract.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import Annotated, Any
@@ -94,8 +95,17 @@ def report_value(value: Any, *, metric_name: str) -> Value | None:
 
     A ``Value``, or a mapping or object with a unit, is kept as given; a plain
     number or a unit-less mapping takes the field's default unit. Configured
-    display units are applied by the callers.
+    display units are applied by the callers. An infinite value is refused:
+    JSON has no infinity, so it would be written as null and reloaded as NaN.
+    A missing value (NaN or ``None``) is allowed.
     """
+    result = _as_report_value(value, metric_name=metric_name)
+    if result is not None and _is_infinite(result):
+        raise ValueError(f"{metric_name} must be finite or missing, not infinite")
+    return result
+
+
+def _as_report_value(value: Any, *, metric_name: str) -> Value | None:
     if value is None:
         return None
     if isinstance(value, Value):
@@ -107,6 +117,12 @@ def report_value(value: Any, *, metric_name: str) -> Value | None:
     if hasattr(value, "unit") and getattr(value, "unit", None) is not None:
         return Value(value)
     return coerce_output_value(value, metric_name=metric_name)
+
+
+def _is_infinite(value: Value) -> bool:
+    data = value.to_dict()
+    magnitudes = data["values"] if "values" in data else [data["value"]]
+    return any(m is not None and math.isinf(m) for m in magnitudes)
 
 
 def _report_value(value: Any, info: core_schema.ValidationInfo) -> Any:
