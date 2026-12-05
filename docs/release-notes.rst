@@ -480,6 +480,17 @@ Input
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- The HPR records and solver bundles in ``OpenPinch.contracts.hpr``
+  (``HeatPumpTargetInputs``, ``HPRPeriodCase``,
+  ``MultiPeriodHPRTargetInputs``, ``HPRActiveStage``,
+  ``HPREffectiveTopology``, ``HPRAlternativeDesign``,
+  ``SimulatedHPRAnnualizedCostAccounting``, ``HPRParsedState``,
+  ``HPRThermoArtifacts``, ``HPRBackendResult``), ``HprFluidSetRun``,
+  ``HprFluidSetRunsResult`` and ``TurbineStageResult`` refuse unknown keys.
+  They dropped them silently, so a misspelt optional keyword had no effect;
+  six of them contradicted the contracts README, which said they forbid
+  them, and ``TurbineStageResult`` sat beside a ``TurbineSolveResult`` that
+  did.
 - Immutable records and results share one base,
   ``OpenPinch.domain.frozen_model.StrictFrozenModel`` (unknown keys,
   reassignment and non-finite floats fail), instead of eight identical

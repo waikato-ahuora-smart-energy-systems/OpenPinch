@@ -247,7 +247,7 @@ class HprTargetSimulationRecord(BaseModel):
 class HeatPumpTargetInputs(BaseModel):
     """Parameter bundle for heat pump and refrigeration targeting routines."""
 
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     search_budget: HPRSearchBudget = Field(default_factory=HPRSearchBudget)
     hpr_type: str
@@ -350,7 +350,7 @@ class HeatPumpTargetInputs(BaseModel):
 class HPRPeriodCase(BaseModel):
     """Prepared single-period case evaluated by a shared HPR design vector."""
 
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     period_id: str
     period_idx: int
@@ -361,7 +361,7 @@ class HPRPeriodCase(BaseModel):
 class MultiPeriodHPRTargetInputs(BaseModel):
     """Prepared all-period HPR optimisation inputs."""
 
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     search_budget: HPRSearchBudget = Field(default_factory=HPRSearchBudget)
     period_cases: List[HPRPeriodCase]
@@ -381,7 +381,7 @@ class MultiPeriodHPRTargetInputs(BaseModel):
 class HPRActiveStage(BaseModel):
     """One compressor stage a selected design uses; temperatures in degC."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     index: int = Field(ge=0)
     role: Literal["vapour_compression", "mvr"]
@@ -401,7 +401,7 @@ class HPREffectiveTopology(BaseModel):
     and lifts at least the minimum stage lift.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     cycle: str
     condensers: int
@@ -448,7 +448,7 @@ class HPRAlternativeDesign(BaseModel):
     as a fraction of the selected objective.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     topology: HPREffectiveTopology
     objective: float
@@ -518,7 +518,7 @@ class HeatPumpTargetOutputs(BaseModel):
 class SimulatedHPRAnnualizedCostAccounting(BaseModel):
     """Unit-aware annualized cost accounting for simulated HPR candidates."""
 
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     hpr_operating_cost: Value
     hpr_capital_cost: Value
@@ -537,7 +537,7 @@ class SimulatedHPRAnnualizedCostAccounting(BaseModel):
 class HPRParsedState(BaseModel):
     """Internal parsed optimisation-state data across HPR backends."""
 
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     Q_amb_hot: float = 0.0
     Q_amb_cold: float = 0.0
@@ -568,7 +568,7 @@ class HPRParsedState(BaseModel):
 class HPRThermoArtifacts(BaseModel):
     """Optional solved thermodynamic artefacts attached to a backend result."""
 
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     hpr_streams: StreamCollection | None = None
     model: Any = None
@@ -598,7 +598,7 @@ returned as a final target.
 class HPRBackendResult(BaseModel):
     """Internal backend result before public schema validation."""
 
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     obj: float
     utility_tot: float
