@@ -19,7 +19,7 @@ class HprFluidSetRun(BaseModel):
     ``total_annualized_cost`` is in $/y.
     """
 
-    model_config = ConfigDict(extra="forbid", frozen=True, arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     method: HPRTopologyIdentifier
     condensers: int = Field(ge=1)

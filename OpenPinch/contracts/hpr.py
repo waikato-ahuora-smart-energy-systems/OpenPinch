@@ -805,7 +805,7 @@ def _detach_hpr_output_value(value: Any) -> Any:
 
 
 class _RequestModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid")
 
 
 class HprLoad(_RequestModel):
