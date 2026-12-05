@@ -97,7 +97,7 @@ Interaction Matrix
      - method-specific
    * - ``update_options`` and ``set_dt_cont_multiplier``
      - Change persistent fallback values on a named or active case
-     - problem (``update_options``) or zone (``set_dt_cont_multiplier``)
+     - the case's ``PinchProblem``
      - invalidates case
      - base
    * - ``summary_frame``, ``metrics``, ``report``, validation and state

@@ -477,6 +477,15 @@ Input
   ``include_periods=True`` does; they said no target had been run and
   told the user to run what they just ran (review finding 61).
 
+Workspaces
+~~~~~~~~~~
+
+- ``PinchWorkspace.set_dt_cont_multiplier`` returns the case's
+  ``PinchProblem``, as ``PinchWorkspace.update_options`` does. It returned
+  the case's ``Zone``; code that needs the zone can call
+  ``workspace.case(name).set_dt_cont_multiplier(...)``, which still returns
+  it (though only the workspace method keeps the stored case input in sync).
+
 Results and JSON
 ~~~~~~~~~~~~~~~~
 

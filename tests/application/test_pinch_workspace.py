@@ -29,6 +29,13 @@ from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 from OpenPinch.resources import read_sample_case
 
+_WORKSPACE_SETTERS = [
+    lambda workspace: workspace.update_options(
+        {"ENV_TEMPERATURE": 30.0}, case_name="wide_dt"
+    ),
+    lambda workspace: workspace.set_dt_cont_multiplier(2.0, case_name="wide_dt"),
+]
+
 
 def _basic_payload() -> dict:
     return json.loads(read_sample_case("basic_pinch.json"))
@@ -186,6 +193,19 @@ def test_workspace_updates_case_options_and_roundtrips_bundles(tmp_path: Path):
         reloaded.to_problem_json(case_name="wide_dt")["options"]["THERMAL_DT_CONT"]
         == 15
     )
+
+
+@pytest.mark.parametrize(
+    "setter", _WORKSPACE_SETTERS, ids=["update_options", "set_dt_cont_multiplier"]
+)
+def test_workspace_option_setters_return_the_case_they_changed(setter) -> None:
+    # set_dt_cont_multiplier returned the case's Zone, unlike update_options.
+    workspace = PinchWorkspace(_basic_payload(), project_name="Demo")
+    workspace.scenario("wide_dt", base="baseline", activate=False)
+
+    changed = setter(workspace)
+
+    assert changed is workspace.case("wide_dt")
 
 
 def test_workspace_round_trips_dt_cont_multiplier(tmp_path: Path) -> None:

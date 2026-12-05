@@ -584,15 +584,16 @@ class PinchWorkspace:
         *,
         zone_name: Optional[str] = None,
         case_name: Optional[str] = None,
-    ):
-        """Update one case multiplier and keep the stored case input in sync."""
+    ) -> PinchProblem:
+        """Update one case multiplier and keep the stored case input in sync.
+
+        Returns the case, as ``update_options`` does.
+        """
         resolved_name = self._resolve_case_name(case_name)
-        result = self.case(resolved_name).set_dt_cont_multiplier(
-            value,
-            zone_name=zone_name,
-        )
+        problem = self.case(resolved_name)
+        problem.set_dt_cont_multiplier(value, zone_name=zone_name)
         self._sync_case_input(resolved_name)
-        return result
+        return problem
 
     def update_options(
         self,
