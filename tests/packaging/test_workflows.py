@@ -156,16 +156,52 @@ def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():
     assert 'pytest -n auto "${args[@]}" "${selected[@]}"' in run["run"]
 
 
+def test_timeouts_leave_headroom_over_the_slowest_successful_run():
+    # About 1.5 to 2 times the slowest success from 2026-11-20 to 12-04, so a
+    # hang costs minutes, not hours: one solver run hung for its whole 120.
+    # Slowest successes: unit 16.3 (main-bound runs also record contexts),
+    # tespy 3.6, notebooks-hpr 1.9, solver 27.7 (with the notebook runs on
+    # the way to main), floors 20.2, unit-py312 20.0, performance 8.9, build
+    # 1.6, one-job smoke 1.7, macOS smoke 3.1.
+    jobs = workflow("ci.yml")["jobs"]
+    lanes = {
+        row["lane"]: row["timeout"]
+        for job in ("tests", "compat")
+        for row in jobs[job]["strategy"]["matrix"]["include"]
+    }
+    assert lanes == {
+        "unit": "30",
+        "tespy": "10",
+        "notebooks-hpr": "10",
+        "unit-py312": "35",
+        "unit-py313": "35",
+        "floors": "35",
+        "performance": "20",
+    }
+    timeouts = {name: job.get("timeout-minutes") for name, job in jobs.items()}
+    assert timeouts["solver"] == "45"
+    assert timeouts["build"] == "5"
+    assert timeouts["smoke"] == "10"
+    assert timeouts["smoke-platforms"] == "10"
+    assert timeouts["lint"] == "15"
+
+
 def test_every_ci_lane_is_present():
     jobs = workflow("ci.yml")["jobs"]
     include = jobs["tests"]["strategy"]["matrix"]["include"]
     # One Python on every change; the rest of the matrix is for release.
     assert {row["lane"] for row in include} == {
         "unit",
-        "docs",
         "tespy",
         "notebooks-hpr",
     }
+    # The docs build and the dependency audit take under a minute each and
+    # were billed a whole one as their own jobs: they run in the lint job,
+    # even after a lint failure, so each reports.
+    assert "audit" not in jobs
+    lint = jobs["lint"]["steps"]
+    (docs,) = [step for step in lint if "-m docs" in step.get("run", "")]
+    assert docs["if"] == "${{ !cancelled() }}"
     markers = {row["lane"]: row["markers"] for row in include}
     compat = jobs["compat"]["strategy"]["matrix"]["include"]
     assert {row["lane"] for row in compat} == {
@@ -187,7 +223,7 @@ def test_every_ci_lane_is_present():
     assert jobs["compat"]["env"]["OPENPINCH_TEST_REAL_POOLS"] == "1"
     # The unit lane shares the runner's cores between test workers.
     assert "-n auto" in runs(jobs["tests"])
-    # HPR tutorial notebooks run once, in their own long-timeout lane.
+    # HPR tutorial notebooks run once, in their own lane.
     assert markers["tespy"] == "tespy and not tutorial_profile"
     assert markers["notebooks-hpr"] == "tespy and tutorial_profile"
     # One Linux job smoke-tests every surface: as a matrix, nine jobs of
@@ -346,9 +382,10 @@ def test_a_failed_dependency_audit_cannot_fail_the_ci_run():
     # The audit step may fail without failing its job, and a later step
     # says so on the run as a warning; failing the job would fail the run,
     # and continue-on-error on the job would report it to CI OK as success.
-    audit = workflow("ci.yml")["jobs"]["audit"]
+    audit = workflow("ci.yml")["jobs"]["lint"]
     steps = audit["steps"]
     check = next(step for step in steps if "pip-audit" in step.get("run", ""))
+    assert check["if"] == "${{ !cancelled() }}"
     after = steps[steps.index(check) + 1 :]
 
     assert check.get("continue-on-error") == "true"

@@ -480,6 +480,13 @@ Input
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- The docs build and the dependency audit run in the lint job (now **Lint,
+  docs and audit**) instead of their own jobs: each took under a minute and
+  was billed a whole one. They run even after a lint failure, so each
+  reports, and the audit stays informational. CI timeouts are set to about
+  1.5 to 2 times the slowest successful run: the solver lane allowed 120
+  minutes (one run hung for all of them) against a slowest success of 28,
+  and the HPR notebook lane 90 against 1.9.
 - On a pull request into ``develop`` the unit lane runs only the test files
   the change can affect (``scripts/select_tests.py``). Each run headed for
   ``main`` records which tests ran which source file and publishes the map

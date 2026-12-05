@@ -41,9 +41,12 @@ defaults:
 
 jobs:
   lint:
-    name: Lint
+    # Lint, the docs build and the dependency audit share one job: each takes
+    # under a minute, and as their own jobs each was billed a whole one. The
+    # docs build and the audit run even after a lint failure, so each reports.
+    name: Lint, docs and audit
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,6 +69,30 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tgz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
+      - name: Docs build
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync pytest --hypothesis-seed="$HYPOTHESIS_SEED" -m docs --durations=5
+      # Informational: a newly published advisory must not block unrelated
+      # merges. A failed step failed the job, and release.yml calls this
+      # workflow, so a failed audit blocked the release (review finding 70):
+      # the audit step may fail without failing the job, and the next step
+      # says so.
+      - name: Audit every locked package against known advisories
+        id: pip-audit
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        # Inside the job's own limit: a job that times out fails the run.
+        timeout-minutes: 7
+        run: |
+          uv export --frozen --all-groups --all-extras --no-emit-project \
+            --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          uvx --from pip-audit==2.9.0 pip-audit --disable-pip --require-hashes \
+            -r "$RUNNER_TEMP/requirements.txt"
+      - name: Report a failed audit
+        if: ${{ !cancelled() && steps.pip-audit.outcome != 'success' }}
+        run: |
+          echo "::warning title=Dependency audit::The dependency audit did not pass (${{ steps.pip-audit.outcome }}); see its step log."
+          echo "- Dependency audit: ${{ steps.pip-audit.outcome }}" >> "$GITHUB_STEP_SUMMARY"
 
   tests:
     name: Tests (${{ matrix.lane }})
@@ -81,25 +108,20 @@ jobs:
         include:
           - lane: unit
             runner: ubuntu-latest
-            timeout: 45
+            timeout: 30
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs
             coverage: true
-          - lane: docs
-            runner: ubuntu-latest
-            timeout: 20
-            sync: --group dev
-            markers: docs
           - lane: tespy
             runner: ubuntu-latest
-            timeout: 20
+            timeout: 10
             sync: --group dev --extra tespy
             markers: tespy and not tutorial_profile
-          # The slow HPR tutorial notebooks take minutes each; they get their
-          # own lane so the tespy lane keeps a tight timeout.
+          # The HPR tutorial notebooks run in their own lane, so a slow
+          # notebook shows as its own lane's failure, not the tespy lane's.
           - lane: notebooks-hpr
             runner: ubuntu-latest
-            timeout: 90
+            timeout: 10
             sync: --group dev --extra tespy
             markers: tespy and tutorial_profile
     steps:
@@ -203,19 +225,19 @@ jobs:
           # The oldest supported Pythons (requires-python >= 3.12); the other
           # lanes use .python-version.
           - lane: unit-py312
-            timeout: 45
+            timeout: 35
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs
             python: "3.12"
           - lane: unit-py313
-            timeout: 45
+            timeout: 35
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs
             python: "3.13"
           # Runtime dependencies at the floors in pyproject.toml, so the
           # lower bounds are tested and not just declared.
           - lane: floors
-            timeout: 45
+            timeout: 35
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs
             floors: true
@@ -268,7 +290,7 @@ jobs:
     # when headed for main.
     # IDAES solver binaries are built for 22.04.
     runs-on: ubuntu-22.04
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -336,7 +358,7 @@ jobs:
   build:
     name: Build distributions
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -367,7 +389,7 @@ jobs:
     name: Install smoke (every surface, ubuntu-latest)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     env:
       SURFACES: core dashboard notebook brayton_cycle tespy synthesis highs couenne full
     steps:
@@ -418,7 +440,7 @@ jobs:
     if: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
     needs: build
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -444,45 +466,13 @@ jobs:
           uv run --no-sync python scripts/optional_install_smoke.py core
           uv run --no-sync python scripts/artifact_install_smoke.py --surface core
 
-  audit:
-    name: Dependency audit
-    # Informational: listed in the CI OK summary but not required, so a newly
-    # published advisory does not block unrelated merges.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: ${{ env.UV_VERSION }}
-      # A failed job failed the run, and release.yml calls this workflow, so
-      # a failed audit blocked the release (review finding 70): the audit
-      # step may fail without failing the job, and the next step says so.
-      - name: Audit every locked package against known advisories
-        id: pip-audit
-        continue-on-error: true
-        # Inside the job's own limit: a job that times out fails the run.
-        timeout-minutes: 7
-        run: |
-          uv export --frozen --all-groups --all-extras --no-emit-project \
-            --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
-          uvx --from pip-audit==2.9.0 pip-audit --disable-pip --require-hashes \
-            -r "$RUNNER_TEMP/requirements.txt"
-      - name: Report a failed audit
-        if: ${{ steps.pip-audit.outcome != 'success' }}
-        run: |
-          echo "::warning title=Dependency audit::The dependency audit did not pass (${{ steps.pip-audit.outcome }}); see its step log."
-          echo "- Dependency audit: ${{ steps.pip-audit.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-
   ci-ok:
     # A distinct name for main-bound runs: a manual run on develop and a PR
     # from develop into main test the same commit, and main's branch rule
     # must only be satisfied by the full profile.
     name: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main') && 'CI OK (main)' || 'CI OK' }}
     if: ${{ always() }}
-    needs: [lint, tests, compat, solver, version, build, smoke, smoke-platforms, audit]
+    needs: [lint, tests, compat, solver, version, build, smoke, smoke-platforms]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -495,8 +485,8 @@ jobs:
           PR_TO_MAIN: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "- \(.key): \(.value.result)"' | tee -a "$GITHUB_STEP_SUMMARY"
-          # audit stays informational: a newly published advisory must not
-          # block unrelated merges.
+          # The dependency audit (in the lint job) stays informational: a newly
+          # published advisory must not block unrelated merges.
           required='["lint","tests","build","smoke","solver"]'
           [ "$FULL" = true ] && required="$(jq -c '. + ["compat","smoke-platforms"]' <<< "$required")"
           [ "$PR_TO_MAIN" = true ] && required="$(jq -c '. + ["version"]' <<< "$required")"
