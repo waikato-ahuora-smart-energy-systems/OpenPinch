@@ -14,7 +14,7 @@ from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_pumps.performance_maps.generation import (
     generate_hpr_performance_map,
 )
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.contracts.hpr_performance_map import (
     HprPerformanceMap,
     HprPerformanceMapRequest,
@@ -56,7 +56,7 @@ def test_invalid_backend_fails_before_hpr_execution(monkeypatch, value: object) 
         called = True
         raise AssertionError("HPR execution must not start")
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", forbidden_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", forbidden_hpr)
 
     with pytest.raises((TypeError, ValueError), match="simulation_backend"):
         PinchProblem().target.vapour_compression_heat_pump(
@@ -78,7 +78,7 @@ def test_omitted_and_explicit_coolprop_forward_identically(
         observed.append(kwargs)
         return object()
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", capture_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", capture_hpr)
     method = getattr(PinchProblem().target, method_name)
 
     method()
@@ -113,7 +113,7 @@ def test_generated_omitted_and_explicit_coolprop_share_the_same_target_oracle(
             "cop": useful_duty / compressor_power,
         }
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", deterministic_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", deterministic_hpr)
     method = getattr(PinchProblem().target, method_name)
 
     omitted = method()
@@ -130,7 +130,7 @@ def test_backend_selection_does_not_generate_a_map(monkeypatch) -> None:
         observed.append(str(kwargs["simulation_backend"]))
         return object()
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", capture_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", capture_hpr)
 
     PinchProblem().target.vapour_compression_heat_pump(simulation_backend="tespy")
 
@@ -146,7 +146,7 @@ def test_backend_selector_is_runtime_intent_not_cycle_configuration(
         captured.update(kwargs)
         return object()
 
-    monkeypatch.setattr(_TargetAccessor, "_execute", capture_execute)
+    monkeypatch.setattr(TargetAccessor, "_execute", capture_execute)
 
     PinchProblem().target.vapour_compression_heat_pump(
         simulation_backend="  TESPY  ",

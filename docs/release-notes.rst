@@ -619,8 +619,14 @@ Testing and CI
   ``BaseTargetModel | HprFluidSetRunsResult``, ``utility_placement`` a
   ``PinchProblem``, and ``target.all_periods.<method>`` a
   ``dict[str, TargetOutput]`` keyed by period id.
-  The plot accessor class is public: ``PlotAccessor`` in
-  ``OpenPinch.presentation.graphs.problem`` (was ``_PlotAccessor``).
+  The classes of the objects users receive have public names:
+  ``TargetAccessor``, ``AllPeriodsTargetAccessor``, ``PlotAccessor``,
+  ``ComponentAccessor``, and from ``PinchWorkspace.cases`` ``CaseBatch``,
+  ``CaseBatchTargetAccessor``, ``CaseBatchAllPeriodsTargetAccessor`` and
+  ``CaseBatchDesignAccessor`` (each was the same name with a leading
+  underscore; ``PlotAccessor`` is in ``OpenPinch.presentation.graphs.problem``).
+  ``problem.target``, ``problem.plot`` and ``problem.components`` are typed
+  as those accessors.
 - Helpers with identical copies have one definition: the Plotly guard
   (``require_plotly`` in ``adapters/optional_dependencies.py``, used by the
   heat pump plots and both presentation graph modules, each with its own

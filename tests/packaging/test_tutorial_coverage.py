@@ -9,21 +9,21 @@ from pathlib import Path
 
 from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.analysis.heat_pumps.process_mvr import ProcessMVRComponent
-from OpenPinch.application._problem.accessors.component import _ComponentAccessor
+from OpenPinch.application._problem.accessors.component import ComponentAccessor
 from OpenPinch.application._problem.accessors.design import (
     HeatExchangerNetworkDesignView,
     _DesignAccessor,
 )
 from OpenPinch.application._problem.accessors.target import (
-    _AllPeriodsTargetAccessor,
-    _TargetAccessor,
+    AllPeriodsTargetAccessor,
+    TargetAccessor,
 )
 from OpenPinch.application.workspace import (
+    CaseBatch,
+    CaseBatchAllPeriodsTargetAccessor,
+    CaseBatchDesignAccessor,
     CaseBatchResult,
-    _CaseBatch,
-    _CaseBatchAllPeriodsTargetAccessor,
-    _CaseBatchDesignAccessor,
-    _CaseBatchTargetAccessor,
+    CaseBatchTargetAccessor,
 )
 from OpenPinch.presentation.graphs.problem import PlotAccessor
 
@@ -32,23 +32,23 @@ MANIFEST = ROOT / "docs" / "_data" / "tutorial-coverage.csv"
 OWNERS = {
     "PinchProblem": (PinchProblem, "PinchProblem"),
     "PinchWorkspace": (PinchWorkspace, "PinchWorkspace"),
-    "Target": (_TargetAccessor, "problem.target"),
+    "Target": (TargetAccessor, "problem.target"),
     "All-period target": (
-        _AllPeriodsTargetAccessor,
+        AllPeriodsTargetAccessor,
         "problem.target.all_periods",
     ),
-    "Components": (_ComponentAccessor, "problem.components"),
+    "Components": (ComponentAccessor, "problem.components"),
     "Design": (_DesignAccessor, "problem.design"),
     "Design result": (HeatExchangerNetworkDesignView, "design_result"),
     "Plot": (PlotAccessor, "problem.plot"),
     "Process MVR result": (ProcessMVRComponent, "mvr"),
-    "Case batch": (_CaseBatch, "batch"),
-    "Batch target": (_CaseBatchTargetAccessor, "batch.target"),
+    "Case batch": (CaseBatch, "batch"),
+    "Batch target": (CaseBatchTargetAccessor, "batch.target"),
     "Batch all-period target": (
-        _CaseBatchAllPeriodsTargetAccessor,
+        CaseBatchAllPeriodsTargetAccessor,
         "batch.target.all_periods",
     ),
-    "Batch design": (_CaseBatchDesignAccessor, "batch.design"),
+    "Batch design": (CaseBatchDesignAccessor, "batch.design"),
     "Batch result": (CaseBatchResult, "batch_result"),
 }
 

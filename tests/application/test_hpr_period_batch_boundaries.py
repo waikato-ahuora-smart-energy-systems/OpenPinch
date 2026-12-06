@@ -8,7 +8,7 @@ from hypothesis import HealthCheck, given, seed, settings
 from hypothesis import strategies as st
 
 from OpenPinch import PinchProblem, PinchWorkspace
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.contracts.output import TargetOutput
 from OpenPinch.contracts.reporting import PinchTemp, TargetResults
 from tests.analysis.heat_pumps.test_hpr_target_basis import _target
@@ -86,7 +86,7 @@ def test_independent_all_periods_preserve_order_backend_and_one_record_per_call(
         )
         return _target(record)
 
-    monkeypatch.setattr(_TargetAccessor, "vapour_compression_heat_pump", fake_target)
+    monkeypatch.setattr(TargetAccessor, "vapour_compression_heat_pump", fake_target)
 
     outputs = problem.target.all_periods.vapour_compression_heat_pump(
         simulation_backend="tespy",
@@ -132,7 +132,7 @@ def test_generated_scalar_period_backend_records_are_ordered_and_nonmutating(
         )
         return _target(record)
 
-    monkeypatch.setattr(_TargetAccessor, "vapour_compression_heat_pump", fake_target)
+    monkeypatch.setattr(TargetAccessor, "vapour_compression_heat_pump", fake_target)
     outputs = problem.target.all_periods.vapour_compression_heat_pump(
         simulation_backend=backend,
         workers=1,
@@ -174,7 +174,7 @@ def test_workspace_batch_preserves_generated_order_backend_and_failure_isolation
             )
         )
 
-    with patch.object(_TargetAccessor, "vapour_compression_heat_pump", fake_target):
+    with patch.object(TargetAccessor, "vapour_compression_heat_pump", fake_target):
         outcome = workspace.cases(order).target.vapour_compression_heat_pump(
             simulation_backend="tespy",
             period_id="base",

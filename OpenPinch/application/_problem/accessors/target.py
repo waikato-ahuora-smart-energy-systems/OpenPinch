@@ -6,7 +6,7 @@ import warnings
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, overload
 
 from pydantic import ValidationError
 
@@ -280,10 +280,10 @@ def _legacy_hpr_arguments(request, topology, cycle_options, zone) -> dict[str, A
     return arguments
 
 
-class _AllPeriodsTargetAccessor:
+class AllPeriodsTargetAccessor:
     """Mirror supported target methods over canonical operating periods."""
 
-    def __init__(self, target: "_TargetAccessor") -> None:
+    def __init__(self, target: "TargetAccessor") -> None:
         self._target = target
 
     def _run(
@@ -391,7 +391,7 @@ def _all_periods_forwarder(method_name: str):
 
 
 install_catalog_forwarders(
-    _AllPeriodsTargetAccessor,
+    AllPeriodsTargetAccessor,
     surface="target",
     factory=_all_periods_forwarder,
     exclude=(
@@ -404,15 +404,15 @@ install_catalog_forwarders(
 )
 
 
-class _TargetAccessor:
+class TargetAccessor:
     """Explicit, discoverable targeting workflows for one problem."""
 
     def __init__(self, problem: "PinchProblem") -> None:
         self._problem = problem
 
     @property
-    def all_periods(self) -> _AllPeriodsTargetAccessor:
-        return _AllPeriodsTargetAccessor(self)
+    def all_periods(self) -> AllPeriodsTargetAccessor:
+        return AllPeriodsTargetAccessor(self)
 
     def hpr_performance_map(
         self,
@@ -1858,7 +1858,17 @@ class _TargetAccessor:
 class _TargetAccessorDescriptor:
     """Non-data descriptor exposing the explicit target accessor on instances."""
 
-    def __get__(self, obj: "PinchProblem | None", owner=None):
+    @overload
+    def __get__(
+        self, obj: None, owner: type | None = None
+    ) -> _TargetAccessorDescriptor: ...
+    @overload
+    def __get__(
+        self, obj: PinchProblem, owner: type | None = None
+    ) -> TargetAccessor: ...
+    def __get__(
+        self, obj: PinchProblem | None, owner: type | None = None
+    ) -> TargetAccessor | _TargetAccessorDescriptor:
         if obj is None:
             return self
-        return _TargetAccessor(obj)
+        return TargetAccessor(obj)

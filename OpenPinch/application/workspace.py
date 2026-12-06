@@ -37,9 +37,9 @@ from .problem import PinchProblem
 if TYPE_CHECKING:
     from ..domain.zone import Zone
     from ..presentation.graphs.problem import PlotAccessor
-    from ._problem.accessors.component import _ComponentAccessor
+    from ._problem.accessors.component import ComponentAccessor
     from ._problem.accessors.design import _DesignAccessor
-    from ._problem.accessors.target import _TargetAccessor
+    from ._problem.accessors.target import TargetAccessor
 
 
 @dataclass(frozen=True)
@@ -50,8 +50,8 @@ class CaseBatchResult:
     errors: Mapping[str, Exception]
 
 
-class _CaseBatchAccessor:
-    def __init__(self, batch: "_CaseBatch", surface: str) -> None:
+class CaseBatchAccessor:
+    def __init__(self, batch: "CaseBatch", surface: str) -> None:
         self._batch = batch
         self._surface = surface
 
@@ -76,12 +76,12 @@ class _CaseBatchAccessor:
         )
 
 
-class _CaseBatchTargetAccessor(_CaseBatchAccessor):
+class CaseBatchTargetAccessor(CaseBatchAccessor):
     """Mirror focused target workflows over an ordered case selection."""
 
     @property
-    def all_periods(self) -> "_CaseBatchAllPeriodsTargetAccessor":
-        return _CaseBatchAllPeriodsTargetAccessor(self._batch, "target.all_periods")
+    def all_periods(self) -> "CaseBatchAllPeriodsTargetAccessor":
+        return CaseBatchAllPeriodsTargetAccessor(self._batch, "target.all_periods")
 
     def heat_recovery_dt_min(
         self,
@@ -114,7 +114,7 @@ class _CaseBatchTargetAccessor(_CaseBatchAccessor):
         )
 
 
-class _CaseBatchAllPeriodsTargetAccessor(_CaseBatchAccessor):
+class CaseBatchAllPeriodsTargetAccessor(CaseBatchAccessor):
     """Mirror supported all-period target workflows over selected cases."""
 
     def heat_recovery_dt_min(
@@ -148,7 +148,7 @@ class _CaseBatchAllPeriodsTargetAccessor(_CaseBatchAccessor):
         )
 
 
-class _CaseBatchDesignAccessor(_CaseBatchAccessor):
+class CaseBatchDesignAccessor(CaseBatchAccessor):
     """Mirror HEN design workflows over an ordered case selection."""
 
 
@@ -164,13 +164,13 @@ def _case_batch_forwarder(method_name: str):
 
 
 install_catalog_forwarders(
-    _CaseBatchTargetAccessor,
+    CaseBatchTargetAccessor,
     surface="target",
     factory=_case_batch_forwarder,
     exclude=("hpr_cycles", "hpr_performance_map", "hpr_refrigerant_screen"),
 )
 install_catalog_forwarders(
-    _CaseBatchAllPeriodsTargetAccessor,
+    CaseBatchAllPeriodsTargetAccessor,
     surface="target",
     factory=_case_batch_forwarder,
     exclude=(
@@ -182,13 +182,13 @@ install_catalog_forwarders(
     ),
 )
 install_catalog_forwarders(
-    _CaseBatchDesignAccessor,
+    CaseBatchDesignAccessor,
     surface="design",
     factory=_case_batch_forwarder,
 )
 
 
-class _CaseBatch:
+class CaseBatch:
     def __init__(self, workspace: "PinchWorkspace", names: Iterable[str]) -> None:
         self.workspace = workspace
         self.names = tuple(workspace._resolve_case_name(name) for name in names)
@@ -196,8 +196,8 @@ class _CaseBatch:
             raise ValueError("cases requires at least one case name.")
         if len(set(self.names)) != len(self.names):
             raise ValueError("case names must be unique.")
-        self.target = _CaseBatchTargetAccessor(self, "target")
-        self.design = _CaseBatchDesignAccessor(self, "design")
+        self.target = CaseBatchTargetAccessor(self, "target")
+        self.design = CaseBatchDesignAccessor(self, "design")
 
     def _run_problem_method(self, method: str, **kwargs) -> CaseBatchResult:
         results: dict[str, Any] = {}
@@ -411,9 +411,9 @@ class PinchWorkspace:
         """Return the loaded case names in stable insertion order."""
         return list(self._case_inputs)
 
-    def cases(self, names: Iterable[str] | None = None) -> _CaseBatch:
+    def cases(self, names: Iterable[str] | None = None) -> CaseBatch:
         """Return an ordered batch view over selected cases."""
-        return _CaseBatch(self, self.list_cases() if names is None else names)
+        return CaseBatch(self, self.list_cases() if names is None else names)
 
     def case(self, name: Optional[str] = None) -> PinchProblem:
         """Return the live :class:`PinchProblem` for one named case."""
@@ -486,7 +486,7 @@ class PinchWorkspace:
         return self._active_case_name
 
     @property
-    def target(self) -> _TargetAccessor:
+    def target(self) -> TargetAccessor:
         """Delegate the ``target`` accessor to the active case."""
         return self.case().target
 
@@ -501,7 +501,7 @@ class PinchWorkspace:
         return self.case().design
 
     @property
-    def components(self) -> _ComponentAccessor:
+    def components(self) -> ComponentAccessor:
         """Delegate the ``components`` accessor to the active case."""
         return self.case().components
 

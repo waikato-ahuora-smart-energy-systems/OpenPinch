@@ -10,22 +10,22 @@ from pathlib import Path
 
 from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.analysis.heat_pumps.process_mvr import ProcessMVRComponent
-from OpenPinch.application._problem.accessors.component import _ComponentAccessor
+from OpenPinch.application._problem.accessors.component import ComponentAccessor
 from OpenPinch.application._problem.accessors.design import (
     HeatExchangerNetworkDesignView,
     _DesignAccessor,
 )
 from OpenPinch.application._problem.accessors.target import (
-    _AllPeriodsTargetAccessor,
-    _TargetAccessor,
+    AllPeriodsTargetAccessor,
+    TargetAccessor,
 )
 from OpenPinch.application._problem.targeting.catalog import METHOD_CATALOG
 from OpenPinch.application.workspace import (
+    CaseBatch,
+    CaseBatchAllPeriodsTargetAccessor,
+    CaseBatchDesignAccessor,
     CaseBatchResult,
-    _CaseBatch,
-    _CaseBatchAllPeriodsTargetAccessor,
-    _CaseBatchDesignAccessor,
-    _CaseBatchTargetAccessor,
+    CaseBatchTargetAccessor,
 )
 from OpenPinch.presentation.graphs.problem import PlotAccessor
 
@@ -436,14 +436,14 @@ def _rows() -> list[dict[str, str]]:
     specifications = (
         ("PinchProblem", PinchProblem, "PinchProblem", _problem_tutorial),
         ("PinchWorkspace", PinchWorkspace, "PinchWorkspace", _workspace_tutorial),
-        ("Target", _TargetAccessor, "problem.target", TARGET_TUTORIALS.__getitem__),
+        ("Target", TargetAccessor, "problem.target", TARGET_TUTORIALS.__getitem__),
         (
             "All-period target",
-            _AllPeriodsTargetAccessor,
+            AllPeriodsTargetAccessor,
             "problem.target.all_periods",
             ALL_PERIOD_TUTORIALS.__getitem__,
         ),
-        ("Components", _ComponentAccessor, "problem.components", lambda _name: 11),
+        ("Components", ComponentAccessor, "problem.components", lambda _name: 11),
         ("Design", _DesignAccessor, "problem.design", DESIGN_TUTORIALS.__getitem__),
         (
             "Design result",
@@ -460,25 +460,25 @@ def _rows() -> list[dict[str, str]]:
         ),
         (
             "Case batch",
-            _CaseBatch,
+            CaseBatch,
             "batch",
             lambda name: 18 if name == "export_excel" else 4,
         ),
         (
             "Batch target",
-            _CaseBatchTargetAccessor,
+            CaseBatchTargetAccessor,
             "batch.target",
             TARGET_TUTORIALS.__getitem__,
         ),
         (
             "Batch all-period target",
-            _CaseBatchAllPeriodsTargetAccessor,
+            CaseBatchAllPeriodsTargetAccessor,
             "batch.target.all_periods",
             ALL_PERIOD_TUTORIALS.__getitem__,
         ),
         (
             "Batch design",
-            _CaseBatchDesignAccessor,
+            CaseBatchDesignAccessor,
             "batch.design",
             DESIGN_TUTORIALS.__getitem__,
         ),

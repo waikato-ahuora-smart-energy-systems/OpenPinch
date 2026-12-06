@@ -8,8 +8,8 @@ import pytest
 
 from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.application.workspace import (
-    _CaseBatchAllPeriodsTargetAccessor,
-    _CaseBatchTargetAccessor,
+    CaseBatchAllPeriodsTargetAccessor,
+    CaseBatchTargetAccessor,
 )
 
 _SELECTED = ("zone", "period_id", "is_refrigeration", "steepening")
@@ -28,8 +28,8 @@ _DEFAULTS = {
     [
         (PinchProblem().target.hpr_load_kinks, _SELECTED),
         (PinchProblem().target.all_periods.hpr_load_kinks, _ALL_PERIODS),
-        (_CaseBatchTargetAccessor.hpr_load_kinks, ("self",) + _SELECTED),
-        (_CaseBatchAllPeriodsTargetAccessor.hpr_load_kinks, ("self",) + _ALL_PERIODS),
+        (CaseBatchTargetAccessor.hpr_load_kinks, ("self",) + _SELECTED),
+        (CaseBatchAllPeriodsTargetAccessor.hpr_load_kinks, ("self",) + _ALL_PERIODS),
     ],
 )
 def test_signatures_are_keyword_only_with_documented_defaults(method, names) -> None:

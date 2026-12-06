@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.application import utility_placement as placement_application
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.application._problem.input.utilities import _get_hot_and_cold_utilities
 from OpenPinch.contracts.input import UtilitySchema
 from OpenPinch.contracts.utility_placement import (
@@ -28,7 +28,7 @@ def _problem_and_zone():
 
 
 def test_public_signature_exposes_maximum_duties_as_physical_input() -> None:
-    parameters = inspect.signature(_TargetAccessor.utility_placement).parameters
+    parameters = inspect.signature(TargetAccessor.utility_placement).parameters
 
     assert tuple(parameters) == (
         "self",

@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_pumps.cycles import registry
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.application.commands import run_command
 from OpenPinch.contracts.hpr import (
     HPRFailureSummary,
@@ -119,7 +119,7 @@ def test_a_gateway_command_validates_json_cycle_options(monkeypatch):
         seen.update(kwargs)
         raise HPRTargetingError("stopped", diagnostics=_diagnostics())
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", capture)
+    monkeypatch.setattr(TargetAccessor, "_hpr", capture)
 
     response = run_command(
         {
@@ -157,7 +157,7 @@ def test_a_gateway_targeting_failure_is_returned_as_an_error(monkeypatch):
     def infeasible(self, **_kwargs):
         raise HPRTargetingError("bounded failure", diagnostics=_diagnostics())
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", infeasible)
+    monkeypatch.setattr(TargetAccessor, "_hpr", infeasible)
 
     response = run_command(
         {
@@ -333,7 +333,7 @@ def test_a_recorded_named_run_replays_its_own_topology(monkeypatch):
     )
     spec = problem._last_target_run_spec
     seen = []
-    real = _TargetAccessor._execute
+    real = TargetAccessor._execute
 
     def capture(self, **kwargs):
         # The recorded options come back as options; the method's own
@@ -341,7 +341,7 @@ def test_a_recorded_named_run_replays_its_own_topology(monkeypatch):
         seen.append(dict(kwargs["options"] or {}) | dict(kwargs["configuration"]))
         return real(self, **kwargs)
 
-    monkeypatch.setattr(_TargetAccessor, "_execute", capture)
+    monkeypatch.setattr(TargetAccessor, "_execute", capture)
 
     period_aggregation.target_output_for_recorded_period(problem, spec, "0")
 

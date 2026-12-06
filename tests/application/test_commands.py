@@ -19,7 +19,7 @@ from OpenPinch.application._problem.accessors.design import (
     HeatExchangerNetworkDesignView,
     _DesignAccessor,
 )
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.application.commands import run_command, run_command_json
 from OpenPinch.application.problem import PinchProblem
 from OpenPinch.contracts.hpr import (
@@ -274,7 +274,7 @@ def _optimised_case() -> PinchProblem:
 def test_command_returning_a_case_returns_its_problem_data(monkeypatch):
     case = _optimised_case()
     monkeypatch.setattr(
-        _TargetAccessor, "utility_placement", lambda self, **_kwargs: case
+        TargetAccessor, "utility_placement", lambda self, **_kwargs: case
     )
 
     response = run_command(
@@ -289,7 +289,7 @@ def test_command_returning_a_case_returns_its_problem_data(monkeypatch):
 
 def test_case_returned_in_a_session_opens_as_a_new_session(monkeypatch):
     monkeypatch.setattr(
-        _TargetAccessor, "utility_placement", lambda self, **_kwargs: _optimised_case()
+        TargetAccessor, "utility_placement", lambda self, **_kwargs: _optimised_case()
     )
     session = run_command(
         {"command": "open", "problem": {"sample_case": "basic_pinch.json"}}
@@ -364,7 +364,7 @@ def test_contract_arguments_are_validated_from_json(monkeypatch):
     def echo(self, *, request: HprPerformanceMapRequest) -> HprPerformanceMapRequest:
         return request
 
-    monkeypatch.setattr(_TargetAccessor, "hpr_performance_map", echo)
+    monkeypatch.setattr(TargetAccessor, "hpr_performance_map", echo)
 
     response = run_command(
         {
@@ -797,7 +797,7 @@ def test_returned_case_carries_its_placement_evidence(monkeypatch):
     case = _optimised_case()
     case._utility_placement_result = ValidationReport(valid=True, issues=[])
     monkeypatch.setattr(
-        _TargetAccessor, "utility_placement", lambda self, **_kwargs: case
+        TargetAccessor, "utility_placement", lambda self, **_kwargs: case
     )
 
     value = run_command(
@@ -814,7 +814,7 @@ def test_returned_case_carries_its_own_results_once_solved(monkeypatch):
     case = _optimised_case()
     case.target.direct_heat_integration()
     monkeypatch.setattr(
-        _TargetAccessor, "utility_placement", lambda self, **_kwargs: case
+        TargetAccessor, "utility_placement", lambda self, **_kwargs: case
     )
 
     value = run_command(
@@ -842,7 +842,7 @@ def test_heat_pump_targeting_failure_is_returned_as_an_error(monkeypatch):
     def infeasible(self, **_kwargs):
         raise HPRTargetingError("bounded failure", diagnostics=diagnostics)
 
-    monkeypatch.setattr(_TargetAccessor, "carnot_heat_pump", infeasible)
+    monkeypatch.setattr(TargetAccessor, "carnot_heat_pump", infeasible)
 
     response = run_command(
         {
@@ -1372,14 +1372,14 @@ def test_every_response_has_a_warnings_list():
 
 
 def test_warnings_raised_by_a_command_are_returned(monkeypatch):
-    target = _TargetAccessor.direct_heat_integration
+    target = TargetAccessor.direct_heat_integration
 
     def warning_target(self, **kwargs):
         warnings.warn("The utilities fall short.", UserWarning, stacklevel=1)
         warnings.warn("The utilities fall short.", UserWarning, stacklevel=1)
         return target(self, **kwargs)
 
-    monkeypatch.setattr(_TargetAccessor, "direct_heat_integration", warning_target)
+    monkeypatch.setattr(TargetAccessor, "direct_heat_integration", warning_target)
 
     response = run_command(
         {
@@ -1401,7 +1401,7 @@ def test_warnings_raised_by_a_command_are_returned(monkeypatch):
 def test_concurrent_commands_each_return_only_their_own_warnings(monkeypatch):
     # The audit saw warnings cross between 24 concurrent responses, and the
     # global warning filters left modified, when calls ran in worker threads.
-    target = _TargetAccessor.direct_heat_integration
+    target = TargetAccessor.direct_heat_integration
     calls = 24
     barrier = threading.Barrier(calls, timeout=60)
 
@@ -1412,7 +1412,7 @@ def test_concurrent_commands_each_return_only_their_own_warnings(monkeypatch):
         warnings.warn(f"{name} after", UserWarning, stacklevel=1)
         return target(self, **kwargs)
 
-    monkeypatch.setattr(_TargetAccessor, "direct_heat_integration", warning_target)
+    monkeypatch.setattr(TargetAccessor, "direct_heat_integration", warning_target)
     filters = list(warnings.filters)
     showwarning = warnings.showwarning
     responses: dict[str, dict] = {}
@@ -1443,7 +1443,7 @@ def test_concurrent_commands_each_return_only_their_own_warnings(monkeypatch):
 
 @needs_threads
 def test_a_warning_raised_outside_a_command_is_shown_as_before(monkeypatch):
-    target = _TargetAccessor.direct_heat_integration
+    target = TargetAccessor.direct_heat_integration
     inside, outside = threading.Event(), threading.Event()
     shown = []
 
@@ -1457,7 +1457,7 @@ def test_a_warning_raised_outside_a_command_is_shown_as_before(monkeypatch):
         warnings.warn("Not from a command.", UserWarning, stacklevel=1)
         outside.set()
 
-    monkeypatch.setattr(_TargetAccessor, "direct_heat_integration", waiting_target)
+    monkeypatch.setattr(TargetAccessor, "direct_heat_integration", waiting_target)
     monkeypatch.setattr(
         warnings, "showwarning", lambda message, *args: shown.append(str(message))
     )
@@ -1893,13 +1893,13 @@ def test_a_progress_callback_cancels_a_command_and_leaves_the_session(
 
 
 def test_all_periods_progress_carries_each_period_as_its_scope(monkeypatch):
-    solve = _TargetAccessor.direct_heat_integration
+    solve = TargetAccessor.direct_heat_integration
 
     def reporting_solve(self, **kwargs):
         progress.emit(analysis="a", stage="search", done=1, total=1)
         return solve(self, **kwargs)
 
-    monkeypatch.setattr(_TargetAccessor, "direct_heat_integration", reporting_solve)
+    monkeypatch.setattr(TargetAccessor, "direct_heat_integration", reporting_solve)
     events = []
 
     run_command(
