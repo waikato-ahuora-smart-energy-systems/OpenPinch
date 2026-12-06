@@ -2735,11 +2735,19 @@ class DesignAccessor:
         streams its machine carries; the networks returned keep the machine
         and its annual cost, and this problem's stored design is unchanged.
 
+        On a multiperiod case the duties are optimised over every period;
+        ``period_id`` (as an argument or in ``options``) raises
+        ``ValueError``, as for the synthesis calls.
+
         Requires the optional synthesis dependencies (Pyomo and the configured
         ``HENS_SOLVER_EVM`` solver).
         """
         from ...heat_pump_design import heat_pump_network_case, with_heat_pumps
 
+        self._refuse_period_scope(
+            period_id if period_id is not None else (options or {}).get("period_id"),
+            "optimise_duties",
+        )
         network = self._network_argument(network)
         case = heat_pump_network_case(self._problem, network)
         if case is not None:
