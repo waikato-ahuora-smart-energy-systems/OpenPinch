@@ -5,6 +5,10 @@ This page documents the internal architecture used to implement
 :class:`OpenPinch.PinchProblem` and :class:`OpenPinch.PinchWorkspace`. Module
 ownership and dependency direction are enforced by
 ``tests/architecture/test_dependency_rules.py``.
+``tests/architecture/test_import_ratchets.py`` keeps the remaining import
+debt (private names and private modules used across packages, and module-level
+import cycles) from growing: each kind must equal its allowlist, and an entry
+is deleted when it is fixed.
 
 Owner Responsibilities
 ----------------------

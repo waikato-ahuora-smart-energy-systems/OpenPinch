@@ -20,6 +20,7 @@ The importable package. `PinchProblem` and `PinchWorkspace` are the only names e
 
 ## Global Invariants
 - The import rules above are the `LAYER_ALLOWED_ROOTS` table, enforced with no exceptions. [tests/architecture/test_dependency_rules.py:LAYER_ALLOWED_ROOTS]
+- Import debt only shrinks: private names imported across top-level packages, private modules imported from outside the package that owns them, and module-level import cycles must match the allowlists of 2026-12-06 exactly, so a new one fails and a fixed one is deleted from its list. [tests/architecture/test_import_ratchets.py:PRIVATE_NAMES_ACROSS_PACKAGES] [tests/architecture/test_import_ratchets.py:PRIVATE_MODULES_OUTSIDE_THEIR_OWNER] [tests/architecture/test_import_ratchets.py:MODULE_LEVEL_CYCLES]
 - `import OpenPinch` does not import optional packages such as Plotly or openpyxl. [tests/architecture/test_cold_imports.py]
 - Configuration keys are defined in one place. [domain/configuration_fields.py:CONFIG_FIELD_SPECS]
 
