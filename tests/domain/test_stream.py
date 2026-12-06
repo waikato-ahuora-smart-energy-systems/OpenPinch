@@ -7,10 +7,10 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from OpenPinch.domain._stream.value_state import resolve_period_weights
 from OpenPinch.domain.enums import FluidPhase, StreamType
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
+from OpenPinch.domain.stream_value_state import resolve_period_weights
 from OpenPinch.domain.value import Value
 from tests.support.paths import FIXTURES_ROOT
 

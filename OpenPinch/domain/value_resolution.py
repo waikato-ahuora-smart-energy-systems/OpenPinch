@@ -7,8 +7,8 @@ from typing import Any
 
 import numpy as np
 
-from ..value import Value
-from .coercion import coerce_period_index
+from .value import Value
+from .value_coercion import coerce_period_index
 
 _SCALAR_VALUE_DATA_KEYS = {"value", "unit", "weights"}
 _PERIOD_VALUE_DATA_KEYS = {"values", "period_ids", "weights", "unit"}

@@ -10,10 +10,10 @@ from OpenPinch.analysis.targeting.cascade import (
     problem_table_algorithm,
 )
 from OpenPinch.contracts.input import TargetInput
-from OpenPinch.domain._stream.value_state import resolve_period_weights
 from OpenPinch.domain.configuration import tol
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
+from OpenPinch.domain.stream_value_state import resolve_period_weights
 from tests.strategies.stream_segments import segmented_streams
 
 

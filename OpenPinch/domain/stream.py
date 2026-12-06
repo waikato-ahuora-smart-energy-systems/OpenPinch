@@ -10,17 +10,18 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
+import OpenPinch.domain.stream_value_state as _stream_value_state
+
 from ._stream import profile as _stream_profile
 from ._stream import segments as _stream_segments
 from ._stream import thermodynamics as _stream_thermodynamics
-from ._stream import value_state as _stream_value_state
 from .configuration import tol
 from .enums import FluidPhase
 from .fluids import validate_coolprop_fluid_name
 from .value import Value
 
 if TYPE_CHECKING:
-    from ._stream.segment import StreamSegment as _StreamSegment
+    from .stream_segment import StreamSegment as _StreamSegment
 
 _TEMPERATURE_EQUAL_TOL = 1e-12
 MaybeVU = Any
@@ -28,7 +29,7 @@ MaybeVU = Any
 
 def _segment_type() -> type["_StreamSegment"]:
     """Return the segment class, which subclasses ``Stream`` and imports it here."""
-    from ._stream.segment import StreamSegment
+    from .stream_segment import StreamSegment
 
     return StreamSegment
 

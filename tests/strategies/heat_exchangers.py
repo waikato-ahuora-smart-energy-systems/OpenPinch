@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from hypothesis import strategies as st
 
-from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import HeatExchangerKind, StreamID
 from OpenPinch.domain.heat_exchanger import HeatExchanger
+from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 _POSITIVE_FLOATS = st.floats(
     min_value=0.1,

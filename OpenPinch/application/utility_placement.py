@@ -67,12 +67,12 @@ from ..contracts.utility_placement import (
     UtilityPlacementRetargetRow,
     UtilitySide,
 )
-from ..domain._value.resolution import get_scalar_value
 from ..domain.configuration import C_to_K
 from ..domain.enums import ProblemTableLabel, StreamType, TargetType, ZoneType
 from ..domain.hpr import HPRResidualSnapshot
 from ..domain.problem_table import ProblemTable
 from ..domain.value import Value
+from ..domain.value_resolution import get_scalar_value
 from ..domain.zone import Zone
 from ._problem.input.construction import _find_extreme_process_temperatures
 from ._problem.input.utilities import (

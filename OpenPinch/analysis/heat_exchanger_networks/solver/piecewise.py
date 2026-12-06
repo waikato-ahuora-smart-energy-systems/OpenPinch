@@ -7,8 +7,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from ....analysis.heat_transfer import compute_LMTD_from_dts
-from ....domain._heat_exchanger.area import HeatExchangerAreaSlice
 from ....domain.configuration import DUTY_RTOL, tol
+from ....domain.heat_exchanger_area import HeatExchangerAreaSlice
 from .arrays import PreparedSolverArrays
 
 

@@ -12,10 +12,10 @@ from ..contracts.units import (
     standardise_input_value,
     without_period_ids,
 )
-from ..domain._stream.linearisation import align_temperature_heat_profiles
 from ..domain.configuration import tol
 from ..domain.enums import StreamType, ZoneType
 from ..domain.stream import Stream
+from ..domain.stream_linearisation import align_temperature_heat_profiles
 from ..domain.targets import DirectHeatPumpTarget, IndirectHeatPumpTarget
 from ._problem.input.utilities import _set_utilities_for_zone_and_subzones
 from ._problem.targeting.state import snapshot_problem

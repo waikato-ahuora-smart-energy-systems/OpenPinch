@@ -67,7 +67,7 @@ def temperature_heat_segment_specs(
         )
     is_hot = bool(profile[0, 1] > profile[-1, 1])
     if dt_diff_max is not None:
-        from .linearisation import get_piecewise_data_points
+        from ..stream_linearisation import get_piecewise_data_points
 
         profile = get_piecewise_data_points(
             curve=profile,

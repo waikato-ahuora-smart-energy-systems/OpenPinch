@@ -7,9 +7,9 @@ from typing import Optional
 
 import numpy as np
 
-from ..enums import FluidPhase
-from ..stream import Stream
-from ..value import Value
+from .enums import FluidPhase
+from .stream import Stream
+from .value import Value
 
 
 class StreamSegment(Stream):

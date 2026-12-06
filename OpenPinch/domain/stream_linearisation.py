@@ -140,7 +140,7 @@ def build_segmented_stream_from_profile(
     **stream_kwargs,
 ):
     """Build one parent :class:`Stream` from an ordered linearised profile."""
-    from ..stream import Stream
+    from .stream import Stream
 
     raw_points = np.asarray(profile, dtype=float)
     if raw_points.ndim != 2 or raw_points.shape[1] != 2 or len(raw_points) < 2:

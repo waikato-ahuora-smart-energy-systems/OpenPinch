@@ -12,7 +12,7 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.retrofit.heat_pump_targets import (
     as_piped_period_profiles,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from tests.analysis.heat_exchanger_networks import (
     test_retrofit_as_piped_period_profiles as periods,
 )

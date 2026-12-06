@@ -44,7 +44,6 @@ from ...contracts.synthesis.task import (
     HeatExchangerNetworkSynthesisTaskOutcome,
 )
 from ...contracts.synthesis.topology import HeatExchangerNetworkTopologyRestriction
-from ...domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from ...domain.enums import (
     HeatExchangerKind,
     HeatExchangerNetworkDesignMethod,
@@ -52,6 +51,7 @@ from ...domain.enums import (
 )
 from ...domain.heat_exchanger import HeatExchanger
 from ...domain.heat_exchanger_network import HeatExchangerNetwork
+from ...domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from .context import finalise_design_result, prepare_service_context
 from .execution.executor import SynthesisExecutor, _failed_task_outcome
 from .execution.search import reference_dt_cont_multiplier

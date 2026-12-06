@@ -13,12 +13,12 @@ from OpenPinch.contracts.common import (
     PeriodValueWithUnitAndWeights,
     ValueWithUnit,
 )
-from OpenPinch.domain._value.resolution import (
+from OpenPinch.domain.value import Q_, Value
+from OpenPinch.domain.value_resolution import (
     get_period_value,
     get_scalar_value,
     resolve_value_array,
 )
-from OpenPinch.domain.value import Q_, Value
 from tests.support.paths import FIXTURES_ROOT
 
 FIXTURE_PATH = FIXTURES_ROOT / "value_resolution_cases.json"

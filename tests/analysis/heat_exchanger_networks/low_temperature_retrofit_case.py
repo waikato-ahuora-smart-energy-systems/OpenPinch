@@ -11,8 +11,8 @@ machine taking heat from the cooler to the bottom of the heater.
 from __future__ import annotations
 
 from OpenPinch import PinchProblem
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 KELVIN = 273.15
 

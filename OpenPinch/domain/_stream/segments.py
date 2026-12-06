@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from .._value.coercion import coerce_period_index
+from ..value_coercion import coerce_period_index
 
 _WIRE_TO_RUNTIME = {
     "t_supply": "supply_temperature",

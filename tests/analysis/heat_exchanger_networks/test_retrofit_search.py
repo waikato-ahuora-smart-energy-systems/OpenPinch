@@ -82,9 +82,7 @@ def fake_solver(monkeypatch) -> _Backend:
     from OpenPinch.analysis.heat_exchanger_networks import duty_optimisation
     from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
     from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     backend = _Backend()
     ExchangerResult = fixed_structure.ExchangerResult
@@ -341,9 +339,7 @@ def test_an_existing_network_that_does_not_solve_is_an_error(fake_solver):
 def _existing_network_idling_one_period() -> HeatExchangerNetwork:
     """The existing network with E1 idle in the case's period and running
     in another, as a design on every period leaves a match."""
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     network = _existing_network()
     states = (

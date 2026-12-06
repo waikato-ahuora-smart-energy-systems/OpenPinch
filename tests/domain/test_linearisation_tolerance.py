@@ -14,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from OpenPinch.domain._stream.linearisation import get_piecewise_data_points
+from OpenPinch.domain.stream_linearisation import get_piecewise_data_points
 
 
 def _cubic(duty: float, points: int) -> np.ndarray:

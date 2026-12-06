@@ -9,7 +9,6 @@ from pydantic import ValidationError
 
 import OpenPinch.analysis.heat_exchanger_networks.controllability as controllability
 import OpenPinch.presentation.network_grid.service as grid_diagram
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import (
     HeatExchangerKind,
     StreamID,
@@ -19,6 +18,7 @@ from OpenPinch.domain.enums import (
 )
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 
 def _recovery_exchanger(

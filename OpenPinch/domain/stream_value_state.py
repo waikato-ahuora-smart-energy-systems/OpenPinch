@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 
 import numpy as np
 
-from ..value import Value
+from .value import Value
 
 
 def coerce_to_value(value, *, target_unit: str) -> Value | None:

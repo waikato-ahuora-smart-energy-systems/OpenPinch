@@ -571,6 +571,16 @@ Results and JSON
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- Domain modules that other packages import have public names:
+  ``validation`` (was ``_validation``), ``value_resolution`` and
+  ``value_coercion`` (``_value/``), ``stream_linearisation``,
+  ``stream_value_state`` and ``stream_segment`` (``_stream/``),
+  ``heat_exchanger_period_state``, ``heat_exchanger_rules`` and
+  ``heat_exchanger_area`` (``_heat_exchanger/``, now removed), and
+  ``problem_table_types`` and ``problem_table_intervals``
+  (``_problem_table/``), all under ``OpenPinch.domain``. The private-module
+  ratchet loses its 35 domain entries; code importing the old private paths
+  must use the new ones.
 - Helpers with identical copies have one definition: the Plotly guard
   (``require_plotly`` in ``adapters/optional_dependencies.py``, used by the
   heat pump plots and both presentation graph modules, each with its own

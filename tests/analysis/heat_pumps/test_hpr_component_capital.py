@@ -572,7 +572,7 @@ def test_the_duty_based_capital_settings_are_gone(key):
 
 
 def _stage_condensers(*profiles):
-    from OpenPinch.domain._stream.linearisation import (
+    from OpenPinch.domain.stream_linearisation import (
         build_segmented_stream_from_profile,
     )
 

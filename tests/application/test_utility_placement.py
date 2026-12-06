@@ -34,8 +34,8 @@ from OpenPinch.contracts.utility_placement import (
     UtilityPlacementOptimisationMethod,
     UtilityPlacementRequest,
 )
-from OpenPinch.domain._value.resolution import get_scalar_value
 from OpenPinch.domain.enums import GraphType, ProblemTableLabel, ZoneType
+from OpenPinch.domain.value_resolution import get_scalar_value
 from OpenPinch.domain.zone import Zone
 from tests.strategies.utility_placement import residual_profile_envelopes
 

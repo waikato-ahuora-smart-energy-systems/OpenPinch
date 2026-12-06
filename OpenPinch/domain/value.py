@@ -9,10 +9,11 @@ import numpy as np
 from pint import UnitRegistry, set_application_registry
 from pint.errors import DimensionalityError, PintError
 
-from ._value import coercion as _value_coercion
+import OpenPinch.domain.value_coercion as _value_coercion
+
 from ._value import units as _value_units
-from ._value.coercion import is_bool_like as _is_bool_like
 from ._value.units import unit_object as _registry_unit_object
+from .value_coercion import is_bool_like as _is_bool_like
 
 ureg = UnitRegistry()
 # Pint reports definition/redefinition conflicts as ``PintError`` subclasses

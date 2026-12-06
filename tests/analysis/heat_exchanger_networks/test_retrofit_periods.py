@@ -317,10 +317,8 @@ def _two_period_network(duties, heaters=("C1",), inlets=None):
     """A cooler on H1 and a heater on C1 (or on each of ``heaters``) with the
     given duty in each period and, with ``inlets``, the process stream's
     temperature (K) entering it in each period (``None`` when it is off)."""
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     structure = HeatExchangerNetwork.from_structure(
         recovery=[],

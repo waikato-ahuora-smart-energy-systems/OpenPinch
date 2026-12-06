@@ -8,9 +8,9 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
-from ..domain._validation import finite_float, non_empty_str
 from ..domain.analysis import AnalysisProvenance
 from ..domain.frozen_model import StrictFrozenModel
+from ..domain.validation import finite_float, non_empty_str
 from .common import FiniteQuantity
 
 

@@ -25,7 +25,6 @@ from OpenPinch.application._problem.input.construction import prepare_problem
 from OpenPinch.application.problem import PinchProblem
 from OpenPinch.contracts.input import TargetInput
 from OpenPinch.contracts.output import TargetOutput
-from OpenPinch.domain._value.resolution import get_scalar_value
 from OpenPinch.domain.configuration import tol
 from OpenPinch.domain.enums import (
     ProblemTableLabel,
@@ -34,6 +33,7 @@ from OpenPinch.domain.enums import (
 from OpenPinch.domain.problem_table import ProblemTable
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
+from OpenPinch.domain.value_resolution import get_scalar_value
 from tests.support.paths import FIXTURES_ROOT
 
 UTILITY_FIXTURE_ROOT = FIXTURES_ROOT / "utility_targeting"

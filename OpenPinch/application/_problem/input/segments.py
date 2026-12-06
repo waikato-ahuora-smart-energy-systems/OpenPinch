@@ -8,10 +8,10 @@ import numpy as np
 
 from ....contracts.input import StreamSchema, UtilitySchema
 from ....contracts.units import standardise_input_value
-from ....domain._stream.segment import StreamSegment
 from ....domain.configuration import tol
 from ....domain.enums import StreamType
 from ....domain.stream import Stream
+from ....domain.stream_segment import StreamSegment
 from ....domain.value import Value
 from ....domain.zone import Zone
 
@@ -111,7 +111,7 @@ def _segments_from_profile(
     config,
     common: dict[str, Any],
 ) -> list[StreamSegment]:
-    from ....domain._stream.linearisation import (
+    from ....domain.stream_linearisation import (
         align_temperature_heat_profiles,
         get_piecewise_data_points,
         normalise_temperature_heat_profile,

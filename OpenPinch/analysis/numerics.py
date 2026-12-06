@@ -6,9 +6,9 @@ from typing import Tuple
 
 import numpy as np
 
-from ..domain._value.coercion import coerce_period_index
 from ..domain.configuration import tol
 from ..domain.enums import PenaltyForm
+from ..domain.value_coercion import coerce_period_index
 
 __all__ = [
     "delta_vals",

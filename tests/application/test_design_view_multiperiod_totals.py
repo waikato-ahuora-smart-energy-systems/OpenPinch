@@ -16,8 +16,8 @@ import pytest
 from OpenPinch.application._problem.accessors.design import (
     HeatExchangerNetworkDesignView,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 # exchanger id -> duty (kW) in the base and peak periods
 _DUTIES = {

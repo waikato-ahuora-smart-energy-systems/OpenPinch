@@ -18,11 +18,11 @@ from OpenPinch.application._problem.input.construction import prepare_problem
 from OpenPinch.application._problem.input.validation import validate_problem_inputs
 from OpenPinch.application.workspace import PinchWorkspace
 from OpenPinch.contracts.input import TargetInput
-from OpenPinch.domain._stream.linearisation import align_temperature_heat_profiles
-from OpenPinch.domain._stream.segment import StreamSegment
 from OpenPinch.domain.configuration import tol
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
+from OpenPinch.domain.stream_linearisation import align_temperature_heat_profiles
+from OpenPinch.domain.stream_segment import StreamSegment
 from tests.strategies.stream_segments import segmented_streams
 
 
@@ -642,7 +642,7 @@ def test_stream_segment_is_private_and_preserves_internal_model_name():
         __import__("OpenPinch.domain.stream", fromlist=["*"]), "StreamSegment"
     )
     assert Stream.__module__ == "OpenPinch.domain.stream"
-    assert StreamSegment.__module__ == "OpenPinch.domain._stream.segment"
+    assert StreamSegment.__module__ == "OpenPinch.domain.stream_segment"
 
 
 def test_workspace_bundle_and_case_copy_preserve_nested_segment_order(tmp_path):

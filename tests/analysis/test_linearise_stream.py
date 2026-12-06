@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from OpenPinch.domain._stream import linearisation as sl
-from OpenPinch.domain._stream.linearisation import *
+from OpenPinch.domain import stream_linearisation as sl
+from OpenPinch.domain.stream_linearisation import *
 from tests.support.paths import FIXTURES_ROOT
 
 

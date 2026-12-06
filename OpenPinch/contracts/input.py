@@ -14,12 +14,13 @@ from pydantic import (
     model_validator,
 )
 
-from ..domain._heat_exchanger import rules as _hx_rules
-from ..domain._validation import non_empty_str
+import OpenPinch.domain.heat_exchanger_rules as _hx_rules
+
 from ..domain.configuration_fields import validate_configuration_options
 from ..domain.enums import FluidPhase, HeatExchangerKind, StreamID, StreamType
 from ..domain.heat_exchanger_network import NetworkHeatPump, NetworkOverdesign
 from ..domain.hpr import HPRResidualSnapshot
+from ..domain.validation import non_empty_str
 from .common import PeriodValueWithUnitAndIds, ScalarOrVU
 
 MaximumHeatFlowValue = Union[ScalarOrVU, PeriodValueWithUnitAndIds]

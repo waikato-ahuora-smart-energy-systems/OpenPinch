@@ -6,7 +6,7 @@ from typing import TypeAlias, TypedDict
 
 import numpy as np
 
-from ..enums import ProblemTableLabel
+from .enums import ProblemTableLabel
 
 ProblemTableColumnKey: TypeAlias = str | ProblemTableLabel
 ProblemTableColumnUpdates: TypeAlias = dict[ProblemTableColumnKey, np.ndarray]

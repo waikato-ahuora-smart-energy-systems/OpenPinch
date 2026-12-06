@@ -455,7 +455,7 @@ def _profile(pieces: Sequence[_Piece]) -> PiecewiseThermalProfile:
 
 
 def _exchanger(side, stream_key, utility_key, by_period, period_ids):
-    from ...domain._heat_exchanger.period_state import HeatExchangerPeriodState
+    from ...domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     period_states = []
     slices = []

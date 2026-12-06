@@ -5,8 +5,8 @@ from __future__ import annotations
 import pickle
 from typing import Tuple
 
-from .._value.coercion import coerce_period_index
 from ..value import Value
+from ..value_coercion import coerce_period_index
 
 
 def _sort_by_attr(attr: str, stream: object):

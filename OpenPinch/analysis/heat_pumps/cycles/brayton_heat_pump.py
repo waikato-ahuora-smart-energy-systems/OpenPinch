@@ -29,8 +29,8 @@ else:
     _TESPY_IMPORT_ERROR = None
 
 from ....adapters.optional_dependencies import optional_dependency_error
-from ....domain._stream.linearisation import build_segmented_stream_from_profile
 from ....domain.stream_collection import StreamCollection
+from ....domain.stream_linearisation import build_segmented_stream_from_profile
 
 
 def _require_tespy() -> None:

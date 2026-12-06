@@ -15,9 +15,9 @@ from OpenPinch.domain._problem_table.equality import (
     tables_have_matching_shapes,
     try_cast_object_column_to_float,
 )
-from OpenPinch.domain._problem_table.intervals import TemperatureIntervalEngine
 from OpenPinch.domain.enums import ProblemTableLabel as ProblemTableLabel
 from OpenPinch.domain.problem_table import ProblemTable
+from OpenPinch.domain.problem_table_intervals import TemperatureIntervalEngine
 from OpenPinch.presentation.reporting.problem_table import export_problem_table
 
 

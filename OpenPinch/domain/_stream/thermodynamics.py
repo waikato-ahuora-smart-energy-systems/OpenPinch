@@ -7,9 +7,10 @@ from typing import Mapping
 
 import numpy as np
 
+import OpenPinch.domain.stream_value_state as value_state
+
 from ..enums import StreamType
 from ..value import Value
-from . import value_state
 
 
 @dataclass(frozen=True)

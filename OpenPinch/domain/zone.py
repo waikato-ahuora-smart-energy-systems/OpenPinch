@@ -5,10 +5,10 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING, Optional
 
-from ._stream.value_state import resolve_period_weights
 from .configuration import Configuration
 from .enums import ZoneType
 from .stream_collection import StreamCollection
+from .stream_value_state import resolve_period_weights
 from .targets import BaseTargetModel
 
 if TYPE_CHECKING:

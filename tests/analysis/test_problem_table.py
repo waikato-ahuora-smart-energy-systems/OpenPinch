@@ -21,10 +21,10 @@ from OpenPinch.analysis.targeting.cascade import (
     set_zonal_targets,
 )
 from OpenPinch.analysis.targeting.indirect import _build_site_utility_profile
-from OpenPinch.domain._problem_table.intervals import temperature_grids_match
 from OpenPinch.domain.configuration import Configuration, tol
 from OpenPinch.domain.enums import ProblemTableLabel
 from OpenPinch.domain.problem_table import ProblemTable
+from OpenPinch.domain.problem_table_intervals import temperature_grids_match
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
 from OpenPinch.domain.zone import Zone

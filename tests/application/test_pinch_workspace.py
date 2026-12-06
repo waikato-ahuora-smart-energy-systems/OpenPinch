@@ -23,10 +23,10 @@ from OpenPinch.contracts.input import TargetInput
 from OpenPinch.contracts.workspace import (
     PinchWorkspaceBundle,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import HeatExchangerKind, StreamID
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from OpenPinch.resources import read_sample_case
 
 _WORKSPACE_SETTERS = [

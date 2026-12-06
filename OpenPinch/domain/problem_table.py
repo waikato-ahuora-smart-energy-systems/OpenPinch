@@ -12,13 +12,13 @@ import numpy as np
 from ._problem_table.equality import (
     problem_tables_equal,
 )
-from ._problem_table.intervals import (
+from .configuration import tol
+from .enums import ProblemTableLabel
+from .problem_table_intervals import (
     insert_temperature_intervals,
     temperature_grids_match,
 )
-from ._problem_table.types import ProblemTableColumnUpdates
-from .configuration import tol
-from .enums import ProblemTableLabel
+from .problem_table_types import ProblemTableColumnUpdates
 
 
 class ProblemTable:

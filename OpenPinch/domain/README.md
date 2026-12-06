@@ -1,7 +1,7 @@
 # Domain
 
 ## Overview
-Core in-memory state of OpenPinch: unit-aware values, streams and stream collections, the problem table, zones and their solved targets, heat exchanger records, configuration and the shared enumerations. Modules here import only from each other and from third-party libraries; no module imports the analysis, application, contracts, adapters or presentation packages. Those packages build on this one, and `contracts/input.py` reuses the exchanger validation rules from `_heat_exchanger`. See `docs/api/domain-model.rst` and `docs/developer/architecture.rst`.
+Core in-memory state of OpenPinch: unit-aware values, streams and stream collections, the problem table, zones and their solved targets, heat exchanger records, configuration and the shared enumerations. Modules here import only from each other and from third-party libraries; no module imports the analysis, application, contracts, adapters or presentation packages. Those packages build on this one, and `contracts/input.py` reuses the exchanger validation rules from `heat_exchanger_rules.py`. See `docs/api/domain-model.rst` and `docs/developer/architecture.rst`.
 
 ## Interface
 - `Value` (`value.py`): scalar or multiperiod quantity on a Pint registry with unit conversion, arithmetic and `to_dict` / `from_dict`; `ureg` and `Q_` are the registry and quantity factory.
@@ -21,15 +21,38 @@ Core in-memory state of OpenPinch: unit-aware values, streams and stream collect
 - `validate_solver_option`, `validate_solver_options`, `ALLOWED_SOLVER_OPTION_NAMES` (`solver_options.py`): allow-listed HEN solver options.
 - `build_coolprop_abstract_state`, `validate_coolprop_fluid_name` (`fluids.py`): parse single and mixture CoolProp fluid specs; `critical_point` is a cached helper, and `coolprop_fluid_spelling` returns a spec upper-cased, or as given when CoolProp rejects the upper-cased form (`HprConfig.normalised_refrigerants` uses it).
 - `Progress`, `reporting`, `scope`, `emit` (`progress.py`): progress reports from long analyses through a context-variable reporter.
-- `non_empty_str`, `finite_float` (`_validation.py`): reusable Pydantic validator factories.
+- `non_empty_str`, `finite_float` (`validation.py`): reusable Pydantic validator factories.
 - `StrictFrozenModel` (`frozen_model.py`): the one base for immutable records and results: unknown keys, reassignment and non-finite floats fail. Contracts and analysis models build on it too.
+- Public helper modules behind `Value`, `Stream`, `ProblemTable` and the exchanger records, imported by other packages too (each was a private sub-package module until 2026-12-06):
+  - `HeatExchangerPeriodState` (`heat_exchanger_period_state.py`): Pydantic record of one exchanger's duty, activity, split fractions, approach temperatures and source/sink temperatures for one ordered period; `source_mid_temperature` and `sink_mid_temperature` properties.
+  - `HeatExchangerAreaSlice` (`heat_exchanger_area.py`): frozen Pydantic record of one duty-aligned local area slice (period, segment identities, duty, temperatures, HTCs, LMTD, area).
+  - `segment_duty_by_period`, `segment_area_by_period` (`heat_exchanger_area.py`): sum slice duty or area per period id.
+  - `segment_design_area` (`heat_exchanger_area.py`): maximum period-total slice area, or `None` without slices.
+  - `validate_segment_design_area` (`heat_exchanger_area.py`): return the slice-derived design area when slices exist (raising if a supplied area disagrees), otherwise the supplied area.
+  - `optional_identity`, `optional_non_negative_finite`, `optional_finite` (`heat_exchanger_rules.py`): strip a non-empty identity, or check a finite non-negative float or a finite float of either sign, passing `None` through.
+  - `check_period_states`, `check_period_alignment` (`heat_exchanger_rules.py`): period ordering, uniqueness and cross-exchanger alignment checks.
+  - `check_direction_semantics` (`heat_exchanger_rules.py`): endpoint distinctness, kind-consistent stream roles and recovery stage presence.
+  - `check_summary_metrics` (`heat_exchanger_rules.py`): metric names and float values.
+  - `EXCHANGER_IDENTITY_MESSAGE`, `EXCHANGER_NUMERIC_MESSAGE`, `NETWORK_IDENTITY_MESSAGE`, `NETWORK_NUMERIC_MESSAGE`, `NETWORK_COST_MESSAGE`, `EXPECTED_STREAM_ROLES` (`heat_exchanger_rules.py`): shared error messages and the kind-to-roles table.
+  - `ValueCoercion` (`value_coercion.py`): converts scalars, sequences, mappings, Pint quantities and value-with-unit objects into a Pint quantity and optional weights, handling unit conversion including offset against difference units.
+  - `frozen_magnitudes` (`value_coercion.py`): a private read-only 1-D float copy, the form every `Value` stores.
+  - `coerce_period_index`, `is_bool_like`, `is_numeric_scalar`, `is_array_like_input`, `is_value_with_unit`, `is_serialized_scalar_data`, `is_serialized_period_data` (`value_coercion.py`): shape predicates and period-index validation.
+  - `get_scalar_value`, `get_period_value`, `resolve_value_array` (`value_resolution.py`): resolve one magnitude, or a 1-D array, from scalars, `Value`, serialised mappings and unit-bearing objects.
+  - `insert_temperature_intervals` (`problem_table_intervals.py`): insert missing temperatures into a table and return the number of rows added.
+  - `canonical_temperature_values` (`problem_table_intervals.py`): descending, rounded, de-duplicated temperature grid using the domain tolerance.
+  - `temperature_grids_match` (`problem_table_intervals.py`): whether two grids agree element-wise within tolerance.
+  - `TemperatureIntervalEngine` (`problem_table_intervals.py`): applies top, middle and bottom row insertion to one parent table, interpolating heat columns.
+  - `ProblemTableColumnKey`, `ProblemTableColumnUpdates`, `ProblemTableUpdateKwargs` (`problem_table_types.py`): typing for `ProblemTable.update` arguments (`T_col`, `updates`).
+  - `StreamSegment` (`stream_segment.py`): a `Stream` subclass owned by a parent stream; role, activity, fluid and period context are inherited from the parent, and value edits are forwarded to the parent's `update_segment`.
+  - `coerce_to_value`, `value_array`, `build_value`, `copy_value`, `period_vector_size`, `validate_num_periods` (`stream_value_state.py`): value coercion, scalar-to-period broadcasting and period-count checks.
+  - `resolve_period_weights`, `normalise_period_ids`, `normalise_weights`, `is_period_value_data` (`stream_value_state.py`): period model helpers.
+  - `get_piecewise_linearisation_for_streams`, `get_piecewise_data_points`, `normalise_temperature_heat_profile`, `align_temperature_heat_profiles`, `build_segmented_stream_from_profile` (`stream_linearisation.py`): piecewise-linear approximation of temperature-enthalpy curves and profile conditioning.
 - Subdirectories:
-  - [_heat_exchanger](./_heat_exchanger/README.md): exchanger period state, area slices and shared validation rules.
   - [_heat_exchanger_network](./_heat_exchanger_network/README.md): a label key type alias, currently unused.
-  - [_problem_table](./_problem_table/README.md): equality, interval insertion and update typing for `ProblemTable`.
-  - [_stream](./_stream/README.md): stream value state, thermodynamics, segments and linearisation.
+  - [_problem_table](./_problem_table/README.md): constants and equality for `ProblemTable`.
+  - [_stream](./_stream/README.md): stream thermodynamics, segment profiles and segment transactions.
   - [_stream_collection](./_stream_collection/README.md): subset, numeric view, serialisation and sort helpers.
-  - [_value](./_value/README.md): value coercion, resolution and unit-text handling.
+  - [_value](./_value/README.md): unit-text handling.
 
 ## Invariants
 - Domain code does not import from the analysis, application, contracts, adapters or presentation packages. [enums.py:CogenerationTarget]
@@ -41,7 +64,7 @@ Core in-memory state of OpenPinch: unit-aware values, streams and stream collect
 - Configuration option keys are validated against `CONFIG_FIELD_SPECS`; unknown keys are rejected, and `HPR_TYPE`, `ORC_MODEL` and `POWER_TURB_MODEL` are accepted only by the internal validator. `HPR_TYPE` takes a `HeatPumpAndRefrigerationCycle` value or a family added with `register_hpr_type`, which the heat pump cycle registry calls for a cycle's own model family. [configuration_fields.py:validate_configuration_options] [configuration_fields.py:validate_internal_configuration_options] [configuration_fields.py:register_hpr_type]
 - `HPR_COMPRESSOR_MODEL` and `HPR_MVR_COMPRESSOR_MODEL` take a model name; only the internal validator accepts a function, wrapped in `CustomCompressorModel`, and the user validator rejects one with a pointer to the per-call argument. [configuration_fields.py:_validate_configuration_options] [configuration_fields.py:_compressor_model]
 - Period ids are unique and non-empty, and the weight list is empty (equal weights), has one value, or has one per period. [configuration_fields.py:_validate_period_options]
-- `tol` is 1e-6 and the temperature rounding in the problem table derives from it. [configuration.py:tol] [_problem_table/intervals.py:_TEMPERATURE_DECIMAL_PLACES]
+- `tol` is 1e-6 and the temperature rounding in the problem table derives from it. [configuration.py:tol] [problem_table_intervals.py:_TEMPERATURE_DECIMAL_PLACES]
 - Adding a target to a zone removes stored targets that depend on it, directly or transitively, unless `invalidate_dependents` is false. [zone.py:Zone.add_target]
 - Target models derive `integration_type` and `target_method` from their class or target type and forbid extra fields. [targets.py:BaseTargetModel]
 - A collection and its streams share one period context; adding a stream with an incompatible period count raises. [stream_collection.py:StreamCollection._validate_stream_period_context]
@@ -52,6 +75,30 @@ Core in-memory state of OpenPinch: unit-aware values, streams and stream collect
 - `AnalysisProvenance` is frozen and stores canonical sorted-key settings JSON without NaN. [analysis.py:AnalysisProvenance]
 - HPR residual profiles require aligned grids of at least two points with strictly decreasing temperatures and `net`, `heating` and `cooling` values no lower than -1e-7. [hpr.py:HPRResidualProfile]
 - Progress reporting is a no-op outside `reporting`, and an exception from the callback propagates out of the analysis; reports of one stage closer together than `min_interval` (0.25 s) are dropped except the first and the finishing one. [progress.py:emit] [progress.py:reporting]
+- A period state has a non-empty stripped `period_id`, non-negative `period_idx`, finite non-negative `duty`, split fractions in [0, 1], finite temperatures and finite non-negative approach temperatures. [heat_exchanger_period_state.py:HeatExchangerPeriodState]
+- `period_states` must be ordered by contiguous `period_idx` starting at zero, with unique `period_id` values. [heat_exchanger_rules.py:check_period_states]
+- Every exchanger in a network must share the first exchanger's ordered period ids. [heat_exchanger_rules.py:check_period_alignment]
+- Recovery exchangers link Process to Process, hot utility exchangers link Utility to Process, cold utility exchangers link Process to Utility; source and sink streams must differ; recovery exchangers need a stage. [heat_exchanger_rules.py:check_direction_semantics]
+- Area slices are immutable, with finite positive duty, HTCs, LMTD and area, finite temperatures and non-empty identities. [heat_exchanger_area.py:HeatExchangerAreaSlice]
+- The design area is the maximum over periods of the summed slice areas, and a supplied area must match it within relative 1e-4 or absolute 1e-3. [heat_exchanger_area.py:segment_design_area] [heat_exchanger_area.py:validate_segment_design_area]
+- Summary metric names are non-empty strings and float metric values are finite. [heat_exchanger_rules.py:check_summary_metrics]
+- Period indexes must be integers, not booleans, and non-negative; strings are converted with `int`. [value_coercion.py:coerce_period_index]
+- Booleans are rejected as numeric values. [value_coercion.py:ValueCoercion._quantity_from_scalar] [value_resolution.py:get_period_value]
+- A single-element period vector resolves without a `period_idx`; a longer vector defaults to period zero unless `default_allowed` is false, and an out-of-range index raises for vectors with more than one element. [value_resolution.py:_resolve_period_values]
+- A dimensionless quantity is converted normally when the requested unit is dimensionless-compatible (fraction to %); only when conversion raises does it adopt the requested unit with its magnitude unchanged. Differing offset and delta temperature units convert as differences. [value_coercion.py:ValueCoercion._coerce_quantity_to_unit]
+- A `Value` never writes its magnitudes in place: stored arrays are read-only, so copies share a quantity (`Value(value)`, `deepcopy`, `to` the same unit), and assignment replaces the quantity. Unpickling keeps them read-only at any pickle protocol. [value_coercion.py:frozen_magnitudes]
+- Empty value sequences are rejected. [value_coercion.py:ValueCoercion._coerce_magnitude_array]
+- Temperature differences are compared after rounding to six more decimal places than the domain tolerance `tol`, and a gap counts only when it exceeds `tol`. [problem_table_intervals.py:_temperature_gap_exceeds_tolerance]
+- The canonical grid is finite values only, rounded to the tolerance decimals, in descending order. [problem_table_intervals.py:canonical_temperature_values]
+- Table rows run from the hottest to the coldest temperature; the interval width in row `i` is `T[i-1] - T[i]` and the hottest row has width zero. [problem_table_intervals.py:TemperatureIntervalEngine._refresh_interval_widths]
+- Rows inserted above the hottest or below the coldest row copy the interpolated columns of the neighbouring row and zero all other columns (NaN stays NaN). [problem_table_intervals.py:TemperatureIntervalEngine._build_top_or_bottom_block]
+- Rows inserted between two rows linearly interpolate the `INTERPOLATION_KEYS` columns by temperature; a NaN in the lower row leaves the column NaN; non-interpolated columns copy the lower row. [problem_table_intervals.py:TemperatureIntervalEngine._interpolate_heat_columns]
+- `None` or empty period weights mean equal weights and one weight applies to all periods; otherwise every period needs exactly one weight (partial lists, excess values and unknown ids in a mapping raise). Weights must be finite and non-negative and sum to a positive value. [stream_value_state.py:resolve_period_weights]
+- Stream values do not accept `period_ids`; they are read in the problem's period order. [stream_value_state.py:coerce_to_value]
+- Multiperiod values must share one period count. [stream_value_state.py:validate_num_periods]
+- Linearisation keeps every given point within `linearisation_tolerance` in temperature of the kept chords, at the same heat, whatever the duty (the distance was measured in the heat-temperature plane, so at a few kW it was no temperature tolerance). A refinement that would move the heat coordinates past each other or out of the profile is dropped and the simplified points stand (review finding 16). [stream_linearisation.py:_rdp] [stream_linearisation.py:_refine_pw_points_for_heating_or_cooling]
+- Period profiles align on the union of their cumulative duty fractions, and fractions within 1e-9 count as one breakpoint, so rounding cannot create a zero-duty segment; each profile's end points stay exact. [stream_linearisation.py:align_temperature_heat_profiles]
+- Piecewise breakpoints use Ramer-Douglas-Peucker, refined by SLSQP for hot or cold integrity when more than ten points remain, with plain RDP as the fallback when the refinement fails. [stream_linearisation.py:get_piecewise_data_points]
 
 ## Side Effects
 - Importing `value.py` creates a Pint `UnitRegistry`, defines `USD` and `NZD`, installs the unit-text grammar check as a preprocessor and sets it as the application registry. [value.py:ureg]
@@ -65,6 +112,9 @@ Core in-memory state of OpenPinch: unit-aware values, streams and stream collect
 - `progress.py` holds context variables for the reporter and scope, and checks `os.getpid()` so forked workers do not report. [progress.py:_REPORTER] [progress.py:_Reporter]
 - `ProblemTable` methods such as `insert`, `delete_row`, `round`, `update` and `sort_by_column` mutate the table in place; `update` on a different temperature grid inserts rows, so the row count can change. [problem_table.py:ProblemTable]
 - Module-level flags `ACTIVATE_TIMING` and `LOG_TIMING` are defined in `configuration.py`. [configuration.py:ACTIVATE_TIMING]
+- `resolution.py` imports `Value` from the parent `value` module at load. [value_resolution.py]
+- `insert_temperature_intervals` replaces `table.data` on the table passed in. [problem_table_intervals.py:insert_temperature_intervals]
+- Imports `scipy.optimize` at module load. [stream_linearisation.py]
 
 ## Verification
 - Run: `uv run --no-sync pytest tests/domain`
