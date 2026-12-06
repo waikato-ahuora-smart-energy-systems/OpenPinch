@@ -20,6 +20,18 @@ _COST_REL_TOL = 1e-4
 _TEMPERATURE_ABS_TOL = 1e-3
 _AREA_ABS_TOL = 1e-3
 _AREA_REL_TOL = 1e-4
+# A duty check on a stream allows this share of the stream's own load, at
+# least _DUTY_ABS_FLOOR (kW) and at most _DUTY_ABS_TOL, so a stream of a few
+# kW is checked as closely as a large one (review finding 44).
+_DUTY_STREAM_SHARE = 1e-3
+_DUTY_ABS_FLOOR = 1e-3
+
+
+def _duty_tolerance(load: float | None) -> float:
+    """The absolute duty tolerance (kW) on a stream of ``load`` kW."""
+    if load is None or not _finite(load):
+        return _DUTY_ABS_TOL
+    return min(_DUTY_ABS_TOL, max(_DUTY_ABS_FLOOR, _DUTY_STREAM_SHARE * abs(load)))
 
 
 def verify_synthesis_result(
@@ -97,7 +109,7 @@ def verify_network_feasibility(
         failures.extend(_check_temperature_order(network.exchangers, period_id))
         failures.extend(_check_minimum_approach(network, period_id))
         failures.extend(_check_exchanger_duty_balances(network, period_id))
-        failures.extend(_check_area_presence(network.exchangers, period_id))
+        failures.extend(_check_area_presence(network, period_id))
         failures.extend(_check_area_consistency(network, period_id))
     if len(period_ids) <= 1:
         failures.extend(_check_stream_heat_balances(network))
@@ -158,6 +170,14 @@ def _check_summary_totals(network: HeatExchangerNetwork) -> list[str]:
         "recovery_units": _count_active(network.exchangers, HeatExchangerKind.RECOVERY),
         "total_units": _count_active(network.exchangers, None),
     }
+    # The totals are checked on the network's whole process load: the larger
+    # of its hot and its cold streams' summed loads, where both are known.
+    loads = [
+        sum(_stream_loads(network, side, period_id, {}).values())
+        for side in ("hot", "cold")
+        for period_id in network.period_ids[:1]
+    ]
+    tolerance = _duty_tolerance(max(loads) if any(loads) else None)
     for metric_name, observed in checks.items():
         expected = metrics.get(metric_name)
         if expected is None:
@@ -168,7 +188,7 @@ def _check_summary_totals(network: HeatExchangerNetwork) -> list[str]:
                     f"{metric_name} summary {expected} does not match active "
                     f"network count {observed}"
                 )
-        elif not _close(float(expected), float(observed), abs_tol=_DUTY_ABS_TOL):
+        elif not _close(float(expected), float(observed), abs_tol=tolerance):
             failures.append(
                 f"{metric_name} summary {float(expected):.6g} does not match "
                 f"exchanger duty total {float(observed):.6g}"
@@ -400,6 +420,8 @@ def _check_exchanger_duty_balances(
     )
     if not hot_cp and not cold_cp:
         return segment_failures
+    hot_loads = _stream_loads(network, "hot", period_id, hot_cp)
+    cold_loads = _stream_loads(network, "cold", period_id, cold_cp)
 
     failures: list[str] = list(segment_failures)
     for exchanger in network.exchangers:
@@ -424,7 +446,15 @@ def _check_exchanger_duty_balances(
                     state.source_inlet_temperature,
                     state.source_outlet_temperature,
                 )
-                failures.extend(_duty_failure(exchanger, state, "source", expected))
+                failures.extend(
+                    _duty_failure(
+                        exchanger,
+                        state,
+                        "source",
+                        expected,
+                        load=hot_loads.get(exchanger.source_stream),
+                    )
+                )
         if exchanger.kind in {
             HeatExchangerKind.RECOVERY,
             HeatExchangerKind.HOT_UTILITY,
@@ -441,7 +471,15 @@ def _check_exchanger_duty_balances(
                     state.sink_inlet_temperature,
                     state.sink_outlet_temperature,
                 )
-                failures.extend(_duty_failure(exchanger, state, "sink", expected))
+                failures.extend(
+                    _duty_failure(
+                        exchanger,
+                        state,
+                        "sink",
+                        expected,
+                        load=cold_loads.get(exchanger.sink_stream),
+                    )
+                )
     return failures
 
 
@@ -505,7 +543,7 @@ def _check_stream_heat_balances(
             kind=HeatExchangerKind.COLD_UTILITY,
             period_id=period_id,
         )
-        if not _close(expected, observed, abs_tol=_DUTY_ABS_TOL):
+        if not _close(expected, observed, abs_tol=_duty_tolerance(expected)):
             failures.append(
                 f"hot stream {stream} heat removed {observed:.6g} does not "
                 f"match required heat load {expected:.6g}{suffix}"
@@ -529,7 +567,7 @@ def _check_stream_heat_balances(
             kind=HeatExchangerKind.HOT_UTILITY,
             period_id=period_id,
         )
-        if not _close(expected, observed, abs_tol=_DUTY_ABS_TOL):
+        if not _close(expected, observed, abs_tol=_duty_tolerance(expected)):
             failures.append(
                 f"cold stream {stream} heat added {observed:.6g} does not "
                 f"match required heat load {expected:.6g}{suffix}"
@@ -538,13 +576,14 @@ def _check_stream_heat_balances(
 
 
 def _check_area_presence(
-    exchangers: Iterable[HeatExchanger],
+    network: HeatExchangerNetwork,
     period_id: str,
 ) -> list[str]:
     failures = []
-    for exchanger in exchangers:
+    load = _exchanger_loads(network, period_id)
+    for exchanger in network.exchangers:
         state = exchanger.state(period_id)
-        if not state.active or state.duty <= _DUTY_ABS_TOL:
+        if not state.active or state.duty <= _duty_tolerance(load(exchanger)):
             continue
         if exchanger.area is None or exchanger.area <= 0.0:
             failures.append(
@@ -591,9 +630,14 @@ def _check_area_consistency(
     if not any((hot_htc, cold_htc, hot_utility_htc, cold_utility_htc)):
         return failures
 
+    load = _exchanger_loads(network, period_id)
     for exchanger in network.exchangers:
         state = exchanger.state(period_id)
-        if not state.active or state.duty <= _DUTY_ABS_TOL or exchanger.area is None:
+        if (
+            not state.active
+            or state.duty <= _duty_tolerance(load(exchanger))
+            or exchanger.area is None
+        ):
             continue
         if exchanger.segment_area_contributions:
             continue
@@ -792,6 +836,73 @@ def _stream_order(
     return tuple(parents.get(name, name) for name in ordered_mapping_keys(axis_map))
 
 
+def _stream_loads(
+    network: HeatExchangerNetwork,
+    side: str,
+    period_id: str,
+    heat_capacity_flowrates: dict[str, float],
+) -> dict[str, float]:
+    """Each ``side`` ("hot" or "cold") process stream's load (kW) in
+    ``period_id``: its recorded total duty, else its heat capacity flowrate
+    times its supply-to-target span."""
+
+    metadata = network.source_metadata
+    axis = f"{side}_process_streams"
+
+    def values(key: str) -> dict[str, float]:
+        return _period_stream_value_map(
+            network,
+            axis,
+            metadata=metadata,
+            period_id=period_id,
+            scalar_key=key,
+            period_key=f"{key}_by_period",
+        )
+
+    loads = values(f"{side}_stream_total_duties")
+    supply = values(f"{side}_stream_supply_temperatures")
+    target = values(f"{side}_stream_target_temperatures")
+    for stream, cp in heat_capacity_flowrates.items():
+        if stream not in loads and stream in supply and stream in target:
+            loads[stream] = abs(cp * (supply[stream] - target[stream]))
+    return loads
+
+
+def _exchanger_loads(network: HeatExchangerNetwork, period_id: str):
+    """A function giving an exchanger's process stream load in
+    ``period_id``: the larger of its streams' loads, ``None`` when neither is
+    known."""
+
+    metadata = network.source_metadata
+
+    def heat_capacity_flowrates(side: str) -> dict[str, float]:
+        key = f"{side}_stream_heat_capacity_flowrates"
+        return _period_stream_value_map(
+            network,
+            f"{side}_process_streams",
+            metadata=metadata,
+            period_id=period_id,
+            scalar_key=key,
+            period_key=f"{key}_by_period",
+        )
+
+    hot = _stream_loads(network, "hot", period_id, heat_capacity_flowrates("hot"))
+    cold = _stream_loads(network, "cold", period_id, heat_capacity_flowrates("cold"))
+
+    def load(exchanger: HeatExchanger) -> float | None:
+        known = [
+            value
+            for value in (
+                hot.get(exchanger.source_stream),
+                cold.get(exchanger.sink_stream),
+            )
+            if value is not None
+        ]
+        return max(known) if known else None
+
+    return load
+
+
 def _uses_isothermal_stage_boundaries(metadata: dict) -> bool:
     """Return whether extraction lacks per-match outlet temperatures.
 
@@ -867,10 +978,12 @@ def _duty_failure(
     state,
     side: str,
     expected: float | None,
+    *,
+    load: float | None,
 ) -> list[str]:
     if expected is None:
         return []
-    if _close(expected, state.duty, abs_tol=_DUTY_ABS_TOL):
+    if _close(expected, state.duty, abs_tol=_duty_tolerance(load)):
         return []
     return [
         f"{exchanger.exchanger_id or exchanger.kind.value} {side} heat balance "

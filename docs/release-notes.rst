@@ -53,6 +53,19 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Network verification checks duties on a scale of the stream (review
+  finding 44). Duty and balance checks allowed 1 kW on every stream, so on
+  the packaged ``zonal_site.json`` Food Plant (streams of 0.29 to 32 kW) a
+  recovery cut by 0.9 of 3.066 kW, a cooler cut by 0.9 of 1.143 kW and a
+  tripled 0.294 kW duty all passed. The tolerance is now 0.1 % of the
+  stream's load, at least 0.001 kW and at most the old 1 kW, for stream
+  heat balances, exchanger heat balances, the area presence and area
+  checks, and the summary totals. Verification also decides which solver
+  outcomes are ranked; of the 48 successful outcomes of nine sample-case
+  designs (both four-stream searches, Ciric and Floudas, basic_pinch, the
+  crude preheat train and its multiperiod case, process_mvr, the zonal
+  site's Food Plant and the multiperiod dairy), none fails the scaled
+  checks.
 - A network that records no design rule is rated, and retrofitted, by its
   areas ("Area decides, 0.1 K guard", decided 2026-12-01). A hand-written
   network (no method, solved approach or dt_cont multiplier) was held to
