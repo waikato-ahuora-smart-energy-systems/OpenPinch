@@ -8,6 +8,10 @@ import json
 import pytest
 
 from OpenPinch import PinchProblem, PinchWorkspace
+from OpenPinch.application._problem.accessors.design import (
+    DesignAccessor,
+    HeatExchangerNetworkDesignView,
+)
 from OpenPinch.application._problem.accessors.target import (
     AllPeriodsTargetAccessor,
     TargetAccessor,
@@ -19,6 +23,8 @@ ANNOTATED_CLASSES = [
     PinchWorkspace,
     TargetAccessor,
     AllPeriodsTargetAccessor,
+    DesignAccessor,
+    HeatExchangerNetworkDesignView,
 ]
 
 
@@ -46,8 +52,6 @@ def test_every_public_member_has_a_return_annotation(cls):
 
 
 def test_the_objects_users_receive_have_public_class_names():
-    # ``problem.design`` keeps its private name until the design accessor
-    # is annotated.
     problem = PinchProblem()
     workspace = PinchWorkspace()
     workspace.load(json.loads(read_sample_case("basic_pinch.json")), case_name="a")
@@ -57,6 +61,7 @@ def test_the_objects_users_receive_have_public_class_names():
         problem.target.all_periods,
         problem.plot,
         problem.components,
+        problem.design,
         batch,
         batch.target,
         batch.target.all_periods,

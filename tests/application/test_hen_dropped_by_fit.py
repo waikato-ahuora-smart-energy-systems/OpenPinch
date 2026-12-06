@@ -23,9 +23,9 @@ pytestmark = [
 
 
 def test_a_network_whose_rating_fails_is_reported(monkeypatch):
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
 
-    finalise = _DesignAccessor._finalise_network
+    finalise = DesignAccessor._finalise_network
     calls = []
 
     def first_fails(self, network, **arguments):
@@ -34,7 +34,7 @@ def test_a_network_whose_rating_fails_is_reported(monkeypatch):
             raise RuntimeError("rating infeasible at the margin")
         return finalise(self, network, **arguments)
 
-    monkeypatch.setattr(_DesignAccessor, "_finalise_network", first_fails)
+    monkeypatch.setattr(DesignAccessor, "_finalise_network", first_fails)
     problem = _periods_problem([1.0, 1.2], [0.5, 0.5])
 
     with pytest.warns(UserWarning, match="could not be fitted") as caught:

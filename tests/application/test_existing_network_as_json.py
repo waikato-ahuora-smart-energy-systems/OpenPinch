@@ -78,13 +78,13 @@ def test_retrofit_heat_pumps_takes_a_networks_json_as_the_existing_network(
 
 
 def test_optimise_duties_takes_a_networks_json_as_the_network(monkeypatch):
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
 
     given, received = _run(
         monkeypatch,
         "design.optimise_duties",
         "network",
-        _DesignAccessor,
+        DesignAccessor,
         "_optimise_duties",
     )
 

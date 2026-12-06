@@ -239,7 +239,7 @@ def test_a_fitted_network_is_rated_at_its_designs_approach(monkeypatch):
     read before the fit, not the evolution floor its label suggests."""
     from types import SimpleNamespace
 
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
 
     designed = HeatExchangerNetwork(
         exchangers=(),
@@ -252,7 +252,7 @@ def test_a_fitted_network_is_rated_at_its_designs_approach(monkeypatch):
     )
     seen = {}
     monkeypatch.setattr(
-        _DesignAccessor,
+        DesignAccessor,
         "_fit_to_all_periods",
         lambda self, network, **kwargs: SimpleNamespace(selected_network=fitted),
     )
@@ -261,7 +261,7 @@ def test_a_fitted_network_is_rated_at_its_designs_approach(monkeypatch):
         seen.update(network=network, approach=kwargs.get("approach"))
         return "rated"
 
-    monkeypatch.setattr(_DesignAccessor, "_overdesigned", overdesigned)
+    monkeypatch.setattr(DesignAccessor, "_overdesigned", overdesigned)
     problem = _two_period_problem()
 
     problem.design._finalise_network(
@@ -284,7 +284,7 @@ def test_a_network_fitted_at_the_fallback_is_rated_at_the_fallback(monkeypatch):
     those areas cannot meet."""
     from types import SimpleNamespace
 
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
 
     designed = HeatExchangerNetwork(
         exchangers=(), run_id="designed", method="PDM", summary_metrics={}
@@ -297,7 +297,7 @@ def test_a_network_fitted_at_the_fallback_is_rated_at_the_fallback(monkeypatch):
     )
     seen = {}
     monkeypatch.setattr(
-        _DesignAccessor,
+        DesignAccessor,
         "_fit_to_all_periods",
         lambda self, network, **kwargs: SimpleNamespace(selected_network=fitted),
     )
@@ -306,7 +306,7 @@ def test_a_network_fitted_at_the_fallback_is_rated_at_the_fallback(monkeypatch):
         seen.update(approach=kwargs.get("approach"))
         return "rated"
 
-    monkeypatch.setattr(_DesignAccessor, "_overdesigned", overdesigned)
+    monkeypatch.setattr(DesignAccessor, "_overdesigned", overdesigned)
     problem = _two_period_problem()
 
     problem.design._finalise_network(

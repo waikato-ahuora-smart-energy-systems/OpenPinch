@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from ..domain.zone import Zone
     from ..presentation.graphs.problem import PlotAccessor
     from ._problem.accessors.component import ComponentAccessor
-    from ._problem.accessors.design import _DesignAccessor
+    from ._problem.accessors.design import DesignAccessor
     from ._problem.accessors.target import TargetAccessor
 
 
@@ -496,7 +496,7 @@ class PinchWorkspace:
         return self.case().plot
 
     @property
-    def design(self) -> _DesignAccessor:
+    def design(self) -> DesignAccessor:
         """Delegate the ``design`` accessor to the active case."""
         return self.case().design
 

@@ -16,8 +16,8 @@ import pytest
 from OpenPinch.adapters.io.problem_sources import load_packaged_sample_case
 from OpenPinch.application import commands
 from OpenPinch.application._problem.accessors.design import (
+    DesignAccessor,
     HeatExchangerNetworkDesignView,
-    _DesignAccessor,
 )
 from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.application.commands import run_command, run_command_json
@@ -119,7 +119,7 @@ def test_command_runs_hpr_load_kinks_with_keyword_arguments():
 def test_design_command_returns_the_design_result_as_value(monkeypatch):
     report = ValidationReport(valid=True, issues=[])
     monkeypatch.setattr(
-        _DesignAccessor,
+        DesignAccessor,
         "pinch_design",
         lambda self, **_kwargs: HeatExchangerNetworkDesignView(report),
     )
@@ -1810,7 +1810,7 @@ def _design_reporting_progress(self, **_kwargs):
 
 
 def test_progress_callback_receives_json_events_during_a_command(monkeypatch):
-    monkeypatch.setattr(_DesignAccessor, "pinch_design", _design_reporting_progress)
+    monkeypatch.setattr(DesignAccessor, "pinch_design", _design_reporting_progress)
     # The stand-in result has no networks to view; only the progress matters.
     monkeypatch.setattr(
         HeatExchangerNetworkDesignView,
@@ -1835,7 +1835,7 @@ def test_progress_callback_receives_json_events_during_a_command(monkeypatch):
 
 
 def test_json_text_entry_point_passes_progress_as_json_text(monkeypatch):
-    monkeypatch.setattr(_DesignAccessor, "pinch_design", _design_reporting_progress)
+    monkeypatch.setattr(DesignAccessor, "pinch_design", _design_reporting_progress)
     # The stand-in result has no networks to view; only the progress matters.
     monkeypatch.setattr(
         HeatExchangerNetworkDesignView,

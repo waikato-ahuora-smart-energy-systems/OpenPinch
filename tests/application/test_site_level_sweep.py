@@ -490,7 +490,7 @@ def test_given_levels_are_the_default_and_design_with_the_cases_utilities(
 
     calls = []
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "_site_design",
         lambda self, **kwargs: calls.append(self._problem) or "designed",
     )
@@ -522,7 +522,7 @@ def test_placed_levels_are_compared_with_the_cases_given_levels(monkeypatch):
         site_level_moves, "refine_selected", lambda runs, **_: (runs, [])
     )
     monkeypatch.setattr(
-        design._DesignAccessor, "_site_design", lambda self, **_: _designed(20_649.0)
+        design.DesignAccessor, "_site_design", lambda self, **_: _designed(20_649.0)
     )
     captured = {}
     monkeypatch.setattr(
@@ -575,7 +575,7 @@ def test_a_winning_given_design_is_cached_without_the_sweeps_networks(monkeypatc
     monkeypatch.setattr(
         site_level_moves, "refine_selected", lambda runs, **_: (runs, [])
     )
-    monkeypatch.setattr(design._DesignAccessor, "_site_design", given_design)
+    monkeypatch.setattr(design.DesignAccessor, "_site_design", given_design)
     monkeypatch.setattr(site_levels, "level_sweep_view", sweep_view)
     problem = _site()
 
