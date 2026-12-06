@@ -53,6 +53,16 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Network evolution on SCIP, Couenne, HiGHS or MindtPy stops at a default
+  time limit of 120 s per solve, Ipopt's own wall-time cap, unless
+  ``HENS_SOLVER_OPTIONS_EVM`` sets one (review finding 42). SCIP as the
+  evolution solver ran with no limit and had not finished the four-stream
+  case after 400 s; pinch design and the thermal derivative already had
+  limits.
+- ``design.optimise_duties(period_id=...)`` on a multiperiod case raises
+  ``ValueError``, as ``pinch_design``, ``thermal_derivative`` and
+  ``network_evolution`` do (review finding 45). It accepted the period and
+  ignored it, returning the all-period network for any period.
 - Network verification checks duties on a scale of the stream (review
   finding 44). Duty and balance checks allowed 1 kW on every stream, so on
   the packaged ``zonal_site.json`` Food Plant (streams of 0.29 to 32 kW) a

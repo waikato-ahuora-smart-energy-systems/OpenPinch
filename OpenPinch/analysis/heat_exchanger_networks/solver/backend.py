@@ -70,6 +70,12 @@ HEURISTIC_STAGE_TIME_LIMIT = 300.0
 # stopped there keeps its incumbent when it has one, and that network is
 # verified like any other; a task without one fails.
 TDM_TIME_LIMIT = 300.0
+# Seconds allowed for an evolution (ESM) solve on a solver with a time-limit
+# option, unless the user sets a limit: Ipopt's own wall-time cap
+# (DEFAULT_IPOPT_PYOMO_OPTIONS), so SCIP or Couenne as the evolution solver
+# stops too; SCIP had not finished the four-stream case in 400 s (review
+# finding 42). A solve stopped there keeps its incumbent, verified as any.
+EVOLUTION_TIME_LIMIT = 120.0
 # Seconds allowed for the MILP that places a seeded site task's staged units
 # before the task is relaxed, unless the user sets a limit: on three
 # processes (34 streams) HiGHS had not finished it after 15 minutes. A solve
