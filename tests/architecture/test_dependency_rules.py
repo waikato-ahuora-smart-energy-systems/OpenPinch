@@ -137,6 +137,22 @@ def test_utility_placement_pure_model_has_no_application_dependency() -> None:
         assert "application" not in _openpinch_import_roots(path)
 
 
+def test_base_targeting_does_not_depend_on_heat_pump_analysis() -> None:
+    # Heat pump targeting builds on base targeting, so base targeting must
+    # not import it back: utility cost and residual retargeting live in
+    # analysis/targeting/utilities.py.
+    importers = sorted(
+        str(path.relative_to(PACKAGE_DIR))
+        for path in (PACKAGE_DIR / "analysis" / "targeting").rglob("*.py")
+        if any(
+            target.startswith("OpenPinch.analysis.heat_pumps")
+            for target in _import_targets(path)
+        )
+    )
+
+    assert importers == []
+
+
 def test_source_imports_concrete_modules_instead_of_parent_barrels() -> None:
     offenders: list[str] = []
     for path in PACKAGE_DIR.rglob("*.py"):

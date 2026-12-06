@@ -16,7 +16,6 @@ from ...domain.stream_collection import StreamCollection
 from ...domain.targets import DirectIntegrationTarget
 from ...domain.value import Value
 from ...domain.zone import Zone
-from ..heat_pumps.common.postprocessing import _compute_utility_cost
 from ..numerics import delta_vals, get_period_index
 from .area_cost import (
     get_area_targets,
@@ -37,6 +36,7 @@ from .grand_composite import (
 )
 from .utilities import (
     _calculate_utility_duties_for_load_profiles,
+    compute_utility_cost,
     get_utility_targets,
 )
 
@@ -187,7 +187,7 @@ def compute_direct_integration_targets(
             "graphs": _save_graph_data(pt, pt_real),
             "hot_utilities": zone.hot_utilities,
             "cold_utilities": zone.cold_utilities,
-            "utility_cost": _compute_utility_cost(
+            "utility_cost": compute_utility_cost(
                 zone.hot_utilities, zone.cold_utilities, period_idx=idx
             ),
             "hot_pinch": hot_pinch,
@@ -405,7 +405,7 @@ def build_area_cost_target_data(
         config=zone.config,
     )
     annual_utility_cost = Value(
-        _compute_utility_cost(zone.hot_utilities, zone.cold_utilities, period_idx=idx)
+        compute_utility_cost(zone.hot_utilities, zone.cold_utilities, period_idx=idx)
         * float(zone.config.costing.annual_op_time),
         "$/y",
     )
