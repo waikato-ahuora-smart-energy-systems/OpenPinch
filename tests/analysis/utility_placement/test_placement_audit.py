@@ -10,7 +10,7 @@ from OpenPinch.analysis.utility_placement.optimisation import (
     _coordinate_processing_order,
 )
 from OpenPinch.analysis.utility_placement.penalties import g_penalty
-from OpenPinch.analysis.utility_placement.profiles import _calibrate_profile
+from OpenPinch.analysis.utility_placement.profiles import calibrate_profile
 from OpenPinch.analysis.utility_placement.units import convert_to_request_units
 from OpenPinch.contracts.utility_placement import PlacementUnitSystem, QuantityValue
 
@@ -81,5 +81,5 @@ def test_rounding_noise_in_fallback_duty_is_not_penalised():
 
 
 def test_calibration_snaps_a_tiny_residual_to_zero():
-    assert _calibrate_profile((0.0, 0.0), residual_duty=1e-13) == (0.0, 0.0)
-    assert _calibrate_profile((0.0, 5.0), residual_duty=-1e-13) == (0.0, 0.0)
+    assert calibrate_profile((0.0, 0.0), residual_duty=1e-13) == (0.0, 0.0)
+    assert calibrate_profile((0.0, 5.0), residual_duty=-1e-13) == (0.0, 0.0)

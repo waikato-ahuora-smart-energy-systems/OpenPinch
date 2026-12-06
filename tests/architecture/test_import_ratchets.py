@@ -117,51 +117,6 @@ PRIVATE_NAMES_ACROSS_PACKAGES: set[tuple[str, str, str]] = {
         "OpenPinch.analysis.heat_exchanger_networks.solver.pinch_design_decomposition",
         "_calculate_openpinch_targets",
     ),
-    (
-        "application/utility_placement.py",
-        "OpenPinch.analysis.targeting.direct",
-        "_PreparedDirectIntegrationProfile",
-    ),
-    (
-        "application/utility_placement.py",
-        "OpenPinch.analysis.targeting.direct",
-        "_PreparedUtilityLoadProfile",
-    ),
-    (
-        "application/utility_placement.py",
-        "OpenPinch.analysis.targeting.direct",
-        "_prepare_direct_integration_profile",
-    ),
-    (
-        "application/utility_placement.py",
-        "OpenPinch.analysis.targeting.direct",
-        "_prepare_utility_load_profile",
-    ),
-    (
-        "application/utility_placement.py",
-        "OpenPinch.analysis.utility_placement.profiles",
-        "_calibrate_profile",
-    ),
-    (
-        "application/utility_placement.py",
-        "OpenPinch.analysis.utility_placement.profiles",
-        "_coordinate_bounds",
-    ),
-    (
-        "application/utility_placement.py",
-        "OpenPinch.analysis.utility_placement.profiles",
-        "_finite_tuple",
-    ),
-    (
-        "application/utility_placement.py",
-        "OpenPinch.analysis.utility_placement.profiles",
-        "_load_profiles",
-    ),
-    (
-        "application/utility_placement.py",
-        "OpenPinch.analysis.utility_placement.profiles",
-        "_process_entropy_slices",
-    ),
 }
 
 

@@ -40,11 +40,17 @@ from .utilities import (
     get_utility_targets,
 )
 
-__all__ = ["compute_direct_integration_targets"]
+__all__ = [
+    "PreparedDirectIntegrationProfile",
+    "PreparedUtilityLoadProfile",
+    "compute_direct_integration_targets",
+    "prepare_direct_integration_profile",
+    "prepare_utility_load_profile",
+]
 
 
 @dataclass(frozen=True)
-class _PreparedDirectIntegrationProfile:
+class PreparedDirectIntegrationProfile:
     """Process-only direct target state copied for candidate utility replay."""
 
     pt: ProblemTable
@@ -55,7 +61,7 @@ class _PreparedDirectIntegrationProfile:
 
 
 @dataclass(frozen=True)
-class _PreparedUtilityLoadProfile:
+class PreparedUtilityLoadProfile:
     """Completed utility-independent load profile for repeated targeting."""
 
     pt: ProblemTable
@@ -72,7 +78,7 @@ def compute_direct_integration_targets(
     zone: Zone,
     args: dict | None = None,
     *,
-    prepared_profile: _PreparedDirectIntegrationProfile | None = None,
+    prepared_profile: PreparedDirectIntegrationProfile | None = None,
 ) -> DirectIntegrationTarget:
     """Populate a ``Zone`` with detailed direct heat integration pinch targets.
 
@@ -200,10 +206,10 @@ def compute_direct_integration_targets(
     return DirectIntegrationTarget.model_validate(target_data)
 
 
-def _prepare_direct_integration_profile(
+def prepare_direct_integration_profile(
     zone: Zone,
     args: dict | None = None,
-) -> _PreparedDirectIntegrationProfile:
+) -> PreparedDirectIntegrationProfile:
     """Prepare one utility-independent direct load profile for repeated replay."""
     idx, _sid = get_period_index(period_ids=zone.period_ids, args=args)
     process_streams = zone.hot_streams + zone.cold_streams
@@ -215,10 +221,10 @@ def _prepare_direct_integration_profile(
     )
 
 
-def _prepare_utility_load_profile(
+def prepare_utility_load_profile(
     zone: Zone,
-    prepared_profile: _PreparedDirectIntegrationProfile,
-) -> _PreparedUtilityLoadProfile:
+    prepared_profile: PreparedDirectIntegrationProfile,
+) -> PreparedUtilityLoadProfile:
     """Complete derived process load profiles once before candidate replay."""
     pt = deepcopy(prepared_profile.pt)
     _insert_temperature_interval_into_pt_at_constant_h(pt)
@@ -229,7 +235,7 @@ def _prepare_utility_load_profile(
         do_assisted_ht_calc=direct.assisted_ht_enabled,
         assisted_ht_dt_cut=direct.assisted_ht_dt,
     )
-    return _PreparedUtilityLoadProfile(
+    return PreparedUtilityLoadProfile(
         pt=pt,
         hot_utility_target=float(prepared_profile.zonal_targets["hot_utility_target"]),
         cold_utility_target=float(
@@ -239,7 +245,7 @@ def _prepare_utility_load_profile(
 
 
 def _target_prepared_utility_load_profile_duties(
-    prepared_profile: _PreparedUtilityLoadProfile,
+    prepared_profile: PreparedUtilityLoadProfile,
     *,
     hot_utilities: StreamCollection,
     cold_utilities: StreamCollection,
@@ -279,7 +285,7 @@ def _build_direct_integration_profile(
     idx: int | None,
     temperature_streams: StreamCollection,
     insert_constant_heat_intervals: bool,
-) -> _PreparedDirectIntegrationProfile:
+) -> PreparedDirectIntegrationProfile:
     """Build process cascades on a caller-selected temperature grid."""
     pt = get_process_heat_cascade(
         hot_streams=zone.hot_streams,
@@ -313,7 +319,7 @@ def _build_direct_integration_profile(
     hot_pinch, cold_pinch = pt.pinch_temperatures()
     if hot_pinch is None and cold_pinch is None:
         hot_pinch, cold_pinch = _balanced_pinch_band(pt)
-    return _PreparedDirectIntegrationProfile(
+    return PreparedDirectIntegrationProfile(
         pt=pt,
         pt_real=pt_real,
         zonal_targets=zonal_targets,

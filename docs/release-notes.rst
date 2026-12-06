@@ -600,6 +600,14 @@ Testing and CI
   ``common._shared``, now removed). The private-module ratchet loses its 8
   ``_shared`` entries; code importing the old private paths must use the new
   ones.
+- Utility placement's snapshot of a solved target (load profiles scaled to
+  the residual duties, pinch indices, entropy slices) is built in
+  ``analysis/utility_placement/profiles.py`` (``target_snapshot``), not in
+  the application layer. The profile helpers there and the direct-targeting
+  replay preparation (``prepare_direct_integration_profile``,
+  ``prepare_utility_load_profile`` and their result types in
+  ``analysis/targeting/direct.py``) have public names. The private-names
+  ratchet loses its 9 ``application/utility_placement.py`` entries.
 - Helpers with identical copies have one definition: the Plotly guard
   (``require_plotly`` in ``adapters/optional_dependencies.py``, used by the
   heat pump plots and both presentation graph modules, each with its own
