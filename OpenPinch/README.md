@@ -23,6 +23,7 @@ The importable package. `PinchProblem` and `PinchWorkspace` are the only names e
 - Import debt only shrinks: private names imported across top-level packages, private modules imported from outside the package that owns them, and module-level import cycles must match the allowlists of 2026-12-06 exactly, so a new one fails and a fixed one is deleted from its list. [tests/architecture/test_import_ratchets.py:PRIVATE_NAMES_ACROSS_PACKAGES] [tests/architecture/test_import_ratchets.py:PRIVATE_MODULES_OUTSIDE_THEIR_OWNER] [tests/architecture/test_import_ratchets.py:MODULE_LEVEL_CYCLES]
 - A function-level import of a module that the file's own top-level imports already load saves nothing and is not allowed; the heat exchanger network code keeps its existing ones on an allowlist. [tests/architecture/test_import_ratchets.py:REDUNDANT_LAZY_IMPORTS]
 - `import OpenPinch` does not import optional packages such as Plotly or openpyxl. [tests/architecture/test_cold_imports.py]
+- The package ships `py.typed` (PEP 561), so type checkers read its own annotations, and every public member of `PinchProblem` and `PinchWorkspace` declares its return type. [py.typed] [tests/architecture/test_public_return_annotations.py:ANNOTATED_CLASSES]
 - Configuration keys are defined in one place. [domain/configuration_fields.py:CONFIG_FIELD_SPECS]
 
 ## Global Side Effects

@@ -78,11 +78,6 @@ PRIVATE_NAMES_ACROSS_PACKAGES: set[tuple[str, str, str]] = {
         "_site_level_counts",
     ),
     (
-        "application/_problem/accessors/plot.py",
-        "OpenPinch.presentation.graphs.problem",
-        "_PlotAccessor",
-    ),
-    (
         "application/_problem/targeting/provenance.py",
         "OpenPinch.contracts.input",
         "_is_missing_value",

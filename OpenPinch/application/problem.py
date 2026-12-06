@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from ..contracts.input import ProcessComponentSchema, TargetInput
 from ..contracts.output import TargetOutput
 from ..contracts.reporting import ProblemReport, ReportMetric
+from ..contracts.utility_placement import UtilityPlacementResult
 from ..contracts.workspace import ValidationReport
 from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
 from ..domain.stream_collection import StreamCollection
@@ -263,7 +264,7 @@ class PinchProblem:
         return dict(master_zone.period_ids)
 
     @property
-    def config(self):
+    def config(self) -> MappingProxyType[str, Any]:
         """Read-only snapshot of stored flat numerical configuration values."""
 
         config = self._require_prepared_root_zone().config
@@ -272,12 +273,12 @@ class PinchProblem:
         )
 
     @property
-    def period_results(self):
+    def period_results(self) -> MappingProxyType[str, TargetOutput]:
         """Ordered detached outputs from the latest all-period target workflow."""
         return MappingProxyType(deepcopy(self._period_results))
 
     @property
-    def utility_placement_result(self):
+    def utility_placement_result(self) -> UtilityPlacementResult | None:
         """Return the last detached placement result without running analysis."""
         return deepcopy(self._utility_placement_result)
 

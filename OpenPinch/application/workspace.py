@@ -6,7 +6,7 @@ import os
 from copy import deepcopy
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 
 import pandas as pd
 
@@ -15,8 +15,11 @@ from ..adapters.io.workspace_bundles import (
     save_workspace_bundle,
 )
 from ..contracts.input import TargetInput
+from ..contracts.output import TargetOutput
+from ..contracts.reporting import ProblemReport, ReportMetric
 from ..contracts.workspace import (
     PinchWorkspaceBundle,
+    ValidationReport,
     WorkspaceCaseBundleEntry,
     validate_workspace_case_name,
 )
@@ -30,6 +33,13 @@ from ._workspace.case_inputs import (
     normalise_case_input,
 )
 from .problem import PinchProblem
+
+if TYPE_CHECKING:
+    from ..domain.zone import Zone
+    from ..presentation.graphs.problem import PlotAccessor
+    from ._problem.accessors.component import _ComponentAccessor
+    from ._problem.accessors.design import _DesignAccessor
+    from ._problem.accessors.target import _TargetAccessor
 
 
 @dataclass(frozen=True)
@@ -360,7 +370,9 @@ class PinchWorkspace:
         added._utility_placement_result = deepcopy(case.utility_placement_result)
         return added
 
-    def set_case_input(self, case_name: str, source: TargetInput | JsonDict):
+    def set_case_input(
+        self, case_name: str, source: TargetInput | JsonDict
+    ) -> ValidationReport:
         """Replace an existing case's input; the other cases keep their state.
 
         Returns the case's validation report: invalid input is stored, as
@@ -370,7 +382,7 @@ class PinchWorkspace:
         self.load(source, case_name=case_name, activate=False)
         return self.validation_report(case_name)
 
-    def validation_report(self, case_name: Optional[str] = None):
+    def validation_report(self, case_name: Optional[str] = None) -> ValidationReport:
         """Return a structured validation report for one case input."""
         return PinchProblem.source_validation_report(
             self._get_case_input(self._resolve_case_name(case_name))
@@ -474,51 +486,51 @@ class PinchWorkspace:
         return self._active_case_name
 
     @property
-    def target(self):
+    def target(self) -> _TargetAccessor:
         """Delegate the ``target`` accessor to the active case."""
         return self.case().target
 
     @property
-    def plot(self):
+    def plot(self) -> PlotAccessor:
         """Delegate the ``plot`` accessor to the active case."""
         return self.case().plot
 
     @property
-    def design(self):
+    def design(self) -> _DesignAccessor:
         """Delegate the ``design`` accessor to the active case."""
         return self.case().design
 
     @property
-    def components(self):
+    def components(self) -> _ComponentAccessor:
         """Delegate the ``components`` accessor to the active case."""
         return self.case().components
 
     @property
-    def config(self):
+    def config(self) -> MappingProxyType[str, Any]:
         """Return the active case's read-only configuration view."""
         return self.case().config
 
     @property
-    def problem_data(self):
+    def problem_data(self) -> Optional[TargetInput | JsonDict]:
         """Return the active case input."""
         return self.case().problem_data
 
     @property
-    def problem_filepath(self):
+    def problem_filepath(self) -> Any | None:
         """Return the active case filepath when available."""
         return self.case().problem_filepath
 
     @property
-    def results(self):
+    def results(self) -> Optional[TargetOutput]:
         """Return the active case results when available."""
         return self.case().results
 
     @property
-    def master_zone(self):
+    def master_zone(self) -> Optional[Zone]:
         """Return the active case master zone when available."""
         return self.case().master_zone
 
-    def validate(self, case_name: Optional[str] = None):
+    def validate(self, case_name: Optional[str] = None) -> TargetInput:
         """Validate one case input."""
         return self.case(case_name).validate()
 
@@ -543,7 +555,7 @@ class PinchWorkspace:
         case_name: Optional[str] = None,
         include_periods: bool = False,
         include_weighted_average: bool = False,
-    ):
+    ) -> list[ReportMetric]:
         """Return typed metrics for one case."""
         return self.case(case_name).metrics(
             include_periods=include_periods,
@@ -556,7 +568,7 @@ class PinchWorkspace:
         case_name: Optional[str] = None,
         include_periods: bool = False,
         include_weighted_average: bool = False,
-    ):
+    ) -> ProblemReport:
         """Return a typed report for one case."""
         return self.case(case_name).report(
             include_periods=include_periods,
