@@ -7,8 +7,17 @@ import inspect
 import pytest
 
 from OpenPinch import PinchProblem, PinchWorkspace
+from OpenPinch.application._problem.accessors.target import (
+    _AllPeriodsTargetAccessor,
+    _TargetAccessor,
+)
 
-ANNOTATED_CLASSES = [PinchProblem, PinchWorkspace]
+ANNOTATED_CLASSES = [
+    PinchProblem,
+    PinchWorkspace,
+    _TargetAccessor,
+    _AllPeriodsTargetAccessor,
+]
 
 
 def _unannotated(cls) -> list[str]:

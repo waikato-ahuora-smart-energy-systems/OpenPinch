@@ -93,6 +93,7 @@ from ..targeting.state import (
 
 if TYPE_CHECKING:
     from ....contracts.heat_recovery_dt_min import HeatRecoveryDtMinResult
+    from ....contracts.hpr_fluid_set_runs import HprFluidSetRunsResult
     from ....contracts.hpr_load_kinks import HprLoadKinksResult
     from ....contracts.hpr_refrigerant_screen import HprRefrigerantScreenResult
     from ....domain.zone import Zone
@@ -285,7 +286,9 @@ class _AllPeriodsTargetAccessor:
     def __init__(self, target: "_TargetAccessor") -> None:
         self._target = target
 
-    def _run(self, method_name: str, *, workers: int, kwargs: dict[str, Any]):
+    def _run(
+        self, method_name: str, *, workers: int, kwargs: dict[str, Any]
+    ) -> dict[str, TargetOutput]:
         if kwargs.get("base_target") is not None:
             raise ValueError(
                 "all_periods cannot broadcast base_target; use per-period calls."
@@ -362,7 +365,7 @@ class _AllPeriodsTargetAccessor:
             workers=workers,
         )
 
-    def utility_placement(self, **kwargs):
+    def utility_placement(self, **kwargs) -> PinchProblem:
         """Optimize one shared placement over every canonical period."""
         if kwargs.get("base_target") is not None:
             raise ValueError(
@@ -376,7 +379,7 @@ class _AllPeriodsTargetAccessor:
 
 
 def _all_periods_forwarder(method_name: str):
-    def forward(self, *, workers: int = 1, **kwargs):
+    def forward(self, *, workers: int = 1, **kwargs) -> dict[str, TargetOutput]:
         return self._run(method_name, workers=workers, kwargs=kwargs)
 
     forward.__doc__ = (
@@ -908,7 +911,7 @@ class _TargetAccessor:
         period_id: str | None = None,
         options=None,
         request=None,
-    ):
+    ) -> BaseTargetModel | HprFluidSetRunsResult:
         """Target a heat pump or refrigeration cycle of any registered kind.
 
         ``cycle`` is a registered cycle id (``target.hpr_cycles``):
@@ -1125,7 +1128,7 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+    ) -> BaseTargetModel:
         return self.heat_pump_and_refrigeration(
             "carnot",
             duty="heat_pump",
@@ -1172,7 +1175,7 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+    ) -> BaseTargetModel:
         return self.heat_pump_and_refrigeration(
             "carnot",
             duty="refrigeration",
@@ -1225,7 +1228,7 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+    ) -> BaseTargetModel | HprFluidSetRunsResult:
         if is_screened(refrigerants):
             return self._fluid_set_runs(
                 "vapour_compression_heat_pump",
@@ -1294,7 +1297,7 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+    ) -> BaseTargetModel | HprFluidSetRunsResult:
         if is_screened(refrigerants):
             return self._fluid_set_runs(
                 "vapour_compression_refrigeration",
@@ -1353,7 +1356,7 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+    ) -> BaseTargetModel:
         return self.heat_pump_and_refrigeration(
             "brayton",
             duty="heat_pump",
@@ -1391,7 +1394,7 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+    ) -> BaseTargetModel:
         return self.heat_pump_and_refrigeration(
             "brayton",
             duty="refrigeration",
@@ -1437,7 +1440,7 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+    ) -> BaseTargetModel | HprFluidSetRunsResult:
         if is_screened(refrigerants):
             return self._fluid_set_runs(
                 "mvr_heat_pump",
@@ -1543,7 +1546,7 @@ class _TargetAccessor:
         load_fraction=None,
         maximum_restarts=None,
         maximum_iterations=None,
-    ):
+    ) -> BaseTargetModel:
         """Target an organic Rankine cycle on the surplus below the pinch.
 
         Parallel ORC units (``stages``, default 1) take heat from the
@@ -1593,7 +1596,7 @@ class _TargetAccessor:
         load_fraction=None,
         maximum_restarts=None,
         maximum_iterations=None,
-    ):
+    ) -> BaseTargetModel:
         """Target a simulated (CoolProp) ORC on the surplus below the pinch.
 
         Like :meth:`carnot_orc`, but each unit is a subcritical Rankine cycle
@@ -1641,7 +1644,7 @@ class _TargetAccessor:
         area_cost_exponent=None,
         discount_rate=None,
         service_life_years=None,
-    ):
+    ) -> BaseTargetModel:
         configuration = {}
         for key, value in (
             ("COSTING_UTILITY_PRICE", utility_price),
@@ -1709,29 +1712,29 @@ class _TargetAccessor:
         )
         return result
 
-    def cogeneration(self, **kwargs):
+    def cogeneration(self, **kwargs) -> BaseTargetModel:
         return self._cogeneration("cogeneration", TurbineModel.MEDINA_FLORES, **kwargs)
 
-    def sun_smith_cogeneration(self, **kwargs):
+    def sun_smith_cogeneration(self, **kwargs) -> BaseTargetModel:
         return self._cogeneration(
             "sun_smith_cogeneration", TurbineModel.SUN_SMITH, **kwargs
         )
 
-    def varbanov_small_turbine_cogeneration(self, **kwargs):
+    def varbanov_small_turbine_cogeneration(self, **kwargs) -> BaseTargetModel:
         return self._cogeneration(
             "varbanov_small_turbine_cogeneration",
             TurbineModel.VARBANOV_SMALL,
             **kwargs,
         )
 
-    def varbanov_large_turbine_cogeneration(self, **kwargs):
+    def varbanov_large_turbine_cogeneration(self, **kwargs) -> BaseTargetModel:
         return self._cogeneration(
             "varbanov_large_turbine_cogeneration",
             TurbineModel.VARBANOV_LARGE,
             **kwargs,
         )
 
-    def isentropic_cogeneration(self, *, efficiency, **kwargs):
+    def isentropic_cogeneration(self, *, efficiency, **kwargs) -> BaseTargetModel:
         if not 0.0 < float(efficiency) <= 1.0:
             raise ValueError("efficiency must be greater than 0 and at most 1.")
         return self._cogeneration(
@@ -1750,7 +1753,7 @@ class _TargetAccessor:
         period_id=None,
         options=None,
         base_target=None,
-    ):
+    ) -> BaseTargetModel:
         runtime = dict(options or {})
         if base_target is not None:
             runtime["base_target_type"] = validate_base_target(
@@ -1785,7 +1788,7 @@ class _TargetAccessor:
         period_id=None,
         options=None,
         base_target=None,
-    ):
+    ) -> BaseTargetModel:
         runtime = dict(options or {})
         if base_target is not None:
             selected, period_id = resolve_target_selection(
@@ -1824,7 +1827,7 @@ class _TargetAccessor:
         maximum_duties=None,
         options=None,
         base_target: BaseTargetModel | None = None,
-    ):
+    ) -> PinchProblem:
         """Return a solved detached case containing the best utility set."""
         from ...utility_placement import run_problem_utility_placement
 
