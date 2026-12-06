@@ -578,6 +578,12 @@ Results and JSON
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- The application's workflow modules no longer import ``PinchProblem``,
+  whose accessors call them: ``with_utilities_from`` checks the donor
+  against the receiver's own class, utility placement builds its cases as
+  ``type(problem)(...)``, and the placed-level pattern lives in
+  ``site_levels``, which ``site_level_moves`` imports. A dependency test
+  keeps the nine-module import cycle from coming back.
 - Domain modules that other packages import have public names:
   ``validation`` (was ``_validation``), ``value_resolution`` and
   ``value_coercion`` (``_value/``), ``stream_linearisation``,
