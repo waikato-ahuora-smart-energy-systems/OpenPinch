@@ -141,9 +141,8 @@ def _bind_implicit_units(value, donor_config, receiver_config):
 
 
 def with_utilities_from(receiver, donor, *, project_name=None):
-    from .problem import PinchProblem
-
-    if not isinstance(donor, PinchProblem):
+    # The receiver's own type, so this module need not import PinchProblem.
+    if not isinstance(donor, type(receiver)):
         raise TypeError("other_problem must be a prepared PinchProblem.")
     receiver_ids, donor_ids = list(receiver.period_ids), list(donor.period_ids)
     if set(receiver_ids) != set(donor_ids):

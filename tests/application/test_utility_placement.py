@@ -178,6 +178,7 @@ def test_exact_replay_prepares_problem_once_and_matches_fresh_target(
             source=source,
             project_name=problem.project_name,
             request=request,
+            problem_type=PinchProblem,
         )
         assert init_count == 1
 
@@ -322,6 +323,7 @@ def test_total_site_candidate_allocation_bypasses_problem_tree_and_indirect_targ
         source=problem.to_problem_json(),
         project_name=problem.project_name,
         request=request,
+        problem_type=PinchProblem,
     )
 
     def unexpected_call(*_args, **_kwargs):
@@ -372,6 +374,7 @@ def test_total_site_completed_process_profiles_are_prepared_once(monkeypatch) ->
         source=problem.to_problem_json(),
         project_name=problem.project_name,
         request=request,
+        problem_type=PinchProblem,
     )
     expected = tuple(
         zone.address
@@ -408,6 +411,7 @@ def test_total_site_cached_allocation_matches_exact_replay_for_structured_starts
         source=problem.to_problem_json(),
         project_name=problem.project_name,
         request=request,
+        problem_type=PinchProblem,
     )
     period = context.periods[0]
 
@@ -1138,6 +1142,7 @@ def test_process_isothermal_level_can_approach_sensible_supply_to_reduce_entropy
             source=problem.to_problem_json(),
             project_name=problem.project_name,
             request=request,
+            problem_type=PinchProblem,
         ),
     )
     sensible_supply = 172.50

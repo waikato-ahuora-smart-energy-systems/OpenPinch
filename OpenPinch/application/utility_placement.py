@@ -916,13 +916,14 @@ class _ExactTargetReplayAdapter:
         source: dict,
         project_name: str | None,
         request: UtilityPlacementRequest,
+        problem_type: type,
     ) -> None:
         self.source = source
         self.project_name = project_name
         self.request = request
-        from .problem import PinchProblem
-
-        self._prepared_problem = PinchProblem(
+        # The calling case's class, so this module need not import
+        # PinchProblem, whose accessors call it.
+        self._prepared_problem = problem_type(
             source=self.source,
             project_name=self.project_name,
         )
@@ -1230,6 +1231,7 @@ def run_problem_utility_placement(
             source=problem.to_problem_json(),
             project_name=problem.project_name,
             request=resolved_request,
+            problem_type=type(problem),
         ),
     )
     period = result.best.period_results[0]
@@ -1263,9 +1265,7 @@ def run_problem_utility_placement(
         for utility_type, levels in levels_by_side.items()
         for level in levels
     ]
-    from .problem import PinchProblem
-
-    optimized_case = PinchProblem(optimized_input, project_name=problem.project_name)
+    optimized_case = type(problem)(optimized_input, project_name=problem.project_name)
     from ._problem.targeting.provenance import make_provenance
 
     retarget_comparison = _finalize_placement_case(optimized_case, result)
@@ -1430,8 +1430,9 @@ def _residual_placement_snapshot(data):
 class _ResidualAllocationAdapter(_ExactTargetReplayAdapter):
     """Allocate each candidate against the exact same frozen thermal basis."""
 
-    def __init__(self, *, source, project_name, request):
-
+    def __init__(self, *, source, project_name, request, problem_type):
+        # Builds no case: the residual basis is frozen in the source, so
+        # project_name and problem_type are not needed.
         self.data = HPRResidualSnapshot.model_validate(source["residual_basis"]).data
         self.request = request
 

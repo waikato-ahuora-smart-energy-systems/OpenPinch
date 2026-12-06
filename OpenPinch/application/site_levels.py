@@ -8,6 +8,7 @@ placement is infeasible, or whose design fails, is recorded and skipped.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -19,6 +20,14 @@ if TYPE_CHECKING:
 _MIN_ISOTHERMAL = 2
 # Generated level names, after their side: ``hot_iso_1``, ``cold_sensible_2``.
 _PLACED_KINDS = ("iso_", "sensible_")
+# A level that utility placement put there, by name.
+_PLACED = re.compile(r"(iso|sensible)_\d+")
+
+
+def _values(quantity) -> list[float]:
+    return list(quantity["values"]) if "values" in quantity else [quantity["value"]]
+
+
 # Placed levels whose supply and target both lie closer than this (K) are
 # one main in effect; synthesis treats a utility spanning less as isothermal
 # (``MINIMUM_SLICED_RANGE``).
@@ -233,8 +242,6 @@ def _fallback_utilities(
 def _distinct_levels(utilities: list[dict]) -> list[dict]:
     """``utilities`` without each placed level whose temperatures all lie
     within ``MINIMUM_LEVEL_GAP`` of an earlier placed level's."""
-    from .site_level_moves import _PLACED, _values
-
     kept: dict[str, list[float]] = {}
     dropped: set[str] = set()
     for utility in utilities:

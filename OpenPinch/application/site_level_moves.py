@@ -13,18 +13,16 @@ staged heaters and coolers.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from .site_levels import select_level_count, site_cost
+from .site_levels import _PLACED, _values, select_level_count, site_cost
 
 if TYPE_CHECKING:
     from .problem import PinchProblem
 
 # Placed level names (``site_levels.placed_case``).
-_PLACED = re.compile(r"(iso|sensible)_\d+")
 # A relative gain below this is no gain: re-solves differ by solver noise.
 _GAIN = 1e-6
 
@@ -65,10 +63,6 @@ def movable_levels(case: "PinchProblem") -> tuple[str, ...]:
         if _PLACED.fullmatch(utility["name"])
     }
     return tuple(sorted(names))
-
-
-def _values(quantity) -> list[float]:
-    return list(quantity["values"]) if "values" in quantity else [quantity["value"]]
 
 
 def _shift(quantity, shift: float):

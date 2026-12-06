@@ -153,6 +153,49 @@ def test_base_targeting_does_not_depend_on_heat_pump_analysis() -> None:
     assert importers == []
 
 
+def _runtime_import_targets(path: Path) -> set[str]:
+    """Import targets in ``path``, leaving out ``if TYPE_CHECKING:`` blocks."""
+    targets: set[str] = set()
+
+    def visit(nodes: list[ast.AST]) -> None:
+        for node in nodes:
+            if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.unparse(node.test):
+                visit(node.orelse)
+                continue
+            if isinstance(node, ast.ImportFrom):
+                target = _import_target(path, node)
+                targets.add(target)
+                targets.update(f"{target}.{alias.name}" for alias in node.names)
+            elif isinstance(node, ast.Import):
+                targets.update(alias.name for alias in node.names)
+            visit(list(ast.iter_child_nodes(node)))
+
+    visit(ast.parse(path.read_text(encoding="utf-8")).body)
+    return targets
+
+
+def test_application_workflows_do_not_import_pinch_problem_back() -> None:
+    # PinchProblem's accessors call these workflows, so a workflow that
+    # imports PinchProblem closes a cycle; they build a derived case with
+    # type(problem)(...) instead. site_levels sits below site_level_moves.
+    application = PACKAGE_DIR / "application"
+    back_imports = {
+        name: sorted(
+            target
+            for target in _runtime_import_targets(application / f"{name}.py")
+            if target == "OpenPinch.application.problem"
+            or (name == "site_levels" and "site_level_moves" in target)
+        )
+        for name in ("case_derivation", "utility_placement", "site_levels")
+    }
+
+    assert back_imports == {
+        "case_derivation": [],
+        "utility_placement": [],
+        "site_levels": [],
+    }
+
+
 def test_source_imports_concrete_modules_instead_of_parent_barrels() -> None:
     offenders: list[str] = []
     for path in PACKAGE_DIR.rglob("*.py"):
