@@ -613,6 +613,12 @@ Testing and CI
   and ``PinchWorkspace`` now declares its return type (17 did not; for
   example ``PinchWorkspace.report`` returns ``ProblemReport`` and
   ``PinchProblem.period_results`` a read-only mapping of ``TargetOutput``).
+  The ``target`` accessor's methods and its ``all_periods`` forwarders
+  declare theirs too (40 did not): most return ``BaseTargetModel``, the
+  vapour compression and MVR methods and ``heat_pump_and_refrigeration``
+  ``BaseTargetModel | HprFluidSetRunsResult``, ``utility_placement`` a
+  ``PinchProblem``, and ``target.all_periods.<method>`` a
+  ``dict[str, TargetOutput]`` keyed by period id.
   The plot accessor class is public: ``PlotAccessor`` in
   ``OpenPinch.presentation.graphs.problem`` (was ``_PlotAccessor``).
 - Helpers with identical copies have one definition: the Plotly guard
