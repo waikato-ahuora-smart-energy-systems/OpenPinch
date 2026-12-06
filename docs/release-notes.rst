@@ -594,6 +594,12 @@ Testing and CI
   (``_problem_table/``), all under ``OpenPinch.domain``. The private-module
   ratchet loses its 35 domain entries; code importing the old private paths
   must use the new ones.
+- The heat pump air, stream and plotting helpers that the targeting, cycle
+  and case-derivation modules import are public: ``air``, ``streams`` and
+  ``plotting`` under ``OpenPinch.analysis.heat_pumps.common`` (were under
+  ``common._shared``, now removed). The private-module ratchet loses its 8
+  ``_shared`` entries; code importing the old private paths must use the new
+  ones.
 - Helpers with identical copies have one definition: the Plotly guard
   (``require_plotly`` in ``adapters/optional_dependencies.py``, used by the
   heat pump plots and both presentation graph modules, each with its own

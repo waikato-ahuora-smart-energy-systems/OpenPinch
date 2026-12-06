@@ -19,7 +19,6 @@ from typing import Any
 import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode
-from ..common._shared.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
 from ..common.encoding import (
     DutyAllocationRequest,
@@ -28,6 +27,7 @@ from ..common.encoding import (
     map_x_arr_to_T_arr,
 )
 from ..common.layout import HPRoptVectorLayout
+from ..common.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 
 __all__ = [
     "CarnotTopology",

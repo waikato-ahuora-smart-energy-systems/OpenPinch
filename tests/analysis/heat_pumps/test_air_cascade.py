@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.analysis.heat_pumps.common._shared.air import (
+from OpenPinch.analysis.heat_pumps.common.air import (
     cascade_with_air,
     utility_bands,
 )

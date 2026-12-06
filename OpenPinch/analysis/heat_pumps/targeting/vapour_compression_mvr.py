@@ -7,7 +7,6 @@ import logging
 import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode, HPRTopologyIdentifier
-from ..common._shared.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.bundles import (
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
@@ -37,6 +36,7 @@ from ..common.shared import (
     validate_vapour_hp_refrigerant_ls,
     vapour_seed_evaporating_temperatures,
 )
+from ..common.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.topology import effective_topology
 from ..cycles.vapour_compression_mvr_cascade import VapourCompressionMvrCascade
 from ..optimisation_adapter import (

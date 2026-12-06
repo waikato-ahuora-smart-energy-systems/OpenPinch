@@ -200,38 +200,6 @@ PRIVATE_MODULES_OUTSIDE_THEIR_OWNER: set[tuple[str, str]] = {
         "analysis/heat_exchanger_networks/site/levels.py",
         "OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities",
     ),
-    (
-        "analysis/heat_pumps/cycles/carnot_cycles.py",
-        "OpenPinch.analysis.heat_pumps.common._shared.streams",
-    ),
-    (
-        "analysis/heat_pumps/optimisation_adapter.py",
-        "OpenPinch.analysis.heat_pumps.common._shared.streams",
-    ),
-    (
-        "analysis/heat_pumps/targeting/_carnot_common.py",
-        "OpenPinch.analysis.heat_pumps.common._shared.streams",
-    ),
-    (
-        "analysis/heat_pumps/targeting/cascade_vapour_compression.py",
-        "OpenPinch.analysis.heat_pumps.common._shared.streams",
-    ),
-    (
-        "analysis/heat_pumps/targeting/parallel_vapour_compression.py",
-        "OpenPinch.analysis.heat_pumps.common._shared.streams",
-    ),
-    (
-        "analysis/heat_pumps/targeting/vapour_compression_mvr.py",
-        "OpenPinch.analysis.heat_pumps.common._shared.streams",
-    ),
-    (
-        "application/case_derivation.py",
-        "OpenPinch.analysis.heat_pumps.common._shared.air",
-    ),
-    (
-        "application/case_derivation.py",
-        "OpenPinch.analysis.heat_pumps.common._shared.streams",
-    ),
 }
 
 

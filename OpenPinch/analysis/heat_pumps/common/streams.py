@@ -6,10 +6,10 @@ from typing import Tuple
 
 import numpy as np
 
-from .....domain.configuration import tol
-from .....domain.stream import Stream
-from .....domain.stream_collection import StreamCollection
-from ..bundles import HeatPumpTargetInputs
+from ....domain.configuration import tol
+from ....domain.stream import Stream
+from ....domain.stream_collection import StreamCollection
+from .bundles import HeatPumpTargetInputs
 
 
 def get_Q_vals_at_T_hpr_from_bckgrd_profile(

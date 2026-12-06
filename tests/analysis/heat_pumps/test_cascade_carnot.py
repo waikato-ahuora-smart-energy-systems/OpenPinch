@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import OpenPinch.analysis.heat_pumps.common._shared.plotting as hp_plotting
+import OpenPinch.analysis.heat_pumps.common.plotting as hp_plotting
 import OpenPinch.analysis.heat_pumps.cycles.carnot_cycles as hp_carnot_cycles
 import OpenPinch.analysis.heat_pumps.optimisation_adapter as hp_adapter
 import OpenPinch.analysis.heat_pumps.targeting.cascade_carnot as hp_cascade_carnot

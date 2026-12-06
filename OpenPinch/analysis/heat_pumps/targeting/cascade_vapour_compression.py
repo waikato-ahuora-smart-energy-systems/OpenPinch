@@ -17,7 +17,6 @@ from ....domain.configuration import tol
 from ....domain.fluids import build_coolprop_abstract_state
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
-from ..common._shared.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
 from ..common.encoding import (
     DutyAllocation,
@@ -43,6 +42,7 @@ from ..common.shared import (
     validate_vapour_hp_refrigerant_ls,
     vapour_seed_evaporating_temperatures,
 )
+from ..common.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.topology import topology_from_stages
 from ..cycles.cascade_vapour_compression_cycle import CascadeVapourCompressionCycle
 from ..cycles.vapour_compression_cycle import VapourCompressionCycle

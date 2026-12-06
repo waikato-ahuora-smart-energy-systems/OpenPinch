@@ -9,7 +9,6 @@ from scipy.optimize import minimize_scalar
 
 from ....domain.configuration import tol
 from ....domain.stream_collection import StreamCollection
-from ..common._shared.streams import get_carnot_hpr_cycle_streams
 from ..common.encoding import DutyAllocationRequest
 from ..common.shared import (
     calc_carnot_heat_engine_eta,
@@ -17,6 +16,7 @@ from ..common.shared import (
     compute_entropic_mean_temperature,
     satisfies_second_law,
 )
+from ..common.streams import get_carnot_hpr_cycle_streams
 
 __all__ = ["CascadeCarnotCycle", "ParallelCarnotCycles"]
 

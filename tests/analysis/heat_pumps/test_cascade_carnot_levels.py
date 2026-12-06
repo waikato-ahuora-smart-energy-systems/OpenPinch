@@ -2,12 +2,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from OpenPinch.analysis.heat_pumps.common._shared.streams import (
-    get_carnot_hpr_cycle_streams,
-)
 from OpenPinch.analysis.heat_pumps.common.encoding import (
     DutyAllocationRequest,
     StageDutyRequest,
+)
+from OpenPinch.analysis.heat_pumps.common.streams import (
+    get_carnot_hpr_cycle_streams,
 )
 from OpenPinch.analysis.heat_pumps.cycles.carnot_cycles import CascadeCarnotCycle
 from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (

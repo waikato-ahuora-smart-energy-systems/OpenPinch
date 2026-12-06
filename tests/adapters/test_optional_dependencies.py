@@ -10,7 +10,7 @@ from OpenPinch.adapters.optional_dependencies import (
     optional_dependency_error,
     require_plotly,
 )
-from OpenPinch.analysis.heat_pumps.common._shared import plotting
+from OpenPinch.analysis.heat_pumps.common import plotting
 
 
 def test_optional_dependency_error_names_openpinch_extras():

@@ -3,10 +3,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import OpenPinch.analysis.heat_pumps.common._shared.plotting as hp_plotting
-import OpenPinch.analysis.heat_pumps.common._shared.streams as hp_streams
+import OpenPinch.analysis.heat_pumps.common.plotting as hp_plotting
 import OpenPinch.analysis.heat_pumps.common.preprocessing as hp_preprocessing
 import OpenPinch.analysis.heat_pumps.common.shared as hp_shared
+import OpenPinch.analysis.heat_pumps.common.streams as hp_streams
 from OpenPinch.analysis.heat_pumps.common.bundles import (
     HPRBackendResult,
     HPRParsedState,

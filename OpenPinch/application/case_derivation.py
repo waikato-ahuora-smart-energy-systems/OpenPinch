@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from ..analysis.heat_pumps.common._shared.air import UTILITY_BAND_MAX_SPAN_K
-from ..analysis.heat_pumps.common._shared.streams import get_ambient_air_stream
+from ..analysis.heat_pumps.common.air import UTILITY_BAND_MAX_SPAN_K
+from ..analysis.heat_pumps.common.streams import get_ambient_air_stream
 from ..contracts.units import (
     INPUT_UNIT_RULES,
     standardise_input_value,

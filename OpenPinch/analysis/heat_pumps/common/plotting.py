@@ -6,14 +6,14 @@ from typing import Any, Tuple
 
 import numpy as np
 
-from .....adapters.optional_dependencies import require_plotly
-from .....analysis.graphs.composite import clean_composite_curve_ends
-from .....analysis.targeting.cascade import (
+from ....adapters.optional_dependencies import require_plotly
+from ....analysis.graphs.composite import clean_composite_curve_ends
+from ....analysis.targeting.cascade import (
     create_problem_table_with_t_int,
     get_utility_heat_cascade,
 )
-from .....domain.enums import ProblemTableLabel
-from .....domain.stream_collection import StreamCollection
+from ....domain.enums import ProblemTableLabel
+from ....domain.stream_collection import StreamCollection
 
 
 def plot_multi_hp_profiles_from_results(
