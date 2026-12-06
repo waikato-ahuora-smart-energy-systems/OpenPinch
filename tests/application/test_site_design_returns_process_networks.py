@@ -63,7 +63,7 @@ def test_a_site_design_selects_its_joined_process_networks_over_a_dearer_evoluti
         select_network,
     )
 
-    evolve = design._DesignAccessor.network_evolution
+    evolve = design.DesignAccessor.network_evolution
 
     def dearer_evolution(self, seeds, **arguments):
         view = evolve(self, seeds, **arguments)
@@ -73,7 +73,7 @@ def test_a_site_design_selects_its_joined_process_networks_over_a_dearer_evoluti
         select_network(view.result)
         return view
 
-    monkeypatch.setattr(design._DesignAccessor, "network_evolution", dearer_evolution)
+    monkeypatch.setattr(design.DesignAccessor, "network_evolution", dearer_evolution)
 
     view = site._site().design.total_site_heat_exchanger_network(width=0, depth=1)
 
@@ -85,7 +85,7 @@ def test_a_site_design_selects_its_joined_process_networks_over_a_dearer_evoluti
 def test_a_site_design_whose_evolution_fails_returns_the_joined_process_networks(
     monkeypatch,
 ):
-    monkeypatch.setattr(design._DesignAccessor, "network_evolution", _failing_evolution)
+    monkeypatch.setattr(design.DesignAccessor, "network_evolution", _failing_evolution)
 
     with pytest.warns(UserWarning, match="site evolution failed"):
         view = site._site().design.total_site_heat_exchanger_network(width=0, depth=1)

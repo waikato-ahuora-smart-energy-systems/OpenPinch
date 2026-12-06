@@ -236,7 +236,7 @@ def test_a_pooled_design_of_a_site_warns_that_processes_may_match(monkeypatch):
     from OpenPinch.application._problem.accessors import design
 
     monkeypatch.setattr(
-        design._DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
+        design.DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
     )
 
     with pytest.warns(UserWarning, match="total_site_heat_exchanger_network"):
@@ -247,7 +247,7 @@ def test_a_single_process_design_does_not_warn(monkeypatch, recwarn):
     from OpenPinch.application._problem.accessors import design
 
     monkeypatch.setattr(
-        design._DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
+        design.DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
     )
 
     _site(("Heating",)).design.heat_exchanger_network()
@@ -367,15 +367,15 @@ def test_each_process_is_designed_by_price_and_by_its_level_targets(monkeypatch)
         captured["pools"], captured["held"] = pools, level_held
         return ("seed",)
 
-    monkeypatch.setattr(design._DesignAccessor, "heat_exchanger_network", fake_design)
+    monkeypatch.setattr(design.DesignAccessor, "heat_exchanger_network", fake_design)
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "network_evolution",
         lambda self, seeds, **kwargs: seeds,
     )
     # The fake pools hold no networks to join and price.
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "_with_joined_networks",
         lambda self, view, *args: view,
     )
@@ -414,17 +414,17 @@ def _fake_process_designs(monkeypatch, failing):
         return ("seed",)
 
     monkeypatch.setattr(
-        design._DesignAccessor, "heat_exchanger_network", heat_exchanger_network
+        design.DesignAccessor, "heat_exchanger_network", heat_exchanger_network
     )
     monkeypatch.setattr(site, "site_seeds", site_seeds)
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "network_evolution",
         lambda self, seeds, **kwargs: seeds,
     )
     # The fake pools hold no networks to join and price.
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "_with_joined_networks",
         lambda self, view, *args: view,
     )
@@ -550,9 +550,7 @@ def test_a_stored_overdesign_margin_does_not_reach_the_process_designs(monkeypat
         seen.append(dict(options or {}))
         raise ValueError("stop after the first process design")
 
-    monkeypatch.setattr(
-        design._DesignAccessor, "heat_exchanger_network", process_design
-    )
+    monkeypatch.setattr(design.DesignAccessor, "heat_exchanger_network", process_design)
     source = _site().to_problem_json()
     source["options"] = dict(source.get("options") or {}) | {
         "HENS_OVERDESIGN_PERCENTAGE": 10.0

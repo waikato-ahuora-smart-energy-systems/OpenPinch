@@ -67,16 +67,16 @@ def test_an_overdesign_record_holds_every_network_rated_at_the_margin():
 
 def _finalised_networks(monkeypatch):
     """The networks each fit-and-rate call receives, spied on."""
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
 
     received = []
-    finalise = _DesignAccessor._finalise_network
+    finalise = DesignAccessor._finalise_network
 
     def spy(self, network, **arguments):
         received.append(network)
         return finalise(self, network, **arguments)
 
-    monkeypatch.setattr(_DesignAccessor, "_finalise_network", spy)
+    monkeypatch.setattr(DesignAccessor, "_finalise_network", spy)
     return received
 
 

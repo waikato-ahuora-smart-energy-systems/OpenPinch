@@ -7,7 +7,7 @@ import threading
 import time
 import warnings
 from copy import copy, deepcopy
-from typing import TYPE_CHECKING, Any, Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence, overload
 
 from ..arguments import (
     split_runtime_and_configuration_options,
@@ -15,17 +15,20 @@ from ..arguments import (
 )
 
 if TYPE_CHECKING:
+    from ....contracts.synthesis.basis import HenDesignBasis
     from ....contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
     from ....contracts.synthesis.retrofit import (
         HeatExchangerNetworkRetrofitResult,
         RetrofitHeatPumpTargets,
     )
+    from ....contracts.synthesis.task import HeatExchangerNetworkSynthesisTaskOutcome
     from ....contracts.synthesis.view import (
         HeatExchangerNetworkGridLayout,
         HeatExchangerNetworkView,
     )
     from ....domain.heat_exchanger_network import HeatExchangerNetwork
     from ....domain.zone import Zone
+    from ....presentation.network_grid.results import HeatExchangerNetworkGridDiagram
     from ...problem import PinchProblem
 
 
@@ -229,7 +232,7 @@ class HeatExchangerNetworkDesignView:
         """Return the network selected by the synthesis service."""
         return self.result.network
 
-    def top(self, n: int):
+    def top(self, n: int) -> tuple[HeatExchangerNetworkSynthesisTaskOutcome, ...]:
         """Return the first ``n`` ranked successful outcomes.
 
         Uses the same ranking as ``network(rank=)`` and ``grid(rank=)``, so
@@ -261,7 +264,7 @@ class HeatExchangerNetworkDesignView:
         rank: int = 1,
         period_id: str | None = None,
         temperature_scaled: bool = False,
-    ):
+    ) -> HeatExchangerNetworkGridDiagram | tuple[HeatExchangerNetworkGridDiagram, ...]:
         """Lazily render one ranked network as a grid diagram."""
         if isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
             raise ValueError("rank must be a positive one-based integer.")
@@ -387,7 +390,7 @@ class HeatExchangerNetworkDesignView:
         return total
 
 
-class _DesignAccessor:
+class DesignAccessor:
     """Explicit HEN design workflows rooted in one problem."""
 
     def __init__(self, problem: "PinchProblem") -> None:
@@ -446,7 +449,9 @@ class _DesignAccessor:
             runtime["period_id"] = period_id
         return runtime, configuration
 
-    def _run(self, service, *, surface, runtime, configuration, **service_kwargs):
+    def _run(
+        self, service, *, surface, runtime, configuration, **service_kwargs
+    ) -> HeatExchangerNetworkDesignView:
         from ....domain.enums import StreamLoc
         from ..targeting.execution import walk_zone_tree
         from ..targeting.provenance import make_provenance
@@ -1711,7 +1716,9 @@ class _DesignAccessor:
             raise ValueError("design_basis='period' needs a period_id to design on.")
         return basis
 
-    def design_basis(self, *, design_basis="median", basis_clusters=None):
+    def design_basis(
+        self, *, design_basis="median", basis_clusters=None
+    ) -> HenDesignBasis:
         """Preview the median design basis without synthesising a network.
 
         Returns the clusters of operating periods (members, weights, weight
@@ -1933,7 +1940,9 @@ class _DesignAccessor:
             f"single_period_case(problem, {period_id!r})."
         )
 
-    def pinch_design(self, *, options=None, period_id=None, **kwargs):
+    def pinch_design(
+        self, *, options=None, period_id=None, **kwargs
+    ) -> HeatExchangerNetworkDesignView:
         """Run the pinch design method only.
 
         The heuristic (Linnhoff rules) method makes up to
@@ -1966,7 +1975,7 @@ class _DesignAccessor:
         options=None,
         period_id=None,
         **kwargs,
-    ):
+    ) -> HeatExchangerNetworkDesignView:
         """Run seeded thermal derivative synthesis only.
 
         The step minimises hot utility (the utilities' cost where a side has
@@ -2000,7 +2009,7 @@ class _DesignAccessor:
         options=None,
         period_id=None,
         **kwargs,
-    ):
+    ) -> HeatExchangerNetworkDesignView:
         """Run seeded network evolution synthesis only."""
         from ....analysis.heat_exchanger_networks.service import (
             heat_exchanger_network_evolution_method_service,
@@ -3030,10 +3039,20 @@ def _refuse_site_network(network, tool: str) -> None:
 class _DesignAccessorDescriptor:
     """Non-data descriptor exposing design workflows on problem instances."""
 
-    def __get__(self, obj: Optional["PinchProblem"], owner=None):
+    @overload
+    def __get__(
+        self, obj: None, owner: type | None = None
+    ) -> _DesignAccessorDescriptor: ...
+    @overload
+    def __get__(
+        self, obj: PinchProblem, owner: type | None = None
+    ) -> DesignAccessor: ...
+    def __get__(
+        self, obj: PinchProblem | None, owner: type | None = None
+    ) -> DesignAccessor | _DesignAccessorDescriptor:
         if obj is None:
             return self
-        return _DesignAccessor(obj)
+        return DesignAccessor(obj)
 
 
 __all__ = ["HeatExchangerNetworkDesignView"]

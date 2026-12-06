@@ -361,7 +361,7 @@ def test_an_all_periods_basis_in_the_call_options_is_followed(monkeypatch):
 
 
 def test_median_basis_settings_in_the_call_options_are_followed(monkeypatch):
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
 
     recorded = {}
 
@@ -372,7 +372,7 @@ def test_median_basis_settings_in_the_call_options_are_followed(monkeypatch):
         recorded.update(basis_settings)
         raise Designed
 
-    monkeypatch.setattr(_DesignAccessor, "_design_on_derived_basis", record)
+    monkeypatch.setattr(DesignAccessor, "_design_on_derived_basis", record)
     problem = _periods_problem([1.0, 1.2, 1.5], [0.2, 0.5, 0.3])
 
     with pytest.warns(RuntimeWarning), pytest.raises(Designed):
@@ -382,7 +382,7 @@ def test_median_basis_settings_in_the_call_options_are_followed(monkeypatch):
 
 
 def test_the_all_period_fit_runs_with_the_calls_settings(monkeypatch):
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     seen = {}
@@ -390,7 +390,7 @@ def test_the_all_period_fit_runs_with_the_calls_settings(monkeypatch):
     def capture(self, network, **kwargs):
         seen.update(kwargs)
 
-    monkeypatch.setattr(_DesignAccessor, "_optimise_duties", capture)
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", capture)
     raw, cip = "Process A.Raw Milk", "Process A.CIP Water"
     # A designed network (it records its method); one written by hand holds
     # only the 0.1 K guard.
@@ -518,7 +518,7 @@ def test_a_fitted_networks_json_rates_at_its_dt_cont_multiplier():
 def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_the_guard(
     monkeypatch,
 ):
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     calls = []
@@ -529,7 +529,7 @@ def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_the_guard
             raise RuntimeError("infeasible in period peak")
         return "fitted at the guard"
 
-    monkeypatch.setattr(_DesignAccessor, "_optimise_duties", fit)
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", fit)
     network = HeatExchangerNetwork.from_structure(
         recovery=[("Process A.Raw Milk", "Process A.CIP Water", 1)], stage_count=1
     ).model_copy(update={"method": "pinch_design_method"})
@@ -619,7 +619,7 @@ def test_the_fit_keeps_the_approach_the_network_was_designed_to(
     keeps its pairs' share of that (a quarter by default). The padding uses
     the same approach: each pair's contributions at the multiplier given."""
     from OpenPinch.analysis.heat_exchanger_networks import period_fit
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     seen, padded = [], []
@@ -632,7 +632,7 @@ def test_the_fit_keeps_the_approach_the_network_was_designed_to(
         padded.append((approach, dt_cont_multiplier))
         return network
 
-    monkeypatch.setattr(_DesignAccessor, "_optimise_duties", fit)
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", fit)
     monkeypatch.setattr(period_fit, "with_stream_end_utilities", pad)
     network = HeatExchangerNetwork.from_structure(
         recovery=[("Process A.Raw Milk", "Process A.CIP Water", 1)], stage_count=1

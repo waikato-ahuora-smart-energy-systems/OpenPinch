@@ -12,8 +12,8 @@ from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.analysis.heat_pumps.process_mvr import ProcessMVRComponent
 from OpenPinch.application._problem.accessors.component import ComponentAccessor
 from OpenPinch.application._problem.accessors.design import (
+    DesignAccessor,
     HeatExchangerNetworkDesignView,
-    _DesignAccessor,
 )
 from OpenPinch.application._problem.accessors.target import (
     AllPeriodsTargetAccessor,
@@ -444,7 +444,7 @@ def _rows() -> list[dict[str, str]]:
             ALL_PERIOD_TUTORIALS.__getitem__,
         ),
         ("Components", ComponentAccessor, "problem.components", lambda _name: 11),
-        ("Design", _DesignAccessor, "problem.design", DESIGN_TUTORIALS.__getitem__),
+        ("Design", DesignAccessor, "problem.design", DESIGN_TUTORIALS.__getitem__),
         (
             "Design result",
             HeatExchangerNetworkDesignView,

@@ -11,8 +11,8 @@ from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.analysis.heat_pumps.process_mvr import ProcessMVRComponent
 from OpenPinch.application._problem.accessors.component import ComponentAccessor
 from OpenPinch.application._problem.accessors.design import (
+    DesignAccessor,
     HeatExchangerNetworkDesignView,
-    _DesignAccessor,
 )
 from OpenPinch.application._problem.accessors.target import (
     AllPeriodsTargetAccessor,
@@ -38,7 +38,7 @@ OWNERS = {
         "problem.target.all_periods",
     ),
     "Components": (ComponentAccessor, "problem.components"),
-    "Design": (_DesignAccessor, "problem.design"),
+    "Design": (DesignAccessor, "problem.design"),
     "Design result": (HeatExchangerNetworkDesignView, "design_result"),
     "Plot": (PlotAccessor, "problem.plot"),
     "Process MVR result": (ProcessMVRComponent, "mvr"),

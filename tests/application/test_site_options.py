@@ -82,7 +82,7 @@ def given_design(monkeypatch):
 
     calls = []
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "_site_design",
         lambda self, **kwargs: calls.append(kwargs) or "designed",
     )
@@ -120,7 +120,7 @@ def test_a_given_levels_design_runs_its_evolutions_to_the_time_limit(
 
     seen = []
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "_site_design",
         lambda self, **kwargs: seen.append(executor._EVOLUTION_DEADLINE.get()),
     )
@@ -169,7 +169,7 @@ def test_a_site_design_within_an_earlier_deadline_keeps_it(monkeypatch):
 
     seen = []
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "_site_design",
         lambda self, **kwargs: seen.append(executor._EVOLUTION_DEADLINE.get()),
     )
@@ -195,7 +195,7 @@ def test_no_heat_pump_variant_starts_past_the_deadline(monkeypatch):
 
     plain, started = [], []
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "total_site_heat_exchanger_network",
         lambda self, **kwargs: plain.append(kwargs) or "plain",
     )

@@ -9,7 +9,7 @@ This page covers ``problem.target`` methods. A ``problem.design`` method
 follows the same steps with these differences: its catalog name starts with
 ``design.`` and uses ``adapter="hen"``; its accessor method is in
 ``application/_problem/accessors/design.py`` and calls
-``_DesignAccessor._run``, which snapshots the problem, stamps provenance and
+``DesignAccessor._run``, which snapshots the problem, stamps provenance and
 commits the result, instead of using ``@target_transaction``; and the
 calculation lives under ``OpenPinch/analysis/heat_exchanger_networks/``
 (HEN is heat exchanger network).

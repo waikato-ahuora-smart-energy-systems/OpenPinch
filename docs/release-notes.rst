@@ -645,10 +645,12 @@ Testing and CI
   ``TargetAccessor``, ``AllPeriodsTargetAccessor``, ``PlotAccessor``,
   ``ComponentAccessor``, and from ``PinchWorkspace.cases`` ``CaseBatch``,
   ``CaseBatchTargetAccessor``, ``CaseBatchAllPeriodsTargetAccessor`` and
-  ``CaseBatchDesignAccessor`` (each was the same name with a leading
-  underscore; ``PlotAccessor`` is in ``OpenPinch.presentation.graphs.problem``).
-  ``problem.target``, ``problem.plot`` and ``problem.components`` are typed
-  as those accessors.
+  ``CaseBatchDesignAccessor``, and ``DesignAccessor`` (each was the same
+  name with a leading underscore; ``PlotAccessor`` is in
+  ``OpenPinch.presentation.graphs.problem``). ``problem.target``,
+  ``problem.plot``, ``problem.components`` and ``problem.design`` are typed
+  as those accessors, and the design accessor and
+  ``HeatExchangerNetworkDesignView`` declare every public return type.
 - Helpers with identical copies have one definition: the Plotly guard
   (``require_plotly`` in ``adapters/optional_dependencies.py``, used by the
   heat pump plots and both presentation graph modules, each with its own
