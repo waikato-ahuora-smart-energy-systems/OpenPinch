@@ -101,7 +101,7 @@ def build_multiperiod_hpr_cases(
                 period_idx=period_idx,
                 debug=False,
                 simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
-                search_budget=_hpr_search_budget(args),
+                search_budget=hpr_search_budget(args),
                 background_is_utility=not is_direct,
                 heat_price=period_heat_price(
                     case["base_target"], period_idx, len(zone.period_ids or ())
@@ -121,7 +121,8 @@ def build_multiperiod_hpr_cases(
     return period_cases
 
 
-def _hpr_search_budget(args: dict | None) -> HPRSearchBudget:
+def hpr_search_budget(args: dict | None) -> HPRSearchBudget:
+    """The HPR search budget from a call's runtime arguments, or the default."""
     runtime = args or {}
     return HPRSearchBudget(
         maximum_iterations=runtime.get("maximum_iterations", 300),

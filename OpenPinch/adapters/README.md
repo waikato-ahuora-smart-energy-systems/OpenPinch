@@ -5,10 +5,11 @@ Infrastructure adapters between OpenPinch and the outside world. The `io` subpac
 
 ## Interface
 - `optional_dependency_error` (`optional_dependencies.py`): returns a message naming the package, its purpose, and the `python -m pip install "openpinch[extra]"` commands, joined by " or "; takes `package`, `purpose`, `extras` and an optional `docs` text.
+- `require_plotly` (`optional_dependencies.py`): returns `plotly.graph_objects`, or raises `ImportError` with `optional_dependency_error`'s message for the `notebook` and `dashboard` extras; callers pass their `purpose` and `docs`. The heat pump plotting helpers and the presentation graphs use it.
 - Subdirectories: [io](./io/README.md) reads problem sources (JSON, Excel, CSV), persists workspace bundles and returns exported files as data.
 
 ## Invariants
-- The function returns a string and does not raise; callers wrap it in their own `ImportError`. [optional_dependencies.py:optional_dependency_error]
+- `optional_dependency_error` returns a string and does not raise; callers wrap it in their own `ImportError`, as `require_plotly` does. [optional_dependencies.py:optional_dependency_error] [optional_dependencies.py:require_plotly]
 - Layering: `adapters` may import only `adapters`, `contracts`, `domain` and `resources`. [tests/architecture/test_dependency_rules.py:LAYER_ALLOWED_ROOTS]
 
 ## Side Effects

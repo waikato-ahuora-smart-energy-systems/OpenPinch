@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from ....domain.value import Value
+from ..common.units import (
+    enthalpy_delta_to_j_per_kg as enthalpy_delta_to_j_per_kg,
+)
 from ..common.units import to_degrees_celsius as to_degrees_celsius
 from ..common.units import to_kelvin as to_kelvin
 from ..common.units import to_kilopascal as to_kilopascal
@@ -21,15 +23,6 @@ def required_period_value(value, index: int, name: str, selector) -> float:
 def period_values_or_scalar(values: list[float]):
     """Collapse a one-period list while retaining multiperiod values."""
     return values[0] if len(values) == 1 else values
-
-
-def enthalpy_delta_to_j_per_kg(
-    enthalpy_start: float,
-    enthalpy_end: float,
-    enthalpy_unit: str,
-) -> float:
-    delta = abs(float(enthalpy_start) - float(enthalpy_end))
-    return float(Value(delta, enthalpy_unit).to("J/kg").value)
 
 
 __all__: list[str] = []

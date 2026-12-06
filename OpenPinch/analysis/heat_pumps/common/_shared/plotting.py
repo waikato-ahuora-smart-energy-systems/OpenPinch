@@ -6,7 +6,7 @@ from typing import Any, Tuple
 
 import numpy as np
 
-from .....adapters.optional_dependencies import optional_dependency_error
+from .....adapters.optional_dependencies import require_plotly
 from .....analysis.graphs.composite import clean_composite_curve_ends
 from .....analysis.targeting.cascade import (
     create_problem_table_with_t_int,
@@ -94,18 +94,9 @@ def plot_multi_hp_profiles_from_results(
 
 
 def _require_plotly():
-    try:
-        import plotly.graph_objects as go
-    except ImportError as exc:  # pragma: no cover - optional dependency guard
-        raise ImportError(
-            optional_dependency_error(
-                package="Plotly",
-                purpose="HPR profile plotting",
-                extras=("notebook", "dashboard"),
-                docs="the heat-pump workflows guide",
-            )
-        ) from exc
-    return go
+    return require_plotly(
+        purpose="HPR profile plotting", docs="the heat-pump workflows guide"
+    )
 
 
 def _get_hpr_cascade(

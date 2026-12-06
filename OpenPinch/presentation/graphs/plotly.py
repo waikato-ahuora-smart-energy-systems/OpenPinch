@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ...adapters.optional_dependencies import optional_dependency_error
+from ...adapters.optional_dependencies import require_plotly
 from ...domain.enums import LineColour
 
 _SEGMENT_COLOURS: dict[int, str] = {
@@ -31,18 +31,9 @@ def build_plotly_figure(graph: Mapping[str, object]) -> Any:
 
 
 def _require_plotly():
-    try:
-        import plotly.graph_objects as go
-    except ImportError as exc:  # pragma: no cover - optional dependency guard
-        raise ImportError(
-            optional_dependency_error(
-                package="Plotly",
-                purpose="graph rendering",
-                extras=("notebook", "dashboard"),
-                docs="the graphing and exporting results guides",
-            )
-        ) from exc
-    return go
+    return require_plotly(
+        purpose="graph rendering", docs="the graphing and exporting results guides"
+    )
 
 
 def _segment_traces(

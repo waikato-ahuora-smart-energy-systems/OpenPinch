@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from ...adapters.optional_dependencies import optional_dependency_error
+from ...adapters.optional_dependencies import require_plotly
 
 __all__ = [
     "graph_simple_cc_plot",
@@ -12,18 +12,9 @@ __all__ = [
 
 
 def _require_plotly():
-    try:
-        import plotly.graph_objects as go
-    except ImportError as exc:  # pragma: no cover - optional dependency guard
-        raise ImportError(
-            optional_dependency_error(
-                package="Plotly",
-                purpose="graph_simple_cc_plot",
-                extras=("notebook", "dashboard"),
-                docs="the graphing and exporting results guides",
-            )
-        ) from exc
-    return go
+    return require_plotly(
+        purpose="graph_simple_cc_plot", docs="the graphing and exporting results guides"
+    )
 
 
 def graph_simple_cc_plot(Tc, Hc, Th, Hh):

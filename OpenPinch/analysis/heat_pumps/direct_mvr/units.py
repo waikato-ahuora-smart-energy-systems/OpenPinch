@@ -7,6 +7,9 @@ import numpy as np
 from ....domain.configuration import tol
 from ....domain.stream import Stream
 from ....domain.value import Value
+from ..common.units import (
+    enthalpy_delta_to_j_per_kg as enthalpy_delta_to_j_per_kg,
+)
 from ..common.units import to_degrees_celsius as to_degrees_celsius
 from ..common.units import to_kelvin as to_kelvin
 from ..common.units import to_kilopascal as to_kilopascal
@@ -92,15 +95,6 @@ def source_output_units(stream: Stream) -> DirectGasMVROutputUnits:
 
 def stream_value_unit(value, fallback: str) -> str:
     return str(getattr(value, "unit", None) or fallback)
-
-
-def enthalpy_delta_to_j_per_kg(
-    enthalpy_start: float,
-    enthalpy_end: float,
-    enthalpy_unit: str,
-) -> float:
-    delta = abs(float(enthalpy_start) - float(enthalpy_end))
-    return float(Value(delta, enthalpy_unit).to("J/kg").value)
 
 
 def is_finite_integer(value) -> bool:
