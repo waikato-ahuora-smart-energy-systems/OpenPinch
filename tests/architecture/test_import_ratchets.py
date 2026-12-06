@@ -311,7 +311,7 @@ PRIVATE_MODULES_OUTSIDE_THEIR_OWNER: set[tuple[str, str]] = {
     ("contracts/heat_recovery_dt_min.py", "OpenPinch.domain._validation"),
     ("contracts/hpr_load_kinks.py", "OpenPinch.domain._validation"),
     ("contracts/hpr_refrigerant_screen.py", "OpenPinch.domain._validation"),
-    ("contracts/input.py", "OpenPinch.domain._heat_exchanger"),
+    ("contracts/input.py", "OpenPinch.domain._heat_exchanger.rules"),
     ("contracts/input.py", "OpenPinch.domain._validation"),
     ("contracts/utility_placement.py", "OpenPinch.domain._validation"),
     (
@@ -322,12 +322,16 @@ PRIVATE_MODULES_OUTSIDE_THEIR_OWNER: set[tuple[str, str]] = {
 
 
 def test_no_new_private_module_is_imported_from_outside_its_owner():
+    modules = {importer for _relative, importer, _path in _sources()}
     observed = set()
     for relative, importer, path in _sources():
-        for module, _name in _imports(path):
-            owner = _private_owner(module)
+        for module, name in _imports(path):
+            # ``from parent import _module`` imports the submodule, not a name.
+            submodule = f"{module}.{name}" if name else None
+            imported = submodule if submodule in modules else module
+            owner = _private_owner(imported)
             if owner and importer != owner and not importer.startswith(owner + "."):
-                observed.add((relative, module))
+                observed.add((relative, imported))
 
     assert sorted(observed) == sorted(PRIVATE_MODULES_OUTSIDE_THEIR_OWNER)
 
