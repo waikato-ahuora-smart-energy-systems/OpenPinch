@@ -141,9 +141,9 @@ def guarded_import(name, *args, **kwargs):
 
 builtins.__import__ = guarded_import
 from OpenPinch import PinchProblem
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 
-_TargetAccessor._hpr = lambda self, **kwargs: kwargs["simulation_backend"]
+TargetAccessor._hpr = lambda self, **kwargs: kwargs["simulation_backend"]
 assert PinchProblem().target.vapour_compression_heat_pump() == "coolprop"
 assert PinchProblem().target.vapour_compression_refrigeration() == "coolprop"
 if "tespy" in sys.modules:

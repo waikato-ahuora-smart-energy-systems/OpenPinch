@@ -168,7 +168,7 @@ def _captured(monkeypatch, call):
         seen.update(kwargs)
         raise Stop
 
-    monkeypatch.setattr(target_module._TargetAccessor, "_execute", record)
+    monkeypatch.setattr(target_module.TargetAccessor, "_execute", record)
     with pytest.raises(Stop):
         call(PinchProblem("basic_pinch.json"))
 

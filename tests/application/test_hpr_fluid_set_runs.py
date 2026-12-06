@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.contracts.hpr import HPRTopologyIdentifier
 from OpenPinch.contracts.hpr_fluid_set_runs import HprFluidSetRunsResult
 from OpenPinch.contracts.hpr_refrigerant_screen import HprRefrigerantScreenResult
@@ -123,7 +123,7 @@ def calls(monkeypatch):
             hpr_total_annualized_cost=Value(1000.0 - len(observed), "$/y"),
         )
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", fake_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
     return observed
 
 
@@ -183,7 +183,7 @@ def test_failed_runs_are_recorded_and_never_best(monkeypatch):
             ),
         )
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", fake_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
 
     runs = PinchProblem().target.vapour_compression_heat_pump(
         refrigerants=_screen(SINGLE_HOT, CASCADE)
@@ -203,7 +203,7 @@ def test_no_successful_run_leaves_no_best(monkeypatch):
     def fake_hpr(self, **kwargs):
         raise RuntimeError("solver failed")
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", fake_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
 
     runs = PinchProblem().target.vapour_compression_heat_pump(
         refrigerants=_screen(SINGLE_HOT)
@@ -381,7 +381,7 @@ def _committing_hpr(succeeds):
 
 def test_an_unsuccessful_run_leaves_the_last_successful_one(monkeypatch):
     monkeypatch.setattr(
-        _TargetAccessor, "_hpr", _committing_hpr(lambda f: f == ["Ammonia"])
+        TargetAccessor, "_hpr", _committing_hpr(lambda f: f == ["Ammonia"])
     )
     problem = PinchProblem()
 
@@ -392,7 +392,7 @@ def test_an_unsuccessful_run_leaves_the_last_successful_one(monkeypatch):
 
 
 def test_no_successful_run_leaves_the_problem_as_it_was(monkeypatch):
-    monkeypatch.setattr(_TargetAccessor, "_hpr", _committing_hpr(lambda f: False))
+    monkeypatch.setattr(TargetAccessor, "_hpr", _committing_hpr(lambda f: False))
     problem = PinchProblem()
 
     problem.target.vapour_compression_heat_pump(refrigerants=_screen(SINGLE_HOT))

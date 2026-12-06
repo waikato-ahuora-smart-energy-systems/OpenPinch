@@ -6,8 +6,8 @@ import inspect
 
 from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.application.workspace import (
-    _CaseBatchAllPeriodsTargetAccessor,
-    _CaseBatchTargetAccessor,
+    CaseBatchAllPeriodsTargetAccessor,
+    CaseBatchTargetAccessor,
 )
 
 
@@ -54,10 +54,10 @@ def test_workspace_delegates_the_exact_active_case_signatures() -> None:
 
 def test_batch_signatures_are_explicit() -> None:
     selected = inspect.signature(
-        _CaseBatchTargetAccessor.heat_recovery_dt_min
+        CaseBatchTargetAccessor.heat_recovery_dt_min
     ).parameters
     all_periods = inspect.signature(
-        _CaseBatchAllPeriodsTargetAccessor.heat_recovery_dt_min
+        CaseBatchAllPeriodsTargetAccessor.heat_recovery_dt_min
     ).parameters
 
     assert tuple(selected) == ("self", "heat_recovery", "zone", "period_id")

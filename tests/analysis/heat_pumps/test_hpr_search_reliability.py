@@ -21,7 +21,7 @@ from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
 from OpenPinch.analysis.heat_pumps.performance_maps.coolprop_preflight import (
     preflight_coolprop_hpr_targeting,
 )
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.contracts.hpr import (
     HPRSearchBudget,
     HPRTargetingError,
@@ -275,11 +275,11 @@ def test_invalid_fluid_preflight_never_enters_generic_optimizer(monkeypatch) -> 
 
 def test_named_public_budget_overrides_runtime_options(monkeypatch) -> None:
     monkeypatch.setattr(
-        _TargetAccessor,
+        TargetAccessor,
         "_execute",
         lambda _self, **kwargs: kwargs,
     )
-    accessor = _TargetAccessor(SimpleNamespace())
+    accessor = TargetAccessor(SimpleNamespace())
 
     captured = accessor.carnot_heat_pump(
         options={"maximum_iterations": 9, "maximum_evaluations": 90},
@@ -302,11 +302,11 @@ def test_invalid_public_budget_fails_before_target_execution(
 ) -> None:
     calls = []
     monkeypatch.setattr(
-        _TargetAccessor,
+        TargetAccessor,
         "_execute",
         lambda _self, **kwargs: calls.append(kwargs),
     )
-    accessor = _TargetAccessor(SimpleNamespace())
+    accessor = TargetAccessor(SimpleNamespace())
 
     with pytest.raises(ValueError):
         accessor.carnot_heat_pump(**{field: value})

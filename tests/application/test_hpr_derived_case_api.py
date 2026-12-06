@@ -326,8 +326,8 @@ def test_residual_shortcut_never_retargets_process_or_hpr(solved_hpr, monkeypatc
         isothermal=2,
         options={"iteration_limit": 1, "evaluation_limit": 25},
     )
-    monkeypatch.setattr(accessor._TargetAccessor, "direct_heat_integration", unexpected)
-    monkeypatch.setattr(accessor._TargetAccessor, "utility_placement", unexpected)
+    monkeypatch.setattr(accessor.TargetAccessor, "direct_heat_integration", unexpected)
+    monkeypatch.setattr(accessor.TargetAccessor, "utility_placement", unexpected)
     assert not optimized.summary_frame().empty
     assert optimized.plot.grand_composite_curve().data
     assert optimized.period_results

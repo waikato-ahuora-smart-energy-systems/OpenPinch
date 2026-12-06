@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 import inspect
+import json
 
 import pytest
 
 from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.application._problem.accessors.target import (
-    _AllPeriodsTargetAccessor,
-    _TargetAccessor,
+    AllPeriodsTargetAccessor,
+    TargetAccessor,
 )
+from OpenPinch.resources import read_sample_case
 
 ANNOTATED_CLASSES = [
     PinchProblem,
     PinchWorkspace,
-    _TargetAccessor,
-    _AllPeriodsTargetAccessor,
+    TargetAccessor,
+    AllPeriodsTargetAccessor,
 ]
 
 
@@ -41,3 +43,26 @@ def _unannotated(cls) -> list[str]:
 @pytest.mark.parametrize("cls", ANNOTATED_CLASSES, ids=lambda cls: cls.__name__)
 def test_every_public_member_has_a_return_annotation(cls):
     assert _unannotated(cls) == []
+
+
+def test_the_objects_users_receive_have_public_class_names():
+    # ``problem.design`` keeps its private name until the design accessor
+    # is annotated.
+    problem = PinchProblem()
+    workspace = PinchWorkspace()
+    workspace.load(json.loads(read_sample_case("basic_pinch.json")), case_name="a")
+    batch = workspace.cases(["a"])
+    received = [
+        problem.target,
+        problem.target.all_periods,
+        problem.plot,
+        problem.components,
+        batch,
+        batch.target,
+        batch.target.all_periods,
+        batch.design,
+    ]
+
+    assert [
+        type(item).__name__ for item in received if type(item).__name__[0] == "_"
+    ] == []

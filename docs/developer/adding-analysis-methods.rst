@@ -113,13 +113,13 @@ Contribution checklist
    stay in scratch state.
 7. **Expose the method on the accessors.** The example has explicit methods
    because their signatures are keyword-only:
-   ``_TargetAccessor.heat_recovery_dt_min`` and
-   ``_AllPeriodsTargetAccessor.heat_recovery_dt_min`` in
+   ``TargetAccessor.heat_recovery_dt_min`` and
+   ``AllPeriodsTargetAccessor.heat_recovery_dt_min`` in
    ``application/_problem/accessors/target.py``, and
-   ``_CaseBatchTargetAccessor.heat_recovery_dt_min`` and
-   ``_CaseBatchAllPeriodsTargetAccessor.heat_recovery_dt_min`` in
+   ``CaseBatchTargetAccessor.heat_recovery_dt_min`` and
+   ``CaseBatchAllPeriodsTargetAccessor.heat_recovery_dt_min`` in
    ``application/workspace.py``. ``PinchWorkspace`` has its own active-case
-   method with the same name. ``_TargetAccessor`` methods are always written
+   method with the same name. ``TargetAccessor`` methods are always written
    out. For the all-period and workspace batch accessors,
    ``install_catalog_forwarders`` adds a ``**kwargs`` forwarder for every
    catalog name that the class does not define, so a method with a plain

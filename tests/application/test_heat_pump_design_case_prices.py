@@ -24,14 +24,14 @@ pytestmark = pytest.mark.carnot_lift_unlimited
 
 def _options_asked(monkeypatch, problem, **case):
     asked = {}
-    original = target_accessor._TargetAccessor.heat_pump_and_refrigeration
+    original = target_accessor.TargetAccessor.heat_pump_and_refrigeration
 
     def recording(self, *args, **kwargs):
         asked.update(kwargs.get("options") or {})
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(
-        target_accessor._TargetAccessor, "heat_pump_and_refrigeration", recording
+        target_accessor.TargetAccessor, "heat_pump_and_refrigeration", recording
     )
     heat_pump_design_case(
         problem,

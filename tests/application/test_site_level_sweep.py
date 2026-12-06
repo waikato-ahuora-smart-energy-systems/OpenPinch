@@ -182,7 +182,7 @@ def test_a_placed_case_keeps_the_utility_that_rejects_to_ambient(monkeypatch):
     ]
     placed = PinchProblem(source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
 
@@ -214,7 +214,7 @@ def test_a_placed_case_keeps_each_periods_ambient_sink(monkeypatch):
     ]
     placed = PinchProblem(placed_source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
 
@@ -246,7 +246,7 @@ def test_an_ambient_sink_given_as_both_is_kept_as_a_cold_utility(monkeypatch):
     ]
     placed = PinchProblem(placed_source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
 
@@ -278,7 +278,7 @@ def test_a_both_sink_standing_in_for_a_fallback_cooler_is_kept_cold(monkeypatch)
     ]
     placed = PinchProblem(placed_source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(
         site_levels,
@@ -312,7 +312,7 @@ def test_an_ambient_sink_named_as_a_placed_level_is_refused(monkeypatch):
     ]
     placed = PinchProblem(placed_source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
 
