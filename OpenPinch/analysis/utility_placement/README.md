@@ -1,7 +1,7 @@
 # Utility Placement
 
 ## Overview
-A pure model for choosing the supply temperatures and spans of utility levels so that total entropy generation is minimised across weighted periods. A request and template blueprints are normalised, combined with a detached numerical context into a bounded decision vector, searched through `OpenPinch/optimisation`, and the best candidates are replayed canonically. Request and result types live in `OpenPinch/contracts/utility_placement.py`; `OpenPinch/application/utility_placement.py` builds the context from a live problem and imports `profiles.py` and `replay.py` from here.
+A pure model for choosing the supply temperatures and spans of utility levels so that total entropy generation is minimised across weighted periods. A request and template blueprints are normalised, combined with a detached numerical context into a bounded decision vector, searched through `OpenPinch/optimisation`, and the best candidates are replayed canonically. Request and result types live in `OpenPinch/contracts/utility_placement.py`; `OpenPinch/application/utility_placement.py` targets isolated copies of a live problem and builds the context from them with `profiles.py` and `replay.py` from here.
 
 ## Interface
 - `optimise_utility_placement` (`service.py`): build the model, optimise, replay and assemble a `UtilityPlacementResult`, converting temperatures back to the request's units.
@@ -18,7 +18,7 @@ A pure model for choosing the supply temperatures and spans of utility levels so
 - `build_aggregate_composite`, `placement_utility_collections`, `allocation_result`, `allocate_from_aggregate_profiles`, `PreparedAggregateComposite` (`replay.py`): replay against prepared Total Site profiles.
 - `INTERNAL_TEMPERATURE`, `INTERNAL_TEMPERATURE_DIFFERENCE`, `convert_to_request_units` (`units.py`): internal units and result conversion.
 - `UtilityPlacementError` and its subclasses (`errors.py`): typed failures carrying a code and JSON-safe context.
-- `profiles.py` has only underscore-prefixed helpers (`_load_profiles`, `_calibrate_profile`, `_process_entropy_slices`, `_coordinate_bounds`, `_finite_tuple`), which `replay.py` and the application layer import.
+- `target_snapshot` (`profiles.py`): a solved target's `PlacementTargetSnapshot` (shifted and real temperatures and composites, load profiles scaled to the exact residual duties, pinch indices, the zone's entropy slices) and its residual hot and cold duties; the application layer builds each period's context with it. `load_profiles`, `calibrate_profile`, `process_entropy_slices`, `coordinate_bounds`, `finite_tuple` (`profiles.py`): the helpers behind it, which `replay.py` and the application layer also use.
 - Subdirectories: none.
 
 ## Invariants

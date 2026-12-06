@@ -95,7 +95,7 @@ def _prepared_profile_source(
 def _direct_target_with_prepared_profile(source: dict):
     problem = PinchProblem(source, project_name="Site")
     zone = problem.master_zone.get_subzone("Area")
-    profile = direct._prepare_direct_integration_profile(zone, {"period_id": "0"})
+    profile = direct.prepare_direct_integration_profile(zone, {"period_id": "0"})
     fresh = direct.compute_direct_integration_targets(
         deepcopy(zone),
         {"period_id": "0"},
@@ -111,11 +111,11 @@ def _direct_target_with_prepared_profile(source: dict):
 def _cached_utility_duties(source: dict):
     problem = PinchProblem(source, project_name="Site")
     zone = problem.master_zone.get_subzone("Area")
-    raw_profile = direct._prepare_direct_integration_profile(
+    raw_profile = direct.prepare_direct_integration_profile(
         zone,
         {"period_id": "0"},
     )
-    load_profile = direct._prepare_utility_load_profile(
+    load_profile = direct.prepare_utility_load_profile(
         zone,
         raw_profile,
     )

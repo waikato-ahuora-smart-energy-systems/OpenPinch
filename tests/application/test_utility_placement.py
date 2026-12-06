@@ -359,7 +359,7 @@ def test_total_site_completed_process_profiles_are_prepared_once(monkeypatch) ->
     model = build_utility_placement_model(request, blueprints, context.envelope)
     placement = decode_placement(model, model.initial_points[0])
     calls = []
-    original = placement_application._prepare_utility_load_profile
+    original = placement_application.prepare_utility_load_profile
 
     def counted(*args, **kwargs):
         calls.append(args[0].address)
@@ -367,7 +367,7 @@ def test_total_site_completed_process_profiles_are_prepared_once(monkeypatch) ->
 
     monkeypatch.setattr(
         placement_application,
-        "_prepare_utility_load_profile",
+        "prepare_utility_load_profile",
         counted,
     )
     adapter = placement_application._ExactTargetReplayAdapter(
@@ -504,17 +504,17 @@ def test_profile_extraction_recovers_from_non_finite_separated_columns(
         separated,
     )
 
-    assert placement_profiles._load_profiles(table) == (
+    assert placement_profiles.load_profiles(table) == (
         (3.0, 0.0),
         (0.0, 4.0),
     )
 
 
 def test_profile_calibration_handles_empty_and_unrepresentable_profiles() -> None:
-    assert placement_application._calibrate_profile((), residual_duty=0.0) == ()
+    assert placement_profiles.calibrate_profile((), residual_duty=0.0) == ()
 
     with pytest.raises(Exception, match="cannot represent"):
-        placement_application._calibrate_profile((), residual_duty=1.0)
+        placement_profiles.calibrate_profile((), residual_duty=1.0)
 
 
 def test_process_entropy_extraction_skips_inactive_and_zero_duty_streams() -> None:
@@ -532,7 +532,7 @@ def test_process_entropy_extraction_skips_inactive_and_zero_duty_streams() -> No
         cold_streams=(),
     )
 
-    assert placement_application._process_entropy_slices(zone, 0) == ()
+    assert placement_profiles.process_entropy_slices(zone, 0) == ()
 
 
 def test_process_entropy_extraction_rejects_missing_physical_input() -> None:
@@ -547,7 +547,7 @@ def test_process_entropy_extraction_rejects_missing_physical_input() -> None:
     zone = SimpleNamespace(hot_streams=(incomplete,), cold_streams=())
 
     with pytest.raises(Exception, match="requires temperatures and duty"):
-        placement_application._process_entropy_slices(zone, 0)
+        placement_profiles.process_entropy_slices(zone, 0)
 
 
 def test_coordinate_bounds_include_sensible_temperature_span() -> None:
@@ -557,7 +557,7 @@ def test_coordinate_bounds_include_sensible_temperature_span() -> None:
     )
     blueprints = placement_application.prepare_template_blueprints(request)
 
-    bounds = placement_application._coordinate_bounds(
+    bounds = placement_profiles.coordinate_bounds(
         request,
         blueprints,
         (50.0, 100.0),
@@ -583,7 +583,7 @@ def test_coordinate_bounds_cover_the_process_temperature_envelope() -> None:
     blueprints = placement_application.prepare_template_blueprints(request)
     temperatures = (180.0, 100.0, 20.0)
 
-    bounds = placement_application._coordinate_bounds(
+    bounds = placement_profiles.coordinate_bounds(
         request,
         blueprints,
         temperatures,
@@ -619,7 +619,7 @@ def test_coordinate_bounds_cover_generated_residual_profile_support(envelope) ->
     )
     blueprints = placement_application.prepare_template_blueprints(request)
 
-    bounds = placement_application._coordinate_bounds(
+    bounds = placement_profiles.coordinate_bounds(
         request,
         blueprints,
         temperatures,

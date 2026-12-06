@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING
 from pint.errors import PintError
 
 from ..analysis.targeting.direct import (
-    _prepare_direct_integration_profile,
-    _prepare_utility_load_profile,
-    _PreparedDirectIntegrationProfile,
-    _PreparedUtilityLoadProfile,
+    PreparedDirectIntegrationProfile,
+    PreparedUtilityLoadProfile,
+    prepare_direct_integration_profile,
+    prepare_utility_load_profile,
 )
 from ..analysis.utility_placement.allocation import (
     AllocationAdapterResult,
@@ -34,11 +34,9 @@ from ..analysis.utility_placement.normalization import (
     prepare_template_blueprints,
 )
 from ..analysis.utility_placement.profiles import (
-    _calibrate_profile,
-    _coordinate_bounds,
-    _finite_tuple,
-    _load_profiles,
-    _process_entropy_slices,
+    coordinate_bounds,
+    load_profiles,
+    target_snapshot,
 )
 from ..analysis.utility_placement.replay import (
     PreparedAggregateComposite,
@@ -641,51 +639,12 @@ def _snapshot_from_target(
             message="Requested utility-placement zone is not available.",
             details=(("zone", request.zone),),
         )
-    shifted = target.pt
-    real = getattr(target, "pt_real", None) or shifted
-    shifted_temperatures = _finite_tuple(shifted[ProblemTableLabel.T])
-    real_temperatures = _finite_tuple(real[ProblemTableLabel.T])
-    pinch_label = ProblemTableLabel.H_NET_A
-    if not all(
-        math.isfinite(float(value)) for value in shifted[ProblemTableLabel.H_NET_A]
-    ):
-        pinch_label = ProblemTableLabel.H_NET
-    if scope is not UtilityPlacementBaseTarget.DIRECT:
-        pinch_label = ProblemTableLabel.H_NET_UT
-    hot_pinch, cold_pinch, *_ = shifted.pinch_idx(pinch_label)
-    residual_hot_duty = float(get_scalar_value(target.hot_utility_target))
-    residual_cold_duty = float(get_scalar_value(target.cold_utility_target))
-    hot_profile, cold_profile = _load_profiles(
-        shifted,
-        net_label=(
-            ProblemTableLabel.H_NET_UT
-            if scope is not UtilityPlacementBaseTarget.DIRECT
-            else None
-        ),
+    return target_snapshot(
+        target,
+        scope=scope,
+        zone=analysis_zone,
+        period_idx=isolated.period_ids[period_id],
     )
-    hot_profile = _calibrate_profile(
-        hot_profile,
-        residual_duty=residual_hot_duty,
-    )
-    cold_profile = _calibrate_profile(
-        cold_profile,
-        residual_duty=residual_cold_duty,
-    )
-    snapshot = PlacementTargetSnapshot(
-        shifted_temperatures=shifted_temperatures,
-        real_temperatures=real_temperatures,
-        hot_load_profile=hot_profile,
-        cold_load_profile=cold_profile,
-        real_hot_composite=_finite_tuple(real[ProblemTableLabel.H_HOT]),
-        real_cold_composite=_finite_tuple(real[ProblemTableLabel.H_COLD]),
-        hot_pinch_index=int(hot_pinch),
-        cold_pinch_index=int(cold_pinch),
-        entropy_slices=_process_entropy_slices(
-            analysis_zone,
-            isolated.period_ids[period_id],
-        ),
-    )
-    return snapshot, residual_hot_duty, residual_cold_duty
 
 
 def _bound_supports(isolated, request, scope, target, snapshot):
@@ -705,7 +664,7 @@ def _bound_supports(isolated, request, scope, target, snapshot):
         or residual_basis(isolated) is not None
     ):
         return snapshot.hot_load_profile, snapshot.cold_load_profile
-    return _load_profiles(target.pt)
+    return load_profiles(target.pt)
 
 
 def _period_weight(problem: "PinchProblem", period_id: str) -> float:
@@ -758,7 +717,7 @@ def _extract_period(
             for limit in request.maximum_duties
         ),
         fallback_temperature_span=request.options.default_isothermal_span.value,
-        coordinate_bounds=_coordinate_bounds(
+        coordinate_bounds=coordinate_bounds(
             request,
             blueprints,
             snapshot.shifted_temperatures,
@@ -956,14 +915,14 @@ class _ExactTargetReplayAdapter:
 
     def _prepare_direct_profiles(
         self,
-    ) -> dict[tuple[str, str], _PreparedDirectIntegrationProfile]:
+    ) -> dict[tuple[str, str], PreparedDirectIntegrationProfile]:
         profiles = {}
         for period_id in self.request.period_ids:
             args = {"period_id": period_id}
             for address in self._direct_profile_addresses():
                 zone = self._prepared_problem._master_zone.get_subzone(address)
                 profiles[(period_id, zone.address)] = (
-                    _prepare_direct_integration_profile(zone, args)
+                    prepare_direct_integration_profile(zone, args)
                 )
         return profiles
 
@@ -976,12 +935,12 @@ class _ExactTargetReplayAdapter:
 
     def _prepare_aggregate_profiles(
         self,
-    ) -> dict[tuple[str, str], _PreparedUtilityLoadProfile]:
+    ) -> dict[tuple[str, str], PreparedUtilityLoadProfile]:
         profiles = {}
         for period_id in self.request.period_ids:
             for address in self._aggregate_profile_addresses():
                 zone = self._prepared_problem._master_zone.get_subzone(address)
-                profiles[(period_id, address)] = _prepare_utility_load_profile(
+                profiles[(period_id, address)] = prepare_utility_load_profile(
                     zone,
                     self._prepared_profiles[(period_id, address)],
                 )
