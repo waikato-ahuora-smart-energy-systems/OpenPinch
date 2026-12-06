@@ -392,9 +392,11 @@ def test_the_all_period_fit_runs_with_the_calls_settings(monkeypatch):
 
     monkeypatch.setattr(_DesignAccessor, "_optimise_duties", capture)
     raw, cip = "Process A.Raw Milk", "Process A.CIP Water"
+    # A designed network (it records its method); one written by hand holds
+    # only the 0.1 K guard.
     network = HeatExchangerNetwork.from_structure(
         recovery=[(raw, cip, 1)], stage_count=1
-    )
+    ).model_copy(update={"method": "pinch_design_method"})
 
     _two_period_problem().design._fit_to_all_periods(
         network,
@@ -513,7 +515,7 @@ def test_a_fitted_networks_json_rates_at_its_dt_cont_multiplier():
     assert rated.total_annual_cost == pytest.approx(network.total_annual_cost, rel=1e-6)
 
 
-def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_1_k(
+def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_the_guard(
     monkeypatch,
 ):
     from OpenPinch.application._problem.accessors.design import _DesignAccessor
@@ -525,20 +527,23 @@ def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_1_k(
         calls.append(problem_approach)
         if problem_approach:
             raise RuntimeError("infeasible in period peak")
-        return "fitted at 1 K"
+        return "fitted at the guard"
 
     monkeypatch.setattr(_DesignAccessor, "_optimise_duties", fit)
     network = HeatExchangerNetwork.from_structure(
         recovery=[("Process A.Raw Milk", "Process A.CIP Water", 1)], stage_count=1
-    )
+    ).model_copy(update={"method": "pinch_design_method"})
 
+    # One guard value: the fit falls back to 0.1 K, not 1 K (decided
+    # 2026-12-01, review finding 43), and its warning says so.
     with pytest.warns(
         UserWarning,
-        match="approach the network was designed to.*infeasible in period peak",
+        match="approach the network was designed to.*infeasible in period peak.*"
+        "fitted at 0.1 K",
     ):
         result = _two_period_problem().design._fit_to_all_periods(network)
 
-    assert result == "fitted at 1 K"
+    assert result == "fitted at the guard"
     assert calls == [True, False]
 
 

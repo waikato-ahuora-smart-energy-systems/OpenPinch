@@ -14,7 +14,7 @@ import pytest
 
 from OpenPinch import PinchProblem
 from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
-    EXISTING,
+    designed_existing,
     levels_problem,
     solvers_available,
 )
@@ -37,8 +37,8 @@ def _two_periods() -> PinchProblem:
 @pytest.mark.solver
 @pytest.mark.skipif(not solvers_available(), reason="needs ipopt")
 def test_a_retrofit_of_two_periods_runs_its_heat_pump_in_each():
-    result = _two_periods().design.retrofit(
-        EXISTING,
+    result = (problem := _two_periods()).design.retrofit(
+        designed_existing(problem),
         max_modifications=1,
         heat_pump_cycle="carnot",
         heat_pump_cost=100.0,

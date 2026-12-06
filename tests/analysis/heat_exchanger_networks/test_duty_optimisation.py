@@ -152,7 +152,8 @@ def test_cost_objective_defaults_to_feasibility_approach() -> None:
     request = _request(objective="cost")
 
     assert request.minimisation_goal == "total cost"
-    assert request.min_approach_temperature == DEFAULT_FEASIBILITY_APPROACH == 1.0
+    # The one 0.1 K guard (decided 2026-12-01, review finding 43).
+    assert request.min_approach_temperature == DEFAULT_FEASIBILITY_APPROACH == 0.1
     assert (
         _request(objective="cost", min_approach_temperature=3).min_approach_temperature
         == 3.0
@@ -663,8 +664,8 @@ def test_small_case_objectives_are_feasible_and_consistent(scipy_backend) -> Non
     assert utility.total_heat_recovery == pytest.approx(200.0, abs=0.5)
     assert utility.total_hot_utility == pytest.approx(800.0, abs=0.5)
     assert _min_approach(utility.selected_network) >= 10.0 - 1e-3
-    # A 1 K approach lets recovery rise and must not cost more.
-    assert _min_approach(cost.selected_network) >= 1.0 - 1e-3
+    # The 0.1 K guard lets recovery rise and must not cost more.
+    assert _min_approach(cost.selected_network) >= DEFAULT_FEASIBILITY_APPROACH - 1e-3
     assert cost.selected_network.total_annual_cost <= (
         utility.selected_network.total_annual_cost + 1.0
     )
@@ -1307,7 +1308,7 @@ def test_service_runs_one_recorded_task_through_executor() -> None:
 
     (task,) = executor.executed_tasks
     assert task.settings["duty_objective"] == "cost"
-    assert task.settings["min_approach_temperature"] == 1.0
+    assert task.settings["min_approach_temperature"] == DEFAULT_FEASIBILITY_APPROACH
     assert task.stage_count == 2
     assert result.task_id == task.task_id
     assert problem.results.design.task_id == task.task_id
@@ -1577,7 +1578,9 @@ def test_live_solver_runs_cheaper_utility_first() -> None:
     exchangers = {e.exchanger_id: e for e in view.selected_network.exchangers}
     lps_state = exchangers["lps"].period_states[0]
     assert lps_state.active
-    assert lps_state.sink_outlet_temperature <= 600.0 - 1.0 + 1e-2
+    assert (
+        lps_state.sink_outlet_temperature <= 600.0 - DEFAULT_FEASIBILITY_APPROACH + 1e-2
+    )
     assert view.total_hot_utility == pytest.approx(
         1000.0 - view.total_heat_recovery, abs=1.0
     )
@@ -2444,11 +2447,19 @@ def test_the_retrofit_goal_reports_how_far_its_rating_outruns_verification() -> 
     )
     assert expected > 1.0
     assert model.rating_allowances[("recovery", 0)] == pytest.approx(expected)
-    assert all(
-        value == pytest.approx(1.0)
-        for (side, _index), value in model.rating_allowances.items()
-        if side == "utility"
-    )
+    # A unit with no design point is capped on the cube-root mean, a little
+    # over the exact one, so verification allows it that ratio (at least 1).
+    for index, result in enumerate(model.utility_results):
+        state = result.periods[0]
+        if not state.active or state.duty <= 0.0:
+            continue
+        theta_1, theta_2 = (max(float(t), 1e-6) for t in state.approach)
+        ratio = fixed_model.cube_root_lmtd(theta_1, theta_2) / fixed_model.exact_lmtd(
+            theta_1, theta_2
+        )
+        assert model.rating_allowances[("utility", index)] == pytest.approx(
+            max(1.0, ratio)
+        )
 
 
 def _sliced_payload() -> dict:

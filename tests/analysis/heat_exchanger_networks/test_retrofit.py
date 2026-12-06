@@ -793,17 +793,23 @@ def _captured_settings(monkeypatch, **kwargs):
         raise RuntimeError("captured")
 
     monkeypatch.setattr(search, "run_retrofit_search", capture)
+    existing = kwargs.pop("existing", None) or _existing_network()
     with pytest.raises(RuntimeError, match="captured"):
-        _case_problem().design.retrofit(_existing_network(), **kwargs)
+        _case_problem().design.retrofit(existing, **kwargs)
     return captured["settings"]
 
 
-def test_a_retrofit_approach_defaults_to_the_cases_minimum_approach(monkeypatch):
-    """No approach given leaves each match the sum of its streams'
-    temperature contributions (``None``), not a 1 K default that let new
-    matches recover heat the design basis rules out, nor twice the master
-    zone's dt_cont, which overrides per-stream values."""
-    assert _captured_settings(monkeypatch).approach is None
+def test_a_retrofit_approach_defaults_to_the_networks_rule(monkeypatch):
+    """A designed network keeps each match at the sum of its streams'
+    temperature contributions (``None``), not a fixed default, nor twice the
+    master zone's dt_cont, which overrides per-stream values. A network that
+    records no design rule (written by hand) is retrofitted by area alone,
+    every unit, new ones included, held only to the 0.1 K guard ("Everything
+    by area", decided 2026-12-01, review finding 43)."""
+    designed = _existing_network().model_copy(update={"method": "pinch_design_method"})
+
+    assert _captured_settings(monkeypatch).approach == pytest.approx(0.1)
+    assert _captured_settings(monkeypatch, existing=designed).approach is None
     assert _captured_settings(
         monkeypatch, min_approach_temperature=4.0
     ).approach == pytest.approx(4.0)

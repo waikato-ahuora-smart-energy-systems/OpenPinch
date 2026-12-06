@@ -87,8 +87,11 @@ DUTY_OBJECTIVE_GOALS: dict[str, str] = {
     "cost": "total cost",
     "rating": "rating",
 }
-DEFAULT_FEASIBILITY_APPROACH = 1.0
-"""Minimum approach (K) imposed by the ``"cost"`` objective when none is given."""
+DEFAULT_FEASIBILITY_APPROACH = 0.1
+"""The guard (K): the minimum approach of the ``"cost"`` and ``"rating"``
+objectives when none is given, of a network that records no design rule, and
+of a fit that cannot hold the design approach. Areas, not an approach rule,
+then limit the network (decided 2026-12-01, review finding 43)."""
 
 _METHOD = HeatExchangerNetworkDesignMethod.NetworkEvolution
 
@@ -109,6 +112,8 @@ class DutyOptimisationRequest:
     # The dt_cont multiplier the contributions are scaled by (the network's
     # own); None is the reference multiplier.
     dt_cont_multiplier: float | None = None
+    # "rating" only: the share each installed area is widened by.
+    area_tolerance: float = 0.0
 
     @property
     def minimisation_goal(self) -> str:
@@ -125,6 +130,7 @@ class DutyOptimisationRequest:
             ),
             "max_hot_utility": self.max_hot_utility,
             "max_cold_utility": self.max_cold_utility,
+            "area_tolerance": self.area_tolerance,
         }
 
 
@@ -139,6 +145,7 @@ def build_duty_optimisation_request(
     problem_approach: bool = False,
     level_targets: Mapping[str, Sequence[float]] | None = None,
     dt_cont_multiplier: float | None = None,
+    area_tolerance: float | None = None,
 ) -> DutyOptimisationRequest:
     """Validate public arguments without touching the problem or a solver.
 
@@ -160,6 +167,11 @@ def build_duty_optimisation_request(
     per_exchanger = _exchanger_approaches(network, exchanger_approach_temperatures)
     hot_cap = _optional_non_negative(max_hot_utility, "max_hot_utility")
     cold_cap = _optional_non_negative(max_cold_utility, "max_cold_utility")
+    tolerance = _optional_non_negative(area_tolerance, "area_tolerance")
+    if tolerance and objective != "rating":
+        raise ValueError(
+            "area_tolerance widens the installed areas of the 'rating' objective only."
+        )
 
     if objective == "area" and hot_cap is None and cold_cap is None:
         raise ValueError(
@@ -214,6 +226,7 @@ def build_duty_optimisation_request(
             }
         ),
         dt_cont_multiplier=dt_cont_multiplier,
+        area_tolerance=float(tolerance or 0.0),
     )
 
 
@@ -392,6 +405,7 @@ def fixed_network_structure(
             recovery_idle=recovery_idle,
             utility_design_points=utility_points,
             level_holds=level_holds,
+            area_tolerance=float(request.area_tolerance),
         ),
         positions=tuple(positions),
         slots=tuple(slots),
@@ -876,6 +890,7 @@ def heat_exchanger_network_duty_optimisation_service(
     problem_approach: bool = False,
     level_targets: Mapping[str, Sequence[float]] | None = None,
     dt_cont_multiplier: float | None = None,
+    area_tolerance: float | None = None,
 ) -> HeatExchangerNetworkSynthesisResult:
     """Optimise exchanger duties on a fixed, user-defined network structure."""
 
@@ -889,6 +904,7 @@ def heat_exchanger_network_duty_optimisation_service(
         problem_approach=problem_approach,
         level_targets=level_targets,
         dt_cont_multiplier=dt_cont_multiplier,
+        area_tolerance=area_tolerance,
     )
     target_output, settings = prepare_service_context(
         problem,

@@ -1674,6 +1674,18 @@ def chen_lmtd(theta_1, theta_2):
     return (theta_1 * theta_2 * (theta_1 + theta_2) / 2 + _AREA_SMOOTHING) ** (1 / 3)
 
 
+def cube_root_lmtd(theta_1, theta_2):
+    """Underwood's cube-root mean ``((theta_1**(1/3) + theta_2**(1/3)) / 2)**3``.
+
+    Closer to the exact LMTD than Chen's for uneven ends: at end approaches
+    20 K and 1 K it is 1.0 % over the exact 6.342 K where Chen's is 6.3 %
+    under. An installed-area cap with no design point to calibrate it uses
+    this (review finding 43).
+    """
+
+    return ((theta_1 ** (1 / 3) + theta_2 ** (1 / 3)) / 2) ** 3
+
+
 def _unit_terms(owner, side: str, index: int):
     """One unit's duty, U and end approaches in every period."""
 
@@ -1756,11 +1768,13 @@ def _cap_installed(
     """The unit's duty in every period fits ``capacity`` (an area).
 
     Returns each period's cap with its slope in area, as ``(constraint,
-    factor, thetas)``: the cap's left side grows by ``factor *
-    chen_lmtd(*thetas)`` per m2. A period with a slice area (``slices``,
-    from ``_slice_area``) caps that area times its design factor instead,
-    ``capacity >= factor * slices[n]`` (``_slice_factor`` of ``unit``, a
-    ``(side, index)``), returned with ``thetas`` ``None``.
+    factor, thetas, mean)``: the cap's left side grows by ``factor *
+    mean(*thetas)`` per m2. ``mean`` is Chen's LMTD where a design point
+    calibrates the factor to the exact mean there, and the cube-root mean
+    (``cube_root_lmtd``) where none does. A period with a slice area
+    (``slices``, from ``_slice_area``) caps that area times its design factor
+    instead, ``capacity >= factor * slices[n]`` (``_slice_factor`` of
+    ``unit``, a ``(side, index)``), returned with ``thetas`` ``None``.
     """
 
     caps = []
@@ -1770,14 +1784,25 @@ def _cap_installed(
             factor = (
                 1.0 if unit is None else _slice_factor(owner, unit, n, design.get(n))
             )
-            caps.append((owner._at_least(capacity, factor * sliced), factor, None))
+            caps.append(
+                (owner._at_least(capacity, factor * sliced), factor, None, chen_lmtd)
+            )
             continue
-        factor = _design_factor(design.get(n), coefficients[n]) * coefficients[n]
-        constraint = owner._at_least(
-            capacity * factor * chen_lmtd(*thetas[n]), duties[n]
-        )
-        caps.append((constraint, factor, thetas[n]))
+        point = design.get(n)
+        mean = chen_lmtd if _calibrates(point) else cube_root_lmtd
+        factor = _design_factor(point, coefficients[n]) * coefficients[n]
+        constraint = owner._at_least(capacity * factor * mean(*thetas[n]), duties[n])
+        caps.append((constraint, factor, thetas[n], mean))
     return caps
+
+
+def _calibrates(point) -> bool:
+    """Whether a design point sets a cap's factor (``_design_factor``)."""
+
+    if point is None:
+        return False
+    duty, theta_1, theta_2 = point[:3]
+    return duty > 0.0 and min(theta_1, theta_2) > 0.0
 
 
 def _common_areas(owner) -> None:
@@ -1803,6 +1828,11 @@ def _installed_areas(owner) -> None:
     """Each exchanger's installed area caps its duty in every period."""
 
     owner.rating_terms = {}
+    # A rating's ``area_tolerance`` widens every installed area, as a
+    # retrofit's does its existing units'.
+    widen = (1.0 + _RATING_SLACK) * (
+        1.0 + float(getattr(owner.spec, "area_tolerance", 0.0) or 0.0)
+    )
 
     def installed(side, areas, points, count):
         fixed = []
@@ -1811,7 +1841,7 @@ def _installed_areas(owner) -> None:
             area = float(areas[e])
             caps = _cap_installed(
                 owner,
-                area * (1.0 + _RATING_SLACK),
+                area * widen,
                 points.get(e, {}),
                 *_unit_terms(owner, side, e),
                 slices=[
@@ -1823,7 +1853,7 @@ def _installed_areas(owner) -> None:
             # Per period, the cap's factor per m2 and end approaches, to
             # compare with verification's exact sizing (``rating_allowances``).
             owner.rating_terms[(side, e)] = [
-                (factor, thetas) for _constraint, factor, thetas in caps
+                (factor, thetas, mean) for _constraint, factor, thetas, mean in caps
             ]
             fixed.append(area)
         return fixed
@@ -1887,7 +1917,7 @@ def _retrofit_areas(owner) -> None:
         # Per period, the cap's factor per m2 (design calibration times U)
         # and end approaches, to compare with verification's sizing.
         owner.rating_terms[(side, index)] = [
-            (factor, thetas) for _constraint, factor, thetas in caps
+            (factor, thetas, mean) for _constraint, factor, thetas, mean in caps
         ]
         # The value of installed area counts its widening and enhancement. A
         # slice cap (``thetas`` ``None``) holds its factor on the slices'
@@ -1897,8 +1927,9 @@ def _retrofit_areas(owner) -> None:
                 constraint,
                 (1.0 if thetas is None else factor) * widen * enhancement,
                 thetas,
+                mean,
             )
-            for constraint, factor, thetas in caps
+            for constraint, factor, thetas, mean in caps
         ]
         return installed, added
 
@@ -2320,7 +2351,7 @@ def _area_values(owner) -> dict[tuple[str, int], float] | None:
     values = {}
     for key, caps in owner.area_caps.items():
         total = 0.0
-        for constraint, factor, thetas in caps:
+        for constraint, factor, thetas, mean in caps:
             dual = read(constraint)
             if dual is None:
                 return None
@@ -2328,7 +2359,7 @@ def _area_values(owner) -> dict[tuple[str, int], float] | None:
                 total += abs(dual) * float(factor)
                 continue
             theta_1, theta_2 = (max(_numeric(t), 1e-6) for t in thetas)
-            total += abs(dual) * float(factor) * chen_lmtd(theta_1, theta_2)
+            total += abs(dual) * float(factor) * mean(theta_1, theta_2)
         values[key] = total
     return values
 
@@ -2338,18 +2369,26 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
     installed unit, keyed ``(side, index)``: the largest, over its active
     periods, of the required area verification sizes (exact LMTD, or summed
     slice areas) over the area the cap needs at that duty (duty over the
-    cap's factor and Chen LMTD), at least 1. Off its design point the cap's
+    cap's factor and mean), at least 1, times a rating's area tolerance
+    widening. Off its design point the cap's
     calibration and Chen's LMTD let an installed area carry more duty than
     exact sizing allows. A cap on slices (``thetas`` ``None``) needs the
     reported slices' areas at Chen's LMTD, times its factor."""
 
     allowances = {}
+    # A rating's caps hold the installed areas widened by its area tolerance
+    # (a retrofit judges its widening apart).
+    widen = 1.0
+    if getattr(owner, "minimisation_goal", None) == "rating":
+        widen += float(getattr(owner.spec, "area_tolerance", 0.0) or 0.0)
     for (side, index), terms in owner.rating_terms.items():
         results = (
             owner.recovery_results if side == "recovery" else owner.utility_results
         )
         worst = 1.0
-        for (factor, thetas), period in zip(terms, results[index].periods, strict=True):
+        for (factor, thetas, mean), period in zip(
+            terms, results[index].periods, strict=True
+        ):
             if not period.active or period.duty <= 0.0:
                 continue
             if thetas is None:
@@ -2358,9 +2397,9 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
                     worst = max(worst, period.required_area / capped)
                 continue
             theta_1, theta_2 = (max(float(t), 1e-6) for t in period.approach)
-            capped = period.duty / (float(factor) * chen_lmtd(theta_1, theta_2))
+            capped = period.duty / (float(factor) * mean(theta_1, theta_2))
             worst = max(worst, period.required_area / capped)
-        allowances[(side, index)] = worst
+        allowances[(side, index)] = worst * widen
     return allowances
 
 
