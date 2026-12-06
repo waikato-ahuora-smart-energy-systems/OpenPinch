@@ -24,4 +24,24 @@ def optional_dependency_error(
     )
 
 
-__all__ = ["optional_dependency_error"]
+def require_plotly(*, purpose: str, docs: str | None = None):
+    """Return ``plotly.graph_objects``, or raise ``ImportError`` naming the extras.
+
+    ``purpose`` and ``docs`` say what the caller needs Plotly for and where it
+    is described.
+    """
+    try:
+        import plotly.graph_objects as go
+    except ImportError as exc:  # pragma: no cover - optional dependency guard
+        raise ImportError(
+            optional_dependency_error(
+                package="Plotly",
+                purpose=purpose,
+                extras=("notebook", "dashboard"),
+                docs=docs,
+            )
+        ) from exc
+    return go
+
+
+__all__ = ["optional_dependency_error", "require_plotly"]

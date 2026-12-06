@@ -571,6 +571,14 @@ Results and JSON
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- Helpers with identical copies have one definition: the Plotly guard
+  (``require_plotly`` in ``adapters/optional_dependencies.py``, used by the
+  heat pump plots and both presentation graph modules, each with its own
+  message), ``enthalpy_delta_to_j_per_kg`` (``analysis/heat_pumps/common/units.py``)
+  and the HPR search budget (``hpr_search_budget`` in the multiperiod
+  preparation module, which the heat pump service imports). The two
+  ``stage_mass_flow`` helpers stay apart: the direct MVR one uses a stage's
+  explicit mass flow and the process MVR one does not.
 - Eighteen lazy (function-level) imports outside the heat exchanger network
   code move to their module's top: each imported a module that the file's
   own top-level imports already load, so deferring it saved nothing. A

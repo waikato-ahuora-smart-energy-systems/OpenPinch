@@ -33,6 +33,7 @@ from ..targeting.cascade import (
 from ._multiperiod.execution import get_multiperiod_hpr_targets
 from ._multiperiod.preparation import (
     build_multiperiod_hpr_cases,
+    hpr_search_budget,
     idle_period_weight,
     period_case_by_id,
     period_id_for_index,
@@ -146,7 +147,7 @@ def compute_profile_heat_pump_target(
         H_cold=H_cold,
         config=config,
         is_heat_pumping=True,
-        search_budget=_hpr_search_budget(args),
+        search_budget=hpr_search_budget(args),
         background_is_utility=False,
     )
 
@@ -198,7 +199,7 @@ def compute_shared_profile_heat_pump_target(
                 is_heat_pumping=True,
                 config=config,
                 period_idx=index,
-                search_budget=_hpr_search_budget(args),
+                search_budget=hpr_search_budget(args),
             ),
         )
         cases.append(
@@ -287,7 +288,7 @@ def _compute_single_period_hpr_target(
         is_heat_pumping=is_heat_pumping,
         period_idx=idx,
         simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
-        search_budget=_hpr_search_budget(args),
+        search_budget=hpr_search_budget(args),
         background_is_utility=not is_direct,
         heat_price=period_heat_price(base_target, idx, len(zone.period_ids or ())),
     )
@@ -486,14 +487,6 @@ def _get_hpr_targets(
     else:
         result = handler(args)
     return translate_hpr_output(result)
-
-
-def _hpr_search_budget(args: dict | None) -> HPRSearchBudget:
-    runtime = args or {}
-    return HPRSearchBudget(
-        maximum_iterations=runtime.get("maximum_iterations", 300),
-        maximum_evaluations=runtime.get("maximum_evaluations", 1_000_000),
-    )
 
 
 def _get_hpr_target_summary(
