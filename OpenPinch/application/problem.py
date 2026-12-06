@@ -15,9 +15,11 @@ from ..contracts.input import ProcessComponentSchema, TargetInput
 from ..contracts.output import TargetOutput
 from ..contracts.reporting import ProblemReport, ReportMetric
 from ..contracts.workspace import ValidationReport
+from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
 from ..domain.stream_collection import StreamCollection
 from ..domain.targets import BaseTargetModel
 from ..domain.zone import Zone
+from ..presentation.reporting import workbook
 from ._problem.accessors.component import _ComponentAccessorDescriptor
 from ._problem.accessors.design import _DesignAccessorDescriptor
 from ._problem.accessors.plot import _PlotAccessorDescriptor
@@ -56,6 +58,7 @@ from ._problem.periods import aggregation as _period_aggregation
 from ._problem.periods.aggregation import _TargetRunSpec
 from ._problem.targeting import execution as _target_execution
 from ._problem.targeting.dispatch import run_targeting_for_zone_and_subzones
+from ._problem.targeting.state import invalidate_analysis
 from .targeting import data_preprocessing_service
 
 ZoneService = Callable[["Zone", Optional[dict[str, Any]]], "Zone"]
@@ -262,7 +265,6 @@ class PinchProblem:
     @property
     def config(self):
         """Read-only snapshot of stored flat numerical configuration values."""
-        from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
 
         config = self._require_prepared_root_zone().config
         return MappingProxyType(
@@ -489,9 +491,6 @@ class PinchProblem:
             and include_weighted_average is False
         ):
             include_periods = include_weighted_average = True
-        from ..presentation.reporting.workbook import (
-            export_target_summary_to_excel_with_units,
-        )
 
         results = self._summary_results(
             periods=_period_mode(
@@ -507,7 +506,7 @@ class PinchProblem:
             if include_periods and self._period_result_states
             else None
         )
-        return export_target_summary_to_excel_with_units(
+        return workbook.export_target_summary_to_excel_with_units(
             target_response=results,
             master_zone=self._master_zone,
             out_dir=destination,
@@ -796,7 +795,6 @@ class PinchProblem:
         return self._master_zone
 
     def _invalidate_analysis(self) -> None:
-        from ._problem.targeting.state import invalidate_analysis
 
         invalidate_analysis(self)
 

@@ -2,6 +2,7 @@
 
 import hashlib
 
+from ..analysis.graphs.service import _create_graph_set
 from ..domain.enums import TargetType
 from ..domain.targets import HeatPumpTargetBase
 from ._problem.targeting.provenance import canonical_json, input_fingerprint
@@ -104,7 +105,6 @@ def validate_hpr_target(problem, target):
 
 
 def select_hpr_graphs(problem, *, target, mode, zone_name=None):
-    from ..analysis.graphs.service import _create_graph_set
 
     if target is None and problem._master_zone is None:
         raise ValueError("No solved HPR target is available.")

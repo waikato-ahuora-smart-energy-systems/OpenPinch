@@ -17,6 +17,7 @@ from ..contracts.hpr_load_kinks import HprLoadKink, HprLoadKinksResult
 from ..contracts.units import coerce_output_value
 from ..domain.enums import ProblemTableLabel
 from ..domain.value import Value
+from ._problem.targeting.provenance import make_provenance
 from ._problem.targeting.state import snapshot_problem
 from .heat_recovery_dt_min import _resolve_zone_and_period
 
@@ -125,7 +126,6 @@ def calculate_hpr_load_kinks(
         raise ValueError(
             f"{exc} Scope {selected.address!r}, period {canonical_id!r}."
         ) from exc
-    from ._problem.targeting.provenance import make_provenance
 
     result = _result_contract(
         profile,

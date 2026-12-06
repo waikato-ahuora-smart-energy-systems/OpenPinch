@@ -8,7 +8,9 @@ ownership and dependency direction are enforced by
 ``tests/architecture/test_import_ratchets.py`` keeps the remaining import
 debt (private names and private modules used across packages, and module-level
 import cycles) from growing: each kind must equal its allowlist, and an entry
-is deleted when it is fixed.
+is deleted when it is fixed. It also refuses a lazy (function-level) import of
+a module that the file's top-level imports already load; deferring an import
+is for a module that would otherwise load later or not at all.
 
 Owner Responsibilities
 ----------------------

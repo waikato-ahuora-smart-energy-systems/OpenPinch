@@ -420,3 +420,115 @@ def test_no_new_module_level_import_cycle():
     }
 
     assert set(_cycles(graph)) == MODULE_LEVEL_CYCLES
+
+
+def _function_level_imports(path: Path) -> Iterator[tuple[str, str | None]]:
+    """OpenPinch imports inside a function body: (module, name or None)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for function in ast.walk(tree):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for node in ast.walk(function):
+            if isinstance(node, ast.ImportFrom):
+                module = _import_target(path, node)
+                for alias in node.names:
+                    yield module, alias.name
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    yield alias.name, None
+
+
+def _loaded_with(module: str, graph: dict[str, set[str]]) -> set[str]:
+    """Modules loaded by ``module``'s top-level imports, transitively."""
+    seen = {module}
+    todo = [module]
+    while todo:
+        for target in graph[todo.pop()]:
+            if target not in seen:
+                seen.add(target)
+                todo.append(target)
+    return seen
+
+
+# (file, module) for a function-level import of a module that the file's own
+# top-level imports already load: deferring it saves nothing. Kept for the
+# heat exchanger network code, whose files other work has in flight.
+REDUNDANT_LAZY_IMPORTS: set[tuple[str, str]] = {
+    (
+        "analysis/heat_exchanger_networks/duty_optimisation.py",
+        "OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure",
+    ),
+    (
+        "analysis/heat_exchanger_networks/duty_optimisation.py",
+        "OpenPinch.analysis.heat_exchanger_networks.solver.arrays",
+    ),
+    (
+        "analysis/heat_exchanger_networks/execution/executor.py",
+        "OpenPinch.analysis.heat_exchanger_networks.solver.pinch_design_decomposition",
+    ),
+    (
+        "analysis/heat_exchanger_networks/models/_base/area.py",
+        "OpenPinch.analysis.heat_exchanger_networks.models._base.execution",
+    ),
+    (
+        "analysis/heat_exchanger_networks/models/_base/interior_approach.py",
+        "OpenPinch.analysis.heat_exchanger_networks.models._base.execution",
+    ),
+    (
+        "analysis/heat_exchanger_networks/models/_stagewise/verification.py",
+        "OpenPinch.analysis.heat_exchanger_networks.reporting.verification",
+    ),
+    (
+        "analysis/heat_exchanger_networks/models/problem.py",
+        "OpenPinch.analysis.heat_exchanger_networks.reporting.ranking",
+    ),
+    (
+        "analysis/heat_exchanger_networks/retrofit/search.py",
+        "OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure",
+    ),
+    (
+        "analysis/heat_exchanger_networks/retrofit/search.py",
+        "OpenPinch.analysis.heat_exchanger_networks.solver.arrays",
+    ),
+    ("analysis/heat_exchanger_networks/site/levels.py", "OpenPinch.domain.enums"),
+    (
+        "analysis/heat_exchanger_networks/targeting/_stage.py",
+        "OpenPinch.contracts.synthesis.topology",
+    ),
+    ("analysis/heat_exchanger_networks/targeting/_stage.py", "OpenPinch.domain.enums"),
+    (
+        "analysis/heat_exchanger_networks/utility_only.py",
+        "OpenPinch.domain._heat_exchanger.period_state",
+    ),
+    (
+        "application/_problem/accessors/design.py",
+        "OpenPinch.domain.configuration_fields",
+    ),
+    ("application/_problem/accessors/design.py", "OpenPinch.domain.enums"),
+}
+
+
+def test_no_lazy_import_of_a_module_already_loaded_at_import_time():
+    modules = {importer: path for _relative, importer, path in _sources()}
+    graph: dict[str, set[str]] = {}
+    for importer, path in modules.items():
+        loaded = set()
+        for target in _module_level_imports(path):
+            parts = target.split(".")
+            # Importing a.b.c runs a.b's __init__ too; the root OpenPinch
+            # package is left out, since it imports nearly everything.
+            loaded.update(".".join(parts[:i]) for i in range(2, len(parts) + 1))
+        graph[importer] = {m for m in loaded if m in modules and m != importer}
+
+    observed = set()
+    for relative, importer, path in _sources():
+        before = _loaded_with(importer, graph)
+        for module, name in _function_level_imports(path):
+            submodule = f"{module}.{name}" if name else None
+            target = submodule if submodule in modules else module
+            if target in modules and target in before:
+                # Not when the target loads this module back: that breaks a cycle.
+                if importer not in _loaded_with(target, graph):
+                    observed.add((relative, target))
+
+    assert sorted(observed) == sorted(REDUNDANT_LAZY_IMPORTS)

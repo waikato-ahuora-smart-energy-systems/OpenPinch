@@ -10,6 +10,7 @@ import numpy as np
 
 from ...domain.configuration import C_to_K, tol
 from ...domain.enums import GraphType, ProblemTableLabel, TargetType
+from ...domain.stream_collection import StreamCollection
 from ..targeting.context import (
     clone_target_with_zone_settings,
     format_selected_period_suffix,
@@ -757,7 +758,6 @@ def _stream_interval_shifts(
     A stream (or each segment of a segmented stream) counts in the intervals
     its shifted range covers. Intervals no stream covers are NaN.
     """
-    from ...domain.stream_collection import StreamCollection
 
     t_vals = np.asarray(temperatures, dtype=float)
     n_intervals = max(t_vals.size - 1, 0)
