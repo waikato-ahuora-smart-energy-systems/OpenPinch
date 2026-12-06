@@ -8,13 +8,13 @@ import CoolProp
 import numpy as np
 from scipy.optimize import brentq
 
-from ....domain._stream.linearisation import (
-    build_segmented_stream_from_profile,
-    get_piecewise_data_points,
-)
 from ....domain.configuration import tol
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
 from ....domain.stream_collection import StreamCollection
+from ....domain.stream_linearisation import (
+    build_segmented_stream_from_profile,
+    get_piecewise_data_points,
+)
 from ..common.compressor_efficiency import (
     CompressorConditions,
     evaluate_compressor_model,

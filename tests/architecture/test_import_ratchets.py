@@ -193,68 +193,16 @@ PRIVATE_MODULES_OUTSIDE_THEIR_OWNER: set[tuple[str, str]] = {
         "OpenPinch.analysis.heat_exchanger_networks.targeting._stage",
     ),
     (
-        "analysis/heat_exchanger_networks/duty_optimisation.py",
-        "OpenPinch.domain._heat_exchanger.period_state",
-    ),
-    (
         "analysis/heat_exchanger_networks/execution/executor.py",
         "OpenPinch.analysis.heat_exchanger_networks.models._stagewise.evolution",
-    ),
-    (
-        "analysis/heat_exchanger_networks/execution/fake_executor.py",
-        "OpenPinch.domain._heat_exchanger.period_state",
-    ),
-    (
-        "analysis/heat_exchanger_networks/extraction/period_state.py",
-        "OpenPinch.domain._heat_exchanger.period_state",
     ),
     (
         "analysis/heat_exchanger_networks/site/levels.py",
         "OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities",
     ),
     (
-        "analysis/heat_exchanger_networks/solver/arrays.py",
-        "OpenPinch.domain._stream.value_state",
-    ),
-    (
-        "analysis/heat_exchanger_networks/solver/piecewise.py",
-        "OpenPinch.domain._heat_exchanger.area",
-    ),
-    (
-        "analysis/heat_exchanger_networks/utility_only.py",
-        "OpenPinch.domain._heat_exchanger.period_state",
-    ),
-    (
-        "analysis/heat_pumps/_multiperiod/preparation.py",
-        "OpenPinch.domain._stream.value_state",
-    ),
-    (
-        "analysis/heat_pumps/_process_mvr/replacement_streams.py",
-        "OpenPinch.domain._stream.linearisation",
-    ),
-    (
-        "analysis/heat_pumps/_process_mvr/replacement_streams.py",
-        "OpenPinch.domain._stream.segment",
-    ),
-    (
-        "analysis/heat_pumps/cycles/brayton_heat_pump.py",
-        "OpenPinch.domain._stream.linearisation",
-    ),
-    (
         "analysis/heat_pumps/cycles/carnot_cycles.py",
         "OpenPinch.analysis.heat_pumps.common._shared.streams",
-    ),
-    (
-        "analysis/heat_pumps/cycles/mechanical_vapour_recompression_cycle.py",
-        "OpenPinch.domain._stream.linearisation",
-    ),
-    (
-        "analysis/heat_pumps/cycles/vapour_compression_cycle.py",
-        "OpenPinch.domain._stream.linearisation",
-    ),
-    (
-        "analysis/heat_pumps/direct_mvr/execution.py",
-        "OpenPinch.domain._stream.linearisation",
     ),
     (
         "analysis/heat_pumps/optimisation_adapter.py",
@@ -276,28 +224,6 @@ PRIVATE_MODULES_OUTSIDE_THEIR_OWNER: set[tuple[str, str]] = {
         "analysis/heat_pumps/targeting/vapour_compression_mvr.py",
         "OpenPinch.analysis.heat_pumps.common._shared.streams",
     ),
-    ("analysis/numerics.py", "OpenPinch.domain._value.coercion"),
-    ("analysis/targeting/area_cost.py", "OpenPinch.domain._problem_table.types"),
-    ("analysis/targeting/cascade.py", "OpenPinch.domain._problem_table.intervals"),
-    ("analysis/targeting/cascade.py", "OpenPinch.domain._problem_table.types"),
-    ("analysis/targeting/grand_composite.py", "OpenPinch.domain._problem_table.types"),
-    ("analysis/targeting/indirect.py", "OpenPinch.domain._problem_table.types"),
-    ("analysis/utility_placement/profiles.py", "OpenPinch.domain._value.resolution"),
-    ("analysis/utility_placement/replay.py", "OpenPinch.domain._value.resolution"),
-    (
-        "application/_problem/input/construction.py",
-        "OpenPinch.domain._value.resolution",
-    ),
-    (
-        "application/_problem/input/segments.py",
-        "OpenPinch.domain._stream.linearisation",
-    ),
-    ("application/_problem/input/segments.py", "OpenPinch.domain._stream.segment"),
-    ("application/_problem/input/utilities.py", "OpenPinch.domain._stream.value_state"),
-    (
-        "application/_problem/periods/aggregation.py",
-        "OpenPinch.domain._stream.value_state",
-    ),
     (
         "application/case_derivation.py",
         "OpenPinch.analysis.heat_pumps.common._shared.air",
@@ -305,18 +231,6 @@ PRIVATE_MODULES_OUTSIDE_THEIR_OWNER: set[tuple[str, str]] = {
     (
         "application/case_derivation.py",
         "OpenPinch.analysis.heat_pumps.common._shared.streams",
-    ),
-    ("application/case_derivation.py", "OpenPinch.domain._stream.linearisation"),
-    ("application/utility_placement.py", "OpenPinch.domain._value.resolution"),
-    ("contracts/heat_recovery_dt_min.py", "OpenPinch.domain._validation"),
-    ("contracts/hpr_load_kinks.py", "OpenPinch.domain._validation"),
-    ("contracts/hpr_refrigerant_screen.py", "OpenPinch.domain._validation"),
-    ("contracts/input.py", "OpenPinch.domain._heat_exchanger.rules"),
-    ("contracts/input.py", "OpenPinch.domain._validation"),
-    ("contracts/utility_placement.py", "OpenPinch.domain._validation"),
-    (
-        "presentation/network_grid/state.py",
-        "OpenPinch.domain._heat_exchanger.period_state",
     ),
 }
 
@@ -498,7 +412,7 @@ REDUNDANT_LAZY_IMPORTS: set[tuple[str, str]] = {
     ("analysis/heat_exchanger_networks/targeting/_stage.py", "OpenPinch.domain.enums"),
     (
         "analysis/heat_exchanger_networks/utility_only.py",
-        "OpenPinch.domain._heat_exchanger.period_state",
+        "OpenPinch.domain.heat_exchanger_period_state",
     ),
     (
         "application/_problem/accessors/design.py",

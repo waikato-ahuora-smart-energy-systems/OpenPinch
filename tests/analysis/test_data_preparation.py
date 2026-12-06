@@ -80,7 +80,6 @@ from OpenPinch.contracts.input import (
     UtilitySchema,
     ZoneTreeSchema,
 )
-from OpenPinch.domain._stream.segment import StreamSegment
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import (
     StreamLoc,
@@ -89,6 +88,7 @@ from OpenPinch.domain.enums import (
 )
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
+from OpenPinch.domain.stream_segment import StreamSegment
 from OpenPinch.domain.zone import Zone
 
 # ---------------- Fixtures ---------------- #

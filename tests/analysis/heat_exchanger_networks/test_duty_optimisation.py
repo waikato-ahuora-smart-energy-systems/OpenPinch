@@ -41,10 +41,10 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     require_synthesis_dependency,
 )
 from OpenPinch.application.problem import PinchProblem
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import HeatExchangerKind, StreamID
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from tests.support.paths import FIXTURES_ROOT
 from tests.support.scipy_nlp import scipy_fixed_structure_model
 
@@ -1960,9 +1960,7 @@ def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures
     # Solver arrays restricted to one period number it 0, whatever its index
     # in the network. A synthesised heater records no approaches, only its
     # inlet and outlet temperatures, from which its end approaches follow.
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def states(duties, temperatures=None, approaches=()):
         source_in, source_out, sink_in, sink_out = temperatures or (None,) * 4
@@ -2018,10 +2016,8 @@ def test_a_design_point_with_slices_carries_its_temperatures_and_splits():
     from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
         exact_lmtd,
     )
-    from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def piece(duty, hot, cold):
         lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
@@ -2090,10 +2086,8 @@ def test_a_design_point_takes_its_temperatures_from_its_slices():
     from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
         exact_lmtd,
     )
-    from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def piece(duty, hot, cold):
         lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
@@ -2155,10 +2149,8 @@ def test_a_design_point_keeps_its_recorded_temperatures_and_flags_the_rest():
     from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
         exact_lmtd,
     )
-    from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def piece(duty, hot, cold):
         lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
@@ -2221,10 +2213,8 @@ def test_a_design_point_takes_its_approaches_from_its_slices():
     from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
         exact_lmtd,
     )
-    from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def piece(duty, hot, cold):
         lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
@@ -2524,9 +2514,7 @@ def test_a_rating_off_its_design_point_is_verified_with_its_allowance():
     Chen's LMTD at the design point; off that point the cap can carry duty
     exact sizing needs a little more area for. The rating is verified with
     the same allowance retrofit uses, not rejected, and records it."""
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     problem = PinchProblem(_small_payload())
     structure = HeatExchangerNetwork.from_structure(

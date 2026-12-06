@@ -126,9 +126,7 @@ ENDS = {
 def _solved_network() -> HeatExchangerNetwork:
     """H1-C1 in stage 1 and H2-C1 in stage 2, end heaters and an H1 cooler."""
 
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     structure = HeatExchangerNetwork.from_structure(
         recovery=[("H1", "C1", 1), ("H2", "C1", 2)],

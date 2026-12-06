@@ -5,13 +5,13 @@ from __future__ import annotations
 import numpy as np
 from CoolProp.CoolProp import PropsSI
 
-from ....domain._stream.linearisation import (
-    build_segmented_stream_from_profile,
-    get_piecewise_data_points,
-)
 from ....domain.configuration import tol
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
+from ....domain.stream_linearisation import (
+    build_segmented_stream_from_profile,
+    get_piecewise_data_points,
+)
 from ....domain.value import Value
 from .models import (
     PHASE_LIQUID_STAGE_INLET,

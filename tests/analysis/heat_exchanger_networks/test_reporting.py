@@ -40,13 +40,13 @@ from OpenPinch.contracts.synthesis.task import (
     HeatExchangerNetworkSynthesisTask,
     HeatExchangerNetworkSynthesisTaskOutcome,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import (
     HeatExchangerKind,
     StreamID,
 )
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from OpenPinch.presentation.network_grid._constants import (
     _COLD_STREAM_COLOR,
     _COLD_UTILITY_COLOR,
@@ -2460,10 +2460,8 @@ def _intermediate_labels(ax, text: str):
 def test_heaters_at_different_stages_give_different_structures():
     """A staged heater sits at a stage boundary; the same heater at another
     boundary, or at the stream end, is another network, not a repeat."""
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
     from OpenPinch.domain.enums import StreamID
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def network(heater_stage):
         recoveries = tuple(
@@ -2570,10 +2568,8 @@ def test_utilities_on_either_side_of_recovery_give_different_signatures():
 
 
 def test_an_end_and_a_staged_heater_on_one_stream_sort_in_a_signature():
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
     from OpenPinch.domain.enums import StreamID
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def heater(stage):
         return HeatExchanger(

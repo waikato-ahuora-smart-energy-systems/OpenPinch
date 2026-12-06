@@ -12,9 +12,9 @@ from typing import Tuple
 
 import numpy as np
 
-from ...domain._problem_table.types import ProblemTableUpdateKwargs
 from ...domain.enums import GraphType, ProblemTableLabel, TargetType, ZoneType
 from ...domain.problem_table import ProblemTable
+from ...domain.problem_table_types import ProblemTableUpdateKwargs
 from ...domain.stream_collection import StreamCollection
 from ...domain.targets import IndirectIntegrationTarget, SubzoneAggregateTarget
 from ...domain.zone import Zone

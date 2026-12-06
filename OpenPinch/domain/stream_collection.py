@@ -24,9 +24,9 @@ from ._stream_collection.sorting import (
     _sort_by_attrs,
     _stream_attr_value,
 )
-from ._value.coercion import coerce_period_index
 from .enums import StreamType
 from .stream import Stream
+from .value_coercion import coerce_period_index
 
 
 class StreamCollection:

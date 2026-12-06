@@ -18,11 +18,11 @@ from ...contracts.utility_placement import (
     DecodedPlacement,
     UtilitySide,
 )
-from ...domain._value.resolution import get_scalar_value
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
 from ...domain.stream import Stream
 from ...domain.stream_collection import StreamCollection
+from ...domain.value_resolution import get_scalar_value
 from ..targeting.cascade import get_process_heat_cascade
 from ..targeting.direct import (
     _create_net_hot_and_cold_stream_collections_for_site_analysis,

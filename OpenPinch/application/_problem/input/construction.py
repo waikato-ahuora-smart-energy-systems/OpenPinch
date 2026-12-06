@@ -11,12 +11,12 @@ from ....contracts.units import (
     heat_flow_from_heat_capacity_flowrate,
     standardise_input_value,
 )
-from ....domain._value.resolution import resolve_value_array
 from ....domain.configuration import tol
 from ....domain.enums import StreamType
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ....domain.value import Value
+from ....domain.value_resolution import resolve_value_array
 from ....domain.zone import Zone
 from . import canonicalization as _canonicalization
 from .segments import _create_segmented_process_stream

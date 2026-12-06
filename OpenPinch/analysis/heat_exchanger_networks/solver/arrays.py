@@ -8,9 +8,9 @@ from typing import Any
 
 import numpy as np
 
-from ....domain._stream.value_state import resolve_period_weights
 from ....domain.configuration import tol
 from ....domain.stream import Stream
+from ....domain.stream_value_state import resolve_period_weights
 from ....domain.value import Value
 from ....domain.zone import Zone
 from ...economics import compute_capital_recovery_factor

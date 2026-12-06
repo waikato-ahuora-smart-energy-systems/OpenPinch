@@ -14,8 +14,8 @@ from OpenPinch.analysis.heat_exchanger_networks.retrofit.heat_pump_targets impor
     as_piped_period_profiles,
 )
 from OpenPinch.application.problem import PinchProblem
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from OpenPinch.resources import read_sample_case
 from tests.analysis.heat_exchanger_networks.test_retrofit_heat_pump_targets import CASE
 

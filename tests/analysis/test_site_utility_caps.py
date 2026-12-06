@@ -182,9 +182,9 @@ def test_segmented_utilities_with_the_same_ends_are_not_twins():
     # 200 degC and the other 10 %: the second cannot replace the first
     # (raised by the review of #623).
     from OpenPinch.analysis.targeting.indirect import _pass_over_caps
-    from OpenPinch.domain._stream.segment import StreamSegment
     from OpenPinch.domain.stream import Stream
     from OpenPinch.domain.stream_collection import StreamCollection
+    from OpenPinch.domain.stream_segment import StreamSegment
 
     def oil(name, upper, lower, **extra):
         return Stream(
@@ -215,9 +215,9 @@ def test_an_idle_segmented_twin_takes_the_overflow():
     # its zero segment duties rejected an identical twin (raised by the
     # review of #623).
     from OpenPinch.analysis.targeting.indirect import _pass_over_caps
-    from OpenPinch.domain._stream.segment import StreamSegment
     from OpenPinch.domain.stream import Stream
     from OpenPinch.domain.stream_collection import StreamCollection
+    from OpenPinch.domain.stream_segment import StreamSegment
 
     def oil(name, **extra):
         return Stream(

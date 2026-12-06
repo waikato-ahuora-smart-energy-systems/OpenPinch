@@ -11,11 +11,11 @@ from typing import List
 
 import numpy as np
 
-from ...domain._problem_table.intervals import canonical_temperature_values
-from ...domain._problem_table.types import ProblemTableUpdateKwargs
 from ...domain.configuration import INTERVAL_SPAN_TOL, tol
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
+from ...domain.problem_table_intervals import canonical_temperature_values
+from ...domain.problem_table_types import ProblemTableUpdateKwargs
 from ...domain.stream_collection import StreamCollection
 from ..numerics import (
     linear_interpolation,

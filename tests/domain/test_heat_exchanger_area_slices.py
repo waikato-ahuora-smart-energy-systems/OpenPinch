@@ -3,10 +3,10 @@ from __future__ import annotations
 import pytest
 from hypothesis import given, seed, settings
 
-from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import HeatExchangerKind, StreamID
 from OpenPinch.domain.heat_exchanger import HeatExchanger
+from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from tests.strategies.heat_exchangers import heat_exchangers_with_area_slices
 
 

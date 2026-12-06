@@ -12,11 +12,11 @@ import numpy as np
 from ....analysis.targeting.utilities import is_default_utility, mark_default_utility
 from ....contracts.input import UtilitySchema
 from ....contracts.units import standardise_input_value
-from ....domain._stream.value_state import resolve_period_weights
 from ....domain.configuration import Configuration
 from ....domain.enums import StreamLoc, StreamType
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
+from ....domain.stream_value_state import resolve_period_weights
 from ....domain.value import Value
 from ....domain.zone import Zone
 from .segments import _create_segmented_utility_stream

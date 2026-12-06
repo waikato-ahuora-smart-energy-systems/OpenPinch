@@ -2,10 +2,10 @@
 
 import pytest
 
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import HeatExchangerKind, StreamID
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from OpenPinch.presentation.network_grid.geometry import build_grid_model
 from OpenPinch.presentation.network_grid.layout import build_grid_layout
 from tests.analysis.heat_exchanger_networks.test_design_workflow import (

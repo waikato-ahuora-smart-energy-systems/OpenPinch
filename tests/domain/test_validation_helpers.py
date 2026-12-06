@@ -5,7 +5,7 @@ from typing import Annotated
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from OpenPinch.domain._validation import finite_float, non_empty_str
+from OpenPinch.domain.validation import finite_float, non_empty_str
 
 
 class _Model(BaseModel):

@@ -7,9 +7,9 @@ from typing import Annotated
 
 from pydantic import field_validator, model_validator
 
-from ..domain._validation import non_empty_str
 from ..domain.analysis import AnalysisProvenance
 from ..domain.frozen_model import StrictFrozenModel
+from ..domain.validation import non_empty_str
 from ..domain.value import Value
 from .common import FiniteQuantity
 

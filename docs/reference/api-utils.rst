@@ -57,7 +57,7 @@ processing tasks.
 .. automodule:: OpenPinch.optimisation.models
    :members:
 
-.. automodule:: OpenPinch.domain._stream.linearisation
+.. automodule:: OpenPinch.domain.stream_linearisation
    :members:
 
 .. automodule:: OpenPinch.analysis.heat_transfer

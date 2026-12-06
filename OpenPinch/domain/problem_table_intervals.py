@@ -9,9 +9,9 @@ from typing import List, Tuple
 
 import numpy as np
 
-from ..configuration import tol
-from ..enums import ProblemTableLabel
-from .constants import HEAT_CAPACITY_PAIRS, INTERPOLATION_KEYS
+from ._problem_table.constants import HEAT_CAPACITY_PAIRS, INTERPOLATION_KEYS
+from .configuration import tol
+from .enums import ProblemTableLabel
 
 _TEMPERATURE_DECIMAL_PLACES = int(-math.log10(tol))
 _TEMPERATURE_COMPARISON_DECIMAL_PLACES = _TEMPERATURE_DECIMAL_PLACES + 6

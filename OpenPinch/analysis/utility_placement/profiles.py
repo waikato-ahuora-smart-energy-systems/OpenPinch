@@ -23,9 +23,9 @@ from OpenPinch.contracts.utility_placement import (
     UtilityPlacementRequest,
     UtilitySide,
 )
-from OpenPinch.domain._value.resolution import get_scalar_value
 from OpenPinch.domain.configuration import C_to_K
 from OpenPinch.domain.enums import ProblemTableLabel
+from OpenPinch.domain.value_resolution import get_scalar_value
 
 from .context import ProcessEntropySlice
 from .errors import PlacementContextError

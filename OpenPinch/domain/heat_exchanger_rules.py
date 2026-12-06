@@ -12,7 +12,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from ..enums import HeatExchangerKind, StreamID
+from .enums import HeatExchangerKind, StreamID
 
 EXCHANGER_IDENTITY_MESSAGE = "stream and exchanger identities must be non-empty strings"
 EXCHANGER_NUMERIC_MESSAGE = "numeric exchanger values must be finite and non-negative"

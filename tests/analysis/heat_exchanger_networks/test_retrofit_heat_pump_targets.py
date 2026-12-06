@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from OpenPinch.application.problem import PinchProblem
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from OpenPinch.resources import read_sample_case
 
 CASE = "Five-stream-Ciric-and-Floudas-1989.json"

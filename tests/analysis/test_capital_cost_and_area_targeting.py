@@ -15,11 +15,11 @@ from OpenPinch.analysis.targeting.area_cost import (
     get_capital_cost_targets,
     get_min_number_hx,
 )
-from OpenPinch.domain._stream.segment import StreamSegment
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import ProblemTableLabel
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
+from OpenPinch.domain.stream_segment import StreamSegment
 from tests.support.paths import FIXTURES_ROOT
 
 FIXTURE_PATH = FIXTURES_ROOT / "capital_cost_area_cases.json"

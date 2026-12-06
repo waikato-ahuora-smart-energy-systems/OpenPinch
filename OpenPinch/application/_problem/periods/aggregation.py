@@ -14,7 +14,7 @@ from ....contracts.output import TargetOutput
 from ....contracts.report_metrics import AggregationPolicy, metric_specifications
 from ....contracts.report_units import split_report_value
 from ....contracts.reporting import HeatUtility, PinchTemp, TargetResults
-from ....domain._stream.value_state import resolve_period_weights
+from ....domain.stream_value_state import resolve_period_weights
 from ....domain.value import Value
 
 if TYPE_CHECKING:

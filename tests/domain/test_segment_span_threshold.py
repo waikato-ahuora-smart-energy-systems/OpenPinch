@@ -114,8 +114,8 @@ def test_a_segmented_streams_contribution_and_coefficient_reach_its_segments():
     # Review finding 20 (E-PKG/s06_segmented_dtcont.py): the constructor
     # applied only the price to its segments; they came out at contribution
     # 0 and coefficient 1. The JSON input path was right.
-    from OpenPinch.domain._stream.segment import StreamSegment
     from OpenPinch.domain.stream import Stream
+    from OpenPinch.domain.stream_segment import StreamSegment
 
     stream = Stream(
         name="H1",
@@ -139,8 +139,8 @@ def test_a_none_argument_leaves_the_segments_their_own_values():
     # None means not given, as on a flat stream; it overwrote every
     # segment's coefficient and the profile was refused (raised by the
     # review of #622).
-    from OpenPinch.domain._stream.segment import StreamSegment
     from OpenPinch.domain.stream import Stream
+    from OpenPinch.domain.stream_segment import StreamSegment
 
     stream = Stream(
         name="H1",

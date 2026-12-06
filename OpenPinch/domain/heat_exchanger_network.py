@@ -14,12 +14,13 @@ from pydantic import (
     model_validator,
 )
 
-from ._heat_exchanger import rules as _rules
-from ._heat_exchanger.period_state import (
-    HeatExchangerPeriodState as _HeatExchangerPeriodState,
-)
+import OpenPinch.domain.heat_exchanger_rules as _rules
+
 from .enums import HeatExchangerKind, HeatExchangerNetworkLabel, StreamID
 from .heat_exchanger import HeatExchanger
+from .heat_exchanger_period_state import (
+    HeatExchangerPeriodState as _HeatExchangerPeriodState,
+)
 
 UtilityPlacement = str | tuple[str, str] | tuple[str, str, int]
 

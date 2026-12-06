@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import numpy as np
 
-from ...domain._problem_table.types import ProblemTableUpdateKwargs
 from ...domain.configuration import heat_resolution, tol
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
+from ...domain.problem_table_types import ProblemTableUpdateKwargs
 from ..numerics import delta_with_zero_at_start, linear_interpolation
 
 __all__ = [

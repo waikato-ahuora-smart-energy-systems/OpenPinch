@@ -108,10 +108,8 @@ def test_no_loop_within_one_process_and_targets_too_close_move_the_loop():
 
 
 def _network(duties):
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     structure = HeatExchangerNetwork.from_structure(
         recovery=[],

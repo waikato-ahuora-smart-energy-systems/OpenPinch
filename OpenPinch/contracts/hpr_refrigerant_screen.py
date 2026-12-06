@@ -9,9 +9,9 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from ..domain._validation import non_empty_str
 from ..domain.analysis import AnalysisProvenance
 from ..domain.frozen_model import StrictFrozenModel
+from ..domain.validation import non_empty_str
 from .common import FiniteQuantity
 from .hpr import HPRTopologyIdentifier
 

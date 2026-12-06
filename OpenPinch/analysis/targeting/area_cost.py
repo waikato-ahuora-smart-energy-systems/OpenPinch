@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from ...domain._problem_table.types import ProblemTableUpdateKwargs
 from ...domain.configuration import (
     Configuration,
     duty_tolerance,
@@ -12,6 +11,7 @@ from ...domain.configuration import (
     tol,
 )
 from ...domain.enums import ProblemTableLabel
+from ...domain.problem_table_types import ProblemTableUpdateKwargs
 from ...domain.stream_collection import StreamCollection
 from ..economics import compute_annual_capital_cost, compute_capital_cost
 from ..graphs.composite import clean_composite_curve_ends

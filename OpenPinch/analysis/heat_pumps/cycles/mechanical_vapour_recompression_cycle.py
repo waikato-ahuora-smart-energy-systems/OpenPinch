@@ -6,11 +6,11 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-from ....domain._stream.linearisation import (
+from ....domain.stream_collection import StreamCollection
+from ....domain.stream_linearisation import (
     build_segmented_stream_from_profile,
     get_piecewise_data_points,
 )
-from ....domain.stream_collection import StreamCollection
 from .vapour_compression_cycle import VapourCompressionCycle
 
 __all__ = ["MechanicalVapourRecompressionCycle"]

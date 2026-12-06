@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .._value.coercion import coerce_period_index
 from ..enums import StreamType
 from ..value import Value
+from ..value_coercion import coerce_period_index
 
 
 @dataclass(frozen=True)

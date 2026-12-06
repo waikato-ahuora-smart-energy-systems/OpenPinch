@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ....domain._heat_exchanger.period_state import HeatExchangerPeriodState
+from ....domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from .metadata import (
     _index,
     _is_active,

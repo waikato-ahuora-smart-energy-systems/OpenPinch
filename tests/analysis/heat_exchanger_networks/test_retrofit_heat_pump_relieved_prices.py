@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 _KELVIN = 273.15
 

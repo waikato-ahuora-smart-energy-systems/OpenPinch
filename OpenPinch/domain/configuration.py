@@ -9,7 +9,6 @@ from typing import Any, Union, get_args, get_origin, get_type_hints
 
 import numpy as np
 
-from ._value.coercion import coerce_period_index
 from .configuration_fields import (
     CONFIG_FIELD_SPECS,
     input_unit_options_to_map,
@@ -17,6 +16,7 @@ from .configuration_fields import (
     validate_configuration_options,
 )
 from .fluids import coolprop_fluid_spelling
+from .value_coercion import coerce_period_index
 
 C_to_K: float = 273.15  # degrees
 tol: float = 1e-6

@@ -13,10 +13,10 @@ from ....analysis.targeting.indirect import (
     compute_subzone_aggregate_target,
 )
 from ....contracts.hpr import HPRSearchBudget
-from ....domain._stream.value_state import resolve_period_weights
 from ....domain.configuration import tol
 from ....domain.enums import ProblemTableLabel, ZoneType
 from ....domain.problem_table import ProblemTable
+from ....domain.stream_value_state import resolve_period_weights
 from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
 from ..common.bundles import HPRPeriodCase
