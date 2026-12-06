@@ -27,7 +27,7 @@ from OpenPinch.application.workspace import (
     _CaseBatchDesignAccessor,
     _CaseBatchTargetAccessor,
 )
-from OpenPinch.presentation.graphs.problem import _PlotAccessor
+from OpenPinch.presentation.graphs.problem import PlotAccessor
 
 ROOT = Path(__file__).resolve().parents[1]
 DESTINATION = ROOT / "docs" / "_data" / "tutorial-coverage.csv"
@@ -451,7 +451,7 @@ def _rows() -> list[dict[str, str]]:
             "design_result",
             lambda name: 17 if name == "views" else 15,
         ),
-        ("Plot", _PlotAccessor, "problem.plot", PLOT_TUTORIALS.__getitem__),
+        ("Plot", PlotAccessor, "problem.plot", PLOT_TUTORIALS.__getitem__),
         (
             "Process MVR result",
             ProcessMVRComponent,

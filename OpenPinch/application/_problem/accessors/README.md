@@ -9,7 +9,7 @@ Private accessor namespaces that `PinchProblem` exposes as `target`, `design`, `
 - `_DesignAccessorDescriptor` (`design.py`): binds `_DesignAccessor`: `heat_exchanger_network`, `total_site_heat_exchanger_network`, `pinch_design`, `thermal_derivative`, `network_evolution`, `optimise_duties`, `retrofit`, `retrofit_heat_pumps`, `design_basis`.
 - `HeatExchangerNetworkDesignView` (`design.py`, in `__all__`): wraps one `HeatExchangerNetworkSynthesisResult`; `result`, `selected_network`, `top`, `network`, `grid`, `grid_layout`, `view`, `views`, `utility`, and the `total_heat_recovery`, `total_hot_utility`, `total_cold_utility` properties.
 - `UtilityChoiceError` (`design.py`): `ValueError` raised when a bare heater or cooler needs a utility and the problem defines zero or several of that kind; carries `side` and `utilities`.
-- `_PlotAccessorDescriptor` (`plot.py`): binds the presentation-owned `_PlotAccessor`, passing `select_hpr_graphs` from `OpenPinch/application/hpr_selection.py`.
+- `_PlotAccessorDescriptor` (`plot.py`): binds the presentation-owned `PlotAccessor`, passing `select_hpr_graphs` from `OpenPinch/application/hpr_selection.py`.
 - `_ComponentAccessorDescriptor` (`component.py`): binds `_ComponentAccessor` with `inventory` (read-only mapping) and `add_process_mvr`.
 - Subdirectories: none.
 

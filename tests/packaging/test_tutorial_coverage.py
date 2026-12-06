@@ -25,7 +25,7 @@ from OpenPinch.application.workspace import (
     _CaseBatchDesignAccessor,
     _CaseBatchTargetAccessor,
 )
-from OpenPinch.presentation.graphs.problem import _PlotAccessor
+from OpenPinch.presentation.graphs.problem import PlotAccessor
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "docs" / "_data" / "tutorial-coverage.csv"
@@ -40,7 +40,7 @@ OWNERS = {
     "Components": (_ComponentAccessor, "problem.components"),
     "Design": (_DesignAccessor, "problem.design"),
     "Design result": (HeatExchangerNetworkDesignView, "design_result"),
-    "Plot": (_PlotAccessor, "problem.plot"),
+    "Plot": (PlotAccessor, "problem.plot"),
     "Process MVR result": (ProcessMVRComponent, "mvr"),
     "Case batch": (_CaseBatch, "batch"),
     "Batch target": (_CaseBatchTargetAccessor, "batch.target"),

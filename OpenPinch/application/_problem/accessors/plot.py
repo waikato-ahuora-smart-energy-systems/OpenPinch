@@ -14,7 +14,7 @@ class _PlotAccessorDescriptor:
     def __get__(self, obj: "PinchProblem | None", owner=None):
         if obj is None:
             return self
-        from ....presentation.graphs.problem import _PlotAccessor
+        from ....presentation.graphs.problem import PlotAccessor
         from ...hpr_selection import select_hpr_graphs
 
-        return _PlotAccessor(obj, select_hpr_graphs=select_hpr_graphs)
+        return PlotAccessor(obj, select_hpr_graphs=select_hpr_graphs)

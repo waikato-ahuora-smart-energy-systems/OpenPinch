@@ -608,6 +608,13 @@ Testing and CI
   ``prepare_utility_load_profile`` and their result types in
   ``analysis/targeting/direct.py``) have public names. The private-names
   ratchet loses its 9 ``application/utility_placement.py`` entries.
+- The wheel ships ``py.typed``, so type checkers such as mypy and Pyright
+  read OpenPinch's own annotations. Every public member of ``PinchProblem``
+  and ``PinchWorkspace`` now declares its return type (17 did not; for
+  example ``PinchWorkspace.report`` returns ``ProblemReport`` and
+  ``PinchProblem.period_results`` a read-only mapping of ``TargetOutput``).
+  The plot accessor class is public: ``PlotAccessor`` in
+  ``OpenPinch.presentation.graphs.problem`` (was ``_PlotAccessor``).
 - Helpers with identical copies have one definition: the Plotly guard
   (``require_plotly`` in ``adapters/optional_dependencies.py``, used by the
   heat pump plots and both presentation graph modules, each with its own
