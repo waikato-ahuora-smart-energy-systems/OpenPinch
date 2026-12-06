@@ -564,6 +564,11 @@ Results and JSON
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- Ratchets on the import debt (``tests/architecture/test_import_ratchets.py``):
+  private names imported across top-level packages (23), private modules
+  imported from outside their owning package (46) and module-level import
+  cycles (one) must equal their allowlists. A new one fails the test, and so
+  does a fixed one left on its list, so the lists only shrink.
 - The docs build and the dependency audit run in the lint job (now **Lint,
   docs and audit**) instead of their own jobs: each took under a minute and
   was billed a whole one. They run even after a lint failure, so each
