@@ -73,7 +73,8 @@ Heat exchanger network synthesis
   move: the guide's Ciric and Floudas retrofit (report costs, three
   changes) ends at $1.98M/y net with $4.19M of capital (was $1.96M/y and
   $3.87M), and the structure search on Akpomiemie and Smith's case ends at
-  11,023 kW, 0.6 % above the published 10,959 kW it reached before.
+  11,023 kW on macOS and 11,194 kW on Linux, 0.6 % and 2.1 % above the
+  published 10,959 kW it reached before.
 - An exchanger on a segmented stream holds its approach at a segment
   boundary inside it. The fixed-structure model rounds each boundary of a
   segmented profile, which displaces about ``step * width / 2`` of heat

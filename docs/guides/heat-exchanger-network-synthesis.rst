@@ -1177,7 +1177,8 @@ Akpomiemie and Smith (2018), simplified crude preheat train
    structure reaches 10,960 kW (24.2 %, every cooler at zero), both as
    published. The search with its defaults reaches 11,023 kW, 0.6 % above
    it, in three structural changes (three new matches, with added area on
-   four exchangers) in 157 solves, at $539k of capital: the installed units
+   four exchangers) in 157 solves, at $539k of capital (on Linux it takes
+   another path and ends at 11,194 kW, 2.1 % above): the installed units
    have no design point, so their duties are capped on the cube-root mean
    of their end approaches, a little under the exact log mean that reached
    10,960 kW. The paper does it with
@@ -1223,7 +1224,7 @@ Table 5 costs at a 10 K approach):
      - $1.29M/y net, 140 solves
    * - Akpomiemie and Smith
      - 11,985 kW hot utility, 84 solves
-     - 11,023 kW (0.6 % above the published target), 157 solves
+     - 11,023 kW (0.6 % above the published target; 11,194 kW on Linux), 157 solves
 
 Serialized Network Input
 ------------------------
