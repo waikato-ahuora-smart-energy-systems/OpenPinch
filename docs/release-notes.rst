@@ -205,6 +205,13 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A utility with no cost data adds nothing to a target's utility cost in
+  every targeting method. Total Site targeting had its own sum, which
+  raised ``TypeError`` on such a utility; direct, residual and heat pump
+  targeting already skipped it. The sum and the residual utility
+  retargeting live in ``analysis/targeting/utilities.py``
+  (``compute_utility_cost``, ``retarget_residual_utilities``), so base
+  targeting no longer imports heat pump analysis.
 - The Total Site target honours a utility's ``maximum_heat_flow``. Each
   process held a capped utility to its cap on its own, so two sinks each
   drew 100 kW of an LPS capped at 100 kW site-wide and the site reported

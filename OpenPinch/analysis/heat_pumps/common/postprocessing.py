@@ -9,8 +9,8 @@ from ....analysis.targeting.grand_composite import (
     get_seperated_gcc_heat_load_profiles,
 )
 from ....analysis.targeting.utilities import (
-    _apply_utility_duties,
-    target_utilities_for_load_profiles,
+    compute_utility_cost,
+    retarget_residual_utilities,
 )
 from ....domain.configuration import tol
 from ....domain.enums import ProblemTableLabel
@@ -46,7 +46,7 @@ def _get_hpr_residual_utility_summary(
     )
     hot_profile = _snap_to_zero(hot_profile, noise)
     cold_profile = _snap_to_zero(cold_profile, noise)
-    hot_utilities, cold_utilities = _retarget_hpr_residual_utilities(
+    hot_utilities, cold_utilities = retarget_residual_utilities(
         T_vals=utility_T_vals,
         residual_net=utility_net,
         hot_profile=hot_profile,
@@ -102,7 +102,7 @@ def _get_hpr_residual_utility_summary(
             if isinstance(heat_recovery_limit, float | int) and heat_recovery_limit > 0
             else (1.0 if heat_recovery_limit == 0 else None)
         ),
-        "utility_cost": _compute_utility_cost(
+        "utility_cost": compute_utility_cost(
             hot_utilities, cold_utilities, period_idx=period_idx
         ),
         "hot_pinch": hot_pinch,
@@ -275,40 +275,3 @@ def _get_hpr_residual_load_profiles(
 
     pt.update(T_col=T_vals, updates=stored_profiles)
     return hot_profile, cold_profile
-
-
-def _retarget_hpr_residual_utilities(
-    *,
-    T_vals: np.ndarray,
-    residual_net: np.ndarray,
-    hot_profile: np.ndarray,
-    cold_profile: np.ndarray,
-    hot_utilities,
-    cold_utilities,
-    is_real_temperatures: bool,
-    period_idx: int,
-):
-    _apply_utility_duties(hot_utilities, (0.0,) * len(hot_utilities), idx=period_idx)
-    _apply_utility_duties(cold_utilities, (0.0,) * len(cold_utilities), idx=period_idx)
-    pinch_idx = ProblemTable(
-        {ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: residual_net}
-    ).pinch_idx(ProblemTableLabel.H_NET)
-    return target_utilities_for_load_profiles(
-        hot_utilities=hot_utilities,
-        cold_utilities=cold_utilities,
-        T_vals=T_vals,
-        H_net_cold=hot_profile,
-        H_net_hot=cold_profile,
-        pinch_idx=pinch_idx,
-        is_real_temperatures=is_real_temperatures,
-        idx=period_idx,
-    )
-
-
-def _compute_utility_cost(hot_utilities, cold_utilities, *, period_idx: int) -> float:
-    utility_cost = 0.0
-    for utility in hot_utilities + cold_utilities:
-        if utility.utility_cost is None:
-            continue
-        utility_cost += float(utility.utility_cost[period_idx])
-    return utility_cost

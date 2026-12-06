@@ -3,6 +3,7 @@
 import json
 import os
 import warnings
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -17,6 +18,7 @@ from OpenPinch.analysis.targeting.utilities import (
     _apply_utility_duties,
     _calculate_assigned_utility_duties,
     _maximise_utility_duty,
+    compute_utility_cost,
     target_utilities_for_load_profiles,
 )
 from OpenPinch.application._problem.input.construction import prepare_problem
@@ -711,3 +713,14 @@ def test_the_vertical_gcc_keeps_a_micro_duty_load():
     np.testing.assert_allclose(
         out["updates"][ProblemTableLabel.H_NET_V], [5e-7, 1e-6], rtol=1e-9
     )
+
+
+def test_compute_utility_cost_skips_utilities_without_cost_data():
+    # One rule for every targeting method: a utility with no cost data adds
+    # nothing. Total Site targeting raised a TypeError on one before.
+    priced = SimpleNamespace(utility_cost=[3.5, 7.0])
+    no_cost = SimpleNamespace(utility_cost=None)
+
+    assert compute_utility_cost([no_cost], [priced], period_idx=0) == 3.5
+    assert compute_utility_cost([priced, no_cost], period_idx=1) == 7.0
+    assert compute_utility_cost([no_cost], [], period_idx=0) == 0.0

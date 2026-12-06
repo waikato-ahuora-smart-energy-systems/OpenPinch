@@ -21,7 +21,7 @@ from ...domain.zone import Zone
 from ..numerics import get_period_index
 from .cascade import get_process_heat_cascade
 from .direct import _create_net_hot_and_cold_stream_collections_for_site_analysis
-from .utilities import _apply_utility_duties, is_default_utility
+from .utilities import _apply_utility_duties, compute_utility_cost, is_default_utility
 
 __all__ = [
     "compute_subzone_aggregate_target",
@@ -173,9 +173,8 @@ def compute_indirect_integration_targets(
             if s_tzt.heat_recovery_limit > 0
             else 1.0
         ),
-        "utility_cost": _compute_utility_cost(
-            hot_utilities + cold_utilities,
-            idx=idx,
+        "utility_cost": compute_utility_cost(
+            hot_utilities, cold_utilities, period_idx=idx
         ),
         "period_id": sid,
         "period_idx": idx,
@@ -521,13 +520,6 @@ def _match_utility_gen_and_use_at_same_level(
                     idx=period_idx,
                 )
     return hot_utilities, cold_utilities
-
-
-def _compute_utility_cost(
-    utilities: StreamCollection,
-    idx: int | None = None,
-) -> np.float64:
-    return np.sum([u.utility_cost[idx] for u in utilities])
 
 
 def _shift_site_process_profiles(
