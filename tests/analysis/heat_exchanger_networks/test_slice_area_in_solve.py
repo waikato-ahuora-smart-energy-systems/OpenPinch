@@ -757,7 +757,7 @@ def test_a_retrofit_slice_caps_slope_in_installed_area_leaves_out_its_factor():
         default_approach=10.0,
     )
 
-    ((_constraint, slope, thetas),) = model.area_caps[("recovery", 0)]
+    ((_constraint, slope, thetas, _mean),) = model.area_caps[("recovery", 0)]
 
     assert thetas is None
     assert slope == pytest.approx(1.05)

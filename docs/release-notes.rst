@@ -53,6 +53,28 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A network that records no design rule is rated, and retrofitted, by its
+  areas ("Area decides, 0.1 K guard", decided 2026-12-01). A hand-written
+  network (no method, solved approach or dt_cont multiplier) was held to
+  its streams' contributions, which bound before its installed areas did;
+  it is now held only to a 0.1 K guard, in a rating and in a retrofit's
+  base case and every design, new units included. A designed network keeps
+  the rule it records. The guard is one value: ``DEFAULT_FEASIBILITY_APPROACH``
+  is 0.1 K (it was 1 K), the ``"cost"`` and ``"rating"`` default and the
+  fit's fallback when it cannot hold the design approach, whose warning
+  says so. ``optimise_duties(objective="rating")`` takes ``area_tolerance``
+  (a hand-written network defaults to the retrofit's 0.02), and an
+  installed area with no design point to calibrate its cap is capped on the
+  cube-root mean of its end approaches, not Chen's (6 % under the exact
+  LMTD on the guide's Ciric and Floudas network, so the network was refused
+  at its own areas); the guide's network now rates as given at 17,500.6 kW
+  of hot utility (review finding 43). The cube-root cap applies in
+  retrofits too ("Retrofits too", decided 2026-12-04), so retrofit results
+  move: the guide's Ciric and Floudas retrofit (report costs, three
+  changes) ends at $1.98M/y net with $4.19M of capital (was $1.96M/y and
+  $3.87M), and the structure search on Akpomiemie and Smith's case ends at
+  11,023 kW on macOS and 11,194 kW on Linux, 0.6 % and 2.1 % above the
+  published 10,959 kW it reached before.
 - An exchanger on a segmented stream holds its approach at a segment
   boundary inside it. The fixed-structure model rounds each boundary of a
   segmented profile, which displaces about ``step * width / 2`` of heat

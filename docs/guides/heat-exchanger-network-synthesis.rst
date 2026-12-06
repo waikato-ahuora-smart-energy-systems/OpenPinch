@@ -157,7 +157,7 @@ JSON keeps as well, so a network designed at 1.5 is rated at 1.5 times its
 streams' contributions from the object and from its JSON alike. A network
 solved at one minimum approach on every exchanger (a duty optimisation or
 a retrofit given ``min_approach_temperature``, or a fit that fell back to
-1 K) records it as ``summary_metrics["approach_temperature"]``, and a
+the 0.1 K guard) records it as ``summary_metrics["approach_temperature"]``, and a
 later rating, overdesign or retrofit that is given no approach holds that
 one. A duty optimisation given no ``min_approach_temperature`` held every
 pair's contributions at its dt_cont multiplier, and records that multiplier
@@ -687,15 +687,23 @@ Utility exchangers
    $/kW/y and $/y, set 1000 h/y, a zero discount rate and a one-year life.
    Only a positive
    approach is required at both ends of every exchanger;
-   ``min_approach_temperature`` defaults to 1 K. The fit of a design to
-   every period uses this objective, but keeps each exchanger at the case's
-   minimum approach (its streams' temperature contributions); where that
-   cannot be met it warns and fits at 1 K.
+   ``min_approach_temperature`` defaults to the 0.1 K guard. The fit of a
+   design to every period uses this objective, but keeps each exchanger at
+   the case's minimum approach (its streams' temperature contributions);
+   where that cannot be met it warns and fits at the 0.1 K guard.
 ``"rating"``
    Minimise utility cost with every exchanger's area (heaters and coolers
    included) fixed at the network's installed ``area`` (each needs one). Every period's duty must
-   fit that area; a period needing less runs with a bypass. The approach
-   defaults to 1 K, as for ``"cost"``. Overdesign rates networks this way.
+   fit that area, widened by ``area_tolerance`` (a share); a period needing
+   less runs with a bypass. A designed network is held to the approach it
+   was designed to. A network that records no design rule (one written by
+   hand, with no method, solved approach or dt_cont multiplier) is held only
+   to the 0.1 K guard, so its installed areas decide, and is rated with the
+   retrofit's ``area_tolerance`` of 0.02 unless one is given, as its areas
+   come from elsewhere, rounded. A unit with no design point to calibrate
+   its cap is capped on the cube-root mean of its end approaches, within
+   0.1 % of the exact LMTD at the guide's network's rated point where
+   Chen's was up to 6 % under. Overdesign rates networks this way.
 
 Zero-duty exchangers
    Every listed exchanger carries its approach constraint even at zero duty,
@@ -799,7 +807,12 @@ solve:
 
 1. The existing network is rated: every exchanger is held to its installed
    area and the duties minimise utility cost. This is the base case; its
-   utility cost is the reference for savings.
+   utility cost is the reference for savings. An existing network that
+   records no design rule (one written by hand, as here) is retrofitted by
+   area alone: every unit, in the base case and in each design, new units
+   included, is held only to the 0.1 K guard unless
+   ``min_approach_temperature`` is given. A designed network keeps the
+   approach it records.
 2. Each step proposes, from every design kept so far, structural changes:
    new matches, joining a stage (which may split a stream) or in a new stage
    between two existing ones, and, with ``relocation_cost`` set, an existing
@@ -870,9 +883,11 @@ Costs
    added to an existing exchanger to that fraction of its installed area,
    for example 0.2 where a shell can take at most 20 % more tubes.
 Area tolerance
-   Plant areas are rounded and the solver uses Chen's LMTD approximation, so
-   an existing network may fall just short of its own duties at its exact
-   areas. ``area_tolerance`` (default 0.02) widens every installed area by
+   Plant areas are rounded, so an existing network may fall just short of
+   its own duties at its exact areas. (A unit with no design point is capped
+   on the cube-root mean of its end approaches, close to the exact LMTD;
+   Chen's approximation, used where a design point calibrates the cap, was
+   up to 6 % under it on the guide's network.) ``area_tolerance`` (default 0.02) widens every installed area by
    that fraction. An existing network that still cannot meet its targets
    raises ``ValueError``.
 Search size
@@ -1127,8 +1142,8 @@ always run below its area, and existing area is sunk.
 The search is a greedy beam, so more candidates or ``new_utility_units`` do
 not always end better. With the stepwise search on the Ciric and Floudas
 case (report costs, four modifications), four new-match candidates reach
-about $1.83M/y, eight end at $1.17M/y after a better first step, and all 24
-with new utility exchangers reach $1.97M/y (496 solves). Compare a few
+about $1.83M/y, eight end at $1.19M/y after a better first step, and all 24
+with new utility exchangers reach $1.98M/y (495 solves). Compare a few
 settings on a real case.
 
 Validation
@@ -1137,18 +1152,18 @@ Validation
 Three published cases check the method; the tests run all three.
 
 Ciric and Floudas (1989), as Example 1 of Hallberg and Scribner (2009)
-   The existing network rates at 17,519 kW of hot utility against the
+   The existing network rates at 17,501 kW of hot utility against the
    published 17,759 kW. Under the report's rules (10 K approach, at most 20 %
    more area on an existing exchanger, $17,300 per added shell, at most two
    new exchangers) the best design with two new exchangers adds H1-C2 and
-   H2-C2 matches and 20 % more area on E1 and E3: $1.91M capital and 5,532 m2
+   H2-C2 matches and 20 % more area on E1 and E3: $1.88M capital and 5,530 m2
    of network area, against the report's MILP at $1.73M and 5,088 m2 with
    different matches. The report's savings figures cannot be compared: its
    NPV, annualised savings and return on investment do not reconcile.
 Hallberg and Scribner (2009), Example 2, crude unit
    Thirteen process streams, eight of them with several segments, and 18
-   existing exchangers. Its existing network rates at 68,666 kW of hot and
-   74,835 kW of cold utility against the published 67,964 and 75,051 kW,
+   existing exchangers. Its existing network rates at 68,681 kW of hot and
+   74,850 kW of cold utility against the published 67,964 and 75,051 kW,
    once every installed area is widened by 5 % (``area_tolerance=0.05``):
    some published areas, E6's most, are a little short of their published
    duties. The report gives no retrofitted utility for this example, so
@@ -1160,24 +1175,30 @@ Akpomiemie and Smith (2018), simplified crude preheat train
    matches the paper. With unlimited area at a 10 K approach the existing
    structure saves 13.9 % of hot utility and the paper's retrofitted
    structure reaches 10,960 kW (24.2 %, every cooler at zero), both as
-   published. The search with its defaults reaches the same hot utility in
-   three structural changes (three new matches, with added area on four
-   exchangers) in 154 solves, at $521k of capital; the paper does it with
+   published. The search with its defaults reaches 11,023 kW, 0.6 % above
+   it, in three structural changes (three new matches, with added area on
+   four exchangers) in 157 solves, at $539k of capital (on Linux it takes
+   another path and ends at 11,194 kW, 2.1 % above): the installed units
+   have no design point, so their duties are capped on the cube-root mean
+   of their end approaches, a little under the exact log mean that reached
+   10,960 kW. The paper does it with
    two (moving one exchanger and adding one) and more area on several. The
    paper's $4,000 fixed cost per unit makes new exchangers cheap. The
-   stepwise search, counting each enlarged exchanger as a step, needs seven
-   steps and every new-match position (811 solves), and stops at 20.5 %
-   after six with four candidates.
+   stepwise search, counting each enlarged exchanger as a step, ends at
+   11,028 kW after seven steps with every new-match position (1,382 solves),
+   and saves 21.1 % after six with four candidates.
 
    Enhancement (Section 5.1, Tables 5, 6 and 8): with the paper's factors
    for E5 (U from 0.325 to 0.448) and E1 (0.517 to 0.669), inserts at $500
    plus $10/m2 and no other changes allowed, the stepwise search enhances E5
-   and then E1, as the paper does, and reaches 13,545 kW against its
+   and then E1, as the paper does, and reaches 13,536 kW against its
    13,661.52 kW (5.7 % saved from the rated base against 5.5 %). Given E2's
    factor too and the paper's pressure drops (E5's insert adds 21.94 kPa to
    C1, E1's 1.96 and E2's 31.91, with C1 at 668.51 of its 700 kPa), the
    search never enhances E2, as the paper concludes; without the allowance
-   it adds E2 as a third step. Combining enhancement with structural changes (Section 5.3),
+   it adds E2 as a third step. Combining enhancement with structural
+   changes (Section 5.3; these figures predate the cube-root cap on the
+   installed units and were not rerun),
    with relocation at $10,000 and factors for every exchanger the paper
    enhances: the first change becomes the paper's relocation of E7 with
    five exchangers enhanced ($762k/y net against $621k/y without
@@ -1196,14 +1217,14 @@ Table 5 costs at a 10 K approach):
      - Stepwise, 4 steps
      - Structure, 3 structural changes
    * - Ciric and Floudas, report costs
-     - $1.83M/y net, 67 solves
-     - $1.96M/y net, 145 solves
+     - $1.83M/y net, 62 solves
+     - $1.98M/y net, 144 solves
    * - Ciric and Floudas, report rules
-     - $1.15M/y net, 66 solves
+     - $0.82M/y net, 65 solves
      - $1.29M/y net, 140 solves
    * - Akpomiemie and Smith
-     - 11,777 kW hot utility, 76 solves
-     - 10,960 kW (the published target), 154 solves
+     - 11,985 kW hot utility, 84 solves
+     - 11,023 kW (0.6 % above the published target; 11,194 kW on Linux), 157 solves
 
 Serialized Network Input
 ------------------------

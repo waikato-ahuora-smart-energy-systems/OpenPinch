@@ -1264,7 +1264,9 @@ class _DesignAccessor:
 
     def _design_approach(self, network, hens) -> dict[str, Any]:
         """The minimum approach ``network``'s method designed it to, as
-        duty optimisation arguments.
+        duty optimisation arguments. A network that records no design rule
+        (no method, no solved approach, no multiplier: one written by hand)
+        is held to the 0.1 K guard, so its areas decide.
 
         Every network keeps each stream's own contribution, as synthesis
         does: a pinch design (or a network of unknown method) scaled by its
@@ -1276,6 +1278,9 @@ class _DesignAccessor:
         every exchanger: ``exchanger_approach_temperatures`` given to that
         solve are not recorded.
         """
+        from ....analysis.heat_exchanger_networks.duty_optimisation import (
+            DEFAULT_FEASIBILITY_APPROACH,
+        )
         from ....domain.enums import HeatExchangerNetworkDesignMethod
 
         # A network solved at a given minimum approach records it. It does
@@ -1284,11 +1289,15 @@ class _DesignAccessor:
         floor = (network.summary_metrics or {}).get("approach_temperature")
         if floor is not None:
             return {"min_approach_temperature": float(floor)}
-        multiplier = float(
-            (network.summary_metrics or {}).get("dt_cont_multiplier")
-            or (network.source_metadata or {}).get("dt_cont_multiplier")
-            or 1.0
-        )
+        recorded_multiplier = (network.summary_metrics or {}).get(
+            "dt_cont_multiplier"
+        ) or (network.source_metadata or {}).get("dt_cont_multiplier")
+        if _records_no_rule(network):
+            # A network that records no design rule (written by hand) is
+            # limited by its installed areas, with only the guard to keep
+            # each end apart (review finding 43).
+            return {"min_approach_temperature": DEFAULT_FEASIBILITY_APPROACH}
+        multiplier = float(recorded_multiplier or 1.0)
         if network.method in {
             "TDM",
             "ESM",
@@ -2648,6 +2657,7 @@ class _DesignAccessor:
         period_id: str | None = None,
         solver=None,
         solve_tolerance=None,
+        area_tolerance: float | None = None,
     ) -> HeatExchangerNetworkDesignView:
         """Optimise exchanger duties on a fixed, user-defined network structure.
 
@@ -2689,13 +2699,16 @@ class _DesignAccessor:
         * ``"cost"``: minimise total annual cost: exchanger capital on the
           common areas (``COSTING_HX_*`` settings) plus utility cost. Only a
           positive approach is required at both ends of each exchanger,
-          ``min_approach_temperature`` defaulting to 1 K.
+          ``min_approach_temperature`` defaulting to the 0.1 K guard.
         * ``"rating"``: minimise utility cost with every exchanger's area,
           recovery exchangers, heaters and coolers alike, fixed at the
           network's ``area`` (each needs one). Every period's duty must fit
-          that area; a period needing less runs with a bypass.
-          ``min_approach_temperature`` defaults to the approach the network
-          was designed to, exchanger by exchanger: the sum of its two
+          that area, widened by ``area_tolerance`` (a share, default 0); a
+          period needing less runs with a bypass. A network that records no
+          design rule (one written by hand) is held to the 0.1 K guard, so
+          its areas decide. Otherwise ``min_approach_temperature`` defaults
+          to the approach the network was designed to, exchanger by
+          exchanger: the sum of its two
           streams' temperature contributions, scaled by the network's
           dt_cont multiplier and, for a thermal derivative or evolution
           network, by the ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` it was
@@ -2734,6 +2747,7 @@ class _DesignAccessor:
                 period_id=period_id,
                 solver=solver,
                 solve_tolerance=solve_tolerance,
+                area_tolerance=area_tolerance,
             )
         # Rating holds the approach the network was designed to, as
         # overdesign does: evolution designs down to 0.1 K.
@@ -2742,6 +2756,15 @@ class _DesignAccessor:
             if objective == "rating" and min_approach_temperature is None
             else {"min_approach_temperature": min_approach_temperature}
         )
+        if (
+            objective == "rating"
+            and area_tolerance is None
+            and _records_no_rule(network)
+        ):
+            # A hand-written network's areas come from elsewhere, rounded, as
+            # a retrofit's existing units' do: it is rated as a retrofit
+            # rates its base case.
+            area_tolerance = _HAND_WRITTEN_AREA_TOLERANCE
         view = self._optimise_duties(
             network,
             objective=objective,
@@ -2753,6 +2776,7 @@ class _DesignAccessor:
             period_id=period_id,
             solver=solver,
             solve_tolerance=solve_tolerance,
+            area_tolerance=area_tolerance,
         )
         # The solve returns networks of exchangers alone: a heat pump
         # network's keep its machines and their annual cost.
@@ -2774,6 +2798,7 @@ class _DesignAccessor:
         problem_approach: bool = False,
         level_targets: Mapping[str, Sequence[float]] | None = None,
         dt_cont_multiplier: float | None = None,
+        area_tolerance: float | None = None,
     ) -> HeatExchangerNetworkDesignView:
         """``optimise_duties`` on a network; ``problem_approach`` keeps the
         ``"cost"`` objective at the case's minimum approach, not 1 K, and
@@ -2806,6 +2831,7 @@ class _DesignAccessor:
             problem_approach=problem_approach,
             level_targets=level_targets,
             dt_cont_multiplier=dt_cont_multiplier,
+            area_tolerance=area_tolerance,
         )
 
     def _fit_to_all_periods(
@@ -2830,7 +2856,8 @@ class _DesignAccessor:
         network that holds its utility levels is first fitted holding them;
         when that fails, a ``UserWarning`` says so and the levels are
         released. When the fit cannot keep the approach, a ``UserWarning``
-        says so and the fit is repeated at 1 K.
+        says so and the fit is repeated at the 0.1 K guard
+        (``DEFAULT_FEASIBILITY_APPROACH``).
         """
         from ....analysis.heat_exchanger_networks.duty_optimisation import (
             DEFAULT_FEASIBILITY_APPROACH,
@@ -3010,3 +3037,22 @@ class _DesignAccessorDescriptor:
 
 
 __all__ = ["HeatExchangerNetworkDesignView"]
+
+
+# The area tolerance a rating gives a network that records no design rule,
+# the retrofit's default for its existing units.
+_HAND_WRITTEN_AREA_TOLERANCE = 0.02
+
+
+def _records_no_rule(network) -> bool:
+    """Whether ``network`` records no design rule: no method, no approach it
+    was solved at and no dt_cont multiplier (a network written by hand)."""
+
+    metrics = network.summary_metrics or {}
+    metadata = network.source_metadata or {}
+    return (
+        network.method is None
+        and metrics.get("approach_temperature") is None
+        and metrics.get("dt_cont_multiplier") is None
+        and metadata.get("dt_cont_multiplier") is None
+    )

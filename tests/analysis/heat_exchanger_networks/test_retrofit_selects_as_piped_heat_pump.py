@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
-    EXISTING,
+    designed_existing,
     levels_problem,
     solvers_available,
 )
@@ -24,8 +24,8 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
 @pytest.mark.solver
 @pytest.mark.skipif(not solvers_available(), reason="needs ipopt")
 def test_the_search_selects_the_as_piped_heat_pump():
-    result = levels_problem().design.retrofit(
-        EXISTING,
+    result = (problem := levels_problem()).design.retrofit(
+        designed_existing(problem),
         max_modifications=1,
         new_unit_cost=0.0,
         heat_pump_cycle="carnot",

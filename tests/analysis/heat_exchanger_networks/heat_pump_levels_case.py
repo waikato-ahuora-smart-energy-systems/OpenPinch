@@ -71,6 +71,15 @@ def levels_problem() -> PinchProblem:
     )
 
 
+def designed_existing(problem: PinchProblem):
+    """``EXISTING`` as a network designed to its streams' contributions (a
+    dt_cont multiplier of 1 recorded), so a retrofit holds each pair's
+    contributions. Written by hand with no rule recorded, it would be
+    retrofitted by area alone, with the 0.1 K guard (review finding 43)."""
+    network = problem.design._network_argument(EXISTING)
+    return network.model_copy(update={"summary_metrics": {"dt_cont_multiplier": 1.0}})
+
+
 def solvers_available() -> bool:
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend
     from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
