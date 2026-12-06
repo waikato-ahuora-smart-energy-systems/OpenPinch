@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
@@ -10,7 +9,7 @@ from pydantic import Field, field_validator, model_validator
 
 from ..domain.analysis import AnalysisProvenance
 from ..domain.frozen_model import StrictFrozenModel
-from ..domain.validation import finite_float, non_empty_str
+from ..domain.validation import finite_float, non_empty_str, require_finite
 from .common import FiniteQuantity
 
 
@@ -64,13 +63,6 @@ class DecisionField(StrEnum):
 
     SUPPLY_TEMPERATURE = "supply_temperature"
     TEMPERATURE_SPAN = "temperature_span"
-
-
-def _finite_float(value: float) -> float:
-    result = float(value)
-    if not math.isfinite(result):
-        raise ValueError("value must be finite")
-    return 0.0 if result == 0.0 else result
 
 
 def _strict_int(value: object) -> object:
@@ -234,7 +226,7 @@ class UtilityPlacementOptions(StrictFrozenModel):
                 raise ValueError("backend option names must be unique")
             names.add(name)
             if isinstance(raw_value, float):
-                raw_value = _finite_float(raw_value)
+                raw_value = require_finite(raw_value)
             elif raw_value is not None and not isinstance(raw_value, str | int | bool):
                 raise ValueError("backend option values must be JSON-safe scalars")
             normalized.append((name, raw_value))
@@ -465,7 +457,7 @@ class DecodedPlacement(StrictFrozenModel):
     @field_validator("coordinates")
     @classmethod
     def _validate_coordinates(cls, value: tuple[float, ...]) -> tuple[float, ...]:
-        return tuple(_finite_float(item) for item in value)
+        return tuple(require_finite(item) for item in value)
 
 
 class CandidateDiagnostic(StrictFrozenModel):
@@ -617,7 +609,7 @@ class UtilityPlacementCandidate(StrictFrozenModel):
     @field_validator("coordinates")
     @classmethod
     def _validate_coordinates(cls, value: tuple[float, ...]) -> tuple[float, ...]:
-        return tuple(_finite_float(item) for item in value)
+        return tuple(require_finite(item) for item in value)
 
 
 class PlacementTermination(StrictFrozenModel):
@@ -701,7 +693,7 @@ class UtilityPlacementResult(StrictFrozenModel):
     @field_validator("period_weights")
     @classmethod
     def _validate_weights(cls, value: tuple[float, ...]) -> tuple[float, ...]:
-        normalized = tuple(_finite_float(weight) for weight in value)
+        normalized = tuple(require_finite(weight) for weight in value)
         if any(weight < 0.0 for weight in normalized):
             raise ValueError("period weights must be non-negative")
         if not any(weight > 0.0 for weight in normalized):

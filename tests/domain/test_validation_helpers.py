@@ -1,11 +1,12 @@
 """Tests for the reusable Annotated field validators."""
 
+import math
 from typing import Annotated
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from OpenPinch.domain.validation import finite_float, non_empty_str
+from OpenPinch.domain.validation import finite_float, non_empty_str, require_finite
 
 
 class _Model(BaseModel):
@@ -42,3 +43,12 @@ def test_finite_float_before_mode_rejects_non_finite_input():
 def test_finite_float_rejects_both_bounds():
     with pytest.raises(ValueError, match="at most one"):
         finite_float(ge=0.0, gt=0.0)
+
+
+def test_require_finite_is_the_one_finite_number_check():
+    # Utility placement's contract and context each had their own copy.
+    assert require_finite(2) == 2.0
+    assert math.copysign(1.0, require_finite(-0.0)) == 1.0
+    for value in (math.inf, -math.inf, math.nan):
+        with pytest.raises(ValueError, match="value must be finite"):
+            require_finite(value)

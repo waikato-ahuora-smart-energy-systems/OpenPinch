@@ -1,9 +1,11 @@
 """Regression tests for public I/O schema defaults."""
 
 import json
+import math
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from OpenPinch.contracts.common import (
     PeriodValueWithUnit,
@@ -97,3 +99,23 @@ def test_split_report_value_static_object_and_array_like_payloads():
             return fixture["scalar_object"]
 
     assert split_report_value(DumpableScalar()) == (6.5, "kg/s")
+
+
+@pytest.mark.parametrize(
+    ("value", "kwargs", "expected"),
+    [
+        # A boolean is not a number: the domain resolver refuses it, where
+        # the report's own copy read {"value": True} as 1.0.
+        ({"value": True, "unit": "kW"}, {}, (None, "kW")),
+        # Period ids without values have nothing to resolve.
+        ({"period_ids": ["a", "b"], "unit": "kW"}, {}, (None, "kW")),
+        # A missing magnitude stays missing (NaN reads as None).
+        ({"value": math.nan, "unit": "kW"}, {}, (None, "kW")),
+        (Value(math.nan, "kW"), {}, (None, "kW")),
+        (Value(3.0, "kW"), {}, (3.0, "kW")),
+        ({"values": [1.0, 2.0], "unit": "kW"}, {"period_idx": 1}, (2.0, "kW")),
+        (VU(value=4.0, unit="kW"), {}, (4.0, "kW")),
+    ],
+)
+def test_report_values_resolve_through_the_domain_resolver(value, kwargs, expected):
+    assert split_report_value(value, **kwargs) == expected

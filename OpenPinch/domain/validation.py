@@ -14,7 +14,18 @@ from typing import Any, Literal
 
 from pydantic import AfterValidator, BeforeValidator
 
-__all__ = ["finite_float", "non_empty_str"]
+__all__ = ["finite_float", "non_empty_str", "require_finite"]
+
+
+def require_finite(value: Any, message: str = "value must be finite") -> float:
+    """``value`` as a finite float, with negative zero as ``0.0``.
+
+    Raises ``ValueError`` with ``message`` for NaN or an infinity.
+    """
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(message)
+    return 0.0 if result == 0.0 else result
 
 
 def non_empty_str(message: str) -> AfterValidator:
@@ -52,14 +63,12 @@ def finite_float(
     bound_text = message if bound_message is None else bound_message
 
     def _validate(value: Any) -> float:
-        result = float(value)
-        if not math.isfinite(result):
-            raise ValueError(message)
+        result = require_finite(value, message)
         if ge is not None and result < ge:
             raise ValueError(bound_text)
         if gt is not None and result <= gt:
             raise ValueError(bound_text)
-        return 0.0 if result == 0.0 else result
+        return result
 
     if mode == "before":
         return BeforeValidator(_validate)

@@ -21,7 +21,7 @@ Core in-memory state of OpenPinch: unit-aware values, streams and stream collect
 - `validate_solver_option`, `validate_solver_options`, `ALLOWED_SOLVER_OPTION_NAMES` (`solver_options.py`): allow-listed HEN solver options.
 - `build_coolprop_abstract_state`, `validate_coolprop_fluid_name` (`fluids.py`): parse single and mixture CoolProp fluid specs; `critical_point` is a cached helper, and `coolprop_fluid_spelling` returns a spec upper-cased, or as given when CoolProp rejects the upper-cased form (`HprConfig.normalised_refrigerants` uses it).
 - `Progress`, `reporting`, `scope`, `emit` (`progress.py`): progress reports from long analyses through a context-variable reporter.
-- `non_empty_str`, `finite_float` (`validation.py`): reusable Pydantic validator factories.
+- `non_empty_str`, `finite_float` (`validation.py`): reusable Pydantic validator factories; `require_finite` (`validation.py`) is the plain finite-number check they and utility placement share.
 - `StrictFrozenModel` (`frozen_model.py`): the one base for immutable records and results: unknown keys, reassignment and non-finite floats fail. Contracts and analysis models build on it too.
 - Public helper modules behind `Value`, `Stream`, `ProblemTable` and the exchanger records, imported by other packages too (each was a private sub-package module until 2026-12-06):
   - `HeatExchangerPeriodState` (`heat_exchanger_period_state.py`): Pydantic record of one exchanger's duty, activity, split fractions, approach temperatures and source/sink temperatures for one ordered period; `source_mid_temperature` and `sink_mid_temperature` properties.
