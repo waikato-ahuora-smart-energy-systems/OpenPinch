@@ -23,16 +23,10 @@ from OpenPinch.contracts.utility_placement import (
 )
 
 from ...domain.frozen_model import StrictFrozenModel
+from ...domain.validation import require_finite
 from .errors import PlacementContextError
 from .normalization import convert_placement_value
 from .units import INTERNAL_TEMPERATURE_DIFFERENCE
-
-
-def _finite(value: float) -> float:
-    result = float(value)
-    if not math.isfinite(result):
-        raise ValueError("value must be finite")
-    return 0.0 if result == 0.0 else result
 
 
 class ProcessEntropySlice(StrictFrozenModel):
@@ -68,7 +62,7 @@ class ProcessEntropySlice(StrictFrozenModel):
     )
     @classmethod
     def _validate_number(cls, value: Any) -> float:
-        return _finite(value)
+        return require_finite(value)
 
     @model_validator(mode="after")
     def _validate_physical_values(self) -> Self:
@@ -105,7 +99,7 @@ class PlacementTargetSnapshot(StrictFrozenModel):
     )
     @classmethod
     def _validate_vector(cls, value: Any) -> tuple[float, ...]:
-        return tuple(_finite(item) for item in value)
+        return tuple(require_finite(item) for item in value)
 
     @field_validator("hot_pinch_index", "cold_pinch_index", mode="before")
     @classmethod
@@ -176,7 +170,7 @@ class PlacementPeriodInput(StrictFrozenModel):
     )
     @classmethod
     def _validate_scalar(cls, value: Any) -> float:
-        return _finite(value)
+        return require_finite(value)
 
     @model_validator(mode="after")
     def _validate_values(self) -> Self:

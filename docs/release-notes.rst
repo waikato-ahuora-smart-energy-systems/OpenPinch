@@ -496,6 +496,13 @@ Workspaces
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- Report values resolve through ``domain.value_resolution`` instead of a
+  second copy in ``contracts/report_units.py`` that had drifted: a boolean
+  such as ``{"value": True, "unit": "kW"}`` now reports no value (it read as
+  1.0). Period ids without values, ``Value`` objects and missing
+  magnitudes (NaN shown as no value) behave as before. Utility placement's
+  contract and context share ``domain.validation.require_finite`` instead of
+  two copies.
 - Report results refuse an infinite value: ``TargetResults``,
   ``HeatUtility`` and ``PinchTemp`` raise ``ValidationError`` for ``inf`` or
   ``-inf``, scalar or in any period, on construction and on assignment. JSON
