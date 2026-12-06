@@ -3,8 +3,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import OpenPinch.analysis.heat_pumps.common._shared.plotting as hp_plotting
-import OpenPinch.analysis.heat_pumps.common._shared.streams as hp_streams
+import OpenPinch.analysis.heat_pumps.common.plotting as hp_plotting
+import OpenPinch.analysis.heat_pumps.common.streams as hp_streams
 import OpenPinch.analysis.heat_pumps.service as hp
 from OpenPinch.analysis.graphs.service import _create_graph_set
 from OpenPinch.analysis.heat_pumps.common.bundles import (

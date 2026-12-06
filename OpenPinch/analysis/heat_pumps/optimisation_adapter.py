@@ -42,7 +42,6 @@ from ...optimisation.models import (
     OptimisationResult,
 )
 from ...optimisation.service import run_multistart_minimisation
-from .common._shared.streams import get_ambient_air_stream
 from .common.bundles import (
     AIR_ON_BOTH_SIDES_REASON,
     INFEASIBLE_HEAT_PUMP_REASON,
@@ -54,6 +53,7 @@ from .common.bundles import (
     MultiPeriodHPRTargetInputs,
 )
 from .common.capital import installed_capital, installed_machine
+from .common.streams import get_ambient_air_stream
 from .cycles.registry import family_handlers
 
 HPRObjective = Callable[..., HPRBackendResult]

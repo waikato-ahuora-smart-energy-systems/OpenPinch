@@ -8,9 +8,6 @@ import OpenPinch.analysis.heat_pumps.cycles.vapour_compression_mvr_cascade as vc
 import OpenPinch.analysis.heat_pumps.service as hp
 import OpenPinch.analysis.heat_pumps.targeting.vapour_compression_mvr as hp_vc_mvr
 import OpenPinch.analysis.targeting.cascade as target_cascade
-from OpenPinch.analysis.heat_pumps.common._shared.streams import (
-    get_carnot_hpr_cycle_streams,
-)
 from OpenPinch.analysis.heat_pumps.common.bundles import (
     HPRBackendResult,
     HPRThermoArtifacts,
@@ -22,6 +19,9 @@ from OpenPinch.analysis.heat_pumps.common.encoding import (
 )
 from OpenPinch.analysis.heat_pumps.common.preprocessing import (
     construct_HPRTargetInputs,
+)
+from OpenPinch.analysis.heat_pumps.common.streams import (
+    get_carnot_hpr_cycle_streams,
 )
 from OpenPinch.analysis.heat_pumps.cycles.mechanical_vapour_recompression_cycle import (
     MechanicalVapourRecompressionCycle,

@@ -30,28 +30,28 @@ from ..optimisation_adapter import (
 from ..optimisation_adapter import (
     relative_feasibility_penalty as _relative_feasibility_penalty,
 )
-from ._shared import plotting as _plotting
-from ._shared import streams as _streams
-from ._shared.air import (
+from . import plotting as _plotting
+from . import streams as _streams
+from .air import (
     CascadeWithAir,
     cascade_with_air,
 )
-from ._shared.air import (
+from .air import (
     ambient_sink_temperature as _ambient_sink_temperature,
 )
-from ._shared.air import (
+from .air import (
     ambient_source_temperature as _ambient_source_temperature,
 )
-from ._shared.air import (
+from .air import (
     cooling_water_sink_temperature as _cooling_water_sink_temperature,
 )
-from ._shared.air import (
+from .air import (
     process_air_sink_temperature as _process_air_sink_temperature,
 )
-from ._shared.air import (
+from .air import (
     process_air_source_temperature as _process_air_source_temperature,
 )
-from ._shared.air import (
+from .air import (
     utility_bands as _utility_bands,
 )
 from .bundles import (

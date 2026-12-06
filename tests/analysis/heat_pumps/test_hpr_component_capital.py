@@ -664,7 +664,7 @@ def test_a_machine_stands_off_air_by_both_contributions():
     # finding 37, answer 11).
     from types import SimpleNamespace
 
-    from OpenPinch.analysis.heat_pumps.common._shared.air import (
+    from OpenPinch.analysis.heat_pumps.common.air import (
         ambient_sink_temperature,
         ambient_source_temperature,
     )
