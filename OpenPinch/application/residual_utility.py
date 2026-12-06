@@ -3,9 +3,13 @@
 import math
 
 from ..analysis.targeting.residual import compute_residual_utility_target
-from ..domain.enums import TargetType
+from ..analysis.targeting.utilities import _apply_utility_duties
+from ..domain.configuration import Configuration
+from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
+from ..domain.enums import TargetType, ZoneType
 from ..domain.hpr import HPRResidualSnapshot
-from ._problem.input.utilities import input_price
+from ..domain.zone import Zone
+from ._problem.input.utilities import _get_hot_and_cold_utilities, input_price
 from .hpr_selection import hpr_result_digest, validate_hpr_target
 
 
@@ -99,7 +103,6 @@ def create_hpr_residual_case(problem, *, base_target, project_name=None):
                     for part, fraction in zip(u.segments, fractions, strict=True)
                 ]
             utilities.append(item)
-    from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
 
     options = {
         k: v
@@ -136,11 +139,7 @@ def residual_utility_service(data):
 
 
 def prepare_residual_problem(input_data, project_name):
-    from ..domain.configuration import Configuration
-    from ..domain.enums import ZoneType
-    from ..domain.zone import Zone
     from ._problem.input.canonicalization import _zone_label
-    from ._problem.input.utilities import _get_hot_and_cold_utilities
 
     data = input_data.residual_basis.data
     # A zone's dots become dashes, as on every other problem's root.
@@ -168,7 +167,6 @@ def prepare_residual_problem(input_data, project_name):
         cu_t_max=min(temperatures),
         config=config,
     )
-    from ..analysis.targeting.utilities import _apply_utility_duties
 
     _apply_utility_duties(utilities, (0.0,) * len(utilities), idx=0)
     zone.hot_utilities = utilities.get_hot_utility_streams()

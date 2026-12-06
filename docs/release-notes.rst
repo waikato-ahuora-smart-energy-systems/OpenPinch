@@ -564,6 +564,12 @@ Results and JSON
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- Eighteen lazy (function-level) imports outside the heat exchanger network
+  code move to their module's top: each imported a module that the file's
+  own top-level imports already load, so deferring it saved nothing. A
+  ratchet refuses new ones; the network code keeps its 15 on an allowlist.
+  ``PinchProblem.export_excel`` calls the workbook writer through its module,
+  so a test can still replace it.
 - Ratchets on the import debt (``tests/architecture/test_import_ratchets.py``):
   private names imported across top-level packages (23), private modules
   imported from outside their owning package (46) and module-level import

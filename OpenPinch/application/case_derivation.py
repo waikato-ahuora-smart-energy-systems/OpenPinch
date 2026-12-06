@@ -7,6 +7,11 @@ import numpy as np
 
 from ..analysis.heat_pumps.common._shared.air import UTILITY_BAND_MAX_SPAN_K
 from ..analysis.heat_pumps.common._shared.streams import get_ambient_air_stream
+from ..contracts.units import (
+    INPUT_UNIT_RULES,
+    standardise_input_value,
+    without_period_ids,
+)
 from ..domain._stream.linearisation import align_temperature_heat_profiles
 from ..domain.configuration import tol
 from ..domain.enums import StreamType, ZoneType
@@ -93,11 +98,6 @@ def _align_period_values(value, donor_ids, receiver_ids):
 
 def _bind_implicit_units(value, donor_config, receiver_config):
     """Keep unlabelled quantities physical when case unit defaults differ."""
-    from ..contracts.units import (
-        INPUT_UNIT_RULES,
-        standardise_input_value,
-        without_period_ids,
-    )
 
     if isinstance(value, list):
         return [

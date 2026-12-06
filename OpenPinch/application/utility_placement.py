@@ -70,6 +70,7 @@ from ..contracts.utility_placement import (
 from ..domain._value.resolution import get_scalar_value
 from ..domain.configuration import C_to_K
 from ..domain.enums import ProblemTableLabel, StreamType, TargetType, ZoneType
+from ..domain.hpr import HPRResidualSnapshot
 from ..domain.problem_table import ProblemTable
 from ..domain.value import Value
 from ..domain.zone import Zone
@@ -1430,7 +1431,6 @@ class _ResidualAllocationAdapter(_ExactTargetReplayAdapter):
     """Allocate each candidate against the exact same frozen thermal basis."""
 
     def __init__(self, *, source, project_name, request):
-        from ..domain.hpr import HPRResidualSnapshot
 
         self.data = HPRResidualSnapshot.model_validate(source["residual_basis"]).data
         self.request = request

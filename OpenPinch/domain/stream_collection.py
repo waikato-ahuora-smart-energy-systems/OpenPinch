@@ -17,7 +17,7 @@ from ._stream_collection.numeric_view import (
     build_segment_numeric_view,
     value_at_idx,
 )
-from ._stream_collection.serialization import collection_to_dict
+from ._stream_collection.serialization import collection_from_dict, collection_to_dict
 from ._stream_collection.sorting import (
     _is_picklable,
     _sort_by_attr,
@@ -495,7 +495,6 @@ class StreamCollection:
     @classmethod
     def from_dict(cls, data: dict[str, list[Any]]) -> "StreamCollection":
         """Rebuild a collection from the rows ``to_dict`` returns."""
-        from ._stream_collection.serialization import collection_from_dict
 
         return collection_from_dict(cls, data)
 

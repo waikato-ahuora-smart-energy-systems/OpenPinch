@@ -5,7 +5,10 @@ from __future__ import annotations
 import numpy as np
 from CoolProp.CoolProp import PropsSI
 
-from ....domain._stream.linearisation import get_piecewise_data_points
+from ....domain._stream.linearisation import (
+    build_segmented_stream_from_profile,
+    get_piecewise_data_points,
+)
 from ....domain.configuration import tol
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
@@ -515,7 +518,6 @@ def _stage_to_stream(
     *,
     idx: int,
 ) -> Stream:
-    from ....domain._stream.linearisation import build_segmented_stream_from_profile
 
     return build_segmented_stream_from_profile(
         name=f"{source.name}_direct_MVR_H{stage.stage_index}",

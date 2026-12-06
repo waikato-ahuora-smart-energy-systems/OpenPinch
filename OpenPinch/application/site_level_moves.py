@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from .site_levels import site_cost
+from .site_levels import select_level_count, site_cost
 
 if TYPE_CHECKING:
     from .problem import PinchProblem
@@ -342,7 +342,6 @@ def refine_selected(runs, *, evaluate, step: float, step_min: float, expired=Non
     Returns the runs, the refined one replaced by its moved case, view and
     cost, and the moves tried.
     """
-    from .site_levels import select_level_count
 
     selected = select_level_count(runs)
     case, view, log = refine_levels(

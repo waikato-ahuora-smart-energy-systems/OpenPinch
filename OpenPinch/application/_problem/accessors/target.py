@@ -79,6 +79,7 @@ from ..arguments import (
 )
 from ..targeting.catalog import install_catalog_forwarders, require_available
 from ..targeting.provenance import (
+    canonical_json,
     resolve_hpr_residual_case,
     resolve_target_selection,
     validate_base_target,
@@ -427,8 +428,6 @@ class _TargetAccessor:
             )
         result = generate_hpr_performance_map(basis, request)
         if target.provenance is not None:
-            from ..targeting.provenance import canonical_json
-
             provenance = target.provenance.model_copy(
                 update={
                     "method_id": "target.hpr_performance_map",
