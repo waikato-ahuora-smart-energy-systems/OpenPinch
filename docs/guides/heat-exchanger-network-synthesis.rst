@@ -1,12 +1,20 @@
 Heat Exchanger Network Synthesis
 ================================
 
-Install the HEN synthesis extra and the IDAES solver extensions before running
-solver-backed methods:
+Install the HEN synthesis extra before running solver-backed methods. It
+brings Pyomo, HiGHS and Ipopt, which pinch design and network evolution need:
 
 .. code-block:: bash
 
    python -m pip install "openpinch[synthesis]"
+
+The thermal derivative's default solver, Couenne, comes with the ``couenne``
+extra through the IDAES solver download; without it that step runs on
+MindtPy (HiGHS and Ipopt), with a warning:
+
+.. code-block:: bash
+
+   python -m pip install "openpinch[synthesis,couenne]"
    idaes get-extensions
 
 Ranked Synthesis

@@ -31,7 +31,7 @@ Install optional extras only for the workflows that need them:
 ```bash
 python -m pip install "openpinch[notebook]"      # Jupyter kernel, Plotly graphs, Excel I/O
 python -m pip install "openpinch[dashboard]"     # Streamlit dashboard
-python -m pip install "openpinch[synthesis]"     # HEN synthesis, then run: idaes get-extensions
+python -m pip install "openpinch[synthesis]"     # HEN synthesis: Pyomo, HiGHS and Ipopt
 python -m pip install "openpinch[brayton_cycle]" # alias of the tespy extra; Brayton targeting is unavailable
 python -m pip install "openpinch[tespy]"          # TESPy HPR targeting and performance maps
 python -m pip install "openpinch[full]"          # all optional surfaces, including synthesis
@@ -40,10 +40,14 @@ python -m pip install "openpinch[full]"          # all optional surfaces, includ
 OpenPinch supports Python 3.12, 3.13 and 3.14 (`>=3.12`); development uses
 the version in `.python-version`.
 
-Both `synthesis` and `full` install the IDAES/Pyomo synthesis stack. Complete
-the IDAES installation before running solver-backed workflows:
+The `synthesis` extra installs Pyomo, HiGHS and Ipopt, which pinch design and
+network evolution need. The thermal derivative's default solver, Couenne,
+comes with the `couenne` extra (and with `full`) through the IDAES solver
+download; without it that step runs on MindtPy (HiGHS and Ipopt), with a
+warning. To add Couenne:
 
 ```bash
+python -m pip install "openpinch[synthesis,couenne]"
 idaes get-extensions
 ```
 
