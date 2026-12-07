@@ -99,7 +99,9 @@ def test_the_search_gives_the_step_the_names_the_existing_machines_hold(monkeypa
 
 
 def test_a_retrofits_machine_takes_a_name_the_network_does_not_hold():
-    from OpenPinch.application._problem.accessors.design import _free_machine_name
+    from OpenPinch.application._problem.accessors._design_retrofit import (
+        _free_machine_name,
+    )
 
     def network(*machines):
         return SimpleNamespace(
@@ -114,7 +116,9 @@ def test_a_retrofits_machine_takes_a_name_the_network_does_not_hold():
 def test_a_retrofits_machine_avoids_the_names_its_streams_would_take():
     # A machine labelled HP2 whose streams kept a target's own names
     # (HP_H1, HP_C1): a new machine HP would name its streams the same.
-    from OpenPinch.application._problem.accessors.design import _free_machine_name
+    from OpenPinch.application._problem.accessors._design_retrofit import (
+        _free_machine_name,
+    )
 
     held = SimpleNamespace(
         machine="HP2",

@@ -36,9 +36,7 @@ from ..domain.targets import BaseTargetModel
 from ..presentation.configuration import configuration_field_metadata
 from ..presentation.reporting.hpr import hpr_failure_summary
 from ..presentation.reporting.results import serialize_target
-from ._problem.accessors.design import (
-    UtilityChoiceError,
-)
+from ._problem.accessors._design_retrofit import UtilityChoiceError
 from ._problem.input.validation import (
     InputValidationWarning,
     load_failure_report,

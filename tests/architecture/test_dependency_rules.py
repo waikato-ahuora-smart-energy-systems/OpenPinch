@@ -519,6 +519,13 @@ DESIGN_ACCESSOR_MIXINS = {
         "_fit_to_all_periods",
         "_period_level_targets",
     ),
+    "_design_retrofit": (
+        "retrofit",
+        "retrofit_heat_pumps",
+        "_network_from_structure",
+        "_network_argument",
+        "_only_utility",
+    ),
 }
 
 
