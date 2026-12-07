@@ -1639,3 +1639,32 @@ def test_a_utility_switch_takes_no_new_end_utility_with_it(fake_solver):
         ).evaluated_designs
 
     assert evaluated(True) == evaluated(False)
+
+
+def test_a_candidates_solves_log_their_failures_quietly(fake_solver, monkeypatch):
+    # Review finding 76 (G-HENR-11): a normal retrofit logged
+    # "[Failed] [model: retrofit-ceiling]" at ERROR for every candidate it
+    # simply dropped. A trial's failure is expected, as for the heuristic's
+    # proposals: it is logged at DEBUG.
+    import logging
+
+    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+
+    levels = []
+    model_class = fixed_structure.FixedStructureModel
+    solve = model_class.optimise
+
+    def optimise(self, print_output):
+        levels.append(getattr(self, "failure_log_level", logging.ERROR))
+        return solve(self, print_output)
+
+    monkeypatch.setattr(model_class, "optimise", optimise)
+    problem = _problem()
+    problem.target.direct_heat_integration()
+    network = _existing_network()
+    evaluator = search._Evaluator(problem, network, search.RetrofitSettings(), None)
+
+    evaluator.ceiling(search._State(network, frozenset(), ()))
+
+    assert levels == [logging.DEBUG]

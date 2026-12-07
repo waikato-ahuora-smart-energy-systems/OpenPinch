@@ -463,6 +463,13 @@ def test_multiperiod_queries_require_explicit_period_identity():
         exchanger.state()
     with pytest.raises(ValueError, match="period_id is required"):
         network.total_duty()
+    # Area has no period: it totals without one (review finding 76).
+    assert network.total_area(active_only=False) == network.total_area(
+        period_id="peak", active_only=False
+    )
+    assert network.total("recovery_area") == network.total(
+        "recovery_area", period_id="peak"
+    )
     with pytest.raises(ValueError, match="period_id is required"):
         grid_diagram.build_grid_diagram(network)
     with pytest.raises(ValueError, match="period_id is required"):

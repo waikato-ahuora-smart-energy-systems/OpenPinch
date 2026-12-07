@@ -113,6 +113,7 @@ def verify_network_feasibility(
         failures.extend(_check_exchanger_duty_balances(network, period_id))
         failures.extend(_check_area_presence(network, period_id))
         failures.extend(_check_area_consistency(network, period_id))
+        failures.extend(_check_stream_continuity(network, period_id))
     if len(period_ids) <= 1:
         failures.extend(_check_stream_heat_balances(network))
     else:
@@ -344,9 +345,13 @@ def _check_minimum_approach(
         )
         if limit is None:
             continue
-        approaches = state.approach_temperatures
-        if not approaches:
-            approaches = _terminal_approaches(state)
+        # The recorded approaches and those of the recorded temperatures: a
+        # record that no longer matches its temperatures does not hide a
+        # match below its approach (review finding 76).
+        approaches = (
+            *(state.approach_temperatures or ()),
+            *_terminal_approaches(state),
+        )
         # On a segmented stream each slice's ends are the approaches at the
         # segment boundaries inside the exchanger, on the exact profiles. The
         # model holds them on profiles rounded at the boundaries, which
@@ -574,6 +579,100 @@ def _check_stream_heat_balances(
                 f"cold stream {stream} heat added {observed:.6g} does not "
                 f"match required heat load {expected:.6g}{suffix}"
             )
+    return failures
+
+
+def _check_stream_continuity(
+    network: HeatExchangerNetwork,
+    period_id: str,
+) -> list[str]:
+    """Walk each process stream of constant heat capacity flowrate from its
+    supply temperature through its exchangers (review finding 76).
+
+    Exchangers whose inlets agree are parallel branches; each group's inlet
+    must be where the stream is, and the stream then moves on by the
+    group's duty over its heat capacity flowrate, whatever the branches'
+    outlets (they mix). A stream with segment slices, or without its heat
+    capacity flowrate and supply temperature, is not walked.
+    """
+    metadata = network.source_metadata
+    failures: list[str] = []
+    for side, kinds, inlet, sign in (
+        (
+            "hot",
+            {HeatExchangerKind.RECOVERY, HeatExchangerKind.COLD_UTILITY},
+            "source_inlet_temperature",
+            -1.0,
+        ),
+        (
+            "cold",
+            {HeatExchangerKind.RECOVERY, HeatExchangerKind.HOT_UTILITY},
+            "sink_inlet_temperature",
+            1.0,
+        ),
+    ):
+        axis = f"{side}_process_streams"
+        cp = _period_stream_value_map(
+            network,
+            axis,
+            metadata=metadata,
+            period_id=period_id,
+            scalar_key=f"{side}_stream_heat_capacity_flowrates",
+            period_key=f"{side}_stream_heat_capacity_flowrates_by_period",
+        )
+        supply = _period_stream_value_map(
+            network,
+            axis,
+            metadata=metadata,
+            period_id=period_id,
+            scalar_key=f"{side}_stream_supply_temperatures",
+            period_key=f"{side}_stream_supply_temperatures_by_period",
+        )
+        attribute = "source_stream" if side == "hot" else "sink_stream"
+        on_stream: dict[str, list[tuple[float, float]]] = {}
+        sliced: set[str] = set()
+        for exchanger in network.exchangers:
+            if exchanger.kind not in kinds:
+                continue
+            stream = getattr(exchanger, attribute)
+            if exchanger.segment_area_contributions:
+                sliced.add(stream)
+            state = exchanger.state(period_id)
+            temperature = getattr(state, inlet)
+            if not state.active or temperature is None or not state.duty > 0.0:
+                continue
+            on_stream.setdefault(stream, []).append((float(temperature), state.duty))
+        for stream, items in on_stream.items():
+            heat_capacity = cp.get(stream)
+            start = supply.get(stream)
+            if stream in sliced or heat_capacity is None or start is None:
+                continue
+            if not heat_capacity > 0.0:
+                continue
+            load = sum(duty for _, duty in items)
+            tolerance = max(
+                10.0 * _TEMPERATURE_ABS_TOL, _duty_tolerance(load) / heat_capacity
+            )
+            # From the supply end: hottest inlets first on a hot stream.
+            items.sort(key=lambda item: sign * item[0])
+            position = float(start)
+            index = 0
+            while index < len(items):
+                group_inlet = items[index][0]
+                duty = 0.0
+                while (
+                    index < len(items)
+                    and abs(items[index][0] - group_inlet) <= tolerance
+                ):
+                    duty += items[index][1]
+                    index += 1
+                if abs(group_inlet - position) > tolerance:
+                    failures.append(
+                        f"{side} stream {stream} reaches an exchanger at "
+                        f"{group_inlet:.6g} where it is at {position:.6g}"
+                    )
+                    break
+                position = group_inlet + sign * duty / heat_capacity
     return failures
 
 
@@ -957,12 +1056,12 @@ def _slice_approaches(exchanger, period_id: str) -> tuple[float, ...]:
 def _terminal_approaches(state) -> tuple[float, ...]:
     values = (
         _temperature_difference(
-            state.source_inlet_temperature,
-            state.sink_outlet_temperature,
+            getattr(state, "source_inlet_temperature", None),
+            getattr(state, "sink_outlet_temperature", None),
         ),
         _temperature_difference(
-            state.source_outlet_temperature,
-            state.sink_inlet_temperature,
+            getattr(state, "source_outlet_temperature", None),
+            getattr(state, "sink_inlet_temperature", None),
         ),
     )
     return tuple(value for value in values if value is not None)

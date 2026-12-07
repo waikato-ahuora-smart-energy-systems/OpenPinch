@@ -51,3 +51,34 @@ def test_verification_reads_the_approach_at_a_segment_boundary() -> None:
     failures = _check_minimum_approach(network, "0")
 
     assert any("E1 minimum approach 2.13" in reason for reason in failures)
+
+
+def test_verification_reads_the_temperatures_over_recorded_approaches() -> None:
+    # Review finding 76 (G-HENR-6): with the cold side moved up so the true
+    # approach is 1 K and the recorded approaches left at 10 K, verification
+    # read the record and passed the match.
+    state = SimpleNamespace(
+        active=True,
+        approach_temperatures=(10.0, 10.0),
+        source_inlet_temperature=150.0,
+        source_outlet_temperature=110.0,
+        sink_inlet_temperature=100.0,
+        sink_outlet_temperature=149.0,
+    )
+    exchanger = SimpleNamespace(
+        exchanger_id="E1",
+        kind=HeatExchangerKind.RECOVERY,
+        source_stream="H1",
+        sink_stream="C1",
+        state=lambda period: state,
+        segment_area_contributions=(),
+    )
+    network = SimpleNamespace(
+        source_metadata={"minimum_recovery_approach": 2.5},
+        exchangers=(exchanger,),
+        period_ids=("0",),
+    )
+
+    failures = _check_minimum_approach(network, "0")
+
+    assert any("E1 minimum approach 1 " in reason for reason in failures)
