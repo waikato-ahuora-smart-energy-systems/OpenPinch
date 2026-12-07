@@ -22,6 +22,7 @@ A pure model for choosing the supply temperatures and spans of utility levels so
 - Subdirectories: none.
 
 ## Invariants
+- Entropy generation is on the process streams at every scope: the process share is each process stream's own entropy change (`entropy_slices`) and the total adds the placed utilities' own. The balanced composite (the stored curves plus the utilities) only checks the second law. At Total Site scope the stored curves are the pocket-free net load at shifted temperatures, which put one plant at 0.288 kW/K against 0.823 kW/K placed directly. [thermodynamics.py:evaluate_thermodynamic_cost, _process_entropy]
 - The analysis works internally in degC and delta_degC; `optimise_utility_placement` converts the temperatures of each returned candidate (`best` and `alternatives`) back to the request's units, while result-level `diagnostics` stay in degC and delta_degC [units.py:INTERNAL_TEMPERATURE] [service.py:optimise_utility_placement].
 - Context and allocation models are frozen and reject extra fields and non-finite numbers; `PlacementTaskReport` and `PlacementOptimisationOutcome` are frozen and reject extra fields only [../../domain/frozen_model.py:StrictFrozenModel] [evaluation.py:PlacementTaskReport] [optimisation.py:PlacementOptimisationOutcome].
 - Every period must supply each placement coordinate exactly once, period ids are unique, and at least one weight is positive [context.py:build_utility_placement_context] [bounds.py:_period_index].

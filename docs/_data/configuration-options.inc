@@ -275,9 +275,9 @@ Power and Cogeneration
 
    "``POWER_TURBINE_WORK_ENABLED``","boolean","``False``","","","When on, a turbine inlet pressure above 220 bar is reset to 200 bar on loading. No other code reads it."
    "``POWER_TURB_T_IN``","number","``450.0``","degC","","Steam temperature at the turbine inlet for above-pinch cogeneration."
-   "``POWER_TURB_P_IN``","number","``90.0``","bar",">= 0","Steam pressure at the turbine inlet for above-pinch cogeneration."
-   "``POWER_MIN_EFF``","number","``0.1``","",">= 0","Lowest isentropic efficiency a turbine stage is given when its model predicts less."
-   "``POWER_LOAD_FRACTION``","number","``1.0``","",">= 0","Operating flow as a fraction of turbine capacity, used by the efficiency models for part load."
-   "``POWER_ETA_MECH``","number","``1.0``","","> 0","Mechanical efficiency applied to turbine work."
+   "``POWER_TURB_P_IN``","number","``90.0``","bar","> 0","Steam pressure at the turbine inlet for above-pinch cogeneration."
+   "``POWER_MIN_EFF``","number","``0.1``","","> 0","Lowest isentropic efficiency a turbine stage is given when its model predicts less. A fraction above 0: a value above 1 (a percentage) is taken as 1 with a warning."
+   "``POWER_LOAD_FRACTION``","number","``1.0``","",">= 0","Operating flow as a fraction of turbine capacity. Only the Sun and Smith model reads it; the Medina-Flores, Varbanov and fixed-efficiency models ignore it. A fraction from 0 to 1: a larger value is taken as 1 with a warning."
+   "``POWER_ETA_MECH``","number","``1.0``","","> 0","Mechanical efficiency applied to turbine work. A fraction: a value above 1 is taken as 1 with a warning."
    "``POWER_HIGH_P_COND_FLASH_ENABLED``","boolean","``False``","","","Let condensate from higher-pressure steam levels flash at lower levels, reducing the steam they need."
 

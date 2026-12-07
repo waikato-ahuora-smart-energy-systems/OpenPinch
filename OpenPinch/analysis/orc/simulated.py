@@ -158,6 +158,15 @@ def _seed_from_carnot(
     return tuple(fractions) + (1.0,) * n + (0.0,) * n
 
 
+def _is_known_fluid(fluid: str) -> bool:
+    """Whether CoolProp knows ``fluid`` (it has a critical temperature)."""
+    try:
+        critical_temperature(fluid)
+    except ValueError:
+        return False
+    return True
+
+
 def optimise_simulated_orc(
     source: OrcHeatSource,
     inputs: OrcTargetInputs,
@@ -170,6 +179,15 @@ def optimise_simulated_orc(
     Carnot design when one is given. Raises ``OrcTargetingError`` when no
     fluid can work in the temperature window or no design saves money.
     """
+    unknown = [fluid for fluid in inputs.fluids if not _is_known_fluid(fluid)]
+    if unknown:
+        # An unknown fluid was reported as one that cannot evaporate in the
+        # temperature window, without its name (review finding 74).
+        raise OrcTargetingError(
+            "Unknown ORC working fluid(s): "
+            + ", ".join(repr(fluid) for fluid in unknown)
+            + ". Give fluid names CoolProp knows (ORC_FLUIDS)."
+        )
     n = int(inputs.n_stages)
     best: OrcSearchResult | None = None
     usable = []

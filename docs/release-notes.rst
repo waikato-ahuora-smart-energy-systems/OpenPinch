@@ -7,6 +7,16 @@ Unreleased
 Utility placement
 ~~~~~~~~~~~~~~~~~
 
+- Entropy generation is reported on the process streams at every scope.
+  At Total Site scope it was integrated over the pocket-free net load at
+  shifted temperatures: ``basic_pinch`` with two isothermal levels gave
+  0.288 kW/K at the site and 0.823 kW/K for the same plant placed
+  directly; both now give 0.823. Rankings are unchanged; the reported
+  entropy and exergy destruction at a site change (review finding 74).
+- The fallback hot and cold utilities sit 50 K beyond the process streams'
+  own extremes, not beyond the case's utilities: on the chocolate factory's
+  Almond zone the fallback HU moves from 230 C (HPS 180 + 50) to 210 C
+  (review finding 74).
 - Utility placement runs its search three times by default
   (``run_count=3``; the evaluation limit is split between the runs) and
   reports ``status="runs_disagree"`` when the runs end at different
@@ -30,6 +40,11 @@ Utility placement
 Organic Rankine cycles
 ~~~~~~~~~~~~~~~~~~~~~~
 
+- ``ORC_T_COND`` must be above absolute zero (-300 C was accepted), and a
+  condenser colder than every cold utility raises a ``UserWarning``: no
+  utility could take its heat. ``ORC_FLUIDS`` must name at least one fluid,
+  and an unknown fluid is refused by name rather than reported as unable to
+  evaporate in the window (review finding 74).
 - An ORC target charges its condenser's reject as cooling. The target
   dropped the cold utility by the whole evaporator duty and put the
   condenser's duty in no utility: on ``basic_pinch`` the cold utility fell
@@ -301,6 +316,15 @@ Heat exchanger network synthesis
 Cogeneration
 ~~~~~~~~~~~~
 
+- ``POWER_MIN_EFF``, ``POWER_ETA_MECH`` and ``POWER_LOAD_FRACTION`` above
+  1 (a percentage such as 75) are still taken as 1, but with a
+  ``UserWarning`` naming the option; they were clamped silently, making
+  every stage isentropic at ``POWER_MIN_EFF=75``. ``POWER_TURB_P_IN`` and
+  ``POWER_MIN_EFF`` must be above 0 (0 gave no work target and no error).
+  An unknown turbine model raises ``ValueError`` naming the known ones; it
+  returned the efficiency floor. The option text and the cogeneration guide
+  say that only Sun and Smith reads ``POWER_LOAD_FRACTION`` (review finding
+  74).
 - A sensible hot utility, such as a hot water loop, is a turbine stage that
   condenses at its supply temperature plus twice its contribution. It
   condensed at its return temperature plus twice its contribution, colder

@@ -375,3 +375,76 @@ def test_stream_entropy_change_rejects_nonfinite_and_negative_duty() -> None:
         stream_entropy_change(float("nan"), 300.0, 350.0)
     with pytest.raises(Exception, match="non-negative"):
         stream_entropy_change(-1.0, 300.0, 350.0)
+
+
+def test_entropy_generation_is_on_the_process_streams_whatever_the_composite() -> None:
+    # Review finding 74 (G-UTIL-12): at Total Site scope the stored composite
+    # is the pocket-free net load at shifted temperatures (here 100 kW of
+    # surplus between 400 and 380 K),
+    # but the process streams are a 200 kW hot stream from 400 to 300 K and a
+    # 100 kW cold stream from 300 to 350 K. The process share and the total
+    # follow the streams at every scope, as the user chose (2026-12-07).
+    period = PlacementPeriodInput(
+        period_id="p1",
+        weight=1.0,
+        snapshot=PlacementTargetSnapshot(
+            shifted_temperatures=(126.85, 106.85, 26.85),
+            real_temperatures=(126.85, 106.85, 26.85),
+            hot_load_profile=(0.0, 0.0, 0.0),
+            cold_load_profile=(0.0, 0.0, 100.0),
+            real_hot_composite=(0.0, -100.0, -100.0),
+            real_cold_composite=(0.0, 0.0, 0.0),
+            hot_pinch_index=0,
+            cold_pinch_index=1,
+            entropy_slices=(
+                ProcessEntropySlice(
+                    interval_index=0,
+                    side=UtilitySide.HOT,
+                    temperature_in_kelvin=400.0,
+                    temperature_out_kelvin=300.0,
+                    available_duty=200.0,
+                    heat_capacity_flow=2.0,
+                ),
+                ProcessEntropySlice(
+                    interval_index=1,
+                    side=UtilitySide.COLD,
+                    temperature_in_kelvin=300.0,
+                    temperature_out_kelvin=350.0,
+                    available_duty=100.0,
+                    heat_capacity_flow=2.0,
+                ),
+            ),
+        ),
+        residual_hot_duty=0.0,
+        residual_cold_duty=100.0,
+        ambient_temperature_kelvin=300.0,
+        coordinate_bounds=(),
+    )
+    allocation = PlacementPeriodAllocation(
+        period_id="p1",
+        hot_levels=(),
+        cold_levels=(_level(UtilitySide.COLD, 0.0, 10.0, 100.0),),
+        allocated_hot_duty=0.0,
+        allocated_cold_duty=100.0,
+        required_hot_duty=0.0,
+        required_cold_duty=100.0,
+        target_snapshot=period.snapshot,
+        hot_coverage_residual=0.0,
+        cold_coverage_residual=0.0,
+        coverage_tolerance_hot=1e-6,
+        coverage_tolerance_cold=1e-6,
+        feasible=True,
+    )
+
+    result = evaluate_thermodynamic_cost(
+        request=UtilityPlacementRequest(isothermal_level_count=2),
+        period=period,
+        allocation=allocation,
+    )
+
+    process = 2.0 * math.log(350.0 / 300.0) - 2.0 * math.log(400.0 / 300.0)
+    utility = 10.0 * math.log(283.15 / 273.15)
+    assert result.process_entropy.value == pytest.approx(process, rel=1e-12)
+    assert result.total_entropy_generation.value == pytest.approx(
+        process + utility, rel=1e-12
+    )

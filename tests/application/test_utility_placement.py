@@ -73,12 +73,18 @@ def test_application_context_uses_isolated_target_and_complete_coordinates(
     )
     assert context.periods[0].snapshot.entropy_slices
     period = context.periods[0]
+    # 50 K beyond the process streams' own extremes (review finding 74).
+    process = [
+        temperature - 273.15
+        for item in period.snapshot.entropy_slices
+        for temperature in (item.temperature_in_kelvin, item.temperature_out_kelvin)
+    ]
     assert (
         period.fallback_hot_target_temperature + period.fallback_temperature_span
-    ) == pytest.approx(max(period.snapshot.real_temperatures) + 50.0)
+    ) == pytest.approx(max(process) + 50.0)
     assert (
         period.fallback_cold_target_temperature - period.fallback_temperature_span
-    ) == pytest.approx(min(period.snapshot.real_temperatures) - 50.0)
+    ) == pytest.approx(min(process) - 50.0)
     assert context.periods[0].residual_hot_duty >= 0.0
     assert context.periods[0].residual_cold_duty >= 0.0
     assert len(context.periods[0].coordinate_bounds) == len(blueprints.all)
@@ -124,13 +130,18 @@ def test_exact_replay_input_places_fallback_supplies_fifty_kelvin_beyond_process
         period,
     )
     by_name = {utility["name"]: utility for utility in utilities}
+    # Beyond the process streams' own extremes, not the case's utilities
+    # (review finding 74, G-UTIL-13: on the Almond zone the fallback HU sat at
+    # 230 C, HPS 180 + 50, where the process tops out at 160 C).
+    kelvin = [
+        temperature - 273.15
+        for item in period.snapshot.entropy_slices
+        for temperature in (item.temperature_in_kelvin, item.temperature_out_kelvin)
+    ]
 
-    assert by_name["HU"]["t_supply"]["value"] == pytest.approx(
-        max(period.snapshot.real_temperatures) + 50.0
-    )
-    assert by_name["CU"]["t_supply"]["value"] == pytest.approx(
-        min(period.snapshot.real_temperatures) - 50.0
-    )
+    assert by_name["HU"]["t_supply"]["value"] == pytest.approx(max(kelvin) + 50.0)
+    assert by_name["CU"]["t_supply"]["value"] == pytest.approx(min(kelvin) - 50.0)
+    assert max(kelvin) < max(period.snapshot.real_temperatures)
 
 
 @pytest.mark.parametrize("zone_name", ["Almond", None])

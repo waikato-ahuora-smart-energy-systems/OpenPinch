@@ -8,6 +8,7 @@ code or settings with heat pump and refrigeration targeting.
 
 from __future__ import annotations
 
+import warnings
 from copy import deepcopy
 
 import numpy as np
@@ -100,6 +101,7 @@ def compute_direct_orc_target(
     if source is None:
         return None
     inputs = orc_target_inputs(zone.config, args)
+    _warn_condenser_below_cold_utilities(base_target.cold_utilities, inputs.T_cond)
     model = str(zone.config.orc.model)
     if model == "carnot":
         result = optimise_carnot_orc(source, inputs)
@@ -135,6 +137,21 @@ def compute_direct_orc_target(
             **_orc_summary(result, model=model),
         }
     )
+
+
+def _warn_condenser_below_cold_utilities(cold_utilities, T_cond: float) -> None:
+    """Warn when no cold utility starts below the ORC's condensing
+    temperature: nothing on the site could take its condenser's heat, yet the
+    target was the same as with cooling water (review finding 74)."""
+    supplies = [float(utility.supply_temperature) for utility in cold_utilities]
+    if supplies and min(supplies) >= T_cond:
+        warnings.warn(
+            f"The ORC condenses at {T_cond:g} degC (ORC_T_COND) but every cold "
+            f"utility starts at or above {min(supplies):g} degC, so none can "
+            "take its heat; raise ORC_T_COND or give a colder cold utility.",
+            UserWarning,
+            stacklevel=4,
+        )
 
 
 def _orc_summary(result: OrcSearchResult, *, model: str) -> dict:

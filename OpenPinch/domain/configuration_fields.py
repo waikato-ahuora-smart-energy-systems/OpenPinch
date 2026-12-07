@@ -222,6 +222,24 @@ def _mvr_cascade_fluids(name: str, value: Any) -> list[str]:
     return fluids
 
 
+def _non_empty_names(name: str, value: Any) -> list[str]:
+    """At least one name, each a non-empty string (an empty fluid list gave
+    a bare ValueError later, review finding 74)."""
+    return [
+        _non_empty_string(name, item)
+        for item in _sequence(name, value, allow_empty=False)
+    ]
+
+
+def _above_absolute_zero(name: str, value: Any) -> float:
+    """A temperature in degC above absolute zero (a condenser at -300 C was
+    accepted, review finding 74)."""
+    number = _float(name, value)
+    if number <= -273.15:
+        raise ValueError(f"{name} must be above absolute zero (-273.15 degC).")
+    return number
+
+
 def _positive_float_or_none(name: str, value: Any) -> float | None:
     return None if value is None else _positive_float(name, value)
 
@@ -571,13 +589,13 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "ORC_N_STAGES": _spec(int, 1, "orc", "n_stages", numeric_min=1.0),
     "ORC_ETA_II_CARNOT": _spec(float, 0.5, "orc", "eta_ii_carnot", numeric_min=0.0, numeric_max=1.0, positive=True),
     "ORC_DT_CONT": _spec(float, 5.0, "orc", "dt_cont", numeric_min=0.0),
-    "ORC_T_COND": _spec(float, 30.0, "orc", "t_cond"),
+    "ORC_T_COND": _spec(float, 30.0, "orc", "t_cond", validator=_above_absolute_zero),
     "ORC_MIN_LIFT": _spec(float, 10.0, "orc", "min_lift", numeric_min=0.0),
     "ORC_LOAD_FRACTION": _spec(float, 1.0, "orc", "load_fraction", numeric_min=0.0, numeric_max=1.0),
     "ORC_MAX_MULTISTART": _spec(int, 5, "orc", "max_multistart", numeric_min=1.0),
     "ORC_BB_MINIMISER": _spec(str, BB_Minimiser.DA.value, "orc", "bb_minimiser", enum_cls=BB_Minimiser),
     # Simulated (CoolProp) cycle.
-    "ORC_FLUIDS": _spec(List[str], ["R1233zd(E)", "R1234ze(E)", "Isopentane", "n-Pentane", "Toluene"], "orc", "fluids"),
+    "ORC_FLUIDS": _spec(List[str], ["R1233zd(E)", "R1234ze(E)", "Isopentane", "n-Pentane", "Toluene"], "orc", "fluids", validator=_non_empty_names),
     "ORC_ETA_TURBINE": _spec(float, 0.8, "orc", "eta_turbine", numeric_min=0.0, numeric_max=1.0, positive=True),
     "ORC_ETA_PUMP": _spec(float, 0.7, "orc", "eta_pump", numeric_min=0.0, numeric_max=1.0, positive=True),
     "ORC_MAX_SUPERHEAT": _spec(float, 20.0, "orc", "max_superheat", numeric_min=0.0),
@@ -589,8 +607,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "PROCESS_MVR_ETA_MOTOR": _spec(float, 0.95, "process_mvr", "eta_motor", numeric_min=0.0, numeric_max=1.0, positive=True),
     "POWER_TURBINE_WORK_ENABLED": _spec(bool, False, "power", "turbine_work_enabled"),
     "POWER_TURB_T_IN": _spec(float, 450.0, "power", "turb_t_in"),
-    "POWER_TURB_P_IN": _spec(float, 90.0, "power", "turb_p_in", numeric_min=0.0),
-    "POWER_MIN_EFF": _spec(float, 0.1, "power", "min_eff", numeric_min=0.0),
+    "POWER_TURB_P_IN": _spec(float, 90.0, "power", "turb_p_in", numeric_min=0.0, positive=True),
+    "POWER_MIN_EFF": _spec(float, 0.1, "power", "min_eff", numeric_min=0.0, positive=True),
     "POWER_LOAD_FRACTION": _spec(float, 1.0, "power", "load_fraction", numeric_min=0.0),
     "POWER_ETA_MECH": _spec(float, 1.0, "power", "eta_mech", numeric_min=0.0, positive=True),
     "POWER_TURB_MODEL": _spec(str, TurbineModel.MEDINA_FLORES.value, "power", "turb_model", enum_cls=TurbineModel),

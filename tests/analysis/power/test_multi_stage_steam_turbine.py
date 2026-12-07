@@ -378,3 +378,43 @@ def test_sub_freezing_sink_is_clamped_not_a_crash():
     assert total_work >= 0.0
     assert details["diagnostics"]
     assert details["sink_temperature"] == pytest.approx(0.01)
+
+
+def test_an_efficiency_given_as_a_percentage_is_clamped_with_a_warning(monkeypatch):
+    # Review finding 74 (G-UTIL-11): POWER_MIN_EFF=75, POWER_ETA_MECH=95 and
+    # POWER_LOAD_FRACTION=50 were clamped to 1 silently (every stage then
+    # isentropic). They are still clamped, as the user chose, but say so.
+    _patch_steam_properties(monkeypatch)
+
+    with pytest.warns(UserWarning) as caught:
+        MultiStageSteamTurbine().solve(
+            np.array([180.0, 165.0]),
+            np.array([120.0, 80.0]),
+            mode="above_pinch",
+            T_in=300.0,
+            P_in=20.0,
+            model="Fixed Isentropic Turbine",
+            min_eff=75.0,
+            load_frac=50.0,
+            mech_eff=95.0,
+        )
+
+    messages = " ".join(str(w.message) for w in caught)
+    for option in ("POWER_MIN_EFF", "POWER_LOAD_FRACTION", "POWER_ETA_MECH"):
+        assert option in messages
+
+
+def test_an_unknown_turbine_model_is_refused(monkeypatch):
+    # Review finding 74 (G-UTIL-11): any unknown model string returned the
+    # efficiency floor (685.3 kW at eta 0.100) instead of an error.
+    _patch_steam_properties(monkeypatch)
+
+    with pytest.raises(ValueError, match="medina_flores"):
+        MultiStageSteamTurbine().solve(
+            np.array([180.0, 165.0]),
+            np.array([120.0, 80.0]),
+            mode="above_pinch",
+            T_in=300.0,
+            P_in=20.0,
+            model="medina_flores",
+        )
