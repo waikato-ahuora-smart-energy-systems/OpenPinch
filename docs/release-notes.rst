@@ -61,7 +61,14 @@ Heat exchanger network synthesis
   design side could solve at any stage count: on ``basic_pinch`` with a
   full-load Carnot heat pump at multiplier 1.0 and steam 30 $/MWh the design
   left the full load out. It now ranks (371,077 $/y at best, against
-  300,211 $/y without a heat pump at that multiplier).
+  300,211 $/y without a heat pump at that multiplier). With this and the
+  pinch design side's extra stage, every size of the heat pump guide's
+  ``basic_pinch`` table ranks at every multiplier where its target finds a
+  heat pump, and at steam 100 $/MWh the full load at multiplier 0.75 is
+  selected (384,650 $/y; the guide had 0.42 of the load at 528,700 $/y),
+  at 200 $/MWh the full load at 0.75 (385,795 $/y; the guide had 1.0 at
+  403,972 $/y). The guide said networks around different sizes shared a
+  structure; none did: those sizes had no network.
 - A MILP pinch design side with no solution at its automatic stage count
   (its larger number of active hot or cold streams) is solved again with
   one more stage, with a warning, unless the count is set
@@ -414,8 +421,7 @@ Heat pump targeting
   30 $/MWh: the full-load machine drew 263.4 kW, not 18.0 kW. At 30 $/MWh the
   best heat pump network costs 343,219 $/y against 299,602 $/y without one.
   The table gives the best network with and without a heat pump at five
-  steam prices, since the ranking keeps one network per structure and a
-  size need not appear at every price.
+  steam prices.
 - A performance map made from a target carries the target's motor
   efficiency. The request's ``motor_efficiency`` defaulted to 1.0, so a map
   of a target with ``HPR_ETA_MOTOR`` 0.95 reported shaft power as electric
