@@ -63,7 +63,10 @@ Heat exchanger network synthesis
   same 20,182 $/y network by price, and the pinch design alone 22,791 $/y,
   not 38,847 $/y. Every single-process design with a choice of hot or cold
   utilities can change: the pinch design sides get one more stage, for a
-  heater or cooler at the pinch end.
+  heater or cooler at the pinch end. A heater or cooler between stages is
+  no longer offered for a pair ``HENS_FORBIDDEN_MATCHES`` names; only the
+  stream-end units honoured it, so a forbidden utility could still serve
+  the stream in series.
 - SCIP is no longer a solver. ``"scip"`` as ``HENS_SOLVER_PDM``, ``_TDM`` or
   ``_EVM`` raises ``MissingSynthesisSolverError``, as the removed ``apopt``
   does, and SCIP's parameters (``limits/time``, ``limits/gap`` and the rest)

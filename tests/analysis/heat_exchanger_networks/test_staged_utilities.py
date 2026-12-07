@@ -479,3 +479,16 @@ def test_searches_share_solved_children_only_with_the_same_staged_units():
 
     assert stagewise_evolution._shared_solved_topologies(also_staged, store) is shared
     assert stagewise_evolution._shared_solved_topologies(unstaged, store) is not shared
+
+
+def test_a_forbidden_cooler_is_not_offered_as_a_staged_unit():
+    # HENS_FORBIDDEN_MATCHES held stream-end coolers off a pair, but a staged
+    # cooler of the same pair was still offered (PR #668 review): with LPG
+    # forbidden on H1, its 40 kW goes to cooling water at the stream end.
+    problem = _cooling_problem()
+    problem.update_options({"HENS_FORBIDDEN_MATCHES": [["H1", "LPG"]]})
+
+    duties = _cold_utility_duties(_solved(problem, staged_utilities=True))
+
+    assert duties["LPG"] == pytest.approx(0.0, abs=1e-6)
+    assert duties["CW"] == pytest.approx(40.0, rel=1e-6)
