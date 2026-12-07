@@ -380,6 +380,15 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- The heat pump guide's figures for designing a network with and without a
+  heat pump are those the documented call gives (review finding 67). They
+  were for ``basic_pinch`` with steam at 10 $/MWh, from before the design
+  sized its machine on drawn utility prices and before the sample moved to
+  30 $/MWh: the full-load machine drew 263.4 kW, not 18.0 kW. At 30 $/MWh the
+  best heat pump network costs 343,219 $/y against 299,602 $/y without one.
+  The table gives the best network with and without a heat pump at five
+  steam prices, since the ranking keeps one network per structure and a
+  size need not appear at every price.
 - A performance map made from a target carries the target's motor
   efficiency. The request's ``motor_efficiency`` defaulted to 1.0, so a map
   of a target with ``HPR_ETA_MOTOR`` 0.95 reported shaft power as electric

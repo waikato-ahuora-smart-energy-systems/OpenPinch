@@ -464,14 +464,16 @@ heat pump is read, but its rating fails as it does on the design's own
 case: a segmented condenser's network is not yet a feasible point of its
 own rating problem.
 
-On the basic pinch sample (steam at 10 $/MWh, electricity at 100 $/MWh) a
-Carnot heat pump at full load draws 263.4 kW at multiplier 1.0, 218,636
-$/y. With the compressor at 200 $/kW the best heat pump network, at
-multiplier 0.75 where the machine draws 219.4 kW, costs 380,786 $/y against
-229,354 $/y for the best design without a heat pump, which is selected.
-With steam at 200 $/MWh the design without it costs 1,254,404 $/y and the
-heat pump design is selected. At half load (``"load": {"fraction": 0.5}``)
-the best heat pump network costs 297,124 $/y.
+On the basic pinch sample (steam at 30 $/MWh, cooling at 10 $/MWh,
+electricity at 100 $/MWh) with the compressor at 200 $/kW, the best heat
+pump network, around 0.4 of the load at multiplier 1.0 where the machine
+draws 44.1 kW (36,614 $/y of electricity), costs 343,219 $/y against
+299,602 $/y for the best design without a heat pump, at multiplier 0.75,
+which is selected. With steam at 200 $/MWh the design without it costs
+930,071 $/y and the full-load heat pump design is selected: at multiplier
+1.0 the machine draws 252.0 kW and the network costs 403,972 $/y. At half
+load (``"load": {"fraction": 0.5}``) the best heat pump network costs
+348,861 $/y, at multiplier 0.75 with the machine drawing 51.5 kW.
 
 The size of a heat pump is not a variable of the design: each size is its
 own target and its own networks. Without a ``load`` the design tries every
@@ -486,40 +488,50 @@ says which size a network has. With a ``load`` it designs that size alone.
 The run count is multipliers times sizes, plus the design without a heat
 pump.
 
-On the basic pinch sample the sizes are 0.4 and 1.0. With the compressor
-at 200 $/kW the best network of each size costs, at multiplier 1.0:
+On the basic pinch sample the sizes are 0.4 and 1.0 of the load at
+multiplier 1.0; the step moves to 0.42 at 0.75 and 0.37 at 1.5. With the
+compressor at 200 $/kW the best network without a heat pump and the best
+with one cost, over every multiplier:
 
 .. list-table::
    :header-rows: 1
 
    * - Steam, $/MWh
      - No heat pump
-     - 0.4 of the load
-     - Full load
+     - With a heat pump
+     - Its size, multiplier
      - Selected
    * - 10
-     - 238,776
-     - 306,868
-     - 409,423
+     - 222,146
+     - 243,960
+     - 0.42, 0.75
      - no heat pump
    * - 30
-     - 363,276
-     - 381,568
-     - 409,423
+     - 299,602
+     - 343,219
+     - 0.4, 1.0
      - no heat pump
    * - 40
-     - 425,526
-     - 418,918
-     - 409,423
-     - full load
+     - 336,621
+     - 375,575
+     - 0.37, 1.5
+     - no heat pump
    * - 100
-     - 799,026
-     - 643,018
-     - 409,423
+     - 559,165
+     - 528,700
+     - 0.42, 0.75
+     - 0.42 of the load
+   * - 200
+     - 930,071
+     - 403,972
+     - full load, 1.0
      - full load
 
-The part-load size is the cheapest only between 37.35 and 37.46 $/MWh on
-this sample: a kW of heat pump costs almost the same at either size.
+The ranking keeps one network per structure, the cheapest, and networks
+around different sizes of the machine can share a structure, so a size need
+not appear at every price: from 30 to 100 $/MWh no full-load network ranks
+at multiplier 1.0. The part load pays from somewhere between 40 and
+100 $/MWh, and the full load, which saves the most steam, at 200 $/MWh.
 
 A condenser or an evaporator is one piece of equipment, or a few on the
 working fluid. ``HENS_HEAT_PUMP_STREAM_EXCHANGERS`` (2 by default) is the

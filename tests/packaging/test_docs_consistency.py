@@ -550,3 +550,24 @@ def test_idaes_get_extensions_follows_an_extra_that_installs_idaes():
     for path in (README, GUIDES_ROOT / "heat-exchanger-network-synthesis.rst"):
         named = install.findall(_read(path))
         assert any("couenne" in extras for extras in named), path.name
+
+
+def test_the_heat_pump_guides_sample_prices_are_the_samples():
+    # Review finding 67: the guide's design figures were for basic_pinch with
+    # steam at 10 $/MWh after the sample moved to 30 $/MWh (2026-12-03).
+    import json
+
+    sample = json.loads(
+        (
+            REPO_ROOT / "OpenPinch" / "tutorials" / "sample_cases" / "basic_pinch.json"
+        ).read_text()
+    )
+    prices = {u["name"]: u["price"]["value"] for u in sample["utilities"]}
+    guide = _read(GUIDES_ROOT / "heat-pump-workflows.rst")
+
+    stated = re.search(
+        r"On the basic pinch sample \(steam at (\d+) \$/MWh, cooling at (\d+)",
+        guide,
+    )
+    assert stated is not None
+    assert (float(stated[1]), float(stated[2])) == (prices["HU"], prices["CU"])
