@@ -128,3 +128,46 @@ def test_a_reloaded_design_with_too_little_area_is_refused_by_retrofit():
 
     with pytest.raises(ValueError, match="area"):
         _coolers_only().design.retrofit(reloaded, max_modifications=1)
+
+
+def _two_period_coolers():
+    return _problem(
+        [_stream("H1", 120.0, 40.0, [400.0, 200.0])],
+        {"PROBLEM_PERIOD_IDS": ["base", "peak"]},
+    )
+
+
+def test_a_one_period_network_does_not_rate_a_two_period_problem():
+    # Codex on #695: comparing period states with zip(strict=False) checked
+    # only the periods both had, so a one-period design passed against a
+    # problem of two and was returned with one period alone.
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks.errors import (
+        WorkflowContractError,
+    )
+
+    network = (
+        _problem([_stream("H1", 120.0, 40.0, 400.0)])
+        .design.heat_exchanger_network()
+        .selected_network
+    )
+
+    with pytest.raises(WorkflowContractError, match="periods"):
+        _two_period_coolers().design.optimise_duties(network, objective="rating")
+
+
+def test_a_one_sided_retrofit_reports_the_weighted_utility_load():
+    # Codex on #695: the result summed each exchanger's peak duty, 400 kW
+    # for a cooler of 400 and 200 kW in two equal periods, where the
+    # network and an ordinary retrofit report the weighted 300 kW.
+    import pytest
+
+    problem = _two_period_coolers()
+    network = problem.design.heat_exchanger_network().selected_network
+
+    base = _two_period_coolers().design.retrofit(network).frontier[0]
+
+    assert base.cold_utility == pytest.approx(
+        network.summary_metrics["cold_utility_load"], rel=1e-9
+    )

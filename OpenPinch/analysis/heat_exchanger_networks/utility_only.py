@@ -122,6 +122,13 @@ def checked_given_network(
     for exchanger in network.exchangers:
         given.setdefault(pair(exchanger), exchanger)
     failures: list[str] = []
+    if tuple(network.period_ids) != tuple(reference.period_ids):
+        # Each period's duties are compared: a network of other periods
+        # leaves some unchecked, and would be returned without them.
+        return network, (
+            f"the network has periods {tuple(network.period_ids)!r}, the "
+            f"problem {tuple(reference.period_ids)!r}",
+        )
     for exchanger in reference.exchangers:
         name = exchanger.exchanger_id
         found = given.pop(pair(exchanger), None)
@@ -129,7 +136,7 @@ def checked_given_network(
             failures.append(f"no exchanger carries {name}'s duty")
             continue
         for wanted, held in zip(
-            exchanger.period_states, found.period_states, strict=False
+            exchanger.period_states, found.period_states, strict=True
         ):
             if abs(wanted.duty - held.duty) > max(1e-3, 1e-4 * abs(wanted.duty)):
                 failures.append(
@@ -181,8 +188,14 @@ def checked_given_network(
                     f"its {kind.value} load {load:.6g} kW is above the "
                     f"{float(cap):.6g} kW asked in period {period_id!r}"
                 )
+    loads = ("hot_utility_load", "cold_utility_load")
     checked = network.model_copy(
         update={
+            # The period-weighted loads the problem gives.
+            "summary_metrics": {
+                **(network.summary_metrics or {}),
+                **{key: reference.summary_metrics[key] for key in loads},
+            },
             "source_metadata": {
                 **(network.source_metadata or {}),
                 **reference.source_metadata,

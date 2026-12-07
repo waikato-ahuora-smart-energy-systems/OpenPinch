@@ -481,14 +481,10 @@ def _one_sided_result(problem, existing: HeatExchangerNetwork, settings):
             "the existing network does not meet its targets at its installed "
             "areas: " + "; ".join(failures) + "."
         )
-    hot, cold = (
-        sum(
-            max(state.duty for state in exchanger.period_states)
-            for exchanger in existing.exchangers
-            if exchanger.kind == kind
-        )
-        for kind in (HeatExchangerKind.HOT_UTILITY, HeatExchangerKind.COLD_UTILITY)
-    )
+    # The period-weighted loads, as the network and an ordinary retrofit
+    # report them.
+    metrics = existing.summary_metrics
+    hot, cold = metrics["hot_utility_load"], metrics["cold_utility_load"]
     design = HeatExchangerNetworkRetrofitDesign(
         network=existing,
         hot_utility=float(hot),
