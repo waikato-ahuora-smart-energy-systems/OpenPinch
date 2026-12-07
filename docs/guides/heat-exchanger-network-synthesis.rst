@@ -283,7 +283,10 @@ designs one network that serves every period. ``design_basis`` (stored as
   flag, and the median is over the heaviest group; ``HENS_BASIS_CANDIDATES``
   ``"all"`` designs from every group's case and keeps the cheapest. A stream
   running in less than ``HENS_BASIS_ACTIVE_SHARE`` (0.5) of the group's
-  weight is left out; utilities come from the group's medoid period.
+  weight is left out; utilities come from the group's medoid period. A
+  stream with segments or a profile is taken whole from one period, the
+  member period holding its weighted median heat flow (the medoid on a tie),
+  so its segments stay continuous.
 - ``"period"``: one period alone, the ``period_id`` given, for example the
   peak or the most frequent period. Passing ``period_id`` implies
   ``"period"``.

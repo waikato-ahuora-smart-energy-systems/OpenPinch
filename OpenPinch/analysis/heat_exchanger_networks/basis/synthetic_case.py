@@ -7,8 +7,10 @@ running) are clustered on each stream's supply and target temperature, heat
 flow and running flag, each scaled by its period-weighted spread. A cluster's
 case takes, per stream, the period-weighted median of its supply and target
 temperatures, heat flow, film coefficient and ``dt_cont`` over the member
-periods it runs in, and the medoid period's utilities. A stream running in
-less than ``active_share`` of the cluster's weight is left out.
+periods it runs in, and the medoid period's utilities. A stream with segments
+or a profile is taken whole from the member period holding its median heat
+flow. A stream running in less than ``active_share`` of the cluster's weight
+is left out.
 """
 
 from __future__ import annotations
@@ -102,13 +104,6 @@ def median_basis(
 
     period_ids = tuple(str(item) for item in period_ids)
     weights = np.asarray(weights, dtype=float)
-    for record in source["streams"]:
-        if record.get("segments") or record.get("profile"):
-            raise ValueError(
-                f"the median design basis does not support stream "
-                f"{record['name']!r}, which has segments or a profile; use "
-                "design_basis='period' or 'all'."
-            )
     periods = [
         period_source(source, index, period_id)
         for index, period_id in enumerate(period_ids)
@@ -218,6 +213,17 @@ def _weighted_median(values, weights) -> float:
     )
 
 
+def _median_period(column, weights, on, medoid) -> int:
+    """The period holding the lower weighted median of ``column``.
+
+    Of the periods holding it, the medoid if it is one, else the first.
+    """
+
+    median = _weighted_median(column, weights)
+    holding = [int(period) for period, item in zip(on, column) if item == median]
+    return medoid if medoid in holding else holding[0]
+
+
 def _cluster_case(source, periods, values, running, weights, cluster, active_share):
     medoid = periods[cluster.medoid]
     members = np.asarray(cluster.members)
@@ -230,10 +236,20 @@ def _cluster_case(source, periods, values, running, weights, cluster, active_sha
         included = share >= active_share and len(on) > 0
         quantities: dict[str, float | None] = {}
         units = {}
+        # A stream with segments or a profile is taken whole from one
+        # period, so its segments stay continuous.
+        whole = included and bool(record.get("segments") or record.get("profile"))
+        if whole:
+            record = periods[
+                _median_period(
+                    values["heat_flow"][on, stream], weights[on], on, cluster.medoid
+                )
+            ]["streams"][stream]
         for quantity in MEDIAN_QUANTITIES:
-            unit = (source["streams"][stream].get(quantity) or {}).get("unit")
+            given = source["streams"][stream].get(quantity)
+            unit = given.get("unit") if isinstance(given, dict) else None
             column = values[quantity][on, stream] if included else np.array([])
-            if not included or np.isnan(column).any():
+            if whole or not included or np.isnan(column).any():
                 quantities[quantity] = (
                     None
                     if np.isnan(_number(record.get(quantity)))

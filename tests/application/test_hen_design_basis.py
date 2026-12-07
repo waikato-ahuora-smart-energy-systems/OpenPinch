@@ -727,3 +727,144 @@ def test_networks_that_differ_in_design_approach_or_levels_are_fitted_apart():
     # An evolved network's floor does not depend on its multiplier.
     assert keyed(0.75, floor) == keyed(1.5, floor)
     assert keyed(1.0, floor) != keyed(1.0, floor, {"Hot Utility.LPS": [10.0]})
+
+
+def _segmented_periods_problem(condensing_heat_flows, weights):
+    """A segmented hot stream whose condensing duty changes by period.
+
+    H1 desuperheats, condenses and subcools; C1 is kinked. H2 and C2 are
+    ordinary streams, the same in every period.
+    """
+    from OpenPinch.application.problem import PinchProblem
+
+    def value(number, unit):
+        return {"value": number, "unit": unit}
+
+    ids = [f"p{n}" for n in range(len(weights))]
+    payload = {
+        "options": {
+            "PROBLEM_PERIOD_IDS": ids,
+            "PROBLEM_PERIOD_WEIGHTS": list(weights),
+            "HENS_OUTPUT_FORMATS": [],
+            "HENS_MAX_PARALLEL": 1,
+        },
+        "streams": [
+            {
+                "zone": "Plant",
+                "name": "H1",
+                "dt_cont": value(5.0, "degC"),
+                "segments": [
+                    {"t_supply": 180.0, "t_target": 140.0, "heat_flow": 400.0},
+                    {
+                        "t_supply": 140.0,
+                        "t_target": 138.0,
+                        "heat_flow": {
+                            "values": list(condensing_heat_flows),
+                            "unit": "kW",
+                        },
+                        "htc": 4.0,
+                    },
+                    {"t_supply": 138.0, "t_target": 60.0, "heat_flow": 780.0},
+                ],
+            },
+            {
+                "zone": "Plant",
+                "name": "H2",
+                "t_supply": value(200.0, "degC"),
+                "t_target": value(90.0, "degC"),
+                "heat_flow": value(550.0, "kW"),
+                "dt_cont": value(5.0, "degC"),
+            },
+            {
+                "zone": "Plant",
+                "name": "C1",
+                "dt_cont": value(5.0, "degC"),
+                "segments": [
+                    {"t_supply": 30.0, "t_target": 100.0, "heat_flow": 700.0},
+                    {"t_supply": 100.0, "t_target": 160.0, "heat_flow": 1200.0},
+                ],
+            },
+            {
+                "zone": "Plant",
+                "name": "C2",
+                "t_supply": value(100.0, "degC"),
+                "t_target": value(170.0, "degC"),
+                "heat_flow": value(560.0, "kW"),
+                "dt_cont": value(5.0, "degC"),
+            },
+        ],
+        "utilities": [
+            {
+                "name": "Steam",
+                "type": "Hot",
+                "t_supply": value(220.0, "degC"),
+                "t_target": value(219.0, "degC"),
+                "dt_cont": value(5.0, "degC"),
+                "price": value(30.0, "$/MWh"),
+            },
+            {
+                "name": "CW",
+                "type": "Cold",
+                "t_supply": value(20.0, "degC"),
+                "t_target": value(30.0, "degC"),
+                "dt_cont": value(5.0, "degC"),
+                "price": value(2.0, "$/MWh"),
+            },
+        ],
+    }
+    return PinchProblem(source=payload, project_name="segmented periods")
+
+
+def test_a_median_basis_takes_a_segmented_stream_whole_from_its_median_period():
+    # H1 condenses 1200, 1500 and 1800 kW, weighted 0.2, 0.5 and 0.3: its
+    # weighted median heat flow is p1's, so the case takes p1's segments.
+    problem = _segmented_periods_problem([1200.0, 1500.0, 1800.0], [0.2, 0.5, 0.3])
+
+    basis = problem.design.design_basis()
+
+    h1 = _stream(basis, "H1")
+    assert h1.included
+    assert h1.quantities["heat_flow"] == pytest.approx(400.0 + 1500.0 + 780.0)
+
+
+def test_a_median_basis_case_keeps_its_periods_segments():
+    from OpenPinch.application.problem import PinchProblem
+
+    problem = _segmented_periods_problem([1200.0, 1500.0, 1800.0], [0.2, 0.5, 0.3])
+
+    basis, _clusters = problem.design._median_basis(None)
+    case = basis.sources[basis.basis_cluster]
+
+    (h1,) = [record for record in case["streams"] if record["name"] == "H1"]
+    assert [
+        segment["heat_flow"].get("value")
+        if isinstance(segment["heat_flow"], dict)
+        else segment["heat_flow"]
+        for segment in h1["segments"]
+    ] == [400.0, 1500.0, 780.0]
+    built = PinchProblem(source=case, project_name="median case")
+    assert list(built.period_ids) == ["median"]
+
+
+@pytest.mark.solver
+@pytest.mark.skipif(
+    "not (_available('highs') and _available('ipopt-pyomo'))",
+    reason="needs HiGHS and Ipopt",
+)
+def test_a_median_basis_design_with_a_segmented_stream_serves_every_period():
+    problem = _segmented_periods_problem([1200.0, 1500.0, 1800.0], [0.2, 0.5, 0.3])
+
+    view = problem.design.heat_exchanger_network(width=0, depth=0)
+
+    provenance = view.result.provenance
+    assert provenance.effective_settings["HENS_DESIGN_BASIS"] == "median"
+    assert provenance.period_ids == ("p0", "p1", "p2")
+    # H1's whole duty, 400 + condensing + 780 kW, leaves it in every period.
+    for period, condensing in zip(("p0", "p1", "p2"), (1200.0, 1500.0, 1800.0)):
+        assert sum(
+            state.duty
+            for exchanger in view.selected_network.exchangers
+            if exchanger.source_stream == "Plant.H1"
+            for state in exchanger.period_states
+            if state.period_id == period
+        ) == pytest.approx(400.0 + condensing + 780.0, abs=1e-3)
