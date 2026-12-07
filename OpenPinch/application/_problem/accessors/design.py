@@ -253,8 +253,10 @@ class DesignAccessor(
         selected network says whether the heat pump pays, and at what
         size: without a ``load`` every load fraction at a kink of the net
         load profile (``target.hpr_load_kinks``), and the full load, is
-        designed at each multiplier, and ``NetworkHeatPump.load_fraction``
-        names each network's; with one, that size alone. A multiplier and
+        designed at each multiplier, and
+        ``NetworkHeatPump.asked_load_fraction`` names each network's
+        (``load_fraction`` the share its machine achieved); with one, that
+        size alone. A multiplier and
         size with no heat pump target, or no network around its streams,
         is left out with a warning, as is a network that puts more than
         ``HENS_HEAT_PUMP_STREAM_EXCHANGERS`` exchangers (2 by default) on

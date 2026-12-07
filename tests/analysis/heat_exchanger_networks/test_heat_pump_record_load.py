@@ -48,7 +48,9 @@ def _target(**load):
 
 def test_the_record_holds_the_share_of_the_available_load_the_target_took():
     part = heat_pump_record(
-        _target(hpr_load=SimpleNamespace(available=750.0, selected=300.0)),
+        _target(
+            hpr_load=SimpleNamespace(available=750.0, selected=300.0, achieved=300.0)
+        ),
         machine="HP",
         costing=COSTING,
         cost_per_kw=0.0,
@@ -59,3 +61,17 @@ def test_the_record_holds_the_share_of_the_available_load_the_target_took():
 
     assert part.load_fraction == pytest.approx(0.4)
     assert unknown.load_fraction is None
+
+
+def test_the_record_holds_the_share_the_target_achieved_not_the_one_it_selected():
+    # A full-load search can stop short: 300 kW selected, 270 kW achieved.
+    record = heat_pump_record(
+        _target(
+            hpr_load=SimpleNamespace(available=750.0, selected=300.0, achieved=270.0)
+        ),
+        machine="HP",
+        costing=COSTING,
+        cost_per_kw=0.0,
+    )
+
+    assert record.load_fraction == pytest.approx(0.36)

@@ -214,6 +214,40 @@ def _warn_of_exhausted_budget(target, evaluations) -> None:
     )
 
 
+def _warn_of_reject_below_ambient(target) -> None:
+    """Warn when a refrigerator's reject to ambient lands on a utility below
+    ambient (review finding 75, G-HPT-12).
+
+    The heat a refrigeration target's condensers cannot give the process is
+    left to the cold utilities as rejection to ambient. With no cold
+    utility at ambient (one starting within ``HPR_DT_ENV_CONT`` of the
+    ambient temperature or above it), it lands on the utilities below
+    ambient the machine was meant to relieve.
+    """
+    load = getattr(target, "hpr_load", None)
+    if load is None or getattr(load, "mode", None) != "refrigeration":
+        return
+    reject = float(getattr(target, "hpr_ambient_cold", 0.0) or 0.0)
+    if reject <= 1e-6 * max(1.0, float(load.cycle_heating)):
+        return
+    config = target.config
+    ambient = float(config.environment.temperature) - float(config.hpr.dt_env_cont)
+    idx = int(getattr(target, "period_idx", None) or 0)
+    utilities = list(target.cold_utilities)
+    if any(float(u.supply_temperature[idx]) >= ambient for u in utilities):
+        return
+    names = ", ".join(u.name for u in utilities if float(u.heat_flow[idx]) > 0.0)
+    warnings.warn(
+        f"the refrigeration target rejects {reject:.4g} {load.heat_flow_unit} "
+        "to ambient, but the case has no cold utility at ambient: it lands on "
+        f"{names or 'the cold utilities'}, below ambient, which the machine "
+        "was meant to relieve. Add an ambient cold utility (cooling water or "
+        "air).",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
 def _warn_of_unserved_cooling(target) -> None:
     """Warn when a Carnot refrigeration target serves part of its duty.
 
@@ -1037,6 +1071,7 @@ class TargetAccessor:
         if spec.id == "carnot":
             _warn_of_idle_levels(target)
             _warn_of_unserved_cooling(target)
+        _warn_of_reject_below_ambient(target)
         _warn_of_exhausted_budget(target, limits.evaluations)
         return target
 

@@ -412,14 +412,25 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
     )
-    util_results.pop("residual_profile")
     util_results = _with_machine_electricity(
         util_results, hpr_results, config=zone.config
+    )
+    # The reporting period's load and residual, as one period reports them.
+    numerical = _hpr_numerical_records(
+        zone=zone,
+        base_target=selected_case.base_target,
+        res=res,
+        profile=util_results.pop("residual_profile"),
+        selected=float(selected_case.solver_case.args.Q_hpr_target),
+        period_id=selected_period_id,
+        period_idx=idx,
+        is_direct=is_direct,
+        is_heat_pumping=is_heat_pumping,
     )
     return _hpr_target_model_cls(
         is_direct=is_direct,
         is_heat_pumping=is_heat_pumping,
-    ).model_validate(general_results | hpr_results | util_results)
+    ).model_validate(general_results | hpr_results | util_results | numerical)
 
 
 def _with_machine_electricity(util_results: dict, hpr_results: dict, *, config):

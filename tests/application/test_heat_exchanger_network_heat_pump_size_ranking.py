@@ -63,7 +63,7 @@ def _best_by_size(steam_price: float) -> dict[float, float]:
     best: dict[float, float] = {}
     for outcome in design.top(1000):
         pumps = outcome.network.heat_pumps
-        size = round(pumps[0].load_fraction, 6) if pumps else 0.0
+        size = round(pumps[0].asked_load_fraction, 6) if pumps else 0.0
         best.setdefault(size, outcome.network.total_annual_cost)
     return best
 

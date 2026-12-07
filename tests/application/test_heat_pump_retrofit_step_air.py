@@ -47,7 +47,7 @@ def test_the_step_lists_the_air_the_evaporators_draw_on(monkeypatch):
     )
 
     step, _solved = heat_pump_retrofit.heat_pump_step(
-        problem, SimpleNamespace(network=object()), settings
+        problem, SimpleNamespace(network=SimpleNamespace(exchangers=())), settings
     )
 
     assert [stream.name for stream in step.ambient_sources] == ["AIR_H1"]

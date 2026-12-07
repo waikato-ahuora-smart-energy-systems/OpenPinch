@@ -54,7 +54,7 @@ def test_the_step_names_its_streams_after_its_machine_where_theirs_are_taken(
 
     step, _solved = heat_pump_retrofit.heat_pump_step(
         problem,
-        SimpleNamespace(network=object()),
+        SimpleNamespace(network=SimpleNamespace(exchangers=())),
         settings,
         machine="HP2",
         # The names an existing machine's streams hold.
