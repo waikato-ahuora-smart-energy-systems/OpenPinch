@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 
 from ....domain.enums import HeatExchangerKind
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
+from ..indexing import ordered_mapping_keys
 from ..reporting.ranking import holds_utility_levels
 
 
@@ -123,9 +124,12 @@ def _joined(
         # as the whole site's.
         if values and all(isinstance(v, int | float) for v in values):
             metrics[key] = sum(values)
+    axes, stream_data = _joined_stream_data(networks)
     return seed.model_copy(
         update={
             "summary_metrics": metrics,
+            "source_metadata": {**seed.source_metadata, **stream_data},
+            "solver_axis_metadata": {"axis_maps": axes} if axes else {},
             "exchangers": tuple(
                 exchanger
                 for network in networks.values()
@@ -137,6 +141,59 @@ def _joined(
             ),
         }
     )
+
+
+# The process stream axes a joined network's stream data run along.
+_STREAM_AXES = {"hot": "hot_process_streams", "cold": "cold_process_streams"}
+
+
+def _joined_stream_data(
+    networks: Mapping[str, HeatExchangerNetwork],
+) -> tuple[dict, dict]:
+    """The process stream axes and stream data of ``networks``, one after
+    another, so verification checks a joined network's streams as it does
+    each process's (review finding 76).
+
+    A key is kept only when every process network records it, and the
+    axes only when no stream is named twice: a part would misalign the
+    data. Utility data and approach matrices, whose axes the processes
+    share, are left out.
+    """
+
+    axes: dict[str, dict[str, int]] = {}
+    for side, axis in _STREAM_AXES.items():
+        names: list[str] = []
+        for network in networks.values():
+            order = (network.solver_axis_metadata or {}).get("axis_maps", {}).get(axis)
+            if not order:
+                return {}, {}
+            names.extend(ordered_mapping_keys(order))
+        if len(set(names)) != len(names):
+            return {}, {}
+        axes[axis] = {name: index for index, name in enumerate(names)}
+    keys = set.intersection(
+        *(
+            {
+                key
+                for key in (network.source_metadata or {})
+                if key.startswith(("hot_stream_", "cold_stream_"))
+            }
+            for network in networks.values()
+        )
+    )
+    data = {}
+    for key in sorted(keys):
+        parts = [network.source_metadata[key] for network in networks.values()]
+        if key.endswith("_by_period"):
+            if len({len(part) for part in parts}) != 1:
+                continue
+            data[key] = [
+                [value for part in parts for value in part[period]]
+                for period in range(len(parts[0]))
+            ]
+        else:
+            data[key] = [value for part in parts for value in part]
+    return axes, data
 
 
 def _from_each_choice(pools, level_held, build) -> list[HeatExchangerNetwork]:
@@ -191,7 +248,17 @@ def _from_each_choice(pools, level_held, build) -> list[HeatExchangerNetwork]:
             # design (a seed has no capital cost of its own).
             key = (
                 tuple(sorted(e.exchanger_id for e in seed.exchangers)),
-                repr(seed.source_metadata["site_processes"]),
+                # A joined network is all of each process's exchangers: the
+                # same exchangers and duties are one network, whichever level
+                # duties its processes record (review finding 76).
+                repr(seed.source_metadata["site_processes"])
+                if build is _seed
+                else tuple(
+                    sorted(
+                        (e.exchanger_id, tuple(s.duty for s in e.period_states))
+                        for e in seed.exchangers
+                    )
+                ),
                 seed.capital_cost,
             )
             if key not in seen:

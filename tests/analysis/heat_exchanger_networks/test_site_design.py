@@ -466,3 +466,66 @@ def test_a_site_task_keeps_a_stage_boundary_for_each_staged_unit():
     assert set(stages) == {"A.C1", "A.C2"}
     assert stages["A.C2"] - stages["A.C1"] >= 2
     assert task.stage_count > stages["A.C2"]
+
+
+def test_a_joined_network_carries_its_processes_stream_data():
+    # Review finding 76 (E-HEN-17): the joined networks carried no stream
+    # data, so verification checked no balance, approach or area on them.
+    # Each process's stream data joins, stream by stream, under one axis.
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
+        verify_network_feasibility,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.site import (
+        joined_process_networks,
+    )
+
+    def process(name, heat):
+        network = _network(
+            [_recovery(f"{name}.H1", f"{name}.C1", 1, duty=5.0)], stages=1
+        )
+        return network.model_copy(
+            update={
+                "source_metadata": {
+                    "hot_stream_total_duties": [5.0],
+                    "cold_stream_total_duties": [heat],
+                },
+                "solver_axis_metadata": {
+                    "axis_maps": {
+                        "hot_process_streams": {f"{name}.H1": 0},
+                        "cold_process_streams": {f"{name}.C1": 0},
+                    }
+                },
+            }
+        )
+
+    (joined,) = joined_process_networks(
+        {"A": (process("A", 5.0),), "B": (process("B", 7.0),)}
+    )
+
+    failures = verify_network_feasibility(joined, warn_without_stream_data=False)
+    assert joined.source_metadata["cold_stream_total_duties"] == [5.0, 7.0]
+    assert any("cold stream B.C1 heat added" in failure for failure in failures)
+    assert not any("stream A.C1" in failure for failure in failures)
+
+
+def test_one_network_reached_both_ways_is_joined_once():
+    # Review finding 76 (E-HEN-17): on S2_1p the two "cost-distinct" joined
+    # networks were one network, its units and cost alike. The process's
+    # level-held network records its targets (an idle HPS level among them)
+    # and its lowest-cost copy its own duties, so the seeds' level duties
+    # differ; the joined networks, all of each process's exchangers, do not.
+    from OpenPinch.analysis.heat_exchanger_networks.site import (
+        joined_process_networks,
+    )
+
+    exchangers = [
+        _recovery("A.H1", "A.C1", 1),
+        _heater(LPS, "A.C1", 10.0),
+        _cooler("A.H1", CW, 4.0),
+    ]
+    cheapest = _network(exchangers, stages=1)
+    held = _network(exchangers, stages=1, targets={LPS: [10.0], HPS: [0.0], CW: [4.0]})
+
+    joined = joined_process_networks({"A": (cheapest,)}, level_held={"A": (held,)})
+
+    assert len(joined) == 1

@@ -78,6 +78,7 @@ from .solver.utility_slices import (
     with_named_slices,
 )
 from .targeting._stage import run_single_method_workflow, run_stage
+from .utility_only import is_one_sided, utility_only_workflow
 
 DutyObjective = Literal["utility", "area", "cost", "rating"]
 
@@ -921,7 +922,14 @@ def heat_exchanger_network_duty_optimisation_service(
             default_executor=lambda: FixedStructureDutyExecutor(request),
         )
 
-    workflow_result = run_single_method_workflow(settings, _METHOD, run_method_stage)
+    if is_one_sided(problem.master_zone):
+        # Nothing to recover: the network's duties are its streams', and it
+        # is checked as it stands (review finding 76).
+        workflow_result = utility_only_workflow(problem, settings, network=network)
+    else:
+        workflow_result = run_single_method_workflow(
+            settings, _METHOD, run_method_stage
+        )
     _warn_if_unconverged(workflow_result.outcomes)
     return finalise_design_result(problem, target_output, workflow_result)
 

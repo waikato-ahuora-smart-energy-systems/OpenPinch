@@ -93,9 +93,18 @@ class _Side:
 
 
 def utility_only_workflow(
-    problem: PreparedProblem, settings: SynthesisWorkflowSettings
+    problem: PreparedProblem,
+    settings: SynthesisWorkflowSettings,
+    *,
+    network: HeatExchangerNetwork | None = None,
 ) -> SynthesisWorkflowResult:
-    """The one network a one-sided problem has, as a synthesis workflow result."""
+    """The one network a one-sided problem has, as a synthesis workflow result.
+
+    With ``network`` (a rating, a duty optimisation or a retrofit's base of
+    a one-sided problem's network), that network as it stands: with nothing
+    to recover its duties are its streams', and a network whose installed
+    areas cannot carry them fails its checks (review finding 76).
+    """
     start = perf_counter()
     task = HeatExchangerNetworkSynthesisTask(
         task_id=UTILITY_ONLY_TASK_ID,
@@ -106,7 +115,9 @@ def utility_only_workflow(
         workspace_variant=settings.workspace_variant,
         period_id=settings.period_id,
     )
-    network = utility_only_network(problem).model_copy(
+    network = (
+        utility_only_network(problem) if network is None else network
+    ).model_copy(
         update={
             "run_id": settings.run_id,
             "task_id": task.task_id,

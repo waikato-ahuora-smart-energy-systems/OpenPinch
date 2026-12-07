@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from ..output.design_view import HeatExchangerNetworkDesignView
 from ._design_common import (
+    _HAND_WRITTEN_AREA_TOLERANCE,
     _records_no_rule,
     _refuse_site_network,
     _with_released_levels,
@@ -17,11 +18,6 @@ from ._design_common import (
 
 if TYPE_CHECKING:
     from ....domain.heat_exchanger_network import HeatExchangerNetwork
-
-
-# The area tolerance a rating gives a network that records no design rule,
-# the retrofit's default for its existing units.
-_HAND_WRITTEN_AREA_TOLERANCE = 0.02
 
 
 class _DutyDesign:
