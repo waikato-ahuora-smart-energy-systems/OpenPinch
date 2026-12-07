@@ -6,6 +6,10 @@ imports none of them.
 
 from __future__ import annotations
 
+# Design bases synthesised on a derived case, whose networks are then fitted
+# to every period.
+_FITTED_BASES = ("median", "period")
+
 
 def _with_released_levels(view, levels, *, held: bool):
     """``view`` with its network recording ``levels`` when the fit released
