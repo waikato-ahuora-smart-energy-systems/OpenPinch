@@ -171,3 +171,27 @@ def test_a_one_sided_retrofit_reports_the_weighted_utility_load():
     assert base.cold_utility == pytest.approx(
         network.summary_metrics["cold_utility_load"], rel=1e-9
     )
+
+
+def test_a_rating_takes_the_current_problems_temperatures():
+    # Codex on #695: with the same duty and new temperatures (120 to 110 C
+    # in place of 120 to 100 C, one hot-water cooler either way), the old
+    # states passed and the rated cooler kept its 100 C outlet. The states
+    # are now the problem's own.
+    import pytest
+
+    old = _problem([_stream("H1", 120.0, 100.0, 400.0)])
+    new = _problem([_stream("H1", 120.0, 110.0, 400.0)])
+    network = old.design.heat_exchanger_network().selected_network
+    wanted = (
+        _problem([_stream("H1", 120.0, 110.0, 400.0)])
+        .design.heat_exchanger_network()
+        .selected_network
+    )
+
+    rated = new.design.optimise_duties(network, objective="rating").selected_network
+
+    outlets = [e.period_states[0].source_outlet_temperature for e in rated.exchangers]
+    assert outlets == pytest.approx(
+        [e.period_states[0].source_outlet_temperature for e in wanted.exchangers]
+    )

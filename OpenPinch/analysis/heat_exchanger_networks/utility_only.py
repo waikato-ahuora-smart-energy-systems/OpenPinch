@@ -129,12 +129,28 @@ def checked_given_network(
             f"the network has periods {tuple(network.period_ids)!r}, the "
             f"problem {tuple(reference.period_ids)!r}",
         )
+    rebuilt = []
     for exchanger in reference.exchangers:
         name = exchanger.exchanger_id
         found = given.pop(pair(exchanger), None)
         if found is None:
             failures.append(f"no exchanger carries {name}'s duty")
             continue
+        # The problem's own operating states and slices, at the given id
+        # and installed area (or the slices' area, within the tolerance):
+        # the given network's states may be of other temperatures.
+        rebuilt.append(
+            exchanger.model_copy(
+                update={
+                    "exchanger_id": found.exchanger_id,
+                    "area": max(
+                        float(found.area or 0.0),
+                        float(exchanger.segment_design_area or 0.0),
+                    ),
+                    "capital_cost": found.capital_cost,
+                }
+            )
+        )
         for wanted, held in zip(
             exchanger.period_states, found.period_states, strict=True
         ):
@@ -189,8 +205,15 @@ def checked_given_network(
                     f"{float(cap):.6g} kW asked in period {period_id!r}"
                 )
     loads = ("hot_utility_load", "cold_utility_load")
+    capital = float(network.capital_cost or 0.0)
+    utility = float(reference.utility_cost or 0.0)
     checked = network.model_copy(
         update={
+            "exchangers": tuple(rebuilt) if not failures else network.exchangers,
+            # The problem's utility cost; the installed units' capital.
+            "utility_cost": utility,
+            "total_annual_cost": utility + capital,
+            "objective_value": utility + capital,
             # The period-weighted loads the problem gives.
             "summary_metrics": {
                 **(network.summary_metrics or {}),
