@@ -504,7 +504,8 @@ def _trimmed(run, scale: float):
     ``scale`` of their duty, each period and segment alike."""
     source = run.case.to_problem_json()
     for record in source["streams"]:
-        if (record.get("heat_pump") or {}).get("role") not in ("condenser", "evaporator"):
+        role = (record.get("heat_pump") or {}).get("role")
+        if role not in ("condenser", "evaporator"):
             continue
         for part in (record, *(record.get("segments") or ())):
             flow = part.get("heat_flow")
@@ -516,7 +517,23 @@ def _trimmed(run, scale: float):
                 else {**flow, "value": flow["value"] * scale}
             )
     case = type(run.case)(source, project_name=run.case.project_name)
-    return replace(run, case=case)
+    # The machine at its levels, smaller: its duties, work and costs scale
+    # alike and its COP is unchanged.
+    record = run.record.model_copy(
+        update={field: getattr(run.record, field) * scale for field in _SIZED}
+        | {"streams": heat_pump_stream_records(case, run.record.machine)}
+    )
+    return replace(run, case=case, record=record)
+
+
+_SIZED = (
+    "condenser_duty",
+    "evaporator_duty",
+    "work",
+    "electricity_cost",
+    "capital_cost",
+    "annual_capital_cost",
+)
 
 
 def _past_deadline() -> bool:

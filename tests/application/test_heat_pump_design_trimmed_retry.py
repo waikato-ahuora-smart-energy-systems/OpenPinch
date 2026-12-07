@@ -58,5 +58,35 @@ def test_a_case_with_no_network_is_designed_again_with_the_machine_trimmed():
 
     assert view == "view"
     scale = 1.0 - heat_pump_design.HEAT_PUMP_TRIM
-    assert designed[1] == pytest.approx({name: flow * scale for name, flow in full.items()})
+    assert designed[1] == pytest.approx(
+        {name: flow * scale for name, flow in full.items()}
+    )
     assert _machine_flows(trimmed.case) == designed[1]
+
+
+def test_the_trimmed_machine_is_recorded_and_priced_at_its_trimmed_size():
+    run = _run()
+
+    def design(case, multiplier):
+        if case is run.case:
+            raise WorkflowContractError("no successful task outcomes")
+        return "view"
+
+    trimmed, _view = heat_pump_design._design_or_trimmed(design, run, 1.0)
+
+    scale = 1.0 - heat_pump_design.HEAT_PUMP_TRIM
+    for field in (
+        "condenser_duty",
+        "evaporator_duty",
+        "work",
+        "electricity_cost",
+        "capital_cost",
+        "annual_capital_cost",
+    ):
+        assert getattr(trimmed.record, field) == pytest.approx(
+            getattr(run.record, field) * scale, rel=1e-12
+        ), field
+    assert trimmed.record.cop == run.record.cop
+    assert {s["name"]: s["heat_flow"]["value"] for s in trimmed.record.streams} == (
+        _machine_flows(trimmed.case)
+    )

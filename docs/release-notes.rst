@@ -53,6 +53,15 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A heat pump design case with no network is designed once more with the
+  machine at 0.9999 of its size (``HEAT_PUMP_TRIM``): its condenser and
+  evaporator streams, and its record's duties, work and costs, scaled alike.
+  A level that condenses over 0.01 K can sit on the case's pinch and close
+  a pocket of the grand composite curve to within a watt, which no pinch
+  design side could solve at any stage count: on ``basic_pinch`` with a
+  full-load Carnot heat pump at multiplier 1.0 and steam 30 $/MWh the design
+  left the full load out. It now ranks (371,077 $/y at best, against
+  300,211 $/y without a heat pump at that multiplier).
 - A MILP pinch design side with no solution at its automatic stage count
   (its larger number of active hot or cold streams) is solved again with
   one more stage, with a warning, unless the count is set
