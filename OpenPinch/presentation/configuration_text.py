@@ -444,7 +444,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "duty targeting gives it, the least valuable (lowest exergy) level "
             "first, as the grand composite curve places them, as a site design "
             "does. \"price\" lets the pinch design choose the levels by utility "
-            "cost, as an isolated process does. \"auto\" (the default) is "
+            "cost, as an isolated process does, with utilities in series on a "
+            "stream where that is cheaper. \"auto\" (the default) is "
             "\"price\" for a design covering one process zone and \"temperature\" "
             "for one covering more."
         ),

@@ -52,6 +52,7 @@ class PinchDecompModel(BaseHeatExchangerNetworkModel):
         solver_options: Mapping[str, Any] | Sequence[str] | None = None,
         utility_cost_cap: float | None = None,
         staged_utilities: bool = False,
+        hold_utility_levels: bool = False,
         level_band: float | None = None,
     ) -> None:
         self.pinch_loc = pinch_loc
@@ -59,9 +60,12 @@ class PinchDecompModel(BaseHeatExchangerNetworkModel):
         # (``_pinch_design/equations.py:_LEVEL_BAND``).
         self.level_band = level_band
         # Offer staged heaters and coolers (with one more automated stage)
-        # and hold each utility level at its target
-        # (``_stagewise/staged_utilities.py``, ``_pinch_design/equations.py``).
+        # (``_stagewise/staged_utilities.py``), and, with
+        # ``hold_utility_levels``, hold each utility level at its target
+        # (``_pinch_design/equations.py``); without it, utility cost decides
+        # each staged duty.
         self.staged_utilities = staged_utilities
+        self.hold_utility_levels = hold_utility_levels
         # With a cap, "min units" minimises the unit count alone, keeping
         # utility cost at or below the cap instead of adding it in.
         self.utility_cost_cap = utility_cost_cap

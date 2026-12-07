@@ -199,10 +199,17 @@ def _reachable(owner, side: str, s: int, u: int) -> bool:
     """Whether utility ``u`` can serve stream ``s`` in every period it runs.
 
     A stream that runs in no period (one absent from a pinch side) has no
-    staged unit. Segmentation is read from the solver arrays: the model's
-    own flags are set after the staged grids.
+    staged unit, and nor does a pair ``HENS_FORBIDDEN_MATCHES`` names, as at
+    the stream end (``_base/approach.py:utility_match_feasibility``).
+    Segmentation is read from the solver arrays: the model's own flags are
+    set after the staged grids.
     """
     stream_side = "cold" if side == "hot" else "hot"
+    forbidden = getattr(
+        owner, "forbidden_hu" if side == "hot" else "forbidden_cu", None
+    )
+    if forbidden is not None and forbidden[u][s]:
+        return False
     if _piecewise._solver_parent_is_segmented(
         owner, stream_side, s
     ) or _piecewise._utility_is_segmented(owner, side, u):
