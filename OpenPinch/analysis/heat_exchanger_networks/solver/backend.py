@@ -23,9 +23,9 @@ from .dependencies import (
     require_synthesis_dependency,
 )
 
-PYOMO_SOLVERS = frozenset({"couenne", "ipopt-pyomo", "highs", "scip", "mindtpy"})
+PYOMO_SOLVERS = frozenset({"couenne", "ipopt-pyomo", "highs", "mindtpy"})
 # Solvers that keep integer variables integer; the others relax them.
-INTEGER_SOLVERS = frozenset({"couenne", "highs", "scip", "mindtpy"})
+INTEGER_SOLVERS = frozenset({"couenne", "highs", "mindtpy"})
 # Executables a solver needs. MindtPy's outer approximation solves its NLP
 # subproblems with Ipopt and its MILP masters with HiGHS.
 PYOMO_SOLVER_BINARIES = {
@@ -34,12 +34,12 @@ PYOMO_SOLVER_BINARIES = {
     "mindtpy": "ipopt",
 }
 # Python packages a solver needs, checked before any executable.
-PYOMO_SOLVER_MODULES = {"highs": "highspy", "scip": "pyscipopt", "mindtpy": "highspy"}
+PYOMO_SOLVER_MODULES = {"highs": "highspy", "mindtpy": "highspy"}
 # Solvers that take their options at solve time (in process, or on the
 # command line) rather than from an option file in the working directory.
-SOLVE_TIME_OPTION_SOLVERS = frozenset({"highs", "ipopt-pyomo", "scip", "mindtpy"})
+SOLVE_TIME_OPTION_SOLVERS = frozenset({"highs", "ipopt-pyomo", "mindtpy"})
 # Solvers that can start a MIP from the model's current values.
-WARM_START_SOLVERS = frozenset({"highs", "scip"})
+WARM_START_SOLVERS = frozenset({"highs"})
 # Solvers run through AMPL solution files. Pyomo clears a loaded solution
 # from their results, so their solutions are loaded explicitly instead.
 SOLUTION_FILE_SOLVERS = frozenset({"couenne", "ipopt-pyomo"})
@@ -47,7 +47,6 @@ SOLUTION_FILE_SOLVERS = frozenset({"couenne", "ipopt-pyomo"})
 TIME_LIMIT_OPTIONS = {
     "highs": "time_limit",
     "couenne": "time_limit",
-    "scip": "limits/time",
     "mindtpy": "time_limit",
 }
 # Seconds allowed for a PDM side's fewest-units re-solve, which can find a
@@ -72,9 +71,9 @@ HEURISTIC_STAGE_TIME_LIMIT = 300.0
 TDM_TIME_LIMIT = 300.0
 # Seconds allowed for an evolution (ESM) solve on a solver with a time-limit
 # option, unless the user sets a limit: Ipopt's own wall-time cap
-# (DEFAULT_IPOPT_PYOMO_OPTIONS), so SCIP or Couenne as the evolution solver
-# stops too; SCIP had not finished the four-stream case in 400 s (review
-# finding 42). A solve stopped there keeps its incumbent, verified as any.
+# (DEFAULT_IPOPT_PYOMO_OPTIONS), so Couenne or MindtPy as the evolution
+# solver stops too (review finding 42). A solve stopped there keeps its
+# incumbent, verified as any.
 EVOLUTION_TIME_LIMIT = 120.0
 # Seconds allowed for the MILP that places a seeded site task's staged units
 # before the task is relaxed, unless the user sets a limit: on three
@@ -85,7 +84,6 @@ PYOMO_SOLVER_FACTORY_NAMES = {
     "couenne": "couenne",
     "ipopt-pyomo": "ipopt",
     "highs": "appsi_highs",
-    "scip": "scip_direct",
     "mindtpy": "mindtpy",
 }
 COUENNE_OPTION_FILE = "couenne.opt"
@@ -111,12 +109,11 @@ DEFAULT_IPOPT_PYOMO_OPTIONS: dict[str, Any] = {
     "acceptable_iter": 5,
     "max_wall_time": 120.0,
 }
-# Defaults under the given options: SCIP prints nothing, and MindtPy runs
-# outer approximation with HiGHS masters and Ipopt subproblems.
+# Defaults under the given options: MindtPy runs outer approximation with
+# HiGHS masters and Ipopt subproblems.
 DEFAULT_SOLVER_OPTIONS: dict[str, dict[str, Any]] = {
     "couenne": DEFAULT_COUENNE_OPTIONS,
     "ipopt-pyomo": DEFAULT_IPOPT_PYOMO_OPTIONS,
-    "scip": {"display/verblevel": 0},
     "mindtpy": {"strategy": "OA", "mip_solver": "appsi_highs", "nlp_solver": "ipopt"},
 }
 # Pyomo termination conditions of a converged solve. A solve that stops at
@@ -186,18 +183,21 @@ def cleanup_model_run_directory(model: Any) -> None:
         model._openpinch_cleaned_up = True
 
 
-# Solves every model class and comes with the synthesis extra (pyscipopt), so
-# it stands in for a stage's default solver that is not installed.
-FALLBACK_SOLVER = "scip"
+# Keeps integers and needs only HiGHS and Ipopt, which come with the
+# synthesis extra, so it stands in for a stage's default solver that is not
+# installed (Couenne, an optional extra). Outer approximation is exact only
+# on convex models: on the non-convex thermal derivative it may stop at a
+# worse network than Couenne, or report none.
+FALLBACK_SOLVER = "mindtpy"
 
 
 def stage_solver(solver_name: str, *, default: str) -> str:
-    """Return a stage's solver, or SCIP for a default that is not installed.
+    """Return a stage's solver, or MindtPy for a default that is not installed.
 
-    HiGHS and Couenne are optional, so a stage on its default solver (left
-    unset or set to it) falls back to SCIP, with a warning, when that solver
-    is missing and SCIP is installed. Any other solver is kept, and a missing
-    one fails when it is configured.
+    Couenne is optional, so a stage on its default solver (left unset or set
+    to it) falls back to MindtPy, with a warning, when that solver is missing
+    and MindtPy is installed. Any other solver is kept, and a missing one
+    fails when it is configured.
     """
 
     if solver_name != default:
@@ -261,7 +261,7 @@ def configure_pyomo_solver(
 
     Couenne reads options from ``couenne.opt`` in the working directory, so
     its options go to a file in a run directory created for the model and
-    removed by ``cleanup_model_run_directory``. HiGHS and SCIP (in process),
+    removed by ``cleanup_model_run_directory``. HiGHS (in process),
     Ipopt (on its command line) and MindtPy (as solve arguments) take their
     options at solve time, with no file, over ``DEFAULT_SOLVER_OPTIONS``.
     """

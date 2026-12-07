@@ -176,7 +176,7 @@ def test_seeded_method_task_builders_use_consistent_method_inputs() -> None:
 def test_missing_couenne_skips_derivative_stage_and_runs_evolution(
     monkeypatch,
 ) -> None:
-    _neither_couenne_nor_scip(monkeypatch)
+    _neither_couenne_nor_mindtpy(monkeypatch)
 
     class MissingCouenneForTopologyExecutor(FakeSynthesisExecutor):
         def execute(self, tasks, *, problem, parent_outcomes, max_parallel):
@@ -1381,11 +1381,11 @@ def test_a_call_level_wins_over_the_stored_options_it_governs(monkeypatch) -> No
     )
 
 
-def _neither_couenne_nor_scip(monkeypatch) -> None:
-    """Without Couenne and SCIP the TDM stays on Couenne, so its skip applies.
+def _neither_couenne_nor_mindtpy(monkeypatch) -> None:
+    """Without Couenne and MindtPy the TDM stays on Couenne, so its skip applies.
 
-    With SCIP installed, a missing default Couenne falls back to SCIP and the
-    thermal derivative method still runs.
+    With MindtPy installed, a missing default Couenne falls back to MindtPy
+    and the thermal derivative method still runs.
     """
 
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend
@@ -1393,7 +1393,7 @@ def _neither_couenne_nor_scip(monkeypatch) -> None:
     real = backend.require_solver_backend
 
     def require(name):
-        if name in {"couenne", "scip"}:
+        if name in {"couenne", "mindtpy"}:
             raise backend.MissingSynthesisSolverError(f"{name} missing")
         real(name)
 

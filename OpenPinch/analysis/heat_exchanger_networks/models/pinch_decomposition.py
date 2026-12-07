@@ -108,11 +108,11 @@ class PinchDecompModel(BaseHeatExchangerNetworkModel):
         _equations.exclude_units(self, pattern)
 
     def _solve_nonlinear_models_with_couenne(self) -> None:
-        """Send a model HiGHS cannot take to Couenne, or SCIP without it.
+        """Send a model HiGHS cannot take to Couenne, or MindtPy without it.
 
         HiGHS options do not apply to the new solver, except a time limit,
-        which is carried over. Couenne is an optional extra; SCIP comes with
-        the synthesis extra.
+        which is carried over. Couenne is an optional extra; MindtPy needs
+        only HiGHS and Ipopt, which come with the synthesis extra.
         """
 
         if self.solver != "highs" or self.m.is_linear():

@@ -37,7 +37,7 @@ def _built_options(framework, solver, solver_options=None, integers=True):
 
 
 @pytest.mark.parametrize(
-    ("solver", "option"), [("couenne", "time_limit"), ("scip", "limits/time")]
+    ("solver", "option"), [("couenne", "time_limit"), ("mindtpy", "time_limit")]
 )
 def test_a_thermal_derivative_task_has_a_default_time_limit(solver, option):
     assert _built_options("TDM", solver) == {option: backend.TDM_TIME_LIMIT}

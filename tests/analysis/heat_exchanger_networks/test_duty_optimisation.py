@@ -1918,9 +1918,9 @@ def test_numeric_unwraps_nested_solver_values() -> None:
     assert _numeric(2.5) == 2.5
 
 
-def test_executor_drops_ipopt_options_when_it_falls_back_to_scip(monkeypatch) -> None:
-    # Without an Ipopt executable the default EVM solver falls back to SCIP,
-    # which would reject Ipopt options such as max_iter.
+def test_executor_drops_ipopt_options_when_it_falls_back(monkeypatch) -> None:
+    # A default EVM solver reported missing falls back to MindtPy (stubbed
+    # here as installed), which would reject Ipopt options such as max_iter.
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend
 
     def require(solver_name):
@@ -1948,7 +1948,7 @@ def test_executor_drops_ipopt_options_when_it_falls_back_to_scip(monkeypatch) ->
     _ScriptedModel.calls = []
     _ScriptedModel.zero_by_call = [set()]
 
-    with pytest.warns(RuntimeWarning, match="scip"):
+    with pytest.warns(RuntimeWarning, match="mindtpy"):
         FixedStructureDutyExecutor(request, model_factory=_Recording).execute(
             (_scripted_task(request),),
             problem=problem,
@@ -1956,7 +1956,7 @@ def test_executor_drops_ipopt_options_when_it_falls_back_to_scip(monkeypatch) ->
             max_parallel=1,
         )
 
-    assert seen == [("scip", {})]
+    assert seen == [("mindtpy", {})]
 
 
 def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures():

@@ -754,14 +754,14 @@ def test_highs_options_are_accepted_for_the_pinch_design_solver():
     assert cfg.hens.solver_options_pdm == options
 
 
-def test_default_stage_solvers_fall_back_to_scip_when_not_installed(monkeypatch):
-    # HiGHS and Couenne are optional extras: a stage left on its default
-    # solver runs on SCIP when that solver is missing.
+def test_a_default_couenne_falls_back_to_mindtpy_when_not_installed(monkeypatch):
+    # Couenne is an optional extra: a stage left on it runs on MindtPy when
+    # it is missing.
     from OpenPinch.analysis.heat_exchanger_networks.execution import executor
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend
 
     def require(solver_name):
-        if solver_name in {"highs", "couenne"}:
+        if solver_name == "couenne":
             raise backend.MissingSynthesisSolverError(f"{solver_name} missing")
 
     monkeypatch.setattr(backend, "require_solver_backend", require)
@@ -769,20 +769,20 @@ def test_default_stage_solvers_fall_back_to_scip_when_not_installed(monkeypatch)
         source=FIXTURE_ROOT / "Four-stream-Yee-and-Grossmann-1990-1.json"
     )
     problem._master_zone.config = Configuration(
-        options={"HENS_SOLVER_OPTIONS_PDM": {"time_limit": 30}}
+        options={"HENS_SOLVER_OPTIONS_TDM": {"time_limit": 30}}
     )
 
-    with pytest.warns(RuntimeWarning, match="scip"):
+    with pytest.warns(RuntimeWarning, match="mindtpy"):
         settings = workflow_settings_from_problem(problem)
 
-    assert (settings.pdm_solver, settings.tdm_solver) == ("scip", "scip")
-    # Options set for the missing default are not passed to SCIP.
-    assert settings.pdm_solver_options == {}
+    assert (settings.pdm_solver, settings.tdm_solver) == ("highs", "mindtpy")
+    # Options set for the missing default are not passed to MindtPy.
+    assert settings.tdm_solver_options == {}
     assert settings.evm_solver == "ipopt-pyomo"
-    with pytest.warns(RuntimeWarning, match="scip"):
+    with pytest.warns(RuntimeWarning, match="mindtpy"):
         assert (
             executor._solver_for_task(
                 problem, HeatExchangerNetworkDesignMethod.ThermalDerivative
             )
-            == "scip"
+            == "mindtpy"
         )

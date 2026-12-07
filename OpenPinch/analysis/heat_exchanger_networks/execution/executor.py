@@ -1047,8 +1047,8 @@ def _solver_for_task(problem, method: HeatExchangerNetworkDesignMethod) -> str:
 
 
 # A task's solver can differ from its stage's configured one (HiGHS for the
-# heuristic, or SCIP for a missing default); the stage's options are for the
-# configured solver only.
+# heuristic, or MindtPy for a missing default); the stage's options are for
+# the configured solver only.
 def _configured_solver(hens, method: HeatExchangerNetworkDesignMethod) -> str:
     if method in _PINCH_DESIGN_METHODS:
         return str(hens.solver_pdm)

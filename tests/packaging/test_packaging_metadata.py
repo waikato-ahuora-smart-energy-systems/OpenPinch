@@ -131,11 +131,12 @@ def test_synthesis_extra_declares_optional_solver_stack_only():
         "kaleido>=1.3.0",
         "openpyxl>=3.1.5",
         "wakepy>=1.0.0",
-        "pyscipopt>=5.5.0",
+        "highspy>=1.11.0",
         "openpinch-solvers>=0.1.0",
     ]
-    # HiGHS and Couenne are faster solvers on top of the synthesis extra; a
-    # stage left on its default falls back to SCIP without them.
+    # HiGHS comes with the synthesis extra; its own extra stays for installs
+    # that name it. Couenne is optional; a stage left on it falls back to
+    # MindtPy (HiGHS and Ipopt) without it.
     assert optional_deps["highs"] == ["highspy>=1.11.0"]
     assert optional_deps["couenne"] == ["idaes-pse>=2.11.0"]
 
@@ -146,7 +147,6 @@ def test_synthesis_extra_declares_optional_solver_stack_only():
         "wakepy",
         "idaes-pse",
         "highspy",
-        "pyscipopt",
     }
     core_deps = {
         _dependency_name(dep) for dep in _read_pyproject()["project"]["dependencies"]

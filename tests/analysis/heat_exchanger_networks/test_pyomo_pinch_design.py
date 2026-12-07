@@ -412,7 +412,7 @@ def test_min_units_with_a_utility_cost_cap_minimises_units_alone():
 
 
 def _couenne_installed(monkeypatch, backend) -> None:
-    """Treat Couenne as installed, so the handoff goes to it, not to SCIP."""
+    """Treat Couenne as installed, so the handoff goes to it, not to MindtPy."""
 
     real = backend.require_solver_backend
     monkeypatch.setattr(
