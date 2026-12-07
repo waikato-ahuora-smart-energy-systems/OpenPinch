@@ -492,6 +492,36 @@ def test_application_workflows_have_their_own_package() -> None:
     ]
 
 
+# Package review step 12: DesignAccessor is assembled from one mixin module
+# per responsibility, so design.py keeps only the synthesis entry points.
+DESIGN_ACCESSOR_MIXINS = {
+    "_design_site": (
+        "total_site_heat_exchanger_network",
+        "_site_design",
+        "_with_joined_networks",
+        "_joined_outcomes",
+        "_joined_process_design",
+        "_process_zones",
+    ),
+}
+
+
+def test_design_accessor_methods_live_in_their_mixin_modules() -> None:
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+
+    placed = {
+        name: getattr(DesignAccessor, name).__module__.rsplit(".", 1)[-1]
+        for names in DESIGN_ACCESSOR_MIXINS.values()
+        for name in names
+    }
+
+    assert placed == {
+        name: module
+        for module, names in DESIGN_ACCESSOR_MIXINS.items()
+        for name in names
+    }
+
+
 def test_the_design_view_lives_beside_the_problem_outputs() -> None:
     # Package review step 11: the result view leaves the 3,000-line design
     # accessor for the problem's output package.

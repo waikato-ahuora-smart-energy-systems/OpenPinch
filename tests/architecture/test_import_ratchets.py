@@ -68,12 +68,12 @@ PRIVATE_NAMES_ACROSS_PACKAGES: set[tuple[str, str, str]] = {
         "_RECOVERY_RELATIVE_TOLERANCE",
     ),
     (
-        "application/_problem/accessors/design.py",
+        "application/_problem/accessors/_design_site.py",
         "OpenPinch.analysis.heat_exchanger_networks.execution.executor",
         "_site_letdown_price",
     ),
     (
-        "application/_problem/accessors/design.py",
+        "application/_problem/accessors/_design_site.py",
         "OpenPinch.domain.configuration_fields",
         "_site_level_counts",
     ),
