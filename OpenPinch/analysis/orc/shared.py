@@ -18,16 +18,20 @@ import numpy as np
 
 from .carnot import OrcDesign, carnot_orc_work, orc_temperature_window
 from .costing import OrcCosts, orc_machine_capital_costs
+from .cycle import OrcCycleError, solve_orc_cycle
 from .inputs import OrcTargetInputs
 from .profile import OrcHeatSource
 from .search import OrcTargetingError, initial_points, require_beneficial, search_orc
+from .simulated import _is_known_fluid, _seed_from_carnot, simulated_orc_window
 
 __all__ = [
     "SharedOrcPeriod",
     "SharedOrcResult",
     "optimise_shared_carnot_orc",
+    "optimise_shared_simulated_orc",
     "SharedOrcSource",
     "shared_carnot_orc",
+    "shared_simulated_orc",
     "shared_orc_window",
 ]
 
@@ -168,6 +172,117 @@ def shared_carnot_orc(
     return installed, operation, _year_costs(installed, operation, periods, inputs)
 
 
+def _shared_simulated_window(
+    periods: tuple[SharedOrcPeriod, ...], inputs: OrcTargetInputs, fluid: str
+) -> tuple[float, float] | None:
+    """The real evaporating window of ``fluid`` every unit is placed in: from
+    the hottest period's top down to the warmest of their bottoms."""
+    windows = [simulated_orc_window(p.source, inputs, fluid) for p in periods]
+    windows = [window for window in windows if window is not None]
+    if not windows:
+        return None
+    T_hi = max(window[0] for window in windows)
+    T_lo = max(window[1] for window in windows)
+    return (T_hi, T_lo) if T_lo < T_hi else None
+
+
+def shared_simulated_orc(
+    x: np.ndarray,
+    periods: tuple[SharedOrcPeriod, ...],
+    inputs: OrcTargetInputs,
+    fluid: str,
+) -> tuple[OrcDesign, dict[str, OrcDesign], OrcCosts] | None:
+    """Decode ``x`` into one installed simulated ORC with ``fluid`` and each
+    period's operation of it.
+
+    ``x`` is laid out as for one period: per unit a temperature fraction,
+    then a duty fraction, then a superheat fraction. Each unit's cycle (its
+    evaporating temperature and superheat) is fixed for every period; its
+    size is its duty fraction of the most its evaporator profile can take in
+    any period after the hotter units, and in each period it takes the least
+    of its size and that period's offer, at the cycle's own efficiency.
+    ``None`` when there is no window or a cycle cannot be solved.
+    """
+    window = _shared_simulated_window(periods, inputs, fluid)
+    if window is None:
+        return None
+    T_hi, T_lo = window
+    n = int(inputs.n_stages)
+    x = np.clip(np.asarray(x, dtype=float).ravel(), 0.0, 1.0)
+    if x.size != 3 * n:
+        raise ValueError(f"A {n}-unit simulated ORC needs {3 * n} variables.")
+
+    dt = float(inputs.dt_cont)
+    T_pinch = max(period.source.T_pinch for period in periods)
+    load_caps = [float(inputs.load_fraction) * p.source.surplus for p in periods]
+    placed: list[list[tuple[np.ndarray, np.ndarray, float]]] = [[] for _ in periods]
+    totals = [0.0] * len(periods)
+    duties: list[list[float]] = [[] for _ in periods]
+    units = []
+    T_prev = T_hi
+    for i in range(n):
+        T_e = T_prev - x[i] * (T_prev - T_lo)
+        sh_max = min(float(inputs.max_superheat), T_pinch - dt - T_e)
+        sh = x[2 * n + i] * max(sh_max, 0.0)
+        try:
+            cycle = solve_orc_cycle(
+                fluid,
+                T_evap=T_e,
+                T_cond=inputs.T_cond,
+                superheat=sh,
+                eta_turbine=inputs.eta_turbine,
+                eta_pump=inputs.eta_pump,
+                dt_recuperator=inputs.dt_recuperator,
+            )
+        except OrcCycleError:
+            return None
+        T_profile, share = cycle.evaporator_profile(inputs.dt_phase_change)
+        T_shifted = T_profile + dt
+        offered = [
+            max(
+                min(
+                    period.source.max_sink_duty(T_shifted, share, tuple(already)),
+                    cap - total,
+                ),
+                0.0,
+            )
+            for period, cap, total, already in zip(
+                periods, load_caps, totals, placed, strict=True
+            )
+        ]
+        size = x[n + i] * max(offered)
+        for k, available in enumerate(offered):
+            duty = min(size, available)
+            duties[k].append(duty)
+            totals[k] += duty
+            placed[k].append((T_shifted, share, duty))
+        units.append((T_e, sh, cycle.eta_thermal, T_shifted, share))
+        T_prev = T_e
+
+    def design(Q_in) -> OrcDesign:
+        return OrcDesign(
+            T_evap_shifted=tuple(float(unit[3][0]) for unit in units),
+            T_evap=tuple(float(unit[0]) for unit in units),
+            T_cond=float(inputs.T_cond),
+            Q_in=tuple(float(q) for q in Q_in),
+            W_net=tuple(
+                float(q * unit[2]) for q, unit in zip(Q_in, units, strict=True)
+            ),
+            fluid=fluid,
+            superheat=tuple(float(unit[1]) for unit in units),
+            profiles=tuple(
+                (tuple(float(t) for t in unit[3]), tuple(float(v) for v in unit[4]))
+                for unit in units
+            ),
+        )
+
+    operation = {
+        period.period_id: design(Q) for period, Q in zip(periods, duties, strict=True)
+    }
+    installed = design(np.max(np.asarray(duties, dtype=float), axis=0))
+    return installed, operation, _year_costs(installed, operation, periods, inputs)
+
+
 def _year_costs(
     installed: OrcDesign,
     operation: dict[str, OrcDesign],
@@ -236,4 +351,74 @@ def optimise_shared_carnot_orc(
         )
     )
     installed, operation, costs = shared_carnot_orc(np.asarray(best.x), periods, inputs)
+    return SharedOrcResult(design=installed, operation=operation, costs=costs, x=best.x)
+
+
+def _evaluate_shared_simulated(
+    x, source: SharedOrcSource, inputs: OrcTargetInputs, fluid: str
+):
+    """``(installed design, year costs)`` for the ORC search, or ``None``."""
+    decoded = shared_simulated_orc(x, source.periods, inputs, fluid)
+    if decoded is None:
+        return None
+    installed, _operation, costs = decoded
+    return installed, costs
+
+
+def optimise_shared_simulated_orc(
+    periods: tuple[SharedOrcPeriod, ...],
+    inputs: OrcTargetInputs,
+    *,
+    carnot: SharedOrcResult | None = None,
+) -> SharedOrcResult:
+    """The cheapest shared simulated ORC over the configured fluids.
+
+    Each fluid is searched as one period's simulated ORC is, seeded from the
+    shared Carnot design when one is given. Raises ``OrcTargetingError`` for
+    an unknown fluid, when no fluid can work in any period's window, or when
+    no shared machine saves money.
+    """
+    unknown = [fluid for fluid in inputs.fluids if not _is_known_fluid(fluid)]
+    if unknown:
+        raise OrcTargetingError(
+            "Unknown ORC working fluid(s): "
+            + ", ".join(repr(fluid) for fluid in unknown)
+            + ". Give fluid names CoolProp knows (ORC_FLUIDS)."
+        )
+    n = int(inputs.n_stages)
+    source = SharedOrcSource(periods)
+    best = None
+    best_fluid = None
+    for fluid in inputs.fluids:
+        window = _shared_simulated_window(periods, inputs, fluid)
+        if window is None:
+            continue
+        starts = initial_points(n, extra_per_unit=1)
+        seed = _seed_from_carnot(carnot, window, n)
+        if seed is not None:
+            starts = (seed, *starts)
+        result = search_orc(
+            _evaluate_shared_simulated,
+            source,
+            inputs,
+            n_vars=3 * n,
+            starts=starts,
+            extra=(fluid,),
+        )
+        if result is not None and (
+            best is None
+            or result.costs.total_annualized_cost_change
+            < best.costs.total_annualized_cost_change
+        ):
+            best, best_fluid = result, fluid
+    if best_fluid is None:
+        raise OrcTargetingError(
+            "No configured ORC working fluid can evaporate between the "
+            f"{inputs.T_cond:g} degC condensing temperature plus the minimum "
+            "lift and any period's pinch."
+        )
+    best = require_beneficial(best)
+    installed, operation, costs = shared_simulated_orc(
+        np.asarray(best.x), periods, inputs, best_fluid
+    )
     return SharedOrcResult(design=installed, operation=operation, costs=costs, x=best.x)

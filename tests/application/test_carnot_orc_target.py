@@ -338,3 +338,28 @@ def test_a_shared_orc_idles_in_a_period_with_no_surplus():
     assert idle.orc_total_annualized_cost_change == pytest.approx(
         busy.orc_total_annualized_cost_change
     )
+
+
+@pytest.mark.process_pools
+def test_a_shared_multiperiod_simulated_orc_is_one_machine_in_every_period():
+    pytest.importorskip("CoolProp")
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.update_options({"ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": True})
+
+    targets = {
+        period: problem.target.organic_rankine_cycle(
+            fluids=["Isopentane"], maximum_iterations=30, period_id=period
+        )
+        for period in ("turndown", "peak")
+    }
+
+    turndown, peak = targets["turndown"], targets["peak"]
+    assert turndown.orc_fluid == peak.orc_fluid == "Isopentane"
+    assert turndown.orc_evaporating_temperatures == pytest.approx(
+        peak.orc_evaporating_temperatures
+    )
+    assert turndown.orc_superheat == pytest.approx(peak.orc_superheat)
+    assert turndown.orc_capital_cost == pytest.approx(peak.orc_capital_cost)
+    assert turndown.orc_total_annualized_cost_change == pytest.approx(
+        peak.orc_total_annualized_cost_change
+    )
