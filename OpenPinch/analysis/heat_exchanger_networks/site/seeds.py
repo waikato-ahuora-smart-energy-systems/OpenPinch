@@ -182,6 +182,20 @@ def _joined_stream_data(
         )
     )
     data = {}
+    # A pinch design (or thermal derivative) network's stage-boundary
+    # temperatures are not each match's outlets: with one such process the
+    # joined network skips the per-exchanger checks as that network does;
+    # its streams' balances are still checked.
+    isothermal = [
+        network.source_metadata
+        for network in networks.values()
+        if (network.source_metadata or {}).get("solver_non_isothermal_model", True)
+        is False
+        and (network.source_metadata or {}).get("solver_framework") in {"PDM", "TDM"}
+    ]
+    if isothermal:
+        data["solver_framework"] = isothermal[0]["solver_framework"]
+        data["solver_non_isothermal_model"] = False
     for key in sorted(keys):
         parts = [network.source_metadata[key] for network in networks.values()]
         if key.endswith("_by_period"):

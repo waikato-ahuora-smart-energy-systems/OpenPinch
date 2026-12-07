@@ -529,3 +529,42 @@ def test_one_network_reached_both_ways_is_joined_once():
     joined = joined_process_networks({"A": (cheapest,)}, level_held={"A": (held,)})
 
     assert len(joined) == 1
+
+
+def test_a_joined_network_keeps_isothermal_stage_boundaries_semantics():
+    # Codex on #695: a pinch design network's stage-boundary temperatures
+    # are not each match's outlets, and its metadata says so; the joined
+    # network copied the heat capacities without the flags, so verification
+    # checked Cp x dT on mixed-stage matches and could reject a valid one.
+    from OpenPinch.analysis.heat_exchanger_networks.site import (
+        joined_process_networks,
+    )
+
+    def process(name, isothermal):
+        network = _network([_recovery(f"{name}.H1", f"{name}.C1", 1)], stages=1)
+        flags = (
+            {"solver_framework": "PDM", "solver_non_isothermal_model": False}
+            if isothermal
+            else {"solver_non_isothermal_model": True}
+        )
+        return network.model_copy(
+            update={
+                "source_metadata": {
+                    "hot_stream_heat_capacity_flowrates": [1.0],
+                    **flags,
+                },
+                "solver_axis_metadata": {
+                    "axis_maps": {
+                        "hot_process_streams": {f"{name}.H1": 0},
+                        "cold_process_streams": {f"{name}.C1": 0},
+                    }
+                },
+            }
+        )
+
+    (joined,) = joined_process_networks(
+        {"A": (process("A", True),), "B": (process("B", False),)}
+    )
+
+    assert joined.source_metadata["solver_framework"] == "PDM"
+    assert joined.source_metadata["solver_non_isothermal_model"] is False
