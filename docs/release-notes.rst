@@ -53,6 +53,16 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A MILP pinch design side with no solution at its automatic stage count
+  (its larger number of active hot or cold streams) is solved again with
+  one more stage, with a warning, unless the count is set
+  (``HENS_PDM_STAGES`` or a stage pair task). A heat pump's evaporators,
+  set against the grand composite curve, each make a pinch inside the side
+  below the process pinch, and three stages could not place them: on ``basic_pinch`` with a full-load Carnot
+  heat pump at multiplier 1.0 the side had no solution at steam 40, 100 and
+  200 $/MWh, and at 40 and 100 $/MWh, where the heuristic pinch design found
+  none either, the design left the full load out. With four stages each
+  solves.
 - The install instructions for network synthesis are right (review finding
   66). The README and the synthesis guide said to run ``idaes
   get-extensions`` after ``pip install "openpinch[synthesis]"``, which does

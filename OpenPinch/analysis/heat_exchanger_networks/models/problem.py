@@ -41,6 +41,11 @@ FrameworkName = Literal["PDM", "TDM", "ESM"]
 
 logger = logging.getLogger(__name__)
 
+# More stages a pinch design side is tried at when its automatic count has
+# no solution: a heat pump's evaporators below the pinch (or condensers
+# above it) each add a pinch inside the side.
+PDM_EXTRA_STAGES = 1
+
 
 class ModelSliceUnavailableError(NotImplementedError):
     """Raised when a later migration slice is asked to run too early."""
@@ -575,10 +580,12 @@ class InternalHeatExchangerNetworkProblem:
         if self.above.side_required:
             self.above.optimise(print_output=print_output)
             self.above = self._side_without_levels_if_failed("above", self.above)
+            self.above = self._side_with_more_stages_if_failed("above", self.above)
             self.above = self._fewest_units_side("above", self.above)
         if self.below.side_required:
             self.below.optimise(print_output=print_output)
             self.below = self._side_without_levels_if_failed("below", self.below)
+            self.below = self._side_with_more_stages_if_failed("below", self.below)
             self.below = self._fewest_units_side("below", self.below)
         self.case = self.above.amalgamate_networks(
             below_case=self.below,
@@ -650,6 +657,67 @@ class InternalHeatExchangerNetworkProblem:
         retry.optimise(print_output=False)
         _cleanup_model(side)
         return retry
+
+    def _side_with_more_stages_if_failed(self, name: str, side):
+        """Re-solve a side that failed at its automatic stage count with
+        up to ``PDM_EXTRA_STAGES`` more stages.
+
+        The automatic count is the side's larger number of active hot or
+        cold streams. A side with pinches of its own inside it, such as a
+        heat pump's evaporators set against the grand composite curve, can
+        need more. The first count that solves is kept in the side's
+        decomposition, so later solves of the side (fewest units, variants)
+        use it. A side whose count was set (``HENS_PDM_STAGES``) is left as
+        it failed.
+        """
+
+        decomposition = side.pinch_decomposition
+        if side.mSuccess == 1 or decomposition.manual_stage_selection is not None:
+            return side
+        factory = self._model_factory(
+            getattr(self, "_model_factories", None),
+            "pinch_design_method",
+            default="PinchDecompModel",
+        )
+        for stages in range(side.S + 1, side.S + PDM_EXTRA_STAGES + 1):
+            wider = decomposition.model_copy(
+                update={
+                    "S": stages,
+                    "K": stages + 1,
+                    "manual_stage_selection": (stages, stages),
+                }
+            )
+            retry = factory(
+                **(
+                    self._side_args(name)
+                    | {
+                        "name": f"{side.name} {stages} stages",
+                        "pinch_loc": name,
+                        "minimisation_goal": side.minimisation_goal,
+                        "pinch_decomposition": wider,
+                        "stage_selection": [stages, stages],
+                        "solver_options": side.solver_options,
+                    }
+                )
+            )
+            retry.optimise(print_output=False)
+            if retry.mSuccess == 1:
+                logger.warning(
+                    "[%s] The %s pinch side has no solution at %d stages; it "
+                    "is solved at %d.",
+                    self.name,
+                    name,
+                    side.S,
+                    stages,
+                )
+                self.pinch_decompositions = {
+                    **self.pinch_decompositions,
+                    name: wider,
+                }
+                _cleanup_model(side)
+                return retry
+            _cleanup_model(retry)
+        return side
 
     def _fewest_units_side(self, name: str, side):
         """Re-solve a side for the fewest units among the matches it used.

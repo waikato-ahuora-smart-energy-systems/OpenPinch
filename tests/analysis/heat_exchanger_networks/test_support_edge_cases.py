@@ -573,6 +573,8 @@ def test_internal_problem_error_and_pdm_print_paths():
         side_required = True
         # Unsolved, so no fewest-units re-solve follows.
         mSuccess = 0
+        # A set stage count, so no re-solve with more stages either.
+        pinch_decomposition = SimpleNamespace(manual_stage_selection=(1, 1))
 
         def __init__(self):
             self.optimised = False
@@ -620,6 +622,8 @@ def test_pdm_amalgamated_case_keeps_an_unconverged_side_solve() -> None:
             side_required=True,
             # Unsolved, so no fewest-units re-solve follows.
             mSuccess=0,
+            # A set stage count, so no re-solve with more stages either.
+            pinch_decomposition=SimpleNamespace(manual_stage_selection=(1, 1)),
             optimise=lambda print_output=True: None,
             solver_run=backend.SolverRun(
                 name="couenne", termination_condition=termination
