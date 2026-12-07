@@ -550,13 +550,22 @@ class HeatExchangerNetwork(BaseModel):
         period_id: str | None,
     ) -> float:
         expected_kind = _coerce_kind(kind)
-        resolved_period_id = self.resolve_period_id(period_id)
+        # Duty belongs to the period; area and cost belong to the installed
+        # exchanger, which counts if it runs in any period, so they need no
+        # period (review finding 76). A period given is still checked.
+        is_duty = attribute == "duty"
+        resolved_period_id = (
+            self.resolve_period_id(period_id)
+            if is_duty or period_id is not None
+            else None
+        )
         total = 0.0
         for exchanger in self.exchangers:
-            state = exchanger.state(resolved_period_id)
-            # Duty belongs to the period; area and cost belong to the installed
-            # exchanger, which counts if it runs in any period.
-            if active_only and attribute == "duty" and not state.active:
+            if (
+                active_only
+                and is_duty
+                and not exchanger.state(resolved_period_id).active
+            ):
                 continue
             if (
                 active_only
@@ -570,7 +579,11 @@ class HeatExchangerNetwork(BaseModel):
                 continue
             if stage is not None and exchanger.stage != stage:
                 continue
-            value = state.duty if attribute == "duty" else getattr(exchanger, attribute)
+            value = (
+                exchanger.state(resolved_period_id).duty
+                if is_duty
+                else getattr(exchanger, attribute)
+            )
             if value is not None:
                 total += float(value)
         return total

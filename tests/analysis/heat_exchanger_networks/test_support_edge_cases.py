@@ -272,11 +272,30 @@ def test_export_ranking_and_result_summary_edge_paths(monkeypatch, tmp_path: Pat
             ),
         )
     )
+    # A multiperiod design exports without a period_id: the id only labels
+    # the manifest, which then names none (review finding 76, G-HENR-11).
     problem._results = SimpleNamespace(
-        design=SimpleNamespace(network=multiperiod_network)
+        design=SimpleNamespace(
+            network=multiperiod_network,
+            ranked_networks=(),
+            run_id="run-1",
+            manifest=None,
+            stage_count=None,
+            problem_id="problem-1",
+            workspace_variant=None,
+            task_id=None,
+            objective_values={},
+            period_id=None,
+        )
     )
-    with pytest.raises(ValueError, match="period_id is required"):
-        exports.export_heat_exchanger_network_synthesis_results(problem, tmp_path)
+    exported = exports.export_heat_exchanger_network_synthesis_results(
+        problem, tmp_path
+    )
+    assert exported.period_id is None
+    with pytest.raises(ValueError, match="unknown period_id"):
+        exports.export_heat_exchanger_network_synthesis_results(
+            problem, tmp_path, period_id="nope"
+        )
 
     design = SimpleNamespace(
         manifest=None,

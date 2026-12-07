@@ -80,6 +80,26 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Verification walks each stream of one heat capacity flowrate from its
+  supply temperature through its exchangers, and checks a match's approach
+  on its recorded temperatures as well as its recorded approaches. A
+  network whose exchanger was moved 50 K off its stream, or whose
+  approaches were left at 10 K over a true 1 K, passed (review finding 76).
+- A retrofit refuses an ``area_tolerance`` or cost setting that is not a
+  finite number of at least 0, and an overdesign margin that is not
+  finite. A NaN tolerance gave the unlimited-area base case and costs of
+  -1e6 a payback of -2.02 years, with no error (review finding 76).
+- A design of several periods exports without a ``period_id``, and
+  ``total_area()`` and ``total("recovery_area")`` need none: area belongs to
+  the installed exchanger (review finding 76).
+- A retrofit's dropped candidates log their failed solves at DEBUG, not as
+  ``[Failed]`` errors (review finding 76).
+- The guide says verification checks a match against the approach its
+  network records, the share of its contributions, not against 0.1 K; that
+  an enhancement factor also multiplies area added to its exchanger; and
+  that under a concave area law a retrofit step can stop well short of a
+  design in its own candidate set (review finding 76).
+
 - An unknown or reversed name in ``HENS_FORBIDDEN_MATCHES`` is refused
   before synthesis starts. It was refused by each evolution task, after
   warnings that the pinch design found no network without the pairs and

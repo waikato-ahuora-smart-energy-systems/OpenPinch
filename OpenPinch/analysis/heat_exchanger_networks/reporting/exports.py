@@ -27,11 +27,18 @@ def export_heat_exchanger_network_synthesis_results(
         )
     if problem.results is None or problem.results.design is None:
         raise RuntimeError(
-            "Run problem.design.heat_exchanger_network_synthesis(...) before export."
+            "Run problem.design.heat_exchanger_network(...) before export."
         )
 
     design = problem.results.design
-    resolved_period_id = design.network.resolve_period_id(period_id)
+    # The period only labels the manifest: a design of several periods
+    # exports without one, and its manifest names none.
+    period_ids = design.network.period_ids
+    resolved_period_id = (
+        design.network.resolve_period_id(period_id)
+        if period_id is not None or len(period_ids) <= 1
+        else None
+    )
     root = Path(output_dir)
     results_dir = root / "results"
     metrics_dir = root / "metrics"

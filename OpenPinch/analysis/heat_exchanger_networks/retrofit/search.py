@@ -248,6 +248,37 @@ def run_retrofit_search(
             f"heat_pump_cycle={settings.heat_pump_cycle!r}, or "
             "retrofit_with_heat_pump)."
         )
+    # A tolerance or cost that is not a finite amount of at least 0 gives
+    # no error, only a wrong search: NaN widens every area without limit,
+    # a negative cost pays for a change (review finding 76).
+    for name in (
+        "area_tolerance",
+        "new_unit_cost",
+        "area_addition_cost",
+        "split_cost",
+        "relocation_cost",
+        "enhancement_cost",
+        "enhancement_area_cost",
+        "repiping_cost",
+        "heat_pump_cost",
+        "heat_recovery_loop_cost",
+        "utility_switch_cost",
+    ):
+        value = getattr(settings, name)
+        optional = name in {"relocation_cost", "utility_switch_cost"}
+        if value is None and optional:
+            continue
+        if not (
+            isinstance(value, int | float)
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+            and value >= 0.0
+        ):
+            raise ValueError(
+                f"{name} must be a finite number of at least 0"
+                + (" or None" if optional else "")
+                + f"; got {value!r}."
+            )
     fraction = settings.max_added_area_fraction
     if fraction is not None and not (math.isfinite(fraction) and fraction >= 0.0):
         raise ValueError(
@@ -1087,6 +1118,10 @@ class _Evaluator:
             if not state.moves:
                 raise
             return None
+        if state.moves:
+            # A candidate that does not solve is dropped, as expected; the
+            # existing network's own failure is logged as an error.
+            model.failure_log_level = logging.DEBUG
         # Read the solved values, then remove the model's run directory
         # (Couenne writes one per model) whether or not it is kept.
         try:
@@ -1318,6 +1353,8 @@ class _Evaluator:
         except ValueError:
             # A structure the model cannot build has no ceiling (see evaluate).
             return None
+        # A screened structure that does not solve is dropped, as expected.
+        model.failure_log_level = logging.DEBUG
         try:
             model.optimise(print_output=False)
             if getattr(model, "mSuccess", 0) != 1:

@@ -153,8 +153,11 @@ a match of two 5 K streams, held to 10 K in pinch design at a multiplier of
 
 The share must be below 1: at 1, evolution cannot start from a pinch design
 network whose exchangers sit exactly at that approach.
-``verify_network_feasibility`` still checks approaches against the 0.1 K
-floor, not against this share. A thermal derivative or evolution network
+``verify_network_feasibility`` checks each match against the approach the
+network records for its pair, which is this share of the match's
+contributions: an evolved network of two 5 K streams at 0.25 fails a match
+below 2.5 K. A network that records no approach is checked against none.
+A thermal derivative or evolution network
 records the share it was designed with
 (``source_metadata["min_exchanger_approach_share"]``, and in its
 ``summary_metrics`` so that its JSON keeps it), and a fit to every
@@ -972,8 +975,11 @@ Heat transfer enhancement
    ``enhancement_factors`` maps an existing exchanger's id to the factor
    its heat transfer coefficient can be raised by, tube inserts for
    example, as limited by its geometry. An enhanced exchanger works as one
-   with its area times the factor. Each costs ``enhancement_cost`` plus
-   ``enhancement_area_cost`` per m2 of its installed area, and adds no area.
+   with its area times the factor, area added to it in the same design
+   included: the inserts are taken to run through the added shell too.
+   Each costs ``enhancement_cost`` plus ``enhancement_area_cost`` per m2 of
+   its installed area only, and adds no area. Price the inserts for the
+   added area in ``enhancement_area_cost`` if they matter.
    The stepwise search tries enhancing each exchanger at its area limit as
    a step; the default search, after sizing a structure, sizes it again
    with the exchangers it would enlarge enhanced where they have a factor,
@@ -1156,6 +1162,15 @@ case (report costs, four modifications), four new-match candidates reach
 about $1.83M/y, eight end at $1.19M/y after a better first step, and all 24
 with new utility exchangers reach $1.98M/y (495 solves). Compare a few
 settings on a real case.
+
+Each step's sizing is a non-convex solve, and a concave area law
+(``COSTING_HX_AREA_EXP`` below 1) makes it more so: it can stop at a local
+optimum well short of a design in its own candidate set. On the same case
+at an exponent of 0.6, the default search's first step nets $937,591/y,
+while the first step it takes under the linear law, priced at 0.6, nets
+$1,170,878/y; later steps close most of the gap ($1,764,440/y against
+$1,771,056/y). Where one step matters, run the search under both laws and
+price the other's designs.
 
 Validation
 ~~~~~~~~~~
