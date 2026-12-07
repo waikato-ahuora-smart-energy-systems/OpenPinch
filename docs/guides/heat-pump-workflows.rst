@@ -471,7 +471,7 @@ draws 44.1 kW (36,614 $/y of electricity), costs 343,219 $/y against
 299,602 $/y for the best design without a heat pump, at multiplier 0.75,
 which is selected. With steam at 200 $/MWh the design without it costs
 930,071 $/y and the full-load heat pump design is selected: at multiplier
-1.0 the machine draws 252.0 kW and the network costs 403,972 $/y. At half
+0.75 the machine draws 176.7 kW and the network costs 385,795 $/y. At half
 load (``"load": {"fraction": 0.5}``) the best heat pump network costs
 348,861 $/y, at multiplier 0.75 with the machine drawing 51.5 kW.
 
@@ -518,20 +518,24 @@ with one cost, over every multiplier:
      - no heat pump
    * - 100
      - 559,165
-     - 528,700
-     - 0.42, 0.75
-     - 0.42 of the load
+     - 384,650
+     - full load, 0.75
+     - full load
    * - 200
      - 930,071
-     - 403,972
-     - full load, 1.0
+     - 385,795
+     - full load, 0.75
      - full load
 
-The ranking keeps one network per structure, the cheapest, and networks
-around different sizes of the machine can share a structure, so a size need
-not appear at every price: from 30 to 100 $/MWh no full-load network ranks
-at multiplier 1.0. The part load pays from somewhere between 40 and
-100 $/MWh, and the full load, which saves the most steam, at 200 $/MWh.
+Each size ranks at each multiplier where its target finds a heat pump
+(at 10 $/MWh none at 0.37 of the load, multiplier 1.5), so ``design.top()``
+shows the best network of every size. Up to 40 $/MWh the part load is the
+best heat pump and none pays; from somewhere between 40 and 100 $/MWh the
+full load, which saves the most steam, is the best heat pump and is
+selected. A full-load case whose design finds no network is designed once
+more with the machine at 0.9999 of its size: a level condensing over
+0.01 K can sit on the case's pinch and leave no pinch design side a
+solution (on this sample at 30 $/MWh and multiplier 1.0).
 
 A condenser or an evaporator is one piece of equipment, or a few on the
 working fluid. ``HENS_HEAT_PUMP_STREAM_EXCHANGERS`` (2 by default) is the
