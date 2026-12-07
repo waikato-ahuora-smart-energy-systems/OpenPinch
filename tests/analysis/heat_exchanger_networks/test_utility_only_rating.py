@@ -195,3 +195,58 @@ def test_a_rating_takes_the_current_problems_temperatures():
     assert outlets == pytest.approx(
         [e.period_states[0].source_outlet_temperature for e in wanted.exchangers]
     )
+
+
+def test_an_approach_inside_an_exchanger_is_checked(monkeypatch):
+    # Codex on #695: on a segmented stream against a sliding utility the
+    # closest approach can be inside the exchanger; only the ends were read.
+    # Here the problem's cooler has 30 K at both ends and 8 K at an inner
+    # slice boundary.
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks import utility_only
+    from OpenPinch.analysis.heat_exchanger_networks.errors import (
+        WorkflowContractError,
+    )
+    from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+
+    problem = _problem([_stream("H1", 120.0, 100.0, 400.0)])
+    network = problem.design.heat_exchanger_network().selected_network
+    reference = utility_only.utility_only_network(
+        _problem([_stream("H1", 120.0, 100.0, 400.0)])
+    )
+    (cooler,) = reference.exchangers
+
+    def piece(hot_in, hot_out, cold_in, cold_out):
+        return HeatExchangerAreaSlice(
+            period="0",
+            hot_segment_identity="H1",
+            cold_segment_identity="HW",
+            duty=200.0,
+            hot_inlet_temperature=hot_in,
+            hot_outlet_temperature=hot_out,
+            cold_inlet_temperature=cold_in,
+            cold_outlet_temperature=cold_out,
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=200.0 / (0.5 * cooler.area / 2),
+            area=cooler.area / 2,
+        )
+
+    sliced = cooler.model_copy(
+        update={
+            "segment_area_contributions": (
+                piece(393.15, 383.15, 353.15, 363.15),
+                piece(383.15, 373.15, 343.15, 375.15),
+            )
+        }
+    )
+    monkeypatch.setattr(
+        utility_only,
+        "utility_only_network",
+        lambda _problem: reference.model_copy(update={"exchangers": (sliced,)}),
+    )
+
+    with pytest.raises(WorkflowContractError, match="approaches to 8"):
+        problem.design.optimise_duties(network, min_approach_temperature=15.0)

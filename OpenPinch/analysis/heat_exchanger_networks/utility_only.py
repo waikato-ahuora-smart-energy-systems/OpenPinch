@@ -171,9 +171,27 @@ def checked_given_network(
         )
         if limit is not None:
             for state in exchanger.period_states:
+                # Both ends, and both ends of every area slice: on a segmented
+                # stream against a sliding utility the closest approach can
+                # be inside the exchanger.
                 ends = (
                     (state.source_inlet_temperature, state.sink_outlet_temperature),
                     (state.source_outlet_temperature, state.sink_inlet_temperature),
+                    *(
+                        pair
+                        for piece in exchanger.segment_area_contributions
+                        if piece.period == state.period_id
+                        for pair in (
+                            (
+                                piece.hot_inlet_temperature,
+                                piece.cold_outlet_temperature,
+                            ),
+                            (
+                                piece.hot_outlet_temperature,
+                                piece.cold_inlet_temperature,
+                            ),
+                        )
+                    ),
                 )
                 closest = min(
                     (hot - cold for hot, cold in ends if None not in (hot, cold)),
