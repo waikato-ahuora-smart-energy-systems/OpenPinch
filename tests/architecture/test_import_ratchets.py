@@ -317,10 +317,6 @@ REDUNDANT_LAZY_IMPORTS: set[tuple[str, str]] = {
         "analysis/heat_exchanger_networks/utility_only.py",
         "OpenPinch.domain.heat_exchanger_period_state",
     ),
-    (
-        "application/_problem/accessors/design.py",
-        "OpenPinch.domain.configuration_fields",
-    ),
     ("application/_problem/accessors/design.py", "OpenPinch.domain.enums"),
 }
 
