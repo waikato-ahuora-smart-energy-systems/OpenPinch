@@ -328,6 +328,20 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- An exactly balanced problem (no utility needed) reports the band where
+  its process composite curves carry heat as its pinch, and one unit per
+  band of heat exchange (each a subnetwork). It
+  reported the utility temperatures (250 and 20 C with steam and cooling
+  water given) and 0 units while charging capital for one (review finding
+  73).
+- Area targeting no longer takes U = 1 for a slice whose summed film
+  resistance is at or below 1e-6: with every film coefficient at 3e6
+  kW/m2/K the area was 18.34 m2 where the Bath integral gives about
+  1.2e-5. A slice that maps to no stream now raises rather than take U = 1
+  (review finding 73).
+- ``ProblemTable.delete_row``, ``insert`` and ``sort_by_column`` are
+  removed: they left the interval widths and dH columns stale, and nothing
+  in the package used them (review finding 73).
 - A utility with no cost data adds nothing to a target's utility cost in
   every targeting method. Total Site targeting had its own sum, which
   raised ``TypeError`` on such a utility; direct, residual and heat pump
@@ -593,6 +607,17 @@ Dashboard and grid diagram
 Input
 ~~~~~
 
+- A temperature difference no longer converts to an absolute temperature:
+  ``Value({"value": 100, "unit": "delta_degC"}, "degC")`` raises, as
+  ``Value.to`` already did; it gave 100 degC (review finding 73).
+- A unit text that divides by zero (``"1/0"``) is a validation issue on
+  its field, ``Unit '1/0' divides by zero.``; it escaped ``validate`` as
+  ``ZeroDivisionError`` (review finding 73).
+- A default ``HU`` or ``CU`` added behind a given, uncapped utility of the
+  same kind that cannot reach the process now raises a ``UserWarning``
+  naming both. Cooling water at 16 C beside a hot stream cooled to 10 C
+  silently added a 0 C ``CU`` at the default price for 120 of 800 kW
+  (review finding 73).
 - A stream or utility table with no units row is refused. A workbook with
   a header row and no units row read its first stream and first utility
   as the units row and dropped them without a word: targets of 290 / 0 /
@@ -642,6 +667,9 @@ Workspaces
 Results and JSON
 ~~~~~~~~~~~~~~~~
 
+- A missing (NaN) period value serialises as ``null``, as a scalar one
+  does; a multiperiod ``Value`` wrote a bare ``NaN``, which strict JSON
+  refuses (review finding 73).
 - Report values resolve through ``domain.value_resolution`` instead of a
   second copy in ``contracts/report_units.py`` that had drifted: a boolean
   such as ``{"value": True, "unit": "kW"}`` now reports no value (it read as

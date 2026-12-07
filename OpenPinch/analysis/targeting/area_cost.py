@@ -190,8 +190,15 @@ def get_area_targets(
         np.asarray(tdf["t_c1"])[keep],
         np.asarray(tdf["t_c2"])[keep],
     )
-    with np.errstate(divide="ignore", invalid="ignore"):
-        U_i = np.where(R_i > tol, 1.0 / R_i, 1.0)
+    # Every slice with a driving force carries the film resistance of the
+    # streams in it; none means it mapped to no stream, which U = 1 hid. A
+    # tiny resistance (film coefficients of 1e6 and more) is still exact.
+    if np.any(~(R_i > 0.0)):
+        raise ValueError(
+            "An area slice mapped to no stream's film resistance; the area "
+            "target cannot be computed."
+        )
+    U_i = 1.0 / R_i
     if not (Q_i.shape == U_i.shape == dt_lm_i.shape):
         raise ValueError("Shape of heat exchanger area calculation arrays are unequal.")
     area_i = Q_i / (U_i * dt_lm_i)
@@ -213,6 +220,7 @@ def get_min_number_hx(
     if H_net_bal.size < 2:
         return 0
     mask = np.abs(H_net_bal) <= duty_tolerance(H_hot_bal, H_cold_bal)
+    balanced_everywhere = bool(mask.all())
     # The balanced curves meet at both ends by construction; only rounding
     # residue keeps the ends off zero.
     mask[[0, -1]] = True
@@ -221,11 +229,29 @@ def get_min_number_hx(
         return 0
 
     adjacent = mask_true_positions[:-1] + 1 < mask_true_positions[1:]
-    if not np.any(adjacent):
+    if np.any(adjacent):
+        upper_indices = mask_true_positions[:-1][adjacent]
+        lower_indices = mask_true_positions[1:][adjacent]
+    elif not balanced_everywhere:
         return 0
-
-    upper_indices = mask_true_positions[:-1][adjacent]
-    lower_indices = mask_true_positions[1:][adjacent]
+    else:
+        # Balanced on every row: every temperature is a pinch, and the band
+        # where the composite curves carry heat is one subnetwork (review
+        # finding 73: it counted 0 units while capital was charged for one).
+        hot = np.asarray(H_hot_bal, dtype=float)
+        cold = np.asarray(H_cold_bal, dtype=float)
+        resolution = duty_tolerance(H_hot_bal, H_cold_bal)
+        changes = np.flatnonzero(
+            (np.abs(np.diff(hot)) > resolution) | (np.abs(np.diff(cold)) > resolution)
+        )
+        if changes.size == 0:
+            return 0
+        # Runs of adjacent heat-carrying intervals are separate bands: an
+        # interval carrying no heat between them parts two subnetworks.
+        starts = np.concatenate(([0], np.flatnonzero(np.diff(changes) > 1) + 1))
+        ends = np.concatenate((starts[1:] - 1, [changes.size - 1]))
+        upper_indices = changes[starts]
+        lower_indices = changes[ends] + 1
     t_high = np.asarray(T_vals, dtype=float)[upper_indices]
     t_low = np.asarray(T_vals, dtype=float)[lower_indices]
 
@@ -235,7 +261,7 @@ def get_min_number_hx(
         + _count_utility_range_containers(t_low, t_high, hot_utilities, idx=idx)
         + _count_utility_range_containers(t_low, t_high, cold_utilities, idx=idx)
     )
-    return int(num_hx - t_low.size)
+    return max(int(num_hx - t_low.size), 0)
 
 
 ################################################################################

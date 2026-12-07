@@ -408,11 +408,8 @@ def test_temperature_block_and_interpolation_edge_paths():
     assert rows[0, full.col_index[ProblemTableLabel.H_HOT.value]] == pytest.approx(11.0)
 
 
-def test_row_mutation_update_sort_and_export_errors():
+def test_row_update_and_export_errors():
     pt = _default_table()
-    n_before = len(pt)
-    pt.insert({ProblemTableLabel.T: 180.0, ProblemTableLabel.H_NET: 5.0}, 1)
-    assert len(pt) == n_before + 1
 
     pt.update_row(1, {ProblemTableLabel.T: 175.0, "unknown": 1.0})
     assert pt.loc[1, ProblemTableLabel.T] == pytest.approx(175.0)
@@ -424,15 +421,6 @@ def test_row_mutation_update_sort_and_export_errors():
             {ProblemTableLabel.H_NET: np.array([1.0])},
             T_col=np.array([1.0]),
         )
-
-    pt.delete_row(1)
-    assert len(pt) == n_before
-
-    with pytest.raises(KeyError, match="not found"):
-        pt.sort_by_column("not_a_column")
-
-    pt.sort_by_column(ProblemTableLabel.T, ascending=False)
-    assert pt[ProblemTableLabel.T][0] >= pt[ProblemTableLabel.T][-1]
 
     with pytest.raises(ValueError, match="uninitialised"):
         export_problem_table(ProblemTable(), "x")
@@ -530,3 +518,11 @@ def test_update_assigns_directly_when_temperature_grids_match():
 
     assert out is pt
     assert pt[ProblemTableLabel.H_NET].tolist() == [3.0, 4.0]
+
+
+def test_the_row_mutators_that_left_widths_stale_are_gone():
+    # Review finding 73 (E-PKG-10): delete_row, insert and sort_by_column
+    # left the width and dH columns stale and nothing in the package called
+    # them, so they were removed (the user's choice, 2026-12-07).
+    for name in ("delete_row", "insert", "sort_by_column"):
+        assert not hasattr(ProblemTable, name)

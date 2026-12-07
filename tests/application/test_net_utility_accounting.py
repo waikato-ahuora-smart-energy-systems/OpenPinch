@@ -299,3 +299,29 @@ def test_a_capped_cheapest_rejector_leaves_the_margin_to_an_uncapped_one():
     assert cold["Air"] == pytest.approx(1.0)
     assert cold["CW"] == pytest.approx(5.0)
     assert cold["LPS"] == pytest.approx(5.0)
+
+
+def test_a_default_cu_behind_a_given_cold_utility_that_cannot_reach_is_warned():
+    """Review finding 73 (G-CORE-12): cooling water at 16 C cannot cool a hot
+    stream to 10 C, so a 0 C default CU takes 120 of 800 kW at the default
+    price, charged as refrigeration, and nothing said so."""
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        PinchProblem(
+            {
+                "streams": [
+                    _stream("H1", 150.0, 10.0, 1400.0),
+                    _stream("C1", 60.0, 120.0, 600.0),
+                ],
+                "utilities": [
+                    _utility("HU", "Hot", 300.0, 299.0, 20.0),
+                    _utility("CW", "Cold", 16.0, 17.0, 4.0),
+                ],
+            }
+        )._require_prepared_root_zone()
+
+    messages = [str(w.message) for w in caught if "CW" in str(w.message)]
+    assert len(messages) == 1
+    assert "default cold utility CU" in messages[0]

@@ -145,6 +145,59 @@ def test_validation_report_gives_an_issue_for_an_undefined_unit(thermal, path):
     )
 
 
+@pytest.mark.parametrize(
+    ("thermal", "path"),
+    [
+        (
+            {
+                "t_supply": 150.0,
+                "t_target": 40.0,
+                "heat_flow": {"value": 100.0, "unit": "1/0"},
+            },
+            "streams[0].heat_flow",
+        ),
+        (
+            {
+                "segments": [
+                    {
+                        "t_supply": {"value": 150.0, "unit": "1/0"},
+                        "t_target": 60.0,
+                        "heat_flow": 50.0,
+                    },
+                    {"t_supply": 60.0, "t_target": 40.0, "heat_flow": 50.0},
+                ]
+            },
+            "streams[0].segments[0].t_supply",
+        ),
+        (
+            {
+                "profile": {
+                    "points": [
+                        {
+                            "temperature": {"value": 150.0, "unit": "1/0"},
+                            "cumulative_heat": 0.0,
+                        },
+                        {"temperature": 40.0, "cumulative_heat": 100.0},
+                    ]
+                }
+            },
+            "streams[0].profile.points[0].temperature",
+        ),
+    ],
+    ids=["stream", "segment", "profile"],
+)
+def test_a_unit_that_divides_by_zero_is_a_validation_issue(thermal, path):
+    # Review finding 73 (E-PKG-3): pint evaluates "1/0" and raised
+    # ZeroDivisionError out of validate on every unit-carrying field.
+    stream = {"zone": "Site", "name": "H1", "dt_cont": 10.0, "htc": 1.0}
+    payload = {"streams": [stream | thermal], "utilities": []}
+
+    report = validation.build_validation_report(payload)
+
+    assert report.valid is False
+    assert any(issue.path == path and "1/0" in issue.message for issue in report.issues)
+
+
 def test_validation_report_rejects_duplicate_sibling_zone_names():
     stream = {"name": "H1", "t_supply": 150.0, "t_target": 40.0, "heat_flow": 100.0}
     payload = {
