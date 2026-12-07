@@ -246,8 +246,12 @@ def get_min_number_hx(
         )
         if changes.size == 0:
             return 0
-        upper_indices = changes[:1]
-        lower_indices = changes[-1:] + 1
+        # Runs of adjacent heat-carrying intervals are separate bands: an
+        # interval carrying no heat between them parts two subnetworks.
+        starts = np.concatenate(([0], np.flatnonzero(np.diff(changes) > 1) + 1))
+        ends = np.concatenate((starts[1:] - 1, [changes.size - 1]))
+        upper_indices = changes[starts]
+        lower_indices = changes[ends] + 1
     t_high = np.asarray(T_vals, dtype=float)[upper_indices]
     t_low = np.asarray(T_vals, dtype=float)[lower_indices]
 

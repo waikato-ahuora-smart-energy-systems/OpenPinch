@@ -618,3 +618,34 @@ def test_a_balanced_problems_pinch_band_is_the_process_streams_not_the_utilities
     assert target.hot_utility_target == pytest.approx(0.0)
     assert target.hot_pinch == pytest.approx(195.0)
     assert target.cold_pinch == pytest.approx(95.0)
+
+
+def test_two_separate_balanced_bands_count_as_two_subnetworks():
+    # Codex review of #687: H1 200 to 150 with C1 140 to 190, and H2 100 to
+    # 50 with C2 40 to 90, balance in two bands with no heat between them;
+    # taken as one band they counted 4 - 1 = 3 units, not 2.
+    def stream(name, supply, target):
+        return {
+            "zone": "Site",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": 500.0,
+            "dt_cont": 5.0,
+            "htc": 1.0,
+        }
+
+    payload = _balanced_payload_with_utilities()
+    payload["streams"] = [
+        stream("H1", 200.0, 150.0),
+        stream("C1", 140.0, 190.0),
+        stream("H2", 100.0, 50.0),
+        stream("C2", 40.0, 90.0),
+    ]
+
+    target = PinchProblem(
+        payload, project_name="Site"
+    ).target.heat_exchanger_area_and_cost()
+
+    assert target.hot_utility_target == pytest.approx(0.0)
+    assert target.num_units == pytest.approx(2.0)

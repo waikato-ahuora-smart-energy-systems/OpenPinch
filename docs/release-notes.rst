@@ -329,7 +329,8 @@ Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
 - An exactly balanced problem (no utility needed) reports the band where
-  its process composite curves carry heat as its pinch, and one unit. It
+  its process composite curves carry heat as its pinch, and one unit per
+  band of heat exchange (each a subnetwork). It
   reported the utility temperatures (250 and 20 C with steam and cooling
   water given) and 0 units while charging capital for one (review finding
   73).
