@@ -231,7 +231,7 @@ def target_transaction(method):
             problem._period_states[context.period_id] = retained
         # The last all-periods results stay published beside this run; only an
         # input change (invalidate_analysis) discards them.
-        from ...hpr_selection import retain_hpr_target
+        from ...workflows.hpr_selection import retain_hpr_target
 
         retain_hpr_target(problem, detached)
         retain_base_target(problem, result)

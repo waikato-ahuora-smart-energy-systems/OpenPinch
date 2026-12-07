@@ -5,20 +5,20 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from ..analysis.heat_pumps.common.air import UTILITY_BAND_MAX_SPAN_K
-from ..analysis.heat_pumps.common.streams import get_ambient_air_stream
-from ..contracts.units import (
+from ...analysis.heat_pumps.common.air import UTILITY_BAND_MAX_SPAN_K
+from ...analysis.heat_pumps.common.streams import get_ambient_air_stream
+from ...contracts.units import (
     INPUT_UNIT_RULES,
     standardise_input_value,
     without_period_ids,
 )
-from ..domain.configuration import tol
-from ..domain.enums import StreamType, ZoneType
-from ..domain.stream import Stream
-from ..domain.stream_linearisation import align_temperature_heat_profiles
-from ..domain.targets import DirectHeatPumpTarget, IndirectHeatPumpTarget
-from ._problem.input.utilities import _set_utilities_for_zone_and_subzones
-from ._problem.targeting.state import snapshot_problem
+from ...domain.configuration import tol
+from ...domain.enums import StreamType, ZoneType
+from ...domain.stream import Stream
+from ...domain.stream_linearisation import align_temperature_heat_profiles
+from ...domain.targets import DirectHeatPumpTarget, IndirectHeatPumpTarget
+from .._problem.input.utilities import _set_utilities_for_zone_and_subzones
+from .._problem.targeting.state import snapshot_problem
 
 
 def _within(address: str, ancestor: str) -> bool:
@@ -846,7 +846,7 @@ def single_period_case(problem, period_id, *, project_name=None):
             "a single-period case cannot be derived from a problem with "
             "process components."
         )
-    from ..analysis.heat_exchanger_networks.basis.synthetic_case import period_source
+    from ...analysis.heat_exchanger_networks.basis.synthetic_case import period_source
 
     source = period_source(
         problem.to_problem_json(), period_ids.index(period_id), period_id

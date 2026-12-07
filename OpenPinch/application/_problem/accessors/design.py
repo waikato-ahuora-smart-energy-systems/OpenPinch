@@ -430,7 +430,7 @@ class DesignAccessor:
             from ....analysis.heat_exchanger_networks.execution.search import (
                 resolve_search,
             )
-            from ...heat_pump_design import design_with_heat_pump
+            from ...workflows.heat_pump_design import design_with_heat_pump
 
             arguments = dict(
                 width=width,
@@ -453,7 +453,7 @@ class DesignAccessor:
             if zone is not None:
                 target = problem._resolve_target_zone(zone)
                 if target.address != problem._require_prepared_root_zone().address:
-                    from ...case_derivation import _zone_case
+                    from ...workflows.case_derivation import _zone_case
 
                     # The zone's own case: its heat pump is targeted there.
                     return _zone_case(problem, target).design.heat_exchanger_network(
@@ -485,7 +485,7 @@ class DesignAccessor:
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
             if target.address != self._problem._require_prepared_root_zone().address:
-                from ...case_derivation import _zone_case
+                from ...workflows.case_derivation import _zone_case
 
                 return _zone_case(self._problem, target).design.heat_exchanger_network(
                     width=width,
@@ -638,8 +638,8 @@ class DesignAccessor:
         per period.
         """
         from ....domain.configuration_fields import _site_level_counts
-        from ...site_level_moves import move_seed, refine_selected
-        from ...site_levels import (
+        from ...workflows.site_level_moves import move_seed, refine_selected
+        from ...workflows.site_levels import (
             given_levels_run,
             level_sweep_view,
             run_level_counts,
@@ -677,7 +677,7 @@ class DesignAccessor:
             from ....analysis.heat_exchanger_networks.execution.search import (
                 resolve_search,
             )
-            from ...heat_pump_design import design_with_heat_pump
+            from ...workflows.heat_pump_design import design_with_heat_pump
 
             _runtime, configuration = self._arguments(
                 options=options, period_id=None, width=width, depth=depth
@@ -1715,7 +1715,7 @@ class DesignAccessor:
 
     def _design_on_basis_period(self, period_id: str, *, source, **arguments):
         """Synthesise on ``period_id`` alone."""
-        from ...case_derivation import single_period_case
+        from ...workflows.case_derivation import single_period_case
 
         self._design_on_derived_basis(
             single_period_case(self._problem, period_id),
@@ -2151,15 +2151,15 @@ class DesignAccessor:
             RetrofitSettings,
             run_retrofit_search,
         )
-        from ...heat_pump_design import heat_pump_network_case
-        from ...heat_pump_retrofit import retrofit_with_heat_pump
+        from ...workflows.heat_pump_design import heat_pump_network_case
+        from ...workflows.heat_pump_retrofit import retrofit_with_heat_pump
         from ..targeting.execution import walk_zone_tree
         from ..targeting.state import commit_problem, snapshot_problem
 
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
             if target.address != self._problem._require_prepared_root_zone().address:
-                from ...case_derivation import _zone_case
+                from ...workflows.case_derivation import _zone_case
 
                 # One process of a site: its own network on its own case.
                 return _zone_case(self._problem, target).design.retrofit(
@@ -2556,7 +2556,10 @@ class DesignAccessor:
         Requires the optional synthesis dependencies (Pyomo and the configured
         ``HENS_SOLVER_EVM`` solver).
         """
-        from ...heat_pump_design import heat_pump_network_case, with_heat_pumps
+        from ...workflows.heat_pump_design import (
+            heat_pump_network_case,
+            with_heat_pumps,
+        )
 
         self._refuse_period_scope(
             period_id if period_id is not None else (options or {}).get("period_id"),

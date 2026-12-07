@@ -14,7 +14,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from OpenPinch.application.case_derivation import _case_with_utility_heat_pump_zones
+from OpenPinch.application.workflows.case_derivation import (
+    _case_with_utility_heat_pump_zones,
+)
 from tests.analysis.heat_pumps.two_level_site import recovering_two_level_site
 
 
@@ -30,7 +32,7 @@ def test_a_utility_heat_pump_on_a_site_with_no_multiplier_is_refused():
 
 def test_a_retrofit_heat_pump_in_a_zone_with_no_multiplier_is_refused():
     # The retrofit's case divides by the zone multiplier as well.
-    from OpenPinch.application.heat_pump_retrofit import heat_pump_case
+    from OpenPinch.application.workflows.heat_pump_retrofit import heat_pump_case
     from OpenPinch.domain.stream import Stream
     from OpenPinch.domain.stream_collection import StreamCollection
     from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (

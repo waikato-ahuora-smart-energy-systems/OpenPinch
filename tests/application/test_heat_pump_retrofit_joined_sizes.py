@@ -8,7 +8,7 @@ evaluated designs and failed solves of all of them are added.
 
 from __future__ import annotations
 
-from OpenPinch.application.heat_pump_retrofit import joined
+from OpenPinch.application.workflows.heat_pump_retrofit import joined
 from OpenPinch.contracts.synthesis.retrofit import HeatExchangerNetworkRetrofitResult
 from tests.application.test_heat_pump_retrofit_joined_frontier import _design
 

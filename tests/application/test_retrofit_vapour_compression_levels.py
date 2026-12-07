@@ -16,7 +16,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
 
 
 def _levels_seen(monkeypatch, problem, **arguments):
-    from OpenPinch.application import heat_pump_retrofit
+    from OpenPinch.application.workflows import heat_pump_retrofit
 
     seen = []
 

@@ -15,7 +15,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
 )
-from OpenPinch.application.case_derivation import single_period_case
+from OpenPinch.application.workflows.case_derivation import single_period_case
 from tests.analysis.heat_exchanger_networks.test_hen_period_handling import (
     _two_period_problem,
 )

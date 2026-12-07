@@ -26,8 +26,10 @@ from OpenPinch.analysis.utility_placement.evaluation import PlacementEvaluationS
 from OpenPinch.analysis.utility_placement.thermodynamics import (
     evaluate_thermodynamic_cost,
 )
-from OpenPinch.application import utility_placement as placement_application
-from OpenPinch.application.utility_placement import build_problem_placement_context
+from OpenPinch.application.workflows import utility_placement as placement_application
+from OpenPinch.application.workflows.utility_placement import (
+    build_problem_placement_context,
+)
 from OpenPinch.contracts.utility_placement import (
     UtilityLevelKind,
     UtilityPlacementBaseTarget,

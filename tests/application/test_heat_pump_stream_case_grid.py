@@ -17,8 +17,11 @@ from types import SimpleNamespace
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.application.case_derivation import _case_with_heat_pump_streams
-from OpenPinch.application.heat_pump_design import _on_process_temperatures, _scaled
+from OpenPinch.application.workflows.case_derivation import _case_with_heat_pump_streams
+from OpenPinch.application.workflows.heat_pump_design import (
+    _on_process_temperatures,
+    _scaled,
+)
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
 from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (

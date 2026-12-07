@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from OpenPinch.application import case_derivation
+from OpenPinch.application.workflows import case_derivation
 from tests.application import test_site_heat_exchanger_network as site
 
 

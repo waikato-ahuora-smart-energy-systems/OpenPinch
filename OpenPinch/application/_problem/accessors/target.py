@@ -55,11 +55,6 @@ from ....domain.enums import (
 )
 from ....domain.progress import scope as progress_scope
 from ....domain.targets import BaseTargetModel
-from ...hpr_fluid_set_runs import (
-    is_screened,
-    plan_fluid_set_runs,
-    run_fluid_sets,
-)
 from ...targeting import (
     area_cost_targeting_service,
     direct_heat_integration_service,
@@ -72,6 +67,11 @@ from ...targeting import (
     indirect_heat_pump_service,
     indirect_refrigeration_service,
     power_cogeneration_service,
+)
+from ...workflows.hpr_fluid_set_runs import (
+    is_screened,
+    plan_fluid_set_runs,
+    run_fluid_sets,
 )
 from ..arguments import (
     split_runtime_and_configuration_options,
@@ -336,7 +336,7 @@ class AllPeriodsTargetAccessor:
         zone=None,
         workers=1,
     ) -> dict[str, "HeatRecoveryDtMinResult"]:
-        from ...heat_recovery_dt_min import (
+        from ...workflows.heat_recovery_dt_min import (
             calculate_all_period_heat_recovery_dt_min,
         )
 
@@ -355,7 +355,7 @@ class AllPeriodsTargetAccessor:
         steepening=2.0,
         workers=1,
     ) -> dict[str, "HprLoadKinksResult"]:
-        from ...hpr_load_kinks import calculate_all_period_hpr_load_kinks
+        from ...workflows.hpr_load_kinks import calculate_all_period_hpr_load_kinks
 
         return calculate_all_period_hpr_load_kinks(
             self._target._problem,
@@ -481,7 +481,10 @@ class TargetAccessor:
         indirect_service=None,
         record_options: Mapping[str, Any] | None = None,
     ) -> BaseTargetModel:
-        from ...residual_utility import residual_basis, residual_utility_service
+        from ...workflows.residual_utility import (
+            residual_basis,
+            residual_utility_service,
+        )
 
         basis = residual_basis(self._problem)
         if basis is not None:
@@ -564,7 +567,7 @@ class TargetAccessor:
         period_id=None,
     ) -> "HeatRecoveryDtMinResult":
         """Return the global dt_min corresponding to requested process recovery."""
-        from ...heat_recovery_dt_min import calculate_heat_recovery_dt_min
+        from ...workflows.heat_recovery_dt_min import calculate_heat_recovery_dt_min
 
         return calculate_heat_recovery_dt_min(
             self._problem,
@@ -591,7 +594,7 @@ class TargetAccessor:
         ``T_evap`` and ``T_cond`` with ``topology`` and, for refrigeration,
         ``is_refrigeration=True``.
         """
-        from ...hpr_refrigerant_screen import calculate_hpr_refrigerant_screen
+        from ...workflows.hpr_refrigerant_screen import calculate_hpr_refrigerant_screen
 
         return calculate_hpr_refrigerant_screen(
             self._problem,
@@ -613,7 +616,7 @@ class TargetAccessor:
         steepening=2.0,
     ) -> "HprLoadKinksResult":
         """Return the net load profile kinks and the logical HPR load fractions."""
-        from ...hpr_load_kinks import calculate_hpr_load_kinks
+        from ...workflows.hpr_load_kinks import calculate_hpr_load_kinks
 
         return calculate_hpr_load_kinks(
             self._problem,
@@ -671,7 +674,7 @@ class TargetAccessor:
         base_target: BaseTargetModel | None = None,
     ) -> TargetOutput:
         """Run integration, or allocate utilities on an explicit frozen HPR basis."""
-        from ...residual_utility import residual_basis
+        from ...workflows.residual_utility import residual_basis
 
         if base_target is not None:
             residual = resolve_hpr_residual_case(
@@ -1829,7 +1832,7 @@ class TargetAccessor:
         base_target: BaseTargetModel | None = None,
     ) -> PinchProblem:
         """Return a solved detached case containing the best utility set."""
-        from ...utility_placement import run_problem_utility_placement
+        from ...workflows.utility_placement import run_problem_utility_placement
 
         if base_target is not None:
             residual = resolve_hpr_residual_case(

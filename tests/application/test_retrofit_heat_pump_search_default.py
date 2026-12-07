@@ -16,7 +16,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
 
 
 def test_the_heat_pump_search_stops_at_2000_evaluations_unless_told(monkeypatch):
-    from OpenPinch.application import heat_pump_retrofit
+    from OpenPinch.application.workflows import heat_pump_retrofit
 
     limits = []
 

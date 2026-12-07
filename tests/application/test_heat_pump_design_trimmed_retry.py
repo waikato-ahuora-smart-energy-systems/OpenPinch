@@ -19,7 +19,7 @@ import pytest
 
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
-from OpenPinch.application import heat_pump_design
+from OpenPinch.application.workflows import heat_pump_design
 from tests.application.heat_pump_stream_cases import basic_source
 from tests.application.test_heat_pump_stream_case_air_source import _short_of_heat
 

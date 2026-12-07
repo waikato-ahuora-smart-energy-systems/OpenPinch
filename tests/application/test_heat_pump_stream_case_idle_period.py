@@ -16,7 +16,7 @@ import pytest
 
 import OpenPinch
 from OpenPinch import PinchProblem
-from OpenPinch.application.case_derivation import _case_with_heat_pump_streams
+from OpenPinch.application.workflows.case_derivation import _case_with_heat_pump_streams
 from tests.application.heat_pump_stream_cases import full_load_target
 
 MULTIPERIOD = (

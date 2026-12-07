@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from OpenPinch.application.heat_pump_design import _most_exchangers
+from OpenPinch.application.workflows.heat_pump_design import _most_exchangers
 
 
 def _exchanger(source: str, sink: str, duty: float = 10.0):

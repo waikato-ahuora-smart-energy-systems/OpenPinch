@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from OpenPinch.application.case_derivation import _period_heat_pump_streams
+from OpenPinch.application.workflows.case_derivation import _period_heat_pump_streams
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection

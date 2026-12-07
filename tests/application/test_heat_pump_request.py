@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from OpenPinch.application.heat_pump_design import heat_pump_request
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_request
 
 
 def test_a_cycle_name_and_a_mapping_both_name_the_cycle():

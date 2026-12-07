@@ -631,7 +631,7 @@ class PinchProblem:
         self, *, base_target: BaseTargetModel, project_name: str | None = None
     ) -> "PinchProblem":
         """Derive an unsolved utility case retaining a scalar HPR residual."""
-        from .residual_utility import create_hpr_residual_case
+        from .workflows.residual_utility import create_hpr_residual_case
 
         return create_hpr_residual_case(
             self, base_target=base_target, project_name=project_name
@@ -645,7 +645,7 @@ class PinchProblem:
         Period sets must match; arrays are aligned by period identity. Receiver
         streams and components survive; donor residuals and results are not copied.
         """
-        from .case_derivation import with_utilities_from
+        from .workflows.case_derivation import with_utilities_from
 
         return with_utilities_from(self, other_problem, project_name=project_name)
 
@@ -666,7 +666,7 @@ class PinchProblem:
         ``"<machine> condenser"`` and ``"<machine> evaporator"``; ``zone``
         does not apply to it.
         """
-        from .case_derivation import with_heat_pump_streams
+        from .workflows.case_derivation import with_heat_pump_streams
 
         return with_heat_pump_streams(
             self, target, zone=zone, machine=machine, project_name=project_name

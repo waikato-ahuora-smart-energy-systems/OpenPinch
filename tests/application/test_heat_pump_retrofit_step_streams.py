@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
     RetrofitSettings,
 )
-from OpenPinch.application import heat_pump_retrofit
+from OpenPinch.application.workflows import heat_pump_retrofit
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
 from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (

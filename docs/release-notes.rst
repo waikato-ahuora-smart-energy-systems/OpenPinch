@@ -787,6 +787,14 @@ Testing and CI
   returns, moves out of the design accessor into
   ``OpenPinch.application._problem.output.design_view``; code importing it
   from ``_problem.accessors.design`` must use the new module.
+- The application's workflow modules move into ``OpenPinch.application.workflows``:
+  ``case_derivation``, ``heat_pump_design``, ``heat_pump_retrofit``,
+  ``heat_recovery_dt_min``, ``hpr_fluid_set_runs``, ``hpr_load_kinks``,
+  ``hpr_refrigerant_screen``, ``hpr_selection``, ``residual_utility``,
+  ``site_level_moves``, ``site_levels`` and ``utility_placement`` (for
+  example ``OpenPinch.application.heat_recovery_dt_min`` is now
+  ``OpenPinch.application.workflows.heat_recovery_dt_min``). A dependency
+  test keeps every one of them from importing ``PinchProblem`` at run time.
 - Eighteen lazy (function-level) imports outside the heat exchanger network
   code move to their module's top: each imported a module that the file's
   own top-level imports already load, so deferring it saved nothing. A

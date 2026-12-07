@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from OpenPinch.application import heat_pump_retrofit
+from OpenPinch.application.workflows import heat_pump_retrofit
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection

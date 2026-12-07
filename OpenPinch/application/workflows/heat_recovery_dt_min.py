@@ -10,24 +10,24 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from ..analysis.numerics import get_period_index
-from ..analysis.parallelism import supported_workers
-from ..analysis.targeting.heat_recovery_dt_min import (
+from ...analysis.numerics import get_period_index
+from ...analysis.parallelism import supported_workers
+from ...analysis.targeting.heat_recovery_dt_min import (
     HeatRecoveryDtMinSolution,
     HeatRecoveryLimitError,
     solve_heat_recovery_dt_min,
 )
-from ..contracts.heat_recovery_dt_min import (
+from ...contracts.heat_recovery_dt_min import (
     HeatRecoveryDtMinResult,
     HeatRecoveryQuantity,
 )
-from ..contracts.units import coerce_output_value, standardise_input_value
-from ..domain.enums import ZoneType
-from ..domain.value import Value
-from ..domain.zone import Zone
+from ...contracts.units import coerce_output_value, standardise_input_value
+from ...domain.enums import ZoneType
+from ...domain.value import Value
+from ...domain.zone import Zone
 
 if TYPE_CHECKING:
-    from .problem import PinchProblem
+    from ..problem import PinchProblem
 
 _SUPPORTED_ZONE_TYPES = frozenset(
     {ZoneType.S.value, ZoneType.P.value, ZoneType.UO.value}
@@ -209,7 +209,7 @@ def calculate_heat_recovery_dt_min(
             f"thermodynamic limit {exc.limit:g} kW for scope "
             f"{selected.address!r}, period {canonical_id!r}."
         ) from exc
-    from ._problem.targeting.provenance import make_provenance
+    from .._problem.targeting.provenance import make_provenance
 
     result = _result_contract(solution, zone=selected, period_id=canonical_id)
     return result.model_copy(

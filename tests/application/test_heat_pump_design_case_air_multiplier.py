@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from OpenPinch.application.heat_pump_design import heat_pump_design_case
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
 from tests.application.test_heat_pump_stream_case_air_source import _short_of_heat
 
 

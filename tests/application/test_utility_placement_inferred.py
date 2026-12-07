@@ -8,7 +8,7 @@ from the process, and counted a utility as isothermal only at a span of
 
 from __future__ import annotations
 
-import OpenPinch.application.utility_placement as placement_application
+import OpenPinch.application.workflows.utility_placement as placement_application
 from OpenPinch import PinchProblem
 from OpenPinch.contracts.utility_placement import (
     DecisionField,

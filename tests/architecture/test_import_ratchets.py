@@ -83,32 +83,32 @@ PRIVATE_NAMES_ACROSS_PACKAGES: set[tuple[str, str, str]] = {
         "_is_missing_value",
     ),
     (
-        "application/hpr_selection.py",
+        "application/workflows/hpr_selection.py",
         "OpenPinch.analysis.graphs.service",
         "_create_graph_set",
     ),
     (
-        "application/residual_utility.py",
+        "application/workflows/residual_utility.py",
         "OpenPinch.analysis.targeting.utilities",
         "_apply_utility_duties",
     ),
     (
-        "application/site_level_moves.py",
+        "application/workflows/site_level_moves.py",
         "OpenPinch.analysis.heat_exchanger_networks.site.seeds",
         "_multiplier",
     ),
     (
-        "application/site_level_moves.py",
+        "application/workflows/site_level_moves.py",
         "OpenPinch.analysis.heat_exchanger_networks.site.seeds",
         "_recovery",
     ),
     (
-        "application/site_level_moves.py",
+        "application/workflows/site_level_moves.py",
         "OpenPinch.analysis.heat_exchanger_networks.site.seeds",
         "_staged",
     ),
     (
-        "application/site_level_moves.py",
+        "application/workflows/site_level_moves.py",
         "OpenPinch.analysis.heat_exchanger_networks.solver.pinch_design_decomposition",
         "_calculate_openpinch_targets",
     ),

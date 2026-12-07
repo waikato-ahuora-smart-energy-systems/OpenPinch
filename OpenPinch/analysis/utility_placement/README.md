@@ -1,7 +1,7 @@
 # Utility Placement
 
 ## Overview
-A pure model for choosing the supply temperatures and spans of utility levels so that total entropy generation is minimised across weighted periods. A request and template blueprints are normalised, combined with a detached numerical context into a bounded decision vector, searched through `OpenPinch/optimisation`, and the best candidates are replayed canonically. Request and result types live in `OpenPinch/contracts/utility_placement.py`; `OpenPinch/application/utility_placement.py` targets isolated copies of a live problem and builds the context from them with `profiles.py` and `replay.py` from here.
+A pure model for choosing the supply temperatures and spans of utility levels so that total entropy generation is minimised across weighted periods. A request and template blueprints are normalised, combined with a detached numerical context into a bounded decision vector, searched through `OpenPinch/optimisation`, and the best candidates are replayed canonically. Request and result types live in `OpenPinch/contracts/utility_placement.py`; `OpenPinch/application/workflows/utility_placement.py` targets isolated copies of a live problem and builds the context from them with `profiles.py` and `replay.py` from here.
 
 ## Interface
 - `optimise_utility_placement` (`service.py`): build the model, optimise, replay and assemble a `UtilityPlacementResult`, converting temperatures back to the request's units.

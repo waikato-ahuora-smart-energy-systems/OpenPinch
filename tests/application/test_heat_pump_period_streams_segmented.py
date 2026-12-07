@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from OpenPinch.application.case_derivation import _period_heat_pump_streams
+from OpenPinch.application.workflows.case_derivation import _period_heat_pump_streams
 from OpenPinch.domain.stream import Stream
 from tests.application.test_heat_pump_stream_record_segments import (
     _segmented_condenser,

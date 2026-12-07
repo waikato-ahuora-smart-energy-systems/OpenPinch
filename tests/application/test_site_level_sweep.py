@@ -15,8 +15,8 @@ import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
 from OpenPinch.analysis.utility_placement.errors import NoFeasiblePlacementError
-from OpenPinch.application import site_levels
 from OpenPinch.application.problem import PinchProblem
+from OpenPinch.application.workflows import site_levels
 from OpenPinch.domain.enums import HeatExchangerKind
 from tests.application.test_site_heat_exchanger_network import (
     _process,
@@ -506,8 +506,8 @@ def test_placed_levels_are_compared_with_the_cases_given_levels(monkeypatch):
     own levels were cheaper: placed 21,348 $/y against given 20,649 on the
     reviewer's steam main (review finding 15; decided 2026-11-27). The given
     levels' design now joins the sweep. The designs are stubbed."""
-    from OpenPinch.application import site_level_moves
     from OpenPinch.application._problem.accessors import design
+    from OpenPinch.application.workflows import site_level_moves
 
     placed = site_levels.LevelCountRun(
         count=2,
@@ -544,8 +544,8 @@ def test_a_winning_given_design_is_cached_without_the_sweeps_networks(monkeypatc
     cached design was that same result, so a later method seeding from the
     cache took placed networks (Codex review of #558). The cache keeps the
     given design as it was."""
-    from OpenPinch.application import site_level_moves
     from OpenPinch.application._problem.accessors import design
+    from OpenPinch.application.workflows import site_level_moves
 
     class _Result(SimpleNamespace):
         def model_copy(self, *, deep=False):
@@ -908,7 +908,7 @@ def test_each_periods_fallback_is_matched_at_that_periods_temperatures():
 def test_the_given_levels_are_not_designed_past_the_time_limit():
     # Since #558 the given-levels design ran after the sweep whatever the
     # time left: at a 1 s limit it started at 13.9 s (review finding 49).
-    from OpenPinch.application.site_levels import given_levels_run
+    from OpenPinch.application.workflows.site_levels import given_levels_run
 
     def design():
         raise AssertionError("designed past the time limit")

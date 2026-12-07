@@ -9,50 +9,50 @@ from typing import TYPE_CHECKING
 
 from pint.errors import PintError
 
-from ..analysis.targeting.direct import (
+from ...analysis.targeting.direct import (
     PreparedDirectIntegrationProfile,
     PreparedUtilityLoadProfile,
     prepare_direct_integration_profile,
     prepare_utility_load_profile,
 )
-from ..analysis.utility_placement.allocation import (
+from ...analysis.utility_placement.allocation import (
     AllocationAdapterResult,
 )
-from ..analysis.utility_placement.context import (
+from ...analysis.utility_placement.context import (
     PlacementPeriodInput,
     PlacementTargetSnapshot,
     ProcessEntropySlice,
     UtilityPlacementContext,
     build_utility_placement_context,
 )
-from ..analysis.utility_placement.errors import (
+from ...analysis.utility_placement.errors import (
     PlacementContextError,
     PlacementRequestValidationError,
 )
-from ..analysis.utility_placement.normalization import (
+from ...analysis.utility_placement.normalization import (
     normalize_utility_placement_request,
     prepare_template_blueprints,
 )
-from ..analysis.utility_placement.profiles import (
+from ...analysis.utility_placement.profiles import (
     coordinate_bounds,
     load_profiles,
     target_snapshot,
 )
-from ..analysis.utility_placement.replay import (
+from ...analysis.utility_placement.replay import (
     PreparedAggregateComposite,
     allocate_from_aggregate_profiles,
     allocation_result,
     build_aggregate_composite,
     placement_utility_collections,
 )
-from ..analysis.utility_placement.service import optimise_utility_placement
-from ..analysis.utility_placement.units import (
+from ...analysis.utility_placement.service import optimise_utility_placement
+from ...analysis.utility_placement.units import (
     INTERNAL_TEMPERATURE,
     INTERNAL_TEMPERATURE_DIFFERENCE,
 )
-from ..contracts.input import UtilitySchema
-from ..contracts.units import standardise_input_value, without_period_ids
-from ..contracts.utility_placement import (
+from ...contracts.input import UtilitySchema
+from ...contracts.units import standardise_input_value, without_period_ids
+from ...contracts.utility_placement import (
     DecodedPlacement,
     QuantityValue,
     TemplateBlueprintSet,
@@ -65,24 +65,24 @@ from ..contracts.utility_placement import (
     UtilityPlacementRetargetRow,
     UtilitySide,
 )
-from ..domain.configuration import C_to_K
-from ..domain.enums import ProblemTableLabel, StreamType, TargetType, ZoneType
-from ..domain.hpr import HPRResidualSnapshot
-from ..domain.problem_table import ProblemTable
-from ..domain.value import Value
-from ..domain.value_resolution import get_scalar_value
-from ..domain.zone import Zone
-from ._problem.input.construction import _find_extreme_process_temperatures
-from ._problem.input.utilities import (
+from ...domain.configuration import C_to_K
+from ...domain.enums import ProblemTableLabel, StreamType, TargetType, ZoneType
+from ...domain.hpr import HPRResidualSnapshot
+from ...domain.problem_table import ProblemTable
+from ...domain.value import Value
+from ...domain.value_resolution import get_scalar_value
+from ...domain.zone import Zone
+from .._problem.input.construction import _find_extreme_process_temperatures
+from .._problem.input.utilities import (
     _get_hot_and_cold_utilities,
 )
-from .targeting import (
+from ..targeting import (
     direct_heat_integration_service,
     indirect_heat_integration_service,
 )
 
 if TYPE_CHECKING:
-    from .problem import PinchProblem
+    from ..problem import PinchProblem
 
 _FALLBACK_TEMPERATURE_MARGIN = 50.0
 
@@ -1225,7 +1225,7 @@ def run_problem_utility_placement(
         for level in levels
     ]
     optimized_case = type(problem)(optimized_input, project_name=problem.project_name)
-    from ._problem.targeting.provenance import make_provenance
+    from .._problem.targeting.provenance import make_provenance
 
     retarget_comparison = _finalize_placement_case(optimized_case, result)
     selected = problem._resolve_target_zone(zone)
@@ -1396,7 +1396,7 @@ class _ResidualAllocationAdapter(_ExactTargetReplayAdapter):
         self.request = request
 
     def allocate(self, period, placement):
-        from ..analysis.targeting.residual import allocate_residual_utilities
+        from ...analysis.targeting.residual import allocate_residual_utilities
 
         hot, cold = placement_utility_collections(period, placement)
         hot, cold = allocate_residual_utilities(self.data, hot, cold)

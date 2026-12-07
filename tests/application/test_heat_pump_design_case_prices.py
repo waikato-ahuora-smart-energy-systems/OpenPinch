@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch.application._problem.accessors import target as target_accessor
-from OpenPinch.application.heat_pump_design import heat_pump_design_case
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
 from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
     levels_problem,
 )
@@ -74,7 +74,7 @@ def test_a_utilitys_price_is_weighted_by_the_duty_drawn_in_each_period():
     # Every MWh drawn costs 10; averaging the price apart gave 55.
     from types import SimpleNamespace
 
-    from OpenPinch.application.heat_pump_design import _drawn_price
+    from OpenPinch.application.workflows.heat_pump_design import _drawn_price
     from OpenPinch.domain.value import Value
 
     steam = SimpleNamespace(
