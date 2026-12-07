@@ -11,6 +11,9 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure import (
+    slices as fs_slices,
+)
 from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
     FixedStructureSpec,
     RecoveryMatch,
@@ -334,7 +337,6 @@ def test_the_solvers_slice_area_is_rebuilt_from_a_solved_point():
     # whose rounded kinks put it a few tenths of a percent from the exact
     # slices'. Rebuilt from the duty and temperatures of a solved point, it
     # is the area the solve found.
-    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
 
     arrays = problem_to_solver_arrays(_kinked_problem(), 10.0)
     spec = FixedStructureSpec(
@@ -359,7 +361,7 @@ def test_the_solvers_slice_area_is_rebuilt_from_a_solved_point():
     point += (period.source_inlet, period.source_outlet)
     point += (period.sink_inlet, period.sink_outlet, None, None)
 
-    rebuilt = fixed_structure._design_slice_area(model, ("recovery", 0), 0, point)
+    rebuilt = fs_slices._design_slice_area(model, ("recovery", 0), 0, point)
 
     assert rebuilt == pytest.approx(model.area_r[0].value[0], rel=1e-5)
 
@@ -368,7 +370,6 @@ def test_a_slice_area_is_rebuilt_with_an_outlet_at_a_kink():
     # C1 takes 100 kW, so the match leaves H1 at its kink (150 C), where the
     # solver's rounded heat and the exact one part: rebuilt on the exact
     # inverse, the area was 1e-4 off the solver's (review of #585).
-    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
 
     problem = PinchProblem(
         {
@@ -415,7 +416,7 @@ def test_a_slice_area_is_rebuilt_with_an_outlet_at_a_kink():
     point += (period.source_inlet, period.source_outlet)
     point += (period.sink_inlet, period.sink_outlet, None, None)
 
-    rebuilt = fixed_structure._design_slice_area(model, ("recovery", 0), 0, point)
+    rebuilt = fs_slices._design_slice_area(model, ("recovery", 0), 0, point)
 
     assert rebuilt == pytest.approx(model.area_r[0].value[0], rel=1e-5)
 
@@ -495,9 +496,7 @@ def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
             point += (period.source_inlet, period.source_outlet)
             point += (period.sink_inlet, period.sink_outlet, None, None)
 
-            rebuilt = fixed_structure._design_slice_area(
-                model, ("recovery", r), 0, point
-            )
+            rebuilt = fs_slices._design_slice_area(model, ("recovery", r), 0, point)
 
             assert rebuilt == pytest.approx(value(model.area_r[r]), rel=1e-5)
     finally:
@@ -507,7 +506,6 @@ def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
 def test_a_heaters_slice_area_is_rebuilt_from_a_solved_point():
     # As for a recovery match: a heater on the kinked cold stream, from steam
     # at 200 C, whose temperature runs linearly in duty.
-    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
 
     arrays = problem_to_solver_arrays(_kinked_cold_problem(), 10.0)
     spec = FixedStructureSpec(
@@ -532,7 +530,7 @@ def test_a_heaters_slice_area_is_rebuilt_from_a_solved_point():
     point += (period.source_inlet, period.source_outlet)
     point += (period.sink_inlet, period.sink_outlet, None, None)
 
-    rebuilt = fixed_structure._design_slice_area(model, ("utility", 1), 0, point)
+    rebuilt = fs_slices._design_slice_area(model, ("utility", 1), 0, point)
 
     assert rebuilt == pytest.approx(model.area_u[1].value[0], rel=1e-5)
 
@@ -613,7 +611,7 @@ def test_a_segmented_utilitys_slice_area_is_rebuilt_from_a_solved_point():
         point += (period.source_inlet, period.source_outlet)
         point += (period.sink_inlet, period.sink_outlet, None, None)
 
-        rebuilt = fixed_structure._design_slice_area(model, ("utility", 1), 0, point)
+        rebuilt = fs_slices._design_slice_area(model, ("utility", 1), 0, point)
 
         assert rebuilt == pytest.approx(value(model.area_u[1]), rel=1e-5)
     finally:

@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import OpenPinch
@@ -553,6 +554,39 @@ def test_design_accessor_methods_live_in_their_mixin_modules() -> None:
         for module, names in DESIGN_ACCESSOR_MIXINS.items()
         for name in names
     }
+
+
+def test_fixed_structure_model_is_assembled_from_its_package() -> None:
+    # Package review step 14: the fixed-structure model's 2,500 lines split
+    # by stage, as _stagewise/ and _pinch_design/ are; fixed_structure.py
+    # keeps the model class.
+    models = PACKAGE_DIR / "analysis" / "heat_exchanger_networks" / "models"
+    fixed_structure = importlib.import_module(
+        "OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure"
+    )
+    defined = sorted(
+        name
+        for name, value in vars(fixed_structure).items()
+        if isinstance(value, type | types.FunctionType)
+        and value.__module__ == fixed_structure.__name__
+    )
+
+    assert defined == ["FixedStructureModel"]
+    assert sorted(
+        path.stem
+        for path in (models / "_fixed_structure").glob("*.py")
+        if path.name != "__init__.py"
+    ) == [
+        "areas",
+        "common",
+        "equations",
+        "objective",
+        "postprocess",
+        "preprocessing",
+        "slices",
+        "spec",
+        "start",
+    ]
 
 
 def test_the_design_view_lives_beside_the_problem_outputs() -> None:

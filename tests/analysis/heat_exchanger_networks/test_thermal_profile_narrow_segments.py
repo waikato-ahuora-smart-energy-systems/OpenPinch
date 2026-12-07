@@ -121,7 +121,7 @@ class _Recorder:
 
 
 def test_a_boundary_outside_a_match_within_a_narrow_segment_is_held_at_its_end():
-    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+    from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure.slices import (
         _interior_approaches,
     )
 
@@ -145,7 +145,7 @@ def test_a_boundary_outside_a_match_within_a_narrow_segment_is_held_at_its_end()
 
 
 def test_a_cold_boundary_outside_a_match_within_a_narrow_segment_is_held_too():
-    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+    from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure.slices import (
         _interior_approaches,
     )
 
@@ -180,9 +180,11 @@ def test_a_cold_boundary_outside_a_match_within_a_narrow_segment_is_held_too():
 def test_a_cooler_within_a_narrow_segment_holds_an_outside_boundary_at_its_end():
     from types import SimpleNamespace
 
+    from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure.equations import (
+        _linear_utility_interior,
+    )
     from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
         COOLER,
-        _linear_utility_interior,
     )
 
     inlet, outlet, duty = 447.905, 447.9, 88.55
@@ -208,9 +210,11 @@ def test_a_cooler_within_a_narrow_segment_holds_an_outside_boundary_at_its_end()
 def test_a_heater_within_a_narrow_segment_holds_an_outside_boundary_at_its_end():
     from types import SimpleNamespace
 
+    from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure.equations import (
+        _linear_utility_interior,
+    )
     from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
         HEATER,
-        _linear_utility_interior,
     )
 
     evaporator = ThermalProfile(

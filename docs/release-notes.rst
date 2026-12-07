@@ -825,6 +825,15 @@ Testing and CI
   with the helpers they share in ``_design_common.py``. ``design.py`` keeps
   the synthesis entry points and goes from 2,899 to about 600 lines;
   method names and behaviour are unchanged.
+- The fixed-structure duty model splits by stage into
+  ``models/_fixed_structure/`` (``spec``, ``common``, ``preprocessing``,
+  ``start``, ``equations``, ``slices``, ``areas``, ``objective``,
+  ``postprocess``), as the stage-wise and pinch design models are;
+  ``fixed_structure.py`` keeps ``FixedStructureModel`` (181 lines, was
+  2,535) and still offers the specification and result types, so
+  ``from ...models.fixed_structure import FixedStructureSpec`` works as
+  before. Its private helpers are imported from their new modules. The
+  Couenne models are byte for byte the same.
 - Eighteen lazy (function-level) imports outside the heat exchanger network
   code move to their module's top: each imported a module that the file's
   own top-level imports already load, so deferring it saved nothing. A
