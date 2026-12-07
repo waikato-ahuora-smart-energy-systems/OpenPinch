@@ -8,7 +8,13 @@ from .._base import interior_approach as _interior
 from .._base import piecewise as _piecewise
 from .._base import utility_caps as _caps
 from .._base import utility_slices as _slices
-from .._base.superstructure import create_match_binaries, create_utility_duty_grids
+from .._base.superstructure import (
+    create_match_binaries,
+    create_recovery_duty_grid,
+    create_stream_temperature_grids,
+    create_utility_duty_grids,
+    set_match_switch_equations,
+)
 from . import level_targets as _levels
 from . import staged_utilities as _staged
 
@@ -22,68 +28,9 @@ def set_stage_wise_superstructure(owner) -> None:
 def _set_multiperiod_stage_wise_superstructure(owner) -> None:
     """Create shared topology with state-indexed operating variables."""
 
-    owner.Q_r_by_period = [
-        [
-            [
-                [
-                    (
-                        owner.m.Var(
-                            value=owner.Q_max_period[n][i][j] / 3,
-                            ub=owner.Q_max_period[n][i][j],
-                            lb=0.0,
-                        )
-                        if owner.z_allowed[i][j][k] > 0
-                        else 0.0
-                    )
-                    for k in range(owner.S)
-                ]
-                for j in range(owner.J)
-            ]
-            for i in range(owner.I)
-        ]
-        for n in range(owner.N_periods)
-    ]
+    create_recovery_duty_grid(owner, disallowed_param=False)
     create_utility_duty_grids(owner)
-    owner.T_h_by_period = [
-        [
-            [
-                (
-                    owner.m.Var(
-                        value=owner.T_h_in_period[n][i],
-                        ub=owner.T_h_in_period[n][i],
-                        lb=owner.T_h_out_period[n][i],
-                    )
-                    if k > 0
-                    else owner.m.Param(
-                        value=owner.T_h_in_period[n][i],
-                    )
-                )
-                for k in range(owner.K)
-            ]
-            for i in range(owner.I)
-        ]
-        for n in range(owner.N_periods)
-    ]
-    owner.T_c_by_period = [
-        [
-            [
-                (
-                    owner.m.Var(
-                        value=owner.T_c_in_period[n][j],
-                        ub=owner.T_c_out_period[n][j],
-                        lb=owner.T_c_in_period[n][j],
-                    )
-                    if k < owner.S
-                    else owner.m.Param(
-                        value=owner.T_c_in_period[n][j],
-                    )
-                )
-                for k in range(owner.K)
-            ]
-            for j in range(owner.J)
-        ]
-        for n in range(owner.N_periods)
-    ]
+    create_stream_temperature_grids(owner, hold_inactive=False)
     # An approach depends on the period and the pair, not the stage, so each
     # is looked up once for both theta grids.
     approaches = [
@@ -222,44 +169,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
 
     create_match_binaries(owner)
     if owner.integers and not owner.values_only:
-        for n in range(owner.N_periods):
-            _ = [
-                (
-                    owner.m.Equation(
-                        owner.Q_r_by_period[n][i][j][k]
-                        <= owner.Q_max_period[n][i][j] * owner.z[i][j][k]
-                    )
-                    if owner.z_allowed[i][j][k] > 0
-                    else None
-                )
-                for k in range(owner.S)
-                for j in range(owner.J)
-                for i in range(owner.I)
-            ]
-            _ = [
-                (
-                    owner.m.Equation(
-                        owner.Q_c_by_period[n][i][u]
-                        <= owner.Qtot_sh_period[n][i] * owner.z_cu[i][u]
-                    )
-                    if owner.z_cu_allowed[i][u] > 0
-                    else None
-                )
-                for i in range(owner.I)
-                for u in range(owner.NCU)
-            ]
-            _ = [
-                (
-                    owner.m.Equation(
-                        owner.Q_h_by_period[n][j][u]
-                        <= owner.Qtot_sc_period[n][j] * owner.z_hu[j][u]
-                    )
-                    if owner.z_hu_allowed[j][u] > 0
-                    else None
-                )
-                for j in range(owner.J)
-                for u in range(owner.NHU)
-            ]
+        set_match_switch_equations(owner)
 
     # The approach builders add constraints only; a values-only model skips
     # them. The non-isothermal one also creates the branch variables.
