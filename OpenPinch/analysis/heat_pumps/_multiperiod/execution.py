@@ -15,8 +15,8 @@ from ..common.bundles import (
 )
 from ..optimisation_adapter import (
     _alternative_designs,
-    _is_no_beneficial_heat_pump,
     evaluate_hpr_candidate,
+    no_design_message,
     normalise_initial_points,
     raise_hpr_targeting_error,
     reject_penalised_design,
@@ -152,14 +152,7 @@ def solve_design_and_operate(
     failures = [(0, result)]
     raise_hpr_targeting_error(
         args=args,
-        message=(
-            "Multi-period heat pump and refrigeration targeting "
-            f"({args.hpr_type}) found no heat pump design that improves on the "
-            "baseline without one."
-            if _is_no_beneficial_heat_pump(failures)
-            else "Multi-period heat pump and refrigeration targeting "
-            f"({args.hpr_type}) failed to return an optimal result."
-        ),
+        message=no_design_message(args, failures, multiperiod=True),
         failures=failures,
         evaluated_count=1,
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),
@@ -222,17 +215,9 @@ def solve_hpr_multiperiod_placement(
             # is no heat pump in any period, so a worse heat pump is no target.
             break
 
-    no_heat_pump = _is_no_beneficial_heat_pump(failures)
     raise_hpr_targeting_error(
         args=args,
-        message=(
-            "Multi-period heat pump and refrigeration targeting "
-            f"({args.hpr_type}) found no heat pump design that improves on the "
-            "baseline without one."
-            if no_heat_pump
-            else "Multi-period heat pump and refrigeration targeting "
-            f"({args.hpr_type}) failed to return an optimal result."
-        ),
+        message=no_design_message(args, failures, multiperiod=True),
         failures=failures,
         evaluated_count=len(candidates),
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),

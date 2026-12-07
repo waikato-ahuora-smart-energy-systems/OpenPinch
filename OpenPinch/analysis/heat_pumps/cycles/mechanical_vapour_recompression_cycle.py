@@ -293,11 +293,17 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
     def process_heat_components(
         self,
         process_split: float | None = None,
+        *,
+        injection_drawn: float = 0.0,
     ) -> dict[str, float]:
         """Return external MVR heat components for a process condensation split.
 
         When ``process_split`` is omitted, the components stored during
-        ``solve_from_*`` are returned.
+        ``solve_from_*`` are returned. Only the net condensate is subcooled:
+        what the stage condenses, less the saturated liquid drawn from it for
+        injection, its own and ``injection_drawn`` for an earlier stage
+        (review finding 75: a serial stage subcooled its whole split and
+        credited 0.09 % more heat than the water balance allows).
         """
         self._require_solution()
         if process_split is None:
@@ -325,17 +331,41 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
             * process_split
             * max(float(self.q_latent_condense or 0.0), 0.0)
         )
-        subcool = (
-            source_m_dot
-            * process_split
-            * max(float(self.q_subcool_process or 0.0), 0.0)
+        subcooled = max(
+            self._own_net_condensate(process_split) - float(injection_drawn), 0.0
         )
+        subcool = subcooled * max(float(self.q_subcool_process or 0.0), 0.0)
         return {
             "desuperheat": desuperheat,
             "latent": latent,
             "subcool": subcool,
             "total": desuperheat + latent + subcool,
         }
+
+    def _own_net_condensate(self, process_split: float) -> float:
+        """Condensate this stage keeps after its own injection: it condenses
+        ``split * (1 + r)`` per kg of source vapour and injects ``r``."""
+        gas_mass_factor = 1.0 + float(self.liquid_injection_ratio)
+        source_m_dot = float(self.source_m_dot or 0.0)
+        return source_m_dot * (
+            process_split * gas_mass_factor - (gas_mass_factor - 1.0)
+        )
+
+    def injection_shortfall(self, process_split: float | None = None) -> float:
+        """Injection water this stage needs beyond what it condenses, drawn
+        from the next stage's condensate (a stage that passes most of its
+        vapour on condenses less than it injects)."""
+        split = self._process_split if process_split is None else float(process_split)
+        return max(-self._own_net_condensate(split), 0.0)
+
+    def draw_injection_for_upstream(self, amount: float) -> float:
+        """Draw ``amount`` of this stage's condensate for an earlier stage's
+        injection, so less is subcooled, and return what it cannot cover."""
+        own = max(self._own_net_condensate(self._process_split), 0.0)
+        self._process_heat_components = self.process_heat_components(
+            self._process_split, injection_drawn=amount
+        )
+        return max(float(amount) - own, 0.0)
 
     def _get_state_points(
         self,

@@ -371,6 +371,9 @@ class VapourCompressionMvrCascade:
         self._mvr_stage_mass_in = np.zeros(n_mvr, dtype=float)
         self._mvr_stage_mass_out = np.zeros(n_mvr, dtype=float)
         m_dot_in: float | None = None
+        # Injection water an earlier stage needs beyond its own condensate,
+        # drawn from the next stage's condensate before its subcooler.
+        injection_owed = 0.0
         for j in range(n_mvr):
             cycle = MechanicalVapourRecompressionCycle()
             if j == 0:
@@ -405,6 +408,8 @@ class VapourCompressionMvrCascade:
 
             self._mvr_cycles.append(cycle)
             self._mvr_stage_mass_in[j] = float(cycle.source_m_dot or 0.0)
+            uncovered = cycle.draw_injection_for_upstream(injection_owed)
+            injection_owed = uncovered + cycle.injection_shortfall()
             heat_components = cycle.process_heat_components()
             self._mvr_stage_desuperheat[j] = heat_components["desuperheat"]
             self._mvr_stage_latent_heat[j] = heat_components["latent"]

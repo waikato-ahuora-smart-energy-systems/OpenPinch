@@ -768,3 +768,34 @@ def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
         if f.summary.startswith(INFEASIBLE_HEAT_PUMP_REASON)
     ]
     assert "serves 150 of the 200 kW heating duty it must meet" in failure.summary
+
+
+def test_a_search_whose_fluid_cannot_work_says_so():
+    # Review finding 75 (G-HPC-8): water on a 47 to 93 C lift (suction below
+    # 0.5 bar), CO2 above 140 bar and water refrigeration below the triple
+    # point were reported as no heat pump design that improves on the
+    # baseline, in heat pump words for refrigeration too.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+    from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
+        no_design_message,
+    )
+
+    args = SimpleNamespace(
+        hpr_type="Cascade vapour compression cycles",
+        is_heat_pumping=False,
+        refrigerant_ls=["WATER"],
+    )
+    unsolved = SimpleNamespace(
+        failure_reason="Cascade vapour-compression cycle failed to solve."
+    )
+    idle = SimpleNamespace(failure_reason=ZERO_USEFUL_DUTY_REASON)
+
+    message = no_design_message(args, [(0, unsolved), (1, unsolved), (2, idle)])
+
+    assert "refrigeration design" in message
+    assert "heat pump design" not in message
+    assert "WATER" in message
+    assert "2 candidates" in message
+    assert "failed to solve" in message

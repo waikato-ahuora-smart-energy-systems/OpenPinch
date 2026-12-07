@@ -465,6 +465,24 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A heat pump or refrigeration search that finds no target says so in
+  the target's own words, and, when every candidate with duty failed to
+  solve, names the fluids and one reason: water on a 47 to 93 C lift, CO2
+  above 140 bar and water refrigeration below its triple point were
+  reported as no heat pump design improving on the baseline (review
+  finding 75).
+- A two-stage serial MVR with subcooling no longer credits more heat than
+  the water balance allows (0.94 kW of 1,084, 0.09 %): each stage subcools
+  only the condensate left after the injection water drawn from it (review
+  finding 75).
+- ``VapourCompressionCycle.solve`` refuses an efficiency outside (0, 1] and
+  a negative superheat or subcooling when called directly; ``eta_comp=1.5``
+  beat the Carnot COP and ``eta_comp=0`` raised ``ZeroDivisionError``
+  (review finding 75).
+- A performance map is held to the cycle limits its target was (pressure
+  ratio, pressures, lift) and refuses a point that breaks one or discharges
+  wet; a water point at a pressure ratio of about 300 was returned as a
+  normal point (review finding 75).
 - The heat pump guide's figures for designing a network with and without a
   heat pump are those the documented call gives (review finding 67). They
   were for ``basic_pinch`` with steam at 10 $/MWh, from before the design

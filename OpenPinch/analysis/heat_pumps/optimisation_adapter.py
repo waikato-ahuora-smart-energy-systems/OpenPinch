@@ -301,17 +301,9 @@ def solve_hpr_placement(
             # heat pump, so a worse heat pump further down is not a target.
             break
 
-    no_heat_pump = _is_no_beneficial_heat_pump(failures)
     raise_hpr_targeting_error(
         args=args,
-        message=(
-            "Heat pump and refrigeration targeting "
-            f"({args.hpr_type}) found no heat pump design that improves on the "
-            "baseline without one."
-            if no_heat_pump
-            else "Heat pump and refrigeration targeting "
-            f"({args.hpr_type}) failed to return an optimal result."
-        ),
+        message=no_design_message(args, failures),
         failures=failures,
         evaluated_count=len(candidates),
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),
@@ -530,6 +522,43 @@ def _alternative_designs(
             )
         )
     return tuple(alternatives)
+
+
+def no_design_message(
+    args: HPRTargetInputs,
+    failures: Sequence[tuple[int, HPRBackendResult]],
+    *,
+    multiperiod: bool = False,
+) -> str:
+    """The failure message of a search that found no target.
+
+    When the best valid design runs no machine, it says so in heat pump or
+    refrigeration words as the target is, and, when every candidate with
+    duty failed to solve, names the fluids and one reason: a fluid that
+    cannot work on the lift (water below 0.5 bar suction, CO2 above 140 bar)
+    was reported as no design improving on the baseline (review finding 75).
+    """
+    scope = "Multi-period heat pump" if multiperiod else "Heat pump"
+    head = f"{scope} and refrigeration targeting ({args.hpr_type})"
+    if not _is_no_beneficial_heat_pump(failures):
+        return f"{head} failed to return an optimal result."
+    stage = args.period_cases[0].args if multiperiod and args.period_cases else args
+    kind = "heat pump" if getattr(stage, "is_heat_pumping", True) else "refrigeration"
+    message = (
+        f"{head} found no {kind} design that improves on the baseline without one."
+    )
+    unsolved = [result for _index, result in failures[:-1]]
+    if unsolved:
+        fluids = ", ".join(
+            str(fluid) for fluid in getattr(stage, "refrigerant_ls", ()) or ()
+        )
+        reason = _bounded_failure_summary(unsolved[0].failure_reason)
+        with_fluids = f" with {fluids}" if fluids else ""
+        message += (
+            f" {len(unsolved)} candidates with duty could not be solved{with_fluids}"
+            f" (for example: {reason}); the fluid may not suit this lift."
+        )
+    return message
 
 
 def _is_no_beneficial_heat_pump(

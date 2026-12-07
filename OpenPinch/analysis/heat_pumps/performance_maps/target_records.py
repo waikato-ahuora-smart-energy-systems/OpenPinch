@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
@@ -14,6 +15,7 @@ from ....contracts.hpr import (
     HPRTopologyIdentifier,
 )
 from ..common.bundles import HeatPumpTargetInputs, HPRParsedState
+from ..common.shared import cycle_limits
 from .targeting_models import (
     HprFrozenJson,
     HprTargetEvaluatorMetadata,
@@ -114,6 +116,7 @@ def build_coolprop_target_simulation_record(
             "candidate_solve_mode": "steady_state",
             "modeled_auxiliaries": [],
             "motor_efficiency": float(getattr(args, "eta_motor", 1.0)),
+            "cycle_limits": dataclasses.asdict(cycle_limits(args)),
             **_compressor_model_assumption(args),
         },
         loops=loops,
