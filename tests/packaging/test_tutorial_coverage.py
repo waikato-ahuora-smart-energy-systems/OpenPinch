@@ -12,11 +12,13 @@ from OpenPinch.analysis.heat_pumps.process_mvr import ProcessMVRComponent
 from OpenPinch.application._problem.accessors.component import ComponentAccessor
 from OpenPinch.application._problem.accessors.design import (
     DesignAccessor,
-    HeatExchangerNetworkDesignView,
 )
 from OpenPinch.application._problem.accessors.target import (
     AllPeriodsTargetAccessor,
     TargetAccessor,
+)
+from OpenPinch.application._problem.output.design_view import (
+    HeatExchangerNetworkDesignView,
 )
 from OpenPinch.application.workspace import (
     CaseBatch,

@@ -5,6 +5,9 @@ Shapes solved zone trees into serialisable results and report tables for `PinchP
 `result_extraction.py` serialises targets, default utilities and graph data from a `Zone`;
 `reporting.py` builds summary frames, typed report metrics, graph catalogues and cross-problem
 comparisons from a `TargetOutput`. `OpenPinch/application/problem.py` is the consumer.
+`design_view.py` holds `HeatExchangerNetworkDesignView`, the view the design accessor
+(`../accessors/design.py`) returns from every synthesis method; `OpenPinch/application/commands.py`
+also imports it.
 
 ## Interface
 - `extract_results` (`result_extraction.py`): dict with `name`, `period_id`, `targets`, `utilities` and `graphs` for a zone tree, optionally for one period.
@@ -16,6 +19,7 @@ comparisons from a `TargetOutput`. `OpenPinch/application/problem.py` is the con
 - `locate_summary_row` (`reporting.py`): select one summary row by scope, zone type, integration type and target method.
 - `compare_problem_summaries` (`reporting.py`): base, other and change rows for the headline metrics of two summary frames.
 - `format_res` (`reporting.py`): one utility or value as text with two decimals and a unit.
+- `HeatExchangerNetworkDesignView` (`design_view.py`, in `__all__`): wraps one `HeatExchangerNetworkSynthesisResult`; `result`, `selected_network`, `top`, `network`, `grid`, `grid_layout`, `view`, `views`, `utility`, and the `total_heat_recovery`, `total_hot_utility`, `total_cold_utility` properties.
 - Subdirectories: none.
 
 ## Invariants
@@ -28,11 +32,13 @@ comparisons from a `TargetOutput`. `OpenPinch/application/problem.py` is the con
 - Comparison scopes are matched below each problem's root name. [reporting.py:_matching_scope]
 - Text columns of a comparison frame are kept as `object` so missing entries stay `None`. [reporting.py:_text_columns_as_objects]
 - `build_problem_report` copies targets, so edits to the report do not change the results. [reporting.py:build_problem_report]
+- A design view's ranks are one-based positive integers; booleans are rejected [design_view.py:HeatExchangerNetworkDesignView.network] [design_view.py:HeatExchangerNetworkDesignView.top].
+- A design view's `total_heat_recovery`, `total_hot_utility` and `total_cold_utility` are the selected network's duties of that kind (kW); over several periods, their mean by each period's share of the year (`period_weights`, which the design accessor passes from the problem; equal shares when not given). [design_view.py:HeatExchangerNetworkDesignView._total_duty]
 
 ## Side Effects
 - `extract_results` reads the zone's graph data through `get_output_graph_data`. [result_extraction.py:extract_results]
 - Otherwise none; frames and reports are built from copies of their inputs.
 
 ## Verification
-- Run: `uv run --no-sync pytest tests/application/test_pinch_problem.py tests/application/test_summary_optional_columns.py`
+- Run: `uv run --no-sync pytest tests/application/test_pinch_problem.py tests/application/test_summary_optional_columns.py tests/application/test_design_view_multiperiod_totals.py`
 - There is no `tests/application/_problem` directory; these are the nearest focused tests. Broader: `uv run --no-sync pytest tests/application`.

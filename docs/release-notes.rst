@@ -783,6 +783,10 @@ Testing and CI
   preparation module, which the heat pump service imports). The two
   ``stage_mass_flow`` helpers stay apart: the direct MVR one uses a stage's
   explicit mass flow and the process MVR one does not.
+- ``HeatExchangerNetworkDesignView``, the view every design method
+  returns, moves out of the design accessor into
+  ``OpenPinch.application._problem.output.design_view``; code importing it
+  from ``_problem.accessors.design`` must use the new module.
 - Eighteen lazy (function-level) imports outside the heat exchanger network
   code move to their module's top: each imported a module that the file's
   own top-level imports already load, so deferring it saved nothing. A

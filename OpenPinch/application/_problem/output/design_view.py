@@ -1,0 +1,204 @@
+"""The application view of one heat exchanger network synthesis result."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Mapping, Sequence
+
+if TYPE_CHECKING:
+    from ....contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
+    from ....contracts.synthesis.task import HeatExchangerNetworkSynthesisTaskOutcome
+    from ....contracts.synthesis.view import (
+        HeatExchangerNetworkGridLayout,
+        HeatExchangerNetworkView,
+    )
+    from ....domain.heat_exchanger_network import HeatExchangerNetwork
+    from ....presentation.network_grid.results import HeatExchangerNetworkGridDiagram
+
+
+class HeatExchangerNetworkDesignView:
+    """Explicit application behavior around one serializable HEN result."""
+
+    def __init__(
+        self,
+        result: "HeatExchangerNetworkSynthesisResult",
+        *,
+        utility_names: Sequence[str] | None = None,
+        period_weights: Mapping[str, float] | None = None,
+    ) -> None:
+        self._result = result
+        # Each period's share of the year, by period id, for the totals of a
+        # design over several periods; equal shares when not given.
+        self._period_weights = dict(period_weights or {})
+        # The problem's utilities as the network names them ("Hot Utility.HPS"),
+        # so ``utility`` can resolve a utility's own name and reject others.
+        self._utility_names = None if utility_names is None else tuple(utility_names)
+
+    @property
+    def result(self) -> "HeatExchangerNetworkSynthesisResult":
+        """Return the complete serializable synthesis result."""
+        return self._result
+
+    @property
+    def selected_network(self) -> "HeatExchangerNetwork":
+        """Return the network selected by the synthesis service."""
+        return self.result.network
+
+    def top(self, n: int) -> tuple[HeatExchangerNetworkSynthesisTaskOutcome, ...]:
+        """Return the first ``n`` ranked successful outcomes.
+
+        Uses the same ranking as ``network(rank=)`` and ``grid(rank=)``, so
+        ``top(n)[k - 1]`` is the outcome at rank ``k``: a
+        ``HeatExchangerNetworkSynthesisTaskOutcome``, whose ``network`` is
+        ``network(rank=k)``.
+        """
+        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+            raise ValueError("n must be a positive integer.")
+        from ....analysis.heat_exchanger_networks.results.selection import (
+            ranked_networks,
+        )
+
+        return ranked_networks(self.result, n)
+
+    def network(self, *, rank: int = 1) -> "HeatExchangerNetwork":
+        """Return one ranked network using a one-based rank."""
+        if isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
+            raise ValueError("rank must be a positive one-based integer.")
+        from ....analysis.heat_exchanger_networks.results.selection import (
+            network_for_rank,
+        )
+
+        return network_for_rank(self.result, rank)
+
+    def grid(
+        self,
+        *,
+        rank: int = 1,
+        period_id: str | None = None,
+        temperature_scaled: bool = False,
+    ) -> HeatExchangerNetworkGridDiagram | tuple[HeatExchangerNetworkGridDiagram, ...]:
+        """Lazily render one ranked network as a grid diagram."""
+        if isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
+            raise ValueError("rank must be a positive one-based integer.")
+        from ....presentation.network_grid.results import build_result_grid_diagram
+
+        return build_result_grid_diagram(
+            self.result,
+            solution_rank=rank,
+            period_id=period_id,
+            temperature_scaled=temperature_scaled,
+        )
+
+    def grid_layout(
+        self,
+        *,
+        rank: int = 1,
+        period_id: str | None = None,
+    ) -> "HeatExchangerNetworkGridLayout":
+        """Return one ranked network's grid topology as data (no plotting)."""
+        from ....presentation.network_grid.layout import build_grid_layout
+
+        return build_grid_layout(self.network(rank=rank), period_id=period_id)
+
+    def view(
+        self,
+        *,
+        rank: int = 1,
+        period_id: str | None = None,
+    ) -> "HeatExchangerNetworkView":
+        """Return the ranking, and one ranked network's totals, duties and grid."""
+        if isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
+            raise ValueError("rank must be a positive one-based integer.")
+        from ....presentation.network_grid.view import build_network_view
+
+        return build_network_view(self.result, rank=rank, period_id=period_id)
+
+    def views(self, *, rank: int = 1) -> tuple["HeatExchangerNetworkView", ...]:
+        """Return ``view`` for each period of one ranked network, in period order.
+
+        A single-period network has one view; a shared multiperiod network
+        has one per period, each naming its ``period_id``.
+        """
+        period_ids = self.network(rank=rank).period_ids or (None,)
+        return tuple(
+            self.view(rank=rank, period_id=period_id) for period_id in period_ids
+        )
+
+    @property
+    def total_heat_recovery(self) -> float:
+        from ....domain.enums import HeatExchangerKind
+
+        return self._total_duty(HeatExchangerKind.RECOVERY)
+
+    @property
+    def total_hot_utility(self) -> float:
+        from ....domain.enums import HeatExchangerKind
+
+        return self._total_duty(HeatExchangerKind.HOT_UTILITY)
+
+    @property
+    def total_cold_utility(self) -> float:
+        from ....domain.enums import HeatExchangerKind
+
+        return self._total_duty(HeatExchangerKind.COLD_UTILITY)
+
+    def _total_duty(self, kind) -> float:
+        """The selected network's duty of ``kind`` (kW): over several
+        periods, the mean by each period's share of the year."""
+        network = self.selected_network
+        periods = network.period_ids
+        if len(periods) <= 1:
+            return network.total_duty(kind=kind)
+        weights = [float(self._period_weights.get(p, 1.0)) for p in periods]
+        total = sum(weights)
+        return sum(
+            w * network.total_duty(kind=kind, period_id=p)
+            for w, p in zip(weights, periods)
+        ) / (total if total > 0.0 else 1.0)
+
+    def _network_utility_name(self, name: str) -> str:
+        """The network's stream name for ``name``, a utility or stream name."""
+        if self._utility_names is None or name in self._utility_names:
+            return name
+        matches = [
+            utility
+            for utility in self._utility_names
+            if utility.split(".", 1)[-1] == name
+        ]
+        if len(matches) > 1:
+            raise ValueError(
+                f"Utility {name!r} is both a hot and a cold utility; ask for "
+                + " or ".join(repr(match) for match in matches)
+                + "."
+            )
+        if not matches:
+            raise ValueError(
+                f"Unknown utility {name!r}. The problem's utilities are "
+                f"{', '.join(self._utility_names)}."
+            )
+        return matches[0]
+
+    def utility(self, name: str, *, period_id: str | None = None) -> float:
+        """Return selected-network utility duty for one named utility."""
+        from ....domain.enums import HeatExchangerKind
+
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("utility name must be a non-empty string")
+        utility_name = self._network_utility_name(name.strip())
+        network = self.selected_network
+        resolved_period_id = network.resolve_period_id(period_id)
+        total = 0.0
+        for exchanger in network.exchangers:
+            if exchanger.kind is HeatExchangerKind.HOT_UTILITY:
+                stream = exchanger.source_stream
+            elif exchanger.kind is HeatExchangerKind.COLD_UTILITY:
+                stream = exchanger.sink_stream
+            else:
+                continue
+            if stream == utility_name:
+                state = exchanger.state(resolved_period_id)
+                if state.active:
+                    total += float(state.duty)
+        return total
+
+
+__all__ = ["HeatExchangerNetworkDesignView"]

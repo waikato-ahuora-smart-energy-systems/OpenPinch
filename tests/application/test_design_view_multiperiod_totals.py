@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from OpenPinch.application._problem.accessors.design import (
+from OpenPinch.application._problem.output.design_view import (
     HeatExchangerNetworkDesignView,
 )
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
