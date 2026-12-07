@@ -41,8 +41,7 @@ from ..duty_optimisation import (
 )
 from ..execution.settings import configured_stage_solver, stage_solver_options
 from ..heat_pump_cost import network_with_heat_pumps
-from ..reporting.verification import verify_network_feasibility
-from ..utility_only import is_one_sided
+from ..utility_only import checked_given_network, is_one_sided
 from .frontier import mark_dominated
 from .heat_pump_streams import with_heat_pump_matches
 from .loops import (
@@ -338,7 +337,7 @@ def run_retrofit_search(
             )
     ensure_target_results(problem, {}, None)
     if is_one_sided(problem.master_zone):
-        return _one_sided_result(existing)
+        return _one_sided_result(problem, existing, settings)
     evaluator = _Evaluator(problem, existing, settings, heat_pump)
     if evaluator.processes is not None:
         warnings.warn(
@@ -463,12 +462,20 @@ def _refuse_crowded_heat_pump_streams(
             )
 
 
-def _one_sided_result(existing: HeatExchangerNetwork):
+def _one_sided_result(problem, existing: HeatExchangerNetwork, settings):
     """The retrofit of a network with heaters (or coolers) alone: with
     nothing to recover there is no change to make, so its frontier is the
-    existing network, checked as it stands (review finding 76)."""
+    existing network, checked against ``problem`` at its installed areas
+    widened by ``area_tolerance`` (review finding 76)."""
 
-    failures = verify_network_feasibility(existing, warn_without_stream_data=False)
+    existing, failures = checked_given_network(
+        problem,
+        existing,
+        area_tolerance=float(settings.area_tolerance),
+        min_approach_temperature=settings.approach,
+    )
+    # Its duties, areas (within the tolerance) and approaches are checked
+    # there: a full verification would refuse areas within the tolerance.
     if failures:
         raise ValueError(
             "the existing network does not meet its targets at its installed "

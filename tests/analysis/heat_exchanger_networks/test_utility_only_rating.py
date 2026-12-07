@@ -42,3 +42,89 @@ def test_a_coolers_only_design_is_its_own_retrofit_base():
 
     assert len(result.frontier) == 1
     assert result.frontier[0].network.utility_cost == network.utility_cost
+
+
+def test_a_reloaded_design_with_too_little_area_fails_its_rating():
+    # Review of #695: a network read from JSON keeps no stream data, so the
+    # shortcut checked nothing against the problem, and a cooler cut to a
+    # tenth of its area was rated as it stood.
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks.errors import (
+        WorkflowContractError,
+    )
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+
+    network = _coolers_only().design.heat_exchanger_network().selected_network
+    first, *rest = network.exchangers
+    shrunk = network.model_copy(
+        update={
+            "exchangers": (
+                first.model_copy(
+                    update={"area": first.area / 10, "segment_area_contributions": ()}
+                ),
+                *rest,
+            )
+        }
+    )
+    reloaded = HeatExchangerNetwork.model_validate_json(shrunk.model_dump_json())
+
+    with pytest.raises(WorkflowContractError, match="area"):
+        _coolers_only().design.optimise_duties(reloaded, objective="rating")
+
+
+def test_a_cap_a_one_sided_network_cannot_meet_fails():
+    # Review of #695: the shortcut dropped the request, so a coolers-only
+    # network carrying 700 kW came back for max_cold_utility=0.
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks.errors import (
+        WorkflowContractError,
+    )
+
+    network = _coolers_only().design.heat_exchanger_network().selected_network
+
+    with pytest.raises(WorkflowContractError, match="cold_utility load"):
+        _coolers_only().design.optimise_duties(
+            network, objective="area", max_cold_utility=0.0
+        )
+
+
+def test_an_approach_a_one_sided_network_does_not_keep_fails():
+    # Review of #695: a minimum approach asked of a one-sided network was
+    # not checked.
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks.errors import (
+        WorkflowContractError,
+    )
+
+    network = _coolers_only().design.heat_exchanger_network().selected_network
+
+    with pytest.raises(WorkflowContractError, match="approaches to"):
+        _coolers_only().design.optimise_duties(network, min_approach_temperature=200.0)
+
+
+def test_a_reloaded_design_with_too_little_area_is_refused_by_retrofit():
+    # Review of #695: the retrofit's one-sided result checked the network
+    # against its own (here absent) stream data, not the problem's.
+    import pytest
+
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+
+    network = _coolers_only().design.heat_exchanger_network().selected_network
+    first, *rest = network.exchangers
+    shrunk = network.model_copy(
+        update={
+            "exchangers": (
+                first.model_copy(
+                    update={"area": first.area / 10, "segment_area_contributions": ()}
+                ),
+                *rest,
+            )
+        }
+    )
+    reloaded = HeatExchangerNetwork.model_validate_json(shrunk.model_dump_json())
+
+    with pytest.raises(ValueError, match="area"):
+        _coolers_only().design.retrofit(reloaded, max_modifications=1)
