@@ -40,9 +40,7 @@ def test_padding_columns_does_not_mutate_input():
 @example(integer=0)
 @settings(max_examples=30, deadline=None)
 @given(integer=st.integers(min_value=-1000, max_value=1000))
-def test_integer_input_preserves_fractional_updates(
-    source_kind, integer
-):
+def test_integer_input_preserves_fractional_updates(source_kind, integer):
     columns = {label: [integer] for label in ProblemTableLabel}
     table = (
         ProblemTable(columns, add_default_labels=False)
