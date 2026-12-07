@@ -28,8 +28,8 @@ from ..solver.utility_slices import (
     utility_slices,
     with_utility_slices,
 )
-from ._base.execution import _assign_value, _set_value, _value
 from ._base.interior_approach import replay_interior_cuts
+from ._base.values import _assign_value, _set_value, _value
 from ._pinch_design.equations import _unit_index_sets as _equations_unit_indices
 from ._stagewise import staged_utilities as _staged
 from ._stagewise.level_targets import site_level_targets

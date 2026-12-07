@@ -206,9 +206,7 @@ def test_hospital_holds_hot_water_at_its_target_through_slices(
 
 def _slice_duties(model, sliced) -> dict[str, float]:
     """Each hot utility slice's duty in period 0, stream-end and staged."""
-    from OpenPinch.analysis.heat_exchanger_networks.models._base.execution import (
-        _value,
-    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._base.values import _value
 
     names = list(sliced.utility_identities["hot_utilities"])
     duties = dict.fromkeys(names, 0.0)

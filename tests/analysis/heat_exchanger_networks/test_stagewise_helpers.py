@@ -12,9 +12,7 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.models._base import (
     alpha as base_alpha,
 )
-from OpenPinch.analysis.heat_exchanger_networks.models._base.execution import (
-    _set_value,
-)
+from OpenPinch.analysis.heat_exchanger_networks.models._base.values import _set_value
 from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
     evolution as stagewise_evolution,
 )

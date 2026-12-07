@@ -16,8 +16,9 @@ from __future__ import annotations
 
 from .._base import approach as _approach
 from .._base import area as _area
-from .._base import execution as _execution
 from .._base import piecewise as _piecewise
+from .._base import utility_axis as _utility_axis
+from .._base import values as _values
 
 
 def interior_boundaries(owner) -> range:
@@ -212,7 +213,7 @@ def _reachable(owner, side: str, s: int, u: int) -> bool:
         return False
     if _piecewise._solver_parent_is_segmented(
         owner, stream_side, s
-    ) or _piecewise._utility_is_segmented(owner, side, u):
+    ) or _utility_axis._utility_is_segmented(owner, side, u):
         return False
     periods = [
         n
@@ -513,7 +514,7 @@ def set_staged_initial_values(owner, source) -> None:
                     carried = bool(
                         staged_source and source_allowed and source_allowed[s][u][k]
                     )
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         flags[s][u][k],
                         owner._active_binary_value(
@@ -526,7 +527,7 @@ def set_staged_initial_values(owner, source) -> None:
                         source_n = min(
                             n, len(getattr(source, f"Q_{prefix}_by_period", [[]])) - 1
                         )
-                        _execution._set_value(
+                        _values._set_value(
                             owner,
                             duties[n][s][u][k],
                             owner._active_binary_value(
@@ -551,7 +552,7 @@ def set_staged_initial_values(owner, source) -> None:
                         )
                     )
                     source_n = min(n, len(source_grid) - 1)
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         row[k],
                         owner._active_binary_value(source_grid[source_n][s][k]),

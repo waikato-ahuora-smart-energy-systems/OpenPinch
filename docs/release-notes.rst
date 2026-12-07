@@ -795,6 +795,12 @@ Testing and CI
   example ``OpenPinch.application.heat_recovery_dt_min`` is now
   ``OpenPinch.application.workflows.heat_recovery_dt_min``). A dependency
   test keeps every one of them from importing ``PinchProblem`` at run time.
+- The heat exchanger network models' ``_base`` helpers no longer import
+  each other in a ring (``approach``, ``execution`` and ``piecewise`` did):
+  the value readers and writers move to ``_base/values.py`` and the
+  segmented-utility checks to ``_base/utility_axis.py``, which import
+  nothing from ``_base``. The import ratchet now allows no module-level
+  import cycle. The Couenne models are byte for byte the same.
 - Eighteen lazy (function-level) imports outside the heat exchanger network
   code move to their module's top: each imported a module that the file's
   own top-level imports already load, so deferring it saved nothing. A

@@ -150,9 +150,7 @@ def test_a_multiperiod_warm_start_leaves_a_disallowed_utility_off():
     duty."""
     from types import SimpleNamespace
 
-    from OpenPinch.analysis.heat_exchanger_networks.models._base.execution import (
-        _value,
-    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._base.values import _value
 
     child = _model()
     hpsu = 0

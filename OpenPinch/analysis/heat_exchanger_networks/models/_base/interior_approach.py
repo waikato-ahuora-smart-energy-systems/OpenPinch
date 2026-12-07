@@ -21,6 +21,7 @@ import numpy as np
 
 from ...solver.arrays import pair_minimum_approach
 from . import piecewise as _piecewise
+from .values import _solver_value
 
 _CUT_TOLERANCE = 1e-6
 """Kelvin a solved match may fall short of its approach inside by rounding."""
@@ -93,7 +94,6 @@ def _add_interior_approach_cuts(owner, M_ij_period) -> bool:
     """
 
     from ...solver.piecewise import profile_from_solver_arrays
-    from .execution import _solver_value
 
     def value(variable) -> float:
         return _solver_value(owner, variable)
@@ -200,8 +200,6 @@ def _release_cuts_off_their_boundary(owner) -> bool:
     """Release each active cut of a model without integers whose boundary
     the solved branch no longer spans and that still binds (its gap within
     1e-6 K of the approach). Returns whether one was released."""
-
-    from .execution import _solver_value
 
     def value(variable) -> float:
         return _solver_value(owner, variable)

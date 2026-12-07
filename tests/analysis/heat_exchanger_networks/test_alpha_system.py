@@ -79,7 +79,7 @@ def test_flow_fractions_read_each_solved_value_once(monkeypatch):
     # Flow fractions read the same solved temperatures and duties for every
     # cell they appear in; on the pulp mill that was seconds per design.
     from OpenPinch.analysis.heat_exchanger_networks.models._base import (
-        execution as base_execution,
+        values as base_values,
     )
     from tests.analysis.heat_exchanger_networks.test_base_model_helpers import (
         _model,
@@ -103,9 +103,9 @@ def test_flow_fractions_read_each_solved_value_once(monkeypatch):
         for i in range(hot)
     ]
     reads = []
-    value = base_execution._value
+    value = base_values._value
     monkeypatch.setattr(
-        base_execution, "_value", lambda item: reads.append(1) or value(item)
+        base_values, "_value", lambda item: reads.append(1) or value(item)
     )
 
     base_alpha._set_postoptimisation_flow_fractions(model)

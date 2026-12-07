@@ -9,8 +9,8 @@ from typing import Any
 import numpy as np
 
 from ...solver.arrays import MINIMUM_PAIR_APPROACH, pair_minimum_approach
-from . import execution as _execution
-from . import piecewise as _piecewise
+from . import utility_axis as _utility_axis
+from . import values as _values
 
 
 def _set_minimum_approach_temperatures(model) -> None:
@@ -204,7 +204,9 @@ def _utility_outlet_temperature_contribution(
         if side == "hot"
         else model.T_cu_cont_period[period_idx][utility]
     )
-    if heat_duty is None or not _piecewise._utility_is_segmented(model, side, utility):
+    if heat_duty is None or not _utility_axis._utility_is_segmented(
+        model, side, utility
+    ):
         return float(scalar)
 
     from ...solver.piecewise import profile_from_solver_arrays
@@ -233,7 +235,9 @@ def _utility_solved_outlet_temperature(
         return getattr(model, f"T_{side[0]}u_solved_out_by_period")[period_idx][
             utility
         ][match_index]
-    if heat_duty is None or not _piecewise._utility_is_segmented(model, side, utility):
+    if heat_duty is None or not _utility_axis._utility_is_segmented(
+        model, side, utility
+    ):
         return (
             model.T_hu_out_period[period_idx][utility]
             if side == "hot"
@@ -264,7 +268,7 @@ def _utility_max_temperature_contribution(
     period_idx: int,
     u: int,
 ) -> float:
-    if not _piecewise._utility_is_segmented(model, side, u):
+    if not _utility_axis._utility_is_segmented(model, side, u):
         return float(
             model.T_hu_cont_period[period_idx][u]
             if side == "hot"
@@ -286,7 +290,7 @@ def utility_minimum_approach_by_period(model, side: str) -> list:
         if side == "hot":
             rows = [[float(value) for value in row] for row in model.dT_hu_period[n]]
             for u in range(len(rows)):
-                if _piecewise._utility_is_segmented(model, "hot", u):
+                if _utility_axis._utility_is_segmented(model, "hot", u):
                     least = float(
                         np.min(_utility_segment_contributions(model, "hot", n, u))
                     )
@@ -297,7 +301,7 @@ def utility_minimum_approach_by_period(model, side: str) -> list:
         else:
             rows = [[float(value) for value in row] for row in model.dT_cu_period[n]]
             for u in range(len(rows[0]) if rows else 0):
-                if _piecewise._utility_is_segmented(model, "cold", u):
+                if _utility_axis._utility_is_segmented(model, "cold", u):
                     least = float(
                         np.min(_utility_segment_contributions(model, "cold", n, u))
                     )
@@ -554,7 +558,7 @@ def _idle_margin(hot_end, cold_end, approach) -> float:
 
 
 def _set_parameter(model, flag) -> None:
-    _execution._set_value(model, flag, 1.0)
+    _values._set_value(model, flag, 1.0)
 
 
 def _is_parameter(value) -> bool:
@@ -627,7 +631,7 @@ def _utility_restriction(model, restriction, streams: int, utilities: int):
     """Return ``[stream][utility]`` 0/1 flags from solved or given values."""
 
     def flag(value) -> int:
-        number = _execution._value(value)
+        number = _values._value(value)
         return 1 if number > model.tol else 0
 
     return [
