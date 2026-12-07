@@ -15,6 +15,12 @@ from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.duty_optimisation import (
     DEFAULT_FEASIBILITY_APPROACH,
 )
+from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure import (
+    areas as fs_areas,
+)
+from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure import (
+    postprocess as fs_postprocess,
+)
 
 _STRUCTURE = {
     "recovery": [
@@ -71,15 +77,13 @@ def test_a_rating_widens_the_installed_areas_by_its_area_tolerance() -> None:
 def test_the_rating_cap_holds_the_widened_area(monkeypatch) -> None:
     from types import SimpleNamespace
 
-    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
-
     capacities = []
 
     def capture(owner, capacity, *args, **kwargs):
         capacities.append(capacity)
         return []
 
-    monkeypatch.setattr(fixed_structure, "_cap_installed", capture)
+    monkeypatch.setattr(fs_areas, "_cap_installed", capture)
     owner = SimpleNamespace(
         spec=SimpleNamespace(
             recovery=(object(),),
@@ -97,7 +101,7 @@ def test_the_rating_cap_holds_the_widened_area(monkeypatch) -> None:
         theta_r=[[(10.0, 10.0)]],
     )
 
-    fixed_structure._installed_areas(owner)
+    fs_areas._installed_areas(owner)
 
     assert capacities == [pytest.approx(100.0 * (1 + 1e-6) * 1.02)]
 
@@ -106,8 +110,6 @@ def test_an_uncalibrated_cap_follows_the_exact_mean_where_chen_falls_short():
     import math
     from types import SimpleNamespace
 
-    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
-
     held = []
     owner = SimpleNamespace(
         N_periods=1, _at_least=lambda lhs, rhs: held.append(lhs) or len(held)
@@ -115,7 +117,7 @@ def test_an_uncalibrated_cap_follows_the_exact_mean_where_chen_falls_short():
     # End approaches 20 K and 1 K: the exact mean is 19 / ln 20 = 6.342 K,
     # Chen's 5.944 K (6.3 % short), so the guide's network was refused at
     # its own areas.
-    fixed_structure._cap_installed(owner, 1.0, {}, [1.0], [1.0], [(20.0, 1.0)])
+    fs_areas._cap_installed(owner, 1.0, {}, [1.0], [1.0], [(20.0, 1.0)])
 
     exact = 19.0 / math.log(20.0)
     assert held[0] == pytest.approx(exact, rel=0.015)
@@ -123,8 +125,6 @@ def test_an_uncalibrated_cap_follows_the_exact_mean_where_chen_falls_short():
 
 def test_a_ratings_allowance_includes_its_area_tolerance() -> None:
     from types import SimpleNamespace
-
-    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
 
     period = SimpleNamespace(
         active=True, duty=100.0, approach=(10.0, 10.0), required_area=10.0
@@ -137,7 +137,7 @@ def test_a_ratings_allowance_includes_its_area_tolerance() -> None:
         utility_results=[],
     )
 
-    allowances = fixed_structure._rating_allowances(owner)
+    allowances = fs_postprocess._rating_allowances(owner)
 
     # Sized exactly as capped, the unit may still use its 2 % widening.
     assert allowances[("recovery", 0)] == pytest.approx(1.02)

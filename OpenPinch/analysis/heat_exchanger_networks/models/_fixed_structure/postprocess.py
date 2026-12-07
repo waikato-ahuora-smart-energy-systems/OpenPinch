@@ -1,0 +1,424 @@
+"""Post-processing: solved duties, areas and costs per exchanger and period."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+
+from ....heat_transfer import chen_lmtd, log_mean_temperature_difference
+from ...solver.piecewise import (
+    duty_aligned_area_contributions,
+    utility_thermal_profile,
+)
+from ..thermal_profiles import ThermalProfile
+from .common import (
+    _numeric,
+    _utility_name,
+)
+from .objective import (
+    _added_area_costs,
+    _utility_price,
+)
+from .preprocessing import (
+    _utility_htc,
+    stream_profile,
+    utility_profile,
+    utility_side_temperatures,
+)
+from .spec import (
+    HEATER,
+    ExchangerPeriodResult,
+    ExchangerResult,
+)
+
+
+def _required_area(duty: float, coefficient: float, theta_1, theta_2) -> float:
+    if duty <= 0.0:
+        return 0.0
+    lmtd = log_mean_temperature_difference(theta_1, theta_2)
+    if lmtd <= 0.0:
+        return math.inf
+    return duty / (coefficient * lmtd)
+
+
+def _activity_floor(owner, *loads: float) -> float:
+    """The duty (kW) under which an exchanger between streams of ``loads``
+    is idle: 1e-4 of the smaller load, never under the model's tolerance. A
+    floor on the largest stream of the problem took a small stream's
+    exchangers beside a large one for idle (5 kW beside 50,000 kW)."""
+    smallest = min((abs(float(load)) for load in loads), default=0.0)
+    return max(float(owner.tol), 1e-4 * smallest)
+
+
+def post_process_fixed_structure(owner) -> None:
+    """Read the solution into plain exchanger results and cost totals."""
+
+    value = _numeric
+    spec = owner.spec
+    period_ids = [str(p) for p in owner.period_ids]
+
+    owner.recovery_results = []
+    for r, match in enumerate(spec.recovery):
+        periods = []
+        for n in range(owner.N_periods):
+            hot = owner.hot_profiles[n][match.hot]
+            cold = owner.cold_profiles[n][match.cold]
+            duty = value(owner.q_r[n][r])
+            active = duty > _activity_floor(
+                owner, owner.hot_load[n][match.hot], owner.cold_load[n][match.cold]
+            )
+            theta_1, theta_2 = (value(t) for t in owner.theta_r[n][r])
+            x = value(owner.x[n][r])
+            y = value(owner.y[n][r])
+            th_in = value(owner.th_in[n][match.hot][match.stage])
+            tc_in = value(owner.tc_in[n][match.cold][match.stage])
+            if owner.recovery_idle[n][r]:
+                # An idle match holds no approach: its streams pass at this.
+                theta_1 = theta_2 = th_in - tc_in
+            slices: tuple = ()
+            if active and (hot.segmented or cold.segmented):
+                slices = _slices(
+                    hot.piecewise(max(x, 1e-9)),
+                    cold.piecewise(max(y, 1e-9)),
+                    duty,
+                    th_in,
+                    tc_in,
+                    period_ids[n],
+                )
+            periods.append(
+                ExchangerPeriodResult(
+                    duty=duty if active else 0.0,
+                    active=active,
+                    approach=(theta_1, theta_2),
+                    source_inlet=th_in,
+                    source_outlet=value(owner.t_hx[n][r]),
+                    sink_inlet=tc_in,
+                    sink_outlet=value(owner.t_cy[n][r]),
+                    required_area=(
+                        sum(s.area for s in slices)
+                        if slices
+                        else _required_area(
+                            duty if active else 0.0,
+                            owner.recovery_U[n][r],
+                            theta_1,
+                            theta_2,
+                        )
+                    ),
+                    source_split=x,
+                    sink_split=y,
+                    slices=slices,
+                )
+            )
+        area, added = _reported_area(owner, spec.recovery_areas, r, periods, "recovery")
+        owner.recovery_results.append(
+            ExchangerResult(
+                periods=periods,
+                area=area,
+                added_area=added,
+                capital_cost=_capital(
+                    area, owner.unit_cost[0], owner.A_coeff[0], owner.A_exp[0]
+                ),
+            )
+        )
+
+    owner.utility_results = []
+    for e, match in enumerate(spec.utilities):
+        periods = []
+        for n in range(owner.N_periods):
+            profile = stream_profile(owner, n, match)
+            own = utility_profile(owner, n, match)
+            duty = value(owner.q_u[n][e])
+            active = duty > _activity_floor(owner, profile.total)
+            theta_1, theta_2 = (value(t) for t in owner.theta_u[n][e])
+            stream_in = value(owner.utility_in[n][e])
+            stream_out = value(owner.utility_out[n][e])
+            fraction = None
+            if own is None:
+                util_in, util_out = utility_side_temperatures(owner, n, e)
+                utility_curve = None
+            else:
+                fraction = value(owner.utility_fraction[n][e])
+                util_in = own.supply
+                util_out = value(owner.utility_outlet[n][e])
+                utility_curve = own.piecewise(max(fraction, 1e-9))
+            slices = ()
+            if active and (profile.segmented or own is not None):
+                if utility_curve is None:
+                    utility_curve = utility_thermal_profile(
+                        identity=_utility_name(owner, match.side, match.utility),
+                        inlet_temperature=util_in,
+                        outlet_temperature=util_out,
+                        duty=duty,
+                        heat_transfer_coefficient=_utility_htc(owner, n, match),
+                    )
+                stream_curve = profile.piecewise()
+                if match.side == HEATER:
+                    slices = _slices(
+                        utility_curve,
+                        stream_curve,
+                        duty,
+                        util_in,
+                        stream_in,
+                        period_ids[n],
+                    )
+                else:
+                    slices = _slices(
+                        stream_curve,
+                        utility_curve,
+                        duty,
+                        stream_in,
+                        util_in,
+                        period_ids[n],
+                    )
+            source, sink = (
+                ((util_in, util_out), (stream_in, stream_out))
+                if match.side == HEATER
+                else ((stream_in, stream_out), (util_in, util_out))
+            )
+            periods.append(
+                ExchangerPeriodResult(
+                    duty=duty if active else 0.0,
+                    active=active,
+                    approach=(theta_1, theta_2),
+                    source_inlet=source[0],
+                    source_outlet=source[1],
+                    sink_inlet=sink[0],
+                    sink_outlet=sink[1],
+                    required_area=(
+                        sum(s.area for s in slices)
+                        if slices
+                        else _required_area(
+                            duty if active else 0.0,
+                            owner.utility_U[n][e],
+                            theta_1,
+                            theta_2,
+                        )
+                    ),
+                    utility_flow=fraction,
+                    slices=slices,
+                )
+            )
+        area, added = _reported_area(owner, spec.utility_areas, e, periods, "utility")
+        unit, coeff, exponent = (
+            (owner.hu_unit_cost[0], owner.hu_coeff[0], owner.hu_exp[0])
+            if match.side == HEATER
+            else (owner.cu_unit_cost[0], owner.cu_coeff[0], owner.cu_exp[0])
+        )
+        owner.utility_results.append(
+            ExchangerResult(
+                periods=periods,
+                area=area,
+                added_area=added,
+                capital_cost=_capital(area, unit, coeff, exponent),
+            )
+        )
+
+    weights = [float(w) for w in owner.period_weights]
+    weight_sum = sum(weights) or 1.0
+    owner.operating_cost_by_period = [
+        sum(
+            _solved_utility_cost(owner, n, e, result)
+            for e, result in enumerate(owner.utility_results)
+        )
+        for n in range(owner.N_periods)
+    ]
+    owner.utility_cost_value = (
+        sum(w * c for w, c in zip(weights, owner.operating_cost_by_period)) / weight_sum
+    )
+    owner.capital_cost_value = sum(
+        result.capital_cost for result in owner.recovery_results + owner.utility_results
+    )
+    owner.TAC = owner.utility_cost_value + owner.capital_cost_value
+    owner.total_area = sum(
+        result.area for result in owner.recovery_results + owner.utility_results
+    )
+    if owner.minimisation_goal == "rating":
+        owner.rating_allowances = _rating_allowances(owner)
+    if owner.minimisation_goal == "retrofit":
+        owner.area_values = _area_values(owner)
+        owner.rating_allowances = _rating_allowances(owner)
+        owner.retrofit_capital_value = float(
+            sum(
+                _added_area_costs(
+                    owner,
+                    [result.added_area for result in owner.recovery_results],
+                    [result.added_area for result in owner.utility_results],
+                )
+            )
+        )
+
+
+def _area_values(owner) -> dict[tuple[str, int], float] | None:
+    """Each installed unit's area value, keyed ``(side, index)``: what
+    one more m2 of installed area would save in the objective ($/y per m2),
+    the sum over periods of its cap's dual times the cap's slope in area.
+    A cap on slices (``thetas`` ``None``) is in m2 already, so its slope is
+    its factor. ``None`` when the solver reported no duals."""
+
+    read = getattr(owner.m, "dual", None)
+    if read is None:
+        return None
+    values = {}
+    for key, caps in owner.area_caps.items():
+        total = 0.0
+        for constraint, factor, thetas, mean in caps:
+            dual = read(constraint)
+            if dual is None:
+                return None
+            if thetas is None:
+                total += abs(dual) * float(factor)
+                continue
+            theta_1, theta_2 = (max(_numeric(t), 1e-6) for t in thetas)
+            total += abs(dual) * float(factor) * mean(theta_1, theta_2)
+        values[key] = total
+    return values
+
+
+def _rating_allowances(owner) -> dict[tuple[str, int], float]:
+    """How much more area verification needs than the model's cap for each
+    installed unit, keyed ``(side, index)``: the largest, over its active
+    periods, of the required area verification sizes (exact LMTD, or summed
+    slice areas) over the area the cap needs at that duty (duty over the
+    cap's factor and mean), at least 1, times a rating's area tolerance
+    widening. Off its design point the cap's
+    calibration and Chen's LMTD let an installed area carry more duty than
+    exact sizing allows. A cap on slices (``thetas`` ``None``) needs the
+    reported slices' areas at Chen's LMTD, times its factor."""
+
+    allowances = {}
+    # A rating's caps hold the installed areas widened by its area tolerance
+    # (a retrofit judges its widening apart).
+    widen = 1.0
+    if getattr(owner, "minimisation_goal", None) == "rating":
+        widen += float(getattr(owner.spec, "area_tolerance", 0.0) or 0.0)
+    for (side, index), terms in owner.rating_terms.items():
+        results = (
+            owner.recovery_results if side == "recovery" else owner.utility_results
+        )
+        worst = 1.0
+        for (factor, thetas, mean), period in zip(
+            terms, results[index].periods, strict=True
+        ):
+            if not period.active or period.duty <= 0.0:
+                continue
+            if thetas is None:
+                capped = float(factor) * _chen_slice_area(period.slices)
+                if capped > 0.0:
+                    worst = max(worst, period.required_area / capped)
+                continue
+            theta_1, theta_2 = (max(float(t), 1e-6) for t in period.approach)
+            capped = period.duty / (float(factor) * mean(theta_1, theta_2))
+            worst = max(worst, period.required_area / capped)
+        allowances[(side, index)] = worst * widen
+    return allowances
+
+
+def _chen_slice_area(slices) -> float:
+    """The summed area of ``slices`` at Chen's LMTD of each slice's end
+    approaches, as the solver sizes them (``_slice_area``)."""
+
+    total = 0.0
+    for piece in slices:
+        theta_1 = max(piece.hot_inlet_temperature - piece.cold_outlet_temperature, 1e-6)
+        theta_2 = max(piece.hot_outlet_temperature - piece.cold_inlet_temperature, 1e-6)
+        total += piece.duty / (piece.overall_htc * chen_lmtd(theta_1, theta_2))
+    return total
+
+
+def _reported_area(
+    owner, installed: Mapping[int, float], index: int, periods, side: str
+) -> tuple[float, float]:
+    """A unit's reported area and the part of it a retrofit adds.
+
+    Rating reports the installed area. A retrofit reports an existing unit's
+    installed area plus any area it adds, and a new unit's design area, all
+    of it added.
+    """
+
+    goal = owner.minimisation_goal
+    if goal == "rating":
+        # A slice cap keeps room for the solver's rounded kinks, so the exact
+        # slices can need a little more than installed; an exchanger may not
+        # have less area than its slices.
+        sliced = [p.required_area for p in periods if p.active and p.slices]
+        return max([float(installed[index]), *sliced]), 0.0
+    if goal == "retrofit" and index in installed:
+        added_areas = owner.added_area_r if side == "recovery" else owner.added_area_u
+        added = max(0.0, _numeric(added_areas[index]))
+        return float(installed[index]) + added, added
+    area = _design_area(periods)
+    return area, area if goal == "retrofit" else 0.0
+
+
+def _solved_utility_cost(owner, n: int, e: int, result: ExchangerResult) -> float:
+    period = result.periods[n]
+    if not period.active:
+        return 0.0
+    match = owner.spec.utilities[e]
+    own = utility_profile(owner, n, match)
+    if own is None:
+        return _utility_price(owner, n, e) * period.duty
+    fraction = _numeric(owner.utility_fraction[n][e])
+    outlet = _numeric(owner.utility_outlet[n][e])
+    return fraction * own.cost(outlet, smooth=False)
+
+
+def _at_solver_heat(curve, side: str, temperature: float) -> float:
+    """The temperature at which ``curve``'s exact profile holds the heat the
+    solver's rounded kinks give ``temperature``.
+
+    Slices are cut on the exact profile; an inlet just past a kink holds a
+    little more heat there than the solver saw, and the solved duty would
+    overrun the profile (review finding 27).
+    """
+    import numpy as np
+
+    profile = ThermalProfile.from_piecewise(side, curve)
+    if not profile.segmented:
+        return temperature
+    # An array is rounded as a solver expression is; a number is exact.
+    heat = float(profile.heat(np.array([temperature]))[0])
+    return profile.temperature_at(heat)
+
+
+def _slices(hot_curve, cold_curve, duty, hot_inlet, cold_inlet, period):
+    hot_inlet = _at_solver_heat(hot_curve, "hot", hot_inlet)
+    cold_inlet = _at_solver_heat(cold_curve, "cold", cold_inlet)
+    return duty_aligned_area_contributions(
+        hot_curve,
+        cold_curve,
+        duty=duty,
+        hot_inlet_temperature=min(max(hot_inlet, _low(hot_curve)), _high(hot_curve)),
+        cold_inlet_temperature=min(
+            max(cold_inlet, _low(cold_curve)), _high(cold_curve)
+        ),
+        period=period,
+        tolerance=1e-6,
+    )
+
+
+def _low(curve) -> float:
+    return float(min(curve.temperatures_in[0], curve.temperatures_out[-1]))
+
+
+def _high(curve) -> float:
+    return float(max(curve.temperatures_in[0], curve.temperatures_out[-1]))
+
+
+def _design_area(periods: Sequence[ExchangerPeriodResult]) -> float:
+    """Common design area: the largest area any period needs (exact LMTD).
+
+    Periods needing less run with a bypass. The solver's Chen-LMTD area is
+    only used inside the optimisation, so reported areas agree across
+    objectives.
+    """
+
+    if not any(p.active for p in periods):
+        return 0.0
+    return max(p.required_area for p in periods)
+
+
+def _capital(area: float, unit, coeff, exponent) -> float:
+    if area <= 0.0:
+        return 0.0
+    return float(unit) + float(coeff) * area ** float(exponent)

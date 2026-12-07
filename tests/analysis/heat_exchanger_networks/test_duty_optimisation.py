@@ -29,6 +29,12 @@ from OpenPinch.analysis.heat_exchanger_networks.execution.fake_executor import (
 from OpenPinch.analysis.heat_exchanger_networks.models import (
     fixed_structure as fixed_model,
 )
+from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure import (
+    areas as fs_areas,
+)
+from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure import (
+    preprocessing as fs_preprocessing,
+)
 from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
     COOLER,
     HEATER,
@@ -540,7 +546,7 @@ def test_a_match_held_idle_in_a_period_idles_there_whatever_its_supplies() -> No
         recovery_dt=[[10.0], [10.0]],
     )
 
-    assert fixed_model._idle_recovery_periods(owner) == [[False], [True]]
+    assert fs_preprocessing._idle_recovery_periods(owner) == [[False], [True]]
 
 
 def test_exact_lmtd_and_chen_agree_closely() -> None:
@@ -1907,7 +1913,7 @@ def test_live_solver_area_with_a_stream_off_in_one_period() -> None:
 
 
 def test_numeric_unwraps_nested_solver_values() -> None:
-    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+    from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure.common import (
         _numeric,
     )
 
@@ -2440,7 +2446,7 @@ def test_the_retrofit_goal_reports_how_far_its_rating_outruns_verification() -> 
 
     period = model.recovery_results[0].periods[0]
     coefficient = 0.5  # h = 1 on both streams
-    factor = fixed_model._design_factor((100.0, 40.0, 2.0, None), coefficient)
+    factor = fs_areas._design_factor((100.0, 40.0, 2.0, None), coefficient)
     expected = (
         period.required_area
         * factor
@@ -2457,7 +2463,7 @@ def test_the_retrofit_goal_reports_how_far_its_rating_outruns_verification() -> 
         if not state.active or state.duty <= 0.0:
             continue
         theta_1, theta_2 = (max(float(t), 1e-6) for t in state.approach)
-        ratio = fixed_model.cube_root_lmtd(
+        ratio = fs_areas.cube_root_lmtd(
             theta_1, theta_2
         ) / hx.log_mean_temperature_difference(theta_1, theta_2)
         assert model.rating_allowances[("utility", index)] == pytest.approx(

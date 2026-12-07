@@ -13,7 +13,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import _slices
+from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure.postprocess import (
+    _slices,
+)
 from OpenPinch.analysis.heat_exchanger_networks.solver.piecewise import (
     PiecewiseThermalProfile,
 )
