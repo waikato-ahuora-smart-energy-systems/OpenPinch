@@ -818,8 +818,11 @@ Testing and CI
   helpers) moves to ``_problem/accessors/_design_site.py``, design bases
   (``design_basis`` and its helpers) to ``_design_basis.py`` and duty
   optimisation (``optimise_duties`` and the fit to every period) to
-  ``_design_duties.py``, with the helpers they share in
-  ``_design_common.py``; method names and behaviour are unchanged.
+  ``_design_duties.py`` and retrofit (``retrofit``,
+  ``retrofit_heat_pumps`` and the reading of hand-written networks, with
+  ``UtilityChoiceError``) to ``_design_retrofit.py``, with the helpers they
+  share in ``_design_common.py``; method names and behaviour are
+  unchanged.
 - Eighteen lazy (function-level) imports outside the heat exchanger network
   code move to their module's top: each imported a module that the file's
   own top-level imports already load, so deferring it saved nothing. A
