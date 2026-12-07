@@ -504,8 +504,11 @@ def _trimmed(run, scale: float):
     ``scale`` of their duty, each period and segment alike."""
     source = run.case.to_problem_json()
     for record in source["streams"]:
-        role = (record.get("heat_pump") or {}).get("role")
-        if role not in ("condenser", "evaporator"):
+        marked = record.get("heat_pump") or {}
+        if marked.get("machine") != run.record.machine or marked.get("role") not in (
+            "condenser",
+            "evaporator",
+        ):
             continue
         for part in (record, *(record.get("segments") or ())):
             flow = part.get("heat_flow")

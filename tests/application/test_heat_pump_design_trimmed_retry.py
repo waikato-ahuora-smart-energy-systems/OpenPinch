@@ -13,6 +13,8 @@ is designed once more with every condenser and evaporator stream trimmed by
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from OpenPinch import PinchProblem
@@ -62,6 +64,36 @@ def test_a_case_with_no_network_is_designed_again_with_the_machine_trimmed():
         {name: flow * scale for name, flow in full.items()}
     )
     assert _machine_flows(trimmed.case) == designed[1]
+
+
+def test_another_machines_streams_are_not_trimmed():
+    run = _run()
+    # A machine the problem already holds, under another name.
+    source = run.case.to_problem_json()
+    held = [
+        record
+        | {
+            "name": f"Old_{record['name']}",
+            "heat_pump": {**record["heat_pump"], "machine": "Old"},
+        }
+        for record in source["streams"]
+        if (record.get("heat_pump") or {}).get("machine") == "HP"
+    ]
+    source["streams"].extend(held)
+    run = replace(run, case=type(run.case)(source, project_name="basic"))
+    held_flows = {
+        name: flow for name, flow in _machine_flows(run.case).items() if "Old_" in name
+    }
+
+    def design(case, multiplier):
+        if case is run.case:
+            raise WorkflowContractError("no successful task outcomes")
+        return "view"
+
+    trimmed, _view = heat_pump_design._design_or_trimmed(design, run, 1.0)
+
+    flows = _machine_flows(trimmed.case)
+    assert {name: flows[name] for name in held_flows} == held_flows
 
 
 def test_the_trimmed_machine_is_recorded_and_priced_at_its_trimmed_size():
