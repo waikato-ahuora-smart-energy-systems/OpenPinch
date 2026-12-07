@@ -1153,19 +1153,25 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Turbine minimum efficiency", None,
         (
             "Lowest isentropic efficiency a turbine stage is given when its model "
-            "predicts less."
+            "predicts less. A fraction above 0: a value above 1 (a percentage) is "
+            "taken as 1 with a warning."
         ),
     ),
     "POWER_LOAD_FRACTION": FieldText(
         "Turbine load fraction", None,
         (
-            "Operating flow as a fraction of turbine capacity, used by the efficiency "
-            "models for part load."
+            "Operating flow as a fraction of turbine capacity. Only the Sun and "
+            "Smith model reads it; the Medina-Flores, Varbanov and fixed-efficiency "
+            "models ignore it. A fraction from 0 to 1: a larger value is taken as 1 "
+            "with a warning."
         ),
     ),
     "POWER_ETA_MECH": FieldText(
         "Turbine mechanical efficiency", None,
-        "Mechanical efficiency applied to turbine work.",
+        (
+            "Mechanical efficiency applied to turbine work. A fraction: a value "
+            "above 1 is taken as 1 with a warning."
+        ),
     ),
     "POWER_HIGH_P_COND_FLASH_ENABLED": FieldText(
         "Flash high-pressure condensate", None,

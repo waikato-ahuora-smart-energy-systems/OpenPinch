@@ -105,6 +105,9 @@ Key turbine assumptions are the option keys ``POWER_TURB_T_IN``,
 ``POWER_ETA_MECH``, and ``POWER_HIGH_P_COND_FLASH_ENABLED``. They are read at
 runtime from ``zone.config.power`` (for example ``zone.config.power.turb_t_in``).
 The turbine model is selected by the target method name, not by an option.
+``POWER_LOAD_FRACTION`` affects only the Sun and Smith model; the others ignore
+it. The efficiencies and the load fraction are fractions: a value above 1 (75
+for 75 %) is taken as 1 with a warning.
 
 Next Steps
 ----------

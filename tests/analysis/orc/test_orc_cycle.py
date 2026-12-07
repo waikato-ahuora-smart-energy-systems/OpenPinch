@@ -223,3 +223,15 @@ def test_a_tiny_superheat_still_solves(superheat):
 
     assert np.all(np.diff(T) < 0.0)
     assert share[-1] == pytest.approx(1.0)
+
+
+def test_an_unknown_working_fluid_is_named():
+    # Review finding 74 (G-UTIL-15, E-PKG-7): "NotAFluid" was reported as no
+    # fluid able to evaporate in the temperature window, without its name.
+    from OpenPinch.analysis.orc.search import OrcTargetingError
+
+    source = orc_heat_source_from_gcc(T_GCC, H_GCC)
+    inputs = OrcTargetInputs(fluids=("NotAFluid", "Isopentane"), max_multistart=1)
+
+    with pytest.raises(OrcTargetingError, match="NotAFluid"):
+        optimise_simulated_orc(source, inputs)

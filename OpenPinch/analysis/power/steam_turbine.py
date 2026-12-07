@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import Optional
 
 import numpy as np
@@ -15,7 +16,32 @@ __all__ = ["MultiStageSteamTurbine"]
 
 
 def _normalise_model_name(model: str | TurbineModel) -> str:
-    return model.value if isinstance(model, TurbineModel) else str(model)
+    """The model's name; an unknown one is refused (it returned the
+    efficiency floor, review finding 74)."""
+    name = model.value if isinstance(model, TurbineModel) else str(model)
+    known = [member.value for member in TurbineModel]
+    if name not in known:
+        raise ValueError(
+            f"Unknown turbine model {name!r}; the models are "
+            + ", ".join(repr(item) for item in known)
+            + "."
+        )
+    return name
+
+
+def _fraction(value: float, option: str) -> float:
+    """``value`` held to 0 to 1, with a warning when it was outside: a
+    percentage (75 for 0.75) was clamped to 1 silently (review finding 74)."""
+    number = float(value)
+    held = min(max(number, 0.0), 1.0)
+    if held != number:
+        warnings.warn(
+            f"{option} is {number:g}, outside 0 to 1 (a fraction, not a "
+            f"percentage); it is taken as {held:g}.",
+            UserWarning,
+            stacklevel=3,
+        )
+    return held
 
 
 def _apply_efficiency_limits(
@@ -481,9 +507,9 @@ class MultiStageSteamTurbine:
         model_name = _normalise_model_name(model)
         params = {
             "model": model_name,
-            "min_eff": min(max(float(min_eff), 0.0), 1.0),
-            "load_frac": min(max(float(load_frac), 0.0), 1.0),
-            "mech_eff": min(max(float(mech_eff), 0.0), 1.0),
+            "min_eff": _fraction(min_eff, "POWER_MIN_EFF"),
+            "load_frac": _fraction(load_frac, "POWER_LOAD_FRACTION"),
+            "mech_eff": _fraction(mech_eff, "POWER_ETA_MECH"),
             "is_high_p_cond_flash": bool(is_high_p_cond_flash),
         }
 

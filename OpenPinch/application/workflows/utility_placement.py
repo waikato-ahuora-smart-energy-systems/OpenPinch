@@ -727,6 +727,28 @@ def _extract_period(
     )
 
 
+def _process_extremes(periods) -> tuple[float, float]:
+    """The hottest and coldest process stream temperatures (degC) over the
+    periods. The fallback utilities sit beyond these, not beyond the case's
+    utilities, which the real temperature grid also holds (review finding
+    74: on the Almond zone the fallback HU was HPS 180 + 50 = 230 C where the
+    process tops out at 160 C). A period with no process slices falls back to
+    its temperature grid."""
+    temperatures = [
+        temperature - C_to_K
+        for period in periods
+        for item in period.snapshot.entropy_slices
+        for temperature in (item.temperature_in_kelvin, item.temperature_out_kelvin)
+    ]
+    if not temperatures:
+        temperatures = [
+            temperature
+            for period in periods
+            for temperature in period.snapshot.real_temperatures
+        ]
+    return max(temperatures), min(temperatures)
+
+
 def build_problem_placement_context(
     problem: "PinchProblem",
     request: UtilityPlacementRequest,
@@ -743,16 +765,9 @@ def build_problem_placement_context(
         for period_id in period_ids
     )
     fallback_span = normalized.options.default_isothermal_span.value
-    fallback_hot_target = (
-        max(max(period.snapshot.real_temperatures) for period in periods)
-        + _FALLBACK_TEMPERATURE_MARGIN
-        - fallback_span
-    )
-    fallback_cold_target = (
-        min(min(period.snapshot.real_temperatures) for period in periods)
-        - _FALLBACK_TEMPERATURE_MARGIN
-        + fallback_span
-    )
+    hottest, coldest = _process_extremes(periods)
+    fallback_hot_target = hottest + _FALLBACK_TEMPERATURE_MARGIN - fallback_span
+    fallback_cold_target = coldest - _FALLBACK_TEMPERATURE_MARGIN + fallback_span
     periods = tuple(
         period.model_copy(
             update={

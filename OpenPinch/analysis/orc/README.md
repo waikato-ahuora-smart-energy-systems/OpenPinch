@@ -17,6 +17,8 @@ Targets an organic Rankine cycle (ORC) that takes the process surplus below the 
 - Subdirectories: none.
 
 ## Invariants
+- A simulated ORC refuses an unknown working fluid by name (`OrcTargetingError`) before any search, rather than report that no fluid can evaporate in the window. [simulated.py:optimise_simulated_orc, _is_known_fluid]
+- When every cold utility starts at or above `ORC_T_COND`, so none could take the condenser's heat, the target raises a `UserWarning` naming `ORC_T_COND`; the target is still computed. [service.py:_warn_condenser_below_cold_utilities]
 - Units: heat in kW, temperatures in degC, capital in $, costs in $/y; `capital_recovery_factor` is 1/y and is zero when `COSTING_ORC_CAPITAL_RECOVERY_ENABLED` is disabled. [inputs.py:OrcTargetInputs] [service.py:orc_target_inputs]
 - `OrcTargetInputs` rejects fewer than one stage, `eta_ii` outside (0, 1], `load_fraction` outside [0, 1], no fluids, and negative `dt_cont`, `min_lift`, `dt_phase_change`, `annual_hours` or `max_superheat`. [inputs.py:OrcTargetInputs.__post_init__]
 - `OrcHeatSource` temperatures must not rise, and heat is clamped at zero. [profile.py:OrcHeatSource.__post_init__]

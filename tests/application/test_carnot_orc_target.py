@@ -188,3 +188,78 @@ def test_orc_graphs_show_the_gcc_and_net_loads_with_the_orc():
         graph = plot(return_graph_data=True)
         assert graph["type"] == kind.value
         assert graph["segments"]
+
+
+@pytest.mark.process_pools
+def test_a_condenser_colder_than_every_cold_utility_is_warned():
+    # Review finding 74 (G-UTIL-14): with the only cold utility at 40 to
+    # 50 C, condensing at 30 C was accepted silently and gave the same result
+    # as cooling water at 15 C; nothing on the site can take that heat.
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "Hot",
+                    "t_supply": 250.0,
+                    "t_target": 60.0,
+                    "heat_flow": 20000.0,
+                },
+                {
+                    "zone": "Site",
+                    "name": "Cold",
+                    "t_supply": 20.0,
+                    "t_target": 200.0,
+                    "heat_flow": 5000.0,
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 270.0, "t_target": 269.9},
+                {"name": "Tower", "type": "Cold", "t_supply": 40.0, "t_target": 50.0},
+            ],
+        },
+        project_name="Site",
+    )
+
+    with pytest.warns(UserWarning, match="ORC_T_COND"):
+        problem.target.carnot_orc(stages=1, maximum_iterations=20)
+
+
+@pytest.mark.process_pools
+def test_the_condenser_check_reads_a_multiperiod_cold_utility_for_its_period():
+    # Codex review of #688: a cold utility with per-period temperatures made
+    # the condenser check convert a multiperiod Value to one float and fail.
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "Hot",
+                    "t_supply": 250.0,
+                    "t_target": 60.0,
+                    "heat_flow": 20000.0,
+                },
+                {
+                    "zone": "Site",
+                    "name": "Cold",
+                    "t_supply": 20.0,
+                    "t_target": 200.0,
+                    "heat_flow": 5000.0,
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 270.0, "t_target": 269.9},
+                {
+                    "name": "Tower",
+                    "type": "Cold",
+                    "t_supply": {"values": [40.0, 15.0], "unit": "degC"},
+                    "t_target": {"values": [50.0, 25.0], "unit": "degC"},
+                },
+            ],
+            "options": {"PROBLEM_PERIOD_IDS": ["summer", "winter"]},
+        },
+        project_name="Site",
+    )
+
+    with pytest.warns(UserWarning, match="ORC_T_COND"):
+        problem.target.carnot_orc(stages=1, maximum_iterations=20, period_id="summer")

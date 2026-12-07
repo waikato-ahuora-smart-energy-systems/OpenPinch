@@ -231,6 +231,24 @@ def test_validate_configuration_option_value_rejects_non_fixture_edges(
         meta.validate_configuration_option_value(name, value)
 
 
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("POWER_TURB_P_IN", 0.0, "greater than 0"),
+        ("POWER_MIN_EFF", 0.0, "greater than 0"),
+        ("ORC_FLUIDS", [], "at least one"),
+        ("ORC_T_COND", -300.0, "absolute zero"),
+    ],
+)
+def test_power_and_orc_options_without_a_meaning_are_refused(name, value, message):
+    # Review finding 74 (E-PKG-7, E-PKG-8, G-UTIL-14): a 0 bar inlet or a
+    # zero efficiency floor gave no work target and no error; an empty fluid
+    # list failed later with a bare ValueError; a condenser at -300 C gave a
+    # Carnot factor of 1.093.
+    with pytest.raises(ValueError, match=message):
+        meta.validate_configuration_option_value(name, value)
+
+
 def test_validate_configuration_options_applies_hpr_load_cross_field_rules():
     assert meta.validate_configuration_options(
         {"HPR_LOAD_MODE": "duty", "HPR_LOAD_DUTY": 12.0}

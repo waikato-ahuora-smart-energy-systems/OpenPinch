@@ -15,6 +15,7 @@ from OpenPinch.contracts.utility_placement import (
     QuantityValue,
     ThermodynamicCostBreakdown,
     UtilityPlacementRequest,
+    UtilitySide,
 )
 from OpenPinch.domain.configuration import C_to_K
 
@@ -266,26 +267,47 @@ def _utility_entropy(allocation: PlacementPeriodAllocation) -> float:
     )
 
 
+def _process_entropy(period: PlacementPeriodInput) -> float:
+    """The process streams' own entropy change: cooling is negative, heating
+    positive, an isothermal slice by its side."""
+    return math.fsum(
+        (-1.0 if item.side is UtilitySide.HOT else 1.0)
+        * abs(
+            stream_entropy_change(
+                item.available_duty,
+                item.temperature_in_kelvin,
+                item.temperature_out_kelvin,
+            )
+        )
+        for item in period.snapshot.entropy_slices
+    )
+
+
 def evaluate_thermodynamic_cost(
     *,
     request: UtilityPlacementRequest,
     period: PlacementPeriodInput,
     allocation: PlacementPeriodAllocation,
 ) -> ThermodynamicCostBreakdown:
-    """Evaluate physical entropy generation from balanced composite curves."""
+    """Evaluate physical entropy generation on the process streams."""
     hot_temperature, hot_heat, cold_temperature, cold_heat = _balanced_composite_curves(
         period, allocation
     )
-    _, _, generation = balanced_composite_entropy_generation(
+    # The balanced composite (the stored process curves plus the placed
+    # utilities) checks the second law: it raises on negative generation.
+    balanced_composite_entropy_generation(
         hot_temperatures_celsius=hot_temperature,
         hot_heat_loads=hot_heat,
         cold_temperatures_celsius=cold_temperature,
         cold_heat_loads=cold_heat,
     )
-    # Generation is taken over the process net loads plus the placed
-    # utilities, so the process share is on that same net-load basis.
+    # The reported figures are on the process streams at every scope: at
+    # Total Site the stored curves are the pocket-free net load at shifted
+    # temperatures, 0.288 against 0.823 kW/K for one plant (review finding
+    # 74). Entropy is a state function, so each stream's own change is exact.
     utility_entropy = _utility_entropy(allocation)
-    process_entropy = generation - utility_entropy
+    process_entropy = _process_entropy(period)
+    generation = process_entropy + utility_entropy
     exergy = period.ambient_temperature_kelvin * generation
     units = request.units
     return ThermodynamicCostBreakdown(
