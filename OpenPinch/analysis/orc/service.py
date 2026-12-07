@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import warnings
 from copy import deepcopy
+from dataclasses import replace
 
 import numpy as np
 
@@ -102,24 +103,30 @@ def compute_direct_orc_target(
         np.asarray(pt[ProblemTableLabel.H_NET_A], dtype=float),
         tol=tol,
     )
-    if source is None:
+    shared_over_periods = _shared_over_periods(zone)
+    if source is None and not shared_over_periods:
         return None
     inputs = orc_target_inputs(zone.config, args)
     _warn_condenser_below_cold_utilities(
         base_target.cold_utilities, inputs.T_cond, period_idx=idx
     )
     model = str(zone.config.orc.model)
-    if _shared_over_periods(zone):
+    if shared_over_periods:
         if model != "carnot":
             raise NotImplementedError(
                 "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED designs a shared Carnot "
                 "ORC; the simulated ORC is designed period by period."
             )
-        shared = optimise_shared_carnot_orc(_shared_periods(zone, args), inputs)
+        periods = _shared_periods(zone, args)
+        if not periods:
+            return None
+        shared = optimise_shared_carnot_orc(periods, inputs)
         selected = period_id if period_id is not None else _period_id_at(zone, idx)
-        result = OrcSearchResult(
-            design=shared.operation[selected], costs=shared.costs, x=shared.x
-        )
+        # A period with no surplus runs the installed machine idle: it keeps
+        # its row, with the machine's capital and the year's cost (Codex
+        # review of #689).
+        design = shared.operation.get(selected) or _idle(shared.design)
+        result = OrcSearchResult(design=design, costs=shared.costs, x=shared.x)
     elif model == "carnot":
         result = optimise_carnot_orc(source, inputs)
     elif model == "simulated":
@@ -154,6 +161,12 @@ def compute_direct_orc_target(
             **_orc_summary(result, model=model),
         }
     )
+
+
+def _idle(installed: OrcDesign) -> OrcDesign:
+    """The installed machine taking no heat and making no power."""
+    zero = tuple(0.0 for _ in installed.Q_in)
+    return replace(installed, Q_in=zero, W_net=zero)
 
 
 def _shared_over_periods(zone: Zone) -> bool:
