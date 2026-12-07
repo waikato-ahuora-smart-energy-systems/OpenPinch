@@ -32,7 +32,7 @@ from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
 from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
 )
-from OpenPinch.application._problem.accessors.design import (
+from OpenPinch.application._problem.output.design_view import (
     HeatExchangerNetworkDesignView,
 )
 from OpenPinch.contracts.synthesis.result import HeatExchangerNetworkSynthesisResult

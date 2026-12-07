@@ -37,12 +37,14 @@ from ..presentation.configuration import configuration_field_metadata
 from ..presentation.reporting.hpr import hpr_failure_summary
 from ..presentation.reporting.results import serialize_target
 from ._problem.accessors.design import (
-    HeatExchangerNetworkDesignView,
     UtilityChoiceError,
 )
 from ._problem.input.validation import (
     InputValidationWarning,
     load_failure_report,
+)
+from ._problem.output.design_view import (
+    HeatExchangerNetworkDesignView,
 )
 from .problem import PinchProblem
 from .workspace import PinchWorkspace

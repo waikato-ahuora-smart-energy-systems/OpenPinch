@@ -17,9 +17,11 @@ from OpenPinch.adapters.io.problem_sources import load_packaged_sample_case
 from OpenPinch.application import commands
 from OpenPinch.application._problem.accessors.design import (
     DesignAccessor,
-    HeatExchangerNetworkDesignView,
 )
 from OpenPinch.application._problem.accessors.target import TargetAccessor
+from OpenPinch.application._problem.output.design_view import (
+    HeatExchangerNetworkDesignView,
+)
 from OpenPinch.application.commands import run_command, run_command_json
 from OpenPinch.application.problem import PinchProblem
 from OpenPinch.contracts.hpr import (

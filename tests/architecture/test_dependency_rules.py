@@ -464,6 +464,16 @@ def test_application_use_cases_have_concrete_application_owners() -> None:
     assert not (PACKAGE_DIR / "classes" / "_pinch_workspace").exists()
 
 
+def test_the_design_view_lives_beside_the_problem_outputs() -> None:
+    # Package review step 11: the result view leaves the 3,000-line design
+    # accessor for the problem's output package.
+    view = importlib.import_module(
+        "OpenPinch.application._problem.output.design_view"
+    ).HeatExchangerNetworkDesignView
+
+    assert view.__module__ == "OpenPinch.application._problem.output.design_view"
+
+
 def test_presentation_helpers_have_concrete_owners() -> None:
     assert not (PACKAGE_DIR / "streamlit_webviewer").exists()
     assert not (PACKAGE_DIR / "services" / "network_grid_diagram").exists()

@@ -10,11 +10,13 @@ import pytest
 from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.application._problem.accessors.design import (
     DesignAccessor,
-    HeatExchangerNetworkDesignView,
 )
 from OpenPinch.application._problem.accessors.target import (
     AllPeriodsTargetAccessor,
     TargetAccessor,
+)
+from OpenPinch.application._problem.output.design_view import (
+    HeatExchangerNetworkDesignView,
 )
 from OpenPinch.resources import read_sample_case
 
