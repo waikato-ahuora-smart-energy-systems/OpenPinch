@@ -21,6 +21,7 @@ from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
 from OpenPinch.application import heat_pump_design
 from tests.application.heat_pump_stream_cases import basic_source
+from tests.application.test_heat_pump_stream_case_air_source import _short_of_heat
 
 pytestmark = pytest.mark.carnot_lift_unlimited
 
@@ -94,6 +95,36 @@ def test_another_machines_streams_are_not_trimmed():
 
     flows = _machine_flows(trimmed.case)
     assert {name: flows[name] for name in held_flows} == held_flows
+
+
+def test_the_air_an_evaporator_draws_on_is_trimmed_with_it():
+    # The air may only heat evaporators: at its full duty it would hold more
+    # heat than a trimmed evaporator takes.
+    run = heat_pump_design.heat_pump_design_case(
+        _short_of_heat(),
+        1.0,
+        load={"fraction": 1.0},
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 1},
+    )
+
+    def air(case):
+        (record,) = [
+            record
+            for record in case.to_problem_json()["streams"]
+            if (record.get("heat_pump") or {}).get("role") == "ambient_source"
+        ]
+        return record["heat_flow"]["value"]
+
+    def design(case, multiplier):
+        if case is run.case:
+            raise WorkflowContractError("no successful task outcomes")
+        return "view"
+
+    trimmed, _view = heat_pump_design._design_or_trimmed(design, run, 1.0)
+
+    scale = 1.0 - heat_pump_design.HEAT_PUMP_TRIM
+    assert air(trimmed.case) == pytest.approx(air(run.case) * scale, rel=1e-12)
 
 
 def test_the_trimmed_machine_is_recorded_and_priced_at_its_trimmed_size():

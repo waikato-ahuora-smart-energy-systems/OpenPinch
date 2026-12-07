@@ -54,8 +54,9 @@ Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 - A heat pump design case with no network is designed once more with the
-  machine at 0.9999 of its size (``HEAT_PUMP_TRIM``): its condenser and
-  evaporator streams, and its record's duties, work and costs, scaled alike.
+  machine at 0.9999 of its size (``HEAT_PUMP_TRIM``): its condenser,
+  evaporator and ambient source streams, and its record's duties, work and
+  costs, scaled alike; another machine's streams are left as they are.
   A level that condenses over 0.01 K can sit on the case's pinch and close
   a pocket of the grand composite curve to within a watt, which no pinch
   design side could solve at any stage count: on ``basic_pinch`` with a
