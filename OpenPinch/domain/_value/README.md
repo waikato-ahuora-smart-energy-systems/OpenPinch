@@ -12,6 +12,7 @@ Private helpers behind `OpenPinch.domain.value.Value`: unit-text normalisation w
 - Unit text is at most 64 characters, products and ratios of names and numbers, with one power of at most two digits per name or group and at most two levels of parentheses. [units.py:check_unit_text]
 - Period weights are finite, non-negative and sum to a positive value, and their length must equal the period count. [units.py:validate_weights]
 - Unit spellings: `$` becomes `USD`, `-` and `fraction` become dimensionless, per-year suffixes become `/year`. [units.py:normalise_unit_text]
+- A unit text the registry divides by zero when it evaluates its numbers (`"1/0"`) raises `ValueError` naming it from `unit_object` and `unit_from_normalised`, as any other invalid unit does, so input validation reports it on its field. [units.py:unit_object]
 
 ## Side Effects
 - `normalise_unit_text` and `format_units` are memoised with `functools.lru_cache` (256 entries each). [units.py:normalise_unit_text] [units.py:format_units]
