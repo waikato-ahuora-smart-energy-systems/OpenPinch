@@ -834,6 +834,12 @@ Testing and CI
   ``from ...models.fixed_structure import FixedStructureSpec`` works as
   before. Its private helpers are imported from their new modules. The
   Couenne models are byte for byte the same.
+- The pinch design side and the stage-wise model build their recovery
+  duties, stage temperatures and big-M switches with shared builders in
+  ``models/_base/superstructure.py`` (``create_recovery_duty_grid``,
+  ``create_stream_temperature_grids``, ``set_match_switch_equations``), not
+  two copies (package review step 15); each model's differences are
+  arguments. The Couenne models are byte for byte the same.
 - Eighteen lazy (function-level) imports outside the heat exchanger network
   code move to their module's top: each imported a module that the file's
   own top-level imports already load, so deferring it saved nothing. A
