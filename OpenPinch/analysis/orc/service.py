@@ -17,6 +17,7 @@ from ...domain.configuration import Configuration, tol
 from ...domain.enums import GraphType, ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
 from ...domain.targets import DirectOrcTarget
+from ...domain.value_resolution import get_period_value
 from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor
 from ..numerics import get_period_index
@@ -101,7 +102,9 @@ def compute_direct_orc_target(
     if source is None:
         return None
     inputs = orc_target_inputs(zone.config, args)
-    _warn_condenser_below_cold_utilities(base_target.cold_utilities, inputs.T_cond)
+    _warn_condenser_below_cold_utilities(
+        base_target.cold_utilities, inputs.T_cond, period_idx=idx
+    )
     model = str(zone.config.orc.model)
     if model == "carnot":
         result = optimise_carnot_orc(source, inputs)
@@ -139,11 +142,17 @@ def compute_direct_orc_target(
     )
 
 
-def _warn_condenser_below_cold_utilities(cold_utilities, T_cond: float) -> None:
+def _warn_condenser_below_cold_utilities(
+    cold_utilities, T_cond: float, *, period_idx: int
+) -> None:
     """Warn when no cold utility starts below the ORC's condensing
     temperature: nothing on the site could take its condenser's heat, yet the
     target was the same as with cooling water (review finding 74)."""
-    supplies = [float(utility.supply_temperature) for utility in cold_utilities]
+    # Each supply in the period targeted: a utility may vary by period.
+    supplies = [
+        get_period_value(utility.supply_temperature, period_idx=period_idx)
+        for utility in cold_utilities
+    ]
     if supplies and min(supplies) >= T_cond:
         warnings.warn(
             f"The ORC condenses at {T_cond:g} degC (ORC_T_COND) but every cold "
