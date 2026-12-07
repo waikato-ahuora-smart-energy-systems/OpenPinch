@@ -90,10 +90,14 @@ class InternalHeatExchangerNetworkProblem:
     # ``pdm_variants``.
     heuristic_network_limit: int = 0
     heuristic_report: dict[str, Any] = field(default_factory=dict, init=False)
-    # Staged heaters and coolers, with PDM sides holding each utility level
-    # at its target (``_stagewise/staged_utilities.py``). A stage-wise task
-    # also takes them on when its parent's network has them.
+    # Staged heaters and coolers, utilities in series between the stages
+    # (``_stagewise/staged_utilities.py``). A stage-wise task also takes them
+    # on when its parent's network has them.
     staged_utilities: bool = False
+    # PDM with staged utilities: each side holds each utility level at its
+    # target (placement by temperature). Off, the sides' utility cost decides
+    # each staged duty (placement by price).
+    hold_utility_levels: bool = False
     # With levels held, slice sliding utilities into slices in series
     # (``../solver/utility_slices.py``); off, each heater or cooler runs its
     # utility over the whole range.
@@ -165,6 +169,8 @@ class InternalHeatExchangerNetworkProblem:
             getattr(self.parent, "case", None), "staged_utilities", False
         ):
             self.args["staged_utilities"] = True
+        if self.hold_utility_levels and self.framework == "PDM":
+            self.args["hold_utility_levels"] = True
         if self.site_processes is not None and self.framework != "PDM":
             targets, groups = site_level_targets(
                 self.solver_arrays,
@@ -224,7 +230,7 @@ class InternalHeatExchangerNetworkProblem:
             return
         if not (
             self.framework == "PDM"
-            and self.staged_utilities
+            and self.hold_utility_levels
             and self.pinch_decompositions
         ):
             return
@@ -268,7 +274,7 @@ class InternalHeatExchangerNetworkProblem:
             sliced = with_utility_slices(self.solver_arrays, like=parent_arrays)
         elif (
             (self.framework == "PDM" or self.site_processes is not None)
-            and self.staged_utilities
+            and self.hold_utility_levels
             and self.utility_slicing
         ):
             sliced = with_utility_slices(self.solver_arrays)
@@ -595,6 +601,7 @@ class InternalHeatExchangerNetworkProblem:
         args = dict(self.args)
         if name in getattr(self, "_sides_without_levels", ()):
             args.pop("staged_utilities", None)
+            args.pop("hold_utility_levels", None)
         return args
 
     def _drop_levels(self, name: str) -> None:
@@ -613,7 +620,7 @@ class InternalHeatExchangerNetworkProblem:
         by price, and later sides for it (fewest units, variants) follow.
         """
 
-        if side.mSuccess == 1 or not getattr(side, "staged_utilities", False):
+        if side.mSuccess == 1 or not getattr(side, "hold_utility_levels", False):
             return side
         logger.warning(
             "[%s] The %s pinch side cannot hold its utility levels at their "
@@ -928,7 +935,7 @@ class InternalHeatExchangerNetworkProblem:
             realised = self._realise_proposals(
                 name, proposals, alternates, report, deadline
             )
-            if not realised and self._side_args(name).get("staged_utilities"):
+            if not realised and self._side_args(name).get("hold_utility_levels"):
                 logger.warning(
                     "[%s] No %s pinch side proposal holds the utility levels "
                     "at their targets; they are realised without them, "
@@ -1006,7 +1013,7 @@ class InternalHeatExchangerNetworkProblem:
         drops its levels.
         """
 
-        holding = bool(self._side_args(name).get("staged_utilities"))
+        holding = bool(self._side_args(name).get("hold_utility_levels"))
         realised = []
         first_by_topology: dict[tuple, Any] = {}
         tried_late = False
@@ -1053,9 +1060,11 @@ class InternalHeatExchangerNetworkProblem:
     def _realise_side(self, name: str, proposal, rank: int):
         """Solve one side proposal, or return ``None`` if it cannot be.
 
-        A side holding its utility levels is solved with each level at its
-        target; failing that, within ``LOAD_FRACTION_TOLERANCE`` of it, the
-        fraction of a load the proposal counts as met.
+        A side with staged heaters and coolers gets one more, empty, stage at
+        its pinch end, where a level nearest the pinch can serve. A side
+        holding its utility levels is solved with each level at its target;
+        failing that, within ``LOAD_FRACTION_TOLERANCE`` of it, the fraction
+        of a load the proposal counts as met.
         """
 
         from ..heuristic.enumeration import LOAD_FRACTION_TOLERANCE
@@ -1069,8 +1078,10 @@ class InternalHeatExchangerNetworkProblem:
             cold_utilities=template.NCU,
         )
         bands: list[dict] = [{}]
-        if self._side_args(name).get("staged_utilities"):
+        side_args = self._side_args(name)
+        if side_args.get("staged_utilities"):
             stages, restriction = _with_pinch_end_stage(name, stages, restriction)
+        if side_args.get("hold_utility_levels"):
             bands.append({"level_band": LOAD_FRACTION_TOLERANCE})
         for band in bands:
             side = self._solved_side(name, rank, stages, restriction, band)

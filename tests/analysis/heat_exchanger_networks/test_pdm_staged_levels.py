@@ -2,8 +2,8 @@
 
 With ``staged_utilities`` a side offers heaters and coolers between its
 stages, with one more stage than it would have, so a level can serve the
-pinch end, and holds each utility's duty at the duty targeting gives it,
-whatever the prices.
+pinch end; with ``hold_utility_levels`` too it holds each utility's duty at
+the duty targeting gives it, whatever the prices.
 """
 
 from __future__ import annotations
@@ -127,7 +127,11 @@ def _side(problem: PinchProblem, location: str, *, staged_utilities: bool):
             problem, D_TMIN, pinch_location=location
         ),
         stage_selection="automated",
-        **({"staged_utilities": True} if staged_utilities else {}),
+        **(
+            {"staged_utilities": True, "hold_utility_levels": True}
+            if staged_utilities
+            else {}
+        ),
     )
     model.optimise(False)
     assert model.mSuccess == 1
@@ -243,6 +247,7 @@ def _pdm_network(problem: PinchProblem, **kwargs):
             for location in ("above", "below")
         },
         staged_utilities=True,
+        hold_utility_levels=True,
         **kwargs,
     )
     case = pdm.get_solution(print_output=False)
@@ -307,6 +312,7 @@ def test_a_stage_wise_task_takes_on_its_pdm_parents_staged_units():
             for location in ("above", "below")
         },
         staged_utilities=True,
+        hold_utility_levels=True,
     )
     assert pdm.get_solution(print_output=False) is not None
     tdm = InternalHeatExchangerNetworkProblem(
@@ -462,6 +468,7 @@ def test_a_side_that_cannot_hold_its_levels_falls_back_with_a_warning(caplog):
         minimisation_goal="total utility",
         pinch_decompositions=decompositions,
         staged_utilities=True,
+        hold_utility_levels=True,
     )
 
     with caplog.at_level("WARNING"):
@@ -501,6 +508,7 @@ def test_an_amalgamated_mid_temperature_without_a_staged_unit_is_the_boundarys()
             for location in ("above", "below")
         },
         staged_utilities=True,
+        hold_utility_levels=True,
     )
     case = pdm.get_solution(print_output=False)
 
@@ -609,8 +617,9 @@ def test_the_workflow_places_utilities_by_temperature_or_by_price(
     placement, site, held
 ):
     """By temperature, the pinch design holds each level at its target; by
-    price, it picks the levels by cost. Unset, a design covering one process
-    zone goes by price and one covering a site's processes by temperature."""
+    price, it picks the levels by cost. Either way a stream may take
+    utilities in series. Unset, a design covering one process zone goes by
+    price and one covering a site's processes by temperature."""
     from OpenPinch.analysis.heat_exchanger_networks.execution.executor import (
         LocalSynthesisExecutor,
     )
@@ -631,7 +640,8 @@ def test_the_workflow_places_utilities_by_temperature_or_by_price(
         task, problem=problem, parent_outcomes={}
     )
 
-    assert built.staged_utilities is held
+    assert built.staged_utilities
+    assert built.hold_utility_levels is held
 
 
 def test_a_level_held_network_records_the_level_targets():
@@ -655,7 +665,7 @@ def test_past_the_heuristic_time_limit_a_side_stops_trying_its_levels(
     realise_side = InternalHeatExchangerNetworkProblem._realise_side
 
     def levels_never_hold(self, name, proposal, rank):
-        holding = bool(self._side_args(name).get("staged_utilities"))
+        holding = bool(self._side_args(name).get("hold_utility_levels"))
         tried.append(holding)
         return None if holding else realise_side(self, name, proposal, rank)
 

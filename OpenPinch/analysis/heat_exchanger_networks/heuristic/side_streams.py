@@ -153,7 +153,7 @@ class PinchSide:
 def pinch_side(model) -> PinchSide:
     """Read a set-up (unsolved) ``PinchDecompModel``'s decision data.
 
-    A side that holds its utility levels (``staged_utilities``) also lists
+    A side that holds its utility levels (``hold_utility_levels``) also lists
     each level with a target as a stream of the side's utility kind, after
     the process streams (index ``I + u`` hot, ``J + u`` cold), so the design
     must place its duty like any must stream's.
@@ -220,7 +220,7 @@ def _level_streams(model, weights) -> tuple[SideStream, ...]:
     below), its load the level's targeted duty in each period.
     """
 
-    if not getattr(model, "staged_utilities", False):
+    if not getattr(model, "hold_utility_levels", False):
         return ()
     hot = model.pinch_loc == "above"
     count = int(model.NHU if hot else model.NCU)
@@ -276,7 +276,7 @@ def _level_approach(model, period: int, above: bool):
     """The pair approaches ``[hot][cold]`` with the levels' rows or columns."""
 
     rows = [[float(value) for value in row] for row in model.dT_r_period[period]]
-    if not getattr(model, "staged_utilities", False):
+    if not getattr(model, "hold_utility_levels", False):
         return tuple(tuple(row) for row in rows)
     if above:
         rows += [

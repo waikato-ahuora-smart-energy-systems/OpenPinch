@@ -538,7 +538,15 @@ class LocalSynthesisExecutor:
                 if is_heuristic
                 else 0
             ),
+            # Utilities in series on a stream end under either placement;
+            # by temperature the pinch design sides also hold each level at
+            # its target, by price their utility cost decides each duty.
             staged_utilities=site_processes is not None
+            or (
+                decompositions is not None
+                and _has_utility_levels(decompositions["above"])
+            ),
+            hold_utility_levels=site_processes is not None
             or (
                 decompositions is not None
                 and _utility_placement(problem) == "temperature"

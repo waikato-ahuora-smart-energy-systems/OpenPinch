@@ -149,6 +149,7 @@ def _pdm(problem, **kwargs):
             for location in ("above", "below")
         },
         staged_utilities=True,
+        hold_utility_levels=True,
         **kwargs,
     )
 

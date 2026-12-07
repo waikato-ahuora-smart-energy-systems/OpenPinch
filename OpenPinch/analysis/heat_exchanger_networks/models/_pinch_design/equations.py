@@ -368,7 +368,7 @@ def _set_utility_target(owner, side: str, targets) -> None:
             - targets[n]
             >= 0.0
         )
-    if getattr(owner, "staged_utilities", False):
+    if getattr(owner, "hold_utility_levels", False):
         _set_level_targets(owner, side)
 
 
@@ -472,7 +472,7 @@ def set_obj(owner) -> None:
         )
     else:
         _link_units_to_duty(owner)
-        if getattr(owner, "staged_utilities", False):
+        if getattr(owner, "hold_utility_levels", False):
             # Fewer units must not move duty between levels.
             _set_level_targets(owner, "hot" if owner.pinch_loc == "above" else "cold")
         if choice and owner.utility_cost_cap is not None:

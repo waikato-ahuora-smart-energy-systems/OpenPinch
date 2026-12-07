@@ -185,7 +185,8 @@ finished by the cheapest utility that reaches its target. In
   into slices that run in series.
 - The pinch design method solves each side of the pinch at its utility
   target. With ``HENS_UTILITY_PLACEMENT: "price"`` a side with a choice of
-  utilities prefers the cheaper ones; with ``"temperature"`` each utility
+  utilities prefers the cheaper ones, in series on a stream where that is
+  cheaper; with ``"temperature"`` each utility
   level carries the duty targeting gives it. Heuristic networks and the extra MILP networks keep those targets.
   A side on which no design can hold the levels at their targets is
   designed without them, choosing levels by price, and a ``UserWarning``
@@ -452,7 +453,9 @@ synthesis shares duty between the levels. ``"temperature"`` places utility
 as targeting does, as a site design needs: the least valuable (lowest
 exergy) level serves first, and the pinch design holds each level at the
 duty targeting gives it. ``"price"`` lets the pinch design choose the levels
-by utility cost, as an isolated process would. ``"auto"`` (the default) is
+by utility cost, as an isolated process would: a stream may still take one
+utility after another, cooling water and then chilled water for example, and
+price decides each duty. ``"auto"`` (the default) is
 ``"price"`` when the design covers one process zone, for example
 ``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process,
 and ``"temperature"`` when it covers more than one. A utility whose temperature slides,
