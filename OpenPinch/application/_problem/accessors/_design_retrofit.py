@@ -12,6 +12,8 @@ from ..arguments import (
     temporary_zone_configuration,
 )
 from ._design_common import (
+    _HAND_WRITTEN_AREA_TOLERANCE,
+    _records_no_rule,
     _refuse_site_network,
 )
 
@@ -190,7 +192,7 @@ class _RetrofitDesign:
         max_modifications: int = 3,
         beam_width: int = 3,
         new_match_candidates: int = 4,
-        area_tolerance: float = 0.02,
+        area_tolerance: float | None = None,
         max_added_area_fraction: float | None = None,
         min_approach_temperature: float | None = None,
         new_unit_cost: float | None = None,
@@ -438,6 +440,13 @@ class _RetrofitDesign:
                 )
         existing = self._network_argument(existing)
         _refuse_site_network(existing, "retrofit")
+        if area_tolerance is None:
+            # A designed network's areas are exact, so it is rated at its
+            # design point; hand-written areas come rounded from elsewhere
+            # (review finding 76, decided 2026-12-07).
+            area_tolerance = (
+                _HAND_WRITTEN_AREA_TOLERANCE if _records_no_rule(existing) else 0.0
+            )
         # The approach the network records: the floor it was solved at, or
         # the multiplier it was designed at (times its approach share for an
         # evolved one); a network that records neither has a multiplier of
@@ -574,6 +583,10 @@ class _RetrofitDesign:
                         isolated.master_zone.config.hens.retrofit_loops
                     ),
                     heat_recovery_loop_cost=float(heat_recovery_loop_cost),
+                    # A heat pump step keeps to the cap a design keeps to.
+                    heat_pump_stream_exchangers=int(
+                        isolated.master_zone.config.hens.heat_pump_stream_exchangers
+                    ),
                     utility_switch_cost=(
                         None
                         if utility_switch_cost is None

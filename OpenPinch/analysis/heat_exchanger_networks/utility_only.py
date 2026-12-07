@@ -11,7 +11,7 @@ several levels has utility exchangers in series, the least valuable first.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from time import perf_counter
 
@@ -92,10 +92,182 @@ class _Side:
         )
 
 
+def checked_given_network(
+    problem: PreparedProblem,
+    network: HeatExchangerNetwork,
+    *,
+    area_tolerance: float = 0.0,
+    max_hot_utility: float | None = None,
+    max_cold_utility: float | None = None,
+    min_approach_temperature: float | None = None,
+    exchanger_approach_temperatures: Mapping[str, float] | None = None,
+) -> tuple[HeatExchangerNetwork, tuple[str, ...]]:
+    """``network``, a one-sided problem's, checked against ``problem``.
+
+    With nothing to recover, its duties are the problem's own: its utility
+    network (``utility_only_network``) is the reference. ``network`` must
+    have its exchangers (by kind and streams), with their duties in every
+    period, and each installed area, widened by ``area_tolerance``, must
+    cover the area the reference needs; its utility loads must keep to the
+    caps and its approaches to the minimum asked. Returns ``network`` with
+    the reference's stream data, so verification checks it against this
+    problem whatever it was read from, and the failures (review of #695).
+    """
+    reference = utility_only_network(problem)
+
+    def pair(exchanger) -> tuple:
+        return (exchanger.kind, exchanger.source_stream, exchanger.sink_stream)
+
+    given = {}
+    for exchanger in network.exchangers:
+        given.setdefault(pair(exchanger), exchanger)
+    failures: list[str] = []
+    if tuple(network.period_ids) != tuple(reference.period_ids):
+        # Each period's duties are compared: a network of other periods
+        # leaves some unchecked, and would be returned without them.
+        return network, (
+            f"the network has periods {tuple(network.period_ids)!r}, the "
+            f"problem {tuple(reference.period_ids)!r}",
+        )
+    rebuilt = []
+    for exchanger in reference.exchangers:
+        name = exchanger.exchanger_id
+        found = given.pop(pair(exchanger), None)
+        if found is None:
+            failures.append(f"no exchanger carries {name}'s duty")
+            continue
+        # The problem's own operating states and slices, at the given id
+        # and installed area (or the slices' area, within the tolerance):
+        # the given network's states may be of other temperatures.
+        rebuilt.append(
+            exchanger.model_copy(
+                update={
+                    "exchanger_id": found.exchanger_id,
+                    "area": max(
+                        float(found.area or 0.0),
+                        float(exchanger.segment_design_area or 0.0),
+                    ),
+                    "capital_cost": found.capital_cost,
+                }
+            )
+        )
+        for wanted, held in zip(
+            exchanger.period_states, found.period_states, strict=True
+        ):
+            if abs(wanted.duty - held.duty) > max(1e-3, 1e-4 * abs(wanted.duty)):
+                failures.append(
+                    f"{name} carries {held.duty:.6g} kW where the problem needs "
+                    f"{wanted.duty:.6g} kW in period {wanted.period_id!r}"
+                )
+        needed = float(exchanger.area or 0.0)
+        installed = float(found.area or 0.0) * (1.0 + float(area_tolerance))
+        if installed < needed * (1.0 - 1e-6):
+            failures.append(
+                f"{name} has area {float(found.area or 0.0):.6g} m2, below the "
+                f"{needed:.6g} m2 its duty needs"
+            )
+        limit = (exchanger_approach_temperatures or {}).get(
+            str(found.exchanger_id), min_approach_temperature
+        )
+        if limit is not None:
+            for state in exchanger.period_states:
+                # Both ends, and both ends of every area slice: on a segmented
+                # stream against a sliding utility the closest approach can
+                # be inside the exchanger.
+                ends = (
+                    (state.source_inlet_temperature, state.sink_outlet_temperature),
+                    (state.source_outlet_temperature, state.sink_inlet_temperature),
+                    *(
+                        pair
+                        for piece in exchanger.segment_area_contributions
+                        if piece.period == state.period_id
+                        for pair in (
+                            (
+                                piece.hot_inlet_temperature,
+                                piece.cold_outlet_temperature,
+                            ),
+                            (
+                                piece.hot_outlet_temperature,
+                                piece.cold_inlet_temperature,
+                            ),
+                        )
+                    ),
+                )
+                closest = min(
+                    (hot - cold for hot, cold in ends if None not in (hot, cold)),
+                    default=None,
+                )
+                if state.active and closest is not None and closest < limit - 1e-6:
+                    failures.append(
+                        f"{name} approaches to {closest:.6g} K, below the "
+                        f"{float(limit):.6g} K asked"
+                    )
+                    break
+    for leftover in given.values():
+        if any(state.duty > 0.0 for state in leftover.period_states):
+            failures.append(
+                f"{leftover.exchanger_id} carries duty the problem gives no "
+                "exchanger of its streams"
+            )
+    for kind, cap in (
+        (HeatExchangerKind.HOT_UTILITY, max_hot_utility),
+        (HeatExchangerKind.COLD_UTILITY, max_cold_utility),
+    ):
+        if cap is None:
+            continue
+        for period_id in reference.period_ids:
+            load = reference.total_duty(kind=kind, period_id=period_id)
+            if load > float(cap) + max(1e-3, 1e-4 * abs(float(cap))):
+                failures.append(
+                    f"its {kind.value} load {load:.6g} kW is above the "
+                    f"{float(cap):.6g} kW asked in period {period_id!r}"
+                )
+    loads = ("hot_utility_load", "cold_utility_load")
+    capital = float(network.capital_cost or 0.0)
+    utility = float(reference.utility_cost or 0.0)
+    checked = network.model_copy(
+        update={
+            "exchangers": tuple(rebuilt) if not failures else network.exchangers,
+            # The problem's utility cost; the installed units' capital.
+            "utility_cost": utility,
+            "total_annual_cost": utility + capital,
+            "objective_value": utility + capital,
+            # The period-weighted loads the problem gives.
+            "summary_metrics": {
+                **(network.summary_metrics or {}),
+                **{key: reference.summary_metrics[key] for key in loads},
+                # A given minimum is recorded, as a solved network records
+                # it, for later ratings to hold.
+                **(
+                    {}
+                    if min_approach_temperature is None
+                    else {"approach_temperature": float(min_approach_temperature)}
+                ),
+            },
+            "source_metadata": {
+                **(network.source_metadata or {}),
+                **reference.source_metadata,
+            },
+            "solver_axis_metadata": reference.solver_axis_metadata,
+        }
+    )
+    return checked, tuple(failures)
+
+
 def utility_only_workflow(
-    problem: PreparedProblem, settings: SynthesisWorkflowSettings
+    problem: PreparedProblem,
+    settings: SynthesisWorkflowSettings,
+    *,
+    network: HeatExchangerNetwork | None = None,
+    failures: Sequence[str] = (),
 ) -> SynthesisWorkflowResult:
-    """The one network a one-sided problem has, as a synthesis workflow result."""
+    """The one network a one-sided problem has, as a synthesis workflow result.
+
+    With ``network`` (a rating, a duty optimisation or a retrofit's base of
+    a one-sided problem's network, checked by ``checked_given_network``),
+    that network as it stands: with nothing to recover its duties are its
+    streams'. ``failures`` fail its outcome (review finding 76).
+    """
     start = perf_counter()
     task = HeatExchangerNetworkSynthesisTask(
         task_id=UTILITY_ONLY_TASK_ID,
@@ -106,7 +278,9 @@ def utility_only_workflow(
         workspace_variant=settings.workspace_variant,
         period_id=settings.period_id,
     )
-    network = utility_only_network(problem).model_copy(
+    network = (
+        utility_only_network(problem) if network is None else network
+    ).model_copy(
         update={
             "run_id": settings.run_id,
             "task_id": task.task_id,
@@ -114,12 +288,20 @@ def utility_only_workflow(
         }
     )
     _refuse_forbidden_pairs(problem, network)
-    outcome = HeatExchangerNetworkSynthesisTaskOutcome(
-        task=task,
-        status="success",
-        network=network,
-        objective_value=network.total_annual_cost,
-        solver_status="optimal",
+    outcome = (
+        HeatExchangerNetworkSynthesisTaskOutcome(
+            task=task,
+            status="failed",
+            error="; ".join(failures),
+        )
+        if failures
+        else HeatExchangerNetworkSynthesisTaskOutcome(
+            task=task,
+            status="success",
+            network=network,
+            objective_value=network.total_annual_cost,
+            solver_status="optimal",
+        )
     )
     admit(outcome)
     outcomes = demote_infeasible_outcomes((outcome,))

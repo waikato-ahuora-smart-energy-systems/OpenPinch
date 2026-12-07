@@ -41,6 +41,7 @@ from ..duty_optimisation import (
 )
 from ..execution.settings import configured_stage_solver, stage_solver_options
 from ..heat_pump_cost import network_with_heat_pumps
+from ..utility_only import checked_given_network, is_one_sided
 from .frontier import mark_dominated
 from .heat_pump_streams import with_heat_pump_matches
 from .loops import (
@@ -185,6 +186,9 @@ class RetrofitSettings:
     heat_recovery_loop_cost: float = 0.0
     utility_switch_cost: float | None = None
     dt_cont_multiplier: float = 1.0
+    # The most exchangers one condenser or evaporator stream of a heat pump
+    # step may have (HENS_HEAT_PUMP_STREAM_EXCHANGERS); None: no cap.
+    heat_pump_stream_exchangers: int | None = None
 
 
 @dataclass(frozen=True)
@@ -332,6 +336,8 @@ def run_retrofit_search(
                 + "."
             )
     ensure_target_results(problem, {}, None)
+    if is_one_sided(problem.master_zone):
+        return _one_sided_result(problem, existing, settings)
     evaluator = _Evaluator(problem, existing, settings, heat_pump)
     if evaluator.processes is not None:
         warnings.warn(
@@ -353,6 +359,10 @@ def run_retrofit_search(
         if heat_pump is None
         else _heat_pump_root(existing, heat_pump, evaluator)
     )
+    if heat_pump is not None and settings.heat_pump_stream_exchangers is not None:
+        _refuse_crowded_heat_pump_streams(
+            root.network, heat_pump, int(settings.heat_pump_stream_exchangers)
+        )
     base = evaluator.evaluate(root)
     if base is None and evaluator.hold_idle_periods(root):
         # An exchanger the network idles in a period may not be able to run
@@ -424,6 +434,68 @@ def run_retrofit_search(
         evaluated_designs=evaluator.evaluations,
         failed_solves=tuple(failed),
     )
+
+
+def _refuse_crowded_heat_pump_streams(
+    network: HeatExchangerNetwork, step, cap: int
+) -> None:
+    """Raise ``ValueError`` when ``network`` serves a condenser or
+    evaporator stream of ``step`` through more than ``cap`` exchangers, as
+    a design leaves such a heat pump network out (review finding 76). The
+    air an evaporator draws on is not capped: one air stream can feed
+    several evaporators."""
+
+    for stream in (*step.condensers, *step.evaporators):
+        name = stream.name
+        count = sum(
+            1
+            for exchanger in network.exchangers
+            if any(
+                key == name or str(key).endswith("." + name)
+                for key in (exchanger.source_stream, exchanger.sink_stream)
+            )
+        )
+        if count > cap:
+            raise ValueError(
+                f"the heat pump step puts {count} exchangers on its stream "
+                f"{name}, more than HENS_HEAT_PUMP_STREAM_EXCHANGERS ({cap})."
+            )
+
+
+def _one_sided_result(problem, existing: HeatExchangerNetwork, settings):
+    """The retrofit of a network with heaters (or coolers) alone: with
+    nothing to recover there is no change to make, so its frontier is the
+    existing network, checked against ``problem`` at its installed areas
+    widened by ``area_tolerance`` (review finding 76)."""
+
+    existing, failures = checked_given_network(
+        problem,
+        existing,
+        area_tolerance=float(settings.area_tolerance),
+        min_approach_temperature=settings.approach,
+    )
+    # Its duties, areas (within the tolerance) and approaches are checked
+    # there: a full verification would refuse areas within the tolerance.
+    if failures:
+        raise ValueError(
+            "the existing network does not meet its targets at its installed "
+            "areas: " + "; ".join(failures) + "."
+        )
+    # The period-weighted loads, as the network and an ordinary retrofit
+    # report them.
+    metrics = existing.summary_metrics
+    hot, cold = metrics["hot_utility_load"], metrics["cold_utility_load"]
+    design = HeatExchangerNetworkRetrofitDesign(
+        network=existing,
+        hot_utility=float(hot),
+        cold_utility=float(cold),
+        utility_cost=float(existing.utility_cost or 0.0),
+        annual_savings=0.0,
+        capital_cost=0.0,
+        annualised_capital_cost=0.0,
+        net_annual_benefit=0.0,
+    )
+    return HeatExchangerNetworkRetrofitResult(frontier=(design,), evaluated_designs=1)
 
 
 def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:

@@ -901,9 +901,14 @@ Area tolerance
    its own duties at its exact areas. (A unit with no design point is capped
    on the cube-root mean of its end approaches, close to the exact LMTD;
    Chen's approximation, used where a design point calibrates the cap, was
-   up to 6 % under it on the guide's network.) ``area_tolerance`` (default 0.02) widens every installed area by
-   that fraction. An existing network that still cannot meet its targets
-   raises ``ValueError``.
+   up to 6 % under it on the guide's network.) ``area_tolerance`` widens
+   every installed area by that fraction: 0.02 by default for a network
+   written by hand, whose areas come rounded from elsewhere, and 0 for a
+   network a design returned, whose areas are exact, so it is rated at its
+   design point. An existing unit's capital stays at its installed area;
+   on a segmented stream its reported area can exceed that by up to the
+   tolerance, the area its slices need. An existing network that still
+   cannot meet its targets raises ``ValueError``.
 Search size
    ``beam_width`` (default 3) designs are kept per step. From each, a step
    solves the ``ceiling_candidates`` ceilings and up to two NLPs for each of

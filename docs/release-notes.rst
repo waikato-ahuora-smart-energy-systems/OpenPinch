@@ -80,6 +80,24 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A network a design returned is retrofitted at its design point: its
+  areas are exact, so ``retrofit`` now gives it no area tolerance unless
+  one is given. The four-stream design's 481.15 kW of recovery rated at
+  475.11 kW in its retrofit's base case; a network written by hand keeps
+  the 2 % tolerance (review finding 76, decided 2026-12-07).
+- A retrofit's heat pump step keeps to ``HENS_HEAT_PUMP_STREAM_EXCHANGERS``,
+  as a design does: a step whose matches put more exchangers on one
+  condenser or evaporator stream is left out with a warning (review
+  finding 76).
+- A process with only hot (or only cold) streams can have its design rated
+  and retrofitted: its network is checked as it stands, and a retrofit
+  returns it alone. Both failed with "prepared PinchProblem must contain
+  hot and cold streams" (review finding 76).
+- The joined process networks a site design returns carry their streams'
+  data, so verification checks their balances, and one network reached
+  both as level-held and as lowest-cost is returned once (review finding
+  76).
+
 - Verification walks each stream of one heat capacity flowrate from its
   supply temperature through its exchangers, and checks a match's approach
   on its recorded temperatures as well as its recorded approaches. A

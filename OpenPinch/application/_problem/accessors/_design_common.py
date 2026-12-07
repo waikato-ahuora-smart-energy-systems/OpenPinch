@@ -44,6 +44,12 @@ def _refuse_site_network(network, tool: str) -> None:
         )
 
 
+# The area tolerance a network that records no design rule (written by
+# hand, its areas rounded from elsewhere) is rated and retrofitted with; a
+# designed network's areas are exact (review finding 76).
+_HAND_WRITTEN_AREA_TOLERANCE = 0.02
+
+
 def _records_no_rule(network) -> bool:
     """Whether ``network`` records no design rule: no method, no approach it
     was solved at and no dt_cont multiplier (a network written by hand)."""
