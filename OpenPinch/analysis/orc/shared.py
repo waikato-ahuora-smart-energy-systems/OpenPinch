@@ -115,17 +115,34 @@ def shared_carnot_orc(
     T_s, duties = [], [[] for _ in periods]
     T_prev = T_hi
     taken = [0.0] * len(periods)
+    # The units each period has served, as max_sink_duty takes them.
+    placed: list[list[tuple[np.ndarray, np.ndarray, float]]] = [[] for _ in periods]
+    share = np.array([0.0, 1.0])
     for i in range(n):
         T_i = T_prev - x[i] * (T_prev - T_lo)
+        # The unit's whole evaporator (a step from T_i down to T_i - dt_pc)
+        # is checked against each period's cascade: a unit above a colder
+        # period's pinch takes nothing there, even when its cold end is
+        # below that pinch (Codex review of #689).
+        profile = np.array([T_i, T_i - dt_pc])
         offered = [
-            max(min(period.source.capacity(T_i - dt_pc), cap) - used, 0.0)
-            for period, cap, used in zip(periods, load_caps, taken, strict=True)
+            max(
+                min(
+                    period.source.max_sink_duty(profile, share, tuple(already)),
+                    cap - used,
+                ),
+                0.0,
+            )
+            for period, cap, used, already in zip(
+                periods, load_caps, taken, placed, strict=True
+            )
         ]
         size = x[n + i] * max(offered)
         for k, available in enumerate(offered):
             duty = min(size, available)
             duties[k].append(duty)
             taken[k] += duty
+            placed[k].append((profile, share, duty))
         T_s.append(T_i)
         T_prev = T_i
 
