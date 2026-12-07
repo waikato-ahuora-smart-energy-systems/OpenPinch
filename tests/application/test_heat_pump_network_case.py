@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.application.heat_pump_design import (
+from OpenPinch.application.workflows.heat_pump_design import (
     heat_pump_design_case,
     heat_pump_network_case,
 )

@@ -10,14 +10,14 @@ from typing import Any
 
 import numpy as np
 
-from ..analysis.heat_exchanger_networks.errors import WorkflowContractError
-from ..analysis.heat_exchanger_networks.heat_pump_cost import (
+from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
+from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
     network_with_heat_pumps,
 )
-from ..analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
-from ..analysis.heat_pumps.common.prices import drawn_price as _drawn_price
-from ..contracts.hpr import HprLevels, HprLoad, HPRTargetingError
+from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
+from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
+from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
 from .case_derivation import (
     _case_with_heat_pump_streams,
     _case_with_utility_heat_pump_zones,
@@ -545,7 +545,7 @@ _SIZED = (
 
 def _past_deadline() -> bool:
     """Whether the site design's evolution deadline, if any, has passed."""
-    from ..analysis.heat_exchanger_networks.execution.executor import (
+    from ...analysis.heat_exchanger_networks.execution.executor import (
         current_evolution_deadline,
     )
 
@@ -598,7 +598,7 @@ def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = 
     ``max_exchangers`` exchangers (``HENS_HEAT_PUMP_STREAM_EXCHANGERS``) is
     left out, and a warning says how many were.
     """
-    from ..analysis.heat_exchanger_networks.results.selection import (
+    from ...analysis.heat_exchanger_networks.results.selection import (
         ranked_networks,
         select_network,
     )
@@ -668,7 +668,7 @@ def heat_pump_network_case(problem, network):
 def with_heat_pumps(view, heat_pumps):
     """``view`` with ``heat_pumps`` recorded on every network of it and
     their annual cost in its total (``network_with_heat_pumps``)."""
-    from ..analysis.heat_exchanger_networks.results.selection import (
+    from ...analysis.heat_exchanger_networks.results.selection import (
         ranked_networks,
         select_network,
     )

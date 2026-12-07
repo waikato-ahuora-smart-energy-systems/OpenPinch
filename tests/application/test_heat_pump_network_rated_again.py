@@ -76,7 +76,7 @@ def test_a_rating_on_the_networks_own_case_keeps_the_machine(pumped):
     """A problem that already holds the machine's streams (the case, built
     again) rates the network as the plain problem does. It returned the
     network without its machine or the machine's cost."""
-    from OpenPinch.application.heat_pump_design import heat_pump_network_case
+    from OpenPinch.application.workflows.heat_pump_design import heat_pump_network_case
 
     case = heat_pump_network_case(
         PinchProblem(source=basic_source(), project_name="basic"), pumped

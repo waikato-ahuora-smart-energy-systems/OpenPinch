@@ -174,26 +174,39 @@ def _runtime_import_targets(path: Path) -> set[str]:
     return targets
 
 
+APPLICATION_WORKFLOWS = (
+    "case_derivation",
+    "heat_pump_design",
+    "heat_pump_retrofit",
+    "heat_recovery_dt_min",
+    "hpr_fluid_set_runs",
+    "hpr_load_kinks",
+    "hpr_refrigerant_screen",
+    "hpr_selection",
+    "residual_utility",
+    "site_level_moves",
+    "site_levels",
+    "utility_placement",
+)
+
+
 def test_application_workflows_do_not_import_pinch_problem_back() -> None:
     # PinchProblem's accessors call these workflows, so a workflow that
-    # imports PinchProblem closes a cycle; they build a derived case with
-    # type(problem)(...) instead. site_levels sits below site_level_moves.
-    application = PACKAGE_DIR / "application"
+    # imports PinchProblem at run time closes a cycle; they build a derived
+    # case with type(problem)(...) instead. site_levels sits below
+    # site_level_moves.
+    workflows = PACKAGE_DIR / "application" / "workflows"
     back_imports = {
         name: sorted(
             target
-            for target in _runtime_import_targets(application / f"{name}.py")
+            for target in _runtime_import_targets(workflows / f"{name}.py")
             if target == "OpenPinch.application.problem"
             or (name == "site_levels" and "site_level_moves" in target)
         )
-        for name in ("case_derivation", "utility_placement", "site_levels")
+        for name in APPLICATION_WORKFLOWS
     }
 
-    assert back_imports == {
-        "case_derivation": [],
-        "utility_placement": [],
-        "site_levels": [],
-    }
+    assert back_imports == dict.fromkeys(APPLICATION_WORKFLOWS, [])
 
 
 def test_source_imports_concrete_modules_instead_of_parent_barrels() -> None:
@@ -462,6 +475,21 @@ def test_application_use_cases_have_concrete_application_owners() -> None:
     assert not (PACKAGE_DIR / "classes" / "pinch_workspace.py").exists()
     assert not (PACKAGE_DIR / "classes" / "_pinch_problem").exists()
     assert not (PACKAGE_DIR / "classes" / "_pinch_workspace").exists()
+
+
+def test_application_workflows_have_their_own_package() -> None:
+    # Package review step 10: the use cases PinchProblem's accessors call sit
+    # in application/workflows/, apart from PinchProblem and PinchWorkspace.
+    application = PACKAGE_DIR / "application"
+
+    assert sorted(
+        path.stem
+        for path in (application / "workflows").glob("*.py")
+        if path.name != "__init__.py"
+    ) == sorted(APPLICATION_WORKFLOWS)
+    assert not [
+        name for name in APPLICATION_WORKFLOWS if (application / f"{name}.py").exists()
+    ]
 
 
 def test_the_design_view_lives_beside_the_problem_outputs() -> None:

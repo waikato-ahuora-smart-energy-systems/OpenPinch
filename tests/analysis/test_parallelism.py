@@ -41,7 +41,7 @@ def test_all_period_targets_run_serially_without_threads(monkeypatch):
 def test_all_period_dt_min_runs_serially_without_threads(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
-    import OpenPinch.application.heat_recovery_dt_min as dt_min
+    import OpenPinch.application.workflows.heat_recovery_dt_min as dt_min
     from OpenPinch import PinchProblem
 
     class NoThreads(ThreadPoolExecutor):

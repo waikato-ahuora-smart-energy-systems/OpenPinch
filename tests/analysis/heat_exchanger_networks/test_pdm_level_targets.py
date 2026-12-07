@@ -12,8 +12,8 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.solver import (
     pinch_design_decomposition as decomposition_module,
 )
-from OpenPinch.application.case_derivation import _zone_case
 from OpenPinch.application.problem import PinchProblem
+from OpenPinch.application.workflows.case_derivation import _zone_case
 from tests.support.paths import REPOSITORY_ROOT
 
 ZONAL_SITE = REPOSITORY_ROOT / "OpenPinch/tutorials/sample_cases/zonal_site.json"

@@ -1572,7 +1572,7 @@ def test_plot_helper_can_return_heat_pump_net_load_graph_data(monkeypatch):
     monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
 
     monkeypatch.setattr(
-        "OpenPinch.application.hpr_selection.select_hpr_graphs",
+        "OpenPinch.application.workflows.hpr_selection.select_hpr_graphs",
         lambda *args, **kwargs: payload["Plant/DHP"]["graphs"],
     )
     obj = PinchProblem()

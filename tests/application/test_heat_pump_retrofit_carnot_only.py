@@ -16,7 +16,7 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
     RetrofitSettings,
 )
-from OpenPinch.application import heat_pump_retrofit
+from OpenPinch.application.workflows import heat_pump_retrofit
 
 
 class _Searched(Exception):

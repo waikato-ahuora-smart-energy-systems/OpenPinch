@@ -6,18 +6,18 @@ import warnings
 from dataclasses import replace
 from types import SimpleNamespace
 
-from ..analysis.heat_exchanger_networks.retrofit.frontier import mark_dominated
-from ..analysis.heat_exchanger_networks.retrofit.heat_pump_streams import HeatPumpStep
-from ..analysis.heat_exchanger_networks.retrofit.heat_pump_targets import (
+from ...analysis.heat_exchanger_networks.retrofit.frontier import mark_dominated
+from ...analysis.heat_exchanger_networks.retrofit.heat_pump_streams import HeatPumpStep
+from ...analysis.heat_exchanger_networks.retrofit.heat_pump_targets import (
     as_piped_heat_pump,
 )
-from ..analysis.heat_exchanger_networks.retrofit.search import run_retrofit_search
-from ..analysis.heat_exchanger_networks.solver.arrays import annual_cost_scales
-from ..contracts.synthesis.retrofit import HeatExchangerNetworkRetrofitResult
-from ..domain.enums import StreamType
-from ..domain.heat_exchanger_network import NetworkHeatPump
-from ._problem.arguments import temporary_zone_configuration
-from ._problem.targeting.state import snapshot_problem
+from ...analysis.heat_exchanger_networks.retrofit.search import run_retrofit_search
+from ...analysis.heat_exchanger_networks.solver.arrays import annual_cost_scales
+from ...contracts.synthesis.retrofit import HeatExchangerNetworkRetrofitResult
+from ...domain.enums import StreamType
+from ...domain.heat_exchanger_network import NetworkHeatPump
+from .._problem.arguments import temporary_zone_configuration
+from .._problem.targeting.state import snapshot_problem
 from .case_derivation import (
     _case_with_heat_pump_streams,
     _heat_pump_zone_address,

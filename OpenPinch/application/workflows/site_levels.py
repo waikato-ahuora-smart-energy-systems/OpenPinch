@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .problem import PinchProblem
+    from ..problem import PinchProblem
 
 # A count needs two isothermal levels: utility placement places no fewer.
 _MIN_ISOTHERMAL = 2
@@ -76,14 +76,14 @@ def _sensible_utilities(problem: "PinchProblem") -> int:
     counts on each side. Each placed level serves both sides, so the count
     is the larger side's, as utility placement infers its counts.
     """
-    from ..analysis.heat_exchanger_networks.solver.utility_slices import (
+    from ...analysis.heat_exchanger_networks.solver.utility_slices import (
         MINIMUM_SLICED_RANGE,
     )
-    from ..contracts.utility_placement import (
+    from ...contracts.utility_placement import (
         UtilityLevelKind,
         UtilityPlacementOptions,
     )
-    from ..domain.enums import StreamType
+    from ...domain.enums import StreamType
     from .utility_placement import _utility_kind
 
     options = UtilityPlacementOptions(
@@ -189,7 +189,7 @@ def _ambient_sinks(problem: "PinchProblem") -> list[dict]:
     of the cold utilities near ambient to set the cooling price, which on
     equal prices is this one.
     """
-    from ..analysis.targeting.utilities import is_default_utility
+    from ...analysis.targeting.utilities import is_default_utility
 
     root = problem._require_prepared_root_zone()
     t_env = float(root.config.environment.temperature)
@@ -266,7 +266,7 @@ def _distinct_levels(utilities: list[dict]) -> list[dict]:
 
 
 def _degc(quantity: Mapping, value: float) -> float:
-    from ..domain.value import Value
+    from ...domain.value import Value
 
     return Value(value, quantity.get("unit") or "degC").to("degC").value
 
@@ -279,7 +279,7 @@ def _stand_ins(
     supply temperature in the period placement placed it, as placement
     priced the fallback, for each period's supply (their union). A period
     the case does not name is matched at its first period."""
-    from ..analysis.utility_placement.errors import NoFeasiblePlacementError
+    from ...analysis.utility_placement.errors import NoFeasiblePlacementError
     from .utility_placement import _resolve_placement_zone, _utility_sources
 
     zone = _resolve_placement_zone(problem, None)
@@ -348,11 +348,11 @@ def run_level_counts(
     is started only while ``expired()`` is false; the rest are ``"not run"``
     with message ``"time limit"``.
     """
-    from ..analysis.heat_exchanger_networks.solver.dependencies import (
+    from ...analysis.heat_exchanger_networks.solver.dependencies import (
         MissingSynthesisDependencyError,
         MissingSynthesisSolverError,
     )
-    from ..analysis.utility_placement.errors import UtilityPlacementError
+    from ...analysis.utility_placement.errors import UtilityPlacementError
 
     runs: list[LevelCountRun] = []
     best = float("inf")
@@ -400,7 +400,7 @@ def given_levels_run(
     so the cheapest of the placed counts and the given levels is selected.
     A missing synthesis solver or dependency is raised; any other failure is
     recorded. Once ``expired()`` it is ``"not run"``, as a count would be."""
-    from ..analysis.heat_exchanger_networks.solver.dependencies import (
+    from ...analysis.heat_exchanger_networks.solver.dependencies import (
         MissingSynthesisDependencyError,
         MissingSynthesisSolverError,
     )
@@ -425,7 +425,7 @@ def given_levels_run(
 
 def select_level_count(runs: Sequence[LevelCountRun]) -> LevelCountRun:
     """The designed count of least cost; the first such on a tie."""
-    from ..analysis.heat_exchanger_networks.errors import WorkflowContractError
+    from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 
     designed = [run for run in runs if run.status == "designed"]
     if not designed:
@@ -446,11 +446,11 @@ def level_sweep_view(problem: "PinchProblem", runs, *, settings: Mapping):
     count). It is not committed as the problem's design: its networks name
     the placed case's utilities, which the problem lacks.
     """
-    from ..analysis.heat_exchanger_networks.results.selection import (
+    from ...analysis.heat_exchanger_networks.results.selection import (
         ranked_networks,
         select_network,
     )
-    from ._problem.targeting.provenance import make_provenance
+    from .._problem.targeting.provenance import make_provenance
 
     selected = select_level_count(runs)
     ranked = []

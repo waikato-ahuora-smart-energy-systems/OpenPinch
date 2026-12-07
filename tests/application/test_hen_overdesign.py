@@ -156,7 +156,7 @@ def test_an_optimised_margin_costs_no_more_than_none_or_the_maximum(fitted):
     reason="needs HiGHS and Ipopt",
 )
 def test_a_cost_optimal_single_period_network_needs_no_margin():
-    from OpenPinch.application.case_derivation import single_period_case
+    from OpenPinch.application.workflows.case_derivation import single_period_case
 
     base = single_period_case(_two_period_problem(), "base")
     network = base.design.heat_exchanger_network(width=0, depth=0).selected_network

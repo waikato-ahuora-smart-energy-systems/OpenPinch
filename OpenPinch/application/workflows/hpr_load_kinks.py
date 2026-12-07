@@ -7,24 +7,24 @@ from concurrent.futures import ThreadPoolExecutor
 from numbers import Real
 from typing import TYPE_CHECKING
 
-from ..analysis.heat_pumps.common.load_kinks import (
+from ...analysis.heat_pumps.common.load_kinks import (
     HprLoadKinkProfile,
     find_hpr_load_kinks,
 )
-from ..analysis.parallelism import supported_workers
-from ..contracts.heat_recovery_dt_min import HeatRecoveryQuantity
-from ..contracts.hpr_load_kinks import HprLoadKink, HprLoadKinksResult
-from ..contracts.units import coerce_output_value
-from ..domain.enums import ProblemTableLabel
-from ..domain.value import Value
-from ._problem.targeting.provenance import make_provenance
-from ._problem.targeting.state import snapshot_problem
+from ...analysis.parallelism import supported_workers
+from ...contracts.heat_recovery_dt_min import HeatRecoveryQuantity
+from ...contracts.hpr_load_kinks import HprLoadKink, HprLoadKinksResult
+from ...contracts.units import coerce_output_value
+from ...domain.enums import ProblemTableLabel
+from ...domain.value import Value
+from .._problem.targeting.provenance import make_provenance
+from .._problem.targeting.state import snapshot_problem
 from .heat_recovery_dt_min import _resolve_zone_and_period
 
 if TYPE_CHECKING:
-    from ..domain.configuration import Configuration
-    from ..domain.zone import Zone
-    from .problem import PinchProblem
+    from ...domain.configuration import Configuration
+    from ...domain.zone import Zone
+    from ..problem import PinchProblem
 
 
 def _quantity(

@@ -16,7 +16,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
 )
-from OpenPinch.application import heat_pump_design
+from OpenPinch.application.workflows import heat_pump_design
 from OpenPinch.contracts.hpr import HPRTargetingError
 from tests.application.heat_pump_stream_cases import basic_source
 

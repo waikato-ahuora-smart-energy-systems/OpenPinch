@@ -168,7 +168,7 @@ def test_total_site_case_keeps_price_and_htc_with_unshifted_levels():
 def test_period_varying_dt_cont_keeps_the_placed_level_unshifted():
     from types import SimpleNamespace
 
-    from OpenPinch.application.utility_placement import _optimized_utility
+    from OpenPinch.application.workflows.utility_placement import _optimized_utility
     from OpenPinch.contracts.utility_placement import (
         QuantityValue,
         UtilityPlacementBaseTarget,
@@ -205,7 +205,7 @@ def test_source_utilities_are_matched_by_side_as_well_as_name():
     # must copy that side's price, htc and dt_cont, not the other side's.
     import json
 
-    from OpenPinch.application.utility_placement import _utility_sources
+    from OpenPinch.application.workflows.utility_placement import _utility_sources
     from OpenPinch.resources import read_sample_case
 
     case = json.loads(read_sample_case("basic_pinch.json"))

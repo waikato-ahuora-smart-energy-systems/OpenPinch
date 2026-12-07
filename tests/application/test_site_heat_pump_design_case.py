@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from OpenPinch.application.heat_pump_design import heat_pump_design_case
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
 from tests.analysis.heat_pumps.two_level_site import recovering_two_level_site
 
 ONE_EVALUATION = {"restarts": 0, "evaluations": 1}
@@ -43,7 +43,9 @@ def test_a_utility_heat_pump_case_holds_the_machine_as_zones_of_the_site():
 def test_the_exchanger_cap_counts_a_utility_heat_pumps_streams():
     # HENS_HEAT_PUMP_STREAM_EXCHANGERS caps the exchangers on a heat pump's
     # condensers and evaporators wherever the machine is placed.
-    from OpenPinch.application.heat_pump_design import capped_heat_pump_streams
+    from OpenPinch.application.workflows.heat_pump_design import (
+        capped_heat_pump_streams,
+    )
 
     run = heat_pump_design_case(
         recovering_two_level_site(),

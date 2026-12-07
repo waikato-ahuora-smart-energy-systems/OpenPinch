@@ -15,7 +15,7 @@ import pytest
 
 import OpenPinch
 from OpenPinch import PinchProblem
-from OpenPinch.application.heat_pump_design import heat_pump_design_case
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
 
 MULTIPERIOD = (
     Path(OpenPinch.__file__).parent

@@ -15,8 +15,8 @@ from types import SimpleNamespace
 import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
-from OpenPinch.application import site_level_moves as moves
 from OpenPinch.application.problem import PinchProblem
+from OpenPinch.application.workflows import site_level_moves as moves
 from OpenPinch.domain.enums import HeatExchangerKind
 from tests.application.test_site_heat_exchanger_network import (
     _site,
@@ -273,7 +273,7 @@ def test_no_moves_run_with_a_zero_step():
 
 
 def test_the_sweep_refines_the_cheapest_counts_design(monkeypatch):
-    from OpenPinch.application import site_levels
+    from OpenPinch.application.workflows import site_levels
 
     refined = []
 

@@ -12,7 +12,9 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.application.case_derivation import _case_with_utility_heat_pump_zones
+from OpenPinch.application.workflows.case_derivation import (
+    _case_with_utility_heat_pump_zones,
+)
 from tests.analysis.heat_pumps.two_level_site import two_level_site_source
 
 # Heat pump mechanics with a small search: heat at the electricity price,

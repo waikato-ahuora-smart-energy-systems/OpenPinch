@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
     RetrofitSettings,
 )
-from OpenPinch.application import heat_pump_retrofit
+from OpenPinch.application.workflows import heat_pump_retrofit
 
 
 def test_a_problem_with_several_periods_tries_its_heat_pump_step(monkeypatch):

@@ -200,7 +200,7 @@ def test_ordinary_placement_finalizes_exact_period_and_scope(zone):
 
 
 def test_finalization_failure_is_atomic(solved_hpr, monkeypatch):
-    from OpenPinch.application import utility_placement
+    from OpenPinch.application.workflows import utility_placement
 
     problem, hp, _ = solved_hpr
     before = problem.results.model_dump_json()

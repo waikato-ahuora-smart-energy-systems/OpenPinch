@@ -19,7 +19,7 @@ from OpenPinch.analysis.heat_exchanger_networks.retrofit.heat_pump_targets impor
 from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
     RetrofitSettings,
 )
-from OpenPinch.application.heat_pump_retrofit import heat_pump_step
+from OpenPinch.application.workflows.heat_pump_retrofit import heat_pump_step
 from tests.analysis.heat_exchanger_networks.test_retrofit_heat_pump_targets import (
     _problem,
     _solved_network,
@@ -56,7 +56,7 @@ def test_the_step_holds_the_as_piped_machine_priced_by_the_search():
 
 
 def test_the_step_targets_the_searchs_cycle(monkeypatch):
-    from OpenPinch.application import heat_pump_retrofit
+    from OpenPinch.application.workflows import heat_pump_retrofit
 
     asked = []
 
@@ -74,7 +74,7 @@ def test_the_step_targets_the_searchs_cycle(monkeypatch):
 def test_the_step_targets_at_the_searchs_approach(monkeypatch):
     # The approach a retrofit holds its matches to (min_approach_temperature)
     # is the one its heat pump has to stand off by.
-    from OpenPinch.application import heat_pump_retrofit
+    from OpenPinch.application.workflows import heat_pump_retrofit
 
     asked = []
 

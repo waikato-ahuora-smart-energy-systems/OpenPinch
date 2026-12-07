@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from OpenPinch.analysis.economics import compute_capital_recovery_factor
-from OpenPinch.application.heat_pump_retrofit import heat_pump_machine
+from OpenPinch.application.workflows.heat_pump_retrofit import heat_pump_machine
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.stream import Stream
 

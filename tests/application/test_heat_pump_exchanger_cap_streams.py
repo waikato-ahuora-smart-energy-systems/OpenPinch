@@ -7,7 +7,7 @@ too, and one air stream can feed several evaporators: it is not capped.
 
 from __future__ import annotations
 
-from OpenPinch.application.heat_pump_design import capped_heat_pump_streams
+from OpenPinch.application.workflows.heat_pump_design import capped_heat_pump_streams
 from tests.application.heat_pump_stream_cases import full_load_target
 from tests.application.test_heat_pump_stream_case_air_source import _short_of_heat
 

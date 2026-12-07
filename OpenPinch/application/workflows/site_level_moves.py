@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from .site_levels import _PLACED, _values, select_level_count, site_cost
 
 if TYPE_CHECKING:
-    from .problem import PinchProblem
+    from ..problem import PinchProblem
 
 # Placed level names (``site_levels.placed_case``).
 # A relative gain below this is no gain: re-solves differ by solver noise.
@@ -149,14 +149,14 @@ def level_duties(
     approach (``seeds.process_level_duties`` reads the same from a network).
     A process of only hot or only cold streams is targeted the same way.
     """
-    from ..analysis.heat_exchanger_networks.site.levels import (
+    from ...analysis.heat_exchanger_networks.site.levels import (
         COLD_PREFIX,
         HOT_PREFIX,
     )
-    from ..analysis.heat_exchanger_networks.solver.arrays import (
+    from ...analysis.heat_exchanger_networks.solver.arrays import (
         nominal_approach_temperature,
     )
-    from ..analysis.heat_exchanger_networks.solver.pinch_design_decomposition import (
+    from ...analysis.heat_exchanger_networks.solver.pinch_design_decomposition import (
         _calculate_openpinch_targets,
     )
     from .case_derivation import _zone_case
@@ -190,12 +190,12 @@ def move_seed(case: "PinchProblem", network):
     heaters and coolers (as a site seed keeps them, so a stream keeps a
     stage for each level between its matches), with each process's level
     duties re-targeted at ``case``'s levels."""
-    from ..analysis.heat_exchanger_networks.site.seeds import (
+    from ...analysis.heat_exchanger_networks.site.seeds import (
         _multiplier,
         _recovery,
         _staged,
     )
-    from ..domain.heat_exchanger_network import HeatExchangerNetwork
+    from ...domain.heat_exchanger_network import HeatExchangerNetwork
 
     multiplier = _multiplier(network)
     return HeatExchangerNetwork(
@@ -243,7 +243,7 @@ def refine_levels(
     tried; when the start is kept over an adopted move, the log ends with a
     ``"start kept"`` entry at the start's cost.
     """
-    from ..analysis.heat_exchanger_networks.solver.dependencies import (
+    from ...analysis.heat_exchanger_networks.solver.dependencies import (
         MissingSynthesisDependencyError,
         MissingSynthesisSolverError,
     )

@@ -2,14 +2,14 @@
 
 import math
 
-from ..analysis.targeting.residual import compute_residual_utility_target
-from ..analysis.targeting.utilities import _apply_utility_duties
-from ..domain.configuration import Configuration
-from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
-from ..domain.enums import TargetType, ZoneType
-from ..domain.hpr import HPRResidualSnapshot
-from ..domain.zone import Zone
-from ._problem.input.utilities import _get_hot_and_cold_utilities, input_price
+from ...analysis.targeting.residual import compute_residual_utility_target
+from ...analysis.targeting.utilities import _apply_utility_duties
+from ...domain.configuration import Configuration
+from ...domain.configuration_fields import USER_CONFIG_FIELD_SPECS
+from ...domain.enums import TargetType, ZoneType
+from ...domain.hpr import HPRResidualSnapshot
+from ...domain.zone import Zone
+from .._problem.input.utilities import _get_hot_and_cold_utilities, input_price
 from .hpr_selection import hpr_result_digest, validate_hpr_target
 
 
@@ -139,7 +139,7 @@ def residual_utility_service(data):
 
 
 def prepare_residual_problem(input_data, project_name):
-    from ._problem.input.canonicalization import _zone_label
+    from .._problem.input.canonicalization import _zone_label
 
     data = input_data.residual_basis.data
     # A zone's dots become dashes, as on every other problem's root.

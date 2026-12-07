@@ -23,7 +23,9 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
 )
-from OpenPinch.application.case_derivation import _case_with_utility_heat_pump_zones
+from OpenPinch.application.workflows.case_derivation import (
+    _case_with_utility_heat_pump_zones,
+)
 from OpenPinch.domain.enums import HeatExchangerKind
 from tests.analysis.heat_pumps.two_level_site import (
     SITE_HOT_UTILITY,

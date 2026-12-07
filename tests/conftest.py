@@ -28,7 +28,7 @@ def _heat_pump_retrofit_binds_the_real_search():
     there for every later test in the process; the Pyodide lanes run one
     process.
     """
-    importlib.import_module("OpenPinch.application.heat_pump_retrofit")
+    importlib.import_module("OpenPinch.application.workflows.heat_pump_retrofit")
 
 
 # Each pool re-imports OpenPinch in every worker, which costs seconds per solve

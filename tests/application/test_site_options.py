@@ -141,7 +141,7 @@ def test_a_site_heat_pump_design_runs_within_one_deadline(monkeypatch):
     import time
 
     from OpenPinch.analysis.heat_exchanger_networks.execution import executor
-    from OpenPinch.application import heat_pump_design
+    from OpenPinch.application.workflows import heat_pump_design
 
     seen = []
     monkeypatch.setattr(
@@ -190,8 +190,8 @@ def test_no_heat_pump_variant_starts_past_the_deadline(monkeypatch):
     import time
 
     from OpenPinch.analysis.heat_exchanger_networks.execution import executor
-    from OpenPinch.application import heat_pump_design
     from OpenPinch.application._problem.accessors import design
+    from OpenPinch.application.workflows import heat_pump_design
 
     plain, started = [], []
     monkeypatch.setattr(

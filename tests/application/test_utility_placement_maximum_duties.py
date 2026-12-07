@@ -9,9 +9,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from OpenPinch import PinchProblem, PinchWorkspace
-from OpenPinch.application import utility_placement as placement_application
 from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.application._problem.input.utilities import _get_hot_and_cold_utilities
+from OpenPinch.application.workflows import utility_placement as placement_application
 from OpenPinch.contracts.input import UtilitySchema
 from OpenPinch.contracts.utility_placement import (
     QuantityValue,

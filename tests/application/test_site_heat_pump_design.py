@@ -97,7 +97,7 @@ def test_a_site_heat_pump_is_tried_at_its_default_approach_alone(monkeypatch):
     # 2026-11-25 that the default does not vary, only the dt_cont
     # multiplier: one approach per multiplier and load, none given, so the
     # case takes HPR_DT_CONT, as a heat pump on the process does.
-    from OpenPinch.application import heat_pump_design
+    from OpenPinch.application.workflows import heat_pump_design
 
     built = heat_pump_design.heat_pump_design_case
     approaches = []

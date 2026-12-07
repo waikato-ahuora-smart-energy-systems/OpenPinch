@@ -15,7 +15,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from OpenPinch import PinchProblem
-from OpenPinch.application.case_derivation import _case_with_heat_pump_streams
+from OpenPinch.application.workflows.case_derivation import _case_with_heat_pump_streams
 
 EXISTING = {
     "recovery": [{"hot": "H1", "cold": "C1", "stage": 1, "area": 37.5, "id": "E1"}],

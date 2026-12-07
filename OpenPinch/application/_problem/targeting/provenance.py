@@ -138,7 +138,7 @@ def resolve_hpr_residual_case(
     options=None,
 ):
     """Select a frozen scalar HPR basis before entering a derived transaction."""
-    from ...hpr_selection import validate_hpr_target
+    from ...workflows.hpr_selection import validate_hpr_target
 
     validate_hpr_target(problem, target)
     selected, sid = resolve_target_selection(

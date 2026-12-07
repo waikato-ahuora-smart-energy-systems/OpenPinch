@@ -14,7 +14,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
 
 
 def test_design_retrofit_passes_the_sizes(monkeypatch):
-    from OpenPinch.application import heat_pump_retrofit
+    from OpenPinch.application.workflows import heat_pump_retrofit
 
     calls = []
 
