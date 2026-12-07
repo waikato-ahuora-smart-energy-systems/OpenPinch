@@ -53,6 +53,13 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- The install instructions for network synthesis are right (review finding
+  66). The README and the synthesis guide said to run ``idaes
+  get-extensions`` after ``pip install "openpinch[synthesis]"``, which does
+  not install IDAES, and the ``couenne`` extra was named nowhere a user
+  reads. They now install ``openpinch[synthesis]`` (Pyomo, HiGHS and
+  Ipopt), and ``openpinch[synthesis,couenne]`` then ``idaes get-extensions``
+  for Couenne, the thermal derivative's default solver.
 - ``design.total_site_heat_exchanger_network()`` on the packaged
   ``chocolate_factory.json`` no longer raises (review finding 52). Its
   ``Tamper`` process has only cold streams, so its network is heaters alone,

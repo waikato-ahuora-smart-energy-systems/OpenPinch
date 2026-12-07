@@ -507,3 +507,46 @@ def test_hpr_backend_and_target_owned_map_docs_publish_the_complete_boundary():
     assert "Target-owned HPR performance maps" in release_notes
     assert "Notebook 09 is the comprehensive executable target-to-map example" in guide
     assert "target-owned performance maps" in notebook_series
+
+
+def test_idaes_get_extensions_follows_an_extra_that_installs_idaes():
+    # Review finding 66: the README and the synthesis guide said to run
+    # `idaes get-extensions` after `pip install "openpinch[synthesis]"`,
+    # which does not install idaes-pse; only the couenne and full extras do,
+    # and the couenne extra was named nowhere a user reads.
+    import tomllib
+
+    extras = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"][
+        "optional-dependencies"
+    ]
+    with_idaes = {
+        name
+        for name, requirements in extras.items()
+        if any(req.lower().startswith("idaes-pse") for req in requirements)
+    }
+    install = re.compile(r"openpinch\[([a-z_,\s]+)\]")
+    for path in (
+        README,
+        GUIDES_ROOT / "heat-exchanger-network-synthesis.rst",
+        API_ROOT / "cli-and-resources.rst",
+        DOCS_ROOT / "developer" / "synthesis-dependency-policy.rst",
+    ):
+        lines = _read(path).splitlines()
+        # Lines that run it: a command line, or an install line's comment.
+        runs = [
+            index
+            for index, line in enumerate(lines)
+            if "idaes get-extensions" in line
+            and (line.strip().startswith("idaes") or "pip install" in line)
+        ]
+        for index in runs:
+            installs = install.findall("\n".join(lines[: index + 1]))
+            assert installs, f"{path.name}:{index + 1}: nothing installed before it"
+            named = {extra.strip() for extra in installs[-1].split(",")}
+            assert named & with_idaes, (
+                f"{path.name}:{index + 1}: `idaes get-extensions` follows "
+                f"openpinch[{installs[-1]}]"
+            )
+    for path in (README, GUIDES_ROOT / "heat-exchanger-network-synthesis.rst"):
+        named = install.findall(_read(path))
+        assert any("couenne" in extras for extras in named), path.name

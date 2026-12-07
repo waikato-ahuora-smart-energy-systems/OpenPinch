@@ -59,12 +59,16 @@ The current optional install split is:
 - ``openpinch[notebook]`` for Jupyter, Plotly graph rendering, and Excel I/O
 - ``openpinch[dashboard]`` for Streamlit plus the same plotting/export stack
 - ``openpinch[synthesis]`` for solver-backed heat exchanger network synthesis
+  (Pyomo, HiGHS and Ipopt)
+- ``openpinch[couenne]`` with it for Couenne, the thermal derivative's
+  default solver, through IDAES; run ``idaes get-extensions`` after
+  installation
 - ``openpinch[brayton_cycle]`` as an alias of ``openpinch[tespy]``; the public
   Brayton targeting methods currently raise ``NotImplementedError``
 - ``openpinch[tespy]`` for optional TESPy vapour-compression targeting and
   target-owned HPR performance-map generation
-- ``openpinch[full]`` for every optional surface, including the IDAES/Pyomo
-  synthesis stack; run ``idaes get-extensions`` after installation
+- ``openpinch[full]`` for every optional surface, including the synthesis
+  stack and IDAES; run ``idaes get-extensions`` after installation
 
 .. automodule:: OpenPinch.resources
    :members:
