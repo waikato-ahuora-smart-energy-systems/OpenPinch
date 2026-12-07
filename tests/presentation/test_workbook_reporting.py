@@ -312,8 +312,12 @@ def test_export_writes_problem_tables_for_all_zones(tmp_path: Path):
     assert sub_real in xls.sheet_names
 
     wb = openpyxl.load_workbook(out, data_only=True)
-    assert wb[master_shifted]["A1"].value == "Master/Direct Integration"
-    assert wb[sub_shifted]["A1"].value == "Plant/Sub/Zone/Alt:Target/Direct Integration"
+    assert wb[master_shifted]["A1"].value == "Master/Direct Integration (Shifted)"
+    assert wb[master_real]["A1"].value == "Master/Direct Integration (Real)"
+    assert (
+        wb[sub_shifted]["A1"].value
+        == "Plant/Sub/Zone/Alt:Target/Direct Integration (Shifted)"
+    )
 
     master_df = pd.read_excel(
         out,
@@ -561,3 +565,35 @@ def test_unique_sheet_name_suffix_and_exhaustion_paths():
     exhausted = {"Sheet"} | {f"Sheet ({i})" for i in range(2, 1000)}
     with pytest.raises(ValueError, match="Unable to allocate unique sheet name"):
         export_mod._unique_sheet_name("Sheet", exhausted)
+
+
+def test_a_long_problem_table_sheet_name_keeps_shifted_or_real(tmp_path: Path):
+    # Review finding 64: cutting a name to Excel's 31 characters dropped
+    # "(Shifted)" and "(Real)", and A1 did not say which, so a reader could
+    # take one table for the other (off by the contribution).
+    zone = Zone("Recovery Boiler Area")
+    target = DirectIntegrationTarget(
+        zone_name="Recovery Boiler Area",
+        type="Direct Integration",
+        pt=_make_problem_table([10.0]),
+        pt_real=_make_problem_table([30.0]),
+        hot_utility_target=0.0,
+        cold_utility_target=0.0,
+        heat_recovery_target=0.0,
+    )
+    target.pt = _make_problem_table([10.0])
+    target.pt_real = _make_problem_table([30.0])
+    zone.targets["Direct Integration"] = target
+
+    out = export_target_summary_to_excel_with_units(
+        SimpleNamespace(name="Project", targets=[]), master_zone=zone, out_dir=tmp_path
+    )
+
+    wb = openpyxl.load_workbook(out, data_only=True)
+    tables = [name for name in wb.sheetnames if name != "Summary"]
+    assert [name.rsplit(" ", 1)[-1] for name in tables] == ["(Shifted)", "(Real)"]
+    assert all(len(name) <= 31 for name in tables)
+    assert [wb[name]["A1"].value for name in tables] == [
+        "Recovery Boiler Area/Direct Integration (Shifted)",
+        "Recovery Boiler Area/Direct Integration (Real)",
+    ]
