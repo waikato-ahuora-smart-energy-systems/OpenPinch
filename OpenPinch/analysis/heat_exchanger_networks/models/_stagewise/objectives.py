@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ....heat_transfer import chen_lmtd
 from ...indexing import build_index_grid
 from .._base import approach as _approach
 from .._base import piecewise as _piecewise
@@ -227,9 +228,7 @@ def _chen_mean(delta_1, delta_2):
     measurable. Smoothing the base instead squares values of up to about
     1e12 K^6, beyond what Couenne's bound tightening resolves.
     """
-    delta_1 = _smooth_positive(delta_1)
-    delta_2 = _smooth_positive(delta_2)
-    return (delta_1 * delta_2 * (delta_1 + delta_2) / 2 + 1e-3) ** (1 / 3)
+    return chen_lmtd(_smooth_positive(delta_1), _smooth_positive(delta_2))
 
 
 def _smooth_positive(delta):

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Tuple
+import math
+from typing import Any, Tuple
 
 import numpy as np
 
@@ -16,9 +17,28 @@ __all__ = [
     "g_ineq_penalty",
     "get_period_index",
     "interp_with_plateaus",
+    "is_finite_number",
     "linear_interpolation",
     "make_monotonic",
+    "optional_float",
 ]
+
+
+def optional_float(value: Any) -> float | None:
+    """``float(value)``, or ``None`` when ``value`` is ``None`` or does not
+    convert (a ``TypeError`` or ``ValueError``)."""
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def is_finite_number(value: Any) -> bool:
+    """Whether ``value`` converts to a finite ``float``."""
+    number = optional_float(value)
+    return number is not None and math.isfinite(number)
 
 
 def get_period_index(

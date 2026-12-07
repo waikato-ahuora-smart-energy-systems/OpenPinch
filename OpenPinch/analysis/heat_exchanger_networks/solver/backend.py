@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from ....domain.solver_options import validate_solver_options
+from ...numerics import optional_float
 from .dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
@@ -400,7 +401,7 @@ def solve_pyomo_model(
             failure_reason = f"Solver termination condition: {termination_condition}"
         else:
             status = 1
-            objective_value = _as_float_or_none(
+            objective_value = optional_float(
                 pyomo.value(model.objective, exception=False)
             )
     except Exception as exc:  # Pyomo and solver exceptions become task metadata.
@@ -417,15 +418,6 @@ def solve_pyomo_model(
         option_file=getattr(model, "_openpinch_solver_option_file", None),
         termination_condition=termination_condition,
     )
-
-
-def _as_float_or_none(value: Any) -> float | None:
-    if value is None:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _merge_solver_options(

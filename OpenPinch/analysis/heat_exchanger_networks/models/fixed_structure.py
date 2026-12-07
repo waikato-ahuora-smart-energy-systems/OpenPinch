@@ -49,6 +49,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ...heat_transfer import chen_lmtd, log_mean_temperature_difference
 from ..solver.arrays import pair_minimum_approach
 from ..solver.piecewise import (
     duty_aligned_area_contributions,
@@ -64,7 +65,6 @@ FIXED_STRUCTURE_GOALS = frozenset(
 )
 HEATER = "hot"
 COOLER = "cold"
-_AREA_SMOOTHING = 1e-3
 
 
 @dataclass(frozen=True)
@@ -1668,12 +1668,6 @@ def _utility_caps(owner, n: int) -> None:
         )
 
 
-def chen_lmtd(theta_1, theta_2):
-    """Chen (1987) LMTD approximation with the source smoothing constant."""
-
-    return (theta_1 * theta_2 * (theta_1 + theta_2) / 2 + _AREA_SMOOTHING) ** (1 / 3)
-
-
 def cube_root_lmtd(theta_1, theta_2):
     """Underwood's cube-root mean ``((theta_1**(1/3) + theta_2**(1/3)) / 2)**3``.
 
@@ -1745,7 +1739,7 @@ def _design_factor(point, coefficient: float) -> float:
     chen = chen_lmtd(theta_1, theta_2)
     if required:
         return duty / (float(coefficient) * chen) / float(required)
-    return exact_lmtd(theta_1, theta_2) / chen
+    return log_mean_temperature_difference(theta_1, theta_2) / chen
 
 
 def _slice_factor(owner, unit, n: int, point) -> float:
@@ -2114,18 +2108,10 @@ def _numeric(value: Any) -> float:
     return float(value)
 
 
-def exact_lmtd(theta_1: float, theta_2: float) -> float:
-    if theta_1 <= 0.0 or theta_2 <= 0.0:
-        return 0.0
-    if math.isclose(theta_1, theta_2, rel_tol=1e-9, abs_tol=1e-9):
-        return theta_1
-    return (theta_1 - theta_2) / math.log(theta_1 / theta_2)
-
-
 def _required_area(duty: float, coefficient: float, theta_1, theta_2) -> float:
     if duty <= 0.0:
         return 0.0
-    lmtd = exact_lmtd(theta_1, theta_2)
+    lmtd = log_mean_temperature_difference(theta_1, theta_2)
     if lmtd <= 0.0:
         return math.inf
     return duty / (coefficient * lmtd)
@@ -2544,8 +2530,6 @@ __all__ = [
     "FixedStructureSpec",
     "RecoveryMatch",
     "UtilityMatch",
-    "chen_lmtd",
-    "exact_lmtd",
     "initial_point",
     "utility_chains",
 ]

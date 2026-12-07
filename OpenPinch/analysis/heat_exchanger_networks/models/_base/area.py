@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from OpenPinch.analysis.heat_transfer import compute_LMTD_from_dts
+from OpenPinch.analysis.heat_transfer import log_mean_temperature_difference
 
 from . import piecewise as _piecewise
 from . import utility_axis as _utility_axis
@@ -35,9 +35,11 @@ def _post_process_lmtd(
     if active <= tolerance:
         return 0.0
     if delta_1 > tolerance and delta_2 > tolerance:
-        if abs(delta_1 - delta_2) <= tolerance:
-            return active * 0.5 * (delta_1 + delta_2)
-        return active * float(compute_LMTD_from_dts(delta_1, delta_2))
+        # Ends within the model's tolerance, or as close as numpy's isclose
+        # (1e-5 relative) took them, give their arithmetic mean.
+        return active * log_mean_temperature_difference(
+            delta_1, delta_2, rel_tol=1e-5, abs_tol=max(tolerance, 1e-6)
+        )
     return 0.0
 
 

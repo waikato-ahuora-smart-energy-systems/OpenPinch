@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+from ....heat_transfer import chen_lmtd
 from .._base import costing as _costing
 from .._base.values import _value
 from . import site_utilities as _site
@@ -361,7 +362,7 @@ def _check_shared_area_costs(
                     continue
                 required_area = q / (
                     case.U_hu_period[n][j][u]
-                    * _chen_mean(
+                    * chen_lmtd(
                         case.T_hu_in_period[n][u] - case.T_c_out_period[n][j],
                         case._utility_solved_outlet_temperature("hot", n, j, u, q)
                         - _value(case.T_c_by_period[n][j][0]),
@@ -376,7 +377,7 @@ def _check_shared_area_costs(
                     continue
                 required_area = q / (
                     case.U_cu_period[n][i][u]
-                    * _chen_mean(
+                    * chen_lmtd(
                         _value(case.T_h_by_period[n][i][case.S])
                         - case._utility_solved_outlet_temperature("cold", n, i, u, q),
                         case.T_h_out_period[n][i] - case.T_cu_in_period[n][u],
@@ -452,7 +453,7 @@ def _staged_areas_cover_duties(case, *, abs_tol: float, q_tol: float) -> bool:
                 differences = _staged.staged_terminal_differences(
                     case, side, n, s, u, k, value=_value
                 )
-                required_area = q / (coefficients[n][s][u] * _chen_mean(*differences))
+                required_area = q / (coefficients[n][s][u] * chen_lmtd(*differences))
                 if _value(area) + abs_tol < required_area:
                     return False
     return True
@@ -462,7 +463,3 @@ def _used_area(area) -> float:
     """An area as costed: an unused one the solver left a hair below zero is
     none, where a fractional cost exponent would make it NaN."""
     return max(float(_value(area)), 0.0)
-
-
-def _chen_mean(delta_1: float, delta_2: float) -> float:
-    return (delta_1 * delta_2 * (delta_1 + delta_2) / 2 + 1e-3) ** (1 / 3)

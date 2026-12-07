@@ -801,6 +801,17 @@ Testing and CI
   segmented-utility checks to ``_base/utility_axis.py``, which import
   nothing from ``_base``. The import ratchet now allows no module-level
   import cycle. The Couenne models are byte for byte the same.
+- One exact log-mean temperature difference and one Chen approximation
+  serve the heat exchanger network code: ``log_mean_temperature_difference``
+  and ``chen_lmtd`` in ``OpenPinch.analysis.heat_transfer``, the first
+  taking what a crossed exchanger gives and how close two ends must be to
+  count as equal, so each caller says so. The fixed-structure model's
+  ``exact_lmtd`` and ``chen_lmtd`` are gone (use the two above), as are
+  the copies in network verification, the stage-wise checks and
+  objectives, and the base area post-processing. The HEN backend's and
+  verification's float readers are ``optional_float`` and
+  ``is_finite_number`` in ``OpenPinch.analysis.numerics``. The Couenne
+  models are byte for byte the same.
 - Eighteen lazy (function-level) imports outside the heat exchanger network
   code move to their module's top: each imported a module that the file's
   own top-level imports already load, so deferring it saved nothing. A
