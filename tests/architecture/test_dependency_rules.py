@@ -503,6 +503,16 @@ DESIGN_ACCESSOR_MIXINS = {
         "_joined_process_design",
         "_process_zones",
     ),
+    "_design_basis": (
+        "design_basis",
+        "_design_basis",
+        "_median_basis",
+        "_with_prepared_heat_flows",
+        "_design_on_median_basis",
+        "_design_on_basis_period",
+        "_design_on_derived_basis",
+        "_refuse_period_scope",
+    ),
 }
 
 

@@ -815,7 +815,8 @@ Testing and CI
 - The design accessor is assembled from one mixin module per
   responsibility (package review step 12), each split in its own change.
   Total site design (``total_site_heat_exchanger_network`` and its
-  helpers) moves to ``_problem/accessors/_design_site.py``; method names
+  helpers) moves to ``_problem/accessors/_design_site.py`` and design bases
+  (``design_basis`` and its helpers) to ``_design_basis.py``; method names
   and behaviour are unchanged.
 - Eighteen lazy (function-level) imports outside the heat exchanger network
   code move to their module's top: each imported a module that the file's
