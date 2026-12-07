@@ -513,6 +513,12 @@ DESIGN_ACCESSOR_MIXINS = {
         "_design_on_derived_basis",
         "_refuse_period_scope",
     ),
+    "_design_duties": (
+        "optimise_duties",
+        "_optimise_duties",
+        "_fit_to_all_periods",
+        "_period_level_targets",
+    ),
 }
 
 
