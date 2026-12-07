@@ -1208,15 +1208,15 @@ Akpomiemie and Smith (2018), simplified crude preheat train
    C1, E1's 1.96 and E2's 31.91, with C1 at 668.51 of its 700 kPa), the
    search never enhances E2, as the paper concludes; without the allowance
    it adds E2 as a third step. Combining enhancement with structural
-   changes (Section 5.3; these figures predate the cube-root cap on the
-   installed units and were not rerun),
-   with relocation at $10,000 and factors for every exchanger the paper
-   enhances: the first change becomes the paper's relocation of E7 with
-   five exchangers enhanced ($762k/y net against $621k/y without
-   enhancement), and at two changes enhancement cuts capital from $506k to
-   $346k and added area from 1,473 to 932 m2, raising the net benefit from
-   $740k/y to $934k/y. The paper reports about 65 % more retrofit profit
-   from the combination, under its own sizing and pressure drop limits.
+   changes (Section 5.3), with relocation at $10,000 and factors for every
+   exchanger the paper enhances: the first change becomes the paper's
+   relocation of E7 with five exchangers enhanced ($765k/y net against
+   $628k/y for a new H2-C1 match without enhancement), and at two changes
+   (relocating E7 and E4, against E2 and E7 without enhancement)
+   enhancement cuts capital from $482k to $332k and added area from 1,406
+   to 848 m2, raising the net benefit from $743k/y to $938k/y. The paper
+   reports about 65 % more retrofit profit from the combination, under its
+   own sizing and pressure drop limits.
 
 The default (structure-first) and stepwise searches compared (report costs; Smith's
 Table 5 costs at a 10 K approach):

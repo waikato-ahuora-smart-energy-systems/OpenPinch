@@ -141,6 +141,14 @@ Heat exchanger network synthesis
   $3.87M), and the structure search on Akpomiemie and Smith's case ends at
   11,023 kW on macOS and 11,194 kW on Linux, 0.6 % and 2.1 % above the
   published 10,959 kW it reached before.
+- The guide's figures for combining enhancement with structural changes on
+  Akpomiemie and Smith's case are rerun under the cube-root cap. The
+  conclusions stand: with inserts the first change still relocates E7 with
+  five exchangers enhanced ($765k/y net, was $762k/y), and at two changes
+  enhancement cuts capital from $482k to $332k (was $506k to $346k) and
+  raises the net benefit from $743k/y to $938k/y (was $740k/y to $934k/y).
+  Without inserts the search now starts with a new H2-C1 match ($628k/y)
+  rather than relocating E4.
 - An exchanger on a segmented stream holds its approach at a segment
   boundary inside it. The fixed-structure model rounds each boundary of a
   segmented profile, which displaces about ``step * width / 2`` of heat
