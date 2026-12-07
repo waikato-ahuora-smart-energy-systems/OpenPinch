@@ -246,10 +246,15 @@ class ValueCoercion:
                 return self._quantity_factory(
                     np.asarray(copied.magnitude, dtype=float).reshape(-1), unit_obj
                 )
+            to_offset = not str(unit_obj).startswith("delta_")
+            if str(copied.units).startswith("delta_") and to_offset:
+                # A temperature difference is not a temperature (5 K of
+                # difference is not 5 degC), as Value.to says.
+                raise
             if self._same_dimensionality(copied, resolved_unit):
-                # Offset and difference temperature units (degF vs delta_degC)
-                # can't convert directly. Convert as differences, so the scale
-                # is right, then label with the requested unit.
+                # An offset temperature taken as a difference (degF to
+                # delta_degC) can't convert directly. Convert as differences,
+                # so the scale is right, then label with the requested unit.
                 target = self._as_difference(self._quantity_factory(1.0, unit_obj))
                 magnitude = self._as_difference(copied).to(target.units).magnitude
                 return self._quantity_factory(

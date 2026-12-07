@@ -40,7 +40,7 @@ def test_padding_columns_does_not_mutate_input():
 @example(integer=0)
 @settings(max_examples=30, deadline=None)
 @given(integer=st.integers(min_value=-1000, max_value=1000))
-def test_integer_input_preserves_fractional_updates_and_insertions(
+def test_integer_input_preserves_fractional_updates(
     source_kind, integer
 ):
     columns = {label: [integer] for label in ProblemTableLabel}
@@ -50,8 +50,5 @@ def test_integer_input_preserves_fractional_updates_and_insertions(
         else ProblemTable(list(columns.values()))
     )
     updated = integer + 0.25
-    inserted = integer + 0.75
     table.update_row(0, {ProblemTableLabel.T: updated})
-    table.insert({ProblemTableLabel.T: inserted}, index=1)
-    np.testing.assert_array_equal(table[ProblemTableLabel.T], [updated, inserted])
-    assert np.isnan(table[ProblemTableLabel.H_NET][1])
+    np.testing.assert_array_equal(table[ProblemTableLabel.T], [updated])

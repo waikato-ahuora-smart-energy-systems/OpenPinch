@@ -512,3 +512,109 @@ def test_fully_balanced_problem_reports_the_pinch_band_ends():
     assert target.cold_utility_target == pytest.approx(0.0)
     assert target.hot_pinch == pytest.approx(150.0)
     assert target.cold_pinch == pytest.approx(50.0)
+
+
+def _balanced_payload_with_utilities() -> dict:
+    # H 200 to 100 and C 90 to 190, 1000 kW each, at a 5 K contribution,
+    # with steam at 250 C and cooling water at 20 C that neither needs.
+    return {
+        "streams": [
+            {
+                "zone": "Site",
+                "name": "H",
+                "t_supply": 200.0,
+                "t_target": 100.0,
+                "heat_flow": 1000.0,
+                "dt_cont": 5.0,
+                "htc": 1.0,
+            },
+            {
+                "zone": "Site",
+                "name": "C",
+                "t_supply": 90.0,
+                "t_target": 190.0,
+                "heat_flow": 1000.0,
+                "dt_cont": 5.0,
+                "htc": 1.0,
+            },
+        ],
+        "utilities": [
+            {
+                "name": "Steam",
+                "type": "Hot",
+                "t_supply": 250.0,
+                "t_target": 249.0,
+                "price": 20.0,
+            },
+            {
+                "name": "CW",
+                "type": "Cold",
+                "t_supply": 20.0,
+                "t_target": 30.0,
+                "price": 4.0,
+            },
+        ],
+        "options": {},
+    }
+
+
+def test_a_balanced_problem_needs_one_unit_and_is_charged_for_one():
+    # Review finding 73 (G-CORE-8): the balanced net curve is zero on every
+    # row, so the minimum units came out 0 while capital was charged for one.
+    target = PinchProblem(
+        _balanced_payload_with_utilities(), project_name="Site"
+    ).target.heat_exchanger_area_and_cost()
+
+    assert target.num_units == pytest.approx(1.0)
+
+
+def test_a_balanced_problems_pinch_band_is_the_process_streams_not_the_utilities():
+    # Review finding 73 (G-CORE-8): with steam at 250 C and cooling water at
+    # 20 C the band ends were the utilities' (250 and 20); the test above
+    # passed only because the default utilities sit on the process ends.
+    # H 200 to 100 and C 90 to 190 at a 5 K contribution: shifted 195 to 95.
+    payload = {
+        "streams": [
+            {
+                "zone": "Site",
+                "name": "H",
+                "t_supply": 200.0,
+                "t_target": 100.0,
+                "heat_flow": 1000.0,
+                "dt_cont": 5.0,
+                "htc": 1.0,
+            },
+            {
+                "zone": "Site",
+                "name": "C",
+                "t_supply": 90.0,
+                "t_target": 190.0,
+                "heat_flow": 1000.0,
+                "dt_cont": 5.0,
+                "htc": 1.0,
+            },
+        ],
+        "utilities": [
+            {
+                "name": "Steam",
+                "type": "Hot",
+                "t_supply": 250.0,
+                "t_target": 249.0,
+                "price": 20.0,
+            },
+            {
+                "name": "CW",
+                "type": "Cold",
+                "t_supply": 20.0,
+                "t_target": 30.0,
+                "price": 4.0,
+            },
+        ],
+        "options": {},
+    }
+
+    target = PinchProblem(payload, project_name="Site").target.direct_heat_integration()
+
+    assert target.hot_utility_target == pytest.approx(0.0)
+    assert target.hot_pinch == pytest.approx(195.0)
+    assert target.cold_pinch == pytest.approx(95.0)

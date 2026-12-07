@@ -90,3 +90,17 @@ def test_random_case_area_matches_the_bath_integration(seed):
     )
 
     assert area == pytest.approx(oracle, rel=BATH_RTOL)
+
+
+def test_area_keeps_scaling_with_resistance_at_very_high_coefficients():
+    # Review finding 73 (G-CORE-10): with every film coefficient at 3e6
+    # kW/m2/K the summed resistance fell below 1e-6 and U was taken as 1,
+    # reporting 18.34 m2 where the Bath integral gives about 1.2e-5 m2.
+    payload = _random_payload(0)
+    for stream in payload["streams"]:
+        stream["htc"] = 3e6
+    payload["options"]["THERMAL_HTC"] = 3e6
+
+    area, oracle = _area_and_oracle(PinchProblem(payload, project_name="Site"))
+
+    assert area == pytest.approx(oracle, rel=BATH_RTOL)

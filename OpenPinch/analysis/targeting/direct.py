@@ -332,16 +332,23 @@ def _balanced_pinch_band(pt: ProblemTable) -> tuple[float | None, float | None]:
     """Return the band ends when heat exchange balances over the whole range.
 
     A GCC that is zero everywhere makes every temperature a pinch, so the hot
-    pinch is the top of the band and the cold pinch its bottom.
+    pinch is the top of the band and the cold pinch its bottom. The band is
+    where the process composite curves carry heat: the table also holds the
+    utility temperatures, which carry none (review finding 73).
     """
     h_net = np.asarray(pt[ProblemTableLabel.H_NET], dtype=float)
     h_hot = np.asarray(pt[ProblemTableLabel.H_HOT], dtype=float)
+    h_cold = np.asarray(pt[ProblemTableLabel.H_COLD], dtype=float)
     if h_net.size < 2 or np.ptp(h_hot) <= heat_resolution(h_hot):
         return None, None
     if np.any(np.abs(h_net) > duty_tolerance(h_hot)):
         return None, None
+    resolution = heat_resolution(h_hot)
+    changes = np.flatnonzero(
+        (np.abs(np.diff(h_hot)) > resolution) | (np.abs(np.diff(h_cold)) > resolution)
+    )
     temperatures = pt[ProblemTableLabel.T]
-    return float(temperatures[0]), float(temperatures[-1])
+    return float(temperatures[changes[0]]), float(temperatures[changes[-1] + 1])
 
 
 def _insert_utility_temperature_intervals(

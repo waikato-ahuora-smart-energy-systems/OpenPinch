@@ -580,8 +580,50 @@ def _add_default_utilities(
                 dt_cont_multiplier=dt_cont_multiplier,
             )
         )
+    _warn_defaults_behind_given(utilities, defaults, config)
     utilities.extend(defaults)
     return utilities, defaults
+
+
+def _warn_defaults_behind_given(
+    utilities: List[UtilitySchema],
+    defaults: List[UtilitySchema],
+    config: Configuration,
+) -> None:
+    """Warn when a default utility is added although the case gives an active,
+    uncapped utility of that kind: it cannot reach the process, so the default
+    serves the rest at ``COSTING_UTILITY_PRICE`` (review finding 73). A capped
+    given utility needing a default for its shortfall is the intended case
+    and is not warned."""
+    for default in defaults:
+        kinds = (
+            [StreamType.Hot.value, StreamType.Both.value]
+            if default.type == StreamType.Hot.value
+            else [StreamType.Cold.value, StreamType.Both.value]
+        )
+        given = [
+            utility.name
+            for utility in utilities
+            if utility.type in kinds
+            and utility.active
+            and not _has_finite_heat_flow_cap(utility, config)
+        ]
+        if not given:
+            continue
+        side = "hot" if default.type == StreamType.Hot.value else "cold"
+        need = "heat to" if side == "hot" else "cool to"
+        supply = standardise_input_value(
+            default.t_supply, field_name="t_supply", config=config
+        )
+        warnings.warn(
+            f"No given {side} utility ({', '.join(given)}) can {need} the "
+            f"process's limit, so the default {side} utility {default.name} "
+            f"(supply {supply.value:.2f} {supply.unit}) is added at "
+            "COSTING_UTILITY_PRICE for the rest; give a utility that reaches "
+            "it, or set its price.",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _create_default_utility(

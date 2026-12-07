@@ -108,8 +108,15 @@ def clean_unit_text(text: str) -> str:
 
 
 def unit_object(registry, unit: str):
-    """Return one registry unit; registry-level caching remains authoritative."""
-    return registry.Unit(unit)
+    """Return one registry unit; registry-level caching remains authoritative.
+
+    Pint evaluates number tokens, so a text such as ``"1/0"`` divides by
+    zero; that is an invalid unit, raised as ``ValueError`` like any other.
+    """
+    try:
+        return registry.Unit(unit)
+    except ZeroDivisionError as exc:
+        raise ValueError(f"Unit {unit!r} divides by zero.") from exc
 
 
 @lru_cache(maxsize=256)
