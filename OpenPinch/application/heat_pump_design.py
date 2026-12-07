@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -455,7 +455,10 @@ def design_with_heat_pump(
                         placement=placement,
                         **request,
                     )
-                    view = design(run.case, multiplier)
+                    if site:
+                        view = design(run.case, multiplier)
+                    else:
+                        run, view = _design_or_trimmed(design, run, multiplier)
                 except (HPRTargetingError, WorkflowContractError, *refused) as error:
                     # No target at this multiplier and size, no network
                     # around its streams, or (on a site) a case that would
@@ -477,6 +480,43 @@ def design_with_heat_pump(
             stacklevel=2,
         )
     return heat_pump_design_view(problem, plain, runs, max_exchangers=max_exchangers)
+
+
+HEAT_PUMP_TRIM = 1e-4
+"""The share a heat pump case's machine is trimmed by when the case has no
+network: its condenser and evaporator streams and its record's duties, work
+and costs."""
+
+
+def _design_or_trimmed(design, run, multiplier):
+    """``(run, view)``: the design of ``run``'s case at ``multiplier``, or
+    of the case with the machine trimmed by ``HEAT_PUMP_TRIM`` when that
+    has no network."""
+    try:
+        return run, design(run.case, multiplier)
+    except WorkflowContractError:
+        trimmed = _trimmed(run, 1.0 - HEAT_PUMP_TRIM)
+        return trimmed, design(trimmed.case, multiplier)
+
+
+def _trimmed(run, scale: float):
+    """``run`` with its machine's condenser and evaporator streams at
+    ``scale`` of their duty, each period and segment alike."""
+    source = run.case.to_problem_json()
+    for record in source["streams"]:
+        if (record.get("heat_pump") or {}).get("role") not in ("condenser", "evaporator"):
+            continue
+        for part in (record, *(record.get("segments") or ())):
+            flow = part.get("heat_flow")
+            if flow is None:
+                continue
+            part["heat_flow"] = (
+                {**flow, "values": [value * scale for value in flow["values"]]}
+                if "values" in flow
+                else {**flow, "value": flow["value"] * scale}
+            )
+    case = type(run.case)(source, project_name=run.case.project_name)
+    return replace(run, case=case)
 
 
 def _past_deadline() -> bool:

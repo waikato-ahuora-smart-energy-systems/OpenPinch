@@ -1,0 +1,62 @@
+"""A heat pump case with no network is designed again with the machine
+trimmed.
+
+A heat pump target sets its condenser and evaporator levels against the
+grand composite curve, and a level that condenses or evaporates over
+0.01 K can then sit on the case's pinch, closing a pocket of the curve to
+within a watt. On ``basic_pinch`` with a full-load Carnot heat pump at
+steam 30 $/MWh both pinch design sides had no solution at any stage count;
+with the machine at 0.9999 of its size each solves. A case with no network
+is designed once more with every condenser and evaporator stream trimmed by
+``HEAT_PUMP_TRIM``.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
+from OpenPinch.application import heat_pump_design
+from tests.application.heat_pump_stream_cases import basic_source
+
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
+def _run():
+    problem = PinchProblem(source=basic_source(), project_name="basic")
+    return heat_pump_design.heat_pump_design_case(
+        problem,
+        1.0,
+        cycle="carnot",
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 1},
+        cost_per_kw=200.0,
+    )
+
+
+def _machine_flows(case) -> dict[str, float]:
+    return {
+        record["name"]: record["heat_flow"]["value"]
+        for record in case.to_problem_json()["streams"]
+        if (record.get("heat_pump") or {}).get("role") in ("condenser", "evaporator")
+    }
+
+
+def test_a_case_with_no_network_is_designed_again_with_the_machine_trimmed():
+    run = _run()
+    full = _machine_flows(run.case)
+    designed = []
+
+    def design(case, multiplier):
+        designed.append(_machine_flows(case))
+        if len(designed) == 1:
+            raise WorkflowContractError("no successful task outcomes")
+        return "view"
+
+    trimmed, view = heat_pump_design._design_or_trimmed(design, run, 1.0)
+
+    assert view == "view"
+    scale = 1.0 - heat_pump_design.HEAT_PUMP_TRIM
+    assert designed[1] == pytest.approx({name: flow * scale for name, flow in full.items()})
+    assert _machine_flows(trimmed.case) == designed[1]
