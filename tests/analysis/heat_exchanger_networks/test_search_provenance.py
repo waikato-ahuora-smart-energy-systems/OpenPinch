@@ -101,7 +101,7 @@ def test_manifest_method_sequence_omits_a_stage_couenne_could_not_run(
     expected_sequence: tuple[str, ...],
     monkeypatch,
 ) -> None:
-    _neither_couenne_nor_scip(monkeypatch)
+    _neither_couenne_nor_mindtpy(monkeypatch)
     problem = _small_problem()
 
     with pytest.warns(RuntimeWarning, match="Couenne is unavailable"):
@@ -209,7 +209,7 @@ def test_every_evolution_task_and_the_manifest_use_the_depth_breadth(
 def test_couenne_fallback_evolution_uses_the_depth_breadth(
     missing_for: str, monkeypatch
 ) -> None:
-    _neither_couenne_nor_scip(monkeypatch)
+    _neither_couenne_nor_mindtpy(monkeypatch)
     problem = _small_problem_with_options({_DEPTH: 3})
 
     with pytest.warns(RuntimeWarning, match="Couenne is unavailable"):
@@ -222,11 +222,11 @@ def test_couenne_fallback_evolution_uses_the_depth_breadth(
     assert _evolution_breadths(problem, result.tasks) == {(2, 2, 2)}
 
 
-def _neither_couenne_nor_scip(monkeypatch) -> None:
-    """Without Couenne and SCIP the TDM stays on Couenne, so its skip applies.
+def _neither_couenne_nor_mindtpy(monkeypatch) -> None:
+    """Without Couenne and MindtPy the TDM stays on Couenne, so its skip applies.
 
-    With SCIP installed, a missing default Couenne falls back to SCIP and the
-    thermal derivative method still runs.
+    With MindtPy installed, a missing default Couenne falls back to MindtPy
+    and the thermal derivative method still runs.
     """
 
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend
@@ -234,7 +234,7 @@ def _neither_couenne_nor_scip(monkeypatch) -> None:
     real = backend.require_solver_backend
 
     def require(name):
-        if name in {"couenne", "scip"}:
+        if name in {"couenne", "mindtpy"}:
             raise backend.MissingSynthesisSolverError(f"{name} missing")
         real(name)
 

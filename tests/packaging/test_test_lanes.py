@@ -1,6 +1,6 @@
 """Every test runs in some CI lane.
 
-The unit lane has Ipopt and SCIP (``openpinch-solvers``) but no Couenne,
+The unit lane has Ipopt (``openpinch-solvers``) and HiGHS but no Couenne,
 and the solver lane selects ``-m solver``, so a test gated on Couenne with
 no ``solver`` mark ran in no lane: four instances of
 ``test_total_cost_prices_a_staged_heaters_area`` (review finding 71).

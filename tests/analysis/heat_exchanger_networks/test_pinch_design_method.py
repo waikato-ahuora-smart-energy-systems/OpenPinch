@@ -235,7 +235,7 @@ def _highs_available() -> bool:
 def test_solver_backend_rejects_removed_gekko_solver_names(solver_name) -> None:
     with pytest.raises(
         MissingSynthesisSolverError,
-        match=rf"Unsupported.*{solver_name}.*couenne, highs, ipopt-pyomo, mindtpy, scip\.$",
+        match=rf"Unsupported.*{solver_name}.*couenne, highs, ipopt-pyomo, mindtpy\.$",
     ):
         backend.require_solver_backend(solver_name)
 
@@ -3731,9 +3731,9 @@ def test_the_amalgamated_network_holds_values_only() -> None:
     assert list(amalgamated.m.model.component_data_objects(pyo.Constraint)) == []
 
 
-def test_a_nonlinear_highs_side_goes_to_scip_when_couenne_is_missing(monkeypatch):
-    # Couenne is an optional extra; SCIP comes with the synthesis extra and
-    # also solves a pinch design side that is not linear.
+def test_a_nonlinear_highs_side_goes_to_mindtpy_when_couenne_is_missing(monkeypatch):
+    # Couenne is an optional extra; MindtPy needs only HiGHS and Ipopt, which
+    # come with the synthesis extra, and solves a side that is not linear.
     model = PinchDecompModel.__new__(PinchDecompModel)
     model.name = "nonlinear-side"
     model.solver = "highs"
@@ -3756,8 +3756,8 @@ def test_a_nonlinear_highs_side_goes_to_scip_when_couenne_is_missing(monkeypatch
 
     model._solve_nonlinear_models_with_couenne()
 
-    assert model.solver == "scip"
-    assert configured == [("scip", {"limits/time": 9.0})]
+    assert model.solver == "mindtpy"
+    assert configured == [("mindtpy", {"time_limit": 9.0})]
 
 
 class _UnreadableSolverValue:

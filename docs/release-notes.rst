@@ -53,12 +53,24 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- Network evolution on SCIP, Couenne, HiGHS or MindtPy stops at a default
-  time limit of 120 s per solve, Ipopt's own wall-time cap, unless
-  ``HENS_SOLVER_OPTIONS_EVM`` sets one (review finding 42). SCIP as the
-  evolution solver ran with no limit and had not finished the four-stream
-  case after 400 s; pinch design and the thermal derivative already had
-  limits.
+- SCIP is no longer a solver. ``"scip"`` as ``HENS_SOLVER_PDM``, ``_TDM`` or
+  ``_EVM`` raises ``MissingSynthesisSolverError``, as the removed ``apopt``
+  does, and SCIP's parameters (``limits/time``, ``limits/gap`` and the rest)
+  are refused as solver options. The ``synthesis`` extra no longer installs
+  ``pyscipopt`` and now installs ``highspy``, so pinch design always has
+  HiGHS; the ``highs`` extra is kept for installs that name it. A stage left
+  on its default Couenne that is not installed falls back to MindtPy (HiGHS
+  masters, Ipopt subproblems) with a warning, as it fell back to SCIP, and so
+  does a pinch design model HiGHS cannot take. MindtPy's outer approximation
+  is exact only on convex models, so on the thermal derivative it may stop at
+  a worse network than Couenne, or find none; install the ``couenne`` extra
+  for that stage. SCIP as the evolution solver took its full time limit on
+  every candidate, and one run stalled for hours in Pyomo's capture of its
+  output.
+- Network evolution on Couenne, HiGHS or MindtPy stops at a default time
+  limit of 120 s per solve, Ipopt's own wall-time cap, unless
+  ``HENS_SOLVER_OPTIONS_EVM`` sets one (review finding 42); pinch design and
+  the thermal derivative already had limits.
 - ``design.optimise_duties(period_id=...)`` on a multiperiod case raises
   ``ValueError``, as ``pinch_design``, ``thermal_derivative`` and
   ``network_evolution`` do (review finding 45). It accepted the period and

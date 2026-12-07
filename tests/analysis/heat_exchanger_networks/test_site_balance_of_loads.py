@@ -1,9 +1,8 @@
 """The site balance of fixed loads needs no synthesis solver.
 
 A site design that falls back to its joined process networks prices them
-with this balance. The design itself may have run on SCIP and Ipopt alone
-(the ``highs`` extra is optional), so the balance, a small linear
-programme, is solved with SciPy.
+with this balance, a small linear programme, solved with SciPy so that it
+needs no synthesis solver.
 """
 
 from __future__ import annotations
