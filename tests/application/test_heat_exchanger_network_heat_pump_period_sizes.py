@@ -66,7 +66,7 @@ def test_the_sizes_of_a_multiperiod_design_are_the_kinks_of_every_period():
     )
 
     sizes = {
-        round(outcome.network.heat_pumps[0].load_fraction, 4)
+        round(outcome.network.heat_pumps[0].asked_load_fraction, 4)
         for outcome in design.top(1000)
         if outcome.network.heat_pumps
     }

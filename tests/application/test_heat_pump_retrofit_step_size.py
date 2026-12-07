@@ -1,8 +1,10 @@
 """A heat pump step can be built at a share of the heaters' load.
 
 ``heat_pump_step(..., load_fraction=)`` asks the as-piped target for that
-share and records it on the machine (``NetworkHeatPump.load_fraction``),
-so a result that tried several sizes says which one it kept.
+share and records it on the machine (``NetworkHeatPump.asked_load_fraction``),
+so a result that tried several sizes says which one it kept. The share the
+machine achieved, its condenser duty over the heaters' load, is its
+``load_fraction``: a search can stop short of the share it was asked for.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from types import SimpleNamespace
 
 from OpenPinch.application.workflows import heat_pump_retrofit
 from OpenPinch.domain.configuration import Configuration
+from OpenPinch.domain.enums import HeatExchangerKind
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
 
@@ -53,9 +56,17 @@ def test_the_step_asks_for_its_share_and_records_it(monkeypatch):
         heat_pump_cycle="carnot", heat_pump_cost=0.0, dt_cont_multiplier=1.0
     )
 
+    # The existing network's heaters carry 125 kW, so 50 kW is 0.4 of them.
+    heater = SimpleNamespace(
+        kind=HeatExchangerKind.HOT_UTILITY,
+        period_states=(SimpleNamespace(active=True, duty=125.0),),
+    )
+    network = SimpleNamespace(exchangers=(heater,))
+
     step, _solved = heat_pump_retrofit.heat_pump_step(
-        problem, SimpleNamespace(network=object()), settings, load_fraction=0.5
+        problem, SimpleNamespace(network=network), settings, load_fraction=0.5
     )
 
     assert asked == [0.5]
-    assert step.record.load_fraction == 0.5
+    assert step.record.asked_load_fraction == 0.5
+    assert step.record.load_fraction == 0.4

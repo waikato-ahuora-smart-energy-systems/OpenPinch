@@ -260,8 +260,10 @@ def heat_pump_design_case(
         ),
     )
     asked = None if load is None else HprLoad.model_validate(load).fraction
+    if asked is not None:
+        record = record.model_copy(update={"asked_load_fraction": float(asked)})
     if record.load_fraction is None and asked is not None:
-        # A shared design over several periods reports no load summary.
+        # A target with no load summary: the share asked is the best known.
         record = record.model_copy(update={"load_fraction": float(asked)})
     if placement == "utility":
         # The heat pump's zones of the site; their writer takes the approach

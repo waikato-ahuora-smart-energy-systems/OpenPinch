@@ -10,6 +10,7 @@ from ...analysis.heat_exchanger_networks.retrofit.frontier import mark_dominated
 from ...analysis.heat_exchanger_networks.retrofit.heat_pump_streams import HeatPumpStep
 from ...analysis.heat_exchanger_networks.retrofit.heat_pump_targets import (
     as_piped_heat_pump,
+    as_piped_heater_load,
 )
 from ...analysis.heat_exchanger_networks.retrofit.search import run_retrofit_search
 from ...analysis.heat_exchanger_networks.solver.arrays import annual_cost_scales
@@ -307,15 +308,23 @@ def heat_pump_step(
         ambient_sources = tuple(
             next(s for s in each if s is not None) for each in air.values()
         )
+    record = heat_pump_machine(
+        solved,
+        name=machine,
+        cycle=str(settings.heat_pump_cycle),
+        cost_per_kw=settings.heat_pump_cost,
+        costing=problem.master_zone.config.costing,
+        period_weights=weights,
+    )
+    # The share achieved, which a search can fall short of, beside the one
+    # asked. A shared design's load is each period's own heaters', weighted:
+    # it records the share asked.
+    heaters = None if weights else as_piped_heater_load(base.network)
+    achieved = record.condenser_duty / heaters if heaters else load_fraction
     step = HeatPumpStep(
-        record=heat_pump_machine(
-            solved,
-            name=machine,
-            cycle=str(settings.heat_pump_cycle),
-            cost_per_kw=settings.heat_pump_cost,
-            costing=problem.master_zone.config.costing,
-            period_weights=weights,
-        ).model_copy(update={"load_fraction": load_fraction}),
+        record=record.model_copy(
+            update={"load_fraction": achieved, "asked_load_fraction": load_fraction}
+        ),
         condensers=condensers,
         evaporators=evaporators,
         in_periods=in_periods,

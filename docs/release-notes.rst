@@ -465,6 +465,41 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A shared multiperiod heat pump's annual COP (``hpr_details.
+  weighted_output["cop_h"]``) is the year's heat delivered over its
+  electricity, in kWh. It was a time-weighted mean of the periods' COPs
+  that counted an idle period as 1.0: 3.635 for a shared vapour compression
+  design whose year's heat over work is 4.36 (review finding 75).
+- A Carnot target's ``obj`` is reported without its feasibility penalty,
+  which the search still ranks on (review finding 75).
+- A heat pump or refrigeration target's ``heat_recovery_target`` and
+  ``degree_of_int`` are the process's own, which a machine on its utilities
+  leaves as they are. They added the fall in utility, which counts the
+  machine's work and air and a refrigerator's reject: a Carnot refrigerator
+  at half load on the dairy case's base period reported 976.3 kW of heat
+  recovery against a limit of 444.2 kW; it now reports the process's
+  335.8 kW. ``basic_pinch``'s full-load heat pump reports 5,150 kW, not
+  5,396 kW (review finding 75).
+- A network's heat pump record (``NetworkHeatPump.load_fraction``) holds
+  the share of the load its target achieved, and the new
+  ``asked_load_fraction`` the share its design or retrofit asked for, which
+  names its size in a ranking. A search can stop short of the share asked;
+  the network labelled full load could carry a smaller machine than the one
+  labelled 0.4 (review finding 75).
+- A heat pump or refrigeration target designed once for several periods
+  reports its reporting period's ``hpr_load`` and ``hpr_residual``, as a
+  single-period target does; both were ``None``, so the warning of unserved
+  cooling could not fire for a shared Carnot refrigerator (review finding
+  75).
+- A refrigeration target whose reject to ambient lands on a cold utility
+  below ambient warns, naming it. With a -35 C brine as the only cold
+  utility, a Carnot refrigerator at 0.6 load moved the brine from 1,000 to
+  1,317 kW, the utility it was meant to relieve, without a word (review
+  finding 75).
+- A refrigeration search with ambient air off that finds no design says
+  its condenser can reject only to the process's heat sinks; a vapour
+  compression refrigerator on the dairy case failed with "failed to return
+  an optimal result" alone (review finding 75).
 - A heat pump or refrigeration search that finds no target says so in
   the target's own words, and, when every candidate with duty failed to
   solve, names the fluids and one reason: water on a 47 to 93 C lift, CO2

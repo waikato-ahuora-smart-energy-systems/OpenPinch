@@ -122,8 +122,11 @@ class NetworkHeatPump(BaseModel):
     capital_cost: float
     annual_capital_cost: float
     # The share of the heating the process could give a heat pump that this
-    # one takes (1.0: the full load); None when its target did not say.
+    # one achieved (1.0: the full load); None when its target did not say.
     load_fraction: float | None = None
+    # The share its design asked for, which a search can fall short of;
+    # None when no share was asked (the configuration's load).
+    asked_load_fraction: float | None = None
     # The machine's condenser, evaporator and ambient source streams as the
     # stream input records of the case its network was designed on; empty
     # for a machine whose network's problem holds them, or on a site.

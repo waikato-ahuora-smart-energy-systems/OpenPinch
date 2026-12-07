@@ -62,17 +62,11 @@ def _get_hpr_residual_utility_summary(
     cold_utility_target = float(
         cold_utilities.sum_stream_attribute("heat_flow", idx=period_idx)
     )
-    base_heat_recovery = float(getattr(base_target, "heat_recovery_target", 0.0) or 0.0)
-    base_hot_utility_target = float(
-        getattr(base_target, "hot_utility_target", 0.0) or 0.0
-    )
-    base_cold_utility_target = float(
-        getattr(base_target, "cold_utility_target", 0.0) or 0.0
-    )
-    heat_recovery_target = (
-        base_heat_recovery + (base_cold_utility_target - cold_utility_target)
-        if is_direct
-        else base_heat_recovery + (base_hot_utility_target - hot_utility_target)
+    # The process's own heat recovery, which a machine on its utilities
+    # leaves as it is. The fall in utility is not: it counts the machine's
+    # work and air, and a refrigerator's reject, so it passed the limit.
+    heat_recovery_target = float(
+        getattr(base_target, "heat_recovery_target", 0.0) or 0.0
     )
     heat_recovery_limit = getattr(base_target, "heat_recovery_limit", None)
     hot_pinch, cold_pinch = ProblemTable(

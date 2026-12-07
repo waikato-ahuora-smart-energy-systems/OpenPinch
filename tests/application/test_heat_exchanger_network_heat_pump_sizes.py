@@ -49,7 +49,7 @@ def _sizes(heat_pump) -> set[float]:
         heat_pump=heat_pump, heat_pump_cost=200.0, width=0, depth=0, max_parallel=1
     )
     return {
-        round(outcome.network.heat_pumps[0].load_fraction, 6)
+        round(outcome.network.heat_pumps[0].asked_load_fraction, 6)
         for outcome in design.top(1000)
         if outcome.network.heat_pumps
     }

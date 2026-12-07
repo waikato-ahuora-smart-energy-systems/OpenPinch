@@ -1,9 +1,10 @@
 """A heat pump's record names the load fraction it was asked for.
 
-A target says what share of the available load it took, and the record
-takes its size from that. A shared design over several periods gives no
-such summary, so the record falls back on the fraction the case was asked
-for: without it the sizes in one ranking could not be told apart.
+A target says what share of the available load it achieved, and the record
+takes its size from that, with the share asked kept beside it
+(``asked_load_fraction``): a search can stop short of the share asked, and
+the sizes in one ranking are told apart by the one asked. A shared design
+over several periods reports the reporting period's load.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import pytest
 import OpenPinch
 from OpenPinch import PinchProblem
 from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
+from tests.application.heat_pump_stream_cases import basic_source
 
 MULTIPERIOD = (
     Path(OpenPinch.__file__).parent
@@ -26,7 +28,7 @@ MULTIPERIOD = (
 pytestmark = pytest.mark.carnot_lift_unlimited
 
 
-def test_a_shared_designs_record_takes_the_fraction_it_was_asked_for():
+def test_a_shared_designs_record_holds_the_fraction_its_period_achieved():
     problem = PinchProblem(
         source=json.loads(MULTIPERIOD.read_text(encoding="utf-8")),
         project_name="periods",
@@ -41,3 +43,17 @@ def test_a_shared_designs_record_takes_the_fraction_it_was_asked_for():
     )
 
     assert run.record.load_fraction == 0.5
+
+
+def test_a_records_asked_fraction_is_kept_beside_the_one_achieved():
+    problem = PinchProblem(source=basic_source(), project_name="basic")
+
+    run = heat_pump_design_case(
+        problem,
+        1.0,
+        load={"fraction": 0.4},
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 1},
+    )
+
+    assert run.record.asked_load_fraction == 0.4

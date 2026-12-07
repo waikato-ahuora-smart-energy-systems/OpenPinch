@@ -48,7 +48,7 @@ def test_a_load_in_the_request_is_the_only_size_designed():
     )
 
     sizes = {
-        round(outcome.network.heat_pumps[0].load_fraction, 6)
+        round(outcome.network.heat_pumps[0].asked_load_fraction, 6)
         for outcome in design.top(1000)
         if outcome.network.heat_pumps
     }

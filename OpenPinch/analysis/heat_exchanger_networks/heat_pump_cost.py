@@ -102,10 +102,14 @@ def heat_pump_record(
 
 def _load_fraction(load) -> float | None:
     """The share of the available heat pump load a target's summary says it
-    took, or None without a summary or an available load."""
+    achieved, or None without a summary or an available load.
+
+    The achieved share, not the selected one: a search can stop short of
+    the load it was asked for, and the record names the machine built.
+    """
     if load is None or not float(load.available) > 0.0:
         return None
-    return float(load.selected) / float(load.available)
+    return float(load.achieved) / float(load.available)
 
 
 def _duty(streams) -> float:

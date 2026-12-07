@@ -294,7 +294,9 @@ def solve_hpr_placement(
                 ),
                 search_budget_exhausted=search_exhausted(candidates),
             )
-            return translate_hpr_result(result, ambient_args=args)
+            return translate_hpr_result(
+                reported_objective(result, args), ambient_args=args
+            )
         failures.append((len(failures), result))
         if result.failure_reason == ZERO_USEFUL_DUTY_REASON:
             # Candidates are ranked by objective: the best valid design is no
@@ -309,6 +311,25 @@ def solve_hpr_placement(
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),
         search_diagnostics=getattr(candidates, "diagnostics", None),
     )
+
+
+def reported_objective(
+    result: HPRBackendResult,
+    args: HPRTargetInputs,
+) -> HPRBackendResult:
+    """``result`` with its objective less its feasibility penalty.
+
+    The search minimises the objective with the penalty, which steers it to
+    a feasible design; the target reports its cost ratio. A Carnot design
+    keeps a penalty (vapour compression rejects a penalised design), and its
+    ``obj`` reported both (review finding 75: a cold room's 3.51 was 0.47 of
+    cost). The penalty itself stays in ``feasibility_penalty``.
+    """
+    penalty = float(getattr(result, "feasibility_penalty", 0.0) or 0.0)
+    duty = float(getattr(args, "Q_hpr_target", 0.0) or 0.0)
+    if penalty <= 0.0 or duty <= 0.0:
+        return result
+    return result.with_updates(obj=float(result.obj) - penalty / duty)
 
 
 def reject_penalised_design(
@@ -540,9 +561,9 @@ def no_design_message(
     """
     scope = "Multi-period heat pump" if multiperiod else "Heat pump"
     head = f"{scope} and refrigeration targeting ({args.hpr_type})"
-    if not _is_no_beneficial_heat_pump(failures):
-        return f"{head} failed to return an optimal result."
     stage = args.period_cases[0].args if multiperiod and args.period_cases else args
+    if not _is_no_beneficial_heat_pump(failures):
+        return f"{head} failed to return an optimal result." + _no_air_hint(stage)
     kind = "heat pump" if getattr(stage, "is_heat_pumping", True) else "refrigeration"
     message = (
         f"{head} found no {kind} design that improves on the baseline without one."
@@ -559,6 +580,23 @@ def no_design_message(
             f" (for example: {reason}); the fluid may not suit this lift."
         )
     return message
+
+
+def _no_air_hint(stage) -> str:
+    """Why a refrigerator with ambient air off may find no design, or ``""``.
+
+    Its condenser can reject only to the process's heat sinks, which may
+    not take the heat its evaporators lift (review finding 75, E-HEN-14).
+    """
+    if getattr(stage, "is_heat_pumping", True) or getattr(
+        stage, "ambient_air_enabled", True
+    ):
+        return ""
+    return (
+        " With ambient air off (HPR_AMBIENT_AIR_ENABLED False) the condenser"
+        " can reject only to the process's heat sinks, which may not take the"
+        " heat; turn air on or lower the load."
+    )
 
 
 def _is_no_beneficial_heat_pump(
@@ -1069,6 +1107,10 @@ def aggregate_hpr_period_results(
         if weighted is not None:
             updates[field] = weighted
 
+    annual_cop = _annual_cop(ordered, weights_array)
+    if annual_cop is not None:
+        updates["cop_h"] = annual_cop
+
     # Capacity is sized for the peak period, so capital takes the maximum.
     for field in (
         "hpr_capital_cost",
@@ -1280,6 +1322,25 @@ def _merge_ranked_candidates(
         if existing is None or candidate.objective < existing.objective:
             unique[candidate.point] = candidate
     return tuple(sorted(unique.values()))
+
+
+def _annual_cop(results: list[HPRBackendResult], weights: np.ndarray) -> float | None:
+    """The year's heat delivered over its electricity, both in kWh: each
+    period's COP times its work, weighted, over its weighted work. An idle
+    period (no work) adds neither (review finding 75: the weighted mean
+    counted it as COP 1.0). ``None`` when no period does work."""
+    cops = [getattr(result, "cop_h", None) for result in results]
+    works = [getattr(result, "w_net", None) for result in results]
+    if any(value is None for value in cops + works):
+        return None
+    cops = np.asarray(cops, dtype=float)
+    works = np.asarray(works, dtype=float)
+    if cops.ndim != 1 or works.ndim != 1:
+        return None
+    electricity = float(np.sum(weights * works))
+    if electricity <= 0.0:
+        return None
+    return float(np.sum(weights * cops * works)) / electricity
 
 
 def _aggregate_result_field(
