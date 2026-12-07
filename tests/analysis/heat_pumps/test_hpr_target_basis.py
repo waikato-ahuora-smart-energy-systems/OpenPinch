@@ -270,3 +270,21 @@ def test_generated_records_preserve_backend_mode_fluid_and_nominal_values(
     )
     assert basis.nominal_condensing_temperature == record.nominal_condensing_temperature
     assert basis.nominal_useful_duty == record.nominal_useful_duty
+
+
+def test_a_basis_keeps_the_cycle_limits_its_target_was_held_to() -> None:
+    # Review finding 75 (G-HPC-14): the map was not held to the limits its
+    # target was; the record now carries them and the basis passes them on.
+    from OpenPinch.analysis.heat_pumps.cycles.limits import CycleLimits
+
+    limits = {
+        "max_pressure_ratio": 8.0,
+        "min_suction_pressure": 50_000.0,
+        "min_lift": 2.0,
+    }
+    record = _record(assumptions={"cycle_limits": limits})
+
+    basis = build_hpr_target_map_basis(_target(record))
+
+    assert basis.cycle_limits == CycleLimits(**limits)
+    assert build_hpr_target_map_basis(_target(_record())).cycle_limits is None

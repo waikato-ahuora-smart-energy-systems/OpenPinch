@@ -1085,3 +1085,29 @@ def test_solving_with_a_mixture_reuses_the_cached_critical_point():
 
     info = shp_mod.critical_point.cache_info()
     assert (info.misses, info.hits) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("argument", "value", "message"),
+    [
+        ("eta_comp", 1.5, "eta_comp"),
+        ("eta_comp", 0.0, "eta_comp"),
+        ("eta_motor", 1.2, "eta_motor"),
+        ("dT_subcool", -5.0, "dT_subcool"),
+        ("dT_superheat", -1.0, "dT_superheat"),
+    ],
+)
+def test_solve_refuses_unphysical_inputs(argument, value, message):
+    # Review finding 75 (G-HPC-13): called directly, eta_comp=1.5 gave COP
+    # 7.06 against a Carnot bound of 6.66, dT_subcool=-5 gave COP 0.30, and
+    # eta_comp=0 raised ZeroDivisionError. The public options refused them,
+    # the cycle itself did not.
+    arguments = {
+        "T_evap": 10.0,
+        "T_cond": 60.0,
+        "dtcont": 5.0,
+        "refrigerant": "ammonia",
+        argument: value,
+    }
+    with pytest.raises(ValueError, match=message):
+        VapourCompressionCycle().solve(**arguments)

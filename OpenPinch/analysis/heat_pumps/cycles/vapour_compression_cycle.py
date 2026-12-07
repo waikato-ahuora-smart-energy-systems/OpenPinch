@@ -32,6 +32,25 @@ __all__ = ["VapourCompressionCycle"]
 SUBCOOLING_SETTLED_K = 1e-6
 
 
+def _check_cycle_inputs(
+    *, eta_comp: float, eta_motor: float, dT_superheat: float, dT_subcool: float
+) -> None:
+    """Refuse inputs no real cycle has: an efficiency outside (0, 1] or a
+    negative superheat or subcooling. Called directly, the cycle solved them
+    (eta_comp=1.5 beat the Carnot COP, review finding 75); the public options
+    already refused them."""
+    for name, value in (("eta_comp", eta_comp), ("eta_motor", eta_motor)):
+        # A compressor model (a function of the operating point) is checked
+        # where it is evaluated.
+        if callable(value):
+            continue
+        if not 0.0 < float(value) <= 1.0:
+            raise ValueError(f"{name} must be in (0, 1]; got {value!r}.")
+    for name, value in (("dT_superheat", dT_superheat), ("dT_subcool", dT_subcool)):
+        if float(value) < 0.0:
+            raise ValueError(f"{name} must not be negative; got {value!r}.")
+
+
 class VapourCompressionCycle:
     """Single vapour-compression heat pump cycle.
 
@@ -80,6 +99,7 @@ class VapourCompressionCycle:
         self._m_dot: Optional[float] = None
         self._work: Optional[float] = None
         self._penalty: Optional[float] = None
+        self._limit_breaches: tuple[str, ...] = ()
         self._refrigerant: Optional[str] = "water"
         self._T_evap: Optional[float] = None
         self._T_cond: Optional[float] = None
@@ -222,6 +242,14 @@ class VapourCompressionCycle:
     def work(self) -> Optional[float]:
         """Total compressor work input."""
         return self._work
+
+    @property
+    def limit_breaches(self) -> tuple[str, ...]:
+        """The limits the solved point breaks: its ``limits`` (pressure
+        ratio, discharge and suction pressure, lift) and a wet discharge. An
+        internal heat exchanger short of its gas rise is penalised but is not
+        a breach: the cycle holds its approach instead."""
+        return self._limit_breaches
 
     @property
     def penalty(self) -> Optional[float]:
@@ -735,7 +763,14 @@ class VapourCompressionCycle:
         self._solved = False
         self.temperature_unit = "K"
         self._validate_solve_inputs(refrigerant)
+        _check_cycle_inputs(
+            eta_comp=eta_comp,
+            eta_motor=eta_motor,
+            dT_superheat=dT_superheat,
+            dT_subcool=dT_subcool,
+        )
         self._penalty = []
+        self._limit_breaches = ()
         self._cycle_states = self._new_cycle_states()
 
         self._refrigerant = refrigerant
@@ -833,6 +868,7 @@ class VapourCompressionCycle:
             h_dew_hi = self._compute_state_from_pressure_quality(P_hi, 1.0).hmass()
             if state1.hmass() < h_dew_hi:
                 self._penalty.append(h_dew_hi - state1.hmass())
+                self._limit_breaches += ("wet discharge",)
 
         # 2 - Condenser outlet / IHX inlet (source)
         h_cond_out_min = (
@@ -1110,8 +1146,10 @@ class VapourCompressionCycle:
         if limits is None:
             return []
         violations = []
+        names = []
         if limits.max_pressure_ratio is not None:
             violations.append(P_hi / P_lo / limits.max_pressure_ratio - 1.0)
+            names.append("pressure ratio")
         max_discharge = (
             limits.max_discharge_pressure_co2
             if limits.max_discharge_pressure_co2 is not None
@@ -1121,11 +1159,17 @@ class VapourCompressionCycle:
         )
         if max_discharge is not None:
             violations.append(P_hi / max_discharge - 1.0)
+            names.append("discharge pressure")
         if limits.min_suction_pressure is not None:
             violations.append(limits.min_suction_pressure / P_lo - 1.0)
+            names.append("suction pressure")
         if limits.min_lift > 0.0:
             lift = self._T_cond_sat_liq - self._T_evap_sat_vap
             violations.append(1.0 - lift / limits.min_lift)
+            names.append("lift")
+        self._limit_breaches += tuple(
+            name for name, violation in zip(names, violations) if violation > 0.0
+        )
         return [violation for violation in violations if violation > 0.0]
 
     def _liquid_injection_ratio(

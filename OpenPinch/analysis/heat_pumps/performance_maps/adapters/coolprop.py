@@ -90,6 +90,7 @@ class CoolPropHprPointSimulator:
                     None if is_heat_pump else point.requested_useful_duty * 1_000.0
                 ),
                 is_heat_pump=is_heat_pump,
+                limits=context.basis.cycle_limits,
             )
         except Exception as exc:
             raise HprSimulatorFailure(
@@ -107,6 +108,18 @@ class CoolPropHprPointSimulator:
                 "non_converged",
                 "CoolProp cycle did not return a finite solved operating point",
                 session_fatal=False,
+            )
+        # The cycle penalises a point outside the target's limits (pressure
+        # ratio, pressures, lift) or one it cannot run (a wet discharge, an
+        # internal exchanger short of its duty); such a point is not a map
+        # point (review finding 75: a pressure ratio of 300 was returned).
+        if cycle.limit_breaches:
+            raise HprSimulatorFailure(
+                "cycle_limit",
+                "The operating point is outside a cycle limit the target was "
+                "held to: " + ", ".join(cycle.limit_breaches),
+                session_fatal=False,
+                details={"breaches": list(cycle.limit_breaches)},
             )
         return HprPointSimulation(
             q_source=float(cycle.Q_evap) / 1_000.0,

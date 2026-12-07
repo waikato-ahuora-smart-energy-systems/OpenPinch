@@ -22,6 +22,7 @@ Used by sibling packages but not re-exported:
 - Subdirectories: [`adapters`](./adapters/README.md) holds the CoolProp and TESPy simulators and the TESPy evaluator; [`characteristics`](./characteristics/README.md) holds the packaged compressor characteristic JSON.
 
 ## Invariants
+- A map from a target is held to the cycle limits the target was: the target's record carries them (`assumptions["cycle_limits"]`), the basis passes them on (`cycle_limits`, `None` for an older record), and the CoolProp simulator refuses a point that breaks one (`cycle_limit`). [target_records.py] [target_basis.py:_cycle_limits] [adapters/coolprop.py:CoolPropHprPointSimulator.simulate]
 - Map generation is atomic: after context construction any diagnostic raises `HprMapGenerationError` and no partial map is returned; invalid basis or request values raise plain `ValueError` from `build_hpr_map_generation_context` first [generation.py:generate_hpr_performance_map] [context.py:build_hpr_map_generation_context].
 - Only the `single_stage_vapour_compression` cycle and the `coolprop` and `tespy` backends are supported; REFPROP is rejected [context.py:build_hpr_map_generation_context, fluids.py:resolve_hpr_working_fluid].
 - Nominal temperatures must exceed absolute zero with positive lift; approaches, superheat, subcooling and internal-heat-exchanger change must be non-negative; efficiency lies in (0, 1] [context.py:build_hpr_map_generation_context].
