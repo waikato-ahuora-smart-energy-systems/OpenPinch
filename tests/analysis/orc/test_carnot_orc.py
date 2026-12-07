@@ -224,3 +224,90 @@ def test_a_sink_above_the_pinch_gets_nothing():
     source = _source()
 
     assert source.max_sink_duty(np.array([160.0, 100.0]), np.array([0.0, 1.0])) == 0.0
+
+
+def test_a_shared_design_runs_one_machine_in_every_period():
+    # Review finding 74 (G-UTIL-16): a multiperiod ORC was a separate
+    # machine per period, each costed as if it ran all year. A shared design
+    # (the user's choice, 2026-12-07) places each unit at one evaporating
+    # temperature for every period, sizes it to its peak duty, and costs the
+    # year as the periods' weighted operation of that one machine.
+    from OpenPinch.analysis.orc.shared import SharedOrcPeriod, shared_carnot_orc
+
+    full = orc_heat_source_from_gcc(T_GCC, H_GCC)
+    half = orc_heat_source_from_gcc(T_GCC, H_GCC / 2.0)
+    periods = (
+        SharedOrcPeriod(period_id="peak", share=0.25, source=full),
+        SharedOrcPeriod(period_id="turndown", share=0.75, source=half),
+    )
+    inputs = _inputs(n_stages=2)
+
+    installed, operation, costs = shared_carnot_orc(
+        np.array([0.5, 0.5, 1.0, 1.0]), periods, inputs
+    )
+
+    peak, turndown = operation["peak"], operation["turndown"]
+    assert peak.T_evap == turndown.T_evap == installed.T_evap
+    assert installed.Q_in == pytest.approx(
+        tuple(max(a, b) for a, b in zip(peak.Q_in, turndown.Q_in, strict=True))
+    )
+    assert turndown.Q_in_total == pytest.approx(0.5 * peak.Q_in_total)
+    capital = orc_machine_capital_costs(np.asarray(installed.W_net), inputs)
+    assert costs.capital_cost == pytest.approx(capital.sum())
+    power = 0.25 * peak.W_net_total + 0.75 * turndown.W_net_total
+    assert costs.power_value == pytest.approx(power * inputs.power_value)
+
+
+def test_the_shared_search_finds_a_paying_machine_for_the_year():
+    from OpenPinch.analysis.orc.search import initial_points
+    from OpenPinch.analysis.orc.shared import (
+        SharedOrcPeriod,
+        optimise_shared_carnot_orc,
+        shared_carnot_orc,
+    )
+
+    periods = (
+        SharedOrcPeriod("peak", 0.25, orc_heat_source_from_gcc(T_GCC, H_GCC)),
+        SharedOrcPeriod("turndown", 0.75, orc_heat_source_from_gcc(T_GCC, H_GCC / 2.0)),
+    )
+    inputs = _inputs(n_stages=2)
+
+    result = optimise_shared_carnot_orc(periods, inputs)
+
+    starts = [
+        shared_carnot_orc(np.array(x), periods, inputs)[2] for x in initial_points(2)
+    ]
+    assert result.costs.total_annualized_cost_change < 0.0
+    assert result.costs.total_annualized_cost_change <= min(
+        cost.total_annualized_cost_change for cost in starts
+    )
+    assert set(result.operation) == {"peak", "turndown"}
+    assert result.operation["turndown"].T_evap == result.design.T_evap
+
+
+def test_a_shared_unit_above_a_periods_pinch_takes_nothing_there():
+    # Codex review of #689: a unit at 105 C (shifted) above a period's 100 C
+    # pinch, with its evaporator's cold end at 95 C, was offered 50 kW there,
+    # although its profile takes heat at the pinch, where none is free.
+    from OpenPinch.analysis.orc.shared import SharedOrcPeriod, shared_carnot_orc
+
+    periods = (
+        SharedOrcPeriod("warm", 0.5, orc_heat_source_from_gcc(T_GCC, H_GCC)),
+        SharedOrcPeriod(
+            "cold",
+            0.5,
+            OrcHeatSource(
+                T=np.array([100.0, 90.0, 50.0]), H=np.array([0.0, 100.0, 500.0])
+            ),
+        ),
+    )
+    inputs = _inputs(n_stages=1, dt_phase_change=10.0, T_cond=20.0)
+
+    for t in np.linspace(0.0, 1.0, 41):
+        decoded = shared_carnot_orc(np.array([t, 1.0]), periods, inputs)
+        if decoded is None:
+            continue
+        _installed, operation, _costs = decoded
+        cold = operation["cold"]
+        if cold.T_evap_shifted[0] > 100.0:
+            assert cold.Q_in_total == 0.0

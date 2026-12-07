@@ -344,6 +344,7 @@ class OrcConfig:
     max_superheat: float
     recuperator_enabled: bool
     dt_recuperator: float
+    multiperiod_optimization_enabled: bool
 
 
 @_frozen_group

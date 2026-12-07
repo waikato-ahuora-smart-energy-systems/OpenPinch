@@ -1559,6 +1559,13 @@ class TargetAccessor:
         minimises the total annual cost change: annualised ORC capital, less
         the value of the power, plus the change in cooling. Hot utility is
         unchanged. Returns ``None`` when there is no surplus below the pinch.
+
+        On a multiperiod problem with ``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED``
+        one machine serves every period: each unit evaporates at one
+        temperature and is sized to its peak duty. The target for
+        ``period_id`` reports that period's operation of it, the installed
+        capital, and the year's cost (power and cooling weighted by the
+        period weights). Otherwise each period is a machine of its own.
         """
         return self._orc(
             surface="carnot_orc",

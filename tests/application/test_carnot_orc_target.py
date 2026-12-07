@@ -263,3 +263,78 @@ def test_the_condenser_check_reads_a_multiperiod_cold_utility_for_its_period():
 
     with pytest.warns(UserWarning, match="ORC_T_COND"):
         problem.target.carnot_orc(stages=1, maximum_iterations=20, period_id="summer")
+
+
+@pytest.mark.process_pools
+def test_a_shared_multiperiod_orc_is_one_machine_in_every_period():
+    # Review finding 74 (G-UTIL-16): on the multiperiod crude preheat train
+    # each period was a machine of its own (evaporating at 102.27, 90.0 and
+    # 82.64 C, each with its own capital and a full year's cost). With
+    # ORC_MULTIPERIOD_OPTIMIZATION_ENABLED every period reports one machine,
+    # its capital and the year's cost, and its own operation of it.
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.update_options({"ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": True})
+
+    targets = {
+        period: problem.target.carnot_orc(maximum_iterations=40, period_id=period)
+        for period in ("turndown", "base", "peak")
+    }
+
+    first = targets["turndown"]
+    for target in targets.values():
+        assert target.orc_evaporating_temperatures == pytest.approx(
+            first.orc_evaporating_temperatures
+        )
+        assert target.orc_capital_cost == pytest.approx(first.orc_capital_cost)
+        assert target.orc_total_annualized_cost_change == pytest.approx(
+            first.orc_total_annualized_cost_change
+        )
+    assert first.orc_total_annualized_cost_change < 0.0
+
+
+@pytest.mark.process_pools
+def test_a_shared_orc_idles_in_a_period_with_no_surplus():
+    # Codex review of #689: with a shared machine installed, a period with no
+    # surplus below its pinch returned None, so its row was dropped from the
+    # weighted summaries. It reports the machine idle: no heat, no power, and
+    # the installed capital and the year's cost.
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "Hot",
+                    "t_supply": 250.0,
+                    "t_target": 60.0,
+                    "heat_flow": {"values": [20000.0, 1000.0], "unit": "kW"},
+                },
+                {
+                    "zone": "Site",
+                    "name": "Cold",
+                    "t_supply": 20.0,
+                    "t_target": 200.0,
+                    "heat_flow": 5000.0,
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 270.0, "t_target": 269.9},
+                {"name": "CU", "type": "Cold", "t_supply": 15.0, "t_target": 15.1},
+            ],
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["busy", "idle"],
+                "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+            },
+        },
+        project_name="Site",
+    )
+
+    busy = problem.target.carnot_orc(maximum_iterations=40, period_id="busy")
+    idle = problem.target.carnot_orc(maximum_iterations=40, period_id="idle")
+
+    assert idle is not None
+    assert idle.orc_heat_in == 0.0
+    assert idle.orc_net_power == 0.0
+    assert idle.orc_capital_cost == pytest.approx(busy.orc_capital_cost)
+    assert idle.orc_total_annualized_cost_change == pytest.approx(
+        busy.orc_total_annualized_cost_change
+    )
