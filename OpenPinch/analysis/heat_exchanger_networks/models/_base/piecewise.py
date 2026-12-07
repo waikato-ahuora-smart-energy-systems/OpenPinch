@@ -132,8 +132,11 @@ def _update_piecewise_active_segments(model) -> bool:
                 held_segment = segment_index_at_heat(
                     float(heats[max(next_segment, active_segment)])
                 )
-            mapping["heat_coordinate"].setlb(float(heats[held_segment]))
-            mapping["heat_coordinate"].setub(float(heats[held_segment + 1]))
+            _hold_within(
+                mapping["heat_coordinate"],
+                float(heats[held_segment]),
+                float(heats[held_segment + 1]),
+            )
             mapping["held"] = True
             next_segment = held_segment
         left.add(active_segment)
@@ -142,6 +145,22 @@ def _update_piecewise_active_segments(model) -> bool:
         mapping["active_segment"] = next_segment
         changed = True
     return changed
+
+
+def _hold_within(coordinate, lower: float, upper: float) -> None:
+    """Bound ``coordinate`` to ``[lower, upper]`` within the bounds it has.
+
+    A segmented utility's temperature and contribution mappings share one
+    heat coordinate, and at a kink each rule may hold it on its own side:
+    the intersection, the kink, satisfies both, where the later hold alone
+    would undo the earlier (review finding 76, the P1 point on #512).
+    """
+    if coordinate.lb is not None:
+        lower = max(lower, float(coordinate.lb))
+    if coordinate.ub is not None:
+        upper = min(upper, float(coordinate.ub))
+    coordinate.setlb(lower)
+    coordinate.setub(upper)
 
 
 def _set_piecewise_stage_heat_coordinates(model) -> None:

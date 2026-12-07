@@ -37,13 +37,42 @@ def test_a_network_whose_rating_fails_is_reported(monkeypatch):
     monkeypatch.setattr(DesignAccessor, "_finalise_network", first_fails)
     problem = _periods_problem([1.0, 1.2], [0.5, 0.5])
 
-    with pytest.warns(UserWarning, match="could not be fitted") as caught:
+    # The "all" basis synthesises on every period, so its networks are
+    # rated, not fitted (review finding 76).
+    with pytest.warns(UserWarning, match="could not be rated") as caught:
         problem.design.heat_exchanger_network(
             width=0, depth=0, design_basis="all", overdesign_percentage=10.0
         )
 
     (message,) = [
-        str(w.message) for w in caught if "could not be fitted" in str(w.message)
+        str(w.message) for w in caught if "could not be rated" in str(w.message)
     ]
     assert "1 synthesised network" in message
     assert "rating infeasible at the margin" in message
+
+
+def test_a_single_period_design_whose_ratings_all_fail_says_rated(monkeypatch):
+    # Review finding 76 (G-HENS-10e): one period has no fit, yet the error
+    # said no network "could be fitted to every period and rated", and the
+    # rating's own failure was only the exception's cause.
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.heat_exchanger_networks.errors import (
+        WorkflowContractError,
+    )
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+
+    def fails(self, network, **arguments):
+        raise RuntimeError("rating infeasible at the margin")
+
+    monkeypatch.setattr(DesignAccessor, "_finalise_network", fails)
+    problem = PinchProblem(
+        "Four-stream-Yee-and-Grossmann-1990-1.json", project_name="one period"
+    )
+
+    with pytest.raises(WorkflowContractError) as raised:
+        problem.design.heat_exchanger_network(
+            width=0, depth=0, overdesign_percentage=10.0
+        )
+
+    assert "every period" not in str(raised.value)
+    assert "rating infeasible at the margin" in str(raised.value)

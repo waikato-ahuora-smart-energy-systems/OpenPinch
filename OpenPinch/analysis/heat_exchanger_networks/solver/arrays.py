@@ -353,6 +353,42 @@ def _heat_pump_match_rules(
     )
 
 
+def check_forbidden_matches(problem) -> None:
+    """Raise ``ValueError`` when a ``HENS_FORBIDDEN_MATCHES`` pair names no
+    stream or utility of its side of ``problem``, as building its arrays
+    would, so the run refuses it before any task (review finding 76)."""
+
+    zone = problem.master_zone
+    pairs = zone.config.hens.forbidden_matches
+    if not pairs:
+        return
+    _forbidden_match_arrays(
+        pairs,
+        hot=[
+            key
+            for key, _, _ in _ordered_stream_items(
+                problem, _active_items(zone.hot_streams)
+            )
+        ],
+        cold=[
+            key
+            for key, _, _ in _ordered_stream_items(
+                problem, _active_items(zone.cold_streams)
+            )
+        ],
+        hot_utilities=[
+            key
+            for key, _, _ in _ordered_utility_items(problem, zone.hot_utilities.items())
+        ],
+        cold_utilities=[
+            key
+            for key, _, _ in _ordered_utility_items(
+                problem, zone.cold_utilities.items()
+            )
+        ],
+    )
+
+
 def _forbidden_match_arrays(
     pairs: Sequence[Sequence[str]],
     *,
@@ -995,6 +1031,7 @@ __all__ = [
     "SEGMENT_PROFILE_VERSION",
     "MINIMUM_PAIR_APPROACH",
     "PreparedSolverArrays",
+    "check_forbidden_matches",
     "heat_pump_stream_keys",
     "heat_pump_stream_roles",
     "nominal_approach_temperature",
