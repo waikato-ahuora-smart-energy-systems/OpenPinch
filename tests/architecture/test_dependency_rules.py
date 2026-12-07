@@ -526,6 +526,16 @@ DESIGN_ACCESSOR_MIXINS = {
         "_network_argument",
         "_only_utility",
     ),
+    "_design_finalise": (
+        "_design_approach",
+        "_effective_hens",
+        "_design_finalised",
+        "_finalise_network",
+        "_finalised_provenance",
+        "_overdesign_margin",
+        "_apply_overdesign",
+        "_overdesigned",
+    ),
 }
 
 

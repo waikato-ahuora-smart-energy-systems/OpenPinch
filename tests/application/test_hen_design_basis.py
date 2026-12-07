@@ -699,7 +699,7 @@ def test_an_evolved_networks_design_approach_uses_the_share_it_records():
 
 
 def test_networks_that_differ_in_design_approach_or_levels_are_fitted_apart():
-    from OpenPinch.application._problem.accessors.design import _finalise_key
+    from OpenPinch.application._problem.accessors._design_finalise import _finalise_key
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     base = HeatExchangerNetwork.from_structure(
