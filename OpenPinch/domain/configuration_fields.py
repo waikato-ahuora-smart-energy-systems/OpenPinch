@@ -601,6 +601,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "ORC_MAX_SUPERHEAT": _spec(float, 20.0, "orc", "max_superheat", numeric_min=0.0),
     "ORC_RECUPERATOR_ENABLED": _spec(bool, False, "orc", "recuperator_enabled"),
     "ORC_DT_RECUPERATOR": _spec(float, 10.0, "orc", "dt_recuperator", numeric_min=0.0),
+    "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": _spec(bool, False, "orc", "multiperiod_optimization_enabled"),
 
     # Direct process MVR and power cogeneration.
     "PROCESS_MVR_ETA_COMP": _spec(float, 0.7, "process_mvr", "eta_comp", numeric_min=0.0, numeric_max=1.0, positive=True),

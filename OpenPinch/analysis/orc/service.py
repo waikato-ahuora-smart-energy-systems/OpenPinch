@@ -16,11 +16,13 @@ import numpy as np
 from ...domain.configuration import Configuration, tol
 from ...domain.enums import GraphType, ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
+from ...domain.stream_value_state import resolve_period_weights
 from ...domain.targets import DirectOrcTarget
 from ...domain.value_resolution import get_period_value
 from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor
 from ..numerics import get_period_index
+from ..targeting.direct import compute_direct_integration_targets
 from ..targeting.grand_composite import (
     get_GCC_without_pockets,
     get_seperated_gcc_heat_load_profiles,
@@ -33,6 +35,7 @@ from .carnot import OrcDesign
 from .inputs import OrcTargetInputs
 from .profile import orc_heat_source_from_gcc, share_at
 from .search import OrcSearchResult, OrcTargetingError, optimise_carnot_orc
+from .shared import SharedOrcPeriod, optimise_shared_carnot_orc
 from .simulated import optimise_simulated_orc
 
 __all__ = [
@@ -106,7 +109,18 @@ def compute_direct_orc_target(
         base_target.cold_utilities, inputs.T_cond, period_idx=idx
     )
     model = str(zone.config.orc.model)
-    if model == "carnot":
+    if _shared_over_periods(zone):
+        if model != "carnot":
+            raise NotImplementedError(
+                "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED designs a shared Carnot "
+                "ORC; the simulated ORC is designed period by period."
+            )
+        shared = optimise_shared_carnot_orc(_shared_periods(zone, args), inputs)
+        selected = period_id if period_id is not None else _period_id_at(zone, idx)
+        result = OrcSearchResult(
+            design=shared.operation[selected], costs=shared.costs, x=shared.x
+        )
+    elif model == "carnot":
         result = optimise_carnot_orc(source, inputs)
     elif model == "simulated":
         try:
@@ -140,6 +154,46 @@ def compute_direct_orc_target(
             **_orc_summary(result, model=model),
         }
     )
+
+
+def _shared_over_periods(zone: Zone) -> bool:
+    """Whether one ORC is designed for all of a multiperiod zone's periods."""
+    return bool(zone.config.orc.multiperiod_optimization_enabled) and (
+        len(zone.period_ids or {}) > 1
+    )
+
+
+def _period_id_at(zone: Zone, idx: int) -> str:
+    return next(str(pid) for pid, at in zone.period_ids.items() if int(at) == idx)
+
+
+def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...]:
+    """Each period's surplus below its own pinch and its share of the year.
+
+    Every period's direct integration target is computed for the purpose and
+    the zone keeps the targets it had. A period with no surplus takes no part
+    in the design but keeps its share, so the machine idles through it.
+    """
+    items = [(str(pid), int(at)) for pid, at in zone.period_ids.items()]
+    weights = resolve_period_weights([pid for pid, _ in items], zone.weights)
+    total = float(np.sum(weights))
+    saved = dict(zone.targets)
+    periods = []
+    try:
+        for pid, at in items:
+            period_args = {**(args or {}), "period_id": pid, "period_idx": at}
+            pt = compute_direct_integration_targets(zone, period_args).pt
+            source = orc_heat_source_from_gcc(
+                np.asarray(pt[ProblemTableLabel.T], dtype=float),
+                np.asarray(pt[ProblemTableLabel.H_NET_A], dtype=float),
+                tol=tol,
+            )
+            if source is not None:
+                periods.append(SharedOrcPeriod(pid, float(weights[at]) / total, source))
+    finally:
+        zone.targets.clear()
+        zone.targets.update(saved)
+    return tuple(periods)
 
 
 def _warn_condenser_below_cold_utilities(

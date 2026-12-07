@@ -263,3 +263,30 @@ def test_the_condenser_check_reads_a_multiperiod_cold_utility_for_its_period():
 
     with pytest.warns(UserWarning, match="ORC_T_COND"):
         problem.target.carnot_orc(stages=1, maximum_iterations=20, period_id="summer")
+
+
+@pytest.mark.process_pools
+def test_a_shared_multiperiod_orc_is_one_machine_in_every_period():
+    # Review finding 74 (G-UTIL-16): on the multiperiod crude preheat train
+    # each period was a machine of its own (evaporating at 102.27, 90.0 and
+    # 82.64 C, each with its own capital and a full year's cost). With
+    # ORC_MULTIPERIOD_OPTIMIZATION_ENABLED every period reports one machine,
+    # its capital and the year's cost, and its own operation of it.
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.update_options({"ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": True})
+
+    targets = {
+        period: problem.target.carnot_orc(maximum_iterations=40, period_id=period)
+        for period in ("turndown", "base", "peak")
+    }
+
+    first = targets["turndown"]
+    for target in targets.values():
+        assert target.orc_evaporating_temperatures == pytest.approx(
+            first.orc_evaporating_temperatures
+        )
+        assert target.orc_capital_cost == pytest.approx(first.orc_capital_cost)
+        assert target.orc_total_annualized_cost_change == pytest.approx(
+            first.orc_total_annualized_cost_change
+        )
+    assert first.orc_total_annualized_cost_change < 0.0

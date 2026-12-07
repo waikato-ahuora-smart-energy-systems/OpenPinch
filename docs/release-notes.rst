@@ -40,6 +40,16 @@ Utility placement
 Organic Rankine cycles
 ~~~~~~~~~~~~~~~~~~~~~~
 
+- A multiperiod Carnot ORC can be one machine for every period:
+  ``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED`` (default off) places each unit at
+  one evaporating temperature, sizes it to its peak duty and costs the year
+  as the periods' weighted operation of it, with one capital. Each period's
+  target reports its own operation, the installed capital and the year's
+  cost. Off, each period remains a machine of its own, costed as if it ran
+  all year: on the multiperiod crude preheat train the three periods
+  evaporated at 102.27, 90.0 and 82.64 C with -36,970, -26,791 and -36,121
+  $/y; shared, one machine saves 26,790 $/y over the year (review finding
+  74). The simulated ORC follows.
 - ``ORC_T_COND`` must be above absolute zero (-300 C was accepted), and a
   condenser colder than every cold utility raises a ``UserWarning``: no
   utility could take its heat. ``ORC_FLUIDS`` must name at least one fluid,

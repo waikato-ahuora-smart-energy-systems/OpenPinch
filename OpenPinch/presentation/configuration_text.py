@@ -1120,6 +1120,15 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "ORC recuperator approach", "delta_degC",
         "Minimum approach temperature of the ORC recuperator, when it is enabled.",
     ),
+    "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": FieldText(
+        "Shared multiperiod ORC", None,
+        (
+            "Design one Carnot ORC for every period of a multiperiod problem: each "
+            "unit at one evaporating temperature, sized to its peak duty, its "
+            "capital paid once and the year's power and cooling weighted by the "
+            "period weights. Off, each period is a machine of its own."
+        ),
+    ),
     "PROCESS_MVR_ETA_COMP": FieldText(
         "Process MVR compressor efficiency", None,
         (
