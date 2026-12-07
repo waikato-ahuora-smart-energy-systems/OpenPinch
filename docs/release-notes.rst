@@ -501,6 +501,21 @@ Exergy targeting
 Dashboard and grid diagram
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Graph coordinates keep five significant figures of their curve's largest
+  value, and at least two decimals (review finding 63). They were rounded
+  to 0.01 whatever the scale, so a bench-scale case in kW (targets of 0.003
+  and 0.011 kW) drew 0.0 and 0.01, and a false pinch region. Graphs of
+  100 kW or more round as before; a curve of 1 to 100 kW now keeps three or
+  four decimals.
+- Exergetic graphs are labelled "Exergy Flow / kW" and "Exergetic
+  Temperature / K", on their axes and in their hover text, not "Heat Flow /
+  kW" and "Temperature / degC" (review finding 65): their y values are
+  exergetic temperatures, 67.7 K for 260 degC steam against 15 degC.
+- An exported problem-table sheet keeps "(Shifted)" or "(Real)" in its name
+  when the name is cut to Excel's 31 characters, and cell A1 says which too
+  (review finding 64). On the crude multiperiod workbook 55 of 60 sheets,
+  and on ``zonal_site_multiperiod`` 204 of 207, had lost the marker, and
+  the two tables differ by the contribution.
 - The dashboard's zone selector, save path and Save button work in the
   documented ``app.py``. Streamlit reruns the script on every interaction,
   which builds the problem again, and every widget key held the zone's

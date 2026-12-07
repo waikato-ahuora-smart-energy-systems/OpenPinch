@@ -10,13 +10,13 @@ Turns the problem tables and diagram payloads stored on targets into serialised 
 - `GRAPH_BUILD_SPECS`, `COMPOSITE_GRAPH_SPECS`, `GCC_GRAPH_SPECS`, `ENERGY_TRANSFER_GRAPH_SPECS`, `REFRIGERATION_GRAPH_SPECS`, `ORC_GRAPH_SPECS` (`specifications.py`): declarative graph specifications.
 - `GRAPH_SERIES_META` (`metadata.py`): labels, descriptions and titles keyed by problem table column.
 - `GCC_VERTICAL_TOL` (`grand_composite.py`): enthalpy difference below which a GCC segment counts as vertical.
-- `DECIMAL_PLACES` (`primitives.py`): rounding applied to serialised coordinates.
+- `DECIMAL_PLACES`, `SIGNIFICANT_FIGURES` (`primitives.py`): rounding applied to serialised coordinates.
 - Subdirectories: none.
 
 ## Invariants
 - A graph is built only when its `GraphType` key exists in the target's `graphs`; output follows the order of `GRAPH_BUILD_SPECS`. [service.py:iter_available_graph_specs] [specifications.py:GRAPH_BUILD_SPECS]
 - Only targets with `reportable` true are included. [service.py:get_output_graph_data]
-- Serialised coordinates are rounded to 2 decimal places. [primitives.py:_create_curve]
+- Serialised coordinates keep `SIGNIFICANT_FIGURES` (5) significant figures of their curve's largest value on that axis, and at least `DECIMAL_PLACES` (2) decimals, so a curve of a few watts keeps its shape. [primitives.py:_create_curve, _decimal_places]
 - A series with no finite value above `tol`, or a composite series whose duty range is within the heat resolution, is not plotted. [primitives.py:_should_plot_series] [composite.py:_make_composite_graph]
 - Composite curve ends are trimmed with a tolerance proportional to the curve's duty scale (`duty_tolerance`), not `np.isclose`'s relative tolerance on the end value. [composite.py:clean_composite_curve_ends]
 - Arrow heads for the Total Site Profiles graph are the reverse of those for other composite graphs. [composite.py:_graph_cc]

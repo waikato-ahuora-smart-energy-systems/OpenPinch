@@ -412,21 +412,21 @@ def _write_problem_tables(
 
     for zone in _iter_zones(master_zone):
         for target_name, target in zone.targets.items():
+            # The kind is kept whole when a name is cut to 31 characters, and
+            # A1 names it too: the two tables differ by the contribution.
             table_specs = (
-                (
-                    f"{prefix}{zone.name} - {target_name} (Shifted)",
-                    getattr(target, "pt", None),
-                ),
-                (
-                    f"{prefix}{zone.name} - {target_name} (Real)",
-                    getattr(target, "pt_real", None),
-                ),
+                ("Shifted", getattr(target, "pt", None)),
+                ("Real", getattr(target, "pt_real", None)),
             )
-            for sheet_label, table in table_specs:
+            for kind, table in table_specs:
                 df = problem_table_frame(table, round_decimals=2)
                 if df.empty:
                     continue
-                sheet_name = _unique_sheet_name(sheet_label, used_sheet_names)
+                sheet_name = _unique_sheet_name(
+                    f"{prefix}{zone.name} - {target_name}",
+                    used_sheet_names,
+                    suffix=f" ({kind})",
+                )
                 df.to_excel(
                     writer,
                     sheet_name=sheet_name,
@@ -435,7 +435,7 @@ def _write_problem_tables(
                     startrow=2,
                 )
                 ws = writer.sheets[sheet_name]
-                ws["A1"] = target.name
+                ws["A1"] = f"{target.name} ({kind})"
                 _autosize_columns(df, ws, start_col=1, header_row=3)
 
 
@@ -448,24 +448,25 @@ def _iter_zones(zone: "Zone"):
         stack.extend(current.subzones.values())
 
 
-def _unique_sheet_name(base: str, used: set[str]) -> str:
-    """Return an Excel-safe, unique sheet name capped at 31 chars."""
+def _unique_sheet_name(base: str, used: set[str], *, suffix: str = "") -> str:
+    """Return an Excel-safe, unique sheet name capped at 31 chars.
+
+    ``suffix`` is kept whole: the base is cut before it, and a count that
+    makes the name unique goes between them.
+    """
     # Excel sheet names are case-insensitive, so compare them that way.
     used_folded = {name.casefold() for name in used}
     cleaned = _sanitize_sheet_name(base)
-    candidate = cleaned[:31] or "Sheet"
+    room = 31 - len(suffix)
+    candidate = f"{cleaned[:room].rstrip() or 'Sheet'}{suffix}"
     if candidate.casefold() not in used_folded:
         used.add(candidate)
         return candidate
 
+    stem = candidate[: len(candidate) - len(suffix)]
     for period_idx in range(2, 1000):
-        suffix = f" ({period_idx})"
-        trimmed = (
-            candidate[: 31 - len(suffix)]
-            if len(candidate) + len(suffix) > 31
-            else candidate
-        )
-        alt = f"{trimmed}{suffix}"
+        count = f" ({period_idx})"
+        alt = f"{stem[: room - len(count)].rstrip()}{count}{suffix}"
         if alt.casefold() not in used_folded:
             used.add(alt)
             return alt

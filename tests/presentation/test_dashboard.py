@@ -172,6 +172,28 @@ def test_collect_targets_and_problem_table_dataframe_helpers():
     assert not df.empty
 
 
+def test_an_exergetic_graph_names_its_axes():
+    # Review finding 65: exergetic graphs were drawn on "Temperature / degC",
+    # but their y values are exergetic temperatures (67.7 K for 260 degC
+    # steam against 15 degC) and their x values exergy flows.
+    graph = {
+        "type": "Exergetic Grand Composite Curve",
+        "segments": [
+            {
+                "title": "Exergetic Grand Composite Curve",
+                "colour": 0,
+                "data_points": [{"x": 362.09, "y": 67.7}, {"x": 17.48, "y": 67.65}],
+            }
+        ],
+    }
+
+    fig = plotly_graphs.build_plotly_figure(graph)
+
+    assert fig.layout.xaxis.title.text == "Exergy Flow / kW"
+    assert fig.layout.yaxis.title.text == "Exergetic Temperature / K"
+    assert "Exergetic Temperature / K: %{y}" in fig.data[0].hovertemplate
+
+
 def test_build_plotly_helpers_cover_legend_logic():
     graph = {
         "type": "Total Site Profiles",

@@ -75,7 +75,9 @@ def test_create_curve_formats_data_correctly():
     assert curve["title"] == "Test Curve"
     assert curve["colour"] == LineColour.HotS.value
     assert all("x" in pt and "y" in pt for pt in curve["data_points"])
-    assert curve["data_points"][0] == {"x": 0, "y": 3.14}
+    # Five significant figures of the curve's largest value (3.14159), not
+    # two decimals whatever the scale (review finding 63).
+    assert curve["data_points"][0] == {"x": 0, "y": 3.1416}
 
 
 def test_graph_cc_hot_curve():
@@ -755,3 +757,19 @@ def test_composite_graphs_skip_series_without_a_heat_flow_span():
     ]
     assert segments
     assert all(len(segment["data_points"]) >= 2 for segment in segments)
+
+
+def test_graph_coordinates_are_rounded_relative_to_their_scale():
+    # Review finding 63: coordinates were rounded to 0.01 whatever the
+    # scale, so a bench-scale rig in kW (targets 0.003 and 0.011 kW) drew
+    # 0.0 and 0.01. Larger curves keep two decimals.
+    small = _create_curve("GCC", 0, [0.0, 0.003, 0.011, 0.069], [80, 75, 65, 40])
+    large = _create_curve("CC", 0, [0.0, 2000.123456], [300.004, 100.006])
+
+    assert [point["x"] for point in small["data_points"]] == pytest.approx(
+        [0.0, 0.003, 0.011, 0.069], rel=1e-9
+    )
+    assert large["data_points"] == [
+        {"x": 0.0, "y": 300.0},
+        {"x": 2000.12, "y": 100.01},
+    ]

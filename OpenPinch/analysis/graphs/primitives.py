@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
@@ -12,6 +13,10 @@ from ...domain.problem_table import ProblemTable
 from .metadata import GRAPH_SERIES_META, _GraphSeriesMeta
 
 DECIMAL_PLACES = 2
+# Coordinates keep this many significant figures of their curve's largest
+# value, and at least DECIMAL_PLACES decimals (review finding 63: a curve of
+# 0.07 kW rounded to 0.01 drew a false pinch region).
+SIGNIFICANT_FIGURES = 5
 
 
 def _normalise_graph_fields(value_field) -> list:
@@ -117,9 +122,18 @@ def _create_curve(
     curve.update(
         {key: value for key, value in optional_fields.items() if value is not None}
     )
+    points = [(x, y) for x, y in zip(x_vals, y_vals) if x is not None and y is not None]
+    x_places = _decimal_places([x for x, _ in points])
+    y_places = _decimal_places([y for _, y in points])
     curve["data_points"] = [
-        {"x": round(x, DECIMAL_PLACES), "y": round(y, DECIMAL_PLACES)}
-        for x, y in zip(x_vals, y_vals)
-        if x is not None and y is not None
+        {"x": round(x, x_places), "y": round(y, y_places)} for x, y in points
     ]
     return curve
+
+
+def _decimal_places(values) -> int:
+    """Decimals that keep ``SIGNIFICANT_FIGURES`` of the largest value."""
+    scale = max((abs(float(value)) for value in values), default=0.0)
+    if not math.isfinite(scale) or scale <= 0.0:
+        return DECIMAL_PLACES
+    return max(DECIMAL_PLACES, SIGNIFICANT_FIGURES - math.ceil(math.log10(scale)))
