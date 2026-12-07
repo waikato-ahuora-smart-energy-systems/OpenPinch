@@ -463,6 +463,28 @@ def test_a_process_whose_designs_both_fail_fails_the_site_design(monkeypatch):
         _site().design.total_site_heat_exchanger_network()
 
 
+def test_a_site_design_failure_names_the_process(monkeypatch):
+    # Review finding 52: chocolate_factory's site design raised the Tamper
+    # process's error, which names no process.
+    from OpenPinch.application._problem.accessors import design
+
+    def heat_exchanger_network(self, *, zone=None, options=None, **kwargs):
+        if zone == "Heating":
+            raise ValueError("Segmented exchanger slice has a non-positive gap.")
+        return SimpleNamespace(top=lambda n: [SimpleNamespace(network=zone)])
+
+    monkeypatch.setattr(
+        design.DesignAccessor, "heat_exchanger_network", heat_exchanger_network
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=r"process Heating failed by price and by temperature: "
+        r"Segmented exchanger slice has a non-positive gap\.",
+    ):
+        _site().design.total_site_heat_exchanger_network()
+
+
 def test_duty_optimisation_refuses_a_site_network():
     """The fixed-structure model neither holds each process's levels nor
     keeps the site utility balance, so a site network is refused rather

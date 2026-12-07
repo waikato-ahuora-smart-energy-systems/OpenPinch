@@ -1050,7 +1050,13 @@ class DesignAccessor:
                 except (ValueError, RuntimeError) as exc:
                     failure = (placement, exc)
             if name not in priced and name not in held:
-                raise failure[1]
+                # The process's own error need not name it (review finding
+                # 52); the type is kept for callers that catch it.
+                exc = failure[1]
+                raise type(exc)(
+                    f"The design of process {name} failed by price and by "
+                    f"temperature: {exc}"
+                ) from exc
             if failure is not None:
                 failed, exc = failure
                 other = "temperature" if failed == "price" else "price"
