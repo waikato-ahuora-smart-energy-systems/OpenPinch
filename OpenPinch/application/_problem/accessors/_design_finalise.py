@@ -304,16 +304,18 @@ class _FinaliseDesign:
                 )
                 source["current"]["synthesis"] = synthesis
             ranked = record.outcomes()
+            # One period has no fit: its networks are only rated.
+            done_to = "fitted to every period and rated" if fit else "rated"
             if not ranked:
+                cause = f" ({failures[-1]})" if failures else ""
                 raise WorkflowContractError(
-                    "no synthesised heat exchanger network could be fitted to "
-                    "every period and rated."
+                    f"no synthesised heat exchanger network could be {done_to}{cause}."
                 ) from (failures[-1] if failures else None)
             if failures:
                 count = len(failures)
                 warnings.warn(
                     f"{count} synthesised network{'s' if count > 1 else ''} "
-                    "could not be fitted to every period and rated, and "
+                    f"could not be {done_to}, and "
                     f"{'were' if count > 1 else 'was'} dropped ({failures[0]}); "
                     "the selected network is the cheapest of the rest.",
                     UserWarning,

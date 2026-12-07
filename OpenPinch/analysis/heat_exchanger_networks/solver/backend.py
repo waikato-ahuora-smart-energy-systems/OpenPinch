@@ -330,6 +330,21 @@ def _has_incumbent(results: Any, model: Any) -> bool:
     return bound is not None and math.isfinite(float(bound))
 
 
+def _limit_named_by_message(termination: str, results: Any) -> str:
+    """``termination``, or ``"maxTimeLimit"`` for a time stop Pyomo read as
+    ``"maxIterations"``.
+
+    Pyomo reads every limit stop of an ASL solver (result codes 400 to 499)
+    as an iteration limit; Ipopt's message says when it was the wall-clock
+    or CPU time (review finding 76).
+    """
+
+    message = str(getattr(results.solver, "message", None) or "").lower()
+    if termination == "maxIterations" and "time exceeded" in message:
+        return "maxTimeLimit"
+    return termination
+
+
 def solve_pyomo_model(
     model: Any,
     *,
@@ -384,7 +399,9 @@ def solve_pyomo_model(
                 if solver_name in SOLUTION_FILE_SOLVERS and _has_solution(results):
                     model.model.solutions.load_from(results)
         solver_status = str(results.solver.status)
-        termination_condition = str(results.solver.termination_condition)
+        termination_condition = _limit_named_by_message(
+            str(results.solver.termination_condition), results
+        )
         converged = termination_condition in CONVERGED_TERMINATION_CONDITIONS
         stopped_with_solution = (
             # HiGHS reports a time-limited solve as "aborted", even with an

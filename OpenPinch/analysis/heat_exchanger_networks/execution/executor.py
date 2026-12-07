@@ -782,6 +782,12 @@ def _solved_outcome(
 ) -> HeatExchangerNetworkSynthesisTaskOutcome:
     """Verify a solved model and extract its network as the task outcome."""
 
+    solver_run = getattr(solved, "solver_run", None)
+    diagnostics = (
+        {}
+        if getattr(solver_run, "converged", True)
+        else {"unconverged_termination": str(solver_run.termination_condition)}
+    )
     verify = getattr(solved, "verify", None)
     if callable(verify):
         is_valid, reasons = verify()
@@ -789,18 +795,26 @@ def _solved_outcome(
             reason = "verification failed: " + ", ".join(
                 str(reason) for reason in reasons
             )
+            limit = _time_limit_reached(solver_run)
+            if limit is not None:
+                # Couenne stopped at its time limit can report "optimal".
+                reason += (
+                    f" (the solve ran for its whole time_limit of {limit:g} s "
+                    "and may have stopped there: raise time_limit in "
+                    "HENS_SOLVER_OPTIONS_PDM, HENS_SOLVER_OPTIONS_TDM or "
+                    "HENS_SOLVER_OPTIONS_EVM)"
+                )
+                diagnostics.setdefault("unconverged_termination", "maxTimeLimit")
             internal_problem.solution_failure_reason = reason
-            return _failed_task_outcome(task, reason)
+            # It keeps its termination: the no-success error then names the
+            # solver limit options (review finding 76).
+            return _failed_task_outcome(task, reason).model_copy(
+                update={"diagnostics": diagnostics}
+            )
 
     network = internal_problem.extract_network(run_id=task.run_id)
     # An unconverged solve stays a success so downstream tasks can start
     # from it; demote_infeasible_outcomes keeps it out of the ranking.
-    solver_run = getattr(solved, "solver_run", None)
-    diagnostics = (
-        {}
-        if getattr(solver_run, "converged", True)
-        else {"unconverged_termination": str(solver_run.termination_condition)}
-    )
     # A pinch side designed without its utility levels: results assembly
     # warns, as a log line in a worker process does not reach the caller.
     dropped = sorted(getattr(internal_problem, "_sides_without_levels", ()))
@@ -817,6 +831,22 @@ def _solved_outcome(
         solver_status=_solver_status(internal_problem),
         diagnostics=diagnostics,
     )
+
+
+def _time_limit_reached(solver_run) -> float | None:
+    """The ``time_limit`` (s) a solve ran for in full, else ``None``.
+
+    Couenne stopped at its time limit can report "optimal" with no useful
+    point, so a solve that took its whole limit may have stopped there
+    (review finding 76).
+    """
+    options = getattr(solver_run, "solver_options", None) or {}
+    limit = options.get("time_limit") if isinstance(options, dict) else None
+    solve_time = getattr(solver_run, "solve_time", None)
+    if limit is None or solve_time is None:
+        return None
+    limit = float(limit)
+    return limit if float(solve_time) >= limit else None
 
 
 def _pdm_variant_task(

@@ -80,6 +80,30 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- An unknown or reversed name in ``HENS_FORBIDDEN_MATCHES`` is refused
+  before synthesis starts. It was refused by each evolution task, after
+  warnings that the pinch design found no network without the pairs and
+  that every evolution failed (review finding 76).
+- A design that finds no network says which stream's target no utility
+  the case gives reaches. With HPS at 640 K and a cold stream to 650 K the
+  target put 200 kW on the default hot utility, and the design failed with
+  "Pinch Decomposition failed: Above 0 Below 1" alone (review finding 76).
+- A solve that fails verification after stopping at a solver limit says to
+  raise the limit: a named ``network_evolution`` with ``max_iter: 1``
+  failed with "verification failed: temperature" alone. A Couenne solve
+  that ran for its whole ``time_limit`` says so; Couenne stopped at 0.01 s
+  reports "optimal" with a point of no heat (review finding 76).
+- Ipopt's wall-clock stop is recorded as ``maxTimeLimit``, not
+  ``maxIterations``, and the limit advice names ``max_wall_time`` too
+  (review finding 76).
+- A single-period design whose networks all fail their rating at an
+  overdesign margin says none "could be rated", with the rating's error;
+  it said none "could be fitted to every period and rated" (review finding
+  76).
+- A segmented utility whose temperature and contribution rules hold its
+  heat on either side of a kink is held at the kink; the second hold wrote
+  over the first (review finding 76, a point on #512).
+
 - A heat pump design case with no network is designed once more with the
   machine at 0.9999 of its size (``HEAT_PUMP_TRIM``): its condenser,
   evaporator and ambient source streams, and its record's duties, work and

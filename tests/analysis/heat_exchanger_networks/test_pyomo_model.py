@@ -683,3 +683,31 @@ def test_variables_come_from_preallocated_blocks_and_unused_entries_stay_out(
     # The NL header's second line starts with the variable count.
     header = (tmp_path / "model.nl").read_text().splitlines()[1].split()
     assert int(header[0]) == 2
+
+
+def test_a_wall_clock_stop_is_recorded_as_a_time_limit(monkeypatch):
+    # Review finding 76 (G-HENS-10b): Pyomo reads every limit stop of an ASL
+    # solver (codes 400 to 499) as maxIterations, so Ipopt's wall-clock stop
+    # was recorded and reported as an iteration limit. Its message says which.
+    model, _x, _y = _bounded_model(4.0)
+    results = type(
+        "Results",
+        (),
+        {"solver": type("Solver", (), {"status": "warning"})()},
+    )()
+    results.solver.termination_condition = "maxIterations"
+    results.solver.message = "Ipopt 3.14.17: Maximum Wallclock Time Exceeded."
+    results.problem = type("Problem", (), {"upper_bound": float("inf")})()
+    results.solution = []
+
+    class _Solver:
+        options: dict = {}
+
+        def solve(self, *_args, **_kwargs):
+            return results
+
+    monkeypatch.setattr(pyo, "SolverFactory", lambda _name: _Solver())
+
+    run = backend.solve_pyomo_model(model, solver_name="ipopt-pyomo")
+
+    assert run.termination_condition == "maxTimeLimit"
