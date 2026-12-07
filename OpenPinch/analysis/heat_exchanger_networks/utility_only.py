@@ -395,6 +395,7 @@ def _band_exchanger(side, stream_pieces, low, high, utility_item, zone, n, perio
     key, utility, _ = utility_item
     duty = 0.0
     real_low, real_high = None, None
+    shifted_low, shifted_high = None, None
     for piece in stream_pieces:
         span_low, span_high = _shifted_span(side, piece)
         overlap_low, overlap_high = max(span_low, low), min(span_high, high)
@@ -405,10 +406,31 @@ def _band_exchanger(side, stream_pieces, low, high, utility_item, zone, n, perio
         pieces_low, pieces_high = overlap_low - offset, overlap_high - offset
         real_low = pieces_low if real_low is None else min(real_low, pieces_low)
         real_high = pieces_high if real_high is None else max(real_high, pieces_high)
+        shifted_low = (
+            overlap_low if shifted_low is None else min(shifted_low, overlap_low)
+        )
+        shifted_high = (
+            overlap_high if shifted_high is None else max(shifted_high, overlap_high)
+        )
     if duty <= tol:
         return None
     utility_in = _value(utility.supply_temperature, "K", period_idx=n)
     utility_out = _utility_solver_target(utility, zone, period_idx=n)
+    # A sliding utility with a fixed outlet may face, on the composite, a
+    # stream that enters near that outlet (review finding 52): it then leaves
+    # this heater (cooler) where the composite meets the stream's inlet, its
+    # shifted temperature there plus (less) its own contribution, not at its
+    # outlet, which would cross the stream.
+    if side.heating:
+        contribution = utility_in - _value(
+            utility.shifted_maximum_temperature, "K", period_idx=n
+        )
+        utility_out = min(utility_in, max(utility_out, shifted_low + contribution))
+    else:
+        contribution = (
+            _value(utility.shifted_minimum_temperature, "K", period_idx=n) - utility_in
+        )
+        utility_out = max(utility_in, min(utility_out, shifted_high - contribution))
     utility_profile = utility_thermal_profile(
         identity=key,
         inlet_temperature=utility_in,

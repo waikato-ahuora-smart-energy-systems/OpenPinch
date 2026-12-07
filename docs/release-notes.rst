@@ -53,6 +53,16 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- ``design.total_site_heat_exchanger_network()`` on the packaged
+  ``chocolate_factory.json`` no longer raises (review finding 52). Its
+  ``Tamper`` process has only cold streams, so its network is heaters alone,
+  each running its utility over the utility's whole range; HTHW (60 to
+  50 degC) then met ``tankbeur camion``'s 50 degC inlet with its 50 degC
+  outlet, and the design raised "Segmented exchanger slice has a
+  non-positive terminal temperature difference". A sliding utility now
+  leaves such a heater (or cooler) where the composite curve meets the
+  stream's inlet: HTHW leaves at 56 degC there. When both of a process's
+  designs fail, the error names the process.
 - Placing utility by price (``HENS_UTILITY_PLACEMENT: "price"``, and the
   default for a design of one process) may put utilities in series on a
   stream, as placing by temperature does, and price decides each duty
