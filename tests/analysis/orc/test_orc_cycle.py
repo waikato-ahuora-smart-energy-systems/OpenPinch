@@ -235,3 +235,59 @@ def test_an_unknown_working_fluid_is_named():
 
     with pytest.raises(OrcTargetingError, match="NotAFluid"):
         optimise_simulated_orc(source, inputs)
+
+
+def test_a_shared_simulated_design_runs_one_machine_in_every_period():
+    # Review finding 74 (G-UTIL-16), simulated ORC: each unit's cycle (its
+    # fluid, evaporating temperature and superheat) is fixed for every
+    # period, sized to its peak duty and run at part load where a period
+    # offers less, with its evaporator profile under that period's cascade.
+    from OpenPinch.analysis.orc.shared import SharedOrcPeriod, shared_simulated_orc
+
+    periods = (
+        SharedOrcPeriod("peak", 0.25, orc_heat_source_from_gcc(T_GCC, H_GCC)),
+        SharedOrcPeriod("turndown", 0.75, orc_heat_source_from_gcc(T_GCC, H_GCC / 2.0)),
+    )
+    inputs = OrcTargetInputs(fluids=("Isopentane",), n_stages=1)
+
+    installed, operation, costs = shared_simulated_orc(
+        np.array([0.5, 1.0, 0.5]), periods, inputs, "Isopentane"
+    )
+
+    peak, turndown = operation["peak"], operation["turndown"]
+    assert peak.T_evap == turndown.T_evap == installed.T_evap
+    assert peak.superheat == turndown.superheat == installed.superheat
+    assert installed.fluid == "Isopentane"
+    assert turndown.Q_in_total == pytest.approx(0.5 * peak.Q_in_total, rel=1e-9)
+    assert installed.Q_in_total == pytest.approx(peak.Q_in_total)
+    assert turndown.eta_thermal == pytest.approx(peak.eta_thermal, rel=1e-12)
+    power = 0.25 * peak.W_net_total + 0.75 * turndown.W_net_total
+    assert costs.power_value == pytest.approx(power * inputs.power_value)
+
+
+def test_the_shared_simulated_search_pays_and_stays_below_carnot():
+    from OpenPinch.analysis.orc.shared import (
+        SharedOrcPeriod,
+        optimise_shared_carnot_orc,
+        optimise_shared_simulated_orc,
+    )
+
+    periods = (
+        SharedOrcPeriod("peak", 0.25, orc_heat_source_from_gcc(T_GCC, H_GCC)),
+        SharedOrcPeriod("turndown", 0.75, orc_heat_source_from_gcc(T_GCC, H_GCC / 2.0)),
+    )
+    inputs = OrcTargetInputs(
+        fluids=("Isopentane", "R1233zd(E)"), max_multistart=2, maximum_iterations=40
+    )
+
+    carnot = optimise_shared_carnot_orc(periods, inputs)
+    result = optimise_shared_simulated_orc(periods, inputs, carnot=carnot)
+
+    assert result.design.fluid in {"Isopentane", "R1233zd(E)"}
+    assert result.costs.total_annualized_cost_change < 0.0
+    for operation in result.operation.values():
+        assert operation.T_evap == result.design.T_evap
+        for T_e, Q, W in zip(
+            operation.T_evap, operation.Q_in, operation.W_net, strict=True
+        ):
+            assert W <= _carnot_efficiency(T_e, inputs.T_cond) * Q + 1e-9

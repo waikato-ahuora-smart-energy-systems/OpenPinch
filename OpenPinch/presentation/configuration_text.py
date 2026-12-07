@@ -1123,8 +1123,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": FieldText(
         "Shared multiperiod ORC", None,
         (
-            "Design one Carnot ORC for every period of a multiperiod problem: each "
-            "unit at one evaporating temperature, sized to its peak duty, its "
+            "Design one ORC (Carnot or simulated) for every period of a multiperiod "
+            "problem: each unit at one evaporating temperature (and, simulated, one "
+            "fluid and superheat), sized to its peak duty, its "
             "capital paid once and the year's power and cooling weighted by the "
             "period weights. Off, each period is a machine of its own."
         ),

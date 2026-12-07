@@ -1615,6 +1615,11 @@ class TargetAccessor:
         Each of ``fluids`` (default ``ORC_FLUIDS``) is searched in turn, all
         units using it, starting from the Carnot design, and the cheapest is
         kept. Evaporation stays 5 K below the fluid's critical temperature.
+
+        With ``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED`` on a multiperiod
+        problem, one machine serves every period as for :meth:`carnot_orc`:
+        each unit's cycle (fluid, evaporating temperature, superheat) is fixed
+        and runs at part load where a period offers less.
         """
         return self._orc(
             surface="organic_rankine_cycle",

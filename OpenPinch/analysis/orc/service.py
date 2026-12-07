@@ -36,7 +36,11 @@ from .carnot import OrcDesign
 from .inputs import OrcTargetInputs
 from .profile import orc_heat_source_from_gcc, share_at
 from .search import OrcSearchResult, OrcTargetingError, optimise_carnot_orc
-from .shared import SharedOrcPeriod, optimise_shared_carnot_orc
+from .shared import (
+    SharedOrcPeriod,
+    optimise_shared_carnot_orc,
+    optimise_shared_simulated_orc,
+)
 from .simulated import optimise_simulated_orc
 
 __all__ = [
@@ -112,15 +116,19 @@ def compute_direct_orc_target(
     )
     model = str(zone.config.orc.model)
     if shared_over_periods:
-        if model != "carnot":
-            raise NotImplementedError(
-                "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED designs a shared Carnot "
-                "ORC; the simulated ORC is designed period by period."
-            )
         periods = _shared_periods(zone, args)
         if not periods:
             return None
-        shared = optimise_shared_carnot_orc(periods, inputs)
+        if model == "carnot":
+            shared = optimise_shared_carnot_orc(periods, inputs)
+        elif model == "simulated":
+            try:
+                carnot = optimise_shared_carnot_orc(periods, inputs)
+            except OrcTargetingError:
+                carnot = None
+            shared = optimise_shared_simulated_orc(periods, inputs, carnot=carnot)
+        else:
+            raise ValueError(f"Unknown ORC model {model!r}.")
         selected = period_id if period_id is not None else _period_id_at(zone, idx)
         # A period with no surplus runs the installed machine idle: it keeps
         # its row, with the machine's capital and the year's cost (Codex
