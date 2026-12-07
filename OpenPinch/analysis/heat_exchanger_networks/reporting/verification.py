@@ -10,6 +10,8 @@ from ....contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
 from ....domain.enums import HeatExchangerKind
 from ....domain.heat_exchanger import HeatExchanger
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
+from ...heat_transfer import log_mean_temperature_difference
+from ...numerics import is_finite_number, optional_float
 from ..indexing import ordered_mapping_keys
 from ..models.thermal_profiles import SMOOTHING_K
 
@@ -29,7 +31,7 @@ _DUTY_ABS_FLOOR = 1e-3
 
 def _duty_tolerance(load: float | None) -> float:
     """The absolute duty tolerance (kW) on a stream of ``load`` kW."""
-    if load is None or not _finite(load):
+    if load is None or not is_finite_number(load):
         return _DUTY_ABS_TOL
     return min(_DUTY_ABS_TOL, max(_DUTY_ABS_FLOOR, _DUTY_STREAM_SHARE * abs(load)))
 
@@ -312,7 +314,7 @@ def _check_minimum_approach(
     ``minimum_recovery_approach`` when the network records one.
     """
     metadata = network.source_metadata
-    d_tmin = _optional_float(metadata.get("minimum_recovery_approach"))
+    d_tmin = optional_float(metadata.get("minimum_recovery_approach"))
     required = {
         HeatExchangerKind.RECOVERY: _pair_minimum_approaches(network, period_id),
         HeatExchangerKind.HOT_UTILITY: _pair_minimum_approaches(
@@ -772,11 +774,13 @@ def _terminal_lmtd(state) -> float | None:
     if len(approaches) != 2:
         return None
     delta_1, delta_2 = approaches
-    if delta_1 <= 0.0 or delta_2 <= 0.0:
-        return None
-    if _close(delta_1, delta_2, abs_tol=_TEMPERATURE_ABS_TOL):
-        return (delta_1 + delta_2) / 2.0
-    return (delta_1 - delta_2) / math.log(delta_1 / delta_2)
+    return log_mean_temperature_difference(
+        delta_1,
+        delta_2,
+        crossed=None,
+        rel_tol=_DUTY_REL_TOL,
+        abs_tol=_TEMPERATURE_ABS_TOL,
+    )
 
 
 def _count_active(
@@ -802,7 +806,7 @@ def _stream_value_map(
     return {
         stream: float(values[index])
         for index, stream in enumerate(stream_order)
-        if index < len(values) and _finite(values[index])
+        if index < len(values) and is_finite_number(values[index])
     }
 
 
@@ -999,22 +1003,6 @@ def _close(
     abs_tol: float,
 ) -> bool:
     return math.isclose(expected, observed, rel_tol=rel_tol, abs_tol=abs_tol)
-
-
-def _finite(value) -> bool:
-    try:
-        return math.isfinite(float(value))
-    except (TypeError, ValueError):
-        return False
-
-
-def _optional_float(value) -> float | None:
-    if value is None:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 __all__ = [

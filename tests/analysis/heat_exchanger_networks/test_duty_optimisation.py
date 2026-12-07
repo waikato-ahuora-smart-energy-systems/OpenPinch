@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+import OpenPinch.analysis.heat_transfer as hx
 from OpenPinch.analysis.heat_exchanger_networks import (
     duty_optimisation as duty_module,
 )
@@ -543,11 +544,13 @@ def test_a_match_held_idle_in_a_period_idles_there_whatever_its_supplies() -> No
 
 
 def test_exact_lmtd_and_chen_agree_closely() -> None:
-    assert fixed_model.exact_lmtd(20.0, 20.0) == 20.0
-    assert fixed_model.exact_lmtd(30.0, 10.0) == pytest.approx(20.0 / np.log(3.0))
-    assert fixed_model.exact_lmtd(0.0, 10.0) == 0.0
-    assert fixed_model.chen_lmtd(30.0, 10.0) == pytest.approx(
-        fixed_model.exact_lmtd(30.0, 10.0), rel=0.02
+    assert hx.log_mean_temperature_difference(20.0, 20.0) == 20.0
+    assert hx.log_mean_temperature_difference(30.0, 10.0) == pytest.approx(
+        20.0 / np.log(3.0)
+    )
+    assert hx.log_mean_temperature_difference(0.0, 10.0) == 0.0
+    assert hx.chen_lmtd(30.0, 10.0) == pytest.approx(
+        hx.log_mean_temperature_difference(30.0, 10.0), rel=0.02
     )
 
 
@@ -746,7 +749,7 @@ def test_multi_period_area_uses_one_common_area(scipy_backend) -> None:
     required = []
     for state in cooler.period_states:
         theta_1, theta_2 = state.approach_temperatures
-        lmtd = fixed_model.exact_lmtd(theta_1, theta_2)
+        lmtd = hx.log_mean_temperature_difference(theta_1, theta_2)
         required.append(state.duty / (0.5 * lmtd))
     # One area serves both periods: the larger requirement; the other period
     # runs with a bypass.
@@ -2016,8 +2019,8 @@ def test_a_design_point_with_slices_carries_its_temperatures_and_splits():
     # exact calibration). The kinked match: 100 kW from 40 to 15 K and 300 kW
     # from 15 to 40 K, U 0.5; H1 from 473.15 to 373.15 K, C1 from 333.15 to
     # 433.15 K, unsplit.
-    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
-        exact_lmtd,
+    from OpenPinch.analysis.heat_transfer import (
+        log_mean_temperature_difference as exact_lmtd,
     )
     from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
     from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
@@ -2086,8 +2089,8 @@ def test_a_design_point_takes_its_temperatures_from_its_slices():
     # gave a four-field point, and its slice cap went uncalibrated (raised by
     # the review of #585). The slices span the exchanger: H1 from 473.15 to
     # 373.15 K, C1 from 333.15 to 433.15 K.
-    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
-        exact_lmtd,
+    from OpenPinch.analysis.heat_transfer import (
+        log_mean_temperature_difference as exact_lmtd,
     )
     from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
     from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
@@ -2149,8 +2152,8 @@ def test_a_design_point_keeps_its_recorded_temperatures_and_flags_the_rest():
     # exact profiles; the point flags those so the model maps them back to
     # its rounded curve (raised by the review of #585). Here the state records
     # its source inlet only.
-    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
-        exact_lmtd,
+    from OpenPinch.analysis.heat_transfer import (
+        log_mean_temperature_difference as exact_lmtd,
     )
     from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
     from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
@@ -2213,8 +2216,8 @@ def test_a_design_point_takes_its_approaches_from_its_slices():
     # design point at all, so its slice cap went uncalibrated (raised by the
     # review of #585). The slices' ends give both: 473.15 - 433.15 and
     # 373.15 - 333.15 K.
-    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
-        exact_lmtd,
+    from OpenPinch.analysis.heat_transfer import (
+        log_mean_temperature_difference as exact_lmtd,
     )
     from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
     from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
@@ -2442,7 +2445,7 @@ def test_the_retrofit_goal_reports_how_far_its_rating_outruns_verification() -> 
         period.required_area
         * factor
         * coefficient
-        * fixed_model.chen_lmtd(*period.approach)
+        * hx.chen_lmtd(*period.approach)
         / period.duty
     )
     assert expected > 1.0
@@ -2454,9 +2457,9 @@ def test_the_retrofit_goal_reports_how_far_its_rating_outruns_verification() -> 
         if not state.active or state.duty <= 0.0:
             continue
         theta_1, theta_2 = (max(float(t), 1e-6) for t in state.approach)
-        ratio = fixed_model.cube_root_lmtd(theta_1, theta_2) / fixed_model.exact_lmtd(
+        ratio = fixed_model.cube_root_lmtd(
             theta_1, theta_2
-        )
+        ) / hx.log_mean_temperature_difference(theta_1, theta_2)
         assert model.rating_allowances[("utility", index)] == pytest.approx(
             max(1.0, ratio)
         )

@@ -19,9 +19,11 @@ __all__ = [
     "HX_NTU_Numerical",
     "MultiPassEff",
     "MultiPassNTU",
+    "chen_lmtd",
     "compute_LMTD_from_dts",
     "compute_LMTD_from_ts",
     "eNTU_slope_Numerical",
+    "log_mean_temperature_difference",
 ]
 
 
@@ -49,6 +51,41 @@ def compute_LMTD_from_dts(
         where=~mask_equal,
     )
     return lmtd
+
+
+def chen_lmtd(theta_1, theta_2, *, smoothing: float = 1e-3):
+    """Chen's (1987) approximation of the log-mean temperature difference.
+
+    Takes numbers or solver expressions and writes ``(theta_1 * theta_2 *
+    (theta_1 + theta_2) / 2 + smoothing) ** (1 / 3)`` for either, so a
+    model's expression is the same wherever it is built. ``smoothing`` keeps
+    the cube root's slope finite at a zero end.
+    """
+    return (theta_1 * theta_2 * (theta_1 + theta_2) / 2 + smoothing) ** (1 / 3)
+
+
+def log_mean_temperature_difference(
+    theta_1: float,
+    theta_2: float,
+    *,
+    crossed: float | None = 0.0,
+    rel_tol: float = 1e-9,
+    abs_tol: float = 1e-9,
+) -> float | None:
+    """The exact log-mean temperature difference of one counter-current
+    exchanger from its two end approaches (K).
+
+    Ends equal within ``rel_tol`` or ``abs_tol`` (``math.isclose``) give
+    their arithmetic mean, where the formula loses precision. A non-positive
+    end means the streams cross: the exchanger has no log mean and
+    ``crossed`` is returned (0.0 gives it no area; ``None`` lets the caller
+    report it).
+    """
+    if theta_1 <= 0.0 or theta_2 <= 0.0:
+        return crossed
+    if math.isclose(theta_1, theta_2, rel_tol=rel_tol, abs_tol=abs_tol):
+        return 0.5 * (theta_1 + theta_2)
+    return (theta_1 - theta_2) / math.log(theta_1 / theta_2)
 
 
 def compute_LMTD_from_ts(

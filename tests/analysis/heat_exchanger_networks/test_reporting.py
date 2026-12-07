@@ -14,10 +14,8 @@ from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
     network_structure_signature,
 )
 from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
-    _finite,
     _heat_added,
     _heat_removed,
-    _optional_float,
     _overall_heat_transfer_coefficient,
     _terminal_lmtd,
     _uses_isothermal_stage_boundaries,
@@ -1067,8 +1065,8 @@ def test_network_feasibility_reports_cold_stream_balance_and_handles_missing_tem
 def test_verification_numeric_helpers_cover_invalid_inputs_and_defensive_branches() -> (
     None
 ):
-    assert _finite("bad-number") is False
-    assert _optional_float("bad-number") is None
+    # The number readers are numerics.is_finite_number and optional_float
+    # (tests/analysis/test_numerics.py).
     assert _heat_removed(2.0, None, 50.0) is None
     assert _heat_added(2.0, 50.0, None) is None
 

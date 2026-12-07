@@ -15,10 +15,12 @@ from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
     FixedStructureSpec,
     RecoveryMatch,
     UtilityMatch,
-    exact_lmtd,
 )
 from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
     problem_to_solver_arrays,
+)
+from OpenPinch.analysis.heat_transfer import (
+    log_mean_temperature_difference as exact_lmtd,
 )
 from tests.support.scipy_nlp import scipy_fixed_structure_model
 

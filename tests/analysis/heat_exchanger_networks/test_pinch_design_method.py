@@ -540,8 +540,7 @@ def test_solver_backend_solve_reports_exceptions_and_non_success_status(
 
 
 def test_solver_backend_low_level_option_helpers_cover_edge_cases():
-    assert backend._as_float_or_none(None) is None
-    assert backend._as_float_or_none("bad") is None
+    # The float-or-None reading is numerics.optional_float (tests/analysis/test_numerics.py).
     assert backend._normalise_solver_options(["", "# comment", "tol 1e-6"]) == {
         "tol": "1e-6"
     }

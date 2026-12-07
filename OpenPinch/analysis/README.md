@@ -6,8 +6,9 @@ Deterministic engineering calculations that sit between the domain model (`OpenP
 ## Interface
 - `compute_capital_recovery_factor`, `compute_capital_cost`, `compute_annual_capital_cost`, `compute_annual_energy_cost` (`economics.py`): annualisation and cost correlations; `compute_capital_recovery_factor` returns a plain `float` (1/y) and the other three return `Value` objects with `$` or `$/y`.
 - `compute_LMTD_from_dts`, `compute_LMTD_from_ts` (`heat_transfer.py`): counterflow log-mean temperature difference.
+- `log_mean_temperature_difference`, `chen_lmtd` (`heat_transfer.py`): the exact log mean of one exchanger's two end approaches, and Chen's (1987) approximation, which builds the same expression from numbers or solver terms. The heat exchanger network models, verification and reporting use these two, not copies of their own.
 - `HX_Eff`, `HX_NTU`, `CalcAreaUE`, `MultiPassEff`, `MultiPassNTU`, `CrossflowUnmixedEff1`, `CrossflowUnmixedEff2`, `HX_NTU_Numerical`, `eNTU_slope_Numerical`, `Coth` (`heat_transfer.py`): effectiveness-NTU relations for the `HeatExchangerTypes` arrangements.
-- `get_period_index`, `delta_vals`, `delta_with_zero_at_start`, `linear_interpolation`, `interp_with_plateaus`, `make_monotonic`, `g_ineq_penalty` (`numerics.py`): period resolution, differences, interpolation and penalty helpers.
+- `get_period_index`, `delta_vals`, `delta_with_zero_at_start`, `linear_interpolation`, `interp_with_plateaus`, `make_monotonic`, `g_ineq_penalty`, `optional_float`, `is_finite_number` (`numerics.py`): period resolution, differences, interpolation and penalty helpers.
 - `supported_workers(requested)` (`parallelism.py`): returns 1 on Emscripten, otherwise the requested worker count.
 - Subdirectories:
   - [energy_transfer](./energy_transfer/README.md): energy transfer diagram and surplus/deficit table.
@@ -32,6 +33,8 @@ Deterministic engineering calculations that sit between the domain model (`OpenP
 - `CalcAreaUE` raises `ValueError` for infeasible heat flow direction or effectiveness above one, and returns infinity at unit effectiveness. [heat_transfer.py:CalcAreaUE]
 - An unrecognised exchanger arrangement is treated as counter flow in `HX_Eff` and gives `-Passes` in `HX_NTU` (`-1` for a single pass) only when the multipass-converted effectiveness is in `(0, 1)` (otherwise `0`). [heat_transfer.py:HX_Eff] [heat_transfer.py:HX_NTU]
 - `g_ineq_penalty` requires a `PenaltyForm` member. [numerics.py:g_ineq_penalty]
+- `log_mean_temperature_difference` returns its `crossed` argument (0.0 unless given) when an end approach is not positive, and the arithmetic mean when the ends are equal within its `rel_tol` and `abs_tol` (`math.isclose`; 1e-9 unless given): the fixed-structure model takes 0 for a crossed unit, network verification `None` [heat_transfer.py:log_mean_temperature_difference].
+- `optional_float` gives `None` for `None` or a value `float()` refuses; `is_finite_number` is whether it gives a finite number [numerics.py:optional_float] [numerics.py:is_finite_number].
 
 ## Side Effects
 None. The package's own files do no IO and keep no caches or global state.
