@@ -26,14 +26,14 @@ from OpenPinch.analysis.heat_exchanger_networks.models._base.approach import (
 from OpenPinch.analysis.heat_exchanger_networks.models._base.area import (
     _post_process_lmtd,
 )
-from OpenPinch.analysis.heat_exchanger_networks.models._base.execution import (
+from OpenPinch.analysis.heat_exchanger_networks.models._base.parameters import (
+    _normalise_state_arrays,
+)
+from OpenPinch.analysis.heat_exchanger_networks.models._base.values import (
     _assign_value,
     _set_value,
     _solver_value,
     _value,
-)
-from OpenPinch.analysis.heat_exchanger_networks.models._base.parameters import (
-    _normalise_state_arrays,
 )
 from OpenPinch.analysis.heat_exchanger_networks.solver import backend
 from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (

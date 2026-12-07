@@ -17,7 +17,7 @@ from typing import Any, Literal
 from ....parallelism import supported_workers
 from ...indexing import build_index_grid
 from .._base import approach as _approach
-from .._base.execution import _assign_value
+from .._base.values import _assign_value
 from . import staged_utilities as _staged
 from .postprocess import _solve_ranking_alpha
 from .verification import _value

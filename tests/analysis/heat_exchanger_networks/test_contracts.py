@@ -12,9 +12,7 @@ import OpenPinch
 from OpenPinch.analysis.heat_exchanger_networks.errors import (
     WorkflowContractError,
 )
-from OpenPinch.analysis.heat_exchanger_networks.execution import (
-    task_builders,
-)
+from OpenPinch.analysis.heat_exchanger_networks.execution import task_builders
 from OpenPinch.analysis.heat_exchanger_networks.execution.settings import (
     SynthesisWorkflowSettings,
     workflow_settings_from_problem,

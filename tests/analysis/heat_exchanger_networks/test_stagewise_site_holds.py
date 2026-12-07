@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from OpenPinch.analysis.heat_exchanger_networks.models._base.execution import _value
+from OpenPinch.analysis.heat_exchanger_networks.models._base.values import _value
 from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
     evolution as stagewise_evolution,
 )

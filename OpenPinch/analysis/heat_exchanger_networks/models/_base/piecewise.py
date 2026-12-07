@@ -6,32 +6,16 @@ import numpy as np
 
 from ...solver import backend
 from . import approach as _approach
-from . import execution as _execution
+from . import values as _values
+from .utility_axis import (
+    _utility_count,
+    _utility_is_segmented,
+)
 
 
 def _register_piecewise_mapping(model, mapping) -> None:
     if mapping is not None:
         model._piecewise_active_mappings.append(mapping)
-
-
-def _utility_is_segmented(model, side: str, utility: int) -> bool:
-    if not hasattr(model, "solver_arrays"):
-        return False
-    values = model.solver_arrays.arrays.get(f"{side}_utility_parent_segmented")
-    return bool(values is not None and np.asarray(values, dtype=bool)[utility])
-
-
-def _any_utility_segmented(model, side: str) -> bool:
-    return any(
-        _utility_is_segmented(model, side, u)
-        for u in range(_utility_count(model, side))
-    )
-
-
-def _utility_count(model, side: str) -> int:
-    """Return the number of hot or cold utilities on the model's utility axis."""
-    temperatures = model.T_hu_in_period if side == "hot" else model.T_cu_in_period
-    return int(np.shape(temperatures)[1])
 
 
 def _utility_cost_expression(
@@ -129,7 +113,7 @@ def _update_piecewise_active_segments(model) -> bool:
     for mapping in model._piecewise_active_mappings:
         if mapping.get("held"):
             continue
-        coordinate = _execution._solver_value(model, mapping["heat_coordinate"])
+        coordinate = _values._solver_value(model, mapping["heat_coordinate"])
         segment_index_at_heat = mapping.get(
             "segment_index_at_heat",
             mapping["profile"].segment_index_at_heat,
@@ -154,9 +138,7 @@ def _update_piecewise_active_segments(model) -> bool:
             next_segment = held_segment
         left.add(active_segment)
         for index, selector in enumerate(mapping["selectors"]):
-            _execution._set_value(
-                model, selector, 1.0 if index == next_segment else 0.0
-            )
+            _values._set_value(model, selector, 1.0 if index == next_segment else 0.0)
         mapping["active_segment"] = next_segment
         changed = True
     return changed

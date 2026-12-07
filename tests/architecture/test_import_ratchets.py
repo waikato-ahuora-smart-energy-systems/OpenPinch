@@ -227,17 +227,10 @@ def _cycles(graph: dict[str, set[str]]) -> list[frozenset[str]]:
     return found
 
 
-# Groups of modules that import each other when they load. Each works only
-# while every import in it stays a plain module import.
-MODULE_LEVEL_CYCLES: set[frozenset[str]] = {
-    frozenset(
-        {
-            "OpenPinch.analysis.heat_exchanger_networks.models._base.approach",
-            "OpenPinch.analysis.heat_exchanger_networks.models._base.execution",
-            "OpenPinch.analysis.heat_exchanger_networks.models._base.piecewise",
-        }
-    ),
-}
+# Groups of modules that import each other when they load. The HEN models'
+# _base trio (approach, execution, piecewise) was the last; package review
+# step 13 broke it, so none may come back.
+MODULE_LEVEL_CYCLES: set[frozenset[str]] = set()
 
 
 def test_no_new_module_level_import_cycle():
@@ -297,14 +290,6 @@ REDUNDANT_LAZY_IMPORTS: set[tuple[str, str]] = {
     (
         "analysis/heat_exchanger_networks/execution/executor.py",
         "OpenPinch.analysis.heat_exchanger_networks.solver.pinch_design_decomposition",
-    ),
-    (
-        "analysis/heat_exchanger_networks/models/_base/area.py",
-        "OpenPinch.analysis.heat_exchanger_networks.models._base.execution",
-    ),
-    (
-        "analysis/heat_exchanger_networks/models/_base/interior_approach.py",
-        "OpenPinch.analysis.heat_exchanger_networks.models._base.execution",
     ),
     (
         "analysis/heat_exchanger_networks/models/_stagewise/verification.py",

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .._base import approach as _approach
-from .._base import execution as _execution
+from .._base import values as _values
 from . import staged_utilities as _staged
 from .verification import _value
 
@@ -28,35 +28,35 @@ def _set_single_period_initial_values(owner, init_solution) -> None:
         for j in range(owner.J):
             for i in range(owner.I):
                 if owner.z_allowed[i][j][k] > 0:
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         owner.Q_r[i][j][k],
                         _value(init_solution.Q_r[i][j][k]),
                     )
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         owner.z[i][j][k],
                         _value(init_solution.z[i][j][k]),
                     )
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         owner.theta_1[i][j][k],
                         _value(init_solution.theta_1[i][j][k]),
                     )
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         owner.theta_2[i][j][k],
                         _value(init_solution.theta_2[i][j][k]),
                     )
                 else:
-                    _execution._set_value(owner, owner.Q_r[i][j][k], 0.0)
-                    _execution._set_value(owner, owner.z[i][j][k], 0)
-                    _execution._set_value(
+                    _values._set_value(owner, owner.Q_r[i][j][k], 0.0)
+                    _values._set_value(owner, owner.z[i][j][k], 0)
+                    _values._set_value(
                         owner,
                         owner.theta_1[i][j][k],
                         _approach._recovery_approach_temperature(owner, i, j),
                     )
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         owner.theta_2[i][j][k],
                         _approach._recovery_approach_temperature(owner, i, j),
@@ -64,14 +64,14 @@ def _set_single_period_initial_values(owner, init_solution) -> None:
 
     for i in range(owner.I):
         for k in range(owner.K):
-            _execution._set_value(
+            _values._set_value(
                 owner,
                 owner.T_h[i][k],
                 _value(init_solution.T_h[i][k]),
             )
     for j in range(owner.J):
         for k in range(owner.K):
-            _execution._set_value(
+            _values._set_value(
                 owner,
                 owner.T_c[j][k],
                 _value(init_solution.T_c[j][k]),
@@ -102,8 +102,8 @@ def _set_single_period_initial_values(owner, init_solution) -> None:
                     flag = _value(source_flags[index][u])
                 else:
                     duty, flag = 0.0, 0
-                _execution._set_value(owner, duties[index][u], duty)
-                _execution._set_value(owner, flags[index][u], flag)
+                _values._set_value(owner, duties[index][u], duty)
+                _values._set_value(owner, flags[index][u], flag)
 
     if owner.non_isothermal_model:
         if init_solution.non_isothermal_model:
@@ -111,35 +111,35 @@ def _set_single_period_initial_values(owner, init_solution) -> None:
                 for j in range(owner.J):
                     for i in range(owner.I):
                         if owner.z_allowed[i][j][k] > 0:
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.X[i][j][k],
                                 _value(init_solution.X[i][j][k]),
                             )
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.Y[j][i][k],
                                 _value(init_solution.Y[j][i][k]),
                             )
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.T_h_out_x[i][j][k],
                                 _value(init_solution.T_h_out_x[i][j][k]),
                             )
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.T_c_out_y[j][i][k],
                                 _value(init_solution.T_c_out_y[j][i][k]),
                             )
                         else:
-                            _execution._set_value(owner, owner.X[i][j][k], 0.0)
-                            _execution._set_value(owner, owner.Y[j][i][k], 0.0)
-                            _execution._set_value(
+                            _values._set_value(owner, owner.X[i][j][k], 0.0)
+                            _values._set_value(owner, owner.Y[j][i][k], 0.0)
+                            _values._set_value(
                                 owner,
                                 owner.T_h_out_x[i][j][k],
                                 _value(init_solution.T_h[i][k + 1]),
                             )
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.T_c_out_y[j][i][k],
                                 _value(init_solution.T_c[j][k]),
@@ -157,38 +157,38 @@ def _set_single_period_initial_values(owner, init_solution) -> None:
                         if owner.z_allowed[i][j][k] > 0:
                             q_val = _value(init_solution.Q_r[i][j][k])
                             if q_val > 0.0:
-                                _execution._set_value(
+                                _values._set_value(
                                     owner,
                                     owner.X[i][j][k],
                                     q_val / sum_Q_r_i if sum_Q_r_i else 0.0,
                                 )
-                                _execution._set_value(
+                                _values._set_value(
                                     owner,
                                     owner.Y[j][i][k],
                                     q_val / sum_Q_r_j if sum_Q_r_j else 0.0,
                                 )
                             else:
-                                _execution._set_value(owner, owner.X[i][j][k], 0.0)
-                                _execution._set_value(owner, owner.Y[j][i][k], 0.0)
-                            _execution._set_value(
+                                _values._set_value(owner, owner.X[i][j][k], 0.0)
+                                _values._set_value(owner, owner.Y[j][i][k], 0.0)
+                            _values._set_value(
                                 owner,
                                 owner.T_h_out_x[i][j][k],
                                 _value(init_solution.T_h[i][k + 1]),
                             )
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.T_c_out_y[j][i][k],
                                 _value(init_solution.T_c[j][k]),
                             )
                         else:
-                            _execution._set_value(owner, owner.X[i][j][k], 0.0)
-                            _execution._set_value(owner, owner.Y[j][i][k], 0.0)
-                            _execution._set_value(
+                            _values._set_value(owner, owner.X[i][j][k], 0.0)
+                            _values._set_value(owner, owner.Y[j][i][k], 0.0)
+                            _values._set_value(
                                 owner,
                                 owner.T_h_out_x[i][j][k],
                                 _value(init_solution.T_h[i][k + 1]),
                             )
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.T_c_out_y[j][i][k],
                                 _value(init_solution.T_c[j][k]),
@@ -218,7 +218,7 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
             for j in range(owner.J):
                 for i in range(owner.I):
                     if owner.z_allowed[i][j][k] > 0:
-                        _execution._set_value(
+                        _values._set_value(
                             owner,
                             owner.Q_r_by_period[n][i][j][k],
                             owner._active_binary_value(
@@ -233,7 +233,7 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
                         ):
                             if isinstance(theta[n][i][j][k], float):
                                 continue
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 theta[n][i][j][k],
                                 owner._active_binary_value(
@@ -241,7 +241,7 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
                                 ),
                             )
                     else:
-                        _execution._set_value(
+                        _values._set_value(
                             owner,
                             owner.Q_r_by_period[n][i][j][k],
                             0.0,
@@ -252,12 +252,12 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
                             j,
                             n,
                         )
-                        _execution._set_value(
+                        _values._set_value(
                             owner,
                             owner.theta_1_by_period[n][i][j][k],
                             approach,
                         )
-                        _execution._set_value(
+                        _values._set_value(
                             owner,
                             owner.theta_2_by_period[n][i][j][k],
                             approach,
@@ -265,14 +265,14 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
 
         for i in range(owner.I):
             for k in range(owner.K):
-                _execution._set_value(
+                _values._set_value(
                     owner,
                     owner.T_h_by_period[n][i][k],
                     owner._active_binary_value(source_t_h[source_period_idx][i][k]),
                 )
         for j in range(owner.J):
             for k in range(owner.K):
-                _execution._set_value(
+                _values._set_value(
                     owner,
                     owner.T_c_by_period[n][j][k],
                     owner._active_binary_value(source_t_c[source_period_idx][j][k]),
@@ -288,14 +288,14 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
                         if is_allowed > 0
                         else 0.0
                     )
-                    _execution._set_value(owner, target[index][u], value)
+                    _values._set_value(owner, target[index][u], value)
 
     for k in range(owner.S):
         for j in range(owner.J):
             for i in range(owner.I):
                 # A match the owner disallows (one an evolution move removes)
                 # is off, whatever the source had.
-                _execution._set_value(
+                _values._set_value(
                     owner,
                     owner.z[i][j][k],
                     owner._active_binary_value(init_solution.z[i][j][k])
@@ -310,7 +310,7 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
     ):
         for index, row in enumerate(target):
             for u, flag in enumerate(row):
-                _execution._set_value(
+                _values._set_value(
                     owner,
                     flag,
                     owner._active_binary_value(source[index][u])
@@ -325,7 +325,7 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
         for k in range(owner.S):
             for j in range(owner.J):
                 for i in range(owner.I):
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         owner.area_r_shared[i][j][k],
                         owner._active_binary_value(source_area_r[i][j][k]),
@@ -338,7 +338,7 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
             continue
         for index, row in enumerate(getattr(owner, target_name)):
             for u, area in enumerate(row):
-                _execution._set_value(
+                _values._set_value(
                     owner,
                     area,
                     owner._active_binary_value(source[index][u]),
@@ -361,28 +361,28 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
                     for j in range(owner.J):
                         for i in range(owner.I):
                             if owner.z_allowed[i][j][k] > 0:
-                                _execution._set_value(
+                                _values._set_value(
                                     owner,
                                     owner.X_by_period[n][i][j][k],
                                     owner._active_binary_value(
                                         source_x[source_period_idx][i][j][k]
                                     ),
                                 )
-                                _execution._set_value(
+                                _values._set_value(
                                     owner,
                                     owner.Y_by_period[n][j][i][k],
                                     owner._active_binary_value(
                                         source_y[source_period_idx][j][i][k]
                                     ),
                                 )
-                                _execution._set_value(
+                                _values._set_value(
                                     owner,
                                     owner.T_h_out_x_by_period[n][i][j][k],
                                     owner._active_binary_value(
                                         source_thx[source_period_idx][i][j][k]
                                     ),
                                 )
-                                _execution._set_value(
+                                _values._set_value(
                                     owner,
                                     owner.T_c_out_y_by_period[n][j][i][k],
                                     owner._active_binary_value(
@@ -411,24 +411,24 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
                                 source_q_r[source_period_idx][i][j][k]
                             )
                             active = owner.z_allowed[i][j][k] > 0 and duty > 0.0
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.X_by_period[n][i][j][k],
                                 duty / hot_total if active and hot_total else 0.0,
                             )
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.Y_by_period[n][j][i][k],
                                 duty / cold_total if active and cold_total else 0.0,
                             )
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.T_h_out_x_by_period[n][i][j][k],
                                 owner._active_binary_value(
                                     source_t_h[source_period_idx][i][k + 1]
                                 ),
                             )
-                            _execution._set_value(
+                            _values._set_value(
                                 owner,
                                 owner.T_c_out_y_by_period[n][j][i][k],
                                 owner._active_binary_value(

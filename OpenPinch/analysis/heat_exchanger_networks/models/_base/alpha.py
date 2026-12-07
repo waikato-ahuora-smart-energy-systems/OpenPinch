@@ -11,7 +11,7 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
 from ...indexing import build_index_grid
-from . import execution as _execution
+from . import values as _values
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +151,7 @@ def alpha_value(model, i: int, j: int, k: int) -> float:
 
     if len(model.alpha) == 0:
         return 1.0
-    return float(_execution._value(model.alpha[i][j][k]))
+    return float(_values._value(model.alpha[i][j][k]))
 
 
 def _recovery_grid_shape(model) -> tuple[int, int, int]:
@@ -163,7 +163,7 @@ def _solved_arrays(model) -> SimpleNamespace:
 
     def solved(grid, shape):
         values = np.fromiter(
-            (_execution._value(item) for item in _flattened(grid, len(shape))),
+            (_values._value(item) for item in _flattened(grid, len(shape))),
             dtype=float,
             count=int(np.prod(shape)),
         )

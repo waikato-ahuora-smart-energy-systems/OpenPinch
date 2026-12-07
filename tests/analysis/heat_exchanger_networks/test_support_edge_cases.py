@@ -18,9 +18,7 @@ from OpenPinch.analysis.heat_exchanger_networks.context import (
 from OpenPinch.analysis.heat_exchanger_networks.errors import (
     WorkflowContractError,
 )
-from OpenPinch.analysis.heat_exchanger_networks.execution import (
-    fallbacks,
-)
+from OpenPinch.analysis.heat_exchanger_networks.execution import fallbacks
 from OpenPinch.analysis.heat_exchanger_networks.execution.fake_executor import (
     FakeSynthesisExecutor,
     _fake_network,

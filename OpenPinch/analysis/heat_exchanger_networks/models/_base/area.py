@@ -6,8 +6,10 @@ import numpy as np
 
 from OpenPinch.analysis.heat_transfer import compute_LMTD_from_dts
 
-from . import execution as _execution
 from . import piecewise as _piecewise
+from . import utility_axis as _utility_axis
+from . import values as _values
+from .values import _value
 
 
 def _post_process_lmtd(
@@ -136,8 +138,6 @@ def split_shares(model, q_r, n: int, i: int, j: int, k: int, fractions):
     ``k`` and period ``n``: a non-isothermal model's solved splits (``X``,
     ``Y``), else the duty shares ``fractions`` (``branch_fractions``) gives
     for isothermal mixing."""
-    from .execution import _value
-
     if getattr(model, "non_isothermal_model", False) and hasattr(model, "X_by_period"):
         hot = _value(model.X_by_period[n][i][j][k])
         cold = _value(model.Y_by_period[n][j][i][k])
@@ -206,8 +206,6 @@ def recovered_value(model, i: int, j: int, k: int) -> float:
     and averaged by the period weights, as the operating cost is; without
     per-period duties and weights, period 0's duty and price.
     """
-    from .execution import _value
-
     by_period = getattr(model, "Q_r_by_period", None)
     weights = getattr(model, "period_weights", None)
     if by_period is None or weights is None:
@@ -234,7 +232,7 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
                 _post_process_lmtd(
                     model,
                     *_heater_terminal_differences(model, n, j, u, q_h[n][j][u]),
-                    _execution._value(model.z_hu[j][u]),
+                    _values._value(model.z_hu[j][u]),
                     formula_allowed=False,
                 )
                 for u in range(model.NHU)
@@ -259,7 +257,7 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
                 _post_process_lmtd(
                     model,
                     *_cooler_terminal_differences(model, n, i, u, q_c[n][i][u]),
-                    _execution._value(model.z_cu[i][u]),
+                    _values._value(model.z_cu[i][u]),
                     formula_allowed=False,
                 )
                 for u in range(model.NCU)
@@ -332,8 +330,8 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
             _piecewise._solver_parent_is_segmented(model, "cold", j)
             for j in range(model.J)
         )
-        or _piecewise._any_utility_segmented(model, "hot")
-        or _piecewise._any_utility_segmented(model, "cold")
+        or _utility_axis._any_utility_segmented(model, "hot")
+        or _utility_axis._any_utility_segmented(model, "cold")
     ):
         return
     from ...solver.piecewise import (
@@ -356,7 +354,7 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
         for j in range(model.J):
             for u in range(model.NHU):
                 duty = float(q_h[n][j][u])
-                segmented_utility = _piecewise._utility_is_segmented(model, "hot", u)
+                segmented_utility = _utility_axis._utility_is_segmented(model, "hot", u)
                 if duty <= model.tol or not (
                     _piecewise._solver_parent_is_segmented(model, "cold", j)
                     or segmented_utility
@@ -402,7 +400,9 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
         for i in range(model.I):
             for u in range(model.NCU):
                 duty = float(q_c[n][i][u])
-                segmented_utility = _piecewise._utility_is_segmented(model, "cold", u)
+                segmented_utility = _utility_axis._utility_is_segmented(
+                    model, "cold", u
+                )
                 if duty <= model.tol or not (
                     _piecewise._solver_parent_is_segmented(model, "hot", i)
                     or segmented_utility
