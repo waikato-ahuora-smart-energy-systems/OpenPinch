@@ -236,6 +236,13 @@ def checked_given_network(
             "summary_metrics": {
                 **(network.summary_metrics or {}),
                 **{key: reference.summary_metrics[key] for key in loads},
+                # A given minimum is recorded, as a solved network records
+                # it, for later ratings to hold.
+                **(
+                    {}
+                    if min_approach_temperature is None
+                    else {"approach_temperature": float(min_approach_temperature)}
+                ),
             },
             "source_metadata": {
                 **(network.source_metadata or {}),

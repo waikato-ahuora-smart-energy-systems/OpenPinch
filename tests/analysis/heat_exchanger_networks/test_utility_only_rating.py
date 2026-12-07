@@ -250,3 +250,18 @@ def test_an_approach_inside_an_exchanger_is_checked(monkeypatch):
 
     with pytest.raises(WorkflowContractError, match="approaches to 8"):
         problem.design.optimise_duties(network, min_approach_temperature=15.0)
+
+
+def test_a_requested_approach_is_recorded_on_the_checked_network():
+    # Codex on #695: the solved path records a given minimum approach as
+    # summary_metrics["approach_temperature"], which later ratings read; the
+    # one-sided shortcut kept the network's old one.
+    network = _coolers_only().design.heat_exchanger_network().selected_network
+
+    checked = (
+        _coolers_only()
+        .design.optimise_duties(network, min_approach_temperature=5.0)
+        .selected_network
+    )
+
+    assert checked.summary_metrics["approach_temperature"] == 5.0
