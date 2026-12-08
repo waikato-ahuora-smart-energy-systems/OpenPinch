@@ -118,6 +118,14 @@ def median_basis(
         )
         for quantity in MEDIAN_QUANTITIES
     }
+    # A stream with segments or a profile is taken whole from one period:
+    # its parent temperatures, if given, are not clustered on.
+    nested = [
+        bool(record.get("segments") or record.get("profile"))
+        for record in source["streams"]
+    ]
+    for quantity in ("t_supply", "t_target"):
+        values[quantity][:, nested] = np.nan
     running = np.array(
         [
             [

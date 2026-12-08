@@ -868,3 +868,47 @@ def test_a_median_basis_design_with_a_segmented_stream_serves_every_period():
             for state in exchanger.period_states
             if state.period_id == period
         ) == pytest.approx(400.0 + condensing + 780.0, abs=1e-3)
+
+
+def test_a_segmented_streams_parent_temperatures_do_not_move_the_clusters():
+    from OpenPinch.analysis.heat_exchanger_networks.basis.synthetic_case import (
+        median_basis,
+    )
+
+    problem = _segmented_periods_problem(
+        [1500.0, 1500.0, 1500.0, 1500.0], [0.25, 0.25, 0.25, 0.25]
+    )
+    source = problem.design._with_prepared_heat_flows(problem.to_problem_json())
+    for record in source["streams"]:
+        if record["name"] == "H2":
+            record["heat_flow"] = {"values": [400.0, 420.0, 680.0, 700.0], "unit": "kW"}
+    with_parents = {
+        **source,
+        "streams": [
+            record
+            | (
+                {
+                    "t_supply": {
+                        "values": [180.0, 260.0, 180.0, 260.0],
+                        "unit": "degC",
+                    },
+                    "t_target": {"values": [60.0, 20.0, 60.0, 20.0], "unit": "degC"},
+                }
+                if record["name"] == "H1"
+                else {}
+            )
+            for record in source["streams"]
+        ],
+    }
+
+    def members(data):
+        basis = median_basis(
+            data,
+            problem.period_ids,
+            problem.master_zone.weights,
+            clusters=2,
+            active_share=0.5,
+        )
+        return sorted(cluster.members for cluster in basis.clusters)
+
+    assert members(with_parents) == members(source) == [(0, 1), (2, 3)]
