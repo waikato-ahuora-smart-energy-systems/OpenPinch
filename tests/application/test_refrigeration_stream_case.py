@@ -49,3 +49,43 @@ def test_a_refrigerators_streams_and_the_air_it_rejects_to_join_the_case():
     assert sink["heat_flow"]["value"] == pytest.approx(
         target.hpr_details.Q_amb_cold_condenser
     )
+
+
+def test_a_shared_machines_condenser_air_carries_each_periods_duty():
+    # A shared design's period outputs hold the condensers' air duty alone
+    # (Q_amb_cold_condenser); the air is the target's own cold air stream at
+    # each period's duty. A solved case is not used: on basic_pinch the
+    # shared refrigerator condenses into the process, rejecting none to air.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows.case_derivation import (
+        _period_heat_pump_streams,
+    )
+    from OpenPinch.domain.stream import Stream
+
+    air = Stream(
+        name="AIR_C1",
+        supply_temperature=59.99,
+        target_temperature=60.0,
+        heat_flow=500.0,
+        delta_t_contribution=10.0,
+    )
+    outputs = {
+        period: {
+            "hpr_hot_streams": {},
+            "hpr_cold_streams": {},
+            "Q_amb_hot": 0.0,
+            "Q_amb_cold": 500.0,
+            "Q_amb_cold_condenser": rejected,
+        }
+        for period, rejected in (("low", 120.0), ("high", 300.0))
+    }
+    target = SimpleNamespace(
+        hpr_details=SimpleNamespace(period_outputs=outputs, amb_streams={"AIR_C1": air})
+    )
+
+    found = _period_heat_pump_streams(target, ["low", "high"])
+
+    (each,) = found["ambient_sink"].values()
+    assert [float(s.heat_flow.value) for s in each] == [120.0, 300.0]
+    assert [float(s.supply_temperature.value) for s in each] == [59.99, 59.99]

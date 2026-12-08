@@ -560,6 +560,16 @@ def _period_heat_pump_streams(target, periods) -> dict[str, dict[str, list]]:
         found["ambient_source"] = {
             air.name: [_at_duty(air, q) if q > tol else None for q in drawn]
         }
+    # The air the condensers reject to, apart from process heat cooled to
+    # air beside the machine, which the case's cold utility takes.
+    rejected = [
+        float(output.get("Q_amb_cold_condenser") or 0.0) for output in each_output
+    ]
+    if any(q > tol for q in rejected):
+        air = _air_stream(target, hot=False)
+        found["ambient_sink"] = {
+            air.name: [_at_duty(air, q) if q > tol else None for q in rejected]
+        }
     for role, group in (
         ("condenser", "hpr_hot_streams"),
         ("evaporator", "hpr_cold_streams"),
@@ -571,19 +581,21 @@ def _period_heat_pump_streams(target, periods) -> dict[str, dict[str, list]]:
     return found
 
 
-def _air_stream(target):
-    """The hot air stream a heat pump target's evaporators draw on.
+def _air_stream(target, *, hot: bool = True):
+    """The hot air stream a heat pump target's evaporators draw on, or
+    (``hot=False``) the cold air stream its condensers reject to.
 
     A shared design's own air stream is its selected period's, which may
-    draw none; the air is then built as the heat pump service builds it,
+    have none; the air is then built as the heat pump service builds it,
     from the target's configuration (the ambient temperature, the phase
     change span and ``HPR_DT_ENV_CONT``).
     """
+    kind = StreamType.Hot.value if hot else StreamType.Cold.value
     own = next(
         (
             stream
             for _key, stream in target.hpr_details.amb_streams.items()
-            if stream.stream_type == StreamType.Hot.value
+            if stream.stream_type == kind
         ),
         None,
     )
@@ -591,8 +603,8 @@ def _air_stream(target):
         return own
     config = target.config
     built = get_ambient_air_stream(
-        1.0,
-        0.0,
+        1.0 if hot else 0.0,
+        0.0 if hot else 1.0,
         SimpleNamespace(
             T_env=float(config.environment.temperature),
             dt_phase_change=float(config.thermal.dt_phase_change),
