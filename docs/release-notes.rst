@@ -1015,6 +1015,11 @@ Optimisation
 - CMA-ES evaluates the starts it is given, as the other backends do. A
   start at the optimum was never evaluated, so the search could return a
   best worse than a point it was handed (G-PRES-17).
+- Constraints given with ``local_method=None``, or a local method that
+  cannot take them (L-BFGS-B, TNC, Nelder-Mead, Powell), raise a
+  ``UserWarning``: only the infeasible candidates are dropped. The sphere
+  with ``x0 + x1 >= 2`` returned 1.75 against a best of 0.98 with no word
+  for ``None`` (G-PRES-20).
 
 Testing and CI
 ~~~~~~~~~~~~~~

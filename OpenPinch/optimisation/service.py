@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Mapping
 
 import numpy as np
@@ -17,7 +18,7 @@ from .errors import (
     InvalidOptimisationProblemError,
     NoOptimisationCandidatesError,
 )
-from .feasibility import is_feasible, validate_constraints
+from .feasibility import constraint_items, is_feasible, validate_constraints
 from .models import (
     LOCAL_METHODS,
     OptimisationCandidate,
@@ -98,6 +99,7 @@ def run_multistart_minimisation(
     _validate_options(method, backend_kwargs)
     backend_kwargs = _with_integer_options(backend_kwargs)
     validate_constraints(problem.constraints)
+    _warn_of_unheld_constraints(problem.constraints, backend_kwargs["local_method"])
 
     backend = _resolve_backend(method)
     # Ask for more basins than kept: non-finite and infeasible candidates are
@@ -239,6 +241,30 @@ def _validate_options(
         raise InvalidOptimisationProblemError(
             f"local_method must be None or one of: {names}."
         )
+
+
+# Local methods that optimise against constraints.
+_CONSTRAINED_LOCAL_METHODS = frozenset({"SLSQP", "COBYLA", "COBYQA", "TRUST-CONSTR"})
+
+
+def _warn_of_unheld_constraints(constraints, local_method) -> None:
+    """Warn when only feasibility filtering, not optimisation, will see the
+    constraints: the global searches do not, and nor does a local method
+    other than SLSQP, COBYLA, COBYQA or trust-constr (review finding 79)."""
+    if not constraint_items(constraints):
+        return
+    if local_method is not None and str(local_method).upper() in (
+        _CONSTRAINED_LOCAL_METHODS
+    ):
+        return
+    warnings.warn(
+        "The candidates are not optimised against the constraints: the "
+        f"search does not take them and local_method={local_method!r} does "
+        "not either, so infeasible candidates are only dropped. Use SLSQP, "
+        "COBYLA, COBYQA or trust-constr.",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 # The kernels scipy's RBFInterpolator takes.

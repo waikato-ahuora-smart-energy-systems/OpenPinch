@@ -122,3 +122,29 @@ def test_cma_es_evaluates_the_starts_it_is_given():
     )
 
     assert result.candidates[0].objective == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("local_method", [None, "L-BFGS-B"])
+def test_constraints_a_polish_cannot_hold_are_warned(local_method):
+    # With x0 + x1 >= 2 the sphere's best is 0.98, but these returned 1.75
+    # with no word from the package (G-PRES-20).
+    from scipy.optimize import LinearConstraint
+
+    problem = OptimisationProblem(
+        objective=lambda x: float(np.sum(np.asarray(x) ** 2)),
+        bounds=((-2.0, 2.0), (-2.0, 2.0)),
+        constraints=(LinearConstraint([[1.0, 1.0]], lb=2.0),),
+    )
+
+    from contextlib import suppress
+
+    from OpenPinch.optimisation.errors import NoOptimisationCandidatesError
+
+    with pytest.warns(UserWarning, match="not optimised against the constraints"):
+        # Without a polish the search may end with no feasible candidate.
+        with suppress(NoOptimisationCandidatesError):
+            run_multistart_minimisation(
+                problem,
+                method="dual_annealing",
+                options={"maxfun": 40, "local_method": local_method},
+            )
