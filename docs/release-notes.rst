@@ -80,6 +80,17 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Network evolution also tries taking a heater or cooler out: from each
+  branch, in the branched search (the default), the topology without its
+  smallest active stream-end heater or cooler. The evolution model prices
+  every heater and cooler it allows as a unit, so it never dropped one. On
+  the four-stream example the default design now finds the five-unit
+  network at 154,435.90 (was six units at 154,853.86, with a 160 kW cooler
+  on Raw Milk). Evolution makes one more solve per branch and step, and
+  results change wherever a unit pays to remove (review finding 76,
+  G-HENS-6). The guide also says why, on a segmented case, evolution can
+  end dearer than its seed (G-HENS-8).
+
 - The median design basis, the default for a multiperiod design, accepts
   streams with segments or a profile. Such a stream is taken whole from the
   member period holding its weighted median heat flow (the medoid on a tie),

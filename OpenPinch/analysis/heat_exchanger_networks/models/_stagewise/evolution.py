@@ -17,6 +17,7 @@ from typing import Any, Literal
 from ....parallelism import supported_workers
 from ...indexing import build_index_grid
 from .._base import approach as _approach
+from .._base import area as _area
 from .._base.values import _assign_value
 from . import staged_utilities as _staged
 from .postprocess import _solve_ranking_alpha
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class _EvolutionCandidateSpec:
-    kind: Literal["minus", "plus"]
+    kind: Literal["minus", "plus", "utility"]
     unit: int
     branch_index: int
     rank: int
@@ -35,6 +36,9 @@ class _EvolutionCandidateSpec:
     position: tuple[int, int, int]
     z_allowed: list
     signature: tuple[tuple[int, int, int], ...]
+    # Heater and cooler flags, [stream][utility]; None leaves every feasible
+    # one allowed.
+    utility_allowed: tuple[list | None, list | None] = (None, None)
 
 
 @dataclass
@@ -430,7 +434,134 @@ def _evolution_candidate_specs(
             )
             if spec is not None:
                 specs.append(spec)
+        spec = _utility_removal_spec(
+            owner,
+            unit=unit,
+            branch_index=branch_index,
+            prev_case=prev_case,
+            seen_signatures=seen_signatures,
+        )
+        if spec is not None:
+            specs.append(spec)
     return specs
+
+
+# Positions of a removed heater and cooler in a topology signature: recovery
+# positions are never negative.
+_HEATER, _COOLER = -1, -2
+
+
+def _utility_removal_spec(
+    owner,
+    *,
+    unit: int,
+    branch_index: int,
+    prev_case,
+    seen_signatures: set,
+) -> _EvolutionCandidateSpec | None:
+    """The branch's smallest active stream-end heater or cooler, removed.
+
+    A model prices every allowed heater and cooler as a unit, so only taking
+    one out of the topology lets the search drop it.
+    """
+
+    heaters, coolers = _utility_allowed(owner, prev_case)
+    if heaters is None or coolers is None:
+        return None
+    q_h, q_c = _area.solved_utility_duties(prev_case)
+    periods = range(len(q_h))
+    active = [
+        (max(q_h[n][j][u] for n in periods), _HEATER, j, u)
+        for j, row in enumerate(heaters)
+        for u, flag in enumerate(row)
+        if flag
+    ] + [
+        (max(q_c[n][i][u] for n in periods), _COOLER, i, u)
+        for i, row in enumerate(coolers)
+        for u, flag in enumerate(row)
+        if flag
+    ]
+    active = [entry for entry in active if entry[0] > prev_case.tol]
+    if not active:
+        return None
+    _duty, side, index, u = min(active)
+    (heaters if side == _HEATER else coolers)[index][u] = 0
+    utility_allowed = _restricted(owner, heaters, coolers)
+    z_allowed = copy.deepcopy(prev_case.z)
+    signature = _topology_signature(owner, z_allowed, utility_allowed)
+    if signature in seen_signatures:
+        return None
+    seen_signatures.add(signature)
+    return _EvolutionCandidateSpec(
+        kind="utility",
+        unit=unit,
+        branch_index=branch_index,
+        rank=1,
+        prev_case=prev_case,
+        position=(side, index, u),
+        z_allowed=z_allowed,
+        signature=signature,
+        utility_allowed=utility_allowed,
+    )
+
+
+def _flags(owner, rows) -> list | None:
+    """0/1 flags, [stream][utility], from solved or given values."""
+
+    if rows is None:
+        return None
+    return [[1 if _value(flag) > owner.tol else 0 for flag in row] for row in rows]
+
+
+def _utility_allowed(owner, case) -> tuple[list | None, list | None]:
+    """``case``'s allowed heater and cooler flags."""
+
+    return (
+        _flags(owner, getattr(case, "z_hu_allowed", None)),
+        _flags(owner, getattr(case, "z_cu_allowed", None)),
+    )
+
+
+def _restricted(owner, heaters, coolers) -> tuple[list | None, list | None]:
+    """Each side's flags where a feasible unit is out of them, else None."""
+
+    return tuple(
+        None if allowed is None or every is None or allowed == every else allowed
+        for allowed, every in zip(
+            (heaters, coolers),
+            (
+                _flags(owner, getattr(owner, "z_hu_feasible", None)),
+                _flags(owner, getattr(owner, "z_cu_feasible", None)),
+            ),
+            strict=True,
+        )
+    )
+
+
+def _utility_restriction(owner, case) -> tuple[list | None, list | None]:
+    """``case``'s heater and cooler restriction, for its children."""
+
+    return _restricted(owner, *_utility_allowed(owner, case))
+
+
+def _topology_signature(owner, z_values, utility_allowed) -> tuple:
+    """The recovery positions, then each feasible heater and cooler removed."""
+
+    removed = []
+    for side, allowed, name in (
+        (_HEATER, utility_allowed[0], "z_hu_feasible"),
+        (_COOLER, utility_allowed[1], "z_cu_feasible"),
+    ):
+        every = _flags(owner, getattr(owner, name, None))
+        if allowed is None or every is None:
+            continue
+        removed.extend(
+            (side, index, u)
+            for index, row in enumerate(every)
+            for u, flag in enumerate(row)
+            if flag and not allowed[index][u]
+        )
+    return _topology_signature_from_z(owner, z_values) + tuple(removed)
 
 
 def _evolution_candidate_spec(
@@ -454,7 +585,8 @@ def _evolution_candidate_spec(
         position=candidate_position,
         value=z_value,
     )
-    signature = _topology_signature_from_z(owner, z_allowed)
+    utility_allowed = _utility_restriction(owner, prev_case)
+    signature = _topology_signature(owner, z_allowed, utility_allowed)
     if signature in seen_signatures:
         logger.debug(
             "Skipping duplicate EVM topology at depth %s from branch %s",
@@ -472,6 +604,7 @@ def _evolution_candidate_spec(
         position=candidate_position,
         z_allowed=z_allowed,
         signature=signature,
+        utility_allowed=utility_allowed,
     )
 
 
@@ -521,21 +654,9 @@ def _solve_evolution_candidate(
     solved: dict | None = None,
 ):
     try:
-        if spec.kind == "minus":
-            return _build_and_solve_evolution(
-                owner,
-                "minus",
-                print_output=print_output,
-                unit=spec.unit,
-                prev_case=spec.prev_case,
-                position=spec.position,
-                z_allowed=spec.z_allowed,
-                branch_label=_evolution_branch_label(owner, spec),
-                solved=solved,
-            )
         return _build_and_solve_evolution(
             owner,
-            "plus",
+            spec.kind,
             print_output=print_output,
             unit=spec.unit,
             prev_case=spec.prev_case,
@@ -543,6 +664,7 @@ def _solve_evolution_candidate(
             z_allowed=spec.z_allowed,
             branch_label=_evolution_branch_label(owner, spec),
             solved=solved,
+            utility_allowed=spec.utility_allowed,
         )
     except Exception as exc:
         logger.debug(
@@ -773,7 +895,7 @@ def get_n_minus_one_evolution(
 
 def _build_and_solve_evolution(
     owner,
-    kind: Literal["minus", "plus"],
+    kind: Literal["minus", "plus", "utility"],
     *,
     print_output: bool,
     unit: int,
@@ -782,6 +904,7 @@ def _build_and_solve_evolution(
     z_allowed: list,
     branch_label: str | None = None,
     solved: dict | None = None,
+    utility_allowed: tuple[list | None, list | None] = (None, None),
 ):
     """Build and solve one minus-one or plus-one topology evolution candidate.
 
@@ -791,21 +914,21 @@ def _build_and_solve_evolution(
     """
 
     if solved is not None:
-        signature = _topology_signature_from_z(owner, z_allowed)
+        signature = _topology_signature(owner, z_allowed, utility_allowed)
         if signature in solved:
             return solved[signature]
 
     i, j, k = (int(index) for index in position)
     logger.debug(
-        "%s position i,j,k %s",
-        "worst selected" if kind == "minus" else "best non-selected",
+        "%s position %s",
+        {
+            "minus": "worst selected",
+            "plus": "best non-selected",
+            "utility": "smallest utility unit (side, stream, utility)",
+        }[kind],
         [i, j, k],
     )
-    logger.debug(
-        "number in z_allowed_%s %s",
-        "removed" if kind == "minus" else "added",
-        _count_allowed_matches(z_allowed),
-    )
+    logger.debug("number in z_allowed %s", _count_allowed_matches(z_allowed))
     child = _stagewise_model_class()(
         name=(
             f"{owner.name}-n_{kind} 1 evolution model "
@@ -816,7 +939,7 @@ def _build_and_solve_evolution(
         solver_arrays=prev_case.solver_arrays,
         stages=prev_case.stages,
         dTmin=prev_case.dTmin,
-        z_restriction=[z_allowed, None, None],
+        z_restriction=[z_allowed, *utility_allowed],
         min_dqda=prev_case.min_dqda,
         minimisation_goal=prev_case.minimisation_goal,
         non_isothermal_model=prev_case.non_isothermal_model,
@@ -831,13 +954,14 @@ def _build_and_solve_evolution(
 
     # Start from the parent's solution, then apply the move over it.
     child.set_initial_values_for_variables(prev_case)
+    # A utility move changes no match: its unit is out of the model.
     if kind == "minus":
         _assign_value(child.Q_r[i][j][k], 0.0)
         _assign_value(child.z[i][j][k], 0)
         approach = _approach._recovery_approach_temperature(owner, i, j)
         _assign_value(child.theta_1[i][j][k], approach)
         _assign_value(child.theta_2[i][j][k], approach)
-    else:
+    elif kind == "plus":
         _assign_value(child.z[i][j][k], 1)
 
     child.optimise(print_output=print_output)
