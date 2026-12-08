@@ -11,6 +11,7 @@ it. The default evaluator solves the machine with the cycle the target used.
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from OpenPinch import PinchProblem
@@ -251,3 +252,35 @@ def test_a_machine_beyond_one_condenser_and_one_evaporator_is_not_evaluated_yet(
 
     with pytest.raises(ValueError, match="one condenser and one evaporator"):
         evaluate_design_point(point)
+
+
+def test_a_points_superheat_is_carried_and_applied():
+    # A TESPy-backed target records the superheat it ran with (5 K); its
+    # point carries it, and the evaluator's cycle applies it.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.vapour_compression_heat_pump(
+        refrigerants=["water"],
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=40,
+    )
+    superheated = target.model_copy(
+        update={
+            "hpr_details": target.hpr_details.model_copy(
+                update={"dT_superheat": np.array([5.0])}
+            )
+        }
+    )
+
+    point = design_point(superheated)
+
+    assert point.state["superheat"] == [5.0]
+    assert evaluate_design_point(point).work != pytest.approx(
+        evaluate_design_point(design_point(target)).work
+    )

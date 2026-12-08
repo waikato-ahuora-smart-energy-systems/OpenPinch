@@ -73,6 +73,11 @@ def design_point(target) -> HeatPumpDesignPoint:
             "refrigerants": list(details.refrigerants),
             "subcooling": _floats(details.dT_subcool),
             "ihx_gas_rise": _floats(details.dT_ihx_gas_side),
+            # Recorded by a TESPy-backed target (5 K); a CoolProp one runs
+            # without.
+            "superheat": _floats(
+                0.0 if details.dT_superheat is None else details.dT_superheat
+            ),
         }
     if details.mvr_source_split is not None:
         state |= {
@@ -168,6 +173,7 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         dtcont=args.dtcont_hp,
         duty_allocation=DutyAllocationRequest(heat=_request(point.condensers)),
         dT_subcool=np.array(point.state["subcooling"], float),
+        dT_superheat=np.array(point.state.get("superheat", 0.0), float),
         dT_ihx_gas_side=np.array(point.state["ihx_gas_rise"], float),
         dt_ihx=args.dt_hp_ihx,
         limits=cycle_limits(args),
