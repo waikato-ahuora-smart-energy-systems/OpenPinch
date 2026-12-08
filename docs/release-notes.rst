@@ -443,6 +443,14 @@ Cogeneration
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A zone given by name resolves by its full address first, then by its
+  address under the root, then by its name alone. A process whose own
+  subtree holds a zone of the same name (a process called ``O1``, the name
+  an auto-created unit operation takes, or a process ``A`` holding ``A/A``)
+  can be targeted and designed by name, and joins a total site design; it
+  raised "Target zone 'A' was not found or is ambiguous" (review finding 77,
+  G-SITE-11).
+
 - An exactly balanced problem (no utility needed) reports the band where
   its process composite curves carry heat as its pinch, and one unit per
   band of heat exchange (each a subnetwork). It
