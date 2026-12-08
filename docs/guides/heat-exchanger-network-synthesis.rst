@@ -139,6 +139,20 @@ seed (9 % more on the four-stream example), so ``design.thermal_derivative()``
 ranks its seeds alongside its own networks and returns the cheapest; evolve the
 result with ``design.network_evolution()``.
 
+Each evolution step tries, from each branch, removing its weakest matches,
+adding its most promising ones and, in the branched search (more than one
+add or remove branch, the default), taking out its smallest heater or
+cooler. The evolution model prices every heater and cooler it allows as a
+unit whatever its duty, so only that move drops one: on the four-stream
+example it takes a 160 kW cooler off Raw Milk, 0.27 % cheaper (154,436
+against 154,854). A unit taken out stays out in that branch's later steps.
+
+On a case with a segmented stream, the stage-wise model evolution works
+on cannot always keep a pinch design's splits on a segment, so an evolved
+network can end dearer than the seed it started from (184,856 against
+124,652 on a three-segment condenser case). The seeds rank with the
+evolved networks, so the cheaper pinch design network is the one selected.
+
 ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` is the share. It defaults to 0.25, so
 a match of two 5 K streams, held to 10 K in pinch design at a multiplier of
 1.0, may close to 2.5 K afterwards. At 0 every match may close to 0.1 K. At
