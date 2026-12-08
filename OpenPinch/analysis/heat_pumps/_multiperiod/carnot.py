@@ -1,0 +1,241 @@
+"""Design a shared Carnot heat pump once and operate it in each period.
+
+A Carnot target has no components to size, so its machine is each level's
+duty and its work: installed at the peak any period's own design needs, and
+run in each period within those sizes, each level between
+``HPR_TURNDOWN_DUTY`` of its size and its size, or idle (review finding 34,
+decided 2026-12-08, row 10.5). It replaces the shared vector, which tied
+the periods to one design: 289.3 against 275.8 kW of weighted work on the
+crude preheat train (1x1).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+
+from ..common.bundles import (
+    ZERO_USEFUL_DUTY_REASON,
+    HeatPumpTargetInputs,
+    HPRBackendResult,
+    MultiPeriodHPRTargetInputs,
+)
+from ..optimisation_adapter import aggregate_hpr_period_results
+from .aggregation import selected_period_case
+from .operation import operate_within
+
+__all__ = [
+    "CARNOT_DOES_NOT_FIT_REASON",
+    "CarnotMachine",
+    "carnot_shortfall",
+    "installed_carnot_machine",
+    "design_and_operate_carnot",
+    "operate_installed_carnot",
+]
+
+CARNOT_DOES_NOT_FIT_REASON = (
+    "No operation of the installed Carnot heat pump found in this period fits "
+    "its levels' duties and work, and its levels' turndown."
+)
+
+
+@dataclass(frozen=True)
+class CarnotMachine:
+    """A Carnot machine's installed sizes (kW): each condenser and
+    evaporator level's duty, and its work."""
+
+    condenser_duties: tuple[float, ...]
+    evaporator_duties: tuple[float, ...]
+    work: float
+
+
+def installed_carnot_machine(results: Sequence[HPRBackendResult]) -> CarnotMachine:
+    """The machine every successful period's own design fits: each level at
+    its peak duty over those periods, and the peak work."""
+    sized = [result for result in results if result.success]
+    return CarnotMachine(
+        condenser_duties=_peaks(result.Q_cond for result in sized),
+        evaporator_duties=_peaks(result.Q_evap for result in sized),
+        work=max((float(result.w_net) for result in sized), default=0.0),
+    )
+
+
+def _peaks(duties) -> tuple[float, ...]:
+    rows = [np.atleast_1d(np.asarray(row, dtype=float)) for row in duties]
+    if not rows:
+        return ()
+    return tuple(float(value) for value in np.max(np.vstack(rows), axis=0))
+
+
+def carnot_shortfall(
+    result: HPRBackendResult, installed: CarnotMachine, *, turndown: float
+) -> float:
+    """How far a period's operation is from fitting ``installed``.
+
+    Each level's duty and the work over their installed sizes, as relative
+    excesses (1 plus the need where nothing is installed); and each running
+    level inside its turndown, as its distance, in shares of its installed
+    duty, to the nearer of off and ``turndown``, so a level switched off is
+    never penalised.
+    """
+    pairs = [
+        *zip(
+            np.atleast_1d(np.asarray(result.Q_cond, dtype=float)),
+            installed.condenser_duties,
+            strict=True,
+        ),
+        *zip(
+            np.atleast_1d(np.asarray(result.Q_evap, dtype=float)),
+            installed.evaporator_duties,
+            strict=True,
+        ),
+    ]
+    gap = 0.0
+    for need, have in [*pairs, (float(result.w_net), installed.work)]:
+        if need > have:
+            gap += need / have - 1.0 if have > 0.0 else 1.0 + need
+    for need, have in pairs:
+        if have <= 0.0 or turndown <= 0.0:
+            continue
+        share = need / have
+        if 0.0 < share < turndown:
+            gap += min(share, turndown - share)
+    return float(gap)
+
+
+def operate_installed_carnot(
+    installed: CarnotMachine,
+    *,
+    objective,
+    initial_points: Sequence[float] | np.ndarray | None,
+    bounds: Sequence[Sequence[float]],
+    args: HeatPumpTargetInputs,
+) -> HPRBackendResult:
+    """Return the period's cheapest operation of the installed Carnot machine.
+
+    Candidates are ranked on the Carnot objective (work and external
+    utilities, power-equivalent per kW of the target, its feasibility
+    penalty included) plus a penalty for each level or work over its size
+    and each running level inside ``HPR_TURNDOWN_DUTY``, at the objective's
+    no-heat-pump value (``carnot_shortfall``).
+    """
+    turndown = float(getattr(args, "turndown_duty", 0.0) or 0.0)
+    service = (
+        getattr(args, "heat_to_power_ratio", 0.0)
+        if getattr(args, "is_heat_pumping", True)
+        else getattr(args, "refrigeration_to_power_ratio", 0.0)
+    )
+    return operate_within(
+        objective=objective,
+        initial_points=initial_points,
+        bounds=bounds,
+        args=args,
+        cost=lambda result: float(result.obj),
+        shortfall=lambda result: carnot_shortfall(result, installed, turndown=turndown),
+        scale=max(float(service or 0.0), 1.0),
+        reason=CARNOT_DOES_NOT_FIT_REASON,
+    )
+
+
+def design_and_operate_carnot(
+    *,
+    f_obj: Callable,
+    x0_ls: Sequence[float] | np.ndarray | None,
+    bnds: Sequence[Sequence[float]],
+    args: MultiPeriodHPRTargetInputs,
+    idle_point: Callable | None = None,
+    period_starts: dict | None = None,
+) -> HPRBackendResult:
+    """Return the selected period's result of the installed Carnot machine.
+
+    Each period is solved alone; the machine is installed at each level's
+    peak duty and the peak work of the periods whose own design runs one
+    (``installed_carnot_machine``); each period runs it at its cheapest
+    operation within those sizes (``operate_installed_carnot``), or is
+    idle where none fits. ``period_outputs`` hold each period's operation,
+    ``weighted_output`` the year's, and ``design_vector`` the installed
+    sizes: each condenser level's duty, each evaporator level's, then the
+    work. A Carnot target has no capital, so the year is its operation; it
+    is no heat pump when no period runs one, or when the year costs no less
+    than with every period idle.
+    """
+    from .design_and_operate import (
+        _idle,
+        _off_point,
+        _or_idle,
+        _own_first,
+        _solve_alone,
+        _starts,
+    )
+
+    cases = args.period_cases
+    weights = np.asarray([case.weight for case in cases], dtype=float)
+    alone = [
+        _solve_alone(
+            f_obj,
+            _own_first((period_starts or {}).get(str(case.period_id)), x0_ls),
+            bnds,
+            case.args,
+        )
+        for case in cases
+    ]
+    running = [
+        result for _, result in alone if result.success and float(result.w_net) > 0.0
+    ]
+    if not running:
+        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+    machine = installed_carnot_machine(running)
+    points = [point for point, _ in alone]
+    operated = [
+        operate_installed_carnot(
+            machine,
+            objective=f_obj,
+            initial_points=_starts(index, points, x0_ls),
+            bounds=bnds,
+            args=case.args,
+        )
+        for index, case in enumerate(cases)
+    ]
+    if not any(operation.success for operation in operated):
+        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+    off = [
+        _off_point(point, bnds, case.args, idle_point)
+        for point, case in zip(points, cases, strict=True)
+    ]
+    outputs = {
+        str(case.period_id): _or_idle(operation, f_obj, point, case.args)
+        for case, operation, point in zip(cases, operated, off, strict=True)
+    }
+    weighted, objective = aggregate_hpr_period_results(
+        outputs, weights, idle_weight=args.idle_period_weight
+    )
+    _, without = aggregate_hpr_period_results(
+        {
+            str(case.period_id): _idle(f_obj, point, case.args)
+            for case, point in zip(cases, off, strict=True)
+        },
+        weights,
+        idle_weight=args.idle_period_weight,
+    )
+    if objective >= without:
+        # The year costs no less with the machine than without one.
+        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+    selected = outputs[str(selected_period_case(args).period_id)]
+    return selected.with_updates(
+        obj=objective,
+        period_outputs=outputs,
+        weighted_output=weighted,
+        design_vector=np.asarray(
+            [*machine.condenser_duties, *machine.evaporator_duties, machine.work],
+            dtype=float,
+        ),
+        period_ids=[str(case.period_id) for case in cases],
+        period_weights=[float(case.weight) for case in cases],
+        # Any period's design or operation search stopped at its budget.
+        search_budget_exhausted=any(
+            result.search_budget_exhausted
+            for result in [*(result for _, result in alone), *operated]
+        ),
+    )

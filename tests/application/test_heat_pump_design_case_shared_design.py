@@ -36,6 +36,10 @@ def test_the_case_on_several_periods_holds_streams_for_every_period():
         1.0,
         levels={"condensers": 1, "evaporators": 1},
         search={"restarts": 0, "evaluations": 1},
+        # A shared Carnot design is designed and operated (row 10.5): with a
+        # one-evaluation search it pays only with heat at the electricity
+        # price, and every period runs only without a turndown.
+        options={"COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0, "HPR_TURNDOWN_DUTY": 0.0},
     )
 
     assert run.target.hpr_shared_design

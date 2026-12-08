@@ -76,6 +76,13 @@ def test_the_fit_serves_each_heat_pump_stream_by_process_heat_in_every_period():
             "load": {"fraction": 1.0},
             "levels": {"condensers": 1, "evaporators": 1},
             "search": {"restarts": 0, "evaluations": 1},
+            # A shared Carnot design is designed and operated (row 10.5): with
+            # a one-evaluation search it pays only with heat at the
+            # electricity price, and every period runs only without a turndown.
+            "options": {
+                "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0,
+                "HPR_TURNDOWN_DUTY": 0.0,
+            },
         },
         heat_pump_cost=200.0,
         width=0,

@@ -1,0 +1,149 @@
+"""A shared multiperiod Carnot target is one machine, designed and operated.
+
+A shared Carnot design tied every period to one vector of numbers: on the
+crude preheat train 289.3 against 275.8 kW of weighted work with periods
+solved alone (1x1), 243.9 against 216.0 (2x2) (review finding 34). Decided
+2026-12-08 (row 10.5): as vapour compression, install each level's peak
+duty and the peak work, and run each period within that machine, between
+``HPR_TURNDOWN_DUTY`` and its size, or idle.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from OpenPinch.analysis.heat_pumps._multiperiod.carnot import (
+    CarnotMachine,
+    carnot_shortfall,
+    installed_carnot_machine,
+)
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
+
+
+def _period(q_cond, q_evap, work, *, success=True) -> HPRBackendResult:
+    return HPRBackendResult(
+        obj=1.0,
+        utility_tot=0.0,
+        w_net=work,
+        Q_ext_heat=0.0,
+        Q_ext_cold=0.0,
+        Q_amb_hot=0.0,
+        Q_amb_cold=0.0,
+        Q_cond=np.asarray(q_cond, dtype=float),
+        Q_evap=np.asarray(q_evap, dtype=float),
+        success=success,
+    )
+
+
+def test_a_carnot_machine_is_installed_at_each_levels_peak_and_the_peak_work():
+    periods = [
+        _period([100.0, 20.0], [60.0], 60.0),
+        _period([80.0, 50.0], [90.0], 40.0),
+        _period([500.0, 500.0], [500.0], 500.0, success=False),
+    ]
+
+    machine = installed_carnot_machine(periods)
+
+    # A period whose own design failed sizes nothing.
+    assert machine == CarnotMachine(
+        condenser_duties=(100.0, 50.0), evaporator_duties=(90.0,), work=60.0
+    )
+    assert machine.work == pytest.approx(60.0)
+
+
+@pytest.mark.parametrize(
+    ("q_cond", "q_evap", "work", "expected"),
+    [
+        # Fits: every level within its size, the second idle.
+        ([100.0, 0.0], [90.0], 60.0, 0.0),
+        # The first condenser level 10 % over its size; the second idle.
+        ([110.0, 0.0], [90.0], 60.0, 0.1),
+        # The second level runs at 10 % of its size, 0.1 inside a 0.25
+        # turndown (the nearer of off and the turndown), and the work is 10 %
+        # over.
+        ([100.0, 5.0], [90.0], 66.0, 0.2),
+    ],
+)
+def test_a_carnot_operation_is_measured_against_the_installed_machine(
+    q_cond, q_evap, work, expected
+):
+    machine = CarnotMachine(
+        condenser_duties=(100.0, 50.0), evaporator_duties=(90.0,), work=60.0
+    )
+
+    gap = carnot_shortfall(_period(q_cond, q_evap, work), machine, turndown=0.25)
+
+    assert gap == pytest.approx(expected, abs=1e-12)
+
+
+def _stub_carnot(x, args, **_kwargs) -> HPRBackendResult:
+    """A one-level Carnot period whose duty is 200 x[0] kW, cheaper the more
+    it serves."""
+    duty = 200.0 * float(x[0])
+    result = _period([duty], [0.75 * duty], 0.25 * duty)
+    return result.with_updates(obj=1.0 - duty / 400.0)
+
+
+def test_a_period_runs_the_installed_carnot_machine_within_its_sizes():
+    from OpenPinch.analysis.heat_pumps._multiperiod.carnot import (
+        operate_installed_carnot,
+    )
+    from OpenPinch.contracts.hpr import HPRSearchBudget
+
+    from .test_hpr_component_capital import _target_inputs
+
+    args = _target_inputs({"HPR_TURNDOWN_DUTY": 0.25})
+    args.max_multi_start = 1
+    args.search_budget = HPRSearchBudget(maximum_evaluations=6)
+    machine = CarnotMachine(
+        condenser_duties=(100.0,), evaporator_duties=(75.0,), work=25.0
+    )
+
+    # Its own design (200 kW) needs twice the machine; 80 kW fits.
+    result = operate_installed_carnot(
+        machine,
+        objective=_stub_carnot,
+        initial_points=np.array([[1.0], [0.4]]),
+        bounds=[(0.0, 1.0)],
+        args=args,
+    )
+
+    assert result.success
+    assert carnot_shortfall(result, machine, turndown=0.25) <= 1e-6
+    assert float(result.Q_cond[0]) == pytest.approx(80.0, abs=20.0 + 1e-6)
+
+
+def test_a_shared_carnot_target_is_one_installed_machine_run_in_each_period():
+    # Invariants, not numbers: a small search lands differently by platform.
+    from OpenPinch import PinchProblem
+
+    problem = PinchProblem(
+        "OpenPinch/tutorials/sample_cases/crude_preheat_train_multiperiod.json",
+        project_name="Crude HPR",
+    )
+    target = problem.target.carnot_heat_pump(
+        period_id="base",
+        load_fraction=0.25,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=1,
+        maximum_iterations=20,
+        maximum_evaluations=50,
+        options={
+            "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+            "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0,
+        },
+    )
+
+    details = target.hpr_details
+    # The design is the installed machine: each level's duty, then the work.
+    machine = CarnotMachine(
+        condenser_duties=tuple(details.design_vector[:1]),
+        evaporator_duties=tuple(details.design_vector[1:2]),
+        work=float(details.design_vector[2]),
+    )
+    assert len(details.design_vector) == 3
+    for output in details.period_outputs.values():
+        ran = _period(output["Q_cond"], output["Q_evap"], output["w_net"])
+        assert carnot_shortfall(ran, machine, turndown=0.25) <= 1e-6

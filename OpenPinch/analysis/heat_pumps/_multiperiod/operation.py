@@ -8,7 +8,7 @@ capital is sunk, so the period's objective is its operating cost.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 
@@ -22,7 +22,7 @@ from ..optimisation_adapter import (
     search_exhausted,
 )
 
-__all__ = ["DOES_NOT_FIT_REASON", "operate_installed_machine"]
+__all__ = ["DOES_NOT_FIT_REASON", "operate_installed_machine", "operate_within"]
 
 DOES_NOT_FIT_REASON = (
     "No operation of the installed heat pump found in this period fits its "
@@ -50,7 +50,6 @@ def operate_installed_machine(
     ranked on its operating cost and feasibility penalty, plus a penalty for
     every component needing more than its installed size.
     """
-    scale = hpr_penalty_cost_scale(args)
     turndown = float(getattr(args, "turndown_duty", 0.0) or 0.0)
     ratio_turndown = float(getattr(args, "turndown_pressure_ratio", 0.0) or 0.0)
 
@@ -62,14 +61,53 @@ def operate_installed_machine(
             + _pressure_ratio_gap(needed, installed, ratio_turndown)
         )
 
+    def cost(result: HPRBackendResult) -> float | None:
+        if result.hpr_operating_cost is None:
+            return None
+        return float(result.hpr_operating_cost.to("$/y").value) + float(
+            result.feasibility_penalty
+        )
+
+    return operate_within(
+        objective=objective,
+        initial_points=initial_points,
+        bounds=bounds,
+        args=args,
+        cost=cost,
+        shortfall=shortfall,
+        scale=hpr_penalty_cost_scale(args),
+        reason=DOES_NOT_FIT_REASON,
+    )
+
+
+def operate_within(
+    *,
+    objective,
+    initial_points: Sequence[float] | np.ndarray | None,
+    bounds: Sequence[Sequence[float]],
+    args: HeatPumpTargetInputs,
+    cost: Callable[[HPRBackendResult], float | None],
+    shortfall: Callable[[HPRBackendResult], float],
+    scale: float,
+    reason: str,
+) -> HPRBackendResult:
+    """Return the period's cheapest operation that fits an installed machine.
+
+    Each candidate is ranked on ``cost`` plus ``_OVERSIZE_PENALTY`` times
+    ``scale`` (the no-heat-pump cost, in ``cost``'s units) per unit of
+    ``shortfall``; a candidate without a cost keeps its objective. The
+    operation is the best candidate, re-evaluated with the plain objective,
+    that is not a penalised design and leaves a ``shortfall`` of at most
+    ``_SHORTFALL_TOLERANCE``, or a failure with ``reason``.
+    """
+
     def operating(x, period_args, **kwargs) -> HPRBackendResult:
         result = objective(x, period_args, **kwargs)
-        if not result.success or result.hpr_operating_cost is None:
+        value = cost(result) if result.success else None
+        if value is None:
             return result
         return result.with_updates(
-            obj=float(result.hpr_operating_cost.to("$/y").value)
-            + float(result.feasibility_penalty)
-            + _OVERSIZE_PENALTY * scale * shortfall(result)
+            obj=value + _OVERSIZE_PENALTY * scale * shortfall(result)
         )
 
     candidates = run_hpr_candidate_search(
@@ -93,7 +131,7 @@ def operate_installed_machine(
                 search_budget_exhausted=search_exhausted(candidates)
             )
     # A period left idle only because the search ran out still says so.
-    return HPRBackendResult.failure(reason=DOES_NOT_FIT_REASON).with_updates(
+    return HPRBackendResult.failure(reason=reason).with_updates(
         search_budget_exhausted=search_exhausted(candidates)
     )
 
