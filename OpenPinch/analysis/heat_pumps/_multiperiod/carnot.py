@@ -30,6 +30,7 @@ __all__ = [
     "CARNOT_DOES_NOT_FIT_REASON",
     "CarnotMachine",
     "carnot_shortfall",
+    "cheaper_of",
     "installed_carnot_machine",
     "design_and_operate_carnot",
     "operate_installed_carnot",
@@ -63,6 +64,18 @@ def installed_carnot_machine(results: Sequence[HPRBackendResult]) -> CarnotMachi
         # lift, installs no compressor work.
         work=max((max(float(result.w_net), 0.0) for result in sized), default=0.0),
     )
+
+
+def cheaper_of(operated: HPRBackendResult, idle: HPRBackendResult) -> HPRBackendResult:
+    """A period's operation of the machine where it succeeded and costs
+    less than the period idle, else the period idle. An operation that fits
+    but costs more than leaving the machine off was kept because it
+    succeeded, and only the whole year was compared with every period idle,
+    so one period's saving could hide another's loss (Codex review of
+    #710)."""
+    if operated.success and float(operated.obj) < float(idle.obj):
+        return operated
+    return idle
 
 
 def runs_a_machine(result: HPRBackendResult) -> bool:
@@ -181,7 +194,8 @@ def design_and_operate_carnot(
     peak duty and the peak work of the periods whose own design runs one
     (``installed_carnot_machine``); each period runs it at its cheapest
     operation within those sizes (``operate_installed_carnot``), or is
-    idle where none fits. ``period_outputs`` hold each period's operation,
+    idle where none fits or where running costs more than idling
+    (``cheaper_of``). ``period_outputs`` hold each period's operation,
     ``weighted_output`` the year's, and ``design_vector`` the installed
     sizes: each condenser level's duty, each evaporator level's, then the
     work. A Carnot target has no capital, so the year is its operation; it
@@ -191,7 +205,6 @@ def design_and_operate_carnot(
     from .design_and_operate import (
         _idle,
         _off_point,
-        _or_idle,
         _own_first,
         _solve_alone,
         _starts,
@@ -229,8 +242,9 @@ def design_and_operate_carnot(
         _off_point(point, bnds, case.args, idle_point)
         for point, case in zip(points, cases, strict=True)
     ]
+    # Each period runs the machine only where that costs less than idling.
     outputs = {
-        str(case.period_id): _or_idle(operation, f_obj, point, case.args)
+        str(case.period_id): cheaper_of(operation, _idle(f_obj, point, case.args))
         for case, operation, point in zip(cases, operated, off, strict=True)
     }
     weighted, objective = aggregate_hpr_period_results(

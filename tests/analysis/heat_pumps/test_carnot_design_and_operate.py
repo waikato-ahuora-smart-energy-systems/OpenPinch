@@ -186,3 +186,26 @@ def test_a_cascade_levels_duty_includes_its_recovery_and_engine_duty():
     )
     # 50 kW on a 40 kW condenser level: 25 % over.
     assert carnot_shortfall(period, smaller, turndown=0.25) == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize(
+    ("operated_obj", "operated_ok", "runs"),
+    [(0.3, True, True), (0.8, True, False), (0.3, False, False)],
+)
+def test_a_period_runs_the_machine_only_where_it_costs_less_than_idling(
+    operated_obj, operated_ok, runs
+):
+    # An operation that fits but costs more than leaving the machine off was
+    # kept because it succeeded, and only the whole year was compared with
+    # every period idle (Codex review of #710).
+    from OpenPinch.analysis.heat_pumps._multiperiod.carnot import cheaper_of
+
+    operated = _period([50.0], [40.0], 10.0, success=operated_ok).with_updates(
+        obj=operated_obj
+    )
+    idle = _period([0.0], [0.0], 0.0).with_updates(obj=0.5)
+
+    chosen = cheaper_of(operated, idle)
+
+    assert (chosen is operated) is runs
+    assert (chosen is idle) is not runs
