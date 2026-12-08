@@ -93,6 +93,15 @@ _VALUE_UNION_BRANCHES = frozenset(
     }
 )
 _SHAPE_MISMATCH_TYPES = frozenset({"missing", "extra_forbidden"})
+# The tag of the plain-number branch: ``Number`` validates before ``float``.
+_NUMBER_BRANCH = "function-before[_not_boolean(), float]"
+
+
+def _union_branch(part: Any) -> str | None:
+    """The value union branch a location part tags, or None."""
+    if part == _NUMBER_BRANCH:
+        return "float"
+    return part if isinstance(part, str) and part in _VALUE_UNION_BRANCHES else None
 
 
 def collapse_union_errors(
@@ -111,7 +120,7 @@ def collapse_union_errors(
             (
                 index
                 for index, part in enumerate(loc)
-                if isinstance(part, str) and part in _VALUE_UNION_BRANCHES
+                if _union_branch(part) is not None
             ),
             None,
         )
@@ -122,7 +131,7 @@ def collapse_union_errors(
         if prefix not in groups:
             groups[prefix] = {}
             collapsed.append(prefix)
-        groups[prefix].setdefault(loc[tag], []).append(
+        groups[prefix].setdefault(_union_branch(loc[tag]), []).append(
             {**error, "loc": prefix + loc[tag + 1 :]}
         )
 
