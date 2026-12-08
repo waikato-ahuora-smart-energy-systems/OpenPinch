@@ -588,6 +588,12 @@ Heat pump targeting
   at 567,444 $/y against 643,250 $/y without a heat pump. At the case's
   own heat price the call still finds none, which polished searches
   confirm for these fluids (review finding 7, row 10.1).
+- A shared multiperiod vapour compression cascade prices a period its
+  machine cannot serve at the machine off: its own design with no process
+  duty. It was the cycle at its lower bounds, every level at its hottest,
+  where an ammonia stage is above its critical pressure; the period had no
+  price and the crude preheat train's water and ammonia cascade (notebook
+  10) raised ``ValueError`` once its search reached a machine.
 - A shared multiperiod heat pump's annual COP (``hpr_details.
   weighted_output["cop_h"]``) is the year's heat delivered over its
   electricity, in kWh. It was a time-weighted mean of the periods' COPs
