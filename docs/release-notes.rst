@@ -834,6 +834,11 @@ Input
 - ``get_results_from_excel`` on a workbook ``export_excel`` wrote raises a
   ``ValueError`` saying it reads only the legacy Summary layout; it raised
   ``TypeError: can only concatenate str (not "int") to str`` (G-APP-17).
+- Correction to the 0.10.1 note "Utility costs": the warning that the
+  warmest cold utility is assumed to reject heat to ambient is given only
+  when it sets the price for another cold utility. A lone cold utility
+  below ambient, such as a chiller at 2 C, keeps its own price and is not
+  warned; the input guide now says so (review finding 78, E-PKG-11).
 - ``workspace.batch`` refuses ``close`` as its command. It ran ``close`` on
   the first case, deleting its own session, and every other case failed
   with ``unknown_session`` (review finding 78, G-APP-16).
