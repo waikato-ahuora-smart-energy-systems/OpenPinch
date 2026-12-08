@@ -167,3 +167,27 @@ def test_the_air_an_evaporator_draws_on_comes_out_at_its_duty():
     assert [p.contribution for p in performance.air_streams] == pytest.approx(
         [float(s.delta_t_contribution.value) for s in air]
     )
+
+
+def test_a_point_keeps_its_cycles_compressor_model():
+    # The cycle is a method selector, not a user option: the point names it
+    # and the evaluator restores it, or a vapour compression machine's
+    # compressor model falls back to the constant efficiency of Carnot.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.vapour_compression_heat_pump(
+        refrigerants=["water"],
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=40,
+        options={"HPR_COMPRESSOR_MODEL": "brendel"},
+    )
+
+    performance = evaluate_design_point(design_point(target))
+
+    _assert_reproduces(target, performance)

@@ -23,7 +23,10 @@ from ...contracts.hpr_design_point import (
     HeatPumpStreamProfile,
 )
 from ...domain.configuration import Configuration
-from ...domain.configuration_fields import USER_CONFIG_FIELD_SPECS
+from ...domain.configuration_fields import (
+    USER_CONFIG_FIELD_SPECS,
+    validate_internal_configuration_options,
+)
 from ...domain.enums import HeatPumpAndRefrigerationCycle, StreamType
 from .common.encoding import DutyAllocationRequest, StageDutyRequest
 from .common.preprocessing import machine_inputs
@@ -99,7 +102,7 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
         raise ValueError("evaluate_design_point evaluates heat pumps only.")
     if point.cycle not in (*_CARNOT, *_VAPOUR_COMPRESSION, _MVR):
         raise ValueError(f"evaluate_design_point cannot evaluate {point.cycle!r}.")
-    args = machine_inputs(Configuration.from_options(point.options))
+    args = machine_inputs(_configuration(point))
     T_cond = np.array([level.temperature for level in point.condensers], float)
     T_evap = np.array([level.temperature for level in point.evaporators], float)
     if point.cycle in _VAPOUR_COMPRESSION:
@@ -243,6 +246,17 @@ def _vapour_compression_mvr(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         air_duty=float(point.air_duty),
         air_streams=_profiles(air, StreamType.Hot),
     )
+
+
+def _configuration(point: HeatPumpDesignPoint) -> Configuration:
+    """The point's options with its cycle: the cycle is a method selector,
+    not a user option, and it chooses the compressor model a vapour
+    compression machine applies."""
+    config = Configuration.from_options(point.options)
+    config.update_values(
+        **validate_internal_configuration_options({"HPR_TYPE": point.cycle})
+    )
+    return config
 
 
 def _floats(values) -> list[float]:
