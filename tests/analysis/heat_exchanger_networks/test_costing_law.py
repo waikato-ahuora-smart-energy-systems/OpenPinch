@@ -16,7 +16,13 @@ import pytest
 
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.context import prepare_service_context
-from OpenPinch.analysis.heat_exchanger_networks.costing import network_costs
+from OpenPinch.analysis.heat_exchanger_networks.costing import (
+    network_costs,
+    priced_network,
+)
+from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
+    _check_cost_consistency,
+)
 from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
     problem_to_solver_arrays,
 )
@@ -151,6 +157,36 @@ def test_a_heat_pump_on_the_network_is_priced_at_the_calls_costing():
     assert costs.total_annual_cost == pytest.approx(369_000.0, rel=1e-12)
 
 
+def test_a_repriced_heat_pump_records_its_new_costs():
+    # A network's total is its utilities, exchangers and each machine's
+    # recorded annual capital; a machine left at its old records fails that
+    # check (Codex review of #707).
+    problem = _four_stream_at(4000.0)
+    machine = NetworkHeatPump(
+        machine="HP1",
+        cycle="carnot",
+        condenser_duty=100.0,
+        evaporator_duty=75.0,
+        work=25.0,
+        cop=4.0,
+        electricity_cost=2_500.0,
+        capital_cost=50_000.0,
+        annual_capital_cost=4_719.65,
+    )
+    network = _NETWORK.model_copy(update={"heat_pumps": (machine,)})
+
+    priced = priced_network(
+        network,
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    (repriced,) = priced.heat_pumps
+    assert repriced.electricity_cost == pytest.approx(10_000.0, rel=1e-12)
+    assert repriced.annual_capital_cost == pytest.approx(50_000.0, rel=1e-12)
+    assert _check_cost_consistency(priced) == []
+
+
 def test_a_utility_the_problem_does_not_have_cannot_be_priced():
     problem = _four_stream_at(4000.0)
     heater = _NETWORK.exchangers[1].model_copy(
@@ -191,6 +227,61 @@ def test_a_segmented_utility_pays_its_segment_prices():
     )
     assert costs.utility_cost == pytest.approx(profile.cost_at_heat(75.0), rel=1e-12)
     assert costs.utility_cost == pytest.approx(3_000.0, rel=1e-12)
+
+
+def test_a_segmented_utility_filled_to_capacity_with_round_off_is_priced():
+    # A solved seed can record its full 150 kW a rounding over (Codex review
+    # of #707); the models accept the solver tolerance there too.
+    problem = _segmented_problem(segmented_utility=True)
+    heater = _exchanger(
+        HeatExchangerKind.HOT_UTILITY,
+        "Hot Utility.HU",
+        "Site.Cold parent",
+        duty=150.0 + 1e-8,
+        area=1.0,
+    )
+
+    costs = network_costs(
+        HeatExchangerNetwork(exchangers=(heater,)),
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    assert costs.utility_cost == pytest.approx(9_000.0, rel=1e-9)
+
+
+def test_a_fixed_structure_heater_pays_for_the_utility_range_it_traverses():
+    # The fixed-structure model gives each heater a share of a segmented
+    # utility's flow across the profile from its supply to the heater's
+    # outlet: half the flow across the whole profile (50 kW at 20 and
+    # 100 kW at 80) is 75 kW at 4,500, where the first 75 kW cost 3,000
+    # (Codex review of #707).
+    problem = _segmented_problem(segmented_utility=True)
+    heater = _exchanger(
+        HeatExchangerKind.HOT_UTILITY,
+        "Hot Utility.HU",
+        "Site.Cold parent",
+        duty=75.0,
+        area=1.0,
+    )
+    state = heater.period_states[0].model_copy(
+        update={
+            "source_inlet_temperature": 523.15,
+            "source_outlet_temperature": 473.15,
+        }
+    )
+    heater = heater.model_copy(update={"period_states": (state,)})
+    network = HeatExchangerNetwork(
+        exchangers=(heater,), summary_metrics={"fixed_structure": True}
+    )
+
+    costs = network_costs(
+        network,
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    assert costs.utility_cost == pytest.approx(4_500.0, rel=1e-12)
 
 
 def test_a_thermal_derivative_ranks_its_seed_at_the_calls_costing(monkeypatch):

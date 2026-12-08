@@ -18,8 +18,10 @@ from typing import Any
 
 import numpy as np
 
+from ...domain.configuration import tol
 from ...domain.enums import HeatExchangerKind
-from ...domain.heat_exchanger_network import HeatExchangerNetwork
+from ...domain.heat_exchanger_network import HeatExchangerNetwork, NetworkHeatPump
+from .models.thermal_profiles import ThermalProfile
 from .solver.arrays import PreparedSolverArrays, annual_cost_scales
 from .solver.piecewise import PiecewiseThermalProfile, profile_from_solver_arrays
 
@@ -28,6 +30,7 @@ __all__ = [
     "area_cost",
     "network_costs",
     "priced_network",
+    "traversal_cost",
     "utility_cost",
     "weighted_mean",
 ]
@@ -87,6 +90,25 @@ def utility_cost(
     return profile.cost_at_heat(duty)
 
 
+def traversal_cost(
+    profile: ThermalProfile,
+    outlet: float,
+    *,
+    fraction: float | None = None,
+    duty: float | None = None,
+) -> float:
+    """A share of a segmented utility's flow taken from its supply to
+    ``outlet``: the share times the full flow's cost there.
+
+    The share is ``fraction``, or ``duty`` over the full flow's heat there.
+    """
+    cost = profile.cost(outlet, smooth=False)
+    if fraction is None:
+        heat = profile.heat(outlet, smooth=False)
+        fraction = float(duty) / heat if heat > 0.0 else 0.0
+    return fraction * cost
+
+
 def weighted_mean(
     weights: Sequence[float],
     values: Sequence[float],
@@ -129,11 +151,37 @@ def network_costs(
         )
     period_index = arrays.axis_maps["periods"]
     per_period = [0.0] * len(period_index)
-    for side, kind, axis, name_of in (
-        ("hot", HeatExchangerKind.HOT_UTILITY, "hot_utilities", "source_stream"),
-        ("cold", HeatExchangerKind.COLD_UTILITY, "cold_utilities", "sink_stream"),
+    # A fixed-structure network gives each utility exchanger a share of a
+    # segmented utility's flow from its supply to the exchanger's outlet;
+    # the other models price a segmented utility by its total duty.
+    traversed = bool(network.summary_metrics.get("fixed_structure"))
+    for side, kind, axis, name_of, outlet_of in (
+        (
+            "hot",
+            HeatExchangerKind.HOT_UTILITY,
+            "hot_utilities",
+            "source_stream",
+            "source_outlet_temperature",
+        ),
+        (
+            "cold",
+            HeatExchangerKind.COLD_UTILITY,
+            "cold_utilities",
+            "sink_stream",
+            "sink_outlet_temperature",
+        ),
     ):
         utilities = arrays.axis_maps[axis]
+        prices = values["hu_cost_period" if side == "hot" else "cu_cost_period"]
+        segmented = values.get(f"{side}_utility_parent_segmented")
+
+        def profile(n: int, u: int, side=side, segmented=segmented):
+            if segmented is None or not bool(np.asarray(segmented)[u]):
+                return None
+            return profile_from_solver_arrays(
+                arrays, side=f"{side}_utility", parent_index=u, period_index=n
+            )
+
         duties = np.zeros((len(period_index), len(utilities)))
         for exchanger in network.exchangers:
             if exchanger.kind != kind:
@@ -144,35 +192,43 @@ def network_costs(
                     f"Network utility {name!r} is not a {side} utility of the "
                     "problem it is priced on."
                 )
+            u = utilities[name]
             for state in exchanger.period_states:
-                duties[period_index[state.period_id], utilities[name]] += state.duty
-        prices = values["hu_cost_period" if side == "hot" else "cu_cost_period"]
-        segmented = values.get(f"{side}_utility_parent_segmented")
+                n = period_index[state.period_id]
+                own = profile(n, u) if traversed else None
+                if own is None:
+                    duties[n, u] += state.duty
+                else:
+                    per_period[n] += traversal_cost(
+                        ThermalProfile.from_piecewise(side, own),
+                        getattr(state, outlet_of),
+                        duty=state.duty,
+                    )
         for n in range(len(period_index)):
             for u in range(len(utilities)):
-                profile = (
-                    profile_from_solver_arrays(
-                        arrays,
-                        side=f"{side}_utility",
-                        parent_index=u,
-                        period_index=n,
-                    )
-                    if segmented is not None and bool(np.asarray(segmented)[u])
-                    else None
-                )
                 per_period[n] += utility_cost(
-                    duties[n, u], price=float(prices[n][u]), profile=profile
+                    duties[n, u],
+                    price=float(prices[n][u]),
+                    profile=None if traversed else profile(n, u),
+                    tolerance=tol,
                 )
     utility = weighted_mean(values["period_weights"], per_period)
-    price_scale, capital_scale = annual_cost_scales(costing)
-    machines = network.heat_pumps
-    utility += sum(
-        m.work * float(costing.hpr_ele_price) * price_scale for m in machines
-    )
+    machines = [_machine_costs(machine, costing) for machine in network.heat_pumps]
     return NetworkCosts(
-        utility_cost=utility,
+        utility_cost=utility + sum(electricity for electricity, _ in machines),
         capital_cost=capital,
-        heat_pump_capital_cost=sum(m.capital_cost * capital_scale for m in machines),
+        heat_pump_capital_cost=sum(annual_capital for _, annual_capital in machines),
+    )
+
+
+def _machine_costs(machine: NetworkHeatPump, costing: Any) -> tuple[float, float]:
+    """A heat pump's electricity and annualised capital ($/y) at ``costing``:
+    its work at ``COSTING_HPR_ELE_PRICE`` over the annual operating time, and
+    its capital at the capital recovery factor."""
+    price_scale, capital_scale = annual_cost_scales(costing)
+    return (
+        machine.work * float(costing.hpr_ele_price) * price_scale,
+        machine.capital_cost * capital_scale,
     )
 
 
@@ -186,7 +242,8 @@ def priced_network(
     Its utility, capital and total annual cost and its objective are the
     law's (``network_costs``); an exchanger that records a capital cost gets
     its own at the same prices, so the network's capital is still its
-    exchangers' sum.
+    exchangers' sum; each heat pump records its electricity and annual
+    capital at the same costing, so the total is still the sum of its parts.
     """
     costs = network_costs(network, arrays, costing)
     values = arrays.arrays
@@ -205,9 +262,21 @@ def priced_network(
                 }
             )
         exchangers.append(exchanger)
+    machines = []
+    for machine in network.heat_pumps:
+        electricity, annual_capital = _machine_costs(machine, costing)
+        machines.append(
+            machine.model_copy(
+                update={
+                    "electricity_cost": electricity,
+                    "annual_capital_cost": annual_capital,
+                }
+            )
+        )
     return network.model_copy(
         update={
             "exchangers": tuple(exchangers),
+            "heat_pumps": tuple(machines),
             "utility_cost": costs.utility_cost,
             "capital_cost": costs.capital_cost,
             "total_annual_cost": costs.total_annual_cost,

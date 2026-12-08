@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 
 from ....heat_transfer import chen_lmtd, log_mean_temperature_difference
-from ...costing import area_cost, utility_cost
+from ...costing import area_cost, traversal_cost, utility_cost
 from ...solver.piecewise import (
     duty_aligned_area_contributions,
     utility_thermal_profile,
@@ -361,7 +361,7 @@ def _solved_utility_cost(owner, n: int, e: int, result: ExchangerResult) -> floa
         return utility_cost(period.duty, price=_utility_price(owner, n, e))
     fraction = _numeric(owner.utility_fraction[n][e])
     outlet = _numeric(owner.utility_outlet[n][e])
-    return fraction * own.cost(outlet, smooth=False)
+    return traversal_cost(own, outlet, fraction=fraction)
 
 
 def _at_solver_heat(curve, side: str, temperature: float) -> float:

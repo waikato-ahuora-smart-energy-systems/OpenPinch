@@ -95,10 +95,12 @@ Heat exchanger network synthesis
   41, row 10.2).
 - The network costing law is in one place (``heat_exchanger_networks/
   costing.py``): exchanger unit and area costs, each utility's annual cost
-  for its period duty (segment prices for a segmented utility) and the
-  period-weighted mean. The models' solved costs and utility-only networks
-  use it, and ``network_costs`` prices a stored network from its areas and
-  duties at a call's costing.
+  for its period duty (segment prices for a segmented utility, or, on a
+  fixed-structure network, each exchanger's share of the utility's flow to
+  its outlet) and the period-weighted mean. The models' solved costs and
+  utility-only networks use it, and ``network_costs`` prices a stored
+  network from its areas and duties at a call's costing, heat pump
+  machines included.
 - A failed network evolution trial no longer prints to the console: its
   "[Failed]" line is logged at debug, and Pyomo's "Loading a SolverResults
   object with a warning status" block is dropped for it. A default design
