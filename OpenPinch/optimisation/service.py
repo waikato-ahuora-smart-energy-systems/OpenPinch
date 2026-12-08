@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Mapping
 
 import numpy as np
@@ -17,7 +18,7 @@ from .errors import (
     InvalidOptimisationProblemError,
     NoOptimisationCandidatesError,
 )
-from .feasibility import is_feasible, validate_constraints
+from .feasibility import constraint_items, is_feasible, validate_constraints
 from .models import (
     LOCAL_METHODS,
     OptimisationCandidate,
@@ -27,10 +28,10 @@ from .models import (
     OptimisationResult,
 )
 
+# ``args`` and ``constraints`` come from the problem: as options they were
+# passed twice (review finding 79).
 _COMMON_OPTION_NAMES = frozenset(
     {
-        "args",
-        "constraints",
         "n_runs",
         "maxiter",
         "seed",
@@ -96,7 +97,9 @@ def run_multistart_minimisation(
     bounds, initial_points = _validate_problem(problem)
     backend_kwargs = options.to_backend_kwargs()
     _validate_options(method, backend_kwargs)
+    backend_kwargs = _with_integer_options(backend_kwargs)
     validate_constraints(problem.constraints)
+    _warn_of_unheld_constraints(problem.constraints, backend_kwargs["local_method"])
 
     backend = _resolve_backend(method)
     # Ask for more basins than kept: non-finite and infeasible candidates are
@@ -208,11 +211,13 @@ def _validate_options(
         )
     if _integer_option(backend_kwargs, "n_runs") < 1:
         raise InvalidOptimisationProblemError("n_runs must be at least one.")
-    if _integer_option(backend_kwargs, "maxiter") < 0:
-        raise InvalidOptimisationProblemError("maxiter must be non-negative.")
+    # 0 left dual annealing spinning forever (review finding 79).
+    if _integer_option(backend_kwargs, "maxiter") < 1:
+        raise InvalidOptimisationProblemError("maxiter must be at least one.")
     if _integer_option(backend_kwargs, "maxfun") < 1:
         raise InvalidOptimisationProblemError("maxfun must be positive.")
-    _integer_option(backend_kwargs, "seed")
+    if _integer_option(backend_kwargs, "seed") < 0:
+        raise InvalidOptimisationProblemError("seed must be a non-negative integer.")
     cluster_tol = backend_kwargs["cluster_tol"]
     if (
         isinstance(cluster_tol, bool)
@@ -227,6 +232,7 @@ def _validate_options(
         _integer_option(backend_kwargs, "max_minima") < 1
     ):
         raise InvalidOptimisationProblemError("max_minima must be positive or None.")
+    _validate_method_options(backend_kwargs)
     local_method = backend_kwargs["local_method"]
     if local_method is not None and str(local_method).upper() not in {
         name.upper() for name in LOCAL_METHODS
@@ -235,6 +241,90 @@ def _validate_options(
         raise InvalidOptimisationProblemError(
             f"local_method must be None or one of: {names}."
         )
+
+
+# Local methods that optimise against constraints.
+_CONSTRAINED_LOCAL_METHODS = frozenset({"SLSQP", "COBYLA", "COBYQA", "TRUST-CONSTR"})
+
+
+def _warn_of_unheld_constraints(constraints, local_method) -> None:
+    """Warn when only feasibility filtering, not optimisation, will see the
+    constraints: the global searches do not, and nor does a local method
+    other than SLSQP, COBYLA, COBYQA or trust-constr (review finding 79)."""
+    if not constraint_items(constraints):
+        return
+    if local_method is not None and str(local_method).upper() in (
+        _CONSTRAINED_LOCAL_METHODS
+    ):
+        return
+    warnings.warn(
+        "The candidates are not optimised against the constraints: the "
+        f"search does not take them and local_method={local_method!r} does "
+        "not either, so infeasible candidates are only dropped. Use SLSQP, "
+        "COBYLA, COBYQA or trust-constr.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
+# The kernels scipy's RBFInterpolator takes.
+_RBF_KERNELS = (
+    "cubic",
+    "gaussian",
+    "inverse_multiquadric",
+    "inverse_quadratic",
+    "linear",
+    "multiquadric",
+    "quintic",
+    "thin_plate_spline",
+)
+
+
+def _validate_method_options(backend_kwargs: Mapping[str, object]) -> None:
+    """Refuse method options a backend would swallow or clamp silently: an
+    unknown RBF kernel turned the search space-filling, and CMA-ES held
+    ``popsize`` to 4 and ``sigma0`` to 1e-12 (review finding 79)."""
+    kernel = backend_kwargs.get("kernel")
+    if kernel is not None and kernel not in _RBF_KERNELS:
+        raise InvalidOptimisationProblemError(
+            "kernel must be one of: " + ", ".join(_RBF_KERNELS) + "."
+        )
+    if (
+        backend_kwargs.get("popsize") is not None
+        and _integer_option(backend_kwargs, "popsize") < 4
+    ):
+        raise InvalidOptimisationProblemError("popsize must be at least 4.")
+    sigma0 = backend_kwargs.get("sigma0")
+    if sigma0 is not None and (
+        isinstance(sigma0, bool)
+        or not isinstance(sigma0, (int, float, np.integer, np.floating))
+        or not math.isfinite(float(sigma0))
+        or float(sigma0) <= 0.0
+    ):
+        raise InvalidOptimisationProblemError(
+            "sigma0 must be a finite positive number."
+        )
+
+
+# Options a backend reads as integers.
+_INTEGER_OPTION_NAMES = frozenset(
+    {"n_runs", "maxiter", "seed", "maxfun", "max_minima", "maxfevals", "popsize"}
+    | {"n_init", "acq_candidates", "n_candidates"}
+)
+
+
+def _with_integer_options(backend_kwargs: dict) -> dict:
+    """``backend_kwargs`` with each integer option given as a whole-number
+    float (``seed=1.0``) as an int: scipy and numpy refused the float
+    (review finding 79)."""
+    return {
+        name: (
+            _integer_option(backend_kwargs, name)
+            if name in _INTEGER_OPTION_NAMES and value is not None
+            else value
+        )
+        for name, value in backend_kwargs.items()
+    }
 
 
 def _integer_option(backend_kwargs: Mapping[str, object], name: str) -> int:

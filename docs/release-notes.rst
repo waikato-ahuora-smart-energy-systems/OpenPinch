@@ -991,6 +991,47 @@ Results and JSON
   ``contracts.domain_types``, and the report models no longer need
   ``arbitrary_types_allowed``.
 
+Optimisation
+~~~~~~~~~~~~
+
+- ``maxiter`` must be at least 1; with ``maxiter=0`` dual annealing never
+  returned. A negative ``seed`` raises ``InvalidOptimisationProblemError``
+  rather than numpy's ``ValueError``. A whole-number float for an integer
+  option (``seed=1.0``, ``maxiter=20.0``) is read as that integer; it
+  passed validation and then failed in scipy or numpy (review finding 79,
+  G-PRES-10, G-PRES-19, G-HPC-15).
+- An unknown RBF ``kernel``, a CMA-ES ``popsize`` below 4 or a ``sigma0``
+  that is not positive raise ``InvalidOptimisationProblemError``. The
+  kernel's fit error was swallowed and the search became space-filling,
+  and the CMA-ES values were clamped silently. ``args`` and ``constraints``
+  are no longer accepted as options; they come from the problem, and as
+  options they raised ``got multiple values`` (G-PRES-19).
+- Dual annealing on an objective that is never finite raises
+  ``InvalidObjectiveValueError``, as the other backends do, not scipy's
+  ``ValueError`` (G-HPC-15).
+- CMA-ES, Bayesian optimisation and the RBF surrogate search a narrow box.
+  A box 0.008 wide at 1000 was taken as fixed: one call, and its lower
+  corner returned (G-PRES-16).
+- CMA-ES evaluates the starts it is given, as the other backends do. A
+  start at the optimum was never evaluated, so the search could return a
+  best worse than a point it was handed. The start is evaluated outside
+  the budget, so the search runs as before and the package's own heat pump
+  searches, which add their starts back, are unchanged (G-PRES-17).
+- Constraints given with ``local_method=None``, or a local method that
+  cannot take them (L-BFGS-B, TNC, Nelder-Mead, Powell), raise a
+  ``UserWarning``: only the infeasible candidates are dropped. The sphere
+  with ``x0 + x1 >= 2`` returned 1.75 against a best of 0.98 with no word
+  for ``None`` (G-PRES-20).
+- CMA-ES starts its search shaped like the box, each coordinate's step a
+  share of its own width. On a box with widths 1, 1e3 and 1e6 it stopped
+  0.09, 0.0012, 0.0064, 0.0001 and 0.42 short for seeds 0 to 4 with no
+  polish; it now reaches below 1e-6 for each. An equal-width box, as the
+  package's own searches use, is searched as before (G-PRES-21).
+- The optimiser README now says that ``maxfun`` does not count the local
+  polish (``maxfun=50`` made 399 to 1,248 calls per run with SLSQP), and
+  that on a spawn platform a short batch runs almost wholly in the calling
+  process while workers import (G-PRES-18, G-PRES-22).
+
 Testing and CI
 ~~~~~~~~~~~~~~
 
