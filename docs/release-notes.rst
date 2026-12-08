@@ -80,6 +80,12 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- The median design basis, the default for a multiperiod design, accepts
+  streams with segments or a profile. Such a stream is taken whole from the
+  member period holding its weighted median heat flow (the medoid on a tie),
+  so its segments stay continuous. It raised ``ValueError`` and pointed to
+  ``design_basis="period"`` or ``"all"`` (review finding 76, G-HENS-9).
+
 - A network a design returned is retrofitted at its design point: its
   areas are exact, so ``retrofit`` now gives it no area tolerance unless
   one is given. The four-stream design's 481.15 kW of recovery rated at
