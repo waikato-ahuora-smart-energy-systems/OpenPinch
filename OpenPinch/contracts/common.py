@@ -5,12 +5,31 @@ from __future__ import annotations
 import math
 from decimal import Decimal
 from numbers import Real
-from typing import Optional, Union
+from typing import Annotated, Optional, Union
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from ..domain.frozen_model import StrictFrozenModel
+
+
+def _not_boolean(value: object) -> object:
+    """Refuse a boolean where a number is read: ``true`` read as 1.0 turned
+    a hot stream cold (review finding 78)."""
+    if isinstance(value, (bool, np.bool_)):
+        raise ValueError("a boolean is not a number; give the value itself")
+    return value
+
+
+# A float that is not given as a boolean.
+Number = Annotated[float, BeforeValidator(_not_boolean)]
 
 
 class FiniteQuantity(StrictFrozenModel):
@@ -52,7 +71,7 @@ class ValueWithUnit(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    value: Optional[float] = Field(
+    value: Optional[Number] = Field(
         default=None, description="Numeric value (magnitude)."
     )
     unit: Optional[str] = Field(
@@ -65,7 +84,7 @@ class PeriodValueWithUnit(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    values: list[float] = Field(..., description="Per-period magnitudes.")
+    values: list[Number] = Field(..., description="Per-period magnitudes.")
     unit: Optional[str] = Field(
         default=None, description="Shared unit string, e.g. 'degC' or 'kW'."
     )
@@ -76,7 +95,7 @@ class PeriodValueWithUnitAndWeights(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    values: list[float] = Field(..., description="Per-period magnitudes.")
+    values: list[Number] = Field(..., description="Per-period magnitudes.")
     unit: Optional[str] = Field(
         default=None, description="Shared unit string, e.g. 'degC' or 'kW'."
     )
@@ -90,7 +109,7 @@ class PeriodValueWithUnitAndIds(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    values: list[float] = Field(..., description="Per-period magnitudes.")
+    values: list[Number] = Field(..., description="Per-period magnitudes.")
     period_ids: list[str] = Field(..., description="Ordered operating-period IDs.")
     unit: Optional[str] = Field(
         default=None, description="Shared unit string, e.g. 'degC' or 'kW'."
@@ -110,16 +129,17 @@ class PeriodValueWithUnitAndIds(BaseModel):
 
 
 ScalarOrVU = Union[
-    float, ValueWithUnit, PeriodValueWithUnit, PeriodValueWithUnitAndWeights
+    Number, ValueWithUnit, PeriodValueWithUnit, PeriodValueWithUnitAndWeights
 ]
 MaybeVU = Union[
-    float, ValueWithUnit, PeriodValueWithUnit, PeriodValueWithUnitAndWeights, None
+    Number, ValueWithUnit, PeriodValueWithUnit, PeriodValueWithUnitAndWeights, None
 ]
 HPRMetric = Union[ValueWithUnit, None]
 
 
 __all__ = [
     "FiniteQuantity",
+    "Number",
     "HPRMetric",
     "MaybeVU",
     "ScalarOrVU",

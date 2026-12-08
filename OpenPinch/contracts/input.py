@@ -16,7 +16,10 @@ from pydantic import (
 
 import OpenPinch.domain.heat_exchanger_rules as _hx_rules
 
-from ..domain.configuration_fields import validate_configuration_options
+from ..domain.configuration_fields import (
+    USER_CONFIG_FIELD_SPECS,
+    validate_configuration_options,
+)
 from ..domain.enums import FluidPhase, HeatExchangerKind, StreamID, StreamType
 from ..domain.heat_exchanger_network import NetworkHeatPump, NetworkOverdesign
 from ..domain.hpr import HPRResidualSnapshot
@@ -248,6 +251,18 @@ class UtilitySchema(BaseModel):
         validate_default=True,
         extra="forbid",
     )
+
+    @field_validator("type")
+    @classmethod
+    def _require_a_side(cls, value):
+        # "" and "Neutral" were accepted and the utility ignored (review
+        # finding 78).
+        side = value.value if isinstance(value, StreamType) else value
+        if side not in ("Hot", "Cold", "Both"):
+            raise ValueError(
+                f"a utility's type must be 'Hot', 'Cold' or 'Both'; got {side!r}."
+            )
+        return value
 
     @field_validator("t_supply")
     @classmethod
@@ -650,13 +665,44 @@ class ProcessComponentSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# The deepest zone tree accepted; a real site is a few levels deep.
+MAX_ZONE_TREE_DEPTH = 100
+
+
+def check_zone_tree_depth(tree) -> None:
+    """Raise ``ValueError`` for a zone tree (dict or schema) deeper than
+    ``MAX_ZONE_TREE_DEPTH``. Walked without recursion: 2,000 levels raised
+    ``RecursionError`` (review finding 78)."""
+    pending = [(tree, 1)]
+    while pending:
+        node, depth = pending.pop()
+        if node is None:
+            continue
+        if depth > MAX_ZONE_TREE_DEPTH:
+            raise ValueError(
+                f"zone_tree is nested deeper than {MAX_ZONE_TREE_DEPTH} levels."
+            )
+        children = (
+            node.get("children")
+            if isinstance(node, dict)
+            else getattr(node, "children", None)
+        )
+        if isinstance(children, (list, tuple)):
+            pending.extend((child, depth + 1) for child in children)
+
+
 class TargetInput(BaseModel):
     """Validated top-level input data for :class:`PinchProblem`."""
 
     streams: List[StreamSchema]
     residual_basis: HPRResidualSnapshot | None = None
     utilities: List[UtilitySchema] = Field(default_factory=list)
-    options: Optional[dict] = None
+    # The published schema names the option keys, so a typed client refuses
+    # an unknown one as Python does (review finding 78).
+    options: Optional[dict] = Field(
+        default=None,
+        json_schema_extra={"propertyNames": {"enum": sorted(USER_CONFIG_FIELD_SPECS)}},
+    )
     zone_tree: Optional[ZoneTreeSchema] = None
     network: HeatExchangerNetworkSchema | None = None
     plant_profile_data: List[PlantProfileSchema] = Field(default_factory=list)
@@ -666,6 +712,12 @@ class TargetInput(BaseModel):
     )
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("zone_tree", mode="before")
+    @classmethod
+    def _limit_zone_tree_depth(cls, value):
+        check_zone_tree_depth(value)
+        return value
 
     @model_validator(mode="after")
     def _validate_residual_basis(self):

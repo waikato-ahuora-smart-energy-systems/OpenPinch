@@ -796,6 +796,42 @@ Dashboard and grid diagram
 Input
 ~~~~~
 
+- ``project_name`` must be a non-empty string: ``None``, ``""`` or a number
+  raise ``ValueError`` naming it, in ``PinchProblem(...)`` and on
+  assignment. ``None`` gave "No validated data load", and ``""`` built a
+  problem that failed only at targeting (review finding 78, G-APP-9).
+- A utility of ``type`` ``""`` or ``"Neutral"`` is refused at load with a
+  message naming the allowed types. It was accepted, reported valid and
+  ignored, so results used the default hot utility instead (G-APP-12).
+- A boolean given where a number is read (``t_supply: true``, or
+  ``{"value": true}``) is refused. It was read as 1.0, which turned a hot
+  stream into a cold one (G-APP-13).
+- The period id ``weighted_average`` is refused in ``PROBLEM_PERIOD_IDS``:
+  the summary's period-weighted row carries it, so a period of that id gave
+  two rows with one id (G-APP-14).
+- ``COSTING_ANNUAL_OP_TIME`` above 8784 h/y (a leap year) and
+  ``ENV_TEMPERATURE`` below -273.15 C are refused; ``1e6`` hours and -300 C
+  were accepted (G-APP-18).
+- A zone tree nested more than 100 levels deep is refused with a message
+  naming ``zone_tree``. A tree 2,000 levels deep raised ``RecursionError``,
+  reachable from a command request (G-APP-21).
+- A failed load reports one issue for one bad value, as the validation
+  report does. A ``t_supply`` of ``"hot"`` gave four, one for each form a
+  value may take (G-APP-20).
+- The published ``TargetInput`` JSON schema lists the option keys, so a
+  typed client refuses an unknown option as Python does; it accepted any
+  key (G-APP-23).
+- Renaming a problem to a name with a dot gives the root zone the name a
+  rebuild gives it, dots as dashes: ``"Plant v1.2"`` is ``"Plant v1-2"`` at
+  once, not only after the next ``update_options`` (G-APP-10).
+
+- An option changed when the problem is built now says so with a
+  ``UserWarning`` naming the option, its value and the value taken:
+  ``THERMAL_DT_PHASE_CHANGE`` 0 becomes 0.01, ``POWER_TURB_P_IN`` above 220
+  (with turbine work on) becomes 200, ``COSTING_ANNUAL_OP_TIME`` 0 becomes
+  8760 and a negative ``THERMAL_DT_CONT`` becomes 0. The changed value is
+  kept (review finding 78, G-APP-11).
+
 - A temperature difference no longer converts to an absolute temperature:
   ``Value({"value": 100, "unit": "delta_degC"}, "degC")`` raises, as
   ``Value.to`` already did; it gave 100 degC (review finding 73).

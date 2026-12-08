@@ -18,7 +18,7 @@ Readers and writers that turn external problem sources (JSON, Excel workbooks, C
 - Subdirectories: none.
 
 ## Invariants
-- Table values with a non-empty unit become `{"value": float | None, "unit": str}`; a non-numeric or boolean cell raises `ValueError`. [tabular.py:problem_records_from_frame]
+- Table values with a non-empty unit become `{"value": float | None, "unit": str}`; a non-numeric or boolean cell raises `ValueError`. A boolean cell under a blank unit is passed on as it is, and input validation refuses it where a number is read (`contracts/common.py:Number`). [tabular.py:problem_records_from_frame]
 - Columns absent from a stream or utility table stay absent, so the input contract applies its defaults. [csv.py:_parse_csv_with_units] [workbook.py:_parse_sheet_with_units]
 - Columns are matched by header text through aliases; with no recognised header, the fixed column order is used and a `UserWarning` is issued. Two columns for one field raise `ValueError`. [tabular.py:_map_header_row] [tabular.py:problem_frame_from_sheet]
 - Degrees signs in units are replaced with `deg`. [tabular.py:get_column_names_and_units]

@@ -93,6 +93,15 @@ _VALUE_UNION_BRANCHES = frozenset(
     }
 )
 _SHAPE_MISMATCH_TYPES = frozenset({"missing", "extra_forbidden"})
+# The tag of the plain-number branch: ``Number`` validates before ``float``.
+_NUMBER_BRANCH = "function-before[_not_boolean(), float]"
+
+
+def _union_branch(part: Any) -> str | None:
+    """The value union branch a location part tags, or None."""
+    if part == _NUMBER_BRANCH:
+        return "float"
+    return part if isinstance(part, str) and part in _VALUE_UNION_BRANCHES else None
 
 
 def collapse_union_errors(
@@ -111,7 +120,7 @@ def collapse_union_errors(
             (
                 index
                 for index, part in enumerate(loc)
-                if isinstance(part, str) and part in _VALUE_UNION_BRANCHES
+                if _union_branch(part) is not None
             ),
             None,
         )
@@ -122,7 +131,7 @@ def collapse_union_errors(
         if prefix not in groups:
             groups[prefix] = {}
             collapsed.append(prefix)
-        groups[prefix].setdefault(loc[tag], []).append(
+        groups[prefix].setdefault(_union_branch(loc[tag]), []).append(
             {**error, "loc": prefix + loc[tag + 1 :]}
         )
 
@@ -257,9 +266,14 @@ def format_schema_validation_error(
     problem_data: Any,
     context: ValidationContext,
 ) -> str:
-    """Format one schema-validation exception for user-facing error output."""
-    lines = [f"Input validation failed with {len(exc.errors())} issue(s):"]
-    for error in exc.errors():
+    """Format one schema-validation exception for user-facing error output.
+
+    The errors of a value union are collapsed to its matching branch, as
+    the validation report collapses them.
+    """
+    errors = collapse_union_errors(exc.errors(), problem_data)
+    lines = [f"Input validation failed with {len(errors)} issue(s):"]
+    for error in errors:
         lines.append(
             format_single_validation_error(
                 error,

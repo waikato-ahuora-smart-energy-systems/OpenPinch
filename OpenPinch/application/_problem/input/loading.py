@@ -13,7 +13,7 @@ from ....adapters.io.problem_sources import (
     load_external_problem_source,
 )
 from ....adapters.io.records import validate_stream_data, validate_utility_data
-from ....contracts.input import TargetInput
+from ....contracts.input import TargetInput, check_zone_tree_depth
 from .validation import build_validation_context
 
 if TYPE_CHECKING:
@@ -155,6 +155,8 @@ def replace_problem_inputs(
 
 def normalize_problem_mapping(input_data: JsonDict) -> JsonDict:
     """Return a defensive copy of one in-memory problem definition."""
+    # Before the copy, which recurses through the tree.
+    check_zone_tree_depth(input_data.get("zone_tree"))
     normalized = deepcopy(input_data)
     if isinstance(normalized.get("streams"), list):
         normalized["streams"] = validate_stream_data(normalized["streams"])
