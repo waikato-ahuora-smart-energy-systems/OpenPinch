@@ -191,3 +191,21 @@ def test_a_point_keeps_its_cycles_compressor_model():
     performance = evaluate_design_point(design_point(target))
 
     _assert_reproduces(target, performance)
+
+
+def test_a_refrigerators_point_names_its_duty_and_is_not_evaluated_yet():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.carnot_refrigeration(
+        condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=1
+    )
+
+    point = design_point(target)
+
+    assert point.duty == "refrigeration"
+    with pytest.raises(ValueError, match="heat pumps only"):
+        evaluate_design_point(point)

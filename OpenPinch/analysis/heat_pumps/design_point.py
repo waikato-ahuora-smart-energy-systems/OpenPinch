@@ -28,6 +28,10 @@ from ...domain.configuration_fields import (
     validate_internal_configuration_options,
 )
 from ...domain.enums import HeatPumpAndRefrigerationCycle, StreamType
+from ...domain.targets import (
+    DirectRefrigerationTarget,
+    IndirectRefrigerationTarget,
+)
 from .common.encoding import DutyAllocationRequest, StageDutyRequest
 from .common.preprocessing import machine_inputs
 from .common.shared import cycle_limits
@@ -73,8 +77,12 @@ def design_point(target) -> HeatPumpDesignPoint:
                 [] if details.mvr_process_split is None else details.mvr_process_split
             ),
         }
+    refrigeration = isinstance(
+        target, (DirectRefrigerationTarget, IndirectRefrigerationTarget)
+    )
     return HeatPumpDesignPoint(
         cycle=str(target.hpr_cycle),
+        duty="refrigeration" if refrigeration else "heat_pump",
         condensers=_levels(details.T_cond, Q_cond),
         evaporators=_levels(details.T_evap, Q_evap),
         air_duty=float(details.Q_amb_hot or 0.0),
