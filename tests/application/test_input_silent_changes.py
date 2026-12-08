@@ -84,9 +84,7 @@ def test_a_utility_of_no_side_is_refused(kind):
     # Steam typed "" was accepted, reported valid and ignored: results used
     # the default HU at 100 $/MWh instead of Steam at 30 (G-APP-12).
     payload = _payload() | {
-        "utilities": [
-            {"name": "Steam", "type": kind, "t_supply": 180.0, "price": 30.0}
-        ]
+        "utilities": [{"name": "Steam", "type": kind, "t_supply": 180.0, "price": 30.0}]
     }
 
     with pytest.raises(ValueError, match="'Hot', 'Cold' or 'Both'"):
