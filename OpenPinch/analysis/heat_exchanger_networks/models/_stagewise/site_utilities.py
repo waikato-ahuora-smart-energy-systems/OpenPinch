@@ -105,7 +105,40 @@ def priced_site_balance(model) -> UtilitySystemBalance | None:
         generation.setdefault(row.level, [0.0] * periods)[row.period_idx] = (
             row.generation
         )
-    return balance_of_loads(model.site_utilities.levels, use, generation)
+    return balance_of_loads(
+        _within_tolerance(model.site_utilities.levels, use, generation),
+        use,
+        generation,
+    )
+
+
+def _within_tolerance(
+    levels: SiteUtilityLevels,
+    use: dict[str, list[float]],
+    generation: dict[str, list[float]],
+) -> SiteUtilityLevels:
+    """``levels`` with each import capacity widened by the tolerance a
+    solved balance may miss closing by (``BALANCE_TOLERANCE`` of the
+    level's largest flow, or of 1 kW): a load a solver tolerance over a
+    capped import passes ``balance_misses`` and must be priced too (Codex
+    review of #708)."""
+    widened = []
+    for level in levels.levels:
+        capacity = level.import_capacity
+        if capacity is not None:
+            capacity = tuple(
+                cap
+                + BALANCE_TOLERANCE
+                * max(
+                    1.0,
+                    cap,
+                    use.get(level.name, [0.0] * len(capacity))[n]
+                    + generation.get(level.name, [0.0] * len(capacity))[n],
+                )
+                for n, cap in enumerate(capacity)
+            )
+        widened.append(level.model_copy(update={"import_capacity": capacity}))
+    return levels.model_copy(update={"levels": tuple(widened)})
 
 
 def balance_misses(model) -> list[str]:
