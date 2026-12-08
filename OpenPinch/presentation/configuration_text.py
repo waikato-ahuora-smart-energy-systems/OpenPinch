@@ -799,6 +799,16 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "highest in any period)."
         ),
     ),
+    "HPR_SIZE_SEARCH_EVALUATIONS": FieldText(
+        "HPR installed size search evaluations", None,
+        (
+            "On a heat pump installed for several periods, how many resized "
+            "machines the search tries after installing each size at its peak: "
+            "each trial operates every period on the resized machine, and the "
+            "machine kept is never dearer over the year than the peak one. 0 "
+            "keeps the peak machine."
+        ),
+    ),
     "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": FieldText(
         "Shared multiperiod HPR design", None,
         (

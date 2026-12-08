@@ -137,8 +137,10 @@ def test_each_period_runs_the_installed_machine(monkeypatch):
     # Each period is run on the one machine installed, each component at its
     # peak over the periods' own designs, rather than on its own design. (A
     # search deep enough to show the saving this gives the base period, 60
-    # evaluations, took over 8 minutes under Pyodide.)
-    args = _inputs(evaluations=6)
+    # evaluations, took over 8 minutes under Pyodide.) The outer size search
+    # (row 10.6) runs the periods on resized machines after this one; it is
+    # off here, where the subject is the peak machine.
+    args = _inputs(evaluations=6, HPR_SIZE_SEARCH_EVALUATIONS=0)
     _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
     alone, operated = [], []
     solve_alone, operate = dao._solve_alone, dao.operate_installed_machine

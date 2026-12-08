@@ -25,6 +25,7 @@ from ..common.bundles import (
 from ..optimisation_adapter import aggregate_hpr_period_results
 from .aggregation import selected_period_case
 from .operation import operate_within
+from .size_search import search_sizes, trial_args
 
 __all__ = [
     "CARNOT_DOES_NOT_FIT_REASON",
@@ -86,6 +87,27 @@ def runs_a_machine(result: HPRBackendResult) -> bool:
     return bool(result.success) and any(
         float(np.sum(np.atleast_1d(np.asarray(duty, dtype=float)))) > 0.0
         for duty in (_levels(result, "cond"), _levels(result, "evap"))
+    )
+
+
+def _size_count(machine: CarnotMachine) -> int:
+    """A Carnot machine's sizes: each level's duty, and the work."""
+    return len(machine.condenser_duties) + len(machine.evaporator_duties) + 1
+
+
+def _scaled(machine: CarnotMachine, multipliers) -> CarnotMachine:
+    """``machine`` with each size times its multiplier (condenser levels,
+    evaporator levels, then the work)."""
+    n_cond = len(machine.condenser_duties)
+    n_evap = len(machine.evaporator_duties)
+    return CarnotMachine(
+        condenser_duties=tuple(
+            duty * m for duty, m in zip(machine.condenser_duties, multipliers)
+        ),
+        evaporator_duties=tuple(
+            duty * m for duty, m in zip(machine.evaporator_duties, multipliers[n_cond:])
+        ),
+        work=machine.work * multipliers[n_cond + n_evap],
     )
 
 
@@ -224,37 +246,58 @@ def design_and_operate_carnot(
     running = [result for _, result in alone if runs_a_machine(result)]
     if not running:
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    machine = installed_carnot_machine(running)
+    peak = installed_carnot_machine(running)
     points = [point for point, _ in alone]
-    operated = [
-        operate_installed_carnot(
-            machine,
-            objective=f_obj,
-            initial_points=_starts(index, points, x0_ls),
-            bounds=bnds,
-            args=case.args,
-        )
-        for index, case in enumerate(cases)
-    ]
-    if not any(operation.success for operation in operated):
-        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
     off = [
         _off_point(point, bnds, case.args, idle_point)
         for point, case in zip(points, cases, strict=True)
     ]
-    # Each period runs the machine only where that costs less than idling.
-    outputs = {
-        str(case.period_id): cheaper_of(operation, _idle(f_obj, point, case.args))
-        for case, operation, point in zip(cases, operated, off, strict=True)
-    }
-    weighted, objective = aggregate_hpr_period_results(
-        outputs, weights, idle_weight=args.idle_period_weight
-    )
+    idle = [_idle(f_obj, point, case.args) for case, point in zip(cases, off)]
+
+    def year(machine: CarnotMachine, trial: bool = False):
+        """Every period run on ``machine``, each only where that costs less
+        than idling: the operations, the period outputs and the year."""
+        operated = [
+            operate_installed_carnot(
+                machine,
+                objective=f_obj,
+                initial_points=_starts(index, points, x0_ls),
+                bounds=bnds,
+                # A trial re-operates with a small search (row 10.6).
+                args=trial_args(case.args) if trial else case.args,
+            )
+            for index, case in enumerate(cases)
+        ]
+        outputs = {
+            str(case.period_id): cheaper_of(operation, idle[index])
+            for index, (case, operation) in enumerate(zip(cases, operated, strict=True))
+        }
+        weighted, objective = aggregate_hpr_period_results(
+            outputs, weights, idle_weight=args.idle_period_weight
+        )
+        return operated, outputs, weighted, objective
+
+    operated, outputs, weighted, objective = year(peak)
+    if not any(operation.success for operation in operated):
+        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+    # Resize from the peak machine; a machine is kept only for a cheaper year.
+    tried = {}
+
+    def resized_year(multipliers):
+        tried[multipliers] = year(_scaled(peak, multipliers), trial=True)
+        return tried[multipliers][3]
+
+    budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)
+    machine = peak
+    if budget > 0:
+        multipliers, _ = search_sizes(
+            resized_year, _size_count(peak), start_cost=objective, budget=budget
+        )
+        if multipliers in tried:
+            machine = _scaled(peak, multipliers)
+            operated, outputs, weighted, objective = tried[multipliers]
     _, without = aggregate_hpr_period_results(
-        {
-            str(case.period_id): _idle(f_obj, point, case.args)
-            for case, point in zip(cases, off, strict=True)
-        },
+        {str(case.period_id): idle[index] for index, case in enumerate(cases)},
         weights,
         idle_weight=args.idle_period_weight,
     )
