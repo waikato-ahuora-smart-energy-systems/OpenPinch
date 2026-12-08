@@ -1025,6 +1025,10 @@ Optimisation
   0.09, 0.0012, 0.0064, 0.0001 and 0.42 short for seeds 0 to 4 with no
   polish; it now reaches below 1e-6 for each. An equal-width box, as the
   package's own searches use, is searched as before (G-PRES-21).
+- The optimiser README now says that ``maxfun`` does not count the local
+  polish (``maxfun=50`` made 399 to 1,248 calls per run with SLSQP), and
+  that on a spawn platform a short batch runs almost wholly in the calling
+  process while workers import (G-PRES-18, G-PRES-22).
 
 Testing and CI
 ~~~~~~~~~~~~~~
