@@ -16,7 +16,12 @@ from ...domain.configuration import tol
 from ...domain.enums import StreamType, ZoneType
 from ...domain.stream import Stream
 from ...domain.stream_linearisation import align_temperature_heat_profiles
-from ...domain.targets import DirectHeatPumpTarget, IndirectHeatPumpTarget
+from ...domain.targets import (
+    DirectHeatPumpTarget,
+    DirectRefrigerationTarget,
+    IndirectHeatPumpTarget,
+    IndirectRefrigerationTarget,
+)
 from .._problem.input.utilities import _set_utilities_for_zone_and_subzones
 from .._problem.targeting.state import snapshot_problem
 
@@ -293,10 +298,11 @@ def with_heat_pump_streams(
         )
         _require_heat_pump_site_target(case, target)
         return case
-    if not isinstance(target, DirectHeatPumpTarget):
+    if not isinstance(target, (DirectHeatPumpTarget, DirectRefrigerationTarget)):
         raise ValueError(
             "with_heat_pump_streams takes a heat pump target, placed on the "
-            f"process or on the utility system; this is a {target.type} target."
+            "process or on the utility system, or a refrigeration target "
+            f"placed on the process; this is a {target.type} target."
         )
     # The value the target was solved with: a per-call
     # ``minimum_approach_temperature`` or a zone's own setting can differ
@@ -775,20 +781,30 @@ def _case_with_heat_pump_streams(
     taken = {
         record["name"] for record in source["streams"] if record["zone"] == address
     }
-    # The air an evaporator draws on, at the air's own contribution
-    # (HPR_DT_ENV_CONT). The air a condenser rejects to is left out: the
-    # case's cold utility takes that heat.
+    # The air an evaporator draws on, and the air a condenser rejects to,
+    # at the air's own contribution (HPR_DT_ENV_CONT). The target's cold
+    # air also takes process heat cooled to air beside the machine, which
+    # the case's own cold utility takes; the sink is the condensers' part
+    # alone (rows 10.7 and 10.9).
     air = [
         stream
         for _key, stream in target.hpr_details.amb_streams.items()
         if stream.stream_type == StreamType.Hot.value
     ]
+    rejected = float(getattr(target.hpr_details, "Q_amb_cold_condenser", 0.0) or 0.0)
+    sink = [
+        _at_duty(stream, rejected)
+        for _key, stream in target.hpr_details.amb_streams.items()
+        if stream.stream_type == StreamType.Cold.value and rejected > tol
+    ]
+    duty = "refrigeration" if _is_refrigeration(target) else "heat_pump"
     periods = list(problem.period_ids)
     by_period = _period_heat_pump_streams(target, periods) if len(periods) > 1 else {}
     groups = {
         "condenser": [s for _key, s in target.hpr_hot_streams.items()],
         "evaporator": [s for _key, s in target.hpr_cold_streams.items()],
         "ambient_source": air,
+        "ambient_sink": sink,
     }
     if by_period:
         # A shared design: the target's own collections hold one period,
@@ -812,10 +828,10 @@ def _case_with_heat_pump_streams(
                 zone=address,
                 dt_cont=(
                     _scaled_record(stream.delta_t_contribution, ambient_scale)
-                    if role == "ambient_source"
+                    if role in ("ambient_source", "ambient_sink")
                     else dt_cont
                 ),
-                mark={"machine": machine, "role": role},
+                mark={"machine": machine, "role": role, "duty": duty},
             )
             if by_period:
                 # A shared design: the stream's value in every period.
@@ -825,6 +841,12 @@ def _case_with_heat_pump_streams(
         source,
         project_name=problem.project_name if project_name is None else project_name,
     )
+
+
+def _is_refrigeration(target) -> bool:
+    """Whether ``target`` is a refrigerator's: its streams are marked with
+    duty ``"refrigeration"``, so a condenser may reject to cold utility."""
+    return isinstance(target, (DirectRefrigerationTarget, IndirectRefrigerationTarget))
 
 
 def single_period_case(problem, period_id, *, project_name=None):

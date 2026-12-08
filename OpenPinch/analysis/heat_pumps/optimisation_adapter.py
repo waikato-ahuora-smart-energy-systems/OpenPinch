@@ -1084,6 +1084,7 @@ def aggregate_hpr_period_results(
         "feasibility_penalty",
         "Q_amb_hot",
         "Q_amb_cold",
+        "Q_amb_cold_condenser",
         "w_hpr",
         "w_he",
         "heat_recovery",

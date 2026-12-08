@@ -187,6 +187,9 @@ class HeatPumpTargetOutputs(BaseModel):
     hpr_machine_internal_capital_costs: Optional[tuple[float, ...]] = None
     Q_amb_hot: float
     Q_amb_cold: float
+    # The part of Q_amb_cold the machine's condensers reject to air; the
+    # rest is process heat cooled to air beside it (rows 10.7 and 10.9).
+    Q_amb_cold_condenser: float = 0.0
     cop_h: Optional[float | list | np.ndarray] = None
     eta_he: Optional[float | list | np.ndarray] = None
     obj: float
@@ -332,6 +335,9 @@ class HPRBackendResult(BaseModel):
     Q_refrigeration: float = 0.0
     Q_amb_hot: float
     Q_amb_cold: float
+    # The part of Q_amb_cold the machine's condensers reject to air; the
+    # rest is process heat cooled to air beside it (rows 10.7 and 10.9).
+    Q_amb_cold_condenser: float = 0.0
     # Heat the machine draws from air and rejects to air (kW): air is on
     # one side of a machine only, so a final design with any is no target.
     Q_air_to_air: float = 0.0
@@ -432,6 +438,7 @@ class HPRBackendResult(BaseModel):
             ),
             "Q_amb_hot": self.Q_amb_hot,
             "Q_amb_cold": self.Q_amb_cold,
+            "Q_amb_cold_condenser": self.Q_amb_cold_condenser,
             "cop_h": self.cop_h,
             "eta_he": self.eta_he,
             "obj": self.obj,

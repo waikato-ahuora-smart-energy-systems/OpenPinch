@@ -1,10 +1,10 @@
-"""Only a heat pump target becomes streams of a case.
+"""Which heat pump and refrigeration targets become streams of a case.
 
 A heat pump on the process is added to a process zone and one on the
 utility system as zones of its own (``test_utility_heat_pump_zones.py``).
-A refrigeration target is neither: its cold side serves the process
-below ambient and its hot side rejects to air or cooling water, which
-the stream builder does not write.
+A refrigerator on the process is added to a process zone, its streams
+marked with its duty (row 10.9, ``test_refrigeration_stream_case.py``);
+one on the utility system is still refused.
 
 Until utility heat pumps were built as zones, this file held their
 refusal.
@@ -28,7 +28,7 @@ BASIC_PINCH = (
 pytestmark = pytest.mark.carnot_lift_unlimited
 
 
-def test_a_refrigeration_target_is_refused():
+def test_a_refrigeration_target_on_the_utility_system_is_refused():
     problem = PinchProblem(
         source=json.loads(BASIC_PINCH.read_text(encoding="utf-8")),
         project_name="basic",
@@ -39,7 +39,8 @@ def test_a_refrigeration_target_is_refused():
         load_fraction=1.0,
         maximum_restarts=0,
         maximum_evaluations=1,
+        is_utility_refrigeration=True,
     )
 
-    with pytest.raises(ValueError, match="takes a heat pump target.*Refrigeration"):
+    with pytest.raises(ValueError, match="takes a heat pump target.*Indirect Refr"):
         problem.with_heat_pump_streams(target)
