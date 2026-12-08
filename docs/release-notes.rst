@@ -86,6 +86,13 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A failed network evolution trial no longer prints to the console: its
+  "[Failed]" line is logged at debug, and Pyomo's "Loading a SolverResults
+  object with a warning status" block is dropped for it. A default design
+  on ``basic_pinch`` printed dozens of these blocks, from trial topologies
+  (heater and cooler removals among them) that simply had no solution; a
+  model that is not a trial still reports its failures.
+
 - Network evolution also tries taking a heater or cooler out: from each
   branch, in the branched search (the default), the topology without its
   smallest active stream-end heater or cooler. The evolution model prices

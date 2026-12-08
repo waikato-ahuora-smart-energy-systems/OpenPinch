@@ -121,3 +121,39 @@ def test_a_utility_move_builds_its_model_without_the_removed_unit(monkeypatch):
 
     assert built["z_restriction"] == [model.z, None, [[0], [1]]]
     assert built["warm_start"] is model and built["solved"]
+
+
+def test_an_evolution_trial_logs_its_failure_at_debug(monkeypatch):
+    # A trial topology is expected to fail at times; each failure printed
+    # "[Failed] [model: ...]" at ERROR, flooding a design's console.
+    import logging
+
+    model = _branch()
+    model.framework, model.solver, model.solver_arrays = "TDM", "ipopt", None
+    model.stages, model.dTmin, model.min_dqda = 1, 1.0, 0.0
+    model.minimisation_goal, model.non_isothermal_model = "cost", False
+    model.solver_options = {}
+    children = []
+
+    class _Child:
+        def __init__(self, **kwargs):
+            children.append(self)
+
+        def set_initial_values_for_variables(self, parent):
+            pass
+
+        def optimise(self, print_output):
+            self.level_at_solve = getattr(self, "failure_log_level", logging.ERROR)
+
+    monkeypatch.setattr(stagewise_evolution, "_stagewise_model_class", lambda: _Child)
+    (spec,) = stagewise_evolution._evolution_candidate_specs(
+        model,
+        [stagewise_evolution._EvolutionBranchState(model=model, best_tac=100.0)],
+        unit=0,
+        n_ad_branches=1,
+        n_rm_branches=1,
+    )
+
+    stagewise_evolution._solve_evolution_candidate(model, spec, False)
+
+    assert children[0].level_at_solve == logging.DEBUG

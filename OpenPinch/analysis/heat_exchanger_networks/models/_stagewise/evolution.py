@@ -952,6 +952,9 @@ def _build_and_solve_evolution(
         site_utilities=getattr(prev_case, "site_utilities", None),
     )
 
+    # A trial topology may well fail: its failure is logged at debug, as the
+    # retrofit search's trials are, not at error.
+    child.failure_log_level = logging.DEBUG
     # Start from the parent's solution, then apply the move over it.
     child.set_initial_values_for_variables(prev_case)
     # A utility move changes no match: its unit is out of the model.
