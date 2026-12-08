@@ -803,6 +803,9 @@ Input
 - A utility of ``type`` ``""`` or ``"Neutral"`` is refused at load with a
   message naming the allowed types. It was accepted, reported valid and
   ignored, so results used the default hot utility instead (G-APP-12).
+- A boolean given where a number is read (``t_supply: true``, or
+  ``{"value": true}``) is refused. It was read as 1.0, which turned a hot
+  stream into a cold one (G-APP-13).
 - Renaming a problem to a name with a dot gives the root zone the name a
   rebuild gives it, dots as dashes: ``"Plant v1.2"`` is ``"Plant v1-2"`` at
   once, not only after the next ``update_options`` (G-APP-10).

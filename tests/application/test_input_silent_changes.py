@@ -91,3 +91,13 @@ def test_a_utility_of_no_side_is_refused(kind):
 
     with pytest.raises(ValueError, match="'Hot', 'Cold' or 'Both'"):
         PinchProblem(payload)
+
+
+@pytest.mark.parametrize("t_supply", [True, {"value": True, "unit": "degC"}])
+def test_a_boolean_is_not_a_number(t_supply):
+    # t_supply true read as 1.0 and turned H1 into a cold stream (G-APP-13).
+    payload = _payload()
+    payload["streams"][0]["t_supply"] = t_supply
+
+    with pytest.raises(ValueError, match="boolean"):
+        PinchProblem(payload)
