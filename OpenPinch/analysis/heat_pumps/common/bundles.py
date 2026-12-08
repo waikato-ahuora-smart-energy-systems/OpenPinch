@@ -211,6 +211,10 @@ class HeatPumpTargetOutputs(BaseModel):
     # rise and fluids, so the design can be solved again (row 10.10).
     dT_ihx_gas_side: Optional[np.ndarray] = None
     refrigerants: tuple[str, ...] | None = None
+    # A VC+MVR machine's share of the vapour compression condenser heat that
+    # feeds the MVR stages, and each MVR stage's share to the process.
+    mvr_source_split: float | None = None
+    mvr_process_split: Optional[np.ndarray] = None
     dT_superheat: Optional[np.ndarray] = None
     T_comp_out: Optional[np.ndarray] = None
     dT_gc: Optional[np.ndarray] = None
@@ -368,6 +372,10 @@ class HPRBackendResult(BaseModel):
     # rise and fluids, so the design can be solved again (row 10.10).
     dT_ihx_gas_side: np.ndarray | None = None
     refrigerants: tuple[str, ...] | None = None
+    # A VC+MVR machine's share of the vapour compression condenser heat that
+    # feeds the MVR stages, and each MVR stage's share to the process.
+    mvr_source_split: float | None = None
+    mvr_process_split: np.ndarray | None = None
     dT_superheat: np.ndarray | None = None
     T_comp_out: np.ndarray | None = None
     dT_gc: np.ndarray | None = None
@@ -464,6 +472,8 @@ class HPRBackendResult(BaseModel):
             "dT_subcool": self.dT_subcool,
             "dT_ihx_gas_side": self.dT_ihx_gas_side,
             "refrigerants": self.refrigerants,
+            "mvr_source_split": self.mvr_source_split,
+            "mvr_process_split": self.mvr_process_split,
             "dT_superheat": self.dT_superheat,
             "T_comp_out": self.T_comp_out,
             "dT_gc": self.dT_gc,

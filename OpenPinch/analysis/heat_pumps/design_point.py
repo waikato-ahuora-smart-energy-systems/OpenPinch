@@ -31,6 +31,7 @@ from .common.shared import cycle_limits
 from .common.streams import get_ambient_air_stream, get_carnot_hpr_cycle_streams
 from .cycles.carnot_cycles import CascadeCarnotCycle, ParallelCarnotCycles
 from .cycles.cascade_vapour_compression_cycle import CascadeVapourCompressionCycle
+from .cycles.vapour_compression_mvr_cascade import VapourCompressionMvrCascade
 
 __all__ = ["design_point", "evaluate_design_point"]
 
@@ -38,6 +39,7 @@ _CARNOT = {
     HeatPumpAndRefrigerationCycle.CascadeCarnot.value: CascadeCarnotCycle,
     HeatPumpAndRefrigerationCycle.ParallelCarnot.value: ParallelCarnotCycles,
 }
+_MVR = HeatPumpAndRefrigerationCycle.VapourCompMVR.value
 _VAPOUR_COMPRESSION = {
     HeatPumpAndRefrigerationCycle.CascadeVapourComp.value: (
         CascadeVapourCompressionCycle
@@ -60,6 +62,13 @@ def design_point(target) -> HeatPumpDesignPoint:
             "refrigerants": list(details.refrigerants),
             "subcooling": _floats(details.dT_subcool),
             "ihx_gas_rise": _floats(details.dT_ihx_gas_side),
+        }
+    if details.mvr_source_split is not None:
+        state |= {
+            "source_split": float(details.mvr_source_split),
+            "process_split": _floats(
+                [] if details.mvr_process_split is None else details.mvr_process_split
+            ),
         }
     return HeatPumpDesignPoint(
         cycle=str(target.hpr_cycle),
@@ -88,13 +97,15 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     """
     if point.duty != "heat_pump":
         raise ValueError("evaluate_design_point evaluates heat pumps only.")
-    if point.cycle not in (*_CARNOT, *_VAPOUR_COMPRESSION):
+    if point.cycle not in (*_CARNOT, *_VAPOUR_COMPRESSION, _MVR):
         raise ValueError(f"evaluate_design_point cannot evaluate {point.cycle!r}.")
     args = machine_inputs(Configuration.from_options(point.options))
     T_cond = np.array([level.temperature for level in point.condensers], float)
     T_evap = np.array([level.temperature for level in point.evaporators], float)
     if point.cycle in _VAPOUR_COMPRESSION:
         return _vapour_compression(point, args, T_cond, T_evap)
+    if point.cycle == _MVR:
+        return _vapour_compression_mvr(point, args, T_cond, T_evap)
     cycle = _CARNOT[point.cycle]()
     cycle.solve(
         T_cond=T_cond,
@@ -155,6 +166,78 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         work=float(cycle.work),
         condensers=_levels(T_cond, cycle.Q_heat_arr),
         evaporators=_levels(T_evap, cycle.Q_cool_arr),
+        condenser_streams=_profiles(streams, StreamType.Hot),
+        evaporator_streams=_profiles(streams, StreamType.Cold),
+        air_duty=float(point.air_duty),
+        air_streams=_profiles(air, StreamType.Hot),
+    )
+
+
+def _vapour_compression_mvr(point, args, T_cond, T_evap) -> HeatPumpPerformance:
+    """A VC+MVR machine at ``point``: its levels ordered MVR stages first,
+    then vapour compression stages, as a target reports them.
+
+    The vapour compression condensers' heat feeds the MVR stages (the
+    ``source_split`` of the top one) and the process; at fixed temperatures
+    and splits the machine is linear in that heat, so it is set from the
+    vapour compression levels' process duties and scaled once so the
+    process takes the condensers' total. How that total divides between
+    the levels follows from the splits.
+    """
+    n_mvr = int(args.n_mvr)
+    state = point.state
+    split = float(state["source_split"])
+    direct = np.array([level.duty for level in point.condensers[n_mvr:]], float)
+    Q_heat_vc = direct.copy()
+    Q_heat_vc[0] = direct[0] / (1.0 - split) if split < 1.0 - 1e-9 else 1.0
+    wanted = sum(level.duty for level in point.condensers)
+    subcooling = np.array(state["subcooling"], float)
+
+    def solved(Q_heat_vc) -> VapourCompressionMvrCascade:
+        cycle = VapourCompressionMvrCascade()
+        cycle.solve(
+            T_evap_vc=T_evap[n_mvr:],
+            T_cond_vc=T_cond[n_mvr:],
+            dT_lift_mvr=T_cond[:n_mvr] - T_evap[:n_mvr],
+            Q_heat_vc=Q_heat_vc,
+            mvr_source_split=split,
+            mvr_process_split=np.array(state["process_split"], float),
+            dT_subcool_vc=subcooling[n_mvr:],
+            dT_subcool_mvr=subcooling[:n_mvr],
+            dT_ihx_gas_side_vc=np.array(state["ihx_gas_rise"], float),
+            dt_ihx=args.dt_hp_ihx,
+            limits=cycle_limits(args),
+            eta_comp=args.eta_comp,
+            eta_mvr_comp=args.eta_mvr_comp,
+            eta_motor=args.eta_mvr_motor,
+            eta_vc_motor=args.eta_motor,
+            refrigerant=list(state["refrigerants"]),
+            dt_cascade_hx=args.dt_cascade_hx,
+            dtcont=args.dtcont_hp,
+        )
+        if not cycle.solved:
+            raise ValueError(f"The {point.cycle} did not solve at this design point.")
+        return cycle
+
+    cycle = solved(Q_heat_vc)
+    if not np.isclose(cycle.Q_heat, wanted, rtol=1e-9, atol=0.0):
+        cycle = solved(Q_heat_vc * wanted / cycle.Q_heat)
+    streams = cycle.build_stream_collection(
+        include_cond=True,
+        include_evap=True,
+        is_process_stream=False,
+        dtcont=args.dtcont_hp,
+    )
+    n_vc = T_cond.size - n_mvr
+    air = get_ambient_air_stream(point.air_duty, 0.0, args)
+    return HeatPumpPerformance(
+        work=float(cycle.work),
+        condensers=_levels(
+            T_cond, np.concatenate([cycle.Q_heat_arr[n_vc:], cycle.Q_heat_arr[:n_vc]])
+        ),
+        evaporators=_levels(
+            T_evap, np.concatenate([cycle.Q_cool_arr[n_vc:], cycle.Q_cool_arr[:n_vc]])
+        ),
         condenser_streams=_profiles(streams, StreamType.Hot),
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),

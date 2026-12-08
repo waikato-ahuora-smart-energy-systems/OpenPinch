@@ -121,3 +121,49 @@ def test_a_vapour_compression_target_evaluated_at_its_own_point_reproduces_it():
     performance = evaluate_design_point(design_point(target))
 
     _assert_reproduces(target, performance)
+
+
+def test_a_vapour_compression_mvr_target_evaluated_at_its_own_point_reproduces_it():
+    # The vapour compression stage's condenser feeds the MVR stage (the source
+    # split) and the process; the MVR stage delivers to the process.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.heat_pump_and_refrigeration(
+        "mvr",
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 40},
+        cycle_options={"refrigerants": ["water"]},
+    )
+
+    performance = evaluate_design_point(design_point(target))
+
+    _assert_reproduces(target, performance)
+
+
+def test_the_air_an_evaporator_draws_on_comes_out_at_its_duty():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from tests.application.heat_pump_stream_cases import full_load_target
+    from tests.application.test_heat_pump_stream_case_air_source import (
+        _short_of_heat,
+    )
+
+    target = full_load_target(_short_of_heat())
+    assert float(target.hpr_details.Q_amb_hot) > 0.0
+
+    performance = evaluate_design_point(design_point(target))
+
+    assert performance.air_duty == pytest.approx(float(target.hpr_details.Q_amb_hot))
+    air = [s for _k, s in target.hpr_details.amb_streams.items()]
+    assert _profiles(performance.air_streams) == pytest.approx(
+        _streams(target.hpr_details.amb_streams)
+    )
+    assert [p.contribution for p in performance.air_streams] == pytest.approx(
+        [float(s.delta_t_contribution.value) for s in air]
+    )
