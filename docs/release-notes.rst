@@ -771,6 +771,10 @@ Dashboard and grid diagram
   of a multiperiod problem prefixes that period's problem-table sheets with
   its id; they sat beside the weighted Summary with no period label
   (G-PRES-13).
+- ``export_stream_collection`` writes numbers in fixed units (degC, kW, K,
+  kW/m^2/K), with a row per period and a ``period_id`` column for streams
+  of several periods. It wrote ``"250.0 degC"`` and ``"[236. 250. 260.]
+  degC"``, which read back as strings (G-PRES-14).
 
 - Graph coordinates keep five significant figures of their curve's largest
   value, and at least two decimals (review finding 63). They were rounded

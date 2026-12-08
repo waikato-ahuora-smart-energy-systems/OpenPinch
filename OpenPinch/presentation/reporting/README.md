@@ -30,7 +30,7 @@ Converts solved targets and tables into external forms: report contracts and JSO
 ## Side Effects
 - Writes `.xlsx` files and creates directories. [workbook.py:export_target_summary_to_excel_with_units] [problem_table.py:export_problem_table]
 - `export_problem_table` and the Excel summary export default to the current working directory; `export_problem_table` keeps only the stem of `filename`. [problem_table.py:export_problem_table]
-- `export_stream_collection` defaults to the working directory, as `export_problem_table` does; it writes a CSV, and `filename` is not sanitised. [stream_collection.py:export_stream_collection]
+- `export_stream_collection` defaults to the working directory, as `export_problem_table` does; it writes a CSV of numbers (temperatures in degC, heat flows in kW, `dt_cont` in K, `htc` in kW/m^2/K), with a row per stream and period and a `period_id` column when a stream has several periods; `filename` is not sanitised. [stream_collection.py:export_stream_collection]
 - `write_text_as_plain_strings` mutates the openpyxl workbook it is given. [excel_text.py:write_text_as_plain_strings]
 - Uses the openpyxl engine through pandas. [workbook.py:export_target_summary_to_excel_with_units]
 

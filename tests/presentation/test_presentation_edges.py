@@ -118,3 +118,27 @@ def test_a_weighted_average_export_labels_its_problem_tables_with_their_period(
 
     assert tables
     assert all(name.startswith("_hi_ ") for name in tables)
+
+
+def test_an_exported_stream_collection_reads_back_as_numbers(tmp_path):
+    # It wrote "250.0 degC" and, for a stream of several periods,
+    # "[236. 250. 260.] degC" (G-PRES-14).
+    import csv
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.presentation.reporting.stream_collection import (
+        export_stream_collection,
+    )
+
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    streams = problem.hot_streams
+    first = list(streams)[0]
+
+    path = export_stream_collection(streams, "streams", output_dir=tmp_path)
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = [row for row in csv.DictReader(handle) if row["name"] == first.name]
+
+    assert [row["period_id"] for row in rows] == list(problem.period_ids)
+    assert [float(row["t_supply"]) for row in rows] == list(
+        first.supply_temperature.to("degC").period_values
+    )

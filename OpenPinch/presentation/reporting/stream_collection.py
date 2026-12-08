@@ -7,6 +7,15 @@ from pathlib import Path
 
 from ...domain.stream_collection import StreamCollection
 
+# Each quantity's column and the unit its numbers are written in.
+_COLUMNS = (
+    ("t_supply", "supply_temperature", "degC"),
+    ("t_target", "target_temperature", "degC"),
+    ("heat_flow", "heat_flow", "kW"),
+    ("dt_cont", "delta_t_contribution", "delta_degC"),
+    ("htc", "heat_transfer_coefficient", "kW/delta_degC/m^2"),
+)
+
 
 def export_stream_collection(
     streams: StreamCollection,
@@ -14,7 +23,12 @@ def export_stream_collection(
     *,
     output_dir: Path | None = None,
 ) -> Path:
-    """Write ordered stream data as CSV and return the resulting path."""
+    """Write ordered stream data as CSV and return the resulting path.
+
+    Values are numbers: temperatures in degC, heat flows in kW, ``dt_cont``
+    in K and ``htc`` in kW/m^2/K. With a stream of several periods, each
+    stream has a row per period and a ``period_id`` column names it.
+    """
     if output_dir is None:
         # The working directory, never a folder inside the installed package.
         output_dir = Path.cwd()
@@ -22,32 +36,39 @@ def export_stream_collection(
     output_path = output_dir / f"{filename}.csv"
 
     ordered_streams = list(streams)
+    # Unit-suffixed text ("250.0 degC") read back as strings (review
+    # finding 79): magnitudes only, in fixed units.
+    values = {stream.name: _magnitudes(stream) for stream in ordered_streams}
+    periods = max(
+        (len(series) for row in values.values() for series in row.values()),
+        default=1,
+    )
+    period_ids = [str(item) for item in (streams.period_ids or range(periods))]
     with output_path.open("w", newline="", encoding="utf-8") as csvfile:
         writer = csv.writer(csvfile)
-        writer.writerow(
-            [
-                "name",
-                "t_supply",
-                "t_target",
-                "heat_flow",
-                "dt_cont",
-                "dt_cont_multiplier",
-                "htc",
-            ]
-        )
+        names = [column for column, _attribute, _unit in _COLUMNS]
+        lead = ["name"] if periods == 1 else ["name", "period_id"]
+        writer.writerow([*lead, *names[:4], "dt_cont_multiplier", names[4]])
         for stream in ordered_streams:
-            writer.writerow(
-                [
-                    stream.name,
-                    stream.supply_temperature,
-                    stream.target_temperature,
-                    stream.heat_flow,
-                    stream.delta_t_contribution,
-                    stream.delta_t_contribution_multiplier,
-                    stream.heat_transfer_coefficient,
+            for period in range(periods):
+                at = [
+                    series[period] if len(series) > 1 else series[0]
+                    for series in values[stream.name].values()
                 ]
-            )
+                lead = (
+                    [stream.name] if periods == 1 else [stream.name, period_ids[period]]
+                )
+                multiplier = float(stream.delta_t_contribution_multiplier)
+                writer.writerow([*lead, *at[:4], multiplier, at[4]])
     return output_path
+
+
+def _magnitudes(stream) -> dict[str, list[float]]:
+    """Each column's numbers for ``stream``, one per period, in its unit."""
+    return {
+        column: [float(v) for v in getattr(stream, attribute).to(unit).period_values]
+        for column, attribute, unit in _COLUMNS
+    }
 
 
 __all__ = ["export_stream_collection"]
