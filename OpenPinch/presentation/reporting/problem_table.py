@@ -20,7 +20,8 @@ def problem_table_unit(column: str) -> str | None:
         # CP over film coefficient.
         return "m^2"
     if column.startswith("HTC"):
-        return "kW/m^2/K"
+        # (rCP * dT) / dH: a film resistance, despite the name.
+        return "m^2*K/kW"
     if column.startswith(("ΣCP", "CP")):
         return "kW/K"
     if column.startswith(("ΔH", "H(", "X(")):

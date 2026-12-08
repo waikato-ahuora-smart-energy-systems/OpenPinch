@@ -142,3 +142,40 @@ def test_an_exported_stream_collection_reads_back_as_numbers(tmp_path):
     assert [float(row["t_supply"]) for row in rows] == list(
         first.supply_temperature.to("degC").period_values
     )
+
+
+def test_balanced_film_resistance_columns_carry_resistance_units():
+    # HTC_hot_balanced and HTC_cold_balanced hold (rCP * dT) / dH, a film
+    # resistance, not a coefficient (Codex review of #702).
+    from OpenPinch.presentation.reporting.problem_table import problem_table_unit
+
+    assert problem_table_unit("HTC_hot_balanced") == "m^2*K/kW"
+    assert problem_table_unit("HTC_cold_balanced") == "m^2*K/kW"
+
+
+def test_streams_of_one_name_keep_their_own_values_in_the_csv(tmp_path):
+    # Values keyed by name wrote the last stream's numbers on both rows
+    # (Codex review of #702).
+    import csv
+
+    from OpenPinch.domain.stream import Stream
+    from OpenPinch.domain.stream_collection import StreamCollection
+    from OpenPinch.presentation.reporting.stream_collection import (
+        export_stream_collection,
+    )
+
+    streams = StreamCollection()
+    streams.add(
+        Stream(name="H", supply_temperature=150, target_temperature=100, heat_flow=1),
+        key="first",
+    )
+    streams.add(
+        Stream(name="H", supply_temperature=180, target_temperature=120, heat_flow=1),
+        key="second",
+    )
+
+    path = export_stream_collection(streams, "streams", output_dir=tmp_path)
+    with path.open(newline="", encoding="utf-8") as handle:
+        supplies = [float(row["t_supply"]) for row in csv.DictReader(handle)]
+
+    assert sorted(supplies) == [150.0, 180.0]

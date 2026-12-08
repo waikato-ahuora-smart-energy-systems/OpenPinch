@@ -38,9 +38,10 @@ def export_stream_collection(
     ordered_streams = list(streams)
     # Unit-suffixed text ("250.0 degC") read back as strings (review
     # finding 79): magnitudes only, in fixed units.
-    values = {stream.name: _magnitudes(stream) for stream in ordered_streams}
+    # One entry per stream, in order: two streams may share a name.
+    values = [_magnitudes(stream) for stream in ordered_streams]
     periods = max(
-        (len(series) for row in values.values() for series in row.values()),
+        (len(series) for row in values for series in row.values()),
         default=1,
     )
     period_ids = [str(item) for item in (streams.period_ids or range(periods))]
@@ -49,11 +50,11 @@ def export_stream_collection(
         names = [column for column, _attribute, _unit in _COLUMNS]
         lead = ["name"] if periods == 1 else ["name", "period_id"]
         writer.writerow([*lead, *names[:4], "dt_cont_multiplier", names[4]])
-        for stream in ordered_streams:
+        for stream, magnitudes in zip(ordered_streams, values, strict=True):
             for period in range(periods):
                 at = [
                     series[period] if len(series) > 1 else series[0]
-                    for series in values[stream.name].values()
+                    for series in magnitudes.values()
                 ]
                 lead = (
                     [stream.name] if periods == 1 else [stream.name, period_ids[period]]
