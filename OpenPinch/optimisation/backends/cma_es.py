@@ -89,7 +89,8 @@ def _run_cma_single(
     ub = bounds[:, 1]
     n_dim = lb.size
 
-    if x0_ls is not None and np.shape(x0_ls)[0] > 0:
+    given_start = x0_ls is not None and np.shape(x0_ls)[0] > 0
+    if given_start:
         mean = np.array(x0_ls[run % np.shape(x0_ls)[0]], dtype=float)
     else:
         mean = rng.uniform(lb, ub)
@@ -123,6 +124,15 @@ def _run_cma_single(
     run_minima_f = []
     best_f = np.inf
     eval_count = 0
+    if given_start:
+        # A given start is a candidate too: one at the optimum was never
+        # evaluated (review finding 79). It counts against the budget.
+        start_f = _evaluate_scalar_objective(func, mean, args)
+        eval_count = 1
+        run_minima_x.append(mean.copy())
+        run_minima_f.append(start_f)
+        # A non-finite start sets no bar for the generations to beat.
+        best_f = start_f if np.isfinite(start_f) else np.inf
     stall_generations = max(20, 5 * n_dim)
     stall_counter = 0
 

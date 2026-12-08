@@ -102,3 +102,23 @@ def test_a_narrow_box_is_searched(method):
 
     assert len(calls) > 1
     assert result.candidates[0].objective < 7.2e-5
+
+
+def test_cma_es_evaluates_the_starts_it_is_given():
+    # A start at the optimum (f = 0) was never evaluated, and the best
+    # returned was 4.79 (G-PRES-17).
+    def rosenbrock(x):
+        x = np.asarray(x)
+        return float(100.0 * (x[1] - x[0] ** 2) ** 2 + (1.0 - x[0]) ** 2)
+
+    problem = OptimisationProblem(
+        objective=rosenbrock,
+        bounds=((-2.0, 2.0), (-2.0, 2.0)),
+        initial_points=((1.0, 1.0),),
+    )
+
+    result = run_multistart_minimisation(
+        problem, method="cmaes", options={"maxfun": 12, "local_method": None}
+    )
+
+    assert result.candidates[0].objective == pytest.approx(0.0, abs=1e-12)

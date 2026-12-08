@@ -1012,6 +1012,9 @@ Optimisation
 - CMA-ES, Bayesian optimisation and the RBF surrogate search a narrow box.
   A box 0.008 wide at 1000 was taken as fixed: one call, and its lower
   corner returned (G-PRES-16).
+- CMA-ES evaluates the starts it is given, as the other backends do. A
+  start at the optimum was never evaluated, so the search could return a
+  best worse than a point it was handed (G-PRES-17).
 
 Testing and CI
 ~~~~~~~~~~~~~~
