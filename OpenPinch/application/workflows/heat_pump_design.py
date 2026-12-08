@@ -504,8 +504,8 @@ def design_with_heat_pump(
 
 HEAT_PUMP_TRIM = 1e-4
 """The share a heat pump case's machine is trimmed by when the case has no
-network: its condenser, evaporator and ambient source streams and its
-record's duties, work and costs."""
+network: its condenser, evaporator, ambient source and ambient sink
+streams and its record's duties, work and costs."""
 
 
 def _design_or_trimmed(design, run, multiplier):
@@ -520,18 +520,20 @@ def _design_or_trimmed(design, run, multiplier):
 
 
 def _trimmed(run, scale: float):
-    """``run`` with its machine's condenser, evaporator and ambient source
-    streams at ``scale`` of their duty, each period and segment alike;
+    """``run`` with its machine's condenser, evaporator, ambient source and
+    ambient sink streams at ``scale`` of their duty, each period and segment alike;
     another machine's streams are left as they are."""
     source = run.case.to_problem_json()
     for record in source["streams"]:
         marked = record.get("heat_pump") or {}
-        # The air the evaporators draw on may heat only them: it is trimmed
-        # with them.
+        # The air the evaporators draw on may heat only them, and the air a
+        # refrigerator's condensers reject to may cool only them: each is
+        # trimmed with them.
         if marked.get("machine") != run.record.machine or marked.get("role") not in (
             "condenser",
             "evaporator",
             "ambient_source",
+            "ambient_sink",
         ):
             continue
         for part in (record, *(record.get("segments") or ())):

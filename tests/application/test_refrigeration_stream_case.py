@@ -91,7 +91,7 @@ def test_a_shared_machines_condenser_air_carries_each_periods_duty():
     assert [float(s.supply_temperature.value) for s in each] == [59.99, 59.99]
 
 
-def test_a_design_case_can_hold_a_refrigerator():
+def _refrigerator_design_case():
     from OpenPinch.application.workflows.heat_pump_design import (
         heat_pump_design_case,
     )
@@ -115,6 +115,11 @@ def test_a_design_case_can_hold_a_refrigerator():
         },
         machine="R1",
     )
+    return run
+
+
+def test_a_design_case_can_hold_a_refrigerator():
+    run = _refrigerator_design_case()
 
     assert run.target.type == "Direct Refrigeration"
     marks = [
@@ -167,3 +172,28 @@ def test_a_refrigerator_is_tried_at_the_kinks_of_the_cooling_profile():
 
     assert _load_fractions(problem, refrigeration=True) == cooling
     assert _load_fractions(problem) != cooling
+
+
+def test_a_trimmed_refrigerator_trims_the_air_it_rejects_to():
+    # A case with no network is designed again with the machine trimmed
+    # (HEAT_PUMP_TRIM); the air sink meets the condensers alone, so it is
+    # trimmed with them or the retry cannot balance.
+    from OpenPinch.application.workflows import heat_pump_design
+
+    run = _refrigerator_design_case()
+
+    def flows(case):
+        return {
+            record["heat_pump"]["role"]: record["heat_flow"]["value"]
+            for record in case.to_problem_json()["streams"]
+            if record.get("heat_pump")
+        }
+
+    scale = 1.0 - heat_pump_design.HEAT_PUMP_TRIM
+    trimmed = heat_pump_design._trimmed(run, scale)
+
+    full = flows(run.case)
+    assert "ambient_sink" in full
+    assert flows(trimmed.case) == pytest.approx(
+        {role: flow * scale for role, flow in full.items()}
+    )
