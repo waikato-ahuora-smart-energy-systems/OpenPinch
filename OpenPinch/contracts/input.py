@@ -662,6 +662,32 @@ class ProcessComponentSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# The deepest zone tree accepted; a real site is a few levels deep.
+MAX_ZONE_TREE_DEPTH = 100
+
+
+def check_zone_tree_depth(tree) -> None:
+    """Raise ``ValueError`` for a zone tree (dict or schema) deeper than
+    ``MAX_ZONE_TREE_DEPTH``. Walked without recursion: 2,000 levels raised
+    ``RecursionError`` (review finding 78)."""
+    pending = [(tree, 1)]
+    while pending:
+        node, depth = pending.pop()
+        if node is None:
+            continue
+        if depth > MAX_ZONE_TREE_DEPTH:
+            raise ValueError(
+                f"zone_tree is nested deeper than {MAX_ZONE_TREE_DEPTH} levels."
+            )
+        children = (
+            node.get("children")
+            if isinstance(node, dict)
+            else getattr(node, "children", None)
+        )
+        if isinstance(children, (list, tuple)):
+            pending.extend((child, depth + 1) for child in children)
+
+
 class TargetInput(BaseModel):
     """Validated top-level input data for :class:`PinchProblem`."""
 
@@ -678,6 +704,12 @@ class TargetInput(BaseModel):
     )
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("zone_tree", mode="before")
+    @classmethod
+    def _limit_zone_tree_depth(cls, value):
+        check_zone_tree_depth(value)
+        return value
 
     @model_validator(mode="after")
     def _validate_residual_basis(self):

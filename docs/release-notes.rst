@@ -812,6 +812,9 @@ Input
 - ``COSTING_ANNUAL_OP_TIME`` above 8784 h/y (a leap year) and
   ``ENV_TEMPERATURE`` below -273.15 C are refused; ``1e6`` hours and -300 C
   were accepted (G-APP-18).
+- A zone tree nested more than 100 levels deep is refused with a message
+  naming ``zone_tree``. A tree 2,000 levels deep raised ``RecursionError``,
+  reachable from a command request (G-APP-21).
 - Renaming a problem to a name with a dot gives the root zone the name a
   rebuild gives it, dots as dashes: ``"Plant v1.2"`` is ``"Plant v1-2"`` at
   once, not only after the next ``update_options`` (G-APP-10).

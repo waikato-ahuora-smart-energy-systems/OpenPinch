@@ -38,6 +38,7 @@ application layer builds on these models.
 - No contract allows arbitrary types: every field has a JSON form. The HPR solver bundles, which hold arrays, stream collections and callables, live in `analysis/heat_pumps/common/bundles.py` [../analysis/heat_pumps/common/bundles.py:HeatPumpTargetInputs].
 - `PeriodValueWithUnitAndIds` requires non-empty, unique period ids aligned with `values` [common.py:PeriodValueWithUnitAndIds].
 - Numbers in case input (`ScalarOrVU`, `MaybeVU`, and the `value` or `values` of a value with unit) are `Number`: a float that refuses a boolean, so `true` is not read as 1.0 [common.py:Number].
+- A zone tree deeper than `MAX_ZONE_TREE_DEPTH` (100) levels is refused; `check_zone_tree_depth` walks it without recursion, and loading calls it before copying a source [input.py:check_zone_tree_depth] [input.py:TargetInput._limit_zone_tree_depth].
 - A utility's `type` must be `Hot`, `Cold` or `Both`; `""` and `Neutral`, which `StreamType` also holds for process streams, are refused [input.py:UtilitySchema._require_a_side].
 - `TargetResults.hpr_hot_streams` and `hpr_cold_streams` serialise to JSON as `StreamCollection.to_dict` rows and validate back from those rows with `StreamCollection.from_dict`, so a heat pump target's results JSON reloads [domain_types.py:ReportStreamCollection].
 - Every `TargetResults` field carries an aggregation policy; `metric_specifications` raises for a field without one [report_metrics.py:metric_specifications].

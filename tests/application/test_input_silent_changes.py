@@ -121,3 +121,15 @@ def test_an_impossible_option_value_is_refused(options, message):
     # 1e6 operating hours a year and -300 C were accepted (G-APP-18).
     with pytest.raises(ValueError, match=message):
         PinchProblem(_payload(**options))
+
+
+def test_a_zone_tree_too_deep_is_a_validation_error():
+    # 2,000 levels raised RecursionError, reachable from a command (G-APP-21).
+    tree = node = {"name": "Z0", "type": "Zone"}
+    for level in range(1, 2000):
+        child = {"name": f"Z{level}", "type": "Zone"}
+        node["children"] = [child]
+        node = child
+
+    with pytest.raises(ValueError, match="zone_tree is nested deeper than 100"):
+        PinchProblem(_payload() | {"zone_tree": tree})
