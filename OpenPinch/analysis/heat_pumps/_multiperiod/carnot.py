@@ -33,6 +33,7 @@ __all__ = [
     "installed_carnot_machine",
     "design_and_operate_carnot",
     "operate_installed_carnot",
+    "runs_a_machine",
 ]
 
 CARNOT_DOES_NOT_FIT_REASON = (
@@ -58,7 +59,21 @@ def installed_carnot_machine(results: Sequence[HPRBackendResult]) -> CarnotMachi
     return CarnotMachine(
         condenser_duties=_peaks(result.Q_cond for result in sized),
         evaporator_duties=_peaks(result.Q_evap for result in sized),
-        work=max((float(result.w_net) for result in sized), default=0.0),
+        # A design that recovers heat at no work, or gives work at a negative
+        # lift, installs no compressor work.
+        work=max((max(float(result.w_net), 0.0) for result in sized), default=0.0),
+    )
+
+
+def runs_a_machine(result: HPRBackendResult) -> bool:
+    """Whether a period's design runs a machine: it succeeds and serves
+    duty. Not whether it draws work: a parallel Carnot cycle recovers heat
+    at no net work, and a Carnot cycle at a negative lift gives work (Codex
+    review of #710)."""
+    return bool(result.success) and any(
+        float(np.sum(np.atleast_1d(np.asarray(duty, dtype=float)))) > 0.0
+        for duty in (result.Q_cond, result.Q_evap)
+        if duty is not None
     )
 
 
@@ -181,9 +196,7 @@ def design_and_operate_carnot(
         )
         for case in cases
     ]
-    running = [
-        result for _, result in alone if result.success and float(result.w_net) > 0.0
-    ]
+    running = [result for _, result in alone if runs_a_machine(result)]
     if not running:
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
     machine = installed_carnot_machine(running)

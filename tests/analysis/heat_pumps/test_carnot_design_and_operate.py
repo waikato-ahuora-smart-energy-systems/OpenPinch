@@ -147,3 +147,22 @@ def test_a_shared_carnot_target_is_one_installed_machine_run_in_each_period():
     for output in details.period_outputs.values():
         ran = _period(output["Q_cond"], output["Q_evap"], output["w_net"])
         assert carnot_shortfall(ran, machine, turndown=0.25) <= 1e-6
+
+
+def test_a_period_runs_a_machine_when_it_serves_duty_whatever_its_work():
+    # A parallel Carnot cycle recovers heat at zero net work, and a Carnot
+    # cycle at a negative lift gives work: both run a machine. Sizing kept
+    # only positive work and called such designs no heat pump (Codex review
+    # of #710).
+    from OpenPinch.analysis.heat_pumps._multiperiod.carnot import runs_a_machine
+
+    recovers = _period([40.0], [40.0], 0.0)
+    gives_work = _period([30.0], [35.0], -5.0)
+    idle = _period([0.0], [0.0], 0.0)
+
+    assert runs_a_machine(recovers)
+    assert runs_a_machine(gives_work)
+    assert not runs_a_machine(idle)
+    assert installed_carnot_machine([recovers, gives_work]) == CarnotMachine(
+        condenser_duties=(40.0,), evaporator_duties=(40.0,), work=0.0
+    )
