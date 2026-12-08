@@ -100,6 +100,11 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A heat pump stream's mark names its machine's ``duty``: ``heat_pump``
+  (the default) or ``refrigeration``. A refrigerator's condenser may reject
+  its heat to cold utility as well as to process cold streams and air,
+  synthesis choosing; a heat pump's condenser still meets no cold utility,
+  its heat being the machine's product (review finding 38, row 10.8).
 - A heat pump stream can be marked as the machine's ``ambient_sink``: the
   air a condenser rejects to, the cold counterpart of ``ambient_source``.
   It meets the machine's condensers only: no process hot stream is cooled

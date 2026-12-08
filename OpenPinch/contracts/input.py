@@ -130,6 +130,10 @@ class HeatPumpStreamSchema(BaseModel):
     machine: Annotated[str, non_empty_str("heat pump machine name must be non-empty")]
     role: Literal["condenser", "evaporator", "ambient_source", "ambient_sink"]
     placement: Literal["process", "utility"] = "process"
+    # What the machine serves: heating (its condenser heat is the product)
+    # or refrigeration (its evaporator duty is; its condenser heat is a
+    # by-product it may reject to cold utility, row 10.8).
+    duty: Literal["heat_pump", "refrigeration"] = "heat_pump"
 
     model_config = ConfigDict(extra="forbid")
 
