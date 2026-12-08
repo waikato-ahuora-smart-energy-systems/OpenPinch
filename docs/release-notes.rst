@@ -1099,6 +1099,8 @@ Testing and CI
 - The counter-flow ``HX_NTU`` and ``CalcAreaUE`` are checked against hand
   values; their tests checked only signs, so a wrong ``1/(1+c)`` or the
   process CP for Cmin passed (G-CI-11).
+- The multiperiod heat-recovery property tests draw a cold stream idle in
+  one period (zero duty), which their strategy never generated (G-CI-12).
 
 - The application's workflow modules no longer import ``PinchProblem``,
   whose accessors call them: ``with_utilities_from`` checks the donor
