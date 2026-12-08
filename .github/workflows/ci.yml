@@ -354,8 +354,10 @@ jobs:
             exit 1
           fi
           # On PyPI with no tag: a release stopped after PyPI. Merging would
-          # tag this commit while PyPI keeps the earlier commit's files.
-          if curl -fsS -o /dev/null "https://pypi.org/pypi/OpenPinch/$version/json"; then
+          # tag this commit while PyPI keeps the earlier commit's files. A
+          # failed lookup fails the check: it does not mean "absent".
+          state="$(python3 scripts/pypi_version_state.py --version "$version")"
+          if [ "$state" = present ]; then
             echo "::error title=Version already on PyPI::$version is on PyPI with no tag; re-run that release's failed jobs or bump again."
             exit 1
           fi

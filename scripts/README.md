@@ -22,6 +22,9 @@ CI and release
 - `release_plan.py` (`release_plan.py`): `decide`, `parse`, `expected_files`, `UnsafeRelease`;
   prints `publish=true|false` from tag and release listings and whether PyPI holds the version.
   Used by `release.yml`.
+- `pypi_version_state.py` (`pypi_version_state.py`): `version_state`, `LookupFailed`; prints `present`
+  (HTTP 200) or `absent` (404) for an OpenPinch version on PyPI and exits 1 on any other answer.
+  Used by `release.yml` and the Version bump check in `ci.yml`.
 - `build_dist.py` (`build_dist.py`): builds sdist and wheel into `dist/` (or `--output-dir`).
 - `build_docs.py` (`build_docs.py`): builds the Sphinx HTML tree with `--fail-on-warning`
   into `docs/_build/html` (or `--output-dir`).
