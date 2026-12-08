@@ -56,3 +56,24 @@ def test_an_option_changed_on_build_warns_what_it_became(options, message, read,
         problem = PinchProblem(_payload(**options))
 
     assert read(problem.master_zone.config) == pytest.approx(taken)
+
+
+@pytest.mark.parametrize("name", [None, "", "   ", 7])
+def test_a_project_name_that_is_not_a_name_is_refused(name):
+    # None gave "No validated data load"; "" built and failed at targeting
+    # with "scope or zone_name is required" (G-APP-9).
+    with pytest.raises(ValueError, match="project_name must be a non-empty"):
+        PinchProblem(_payload(), project_name=name)
+
+
+def test_a_renamed_root_takes_the_name_a_rebuild_gives_it():
+    # The setter wrote "Plant v1.2" onto the root, and the next rebuild
+    # made it "Plant v1-2": result scopes changed under the user (G-APP-10).
+    problem = PinchProblem(_payload())
+
+    with pytest.warns(UserWarning, match="dots become dashes"):
+        problem.project_name = "Plant v1.2"
+
+    assert problem.master_zone.name == "Plant v1-2"
+    problem.update_options({"THERMAL_DT_CONT": 5.0})
+    assert problem.master_zone.name == "Plant v1-2"

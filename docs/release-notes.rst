@@ -796,6 +796,14 @@ Dashboard and grid diagram
 Input
 ~~~~~
 
+- ``project_name`` must be a non-empty string: ``None``, ``""`` or a number
+  raise ``ValueError`` naming it, in ``PinchProblem(...)`` and on
+  assignment. ``None`` gave "No validated data load", and ``""`` built a
+  problem that failed only at targeting (review finding 78, G-APP-9).
+- Renaming a problem to a name with a dot gives the root zone the name a
+  rebuild gives it, dots as dashes: ``"Plant v1.2"`` is ``"Plant v1-2"`` at
+  once, not only after the next ``update_options`` (G-APP-10).
+
 - An option changed when the problem is built now says so with a
   ``UserWarning`` naming the option, its value and the value taken:
   ``THERMAL_DT_PHASE_CHANGE`` 0 becomes 0.01, ``POWER_TURB_P_IN`` above 220

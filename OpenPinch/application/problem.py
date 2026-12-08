@@ -27,6 +27,7 @@ from ._problem.accessors.plot import _PlotAccessorDescriptor
 from ._problem.accessors.target import _TargetAccessorDescriptor
 from ._problem.input import loading as _input_loading
 from ._problem.input.canonicalization import (
+    _zone_label,
     canonical_problem_inputs,
     rename_canonical_root,
 )
@@ -111,7 +112,7 @@ class PinchProblem:
         *,
         project_name: Optional[str] = "Site",
     ) -> None:
-        self._project_name = project_name
+        self._project_name = _checked_project_name(project_name)
         self._input_source_kind = "unknown"
         self._validation_context = None
         self._problem_filepath = None
@@ -613,11 +614,14 @@ class PinchProblem:
     @project_name.setter
     def project_name(self, value: str):
         """Update the root project label and mirror it onto the loaded root zone."""
+        value = _checked_project_name(value)
         changed = self._project_name != value
         self._project_name = value
         if isinstance(self._master_zone, Zone):
-            changed = changed or self._master_zone.name != value
-            self._master_zone.name = value
+            # The name a rebuild gives the root: dots written as dashes.
+            label = _zone_label(value)
+            changed = changed or self._master_zone.name != label
+            self._master_zone.name = label
             if changed:
                 self._invalidate_analysis()
 
@@ -823,3 +827,14 @@ def _root_zone_name(problem: "PinchProblem") -> str | None:
     # An explicit zone_tree names the root itself, whatever the project name.
     zone = problem._master_zone
     return str(zone.name) if zone is not None else problem.project_name
+
+
+def _checked_project_name(value) -> str:
+    """``value`` as a project name: a string with something in it.
+
+    None gave "No validated data load" and an empty name built a problem
+    that failed only at targeting (review finding 78).
+    """
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"project_name must be a non-empty string; got {value!r}.")
+    return value
