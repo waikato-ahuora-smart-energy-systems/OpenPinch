@@ -174,3 +174,52 @@ def test_a_load_a_solver_tolerance_over_a_capped_import_is_still_priced():
     balance = priced_site_balance(solved)
 
     assert balance.level("HPS").imported == pytest.approx(10.0, rel=1e-5)
+
+
+def test_a_period_without_an_import_cap_keeps_none():
+    # A utility capped in one period and not another has None for the
+    # uncapped one (site/levels.py:utility_capacities); widening treated
+    # it as a number and raised TypeError (Codex review of #708).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities import (
+        SiteUtilities,
+        priced_site_balance,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.site.utility_system import (
+        SiteBalancePeriod,
+    )
+
+    levels = SiteUtilityLevels(
+        levels=(
+            SiteUtilityLevel(
+                name="HPS",
+                kind="hot",
+                t_high=(250.1, 250.1),
+                t_low=(250.0, 250.0),
+                import_price=(40.0, 40.0),
+                import_capacity=(10.0, None),
+            ),
+        ),
+        period_weights=(1.0, 1.0),
+    )
+    solved = SimpleNamespace(
+        site_utilities=SiteUtilities(levels=levels, hot_levels=(0,), cold_levels=()),
+        _site_balance_blocks={
+            n: SiteBalancePeriod(
+                period_idx=n,
+                use=(duty,),
+                generation=(0.0,),
+                imports={0: duty},
+                dumps={},
+                flows={},
+                hot_cost=40.0 * duty,
+                cold_cost=0.0,
+            )
+            for n, duty in enumerate((10.0, 50.0))
+        },
+    )
+
+    balance = priced_site_balance(solved)
+
+    assert balance.operating_cost == pytest.approx(40.0 * 30.0, rel=1e-9)

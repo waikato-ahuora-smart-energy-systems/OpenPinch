@@ -121,13 +121,15 @@ def _within_tolerance(
     solved balance may miss closing by (``BALANCE_TOLERANCE`` of the
     level's largest flow, or of 1 kW): a load a solver tolerance over a
     capped import passes ``balance_misses`` and must be priced too (Codex
-    review of #708)."""
+    review of #708). A period without a cap (``None``) keeps none."""
     widened = []
     for level in levels.levels:
         capacity = level.import_capacity
         if capacity is not None:
             capacity = tuple(
-                cap
+                None
+                if cap is None
+                else cap
                 + BALANCE_TOLERANCE
                 * max(
                     1.0,
