@@ -1083,6 +1083,12 @@ Testing and CI
   PyPI left the version untagged, and a later merge of it would have tagged
   the new commit while PyPI kept the earlier commit's files (review finding
   81, G-CI-7). Re-run the stopped run's failed jobs instead.
+- Five assertions that could not fail now check something: a stream's
+  entropic mean temperature against its hand value (it was compared with
+  itself), the Sun and Smith turbine's zero work at no capacity, the grid
+  and controllability services called for real (fakes asserted on
+  themselves), the quickstart snippet run rather than compiled, and the
+  install smoke reading the installed version (G-CI-8).
 
 - The application's workflow modules no longer import ``PinchProblem``,
   whose accessors call them: ``with_utilities_from`` checks the donor

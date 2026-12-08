@@ -299,7 +299,9 @@ def test_work_models_and_coeff_setter(monkeypatch):
     )
     assert np.isfinite(w_sun)
 
-    predicted_sun_work = (
+    # A turbine with no capacity does no work. The comparison was bound to a
+    # name and only its isfinite asserted (review finding 81, G-CI-8).
+    assert (
         turbine_mod._predict_stage_work(
             model="Sun & Smith (2015)",
             pressure_in=10.0,
@@ -326,7 +328,6 @@ def test_work_models_and_coeff_setter(monkeypatch):
         mech_eff=0.9,
         min_eff=0.5,
     )
-    assert np.isfinite(predicted_sun_work)
 
     w_thm = turbine_mod._work_THM(
         P_in=30.0,
