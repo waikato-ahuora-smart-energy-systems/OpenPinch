@@ -31,6 +31,7 @@ from ...domain.heat_exchanger import HeatExchanger
 from ...domain.heat_exchanger_network import HeatExchangerNetwork
 from ...domain.zone import Zone
 from ..targeting.utilities import _calculate_assigned_utility_duties, is_default_utility
+from .costing import area_cost, utility_cost, weighted_mean
 from .execution.settings import SynthesisWorkflowSettings
 from .prepared_problem import PreparedProblem
 from .results.assembly import (
@@ -376,9 +377,11 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
         load_by_period.append(sum(levels))
         utility_cost_by_period.append(
             sum(
-                _value(utilities[u][1].price, "$/MW/h", period_idx=n)
-                * price_scale
-                * duty
+                utility_cost(
+                    duty,
+                    price=_value(utilities[u][1].price, "$/MW/h", period_idx=n)
+                    * price_scale,
+                )
                 for u, duty in enumerate(levels)
             )
         )
@@ -395,21 +398,21 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
         for u, s in sorted(states, key=lambda pair: (pair[1], pair[0]))
     ]
     weight_sum = float(sum(weights))
-    utility_cost = (
-        sum(w * c for w, c in zip(weights, utility_cost_by_period)) / weight_sum
-    )
+    annual_utility_cost = weighted_mean(weights, utility_cost_by_period)
     capital_cost = float(costing.hx_unit_cost) * capital_scale * len(
         exchangers
-    ) + float(costing.hx_area_coeff) * capital_scale * sum(
-        exchanger.area ** float(costing.hx_area_exp) for exchanger in exchangers
+    ) + area_cost(
+        float(costing.hx_area_coeff) * capital_scale,
+        float(costing.hx_area_exp),
+        (exchanger.area for exchanger in exchangers),
     )
     load = sum(w * q for w, q in zip(weights, load_by_period)) / weight_sum
     kind = "hot" if side.heating else "cold"
     return HeatExchangerNetwork(
         exchangers=tuple(exchangers),
-        objective_value=utility_cost + capital_cost,
-        total_annual_cost=utility_cost + capital_cost,
-        utility_cost=utility_cost,
+        objective_value=annual_utility_cost + capital_cost,
+        total_annual_cost=annual_utility_cost + capital_cost,
+        utility_cost=annual_utility_cost,
         capital_cost=capital_cost,
         summary_metrics={
             "total_units": len(exchangers),

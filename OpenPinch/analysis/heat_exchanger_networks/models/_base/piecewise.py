@@ -78,11 +78,14 @@ def _utility_cost_value(
     *,
     utility: int,
 ) -> float:
-    """Return one utility's exact solved cost for reporting and verification."""
-    duty = max(float(heat_duty), 0.0)
+    """Return one utility's exact solved cost for reporting and verification
+    (``costing.utility_cost``)."""
+    from ...costing import utility_cost
+
     price_attr = "hu_cost_period" if side == "hot" else "cu_cost_period"
+    price = float(getattr(model, price_attr)[period_index][utility])
     if not _utility_is_segmented(model, side, utility):
-        return float(getattr(model, price_attr)[period_index][utility]) * duty
+        return utility_cost(heat_duty, price=price)
 
     from ...solver.piecewise import profile_from_solver_arrays
 
@@ -92,11 +95,14 @@ def _utility_cost_value(
         parent_index=utility,
         period_index=period_index,
     )
-    if duty > profile.total_duty + model.tol:
+    try:
+        return utility_cost(
+            heat_duty, price=price, profile=profile, tolerance=model.tol
+        )
+    except ValueError as exc:
         raise ValueError(
             f"Solved {side} utility duty exceeds its segmented profile capacity."
-        )
-    return profile.cost_at_heat(duty)
+        ) from exc
 
 
 def _update_piecewise_active_segments(model) -> bool:

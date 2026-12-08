@@ -1,0 +1,216 @@
+"""The costing law of a heat exchanger network.
+
+One place for what a network costs a year: each exchanger's unit cost plus
+its area cost (both annualised in the solver arrays), each utility's cost
+from its duty in a period (its segment prices when it is segmented), and the
+period-weighted mean of the periods' utility costs. The models value their
+solved networks with it, and a stored network is priced with it at the
+costing of the call that ranks it: a thermal derivative ranked its seeds at
+the cost they were designed at, a 1,000 h/y seed winning a 4,000 h/y call
+(review finding 41).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from ...domain.enums import HeatExchangerKind
+from ...domain.heat_exchanger_network import HeatExchangerNetwork
+from .solver.arrays import PreparedSolverArrays, annual_cost_scales
+from .solver.piecewise import PiecewiseThermalProfile, profile_from_solver_arrays
+
+__all__ = [
+    "NetworkCosts",
+    "area_cost",
+    "network_costs",
+    "priced_network",
+    "utility_cost",
+    "weighted_mean",
+]
+
+
+# Each exchanger kind's unit cost, area cost coefficient and exponent in the
+# solver arrays (annualised there).
+_CAPITAL_PARAMETERS = {
+    HeatExchangerKind.RECOVERY: ("unit_cost", "A_coeff", "A_exp"),
+    HeatExchangerKind.HOT_UTILITY: ("hu_unit_cost", "hu_coeff", "hu_exp"),
+    HeatExchangerKind.COLD_UTILITY: ("cu_unit_cost", "cu_coeff", "cu_exp"),
+}
+
+
+@dataclass(frozen=True)
+class NetworkCosts:
+    """A network's annual costs ($/y): utilities (with any heat pump's
+    electricity), its exchangers' capital, and its heat pumps' capital."""
+
+    utility_cost: float
+    capital_cost: float
+    heat_pump_capital_cost: float = 0.0
+
+    @property
+    def total_annual_cost(self) -> float:
+        return self.utility_cost + self.capital_cost + self.heat_pump_capital_cost
+
+
+def area_cost(coefficient: float, exponent: float, *area_groups: Iterable[Any]):
+    """``coefficient`` times the sum of each area to ``exponent``.
+
+    The areas may come in several groups (a model's stream-end and staged
+    heaters); each group is summed, then the groups.
+    """
+    return coefficient * sum(
+        sum(area**exponent for area in group) for group in area_groups
+    )
+
+
+def utility_cost(
+    duty: float,
+    *,
+    price: float,
+    profile: PiecewiseThermalProfile | None = None,
+    tolerance: float = 0.0,
+) -> float:
+    """One utility's annual cost for its duty (kW) in a period.
+
+    ``price`` is in $/y per kW; a segmented utility (``profile``) pays its
+    segments' prices up to the duty instead.
+    """
+    duty = max(float(duty), 0.0)
+    if profile is None:
+        return float(price) * duty
+    if duty > profile.total_duty + tolerance:
+        raise ValueError("Utility duty exceeds its segmented profile capacity.")
+    return profile.cost_at_heat(duty)
+
+
+def weighted_mean(
+    weights: Sequence[float],
+    values: Sequence[float],
+    *,
+    total: float | None = None,
+) -> float:
+    """The period-weighted mean of ``values``; ``total`` is the weights' sum
+    when the caller holds it."""
+    if total is None:
+        total = sum(float(weight) for weight in weights)
+    return float(
+        sum(float(weight) * float(value) for weight, value in zip(weights, values))
+        / total
+    )
+
+
+def network_costs(
+    network: HeatExchangerNetwork,
+    arrays: PreparedSolverArrays,
+    costing: Any,
+) -> NetworkCosts:
+    """``network`` priced at the costing ``arrays`` and ``costing`` hold.
+
+    Each exchanger is a unit; recovery, heaters and coolers take their own
+    unit cost and area cost coefficients. Each utility's duty in a period is
+    the sum of its exchangers' duties there. A heat pump machine adds its
+    electricity (its work at ``COSTING_HPR_ELE_PRICE`` over the annual
+    operating time) to the utility cost and its annualised capital to the
+    total, as ``network_with_heat_pumps`` records them.
+    """
+    values = arrays.arrays
+    capital = 0.0
+    for kind, (unit, coefficient, exponent) in _CAPITAL_PARAMETERS.items():
+        exchangers = [e for e in network.exchangers if e.kind == kind]
+        capital += float(values[unit][0]) * len(exchangers)
+        capital += area_cost(
+            float(values[coefficient][0]),
+            float(values[exponent][0]),
+            [float(e.area or 0.0) for e in exchangers],
+        )
+    period_index = arrays.axis_maps["periods"]
+    per_period = [0.0] * len(period_index)
+    for side, kind, axis, name_of in (
+        ("hot", HeatExchangerKind.HOT_UTILITY, "hot_utilities", "source_stream"),
+        ("cold", HeatExchangerKind.COLD_UTILITY, "cold_utilities", "sink_stream"),
+    ):
+        utilities = arrays.axis_maps[axis]
+        duties = np.zeros((len(period_index), len(utilities)))
+        for exchanger in network.exchangers:
+            if exchanger.kind != kind:
+                continue
+            name = getattr(exchanger, name_of)
+            if name not in utilities:
+                raise ValueError(
+                    f"Network utility {name!r} is not a {side} utility of the "
+                    "problem it is priced on."
+                )
+            for state in exchanger.period_states:
+                duties[period_index[state.period_id], utilities[name]] += state.duty
+        prices = values["hu_cost_period" if side == "hot" else "cu_cost_period"]
+        segmented = values.get(f"{side}_utility_parent_segmented")
+        for n in range(len(period_index)):
+            for u in range(len(utilities)):
+                profile = (
+                    profile_from_solver_arrays(
+                        arrays,
+                        side=f"{side}_utility",
+                        parent_index=u,
+                        period_index=n,
+                    )
+                    if segmented is not None and bool(np.asarray(segmented)[u])
+                    else None
+                )
+                per_period[n] += utility_cost(
+                    duties[n, u], price=float(prices[n][u]), profile=profile
+                )
+    utility = weighted_mean(values["period_weights"], per_period)
+    price_scale, capital_scale = annual_cost_scales(costing)
+    machines = network.heat_pumps
+    utility += sum(
+        m.work * float(costing.hpr_ele_price) * price_scale for m in machines
+    )
+    return NetworkCosts(
+        utility_cost=utility,
+        capital_cost=capital,
+        heat_pump_capital_cost=sum(m.capital_cost * capital_scale for m in machines),
+    )
+
+
+def priced_network(
+    network: HeatExchangerNetwork,
+    arrays: PreparedSolverArrays,
+    costing: Any,
+) -> HeatExchangerNetwork:
+    """``network`` with its costs restated at ``arrays`` and ``costing``.
+
+    Its utility, capital and total annual cost and its objective are the
+    law's (``network_costs``); an exchanger that records a capital cost gets
+    its own at the same prices, so the network's capital is still its
+    exchangers' sum.
+    """
+    costs = network_costs(network, arrays, costing)
+    values = arrays.arrays
+    exchangers = []
+    for exchanger in network.exchangers:
+        if exchanger.capital_cost is not None:
+            unit, coefficient, exponent = _CAPITAL_PARAMETERS[exchanger.kind]
+            exchanger = exchanger.model_copy(
+                update={
+                    "capital_cost": float(values[unit][0])
+                    + area_cost(
+                        float(values[coefficient][0]),
+                        float(values[exponent][0]),
+                        [float(exchanger.area or 0.0)],
+                    )
+                }
+            )
+        exchangers.append(exchanger)
+    return network.model_copy(
+        update={
+            "exchangers": tuple(exchangers),
+            "utility_cost": costs.utility_cost,
+            "capital_cost": costs.capital_cost,
+            "total_annual_cost": costs.total_annual_cost,
+            "objective_value": costs.total_annual_cost,
+        }
+    )
