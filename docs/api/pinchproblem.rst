@@ -387,7 +387,10 @@ Class Members
 The members below are those defined on the class itself. The ``target``,
 ``design``, ``plot`` and ``components`` accessors are implemented by internal
 classes and are not expanded here, so their full signatures and defaults are
-not listed on this page.
+not listed on this page. Each of their methods has a docstring: in Python,
+``help(problem.target.carnot_heat_pump)`` shows its signature, its defaults
+(three condensers and two evaporators unless told otherwise) and the general
+method it is a shortcut for.
 
 .. autoclass:: OpenPinch.PinchProblem
    :members:

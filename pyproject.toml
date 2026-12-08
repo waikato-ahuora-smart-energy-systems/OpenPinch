@@ -18,9 +18,8 @@ include = [
   "/pyproject.toml",
   "/OpenPinch",
 ]
-exclude = [
-  "/.gitignore",
-]
+# Hatchling always ships the project's .gitignore in an sdist; an exclude
+# for it had no effect.
 
 [tool.hatch.build.targets.wheel]
 packages = ["OpenPinch"]

@@ -28,8 +28,8 @@ Validation profiles
    :header-rows: 1
 
    * - Change
-     - Lint, unit tests (95% branch coverage), docs, HPR tutorial notebooks, TESPy, build, install smoke
-     - Solver tests (external Couenne and IPOPT solver binaries), unit tests on Python 3.12 and 3.13, floors, performance, install smoke on Windows and macOS
+     - Lint, unit tests (95% branch coverage), solver tests (external Couenne and IPOPT solver binaries), docs, HPR tutorial notebooks, TESPy, build, install smoke
+     - Unit tests on Python 3.12 and 3.13, floors, performance, install smoke on Windows and macOS
      - Version-bump check (the **Version bump** job in ``ci.yml``)
    * - PR into ``develop``
      - yes
@@ -72,8 +72,9 @@ Cutting a release
       uvx bump-my-version bump minor   # or major
 
 3. Open the ``develop`` → ``main`` pull request. Its **Version bump** job
-   fails unless the version is higher than ``main``'s and has no
-   ``v<version>`` tag.
+   fails when the version is below ``main``'s or already has a
+   ``v<version>`` tag. An equal version passes, so a version merged into
+   ``main`` whose release run failed can be released again.
 4. Merge once **CI OK (main)** is green. ``release.yml`` then re-validates the
    merged commit, uploads the wheel and sdist to PyPI with trusted publishing,
    and creates the ``v<version>`` tag and GitHub release with the same files

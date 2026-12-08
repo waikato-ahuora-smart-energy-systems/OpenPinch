@@ -658,14 +658,17 @@ class _RetrofitDesign:
         process-side repiping.
 
         Returns a ``RetrofitHeatPumpTargets``: each target's heat, work,
-        levels and operating cost before and after, each side priced at the
-        utilities the network's heaters (or coolers) use, weighted by their
-        first-period duties, and at ``COSTING_HPR_ELE_PRICE``; the HPR search
-        sizes each heat pump at those same prices, in place of
-        ``COSTING_HPR_PRICE_RATIO_*``; and the gap between
-        them split into the network's (``network_gap``) and the heat
-        pump's (``heat_pump_gap``). The problem's cached design is not
-        changed.
+        levels and operating cost before and after, at ``COSTING_HPR_ELE_PRICE``
+        and, on each side, at the price of the utility the heat pump relieves.
+        The as-piped heat pump is sized first at the blend of the heaters'
+        (or coolers') utility prices, weighted by their first-period duties,
+        then again at the price of the heaters (coolers) its levels reach,
+        dearest first, until the two agree within 1 % (three passes at most);
+        a side it relieves nothing on keeps the blend. The HPR search sizes
+        each heat pump at those prices, in place of
+        ``COSTING_HPR_PRICE_RATIO_*``. The gap between the targets is split
+        into the network's (``network_gap``) and the heat pump's
+        (``heat_pump_gap``). The problem's cached design is not changed.
         """
 
         from ....analysis.heat_exchanger_networks.context import (

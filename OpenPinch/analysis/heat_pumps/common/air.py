@@ -85,7 +85,7 @@ def cooling_water_sink_temperature(args) -> float | None:
 
 @dataclass(frozen=True)
 class CascadeWithAir:
-    """External duties of a heat cascade after free ambient air is used.
+    """External duties of a heat cascade after ambient air is used.
 
     ``Q_ext_top`` is the heat still needed at the top of the cascade and
     ``Q_ext_bottom`` the heat still to be removed at the bottom, after air
@@ -127,7 +127,7 @@ def cascade_with_air(
     utility_bands: Sequence[tuple[float, float]] = (),
     air: bool = True,
 ) -> CascadeWithAir:
-    """Place free ambient air in a feasible cascade and return external duties.
+    """Place ambient air in a feasible cascade and return external duties.
 
     ``T`` descends and ``H_net`` is the heat flowing down through each
     temperature, with ``H_net[0]`` the heat needed at the top and

@@ -36,6 +36,11 @@ Ranked Synthesis
    network = design.network(rank=1)
    grid = design.grid(rank=1)
 
+The default call, ``problem.design.heat_exchanger_network()``, took 5 s on
+``basic_pinch.json`` and 7 s on the four-stream case on an Apple M3 Max
+(14 cores, macOS, Python 3.14) on 2026-12-08; with ``heat_pump="carnot"`` on
+``basic_pinch.json`` it took 511 s (see the heat pump guide).
+
 The design view also exposes ``selected_network``, total recovery, hot and cold
 utility duty, and ``utility(name)``. Serialize the complete result with
 ``design.result.model_dump(mode="json")``.
@@ -1161,8 +1166,12 @@ Heat pump targets
    repiping: each evaporator goes in series with a cooler, each condenser
    with a heater. Each target reports its levels, work and COP, and its hot
    utility, cold utility and operating cost before and after (utility
-   prices and ``COSTING_HPR_ELE_PRICE``; no heat pump capital). The HPR
-   search sizes each heat pump at those same prices, in place of
+   prices and ``COSTING_HPR_ELE_PRICE``; no heat pump capital). Each side
+   is priced at the utility the heat pump relieves: sized first at the
+   duty-weighted blend of the heaters' (or coolers') prices, the as-piped
+   heat pump is sized again at the price of the heaters (coolers) its
+   levels reach, dearest first, until the two agree within 1 % (three
+   passes at most). The HPR search sizes each heat pump at those prices, in place of
    ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` and
    ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``, so a target serves only
    the part of its load that is cheaper from the heat pump than from the

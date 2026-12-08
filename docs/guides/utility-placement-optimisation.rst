@@ -66,7 +66,9 @@ Runnable Workflow
 Run Process-level placement against the ``Almond`` direct GCC with four
 isothermal and zero sensible levels on each side. The small search budget in
 ``search_options`` keeps each call to about a second, as in notebook 19; the
-defaults (500 iterations, 5000 evaluations) take about a minute per call.
+defaults (500 iterations, 5000 evaluations) take about a minute per call
+(``utility_placement(isothermal=2)`` on ``basic_pinch.json`` took 12 s on an
+Apple M3 Max, macOS, Python 3.14, on 2026-12-08).
 With one run and one candidate this example has a single task, so it always
 runs serially. When a larger budget gives several tasks, worker processes are
 used. Under the ``spawn`` and ``forkserver`` start methods (the defaults on
@@ -230,6 +232,9 @@ for three seeds in eight, at 0.288 kW/K against 0.202. The termination
 says how far apart), and ``"complete"`` otherwise. Under ``"runs_disagree"``
 the best placement may still be a local optimum; raise ``run_count`` or
 ``evaluation_limit`` and compare.
+The termination's ``evaluations`` counts the search's evaluations and the
+canonical replay of each candidate it found, which the limit does not cover,
+so it can exceed ``evaluation_limit``.
 
 Interpretation
 --------------

@@ -1051,6 +1051,30 @@ Optimisation
   that on a spawn platform a short batch runs almost wholly in the calling
   process while workers import (G-PRES-18, G-PRES-22).
 
+Documentation
+~~~~~~~~~~~~~
+
+- The heat pump, network synthesis and utility placement guides give the
+  wall times of their default calls, measured on an Apple M3 Max: on
+  ``basic_pinch`` a default Carnot heat pump target takes 84 s, a water
+  vapour compression target of 3 x 2 levels 135 s, and a design with
+  ``heat_pump="carnot"`` 511 s (review finding 80, G-HPC-12).
+- The heat pump fundamentals page charges air as a sink at the cooling
+  water price, as the code does; describes the component capital model in
+  use; and says a CoolProp stage may run transcritical (G-DOCS-6, 7,
+  G-HPC-11). "Hot Pinch" and "Cold Pinch" are documented as shifted
+  temperatures (G-DOCS-8).
+- The core target methods (``direct_heat_integration``, the Carnot,
+  vapour compression, MVR and Brayton methods, the cogeneration models,
+  ``exergy``, ``energy_transfer`` and others) have docstrings stating their
+  defaults (G-DOCS-9).
+- Corrected: the TESPy note on ``basic_pinch`` (water now runs), the
+  ``retrofit_heat_pumps`` pricing (sized again at the prices of the heaters
+  it relieves), the dashboard from plain Python, the placement evaluation
+  count, which solver tests run on a pull request into ``develop``, the
+  version check, and the 0.10.1 date and figures (G-DOCS-5, 11, 12,
+  G-HPT-10, G-CI-12, E-HEN-18, E-PKG-13).
+
 Testing and CI
 ~~~~~~~~~~~~~~
 
@@ -1300,7 +1324,7 @@ Heat pump targeting
   ``HPR_SCREEN_LEVEL_TOLERANCE`` to 0 to screen at the levels only. The
   result reports ``level_tolerance``.
 
-0.10.1 (2026-11-28)
+0.10.1 (2026-11-29)
 -------------------
 
 Results and JSON
@@ -1660,7 +1684,8 @@ Heat exchanger networks
   failed and nothing was refined across the site. Such a network's
   ``method`` is ``"site_pinch_design"``. On the three-process site of 34
   streams, with the evolution made to fail, the design returns two
-  networks in 14 s, at site costs of 7,388,155 and 7,467,152 $/y.
+  networks in 14 s, at site costs of 7,388,155 and 7,467,152 $/y (7,456,448
+  and 7,537,325 with the rest of this release).
 
 Heat pumps and refrigeration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1884,7 +1909,8 @@ Heat pumps and refrigeration
   serve the machine's duties"). A level under a millionth of its side's
   duty is now no stream. On a two-period case of one heater and one
   cooler the step is taken: steam falls from 1,080 kW to none and the
-  retrofit nets 295,313 $/y, where it returned the existing network.
+  retrofit nets 295,313 $/y (294,590 with the rest of this release), where
+  it returned the existing network.
 - A retrofit's ``min_approach_temperature`` reaches its heat pump.
   ``design.retrofit(heat_pump_cycle=..., min_approach_temperature=...)``
   holds every match to the approach, but targeted its heat pump on the
