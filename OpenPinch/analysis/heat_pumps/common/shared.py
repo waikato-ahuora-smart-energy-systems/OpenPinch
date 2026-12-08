@@ -661,6 +661,8 @@ def evaluate_vapour_hpr_result(
         T_evap=state.T_evap,
         dT_subcool=dT_subcool,
         dT_superheat=dT_superheat,
+        dT_ihx_gas_side=state.dT_ihx_gas_side,
+        refrigerants=tuple(args.refrigerant_ls),
         Q_heat=Q_heat,
         Q_cool=Q_cool,
         artifacts=(

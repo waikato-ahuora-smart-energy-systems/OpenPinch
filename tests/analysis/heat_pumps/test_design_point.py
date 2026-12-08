@@ -24,14 +24,19 @@ BASIC_PINCH = "OpenPinch/tutorials/sample_cases/basic_pinch.json"
 
 
 def _streams(collection) -> list[float]:
+    def values(part) -> list[float]:
+        return [
+            float(part.supply_temperature.value),
+            float(part.target_temperature.value),
+            float(part.heat_flow.value),
+            float(part.heat_transfer_coefficient.value),
+        ]
+
     return [
-        float(value)
+        value
         for _key, stream in collection.items()
-        for value in (
-            stream.supply_temperature.value,
-            stream.target_temperature.value,
-            stream.heat_flow.value,
-        )
+        for part in (stream, *(stream.segments if stream.has_segments else ()))
+        for value in values(part)
     ]
 
 
@@ -39,12 +44,29 @@ def _profiles(profiles) -> list[float]:
     return [
         value
         for profile in profiles
+        for part in (profile, *profile.segments)
         for value in (
-            profile.supply_temperature,
-            profile.target_temperature,
-            profile.heat_flow,
+            part.supply_temperature,
+            part.target_temperature,
+            part.heat_flow,
+            part.heat_transfer_coefficient,
         )
     ]
+
+
+def _assert_reproduces(target, performance) -> None:
+    details = target.hpr_details
+    assert performance.work == pytest.approx(float(details.w_net))
+    assert sum(level.duty for level in performance.condensers) == pytest.approx(
+        sum(float(s.heat_flow.value) for _k, s in target.hpr_hot_streams.items())
+    )
+    assert _profiles(performance.condenser_streams) == pytest.approx(
+        _streams(target.hpr_hot_streams)
+    )
+    assert _profiles(performance.evaporator_streams) == pytest.approx(
+        _streams(target.hpr_cold_streams)
+    )
+    assert performance.air_duty == pytest.approx(float(details.Q_amb_hot))
 
 
 def test_a_carnot_target_evaluated_at_its_own_point_reproduces_it():
@@ -79,3 +101,23 @@ def test_a_carnot_target_evaluated_at_its_own_point_reproduces_it():
         _streams(target.hpr_cold_streams)
     )
     assert performance.air_duty == pytest.approx(float(details.Q_amb_hot))
+
+
+def test_a_vapour_compression_target_evaluated_at_its_own_point_reproduces_it():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.vapour_compression_heat_pump(
+        refrigerants=["water"],
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=40,
+    )
+
+    performance = evaluate_design_point(design_point(target))
+
+    _assert_reproduces(target, performance)

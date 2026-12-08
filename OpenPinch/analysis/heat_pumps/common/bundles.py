@@ -207,6 +207,10 @@ class HeatPumpTargetOutputs(BaseModel):
     Q_cond_he: Optional[np.ndarray] = None
     Q_evap_he: Optional[np.ndarray] = None
     dT_subcool: Optional[np.ndarray] = None
+    # The vapour compression stages' internal heat exchanger gas-side
+    # rise and fluids, so the design can be solved again (row 10.10).
+    dT_ihx_gas_side: Optional[np.ndarray] = None
+    refrigerants: tuple[str, ...] | None = None
     dT_superheat: Optional[np.ndarray] = None
     T_comp_out: Optional[np.ndarray] = None
     dT_gc: Optional[np.ndarray] = None
@@ -360,6 +364,10 @@ class HPRBackendResult(BaseModel):
     Q_cond_he: np.ndarray | None = None
     Q_evap_he: np.ndarray | None = None
     dT_subcool: np.ndarray | None = None
+    # The vapour compression stages' internal heat exchanger gas-side
+    # rise and fluids, so the design can be solved again (row 10.10).
+    dT_ihx_gas_side: np.ndarray | None = None
+    refrigerants: tuple[str, ...] | None = None
     dT_superheat: np.ndarray | None = None
     T_comp_out: np.ndarray | None = None
     dT_gc: np.ndarray | None = None
@@ -454,6 +462,8 @@ class HPRBackendResult(BaseModel):
             "Q_cond_he": self.Q_cond_he,
             "Q_evap_he": self.Q_evap_he,
             "dT_subcool": self.dT_subcool,
+            "dT_ihx_gas_side": self.dT_ihx_gas_side,
+            "refrigerants": self.refrigerants,
             "dT_superheat": self.dT_superheat,
             "T_comp_out": self.T_comp_out,
             "dT_gc": self.dT_gc,
