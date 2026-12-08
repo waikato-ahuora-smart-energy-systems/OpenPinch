@@ -4,7 +4,9 @@ Every rejected heat ends at ambient. The coldest cold utility that is not
 refrigeration (its supply above ``ENV_TEMPERATURE``) rejects to ambient and
 its price is the cooling price. Any other cold utility above ambient, steam
 raising included, costs that price: raising steam is not a cost in itself,
-and steam no one uses is vented or condensed on cooling water. Refrigeration
+and steam no one uses is vented or condensed on cooling water. A negative
+price on steam raising is an export credit, which the steam exported earns
+(user, 2026-12-08). Refrigeration
 costs its own price (the work) plus the ambient price on the heat it takes
 and that work, the work per unit of heat being its price over
 ``COSTING_HPR_ELE_PRICE``. Hot utilities keep their own price.
@@ -226,15 +228,38 @@ def test_a_capped_ambient_sink_is_warned():
         PinchProblem(source)._require_prepared_root_zone()
 
 
-def test_a_credit_on_steam_raising_that_is_replaced_is_warned():
-    """A negative price on steam raising was a credit; it is now replaced by
-    the ambient price (steam raised is worth something only where it is
-    used), and the user is told."""
+def test_steam_raised_for_export_earns_its_credit():
+    """A negative price on steam raising is the price a neighbour pays for
+    it, earned on the steam exported (user, 2026-12-08: "Credit is only
+    earned when exporting the utility outside the site ... costed
+    everywhere, net per level"; row 10.3). It was replaced by the ambient
+    price with a warning (decided 2026-11-27). A cold utility alone at its
+    level is all exported; the site balance credits only dumps of raised
+    steam."""
     source = _problem().to_problem_json()
     source["utilities"].append(_utility("LPG", "Cold", 120.0, 120.1, -10.0))
 
-    with pytest.warns(UserWarning, match=r"LPG.*-10.*credit"):
-        PinchProblem(source)._require_prepared_root_zone()
+    root = PinchProblem(source)._require_prepared_root_zone()
+
+    assert _prices(root.cold_utilities)["LPG"] == pytest.approx(-10.0)
+
+
+def test_a_network_design_earns_the_export_credit_too():
+    """Targets and designs agree: synthesis prices the steam a process
+    raises for export at its credit, over the annual operating time."""
+    from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+        problem_to_solver_arrays,
+    )
+
+    source = _problem().to_problem_json()
+    source["utilities"].append(_utility("LPG", "Cold", 120.0, 120.1, -10.0))
+    problem = PinchProblem(source)
+
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    hours = problem.master_zone.config.costing.annual_op_time / 1000.0
+    lpg = arrays.axis_maps["cold_utilities"]["Cold Utility.LPG"]
+    assert arrays.arrays["cu_cost_period"][0][lpg] == pytest.approx(-10.0 * hours)
 
 
 def test_the_ambient_rejector_keeps_its_own_segment_prices():
