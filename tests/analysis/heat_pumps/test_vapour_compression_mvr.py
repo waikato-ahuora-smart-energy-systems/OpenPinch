@@ -700,9 +700,11 @@ def test_mvr_stream_collection_splits_condenser_and_evaporator_profiles():
     assert cond_streams.sum_stream_attribute("heat_flow") == pytest.approx(
         mvr.process_heat,
     )
+    # The streams carry the evaporator duty itself, so they agree to round-off
+    # (1000.000000 kW both); 2 % had no reason (review finding 81, G-CI-10).
     assert evap_streams.sum_stream_attribute("heat_flow") == pytest.approx(
         mvr.Q_evap,
-        rel=2e-2,
+        rel=1e-9,
     )
 
 
@@ -739,9 +741,11 @@ def test_mvr_open_stage_stream_collection_uses_source_profile():
 
     evap_streams = mvr.build_stream_collection(include_cond=False, include_evap=True)
 
+    # The streams carry the evaporator duty itself, so they agree to round-off
+    # (1000.000000 kW both); 2 % had no reason (review finding 81, G-CI-10).
     assert evap_streams.sum_stream_attribute("heat_flow") == pytest.approx(
         mvr.Q_evap,
-        rel=2e-2,
+        rel=1e-9,
     )
 
 

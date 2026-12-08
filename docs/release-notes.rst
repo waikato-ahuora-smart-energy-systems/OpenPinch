@@ -1093,6 +1093,9 @@ Testing and CI
   balance at its root (recovery plus cold utility is the hot streams' duty,
   recovery plus hot utility the cold streams'); it checked only that the
   targets were finite and non-negative (G-CI-9).
+- The MVR evaporator-duty tests compare at round-off (``rel=1e-9``); they
+  allowed 2 % with no reason where the two quantities are the same number
+  (G-CI-10).
 
 - The application's workflow modules no longer import ``PinchProblem``,
   whose accessors call them: ``with_utilities_from`` checks the donor
