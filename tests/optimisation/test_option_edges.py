@@ -148,3 +148,24 @@ def test_constraints_a_polish_cannot_hold_are_warned(local_method):
                 method="dual_annealing",
                 options={"maxfun": 40, "local_method": local_method},
             )
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_cma_es_searches_a_box_of_very_different_widths(seed):
+    # It started isotropic in the box's own units, so with widths 1, 1e3 and
+    # 1e6 it stopped early: 0.090, 0.0012, 0.0064, 0.0001 and 0.42 for seeds
+    # 0 to 4, against 0 on the unit box (G-PRES-21).
+    widths = np.array([1.0, 1e3, 1e6])
+
+    def scaled_sphere(x):
+        return float(np.sum((np.asarray(x) / widths - 0.3) ** 2))
+
+    problem = OptimisationProblem(
+        objective=scaled_sphere, bounds=tuple((0.0, w) for w in widths)
+    )
+
+    result = run_multistart_minimisation(
+        problem, method="cmaes", options={"local_method": None, "seed": seed}
+    )
+
+    assert result.candidates[0].objective < 1e-6

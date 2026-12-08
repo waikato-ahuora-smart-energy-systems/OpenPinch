@@ -1020,6 +1020,11 @@ Optimisation
   ``UserWarning``: only the infeasible candidates are dropped. The sphere
   with ``x0 + x1 >= 2`` returned 1.75 against a best of 0.98 with no word
   for ``None`` (G-PRES-20).
+- CMA-ES starts its search shaped like the box, each coordinate's step a
+  share of its own width. On a box with widths 1, 1e3 and 1e6 it stopped
+  0.09, 0.0012, 0.0064, 0.0001 and 0.42 short for seeds 0 to 4 with no
+  polish; it now reaches below 1e-6 for each. An equal-width box, as the
+  package's own searches use, is searched as before (G-PRES-21).
 
 Testing and CI
 ~~~~~~~~~~~~~~

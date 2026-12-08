@@ -113,9 +113,12 @@ def _run_cma_single(
     step0 = _default_cma_sigma(bounds) if sigma0 is None else float(sigma0)
     sigma = max(step0, 1e-12)
 
-    C = np.eye(n_dim)
+    # The search starts shaped like the box: isotropic in the box's units, a
+    # box with widths 1, 1e3 and 1e6 stopped early (review finding 79). An
+    # equal-width box, the unit box among them, starts isotropic as before.
+    D = _box_shape(lb, ub)
+    C = np.diag(D * D)
     B = np.eye(n_dim)
-    D = np.ones(n_dim)
     pc = np.zeros(n_dim)
     ps = np.zeros(n_dim)
     chi_n = np.sqrt(n_dim) * (1.0 - 1.0 / (4.0 * n_dim) + 1.0 / (21.0 * n_dim * n_dim))
@@ -316,6 +319,17 @@ def _symmetric_eigh(matrix, max_sweeps: int = 50) -> tuple[np.ndarray, np.ndarra
     largest = np.abs(vectors).argmax(axis=0)
     vectors *= np.where(vectors[largest, range(n)] < 0.0, -1.0, 1.0)
     return values, vectors
+
+
+def _box_shape(lb: np.ndarray, ub: np.ndarray) -> np.ndarray:
+    """Each coordinate's width over the mean width, 1 for a fixed or
+    unbounded one: the initial covariance's square-root diagonal."""
+    widths = ub - lb
+    usable = np.isfinite(widths) & (widths > 0)
+    if not usable.any():
+        return np.ones(lb.size)
+    mean_width = float(np.mean(widths[usable]))
+    return np.where(usable, widths / mean_width, 1.0)
 
 
 def _default_cma_sigma(bounds: np.ndarray) -> float:
