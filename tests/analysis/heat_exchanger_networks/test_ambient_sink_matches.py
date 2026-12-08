@@ -1,0 +1,29 @@
+"""The air a condenser rejects to meets the machine's condensers only.
+
+An ambient sink (row 10.7, review finding 38) is the cold stream of the air
+a refrigerator's condenser rejects to. Like the air an evaporator draws on,
+it is not for the process: a process hot stream cooled into it would be
+cooled for free, and no hot utility heats it.
+"""
+
+from __future__ import annotations
+
+from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+    _heat_pump_match_rules,
+)
+
+
+def test_an_ambient_sink_meets_condensers_only():
+    roles = {"HP_H1": "condenser", "HP_AIR": "ambient_sink"}
+
+    forbidden = _heat_pump_match_rules(
+        roles,
+        hot=["HP_H1", "H1"],
+        cold=["HP_AIR", "C1"],
+        hot_utilities=["HU"],
+        cold_utilities=["CU"],
+    )
+
+    assert ("H1", "HP_AIR") in forbidden
+    assert ("HU", "HP_AIR") in forbidden
+    assert ("HP_H1", "HP_AIR") not in forbidden

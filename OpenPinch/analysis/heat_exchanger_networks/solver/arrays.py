@@ -338,18 +338,28 @@ def _heat_pump_match_rules(
     a condenser: its heat is the machine's product. No hot utility may heat
     an evaporator: it is there to take waste heat. An ambient source (the
     air an evaporator draws on) meets evaporators only: it is not heat for
-    the process, nor heat to cool away.
+    the process, nor heat to cool away. An ambient sink (the air a
+    condenser rejects to, row 10.7) meets condensers only: a process stream
+    cooled into it would be cooled for free, and no hot utility heats it.
     """
 
     condensers = [key for key in hot if roles.get(key) == "condenser"]
     evaporators = [key for key in cold if roles.get(key) == "evaporator"]
     air = [key for key in hot if roles.get(key) == "ambient_source"]
+    sinks = [key for key in cold if roles.get(key) == "ambient_sink"]
     others = [key for key in cold if roles.get(key) != "evaporator"]
+    # Process hot streams: the air an evaporator draws on is ruled out of
+    # every non-evaporator above.
+    process_hot = [
+        key for key in hot if roles.get(key) not in ("condenser", "ambient_source")
+    ]
     return (
         [(hot, cold) for hot in condensers for cold in evaporators]
         + [(hot, utility) for hot in condensers + air for utility in cold_utilities]
         + [(utility, cold) for utility in hot_utilities for cold in evaporators]
         + [(hot, cold) for hot in air for cold in others]
+        + [(hot, cold) for hot in process_hot for cold in sinks]
+        + [(utility, cold) for utility in hot_utilities for cold in sinks]
     )
 
 
