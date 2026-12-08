@@ -71,7 +71,10 @@ def build_grid_model(
             )
 
     if network.stage_count is not None:
-        stages = tuple(range(1, network.stage_count + 1))
+        # Every stage an exchanger is in: one beyond stage_count was left off
+        # the diagram (review finding 79).
+        last = max(network.stage_count, max(seen_recovery_stages, default=0))
+        stages = tuple(range(1, last + 1))
     else:
         stages = tuple(sorted(seen_recovery_stages)) or (1,)
 

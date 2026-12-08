@@ -760,6 +760,10 @@ Exergy targeting
 Dashboard and grid diagram
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- The grid diagram draws a recovery exchanger in a stage beyond the
+  network's ``stage_count``; it was left off, so a network of 900 kW drew
+  600 (review finding 79, G-PRES-11).
+
 - Graph coordinates keep five significant figures of their curve's largest
   value, and at least two decimals (review finding 63). They were rounded
   to 0.01 whatever the scale, so a bench-scale case in kW (targets of 0.003
