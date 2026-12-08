@@ -101,3 +101,10 @@ def test_a_boolean_is_not_a_number(t_supply):
 
     with pytest.raises(ValueError, match="boolean"):
         PinchProblem(payload)
+
+
+def test_the_weighted_average_period_id_is_reserved():
+    # A period of that id gave two summary rows with one Period ID, one a
+    # real period and one the average (G-APP-14).
+    with pytest.raises(ValueError, match="'weighted_average' is reserved"):
+        PinchProblem(_payload(PROBLEM_PERIOD_IDS=["base", "weighted_average"]))

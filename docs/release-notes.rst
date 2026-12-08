@@ -806,6 +806,9 @@ Input
 - A boolean given where a number is read (``t_supply: true``, or
   ``{"value": true}``) is refused. It was read as 1.0, which turned a hot
   stream into a cold one (G-APP-13).
+- The period id ``weighted_average`` is refused in ``PROBLEM_PERIOD_IDS``:
+  the summary's period-weighted row carries it, so a period of that id gave
+  two rows with one id (G-APP-14).
 - Renaming a problem to a name with a dot gives the root zone the name a
   rebuild gives it, dots as dashes: ``"Plant v1.2"`` is ``"Plant v1-2"`` at
   once, not only after the next ``update_options`` (G-APP-10).

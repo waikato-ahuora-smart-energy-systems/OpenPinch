@@ -702,6 +702,10 @@ def _validate_configuration_options(
     return validated
 
 
+# The period id of the period-weighted summary row.
+RESERVED_PERIOD_ID = "weighted_average"
+
+
 def _validate_period_options(options: dict) -> None:
     """Require unique, non-empty period ids and one weight or one per period."""
     period_ids = [str(item) for item in options["PROBLEM_PERIOD_IDS"]]
@@ -709,6 +713,13 @@ def _validate_period_options(options: dict) -> None:
         raise ValueError("PROBLEM_PERIOD_IDS must list at least one period.")
     if any(not period_id.strip() for period_id in period_ids):
         raise ValueError("PROBLEM_PERIOD_IDS must not contain empty ids.")
+    if RESERVED_PERIOD_ID in period_ids:
+        # The summary's period-weighted row carries that id (review finding
+        # 78).
+        raise ValueError(
+            f"PROBLEM_PERIOD_IDS: {RESERVED_PERIOD_ID!r} is reserved for the "
+            "period-weighted summary row; rename that period."
+        )
     duplicates = sorted({item for item in period_ids if period_ids.count(item) > 1})
     if duplicates:
         raise ValueError(
