@@ -163,8 +163,18 @@ class HeatExchangerNetworkDesignView:
         return self._total_duty(HeatExchangerKind.COLD_UTILITY)
 
     def _site_balance(self):
-        """The selected network's site utility balance, or None."""
-        return (self.selected_network.source_metadata or {}).get("site_utility_balance")
+        """The selected network's site utility balance, or None.
+
+        A network reloaded from JSON holds it as a dict.
+        """
+        from ....contracts.synthesis.site import UtilitySystemBalance
+
+        balance = (self.selected_network.source_metadata or {}).get(
+            "site_utility_balance"
+        )
+        if balance is None or isinstance(balance, UtilitySystemBalance):
+            return balance
+        return UtilitySystemBalance.model_validate(balance)
 
     def _total_duty(self, kind) -> float:
         """The selected network's duty of ``kind`` (kW): over several

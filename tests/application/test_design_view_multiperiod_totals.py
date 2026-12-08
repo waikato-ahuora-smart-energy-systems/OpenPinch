@@ -136,3 +136,32 @@ def test_a_site_networks_utility_totals_are_its_net_import_and_dump():
     assert view.total_cold_utility == pytest.approx(0.75 * 80.0)
     assert view.gross_hot_utility == pytest.approx(0.75 * 100.0 + 0.25 * 400.0)
     assert view.gross_cold_utility == pytest.approx(0.75 * 200.0)
+
+
+def test_a_reloaded_site_networks_utility_totals_read_its_balance():
+    # Reloaded from JSON the balance is a dict in source_metadata, so the
+    # totals raised AttributeError (Codex review of #698).
+    from OpenPinch.contracts.synthesis.site import UtilitySystemBalance
+
+    balance = UtilitySystemBalance(
+        balances=(),
+        period_costs=(0.0, 0.0),
+        operating_cost=0.0,
+        hot_utility=(0.0, 248.0),
+        cold_utility=(80.0, 0.0),
+    )
+    network = _two_period_network()
+    network = network.model_copy(
+        update={
+            "source_metadata": network.source_metadata
+            | {"site_utility_balance": balance}
+        }
+    )
+    reloaded = HeatExchangerNetwork.model_validate_json(network.model_dump_json())
+    view = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=reloaded),
+        period_weights={"base": 0.75, "peak": 0.25},
+    )
+
+    assert view.total_hot_utility == pytest.approx(0.25 * 248.0)
+    assert view.total_cold_utility == pytest.approx(0.75 * 80.0)
