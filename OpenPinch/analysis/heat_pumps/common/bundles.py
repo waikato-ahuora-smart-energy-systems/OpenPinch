@@ -103,6 +103,9 @@ class HeatPumpTargetInputs(BaseModel):
     # An installed machine's running stages keep at least this share of their
     # design (installed) pressure ratio.
     turndown_pressure_ratio: float = 0.0
+    # A shared machine's outer size search: resized machines tried after the
+    # peak one (0 keeps the peak machine).
+    size_search_evaluations: int = 0
     # Capital costing: overall heat transfer coefficients (W/m2K) by the heat
     # pump side's phase, the ambient air side's (in series with the heat pump
     # side's), and the process streams' own approach (K).

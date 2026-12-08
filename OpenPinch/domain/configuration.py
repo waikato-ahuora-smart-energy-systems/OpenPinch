@@ -257,6 +257,7 @@ class HprConfig:
     enforce_heating_duty: bool
     turndown_duty: float
     turndown_pressure_ratio: float
+    size_search_evaluations: int
     u_two_phase: float
     u_liquid: float
     u_gas: float

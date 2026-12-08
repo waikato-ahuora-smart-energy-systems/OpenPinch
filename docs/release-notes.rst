@@ -617,6 +617,19 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A shared multiperiod heat pump target resizes its installed machine from
+  the peak each period's own design needs, where a resized machine costs
+  less over the year: a search on a multiplier of each size (each
+  compressor's volume flow and shaft power and each exchanger's area for
+  vapour compression; each level's duty and the work for Carnot), within
+  0 to 1.5 times the peak, coordinate by coordinate. It is on by default
+  with ``HPR_SIZE_SEARCH_EVALUATIONS`` trials (24; 0 keeps the peak
+  machine). Each trial re-operates every period with a small search (20
+  evaluations, one restart), so it adds little: on the crude preheat train
+  Carnot 1x1 took 95.3 s against 94.6 s and vapour compression 1x1 (water)
+  1,230 s against 1,079 s, neither finding a cheaper machine there. It
+  never returns a dearer year than the peak machine (review finding 34,
+  row 10.6).
 - A shared multiperiod Carnot target is one machine, designed and
   operated, as vapour compression is: each level's peak duty and the peak
   work are installed, and each period runs within those sizes, every

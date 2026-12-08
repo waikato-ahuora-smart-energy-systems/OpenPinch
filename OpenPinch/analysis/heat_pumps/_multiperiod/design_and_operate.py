@@ -9,6 +9,7 @@ its sizes (``operate_installed_machine``).
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -30,6 +31,7 @@ from ..optimisation_adapter import (
 )
 from .aggregation import _as_idle_period, _with_installed_capital, selected_period_case
 from .operation import operate_installed_machine
+from .size_search import search_sizes, trial_args
 
 __all__ = ["design_and_operate"]
 
@@ -72,35 +74,63 @@ def design_and_operate(
     ]
     if not sized:
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    machines = tuple(installed_machine(periods) for periods in zip(*sized))
+    peak = tuple(installed_machine(periods) for periods in zip(*sized))
     points = [point for point, _ in alone]
-    operated = [
-        operate_installed_machine(
-            machines,
-            objective=f_obj,
-            initial_points=_starts(index, points, x0_ls),
-            bounds=bnds,
-            args=case.args,
-        )
-        for index, case in enumerate(cases)
-    ]
-    if not any(operation.success for operation in operated):
-        # A machine no period can run is no heat pump.
-        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
     off = [
         _off_point(point, bnds, case.args, idle_point)
         for point, case in zip(points, cases, strict=True)
     ]
-    outputs = {
-        str(case.period_id): _or_idle(operation, f_obj, point, case.args)
-        for case, operation, point in zip(cases, operated, off, strict=True)
-    }
-    weighted, objective = aggregate_hpr_period_results(
-        outputs, weights, idle_weight=args.idle_period_weight
-    )
-    weighted, objective = _priced_on(
-        machines, weighted, objective, [result for _, result in alone]
-    )
+    own = [result for _, result in alone]
+
+    def year(machines, trial: bool = False):
+        """Every period run on ``machines`` or idle where none fits, and the
+        year priced on the machines installed."""
+        operated = [
+            operate_installed_machine(
+                machines,
+                objective=f_obj,
+                initial_points=_starts(index, points, x0_ls),
+                bounds=bnds,
+                # A trial re-operates with a small search (row 10.6).
+                args=trial_args(case.args) if trial else case.args,
+            )
+            for index, case in enumerate(cases)
+        ]
+        outputs = {
+            str(case.period_id): _or_idle(operation, f_obj, point, case.args)
+            for case, operation, point in zip(cases, operated, off, strict=True)
+        }
+        weighted, objective = aggregate_hpr_period_results(
+            outputs, weights, idle_weight=args.idle_period_weight
+        )
+        weighted, objective = _priced_on(machines, weighted, objective, own)
+        return operated, outputs, weighted, objective
+
+    operated, outputs, weighted, objective = year(peak)
+    if not any(operation.success for operation in operated):
+        # A machine no period can run is no heat pump.
+        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+    # Resize from the peak machine; a machine is kept only for a cheaper year
+    # (row 10.6).
+    tried = {}
+
+    def resized_year(multipliers):
+        result = year(_scaled(peak, multipliers), trial=True)
+        if not any(operation.success for operation in result[0]):
+            # A machine no period can run is no heat pump.
+            return float("inf")
+        tried[multipliers] = result
+        return result[3]
+
+    budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)
+    machines = peak
+    if budget > 0:
+        multipliers, _ = search_sizes(
+            resized_year, _size_count(peak), start_cost=objective, budget=budget
+        )
+        if multipliers in tried:
+            machines = _scaled(peak, multipliers)
+            operated, outputs, weighted, objective = tried[multipliers]
     _, without = aggregate_hpr_period_results(
         {
             str(case.period_id): _idle(f_obj, point, case.args)
@@ -142,6 +172,36 @@ def design_and_operate(
             for result in [*(result for _, result in alone), *operated]
         ),
     )
+
+
+def _size_count(machines: Sequence[MachineComponents]) -> int:
+    """The installed machines' sizes: each compressor's volume flow and shaft
+    power, then each exchanger's area, machine by machine."""
+    return sum(
+        2 * len(machine.compressors) + len(machine.exchanger_areas)
+        for machine in machines
+    )
+
+
+def _scaled(
+    machines: Sequence[MachineComponents], multipliers
+) -> tuple[MachineComponents, ...]:
+    """``machines`` with each size times its multiplier, in ``_size_count``'s
+    order; a compressor's design pressure ratio is kept."""
+    factors = iter(multipliers)
+    scaled = []
+    for machine in machines:
+        compressors = tuple(
+            dataclasses.replace(
+                compressor,
+                volume_flow=compressor.volume_flow * next(factors),
+                shaft_power=compressor.shaft_power * next(factors),
+            )
+            for compressor in machine.compressors
+        )
+        areas = tuple(area * next(factors) for area in machine.exchanger_areas)
+        scaled.append(MachineComponents(compressors=compressors, exchanger_areas=areas))
+    return tuple(scaled)
 
 
 def _priced_on(
