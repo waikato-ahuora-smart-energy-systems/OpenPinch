@@ -7,6 +7,12 @@ Unreleased
 Utility placement
 ~~~~~~~~~~~~~~~~~
 
+- After a multiperiod placement the returned case shows its first period
+  by default, as a plain problem does, whatever order ``period_ids`` was
+  given in. It showed whichever period the caller listed last: ``peak``
+  for ``[turndown, base, peak]``, ``base`` for ``[peak, turndown, base]``
+  (review finding 78, E-PKG-9).
+
 - Entropy generation is reported on the process streams at every scope.
   At Total Site scope it was integrated over the pocket-free net load at
   shifted temperatures: ``basic_pinch`` with two isothermal levels gave
