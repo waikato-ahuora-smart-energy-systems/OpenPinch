@@ -15,7 +15,7 @@ import pandas as pd
 
 from ...contracts.report_units import split_report_value
 from .excel_text import write_text_as_plain_strings
-from .problem_table import problem_table_frame
+from .problem_table import problem_table_frame, problem_table_unit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -419,7 +419,8 @@ def _write_problem_tables(
                 ("Real", getattr(target, "pt_real", None)),
             )
             for kind, table in table_specs:
-                df = problem_table_frame(table, round_decimals=2)
+                # Unrounded: two decimals moved small values by more than 5 %.
+                df = problem_table_frame(table)
                 if df.empty:
                     continue
                 sheet_name = _unique_sheet_name(
@@ -436,6 +437,10 @@ def _write_problem_tables(
                 )
                 ws = writer.sheets[sheet_name]
                 ws["A1"] = f"{target.name} ({kind})"
+                # The tables are kept in kW and degC whatever the Summary's
+                # units: each column says which (review finding 79).
+                for column, name in enumerate(df.columns, start=1):
+                    ws.cell(row=2, column=column, value=problem_table_unit(name))
                 _autosize_columns(df, ws, start_col=1, header_row=3)
 
 

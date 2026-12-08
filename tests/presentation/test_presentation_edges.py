@@ -39,3 +39,54 @@ def test_a_recovery_exchanger_beyond_the_stage_count_is_drawn():
 
     assert model.stages == (1, 2)
     assert sum(match.duty for match in model.recovery_matches) == 900.0
+
+
+def test_a_problem_table_sheet_names_its_units(tmp_path):
+    # The sheets carried no units, and stayed in kW and degC whatever the
+    # Summary used (G-PRES-12).
+    import openpyxl
+
+    from OpenPinch import PinchProblem
+
+    problem = PinchProblem("basic_pinch.json")
+    problem.target.direct_heat_integration()
+    workbook = openpyxl.load_workbook(
+        problem.export_excel(tmp_path / "out.xlsx"), data_only=True
+    )
+    sheet = next(workbook[name] for name in workbook.sheetnames if "(Shifted)" in name)
+
+    headers = [cell.value for cell in sheet[3]]
+    units = dict(zip(headers, (cell.value for cell in sheet[2]), strict=True))
+    assert units["T"] == "degC"
+    assert units["ΔT"] == "K"
+    assert units["ΣCP(hot)"] == "kW/K"
+    assert units["H(net)"] == "kW"
+
+
+def test_a_problem_table_sheet_keeps_full_precision(tmp_path):
+    # Two-decimal rounding moved small CP and heat-flow values by more than
+    # 5 % (G-PRES-12).
+    import openpyxl
+    import pytest
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.presentation.reporting.problem_table import problem_table_frame
+
+    problem = PinchProblem("basic_pinch.json")
+    problem.target.direct_heat_integration()
+    workbook = openpyxl.load_workbook(
+        problem.export_excel(tmp_path / "out.xlsx"), data_only=True
+    )
+    zone = problem.master_zone
+    target = next(iter(zone.targets.values()))
+    sheet = next(
+        workbook[title]
+        for title in workbook.sheetnames
+        if title.startswith(f"{zone.name} - ") and title.endswith("(Shifted)")
+    )
+
+    headers = [cell.value for cell in sheet[3]]
+    column = headers.index("H(net)")
+    written = [row[column].value for row in sheet.iter_rows(min_row=4)]
+    expected = list(problem_table_frame(target.pt)["H(net)"])
+    assert written == pytest.approx(expected, abs=1e-9)
