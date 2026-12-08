@@ -89,3 +89,81 @@ def test_a_shared_machines_condenser_air_carries_each_periods_duty():
     (each,) = found["ambient_sink"].values()
     assert [float(s.heat_flow.value) for s in each] == [120.0, 300.0]
     assert [float(s.supply_temperature.value) for s in each] == [59.99, 59.99]
+
+
+def test_a_design_case_can_hold_a_refrigerator():
+    from OpenPinch.application.workflows.heat_pump_design import (
+        heat_pump_design_case,
+    )
+
+    problem = PinchProblem(
+        "OpenPinch/tutorials/sample_cases/basic_pinch.json", project_name="Air"
+    )
+    problem.update_options({"HPR_AMBIENT_AIR_ENABLED": True, "ENV_TEMPERATURE": 60.0})
+
+    run = heat_pump_design_case(
+        problem,
+        1.0,
+        duty="refrigeration",
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 1, "iterations": 20, "evaluations": 50},
+        # The case's own prices, which a design otherwise draws the ratios
+        # from, make no refrigerator worth its work on basic_pinch.
+        options={
+            "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0,
+            "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 1.0,
+        },
+        machine="R1",
+    )
+
+    assert run.target.type == "Direct Refrigeration"
+    marks = [
+        record["heat_pump"]
+        for record in run.case.to_problem_json()["streams"]
+        if record.get("heat_pump")
+    ]
+    assert {mark["duty"] for mark in marks} == {"refrigeration"}
+
+
+def test_a_design_case_refuses_a_refrigerator_on_the_utility_system():
+    from OpenPinch.application.workflows.heat_pump_design import (
+        heat_pump_design_case,
+    )
+
+    problem = PinchProblem(
+        "OpenPinch/tutorials/sample_cases/basic_pinch.json", project_name="Air"
+    )
+
+    with pytest.raises(ValueError, match="refrigerator.*on the process"):
+        heat_pump_design_case(problem, 1.0, duty="refrigeration", placement="utility")
+
+
+def test_a_designs_heat_pump_argument_takes_a_duty():
+    from OpenPinch.application.workflows.heat_pump_design import heat_pump_request
+
+    request = heat_pump_request({"cycle": "carnot", "duty": "refrigeration"})
+
+    assert request == {"cycle": "carnot", "duty": "refrigeration"}
+
+
+def test_a_refrigerator_is_tried_at_the_kinks_of_the_cooling_profile():
+    # Without a load a design tries each logical load fraction; a
+    # refrigerator's are the refrigeration source profile's, not the heat
+    # pump sink profile's.
+    from OpenPinch.application.workflows.heat_pump_design import _load_fractions
+
+    problem = PinchProblem(
+        "OpenPinch/tutorials/sample_cases/basic_pinch.json", project_name="Air"
+    )
+    cooling = sorted(
+        {
+            round(float(fraction), 6)
+            for result in problem.target.all_periods.hpr_load_kinks(
+                is_refrigeration=True
+            ).values()
+            for fraction in result.logical_load_fractions
+        }
+    )
+
+    assert _load_fractions(problem, refrigeration=True) == cooling
+    assert _load_fractions(problem) != cooling
