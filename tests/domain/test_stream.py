@@ -341,8 +341,10 @@ def test_stream_descriptive_properties_and_setters_cover_public_surface():
     assert stream.maximum_temperature.value == pytest.approx(70.0)
     assert stream.shifted_minimum_temperature.value == pytest.approx(26.0)
     assert stream.shifted_maximum_temperature.value == pytest.approx(76.0)
-    assert stream.entropic_mean_temperature.value == pytest.approx(
-        stream.entropic_mean_temperature.value
+    # 20 to 70 degC: 50 / ln(343.15 / 293.15) K. It compared the attribute
+    # with itself (review finding 81, G-CI-8).
+    assert float(stream.entropic_mean_temperature.to("degC").value) == pytest.approx(
+        44.34409088028622, rel=1e-9
     )
     assert stream.supply_pressure.value == pytest.approx(120.0)
     assert stream.target_pressure.value == pytest.approx(100.0)

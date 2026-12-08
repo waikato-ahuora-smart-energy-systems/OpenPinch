@@ -1078,6 +1078,31 @@ Documentation
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- Release planning, and the pull request's Version bump check, refuse a
+  version that is on PyPI with no tag or release. A run that stopped after
+  PyPI left the version untagged, and a later merge of it would have tagged
+  the new commit while PyPI kept the earlier commit's files (review finding
+  81, G-CI-7). Re-run the stopped run's failed jobs instead. Only a 404
+  from PyPI counts as absent; any other failed lookup stops the check.
+- Five assertions that could not fail now check something: a stream's
+  entropic mean temperature against its hand value (it was compared with
+  itself), the Sun and Smith turbine's zero work at no capacity, the grid
+  and controllability services called for real (fakes asserted on
+  themselves), the quickstart snippet run rather than compiled, and the
+  install smoke reading the installed version (G-CI-8).
+- The test over the 54 shipped literature cases checks each case's energy
+  balance at its root (recovery plus cold utility is the hot streams' duty,
+  recovery plus hot utility the cold streams'); it checked only that the
+  targets were finite and non-negative (G-CI-9).
+- The MVR evaporator-duty tests compare at round-off (``rel=1e-9``); they
+  allowed 2 % with no reason where the two quantities are the same number
+  (G-CI-10).
+- The counter-flow ``HX_NTU`` and ``CalcAreaUE`` are checked against hand
+  values; their tests checked only signs, so a wrong ``1/(1+c)`` or the
+  process CP for Cmin passed (G-CI-11).
+- The multiperiod heat-recovery property tests draw a cold stream idle in
+  one period (zero duty), which their strategy never generated (G-CI-12).
+
 - The application's workflow modules no longer import ``PinchProblem``,
   whose accessors call them: ``with_utilities_from`` checks the donor
   against the receiver's own class, utility placement builds its cases as

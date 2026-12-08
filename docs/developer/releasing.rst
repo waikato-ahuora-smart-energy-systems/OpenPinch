@@ -107,8 +107,13 @@ never be replaced; if its files are wrong, bump the version and release again.
 Release planning on ``main`` refuses to publish, and fails the run, when:
 
 - the version is lower than an existing ``vX.Y.Z`` tag (for example, a stale
-  pull request merged after a newer release), or
-- ``v<version>`` already exists on a different commit.
+  pull request merged after a newer release),
+- ``v<version>`` already exists on a different commit, or
+- the version is on PyPI with no tag or release: an earlier run stopped after
+  PyPI, and tagging this commit would pair the earlier commit's PyPI files
+  with this commit's GitHub release. Re-run that earlier run's failed jobs
+  instead. The pull request's **Version bump** check refuses such a version
+  too.
 
 Bump the version above the latest release and merge again.
 
