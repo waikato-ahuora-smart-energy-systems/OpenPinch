@@ -179,3 +179,28 @@ def test_streams_of_one_name_keep_their_own_values_in_the_csv(tmp_path):
         supplies = [float(row["t_supply"]) for row in csv.DictReader(handle)]
 
     assert sorted(supplies) == [150.0, 180.0]
+
+
+def test_a_collection_of_several_periods_exports_a_row_per_period(tmp_path):
+    # Scalar streams in a collection of two periods wrote one row each and no
+    # period_id (Codex review of #702).
+    import csv
+
+    from OpenPinch.domain.stream import Stream
+    from OpenPinch.domain.stream_collection import StreamCollection
+    from OpenPinch.presentation.reporting.stream_collection import (
+        export_stream_collection,
+    )
+
+    streams = StreamCollection()
+    streams.add(
+        Stream(name="H", supply_temperature=150, target_temperature=100, heat_flow=1)
+    )
+    streams.set_period_context(period_ids={"lo": 0, "hi": 1}, weights=[0.5, 0.5])
+
+    path = export_stream_collection(streams, "streams", output_dir=tmp_path)
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+
+    assert [row["period_id"] for row in rows] == ["lo", "hi"]
+    assert [float(row["t_supply"]) for row in rows] == [150.0, 150.0]

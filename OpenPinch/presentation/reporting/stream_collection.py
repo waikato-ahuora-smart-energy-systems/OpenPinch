@@ -40,10 +40,13 @@ def export_stream_collection(
     # finding 79): magnitudes only, in fixed units.
     # One entry per stream, in order: two streams may share a name.
     values = [_magnitudes(stream) for stream in ordered_streams]
+    # The collection's periods count too: scalar streams in a collection of
+    # several periods are written once per period (Codex review of #702).
     periods = max(
         (len(series) for row in values for series in row.values()),
         default=1,
     )
+    periods = max(periods, len(streams.period_ids or ()))
     period_ids = [str(item) for item in (streams.period_ids or range(periods))]
     with output_path.open("w", newline="", encoding="utf-8") as csvfile:
         writer = csv.writer(csvfile)
