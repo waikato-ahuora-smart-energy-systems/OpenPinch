@@ -73,7 +73,7 @@ __all__ = [
     "condensing_temperature_search_range",
     "cycle_limits",
     "floor_stage_evaporating_temperatures",
-    "limit_cascade_pressure_ratios",
+    "fit_cascade_stage_limits",
     "limit_parallel_pressure_ratios",
     "calc_simulated_hpr_annualized_costs",
     "hpr_penalty_cost_scale",
@@ -986,37 +986,157 @@ def limit_parallel_pressure_ratios(
     return limited
 
 
-def limit_cascade_pressure_ratios(
+# Keeps a warm start's stage strictly inside a pressure ceiling or the ratio
+# limit through the degC to K round trip and the cycle's own state solves.
+STAGE_LIMIT_MARGIN_K = 1e-3
+
+
+def _saturation_temperature(refrigerant: str, pressure: float, quality: float) -> float:
+    """Return the saturation temperature (degC) at ``pressure``, NaN where none."""
+    state = build_coolprop_abstract_state(refrigerant)
+    try:
+        if pressure >= critical_point(refrigerant)[1]:
+            return np.nan
+        state.update(_coolprop.PQ_INPUTS, pressure, quality)
+    except ValueError:
+        return np.nan
+    return float(state.T()) - 273.15
+
+
+def _saturation_pressure(refrigerant: str, T: float, quality: float) -> float:
+    """Return the saturation pressure (Pa) at ``T`` (degC), NaN where none."""
+    state = build_coolprop_abstract_state(refrigerant)
+    try:
+        state.update(_coolprop.QT_INPUTS, quality, T + 273.15)
+    except ValueError:
+        return np.nan
+    return float(state.p())
+
+
+def _discharge_ceiling(refrigerant: str, args: HeatPumpTargetInputs) -> float:
+    """Return the hottest condensing temperature within the discharge limit.
+
+    ``inf`` when there is no limit, or when it is at or above the critical
+    pressure (the stage runs transcritical, capped elsewhere).
+    """
+    limits = cycle_limits(args)
+    is_co2 = build_coolprop_abstract_state(refrigerant).fluid_names() == [
+        "CarbonDioxide"
+    ]
+    limit = (
+        limits.max_discharge_pressure_co2
+        if is_co2 and limits.max_discharge_pressure_co2 is not None
+        else limits.max_discharge_pressure
+    )
+    if limit is None:
+        return np.inf
+    ceiling = _saturation_temperature(refrigerant, float(limit), 0.0)
+    return ceiling - STAGE_LIMIT_MARGIN_K if np.isfinite(ceiling) else np.inf
+
+
+def _suction_floor(refrigerant: str, args: HeatPumpTargetInputs) -> float:
+    """Return the coldest evaporating temperature within the suction limit."""
+    limit = cycle_limits(args).min_suction_pressure
+    if limit is None:
+        return -np.inf
+    floor = _saturation_temperature(refrigerant, float(limit), 1.0)
+    return floor + STAGE_LIMIT_MARGIN_K if np.isfinite(floor) else -np.inf
+
+
+def _hottest_condenser_within_pressure_ratio(
+    refrigerant: str,
+    T_evap: float,
+    max_ratio: float | None,
+) -> float:
+    """Return the condensing temperature (degC) ``max_ratio`` above ``T_evap``.
+
+    ``inf`` with no limit, no evaporating state, or a high pressure at or
+    above the critical point (the critical cap holds the stage there).
+    """
+    if max_ratio is None or not np.isfinite(T_evap):
+        return np.inf
+    p_lo = _saturation_pressure(refrigerant, T_evap, 1.0)
+    if not np.isfinite(p_lo):
+        return np.inf
+    T_cond = _saturation_temperature(refrigerant, p_lo * max_ratio, 0.0)
+    return T_cond - STAGE_LIMIT_MARGIN_K if np.isfinite(T_cond) else np.inf
+
+
+def fit_cascade_stage_limits(
     T_cond: np.ndarray,
     T_evap: np.ndarray,
     args: HeatPumpTargetInputs,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Raise a cascade's lower levels until every stage is within the limit.
+    """Move a cascade's levels until every stage is inside its fluid's limits.
 
     The levels run hottest first through ``T_cond`` then ``T_evap``, and stage
     ``i`` with ``args.refrigerant_ls[i]`` lifts from level ``i + 1`` to level
-    ``i``. Working from the top lets each raised level set the stage below it.
-    Used to place the warm start within the limit, which the search penalises.
+    ``i``. A stage condensing at an evaporator level sits ``dt_cascade_hx``
+    above it; one evaporating below a condenser level sits that far below it.
+    The limits are those the cycle penalises: the discharge pressure, the
+    suction pressure, the pressure ratio and the minimum lift.
+
+    From the bottom up, each level is capped at the hottest its stage can
+    condense at, within the discharge limit and within the pressure ratio of
+    the hottest level below it; from the top down, each lower level is then
+    lowered to keep the minimum lift and raised to meet the pressure ratio and
+    the suction limit. Used to place the warm start inside the limits: a
+    stage over one is penalised by its condenser duty, so a start with every
+    loaded stage over one leaves the search nowhere to start (review
+    finding 7, where the warm start of ``basic_pinch`` put two ammonia stages
+    at 130 degC, over the 60 bar discharge limit).
     """
     T_cond = np.asarray(T_cond, dtype=float)
     T_evap = np.asarray(T_evap, dtype=float)
-    max_ratio = _pressure_ratio_limit(args)
-    if max_ratio is None:
+    if getattr(args, "simulation_backend", "coolprop") == "tespy":
         return T_cond, T_evap
-    refrigerants = args.refrigerant_ls
+    refrigerants = list(getattr(args, "refrigerant_ls", None) or [])
+    if not refrigerants:
+        return T_cond, T_evap
+    max_ratio = _pressure_ratio_limit(args)
+    min_lift = cycle_limits(args).min_lift
     dt_hx = float(getattr(args, "dt_cascade_hx", 0.0))
     n_cond = T_cond.size
     levels = np.concatenate([T_cond, T_evap])
-    for stage in range(levels.size - 1):
-        # A cascade exchanger's temperature difference sits between the stages.
-        stage_T_cond = levels[stage] + (dt_hx if stage >= n_cond else 0.0)
-        floor = _coldest_evaporator_within_pressure_ratio(
-            refrigerants[min(stage, len(refrigerants) - 1)],
-            float(stage_T_cond),
-            max_ratio,
+    n_stages = levels.size - 1
+
+    def fluid(stage: int) -> str:
+        return refrigerants[min(stage, len(refrigerants) - 1)]
+
+    def above(stage: int) -> float:
+        # A stage's condensing temperature over its upper level.
+        return dt_hx if stage >= n_cond else 0.0
+
+    def below(stage: int) -> float:
+        # A stage's evaporating temperature under its lower level.
+        return dt_hx if stage + 1 < n_cond else 0.0
+
+    ceilings = np.full(levels.shape, np.inf)
+    for stage in range(n_stages - 1, -1, -1):
+        hottest = min(
+            _discharge_ceiling(fluid(stage), args),
+            _hottest_condenser_within_pressure_ratio(
+                fluid(stage), ceilings[stage + 1] - below(stage), max_ratio
+            ),
         )
+        ceilings[stage] = hottest - above(stage)
+    levels = np.minimum(levels, ceilings)
+    for index in range(1, levels.size):
+        levels[index] = min(levels[index], levels[index - 1])
+
+    for stage in range(n_stages):
+        stage_T_cond = levels[stage] + above(stage)
         lower = stage + 1
-        levels[lower] = max(levels[lower], floor + (dt_hx if lower < n_cond else 0.0))
+        levels[lower] = min(levels[lower], stage_T_cond - min_lift + below(stage))
+        floor = _suction_floor(fluid(stage), args)
+        if max_ratio is not None:
+            floor = max(
+                floor,
+                _coldest_evaporator_within_pressure_ratio(
+                    fluid(stage), float(stage_T_cond), max_ratio
+                ),
+            )
+        levels[lower] = max(levels[lower], floor + below(stage))
     return levels[:n_cond], levels[n_cond:]
 
 

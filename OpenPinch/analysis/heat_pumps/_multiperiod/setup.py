@@ -23,6 +23,7 @@ from ..targeting.cascade_carnot import (
     optimise_cascade_carnot_heat_pump_placement,
 )
 from ..targeting.cascade_vapour_compression import (
+    _cascade_idle_point,
     _cascade_stage_preflight_state,
     _compute_cascade_hp_system_obj,
     _get_cascade_hp_opt_setup,
@@ -83,6 +84,8 @@ def multiperiod_idle_point(hpr_type: str) -> Callable | None:
     not; ``None`` where they are."""
     if hpr_type == HeatPumpAndRefrigerationCycle.VapourCompMVR.value:
         return _vc_mvr_idle_point
+    if hpr_type == HeatPumpAndRefrigerationCycle.CascadeVapourComp.value:
+        return _cascade_idle_point
     return None
 
 
