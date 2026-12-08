@@ -506,9 +506,9 @@ def evaluate_vapour_hpr_result(
     default all the stages of ``model`` are one machine, and with no model
     there is no machine to cost.
     """
-    # Ambient air is a free utility in each cascade: it supplies heat below its
-    # source temperature and takes heat above its sink temperature, only as
-    # far as the cascade needs it.
+    # Ambient air is a utility in each cascade: it supplies heat for free below
+    # its source temperature and takes heat, at the cooling water price, above
+    # its sink temperature, only as far as the cascade needs it.
     # Air beside the process (warming a cold process stream, cooling a hot
     # one) stands off it by its own contribution; air beside the machine
     # (taking condenser heat, feeding an evaporator) by both (review of #607).
@@ -562,7 +562,7 @@ def evaluate_vapour_hpr_result(
     ]
     if getattr(args, "is_heat_pumping", True):
         # Heat a heat pump's condensers reject to air is heat the process could
-        # not use: wrong-side heat, though air takes it for free. A refrigerator
+        # not use: wrong-side heat, whatever air charges for it. A refrigerator
         # rejecting to air is an ordinary air-cooled condenser.
         all_penalty_terms.append(cond.Q_air_sink)
         if getattr(args, "enforce_heating_duty", False):
@@ -571,9 +571,9 @@ def evaluate_vapour_hpr_result(
             all_penalty_terms.append(max(Q_ext_heat - heating_allowance(args), 0.0))
     else:
         # A refrigerator must serve the targeted coldest cooling. Cooling water
-        # and air take the warmer rest for free; only default refrigeration
-        # beyond what that rest needs on its own is unserved, so a zero-duty
-        # refrigerator is never a valid design.
+        # and air take the warmer rest at the cooling water price; only default
+        # refrigeration beyond what that rest needs on its own is unserved, so
+        # a zero-duty refrigerator is never a valid design.
         all_penalty_terms.append(
             max(Q_refrigeration - refrigeration_allowance(args), 0.0)
         )

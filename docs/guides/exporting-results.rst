@@ -46,7 +46,9 @@ Expected Output
 - ``show_dashboard()`` renders the Streamlit dashboard when the script runs
   under Streamlit: put the solve and ``problem.show_dashboard()`` in
   ``app.py`` and run ``streamlit run app.py`` (needs ``openpinch[dashboard]``).
-  Called from plain Python or Jupyter it renders nothing.
+  Called from plain Python or Jupyter it renders nothing and returns
+  ``None``, after Streamlit prints a "missing ScriptRunContext" warning for
+  each element it could not draw (about 150 lines for one zone).
 
 Interpretation
 --------------

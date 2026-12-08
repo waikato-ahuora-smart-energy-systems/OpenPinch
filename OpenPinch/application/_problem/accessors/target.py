@@ -370,6 +370,9 @@ class AllPeriodsTargetAccessor:
         zone=None,
         workers=1,
     ) -> dict[str, "HeatRecoveryDtMinResult"]:
+        """``target.heat_recovery_dt_min`` for each operating period, by
+        ``period_id``: the minimum approach temperature at which ``zone``
+        recovers ``heat_recovery``. ``workers`` periods are solved at once."""
         from ...workflows.heat_recovery_dt_min import (
             calculate_all_period_heat_recovery_dt_min,
         )
@@ -389,6 +392,9 @@ class AllPeriodsTargetAccessor:
         steepening=2.0,
         workers=1,
     ) -> dict[str, "HprLoadKinksResult"]:
+        """``target.hpr_load_kinks`` for each operating period, by ``period_id``:
+        the net load profile's kinks and the logical heat pump (or, with
+        ``is_refrigeration``, refrigeration) load fractions."""
         from ...workflows.hpr_load_kinks import calculate_all_period_hpr_load_kinks
 
         return calculate_all_period_hpr_load_kinks(
@@ -446,6 +452,7 @@ class TargetAccessor:
 
     @property
     def all_periods(self) -> AllPeriodsTargetAccessor:
+        """The same target methods run once per operating period, by ``period_id``."""
         return AllPeriodsTargetAccessor(self)
 
     def hpr_performance_map(
@@ -572,6 +579,14 @@ class TargetAccessor:
         options: Mapping[str, Any] | None = None,
         base_target: BaseTargetModel | None = None,
     ) -> BaseTargetModel:
+        """Target direct heat integration of ``zone`` (default: the problem's root)
+        and, with ``include_subzones``, of each zone below it: the minimum hot and
+        cold utility, heat recovery, pinch and problem tables of its streams
+        exchanging heat directly. ``period_id`` picks one period of a multiperiod
+        problem (default: its first); ``options`` override configuration for this
+        call. With ``base_target`` (a heat pump target), it targets the residual
+        case that target leaves.
+        """
         if base_target is not None:
             residual = resolve_hpr_residual_case(
                 self._problem,
@@ -1167,6 +1182,16 @@ class TargetAccessor:
         maximum_iterations=None,
         maximum_evaluations=None,
     ) -> BaseTargetModel:
+        """Target a heat pump of ideal (Carnot) cycles.
+
+        A shortcut for ``heat_pump_and_refrigeration("carnot", duty="heat_pump")``:
+        on the process, or on the utility system with ``is_utility_heat_pump``; a
+        cascade of cycles, or parallel ones with ``is_cascade_cycle=False``. It
+        serves ``load_fraction`` (``HPR_LOAD_FRACTION``, default 1.0) of the
+        available heating, or ``load_duty`` kW, or ``period_loads``, with
+        ``condensers`` and ``evaporators`` levels (``HPR_N_COND`` 3 and
+        ``HPR_N_EVAP`` 2 by default). ``maximum_*`` bound its search.
+        """
         return self.heat_pump_and_refrigeration(
             "carnot",
             duty="heat_pump",
@@ -1214,6 +1239,12 @@ class TargetAccessor:
         maximum_iterations=None,
         maximum_evaluations=None,
     ) -> BaseTargetModel:
+        """Target refrigeration of ideal (Carnot) cycles.
+
+        A shortcut for ``heat_pump_and_refrigeration("carnot",
+        duty="refrigeration")``, with the arguments of ``carnot_heat_pump``; the
+        load is a share of the cooling below ambient, taken from its cold end.
+        """
         return self.heat_pump_and_refrigeration(
             "carnot",
             duty="refrigeration",
@@ -1267,6 +1298,17 @@ class TargetAccessor:
         maximum_iterations=None,
         maximum_evaluations=None,
     ) -> BaseTargetModel | HprFluidSetRunsResult:
+        """Target a heat pump of vapour-compression cycles.
+
+        A shortcut for ``heat_pump_and_refrigeration("vapour_compression",
+        duty="heat_pump")``: CoolProp (or ``simulation_backend="tespy"``) cycles of
+        ``refrigerants`` (``HPR_REFRIGERANTS``, default water and ammonia), a
+        cascade or, with ``is_cascade_cycle=False``, parallel, started from the
+        Carnot design unless ``initialize_from_carnot`` is False. Load and levels
+        are as for ``carnot_heat_pump`` (``HPR_N_COND`` 3, ``HPR_N_EVAP`` 2 by
+        default). A screen of several refrigerants returns an
+        ``HprFluidSetRunsResult``.
+        """
         if is_screened(refrigerants):
             return self._fluid_set_runs(
                 "vapour_compression_heat_pump",
@@ -1336,6 +1378,14 @@ class TargetAccessor:
         maximum_iterations=None,
         maximum_evaluations=None,
     ) -> BaseTargetModel | HprFluidSetRunsResult:
+        """Target vapour-compression refrigeration.
+
+        A shortcut for ``heat_pump_and_refrigeration("vapour_compression",
+        duty="refrigeration")``, with the arguments of
+        ``vapour_compression_heat_pump``; ``refrigerants`` defaults to
+        ``HPR_REFRIGERANTS``, and a screen of several returns an
+        ``HprFluidSetRunsResult``.
+        """
         if is_screened(refrigerants):
             return self._fluid_set_runs(
                 "vapour_compression_refrigeration",
@@ -1395,6 +1445,11 @@ class TargetAccessor:
         maximum_iterations=None,
         maximum_evaluations=None,
     ) -> BaseTargetModel:
+        """Target a heat pump of Brayton (gas) cycles: a shortcut for
+        ``heat_pump_and_refrigeration("brayton", duty="heat_pump")``. Under
+        development: it raises ``NotImplementedError`` until the Brayton solver
+        is complete.
+        """
         return self.heat_pump_and_refrigeration(
             "brayton",
             duty="heat_pump",
@@ -1433,6 +1488,11 @@ class TargetAccessor:
         maximum_iterations=None,
         maximum_evaluations=None,
     ) -> BaseTargetModel:
+        """Target refrigeration of Brayton (gas) cycles: a shortcut for
+        ``heat_pump_and_refrigeration("brayton", duty="refrigeration")``. Under
+        development: it raises ``NotImplementedError`` until the Brayton solver
+        is complete.
+        """
         return self.heat_pump_and_refrigeration(
             "brayton",
             duty="refrigeration",
@@ -1479,6 +1539,13 @@ class TargetAccessor:
         maximum_iterations=None,
         maximum_evaluations=None,
     ) -> BaseTargetModel | HprFluidSetRunsResult:
+        """Target a heat pump with mechanical vapour recompression stages.
+
+        A shortcut for ``heat_pump_and_refrigeration("mvr")``: closed cycles of
+        ``refrigerants`` lift heat to the MVR stages of ``mvr_fluids``, with load
+        and levels as for ``carnot_heat_pump``. A screen of several refrigerants
+        returns an ``HprFluidSetRunsResult``.
+        """
         if is_screened(refrigerants):
             return self._fluid_set_runs(
                 "mvr_heat_pump",
@@ -1695,6 +1762,12 @@ class TargetAccessor:
         discount_rate=None,
         service_life_years=None,
     ) -> BaseTargetModel:
+        """Target the heat exchanger area and capital cost of direct integration.
+
+        The keyword arguments override ``COSTING_*`` options for this call: the
+        utility price, annual operating hours, an exchanger's fixed and area cost
+        (coefficient and exponent), the discount rate and the service life.
+        """
         configuration = {}
         for key, value in (
             ("COSTING_UTILITY_PRICE", utility_price),
@@ -1763,14 +1836,24 @@ class TargetAccessor:
         return result
 
     def cogeneration(self, **kwargs) -> BaseTargetModel:
+        """Target cogeneration from the utility system's steam levels with the
+        Medina-Flores et al. (2010) turbine model. Keywords: ``zone``,
+        ``include_subzones``, ``period_id``, ``options`` and ``base_target``.
+        """
         return self._cogeneration("cogeneration", TurbineModel.MEDINA_FLORES, **kwargs)
 
     def sun_smith_cogeneration(self, **kwargs) -> BaseTargetModel:
+        """Target cogeneration with the Sun and Smith (2015) turbine model; keywords
+        as for ``cogeneration``. ``POWER_LOAD_FRACTION`` applies to this model only.
+        """
         return self._cogeneration(
             "sun_smith_cogeneration", TurbineModel.SUN_SMITH, **kwargs
         )
 
     def varbanov_small_turbine_cogeneration(self, **kwargs) -> BaseTargetModel:
+        """Target cogeneration with the Varbanov et al. (2004) correlation for
+        turbines up to 2 MW a stage; keywords as for ``cogeneration``.
+        """
         return self._cogeneration(
             "varbanov_small_turbine_cogeneration",
             TurbineModel.VARBANOV_SMALL,
@@ -1778,6 +1861,9 @@ class TargetAccessor:
         )
 
     def varbanov_large_turbine_cogeneration(self, **kwargs) -> BaseTargetModel:
+        """Target cogeneration with the Varbanov et al. (2004) correlation for
+        turbines above 2 MW a stage; keywords as for ``cogeneration``.
+        """
         return self._cogeneration(
             "varbanov_large_turbine_cogeneration",
             TurbineModel.VARBANOV_LARGE,
@@ -1785,6 +1871,9 @@ class TargetAccessor:
         )
 
     def isentropic_cogeneration(self, *, efficiency, **kwargs) -> BaseTargetModel:
+        """Target cogeneration with turbines of a fixed isentropic ``efficiency``
+        (above 0, at most 1); other keywords as for ``cogeneration``.
+        """
         if not 0.0 < float(efficiency) <= 1.0:
             raise ValueError("efficiency must be greater than 0 and at most 1.")
         return self._cogeneration(
@@ -1804,6 +1893,11 @@ class TargetAccessor:
         options=None,
         base_target=None,
     ) -> BaseTargetModel:
+        """Target the exergy of ``zone``'s streams and utilities, relative to
+        ``ENV_TEMPERATURE``: the exergy each side supplies and takes, and the
+        destruction of its heat recovery. With ``base_target``, on the case that
+        target leaves.
+        """
         runtime = dict(options or {})
         if base_target is not None:
             runtime["base_target_type"] = validate_base_target(
@@ -1839,6 +1933,11 @@ class TargetAccessor:
         options=None,
         base_target=None,
     ) -> BaseTargetModel:
+        """Build the energy transfer diagram of ``zone``: each operation's grand
+        composite cascade on one temperature grid, stacked, with its heat surplus
+        and deficit table. The base target is Indirect Integration, else Direct
+        Integration, unless ``base_target`` picks one.
+        """
         runtime = dict(options or {})
         if base_target is not None:
             selected, period_id = resolve_target_selection(

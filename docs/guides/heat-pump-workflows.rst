@@ -92,7 +92,8 @@ Load, economics and target-specific plots
 -----------------------------------------
 
 ``load_fraction`` is a number from zero to one selecting a fraction of the
-available net heating load (HP) or cooling load (refrigeration) near the pinch.
+available net heating load (heat pump: its coldest share, next to the pinch)
+or cooling load (refrigeration: its coldest share, at the cold end).
 It is a service selection, not compressor part-load. A heat pump can supply less
 than its selected ceiling if utilities are cheaper. Inspect
 ``heat_pump.hpr_load`` for available, selected and achieved service, cycle duties,
@@ -630,6 +631,29 @@ The ``maximum_*`` arguments cap the optimizer budget so the example finishes
 quickly. Other refrigerants can raise ``HPRTargetingError`` on this case when no
 design beats the baseline; ammonia does on this case.
 
+Without them the default search budget applies, which takes minutes. Wall
+times of the default calls on ``basic_pinch.json``, measured on an Apple M3
+Max (14 cores, macOS, Python 3.14) on 2026-12-08:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Call
+     - Wall time
+   * - ``target.carnot_heat_pump()`` (3 condenser and 2 evaporator levels)
+     - 84 s
+   * - ``target.carnot_heat_pump(condensers=1, evaporators=1)``
+     - 12 s
+   * - ``target.vapour_compression_heat_pump(refrigerants=["water"], condensers=1, evaporators=1)``
+     - 27 s
+   * - ``target.vapour_compression_heat_pump(refrigerants=["water"])``
+     - 135 s
+   * - ``design.heat_exchanger_network(heat_pump="carnot")``
+     - 511 s
+
+A slower or busier machine takes longer: the 2026-12-01 review measured 382 s
+for the water 1x1 target under load.
+
 Refrigeration uses ``vapour_compression_refrigeration()``. Model-specific
 callables expose only arguments that make sense for that model.
 
@@ -727,9 +751,12 @@ set explicitly to ``"coolprop"``.
 
 The first TESPy targeting surface is one refrigerant loop with one evaporator
 and one condenser. Disable features that require a different topology. This
-example uses ``process_mvr.json``; on ``basic_pinch.json`` the same call raises
-``HPRTargetingError`` for water, ammonia, R134a and the R32/R125 mixture, so
-guard a TESPy call on a new case as notebook 09 does:
+example uses ``process_mvr.json``, where at this small budget the water heat
+pump delivers 1.8 of the 5.0 kW selected, 1.5 kW of it drawn from ambient air:
+a sample of the TESPy surface, not a design. On ``basic_pinch.json`` the same
+call with water delivers 7.2 of 187.5 kW selected and raises
+``HPRTargetingError`` for ammonia, R134a and the R32/R125 mixture (TESPy
+0.12.1), so guard a TESPy call on a new case as notebook 09 does:
 
 .. code-block:: python
 

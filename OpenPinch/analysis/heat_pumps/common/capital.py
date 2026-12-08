@@ -132,7 +132,8 @@ def compressor_pec(fluid: str, volume_flow: float) -> float:
     """Return the PEC (2013 EUR) of the compressors for a suction volume flow.
 
     A flow beyond the largest compressor is split over several equal ones in
-    parallel. Fluids outside Ommen's families and water are priced as R134a.
+    parallel. Water has its own turbo-compressor correlation; fluids outside
+    Ommen's families are priced as R134a.
     """
     volume_flow = max(float(volume_flow), 0.0)
     if volume_flow <= 0.0:

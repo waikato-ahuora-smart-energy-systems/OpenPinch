@@ -11,6 +11,7 @@ the package is installed.
 CI and release
 - `ci_local.sh` (`ci_local.sh`): bash. Runs CI lanes locally (`lint unit docs tespy performance
   solver notebooks build`, plus `quick` and `all`; `--linux` reruns inside a Docker container).
+  Its performance lane runs with `OPENPINCH_TEST_REAL_POOLS=1`, as CI's does.
   Called by `.githooks/pre-push`; documented in `README.md` and `AGENTS.md`.
 - `check_lockfile_version.py` (`check_lockfile_version.py`): exits 1 when the editable `openpinch`
   entry in `uv.lock` is missing or differs from `pyproject.toml`. Used by `ci.yml` and `bump-version.yml`, and by

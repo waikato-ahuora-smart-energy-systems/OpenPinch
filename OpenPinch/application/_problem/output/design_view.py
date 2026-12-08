@@ -125,6 +125,8 @@ class HeatExchangerNetworkDesignView:
 
     @property
     def total_heat_recovery(self) -> float:
+        """The recovery exchangers' duty (kW): over several periods, the mean
+        by each period's share of the year."""
         from ....domain.enums import HeatExchangerKind
 
         return self._total_duty(HeatExchangerKind.RECOVERY)
