@@ -129,13 +129,11 @@ def _run_cma_single(
     eval_count = 0
     if given_start:
         # A given start is a candidate too: one at the optimum was never
-        # evaluated (review finding 79). It counts against the budget.
-        start_f = _evaluate_scalar_objective(func, mean, args)
-        eval_count = 1
-        run_minima_x.append(mean.copy())
-        run_minima_f.append(start_f)
-        # A non-finite start sets no bar for the generations to beat.
-        best_f = start_f if np.isfinite(start_f) else np.inf
+        # evaluated (review finding 79). It is outside the budget and the
+        # generations' improvement record, so the search itself runs as
+        # before.
+        start = mean.copy()
+        start_f = _evaluate_scalar_objective(func, start, args)
     stall_generations = max(20, 5 * n_dim)
     stall_counter = 0
 
@@ -227,6 +225,9 @@ def _run_cma_single(
     else:
         run_minima_x.append(np.array(run_minima_x[-1], dtype=float))
         run_minima_f.append(float(run_minima_f[-1]))
+    if given_start:
+        run_minima_x.insert(0, start)
+        run_minima_f.insert(0, start_f)
 
     return run_minima_x, run_minima_f
 
