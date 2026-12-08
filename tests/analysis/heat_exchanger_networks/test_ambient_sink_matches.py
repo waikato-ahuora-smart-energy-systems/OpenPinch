@@ -27,3 +27,22 @@ def test_an_ambient_sink_meets_condensers_only():
     assert ("H1", "HP_AIR") in forbidden
     assert ("HU", "HP_AIR") in forbidden
     assert ("HP_H1", "HP_AIR") not in forbidden
+
+
+def test_a_refrigerators_condenser_may_reject_to_cold_utility():
+    # A heat pump's condenser heat is its product: no cold utility cools it.
+    # A refrigerator's is a by-product it rejects, to process, air or cold
+    # utility as synthesis chooses (row 10.8, decided 2026-12-08).
+    roles = {"HP_H1": "condenser", "R_H1": "condenser"}
+
+    forbidden = _heat_pump_match_rules(
+        roles,
+        hot=["HP_H1", "R_H1"],
+        cold=["C1"],
+        hot_utilities=["HU"],
+        cold_utilities=["CU"],
+        duties={"R_H1": "refrigeration"},
+    )
+
+    assert ("HP_H1", "CU") in forbidden
+    assert ("R_H1", "CU") not in forbidden

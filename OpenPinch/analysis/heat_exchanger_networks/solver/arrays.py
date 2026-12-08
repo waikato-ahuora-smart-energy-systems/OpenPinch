@@ -197,6 +197,7 @@ def problem_to_solver_arrays(
                 *hens.forbidden_matches,
                 *_heat_pump_match_rules(
                     heat_pump_stream_roles(problem),
+                    duties=heat_pump_stream_duties(problem),
                     hot=[key for key, _, _ in hot_items],
                     cold=[key for key, _, _ in cold_items],
                     hot_utilities=[key for key, _, _ in hot_utility_items],
@@ -330,12 +331,15 @@ def _heat_pump_match_rules(
     cold: Sequence[str],
     hot_utilities: Sequence[str],
     cold_utilities: Sequence[str],
+    duties: dict[str, str] | None = None,
 ) -> list[tuple[str, str]]:
     """The pairs, by key, that the streams' heat pump roles rule out.
 
     A condenser may not heat an evaporator: the pair is feasible and would
     hand the machine's output back to its input. No cold utility may cool
-    a condenser: its heat is the machine's product. No hot utility may heat
+    a heat pump's condenser: its heat is the machine's product; a
+    refrigerator's condenser (``duties``, row 10.8) may reject its heat to
+    cold utility, the process or air, as synthesis chooses. No hot utility may heat
     an evaporator: it is there to take waste heat. An ambient source (the
     air an evaporator draws on) meets evaporators only: it is not heat for
     the process, nor heat to cool away. An ambient sink (the air a
@@ -355,7 +359,12 @@ def _heat_pump_match_rules(
     ]
     return (
         [(hot, cold) for hot in condensers for cold in evaporators]
-        + [(hot, utility) for hot in condensers + air for utility in cold_utilities]
+        + [
+            (hot, utility)
+            for hot in condensers + air
+            if (duties or {}).get(hot) != "refrigeration"
+            for utility in cold_utilities
+        ]
         + [(utility, cold) for utility in hot_utilities for cold in evaporators]
         + [(hot, cold) for hot in air for cold in others]
         + [(hot, cold) for hot in process_hot for cold in sinks]
@@ -889,9 +898,26 @@ def heat_pump_stream_roles(
     wants them too names both ``placements``.
     """
 
+    return _marked(problem, "role", placements)
+
+
+def heat_pump_stream_duties(
+    problem: PreparedProblem, placements: tuple[str, ...] = ("process",)
+) -> dict[str, str]:
+    """The duty (``heat_pump`` or ``refrigeration``) of the machine each
+    marked process stream belongs to, by its key in the master zone, found
+    as ``heat_pump_stream_roles`` finds roles (row 10.8)."""
+    return _marked(problem, "duty", placements)
+
+
+def _marked(
+    problem: PreparedProblem, attribute: str, placements: tuple[str, ...]
+) -> dict[str, str]:
+    """``attribute`` of each marked process stream's ``heat_pump`` mark, by
+    its key in the master zone (see ``heat_pump_stream_roles``)."""
     records = getattr(getattr(problem, "_validated_data", None), "streams", None)
     marked = {
-        f"{record.zone}.{record.name}": record.heat_pump.role
+        f"{record.zone}.{record.name}": getattr(record.heat_pump, attribute)
         for record in records or ()
         if getattr(record, "heat_pump", None) is not None
         and record.heat_pump.placement in placements
@@ -899,7 +925,7 @@ def heat_pump_stream_roles(
     if not marked:
         return {}
     master = problem.master_zone
-    role_of: dict[int, str] = {}
+    value_of: dict[int, str] = {}
     pending = [master]
     while pending:
         zone = pending.pop()
@@ -907,12 +933,12 @@ def heat_pump_stream_roles(
         for streams in (zone.hot_streams, zone.cold_streams):
             for key, stream in streams.items():
                 if key in marked:
-                    role_of[id(stream)] = marked[key]
+                    value_of[id(stream)] = marked[key]
     return {
-        key: role_of[id(stream)]
+        key: value_of[id(stream)]
         for streams in (master.hot_streams, master.cold_streams)
         for key, stream in streams.items()
-        if id(stream) in role_of
+        if id(stream) in value_of
     }
 
 

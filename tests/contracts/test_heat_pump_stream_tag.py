@@ -38,6 +38,8 @@ def test_a_stream_names_its_heat_pump_machine_and_one_of_three_roles():
         "machine": "HP",
         "role": "condenser",
         "placement": "process",
+        # The machine's duty, heating by default (row 10.8).
+        "duty": "heat_pump",
     }
     for role in ("evaporator", "ambient_source"):
         StreamSchema.model_validate(_stream({"machine": "HP", "role": role}))
@@ -53,3 +55,19 @@ def test_a_stream_can_be_the_air_a_condenser_rejects_to():
     )
 
     assert marked.heat_pump.role == "ambient_sink"
+
+
+def test_a_mark_says_whether_its_machine_heats_or_refrigerates():
+    # A refrigerator's condenser heat is a by-product it may reject to cold
+    # utility; a heat pump's is its product (row 10.8, decided 2026-12-08).
+    default = StreamSchema.model_validate(_stream({"machine": "HP", "role": "condenser"}))
+    refrigerator = StreamSchema.model_validate(
+        _stream({"machine": "R1", "role": "condenser", "duty": "refrigeration"})
+    )
+
+    assert default.heat_pump.duty == "heat_pump"
+    assert refrigerator.heat_pump.duty == "refrigeration"
+    with pytest.raises(ValidationError, match="refrigeration"):
+        StreamSchema.model_validate(
+            _stream({"machine": "R1", "role": "condenser", "duty": "cooling"})
+        )
