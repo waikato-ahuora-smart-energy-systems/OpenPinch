@@ -104,7 +104,8 @@ Heat exchanger network synthesis
   takes a refrigeration target on the process, where it took heat pump
   targets only: its condensers and evaporators are marked with duty
   ``refrigeration``, and the heat its condensers reject to air is written
-  as the machine's ``ambient_sink`` stream, at that duty in every period.
+  as the machine's ``ambient_sink`` stream, at that duty in every period
+  (a heat pump's condenser air is still left to the case's cold utility).
   ``design.heat_exchanger_network(heat_pump={"duty": "refrigeration",
   ...})`` designs with one. A refrigerator on the utility system is still
   refused. Targets report the condensers' part of the heat rejected to

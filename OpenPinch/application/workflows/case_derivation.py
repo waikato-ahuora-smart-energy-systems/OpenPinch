@@ -793,11 +793,15 @@ def _case_with_heat_pump_streams(
     taken = {
         record["name"] for record in source["streams"] if record["zone"] == address
     }
-    # The air an evaporator draws on, and the air a condenser rejects to,
-    # at the air's own contribution (HPR_DT_ENV_CONT). The target's cold
-    # air also takes process heat cooled to air beside the machine, which
-    # the case's own cold utility takes; the sink is the condensers' part
-    # alone (rows 10.7 and 10.9).
+    # The air an evaporator draws on, and a refrigerator's condensers
+    # reject to, at the air's own contribution (HPR_DT_ENV_CONT). The
+    # target's cold air also takes process heat cooled to air beside the
+    # machine, which the case's own cold utility takes; the sink is the
+    # condensers' part alone (rows 10.7 and 10.9). A heat pump's condenser
+    # air is left out, its heat taken by the case's cold utility (review
+    # finding 40): a sink that runs part of the year is left out of the
+    # median design basis, and no heater or cooler can fit it.
+    refrigeration = _is_refrigeration(target)
     air = [
         stream
         for _key, stream in target.hpr_details.amb_streams.items()
@@ -807,11 +811,15 @@ def _case_with_heat_pump_streams(
     sink = [
         _at_duty(stream, rejected)
         for _key, stream in target.hpr_details.amb_streams.items()
-        if stream.stream_type == StreamType.Cold.value and rejected > tol
+        if stream.stream_type == StreamType.Cold.value
+        and rejected > tol
+        and refrigeration
     ]
-    duty = "refrigeration" if _is_refrigeration(target) else "heat_pump"
+    duty = "refrigeration" if refrigeration else "heat_pump"
     periods = list(problem.period_ids)
     by_period = _period_heat_pump_streams(target, periods) if len(periods) > 1 else {}
+    if not refrigeration:
+        by_period.pop("ambient_sink", None)
     groups = {
         "condenser": [s for _key, s in target.hpr_hot_streams.items()],
         "evaporator": [s for _key, s in target.hpr_cold_streams.items()],
