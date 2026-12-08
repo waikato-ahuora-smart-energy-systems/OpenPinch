@@ -573,7 +573,8 @@ def test_evolution_can_add_a_utility_the_parent_did_not_use():
 )
 def test_default_synthesis_finds_escobars_cheapest_network():
     # Dropping a heuristic side as a repeat lost the parent of this network:
-    # evolution from the network left gave 358,065, 1.6 % dearer.
+    # evolution from the network left gave 358,065, 1.6 % dearer. Evolution
+    # taking a heater or cooler out brought it from 352,267 to 351,397.
     payload = json.loads(
         (
             REPOSITORY_ROOT
@@ -585,7 +586,9 @@ def test_default_synthesis_finds_escobars_cheapest_network():
 
     design = problem.design.heat_exchanger_network()
 
-    assert design.selected_network.total_annual_cost == pytest.approx(352_267, rel=1e-4)
+    assert design.selected_network.total_annual_cost == pytest.approx(
+        351_397.33, rel=1e-4
+    )
     assert verify_network_feasibility(design.selected_network) == ()
 
 
