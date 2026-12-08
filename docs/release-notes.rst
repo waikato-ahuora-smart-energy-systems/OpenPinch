@@ -617,6 +617,19 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A shared multiperiod Carnot target is one machine, designed and
+  operated, as vapour compression is: each level's peak duty and the peak
+  work are installed, and each period runs within those sizes, every
+  running level between ``HPR_TURNDOWN_DUTY`` of its size and its size, or
+  idles. It searched one vector shared by the periods. On the crude preheat
+  train with heat at the electricity price the year's weighted work is
+  266.0 kW (1x1; the turndown period idles) and 218.2 kW (2x2), against
+  275.8 and 216.0 with periods solved alone; the shared vector gave 289.3
+  and 243.9 (review finding 34, row 10.5). The design vector is the
+  installed sizes. Like vapour compression, a shared Carnot design is no
+  heat pump unless the year costs less with it: a small search at the
+  case's own heat price can now find none where the shared vector returned
+  a design that cost more than no heat pump.
 - A cascade vapour compression search starts inside every stage fluid's
   limits: the discharge and suction pressures, the pressure ratio and the
   minimum lift. It started below the critical point and within the

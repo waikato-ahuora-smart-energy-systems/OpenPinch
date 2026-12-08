@@ -7,6 +7,7 @@ from typing import Callable
 
 import numpy as np
 
+from ....domain.enums import HeatPumpAndRefrigerationCycle
 from ..common.bundles import (
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetOutputs,
@@ -27,10 +28,20 @@ from ..optimisation_adapter import (
 )
 from ..performance_maps.targeting import preflight_tespy_hpr_targeting
 from .aggregation import evaluate_multiperiod_candidate, selected_period_case
+from .carnot import design_and_operate_carnot
 from .design_and_operate import design_and_operate
 from .preparation import period_case_by_id
 from .setup import get_multiperiod_hpr_optimisation_setup, multiperiod_idle_point
 from .state import _PreparedHPRPeriodCase
+
+# Carnot cycles have no components: their machine is each level's duty and
+# the work (``carnot.py``).
+_CARNOT_CYCLES = frozenset(
+    {
+        HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        HeatPumpAndRefrigerationCycle.ParallelCarnot.value,
+    }
+)
 
 
 def _setup_over_periods(solver_cases):
@@ -107,7 +118,8 @@ def get_multiperiod_hpr_targets(
         _setup_over_periods(solver_cases)
     )
     if operated:
-        # Vapour compression: one installed machine, operated per period.
+        # One installed machine, operated per period: sized component by
+        # component (vapour compression) or level by level (Carnot).
         result = solve_design_and_operate(
             f_obj=period_objective,
             x0_ls=initial_points,
@@ -115,6 +127,11 @@ def get_multiperiod_hpr_targets(
             args=args,
             idle_point=multiperiod_idle_point(args.hpr_type),
             period_starts=own_starts,
+            designer=(
+                design_and_operate_carnot
+                if args.hpr_type in _CARNOT_CYCLES
+                else design_and_operate
+            ),
         )
     else:
         result = solve_hpr_multiperiod_placement(
@@ -130,12 +147,14 @@ def solve_design_and_operate(
     args: MultiPeriodHPRTargetInputs,
     idle_point: Callable | None = None,
     period_starts: dict | None = None,
+    designer: Callable = design_and_operate,
 ) -> HPRBackendResult:
     """Design one installed machine for every period and operate it in each
-    (``design_and_operate``), checked and translated as a shared design.
+    (``designer``: ``design_and_operate``, or ``design_and_operate_carnot``
+    for a Carnot cycle), checked and translated as a shared design.
     ``period_starts`` holds each period's own warm starts, by period id."""
     result = reject_penalised_periods(
-        design_and_operate(
+        designer(
             f_obj=f_obj,
             x0_ls=x0_ls,
             bnds=bnds,

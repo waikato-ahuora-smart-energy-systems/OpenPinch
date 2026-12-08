@@ -510,15 +510,17 @@ def test_supported_hpr_cycles_prepare_shared_target_inputs(
         lambda **_kwargs: None,
     )
 
-    def fake_solve(*, f_obj, x0_ls, bnds, args, idle_point=None, period_starts=None):
+    def fake_solve(
+        *, f_obj, x0_ls, bnds, args, idle_point=None, period_starts=None, designer=None
+    ):
         captured["period_ids"] = [case.period_id for case in args.period_cases]
         captured["hpr_type"] = args.hpr_type
         captured["has_bounds"] = bool(bnds)
         captured["has_initial_candidate"] = x0_ls is not None
         return _backend_result(obj=1.0, utility_tot=2.0, period_idx=0)
 
-    # Carnot cycles search the shared vector; vapour compression cycles are
-    # designed and operated.
+    # Every cycle is designed and operated (Carnot since row 10.5; it searched
+    # the shared vector), Carnot level by level (``designer``).
     monkeypatch.setattr(hp_execution, "solve_hpr_multiperiod_placement", fake_solve)
     monkeypatch.setattr(hp_execution, "solve_design_and_operate", fake_solve)
 
@@ -1173,7 +1175,10 @@ def test_a_registered_setup_without_a_preflight_flag_still_runs(monkeypatch):
     ) == (None, [(0.0, 1.0)], None, False)
 
 
-def test_a_carnot_setup_shares_one_vector():
+def test_a_carnot_setup_is_designed_and_operated():
+    # A Carnot setup searched one shared vector across the periods; it is now
+    # one installed machine, each level's peak duty and the peak work, run in
+    # each period (review finding 34, row 10.5).
     cases = [
         HPRPeriodCase(
             period_id="p0",
@@ -1189,7 +1194,7 @@ def test_a_carnot_setup_shares_one_vector():
         cases, selected_case=cases[0]
     )
 
-    assert operated is False
+    assert operated is True
 
 
 def test_a_vapour_compression_shared_target_is_designed_and_operated(monkeypatch):

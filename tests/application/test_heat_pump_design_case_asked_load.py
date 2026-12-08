@@ -40,6 +40,10 @@ def test_a_shared_designs_record_holds_the_fraction_its_period_achieved():
         load={"fraction": 0.5},
         levels={"condensers": 1, "evaporators": 1},
         search={"restarts": 0, "evaluations": 1},
+        # A shared Carnot design is designed and operated (row 10.5): with a
+        # one-evaluation search it pays only with heat at the electricity
+        # price, and every period runs only without a turndown.
+        options={"COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0, "HPR_TURNDOWN_DUTY": 0.0},
     )
 
     assert run.record.load_fraction == 0.5

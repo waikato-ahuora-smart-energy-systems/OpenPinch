@@ -16,6 +16,12 @@ from tests.analysis.heat_pumps.two_level_site import (
     utility_heat_pump_target,
 )
 
+# A shared Carnot design is designed and operated (row 10.5) and is no heat
+# pump unless the year costs less with it: at the case's own heat price a
+# small search finds none worth its work, so heat is priced at electricity
+# (tests/conftest.py), as the shared vector, which never compared, ran.
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 def test_a_shared_design_utility_heat_pump_delivers_the_sites_hot_utility():
     problem = two_level_site()

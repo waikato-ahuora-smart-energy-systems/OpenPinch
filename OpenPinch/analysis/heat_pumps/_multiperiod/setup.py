@@ -97,7 +97,7 @@ def _preflight_fluid_names(period_cases, topology_id: str) -> None:
 
 def _cascade_carnot_setup(period_cases, selected_case, *, preflight=True):
     x0_ls, bounds = _get_cascade_carnot_hp_opt_setup(selected_case.args)
-    return x0_ls, bounds, _compute_cascade_carnot_cycle_obj, False
+    return x0_ls, bounds, _compute_cascade_carnot_cycle_obj, True
 
 
 def _parallel_carnot_setup(period_cases, selected_case, *, preflight=True):
@@ -105,7 +105,7 @@ def _parallel_carnot_setup(period_cases, selected_case, *, preflight=True):
     for case in period_cases:
         case.args.n_cond = case.args.n_evap = n_stages
     x0_ls, bounds = _get_parallel_carnot_hp_opt_setup(selected_case.args)
-    return x0_ls, bounds, _compute_parallel_carnot_hp_opt_obj, False
+    return x0_ls, bounds, _compute_parallel_carnot_hp_opt_obj, True
 
 
 def _cascade_vapour_compression_setup(period_cases, selected_case, *, preflight=True):
