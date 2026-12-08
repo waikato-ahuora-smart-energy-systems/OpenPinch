@@ -37,3 +37,25 @@ def test_ipopts_default_cap_is_cpu_time_not_wall_time():
 
     assert options["max_cpu_time"] == pytest.approx(backend.EVOLUTION_TIME_LIMIT)
     assert "max_wall_time" not in options
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ({"max_wall_time": 600.0}, {"max_wall_time": 600.0}),
+        ({"max_cpu_time": 600.0}, {"max_cpu_time": 600.0}),
+        (
+            {"max_wall_time": 600.0, "max_cpu_time": 300.0},
+            {"max_wall_time": 600.0, "max_cpu_time": 300.0},
+        ),
+    ],
+)
+def test_a_time_limit_you_set_replaces_the_default_cap(given, kept):
+    # A wall-clock limit of 600 s given to extend a solve kept the default
+    # 120 s CPU cap beside it, which could stop the solve first (Codex
+    # review of #709); the default cap applies only when no Ipopt time
+    # limit is given.
+    merged = backend._merge_solver_options(backend.DEFAULT_IPOPT_PYOMO_OPTIONS, given)
+
+    limits = {k: v for k, v in merged.items() if k in ("max_wall_time", "max_cpu_time")}
+    assert limits == kept

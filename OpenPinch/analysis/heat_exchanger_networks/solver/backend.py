@@ -106,6 +106,8 @@ DEFAULT_COUENNE_OPTIONS: dict[str, Any] = {
 # (121.8 and 123.1 s where they take 68 s alone) and ended unconverged, so a
 # design depended on what else the machine ran (review finding 10, row 10.4).
 # acceptable_iter needs Ipopt 3.14 or later (openpinch-solvers ships it).
+# Ipopt's time limits: a user's either one replaces the default cap.
+IPOPT_TIME_LIMIT_OPTIONS = ("max_wall_time", "max_cpu_time")
 DEFAULT_IPOPT_PYOMO_OPTIONS: dict[str, Any] = {
     "bound_push": 1e-6,
     "bound_frac": 1e-6,
@@ -444,10 +446,20 @@ def _merge_solver_options(
     defaults: Mapping[str, Any],
     overrides: Mapping[str, Any] | Sequence[str] | None,
 ) -> dict[str, Any]:
-    """Return solver options with user-provided values taking precedence."""
+    """Return solver options with user-provided values taking precedence.
 
+    An Ipopt time limit the user gives (``max_wall_time`` or
+    ``max_cpu_time``) replaces the default cap: a wall-clock limit given to
+    extend a solve kept the default CPU cap beside it, which could stop the
+    solve first (Codex review of #709).
+    """
+
+    given = _normalise_solver_options(overrides)
     merged = dict(defaults)
-    merged.update(_normalise_solver_options(overrides))
+    if any(key in given for key in IPOPT_TIME_LIMIT_OPTIONS):
+        for key in IPOPT_TIME_LIMIT_OPTIONS:
+            merged.pop(key, None)
+    merged.update(given)
     return merged
 
 
