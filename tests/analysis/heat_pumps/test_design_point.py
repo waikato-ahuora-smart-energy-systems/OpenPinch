@@ -1,0 +1,81 @@
+"""A heat pump's design point, evaluated on its own.
+
+The free heat pump in evolution (row 10.10, the 2026-11-25 plan's row 6.1)
+moves a machine's temperatures and size and checks each point it reaches on
+the actual cycle. The check is an interface: a design point in (the cycle,
+each level's temperature and duty, the cycle's own design variables and its
+settings), the work, each level's duty, the condenser and evaporator streams
+and the air duty out, all plain values, so a remote model can stand behind
+it. The default evaluator solves the machine with the cycle the target used.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from OpenPinch import PinchProblem
+
+pytestmark = [
+    pytest.mark.heat_at_electricity_price,
+    pytest.mark.carnot_lift_unlimited,
+]
+
+BASIC_PINCH = "OpenPinch/tutorials/sample_cases/basic_pinch.json"
+
+
+def _streams(collection) -> list[float]:
+    return [
+        float(value)
+        for _key, stream in collection.items()
+        for value in (
+            stream.supply_temperature.value,
+            stream.target_temperature.value,
+            stream.heat_flow.value,
+        )
+    ]
+
+
+def _profiles(profiles) -> list[float]:
+    return [
+        value
+        for profile in profiles
+        for value in (
+            profile.supply_temperature,
+            profile.target_temperature,
+            profile.heat_flow,
+        )
+    ]
+
+
+def test_a_carnot_target_evaluated_at_its_own_point_reproduces_it():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.carnot_heat_pump(
+        condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=50
+    )
+
+    point = design_point(target)
+    # Values only: the point goes to a remote model and back as JSON.
+    assert HeatPumpDesignPoint.model_validate_json(point.model_dump_json()) == point
+    performance = evaluate_design_point(point)
+
+    details = target.hpr_details
+    assert performance.work == pytest.approx(float(details.w_net))
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        list(details.Q_cond)
+    )
+    assert [level.duty for level in performance.evaporators] == pytest.approx(
+        list(details.Q_evap)
+    )
+    assert _profiles(performance.condenser_streams) == pytest.approx(
+        _streams(target.hpr_hot_streams)
+    )
+    assert _profiles(performance.evaporator_streams) == pytest.approx(
+        _streams(target.hpr_cold_streams)
+    )
+    assert performance.air_duty == pytest.approx(float(details.Q_amb_hot))

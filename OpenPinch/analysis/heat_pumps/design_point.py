@@ -1,0 +1,138 @@
+"""A heat pump's design point, and the default evaluator behind it.
+
+``design_point`` reads the point a heat pump target was solved at;
+``evaluate_design_point`` solves the machine at a point with the cycle the
+target used. The machine is solved alone: the process availability that
+capped a target's duties is not applied, since in network evolution the
+network decides what the process takes (review row 10.10, the 2026-11-25
+plan's row 6.1). Point and performance are plain values
+(``contracts.hpr_design_point``), so another evaluator can stand behind
+the same interface.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from ...contracts.hpr_design_point import (
+    HeatPumpDesignLevel,
+    HeatPumpDesignPoint,
+    HeatPumpPerformance,
+    HeatPumpStreamProfile,
+)
+from ...domain.configuration import Configuration
+from ...domain.configuration_fields import USER_CONFIG_FIELD_SPECS
+from ...domain.enums import HeatPumpAndRefrigerationCycle, StreamType
+from .common.encoding import DutyAllocationRequest, StageDutyRequest
+from .common.preprocessing import machine_inputs
+from .common.streams import get_ambient_air_stream, get_carnot_hpr_cycle_streams
+from .cycles.carnot_cycles import CascadeCarnotCycle, ParallelCarnotCycles
+
+__all__ = ["design_point", "evaluate_design_point"]
+
+_CARNOT = {
+    HeatPumpAndRefrigerationCycle.CascadeCarnot.value: CascadeCarnotCycle,
+    HeatPumpAndRefrigerationCycle.ParallelCarnot.value: ParallelCarnotCycles,
+}
+
+
+def design_point(target) -> HeatPumpDesignPoint:
+    """The point a heat pump target was solved at: its levels' temperatures
+    and duties, the air its evaporators draw on, and the configuration it
+    was targeted under."""
+    details = target.hpr_details
+    return HeatPumpDesignPoint(
+        cycle=str(target.hpr_cycle),
+        condensers=_levels(details.T_cond, details.Q_cond),
+        evaporators=_levels(details.T_evap, details.Q_evap),
+        air_duty=float(details.Q_amb_hot or 0.0),
+        # The user's configuration keys that differ from their defaults:
+        # provenance also records settings that are not options (the
+        # simulation backend) and the method selectors (the cycle, which the
+        # point names itself), and a default given explicitly can fail a
+        # check across keys that the default passes.
+        options={
+            key: value
+            for key, value in target.provenance.effective_settings.items()
+            if key in USER_CONFIG_FIELD_SPECS
+            and value != USER_CONFIG_FIELD_SPECS[key].default
+        },
+    )
+
+
+def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
+    """The machine at ``point``, solved with its cycle.
+
+    ``ValueError`` for a refrigerator or a cycle without an evaluator yet.
+    """
+    if point.duty != "heat_pump":
+        raise ValueError("evaluate_design_point evaluates heat pumps only.")
+    if point.cycle not in _CARNOT:
+        raise ValueError(f"evaluate_design_point cannot evaluate {point.cycle!r}.")
+    args = machine_inputs(Configuration.from_options(point.options))
+    T_cond = np.array([level.temperature for level in point.condensers], float)
+    T_evap = np.array([level.temperature for level in point.evaporators], float)
+    cycle = _CARNOT[point.cycle]()
+    cycle.solve(
+        T_cond=T_cond,
+        T_evap=T_evap,
+        duty_allocation=DutyAllocationRequest(
+            heat=_request(point.condensers),
+            cool=_request(point.evaporators),
+        ),
+        eta_ii_hpr_carnot=args.eta_ii_hpr_carnot,
+        eta_ii_he_carnot=args.eta_ii_he_carnot,
+        args=args,
+    )
+    streams = get_carnot_hpr_cycle_streams(
+        T_cond, cycle.Q_cond, T_evap, cycle.Q_evap, args
+    )
+    air = get_ambient_air_stream(point.air_duty, 0.0, args)
+    return HeatPumpPerformance(
+        work=float(cycle.work),
+        condensers=_levels(T_cond, cycle.Q_cond),
+        evaporators=_levels(T_evap, cycle.Q_evap),
+        condenser_streams=_profiles(streams, StreamType.Hot),
+        evaporator_streams=_profiles(streams, StreamType.Cold),
+        air_duty=float(point.air_duty),
+        air_streams=_profiles(air, StreamType.Hot),
+    )
+
+
+def _levels(temperatures, duties) -> tuple[HeatPumpDesignLevel, ...]:
+    return tuple(
+        HeatPumpDesignLevel(temperature=float(T), duty=float(Q))
+        for T, Q in zip(np.atleast_1d(temperatures), np.atleast_1d(duties))
+    )
+
+
+def _request(levels) -> StageDutyRequest:
+    """Each level at its whole duty."""
+    duties = np.array([level.duty for level in levels], float)
+    return StageDutyRequest(
+        Q_base=float(duties.sum()), x_split=np.ones_like(duties), Q_available=duties
+    )
+
+
+def _profiles(collection, kind: StreamType) -> tuple[HeatPumpStreamProfile, ...]:
+    return tuple(
+        _profile(stream)
+        for _key, stream in collection.items()
+        if stream.stream_type == kind.value
+    )
+
+
+def _profile(stream: Any) -> HeatPumpStreamProfile:
+    return HeatPumpStreamProfile(
+        name=stream.name,
+        supply_temperature=float(stream.supply_temperature.value),
+        target_temperature=float(stream.target_temperature.value),
+        heat_flow=float(stream.heat_flow.value),
+        heat_transfer_coefficient=float(stream.heat_transfer_coefficient.value),
+        contribution=float(stream.delta_t_contribution.value),
+        segments=tuple(_profile(segment) for segment in stream.segments)
+        if stream.has_segments
+        else (),
+    )
