@@ -6,6 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 
 from ....heat_transfer import chen_lmtd, log_mean_temperature_difference
+from ...costing import area_cost, traversal_cost, utility_cost
 from ...solver.piecewise import (
     duty_aligned_area_contributions,
     utility_thermal_profile,
@@ -357,10 +358,10 @@ def _solved_utility_cost(owner, n: int, e: int, result: ExchangerResult) -> floa
     match = owner.spec.utilities[e]
     own = utility_profile(owner, n, match)
     if own is None:
-        return _utility_price(owner, n, e) * period.duty
+        return utility_cost(period.duty, price=_utility_price(owner, n, e))
     fraction = _numeric(owner.utility_fraction[n][e])
     outlet = _numeric(owner.utility_outlet[n][e])
-    return fraction * own.cost(outlet, smooth=False)
+    return traversal_cost(own, outlet, fraction=fraction)
 
 
 def _at_solver_heat(curve, side: str, temperature: float) -> float:
@@ -419,6 +420,7 @@ def _design_area(periods: Sequence[ExchangerPeriodResult]) -> float:
 
 
 def _capital(area: float, unit, coeff, exponent) -> float:
+    """An exchanger's unit cost and area cost (``costing.area_cost``)."""
     if area <= 0.0:
         return 0.0
-    return float(unit) + float(coeff) * area ** float(exponent)
+    return float(unit) + area_cost(float(coeff), float(exponent), [area])

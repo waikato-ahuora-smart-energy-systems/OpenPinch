@@ -86,6 +86,21 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A standalone ``thermal_derivative`` ranks its seeds at the call's
+  costing. A seed was ranked at the cost it was designed at: on the
+  four-stream case a pinch design priced at 1,000 h/y (157,595 $/y) won a
+  call at ``COSTING_ANNUAL_OP_TIME`` 4,000, where it costs 360,095 $/y; the
+  call now returns a derivative network at 343,820. A site seed keeps its
+  recorded site cost and warns that it is not priced again (review finding
+  41, row 10.2).
+- The network costing law is in one place (``heat_exchanger_networks/
+  costing.py``): exchanger unit and area costs, each utility's annual cost
+  for its period duty (segment prices for a segmented utility, or, on a
+  fixed-structure network, each exchanger's share of the utility's flow to
+  its outlet) and the period-weighted mean. The models' solved costs and
+  utility-only networks use it, and ``network_costs`` prices a stored
+  network from its areas and duties at a call's costing, heat pump
+  machines included.
 - A failed network evolution trial no longer prints to the console: its
   "[Failed]" line is logged at debug, and Pyomo's "Loading a SolverResults
   object with a warning status" block is dropped for it. A default design
