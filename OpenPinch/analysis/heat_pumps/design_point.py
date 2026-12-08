@@ -63,6 +63,10 @@ def design_point(target) -> HeatPumpDesignPoint:
     # vapour compression one as the process heat and cooling of each level.
     Q_cond = details.Q_cond if details.Q_cond is not None else details.Q_heat
     Q_evap = details.Q_evap if details.Q_evap is not None else details.Q_cool
+    if str(target.hpr_cycle) in _VAPOUR_COMPRESSION:
+        # A cascade reports one duty per stage, hottest first: the
+        # condensers are the top stages and the evaporators the bottom ones.
+        Q_cond, Q_evap = _process_levels(details.T_cond, details.T_evap, Q_cond, Q_evap)
     state = {}
     if details.refrigerants is not None:
         state = {
@@ -111,6 +115,15 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     if point.cycle not in (*_CARNOT, *_VAPOUR_COMPRESSION, _MVR):
         raise ValueError(f"evaluate_design_point cannot evaluate {point.cycle!r}.")
     args = machine_inputs(_configuration(point))
+    # One condenser and one evaporator first (decided 2026-12-08): a
+    # cascade's warmer evaporators and the split of its condensers' heat
+    # are not carried yet. A VC+MVR machine's MVR stages are its own.
+    internal = int(args.n_mvr) if point.cycle == _MVR else 0
+    if (len(point.condensers) - internal, len(point.evaporators) - internal) != (1, 1):
+        raise ValueError(
+            "evaluate_design_point evaluates a machine with one condenser and "
+            "one evaporator only."
+        )
     T_cond = np.array([level.temperature for level in point.condensers], float)
     T_evap = np.array([level.temperature for level in point.evaporators], float)
     if point.cycle in _VAPOUR_COMPRESSION:
@@ -166,6 +179,7 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
     )
     if not cycle.solved:
         raise ValueError(f"The {point.cycle} did not solve at this design point.")
+    Q_heat, Q_cool = _process_levels(T_cond, T_evap, cycle.Q_heat_arr, cycle.Q_cool_arr)
     streams = cycle.build_stream_collection(
         include_cond=True,
         include_evap=True,
@@ -175,8 +189,8 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
     air = get_ambient_air_stream(point.air_duty, 0.0, args)
     return HeatPumpPerformance(
         work=float(cycle.work),
-        condensers=_levels(T_cond, cycle.Q_heat_arr),
-        evaporators=_levels(T_evap, cycle.Q_cool_arr),
+        condensers=_levels(T_cond, Q_heat),
+        evaporators=_levels(T_evap, Q_cool),
         condenser_streams=_profiles(streams, StreamType.Hot),
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),
@@ -265,6 +279,14 @@ def _configuration(point: HeatPumpDesignPoint) -> Configuration:
         **validate_internal_configuration_options({"HPR_TYPE": point.cycle})
     )
     return config
+
+
+def _process_levels(T_cond, T_evap, Q_heat, Q_cool):
+    """A cascade's per-stage process duties cut to its condensing and
+    evaporating levels: the first stages heat the condensers' process, the
+    last cool the evaporators'."""
+    n_cond, n_evap = np.atleast_1d(T_cond).size, np.atleast_1d(T_evap).size
+    return np.atleast_1d(Q_heat)[:n_cond], np.atleast_1d(Q_cool)[-n_evap:]
 
 
 def _floats(values) -> list[float]:

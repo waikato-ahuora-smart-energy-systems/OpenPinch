@@ -209,3 +209,45 @@ def test_a_refrigerators_point_names_its_duty_and_is_not_evaluated_yet():
     assert point.duty == "refrigeration"
     with pytest.raises(ValueError, match="heat pumps only"):
         evaluate_design_point(point)
+
+
+def _two_condenser_vapour_compression():
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    return problem.target.vapour_compression_heat_pump(
+        refrigerants=["water"],
+        condensers=2,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=40,
+    )
+
+
+def test_a_cascades_point_gives_each_process_level_its_own_duty():
+    # A cascade reports one duty per stage; a stage between two condensers
+    # cools nothing, so the evaporator's duty is the coldest stage's.
+    from OpenPinch.analysis.heat_pumps.design_point import design_point
+
+    target = _two_condenser_vapour_compression()
+
+    point = design_point(target)
+
+    assert [level.duty for level in point.evaporators] == pytest.approx(
+        [float(s.heat_flow.value) for _k, s in target.hpr_cold_streams.items()]
+    )
+    assert sum(level.duty for level in point.condensers) == pytest.approx(
+        sum(float(s.heat_flow.value) for _k, s in target.hpr_hot_streams.items())
+    )
+
+
+def test_a_machine_beyond_one_condenser_and_one_evaporator_is_not_evaluated_yet():
+    # One condenser and one evaporator first (decided 2026-12-08); a cascade's
+    # warmer evaporators and its condensers' split follow in a later row.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    point = design_point(_two_condenser_vapour_compression())
+
+    with pytest.raises(ValueError, match="one condenser and one evaporator"):
+        evaluate_design_point(point)
