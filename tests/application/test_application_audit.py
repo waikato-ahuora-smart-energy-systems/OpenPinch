@@ -227,7 +227,9 @@ def test_scenario_refuses_an_existing_name_and_is_atomic():
 
     with pytest.raises(ValueError, match="already exists"):
         workspace.scenario("wide")
-    with pytest.raises(Exception):
+    # Narrowed from pytest.raises(Exception), which any failure passed
+    # (review finding 78, G-APP-22).
+    with pytest.raises(ValueError, match="Unknown configuration option"):
         workspace.scenario("broken", options={"NOT_AN_OPTION": 1})
 
     assert "broken" not in workspace.list_cases()

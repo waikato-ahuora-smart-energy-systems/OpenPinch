@@ -252,7 +252,10 @@ rejects to ambient: of the cold utilities whose supply is not below
 ``ENV_TEMPERATURE`` (15 degC by default) and within 10 K of the coldest
 one's target (cooling water and air, not steam levels), the cheapest whose
 price is not a credit; with none above ambient, the warmest cold utility
-(cooling water colder than the ambient given). Air at 1 $/MWh beside
+(cooling water colder than the ambient given). A warning says so when that
+assumed utility sets the price for another cold utility; a lone cold utility
+below ambient keeps its own price, so the assumption changes no cost and is
+not warned (set ``ENV_TEMPERATURE`` if it is refrigeration). Air at 1 $/MWh beside
 cooling water at 5 sets the price at 1. When that utility has a
 ``maximum_heat_flow``, heat beyond it leaves through the default ``CU``
 (or, with none, the cheapest uncapped utility that rejects to ambient),

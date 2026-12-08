@@ -1116,8 +1116,17 @@ def _finalize_placement_case(problem, result):
         if request.base_target is UtilityPlacementBaseTarget.DIRECT
         else problem.target.indirect_heat_integration
     )
-    rows = []
-    for period in result.best.period_results:
+    rows_by_period: dict[str, list] = {}
+    # In the case's own period order, its first period last: the state each
+    # retarget leaves is the case's, so the case shows its first period, as
+    # a plain problem's default does, whatever order the caller gave
+    # (review finding 78).
+    ordered = sorted(
+        result.best.period_results,
+        key=lambda period: problem.period_ids[period.period_id],
+    )
+    for period in (*ordered[1:], *ordered[:1]):
+        rows = rows_by_period.setdefault(period.period_id, [])
         target = method(zone=request.zone, period_id=period.period_id)
         idx = problem.period_ids[period.period_id]
         for side, utilities, levels in (
@@ -1157,12 +1166,18 @@ def _finalize_placement_case(problem, result):
                     )
                 )
         outputs[period.period_id] = deepcopy(problem._results)
+    outputs = {period.period_id: outputs[period.period_id] for period in ordered}
     problem._period_results = outputs
     # Each retarget above retained its period's solved state.
     problem._period_result_states = {
         period_id: problem._period_states[period_id] for period_id in outputs
     }
-    return tuple(rows)
+    # The rows keep the placement's period order.
+    return tuple(
+        row
+        for period in result.best.period_results
+        for row in rows_by_period[period.period_id]
+    )
 
 
 def run_problem_utility_placement(

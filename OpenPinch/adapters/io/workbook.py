@@ -84,7 +84,11 @@ def get_problem_from_excel(excel_file, output_json=None):
 
 
 def get_results_from_excel(excel_file, output_json, project_name):
-    """Read workbook summary results and return structured target JSON."""
+    """Read workbook summary results and return structured target JSON.
+
+    It reads the legacy workbook's Summary layout (units on row 2, data
+    from row 4), not the workbook ``export_excel`` writes.
+    """
     try:
         results_data = _parse_sheet_with_units(
             excel_file,
@@ -97,6 +101,14 @@ def get_results_from_excel(excel_file, output_json, project_name):
         raise FileNotFoundError(f"Workbook file not found: {exc.filename}") from exc
     except (ValueError, EmptyDataError) as exc:
         raise ValueError(f"Failed to read workbook summary inputs: {exc}") from exc
+    except (TypeError, KeyError) as exc:
+        # An export_excel workbook raised TypeError (review finding 78).
+        raise ValueError(
+            "get_results_from_excel reads the legacy workbook's Summary layout "
+            "(units on row 2, data from row 4); this Summary sheet is not in it. "
+            "A workbook export_excel wrote is a report: read results from "
+            "problem.results or its JSON instead."
+        ) from exc
 
     output_dict = {"targets": results_data}
 

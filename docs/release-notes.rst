@@ -7,6 +7,12 @@ Unreleased
 Utility placement
 ~~~~~~~~~~~~~~~~~
 
+- After a multiperiod placement the returned case shows its first period
+  by default, as a plain problem does, whatever order ``period_ids`` was
+  given in. It showed whichever period the caller listed last: ``peak``
+  for ``[turndown, base, peak]``, ``base`` for ``[peak, turndown, base]``
+  (review finding 78, E-PKG-9).
+
 - Entropy generation is reported on the process streams at every scope.
   At Total Site scope it was integrated over the pocket-free net load at
   shifted temperatures: ``basic_pinch`` with two isothermal levels gave
@@ -831,6 +837,17 @@ Input
   (with turbine work on) becomes 200, ``COSTING_ANNUAL_OP_TIME`` 0 becomes
   8760 and a negative ``THERMAL_DT_CONT`` becomes 0. The changed value is
   kept (review finding 78, G-APP-11).
+- ``get_results_from_excel`` on a workbook ``export_excel`` wrote raises a
+  ``ValueError`` saying it reads only the legacy Summary layout; it raised
+  ``TypeError: can only concatenate str (not "int") to str`` (G-APP-17).
+- Correction to the 0.10.1 note "Utility costs": the warning that the
+  warmest cold utility is assumed to reject heat to ambient is given only
+  when it sets the price for another cold utility. A lone cold utility
+  below ambient, such as a chiller at 2 C, keeps its own price and is not
+  warned; the input guide now says so (review finding 78, E-PKG-11).
+- ``workspace.batch`` refuses ``close`` as its command. It ran ``close`` on
+  the first case, deleting its own session, and every other case failed
+  with ``unknown_session`` (review finding 78, G-APP-16).
 
 - A temperature difference no longer converts to an absolute temperature:
   ``Value({"value": 100, "unit": "delta_degC"}, "degC")`` raises, as
