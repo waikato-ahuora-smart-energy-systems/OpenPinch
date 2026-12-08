@@ -991,6 +991,16 @@ Results and JSON
   ``contracts.domain_types``, and the report models no longer need
   ``arbitrary_types_allowed``.
 
+Optimisation
+~~~~~~~~~~~~
+
+- ``maxiter`` must be at least 1; with ``maxiter=0`` dual annealing never
+  returned. A negative ``seed`` raises ``InvalidOptimisationProblemError``
+  rather than numpy's ``ValueError``. A whole-number float for an integer
+  option (``seed=1.0``, ``maxiter=20.0``) is read as that integer; it
+  passed validation and then failed in scipy or numpy (review finding 79,
+  G-PRES-10, G-PRES-19, G-HPC-15).
+
 Testing and CI
 ~~~~~~~~~~~~~~
 
