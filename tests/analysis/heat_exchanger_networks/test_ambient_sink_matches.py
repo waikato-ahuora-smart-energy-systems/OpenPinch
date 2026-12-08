@@ -46,3 +46,19 @@ def test_a_refrigerators_condenser_may_reject_to_cold_utility():
 
     assert ("HP_H1", "CU") in forbidden
     assert ("R_H1", "CU") not in forbidden
+
+
+def test_a_refrigerators_ambient_source_still_meets_no_cold_utility():
+    # Only a refrigerator's condenser may reject to cold utility; the air
+    # its evaporators draw on still meets evaporators only (Codex review of
+    # #713).
+    forbidden = _heat_pump_match_rules(
+        {"R_AIR": "ambient_source"},
+        hot=["R_AIR"],
+        cold=["C1"],
+        hot_utilities=["HU"],
+        cold_utilities=["CU"],
+        duties={"R_AIR": "refrigeration"},
+    )
+
+    assert ("R_AIR", "CU") in forbidden

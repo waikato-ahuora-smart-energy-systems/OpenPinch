@@ -361,10 +361,13 @@ def _heat_pump_match_rules(
         [(hot, cold) for hot in condensers for cold in evaporators]
         + [
             (hot, utility)
-            for hot in condensers + air
+            for hot in condensers
             if (duties or {}).get(hot) != "refrigeration"
             for utility in cold_utilities
         ]
+        # The air an evaporator draws on meets no cold utility, whatever its
+        # machine's duty (Codex review of #713).
+        + [(hot, utility) for hot in air for utility in cold_utilities]
         + [(utility, cold) for utility in hot_utilities for cold in evaporators]
         + [(hot, cold) for hot in air for cold in others]
         + [(hot, cold) for hot in process_hot for cold in sinks]
