@@ -435,18 +435,30 @@ def _validate_utilities_passed_in(utilities: List[UtilitySchema]) -> list:
 
 def _validate_config_data_completed(config: Configuration) -> Configuration:
     """Validates that the configuration settings make logical sense."""
-    repairs: dict[str, float] = {}
+    # Option -> (value given, value taken).
+    repairs: dict[str, tuple] = {}
     if (
         not isinstance(config.costing.annual_op_time, (int, float))
         or config.costing.annual_op_time == 0
     ):
-        repairs["COSTING_ANNUAL_OP_TIME"] = 365 * 24
+        repairs["COSTING_ANNUAL_OP_TIME"] = (config.costing.annual_op_time, 365 * 24)
     if config.power.turbine_work_enabled and config.power.turb_p_in > 220:
-        repairs["POWER_TURB_P_IN"] = 200
+        repairs["POWER_TURB_P_IN"] = (config.power.turb_p_in, 200)
     if config.thermal.dt_phase_change <= 0:
-        repairs["THERMAL_DT_PHASE_CHANGE"] = 0.01
+        repairs["THERMAL_DT_PHASE_CHANGE"] = (config.thermal.dt_phase_change, 0.01)
     if config.thermal.dt_cont < 0:
-        repairs["THERMAL_DT_CONT"] = 0.0
+        repairs["THERMAL_DT_CONT"] = (config.thermal.dt_cont, 0.0)
     if repairs:
-        config.update_values(**repairs)
+        config.update_values(**{key: taken for key, (_given, taken) in repairs.items()})
+    # The value is kept as changed, and said (review finding 78).
+    for key, (given, taken) in repairs.items():
+        warnings.warn(
+            f"{key} is {_shown(given)}; it is taken as {_shown(taken)}.",
+            UserWarning,
+            stacklevel=2,
+        )
     return config
+
+
+def _shown(value) -> str:
+    return f"{value:g}" if isinstance(value, (int, float)) else repr(value)

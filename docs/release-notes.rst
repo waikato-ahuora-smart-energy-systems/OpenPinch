@@ -796,6 +796,13 @@ Dashboard and grid diagram
 Input
 ~~~~~
 
+- An option changed when the problem is built now says so with a
+  ``UserWarning`` naming the option, its value and the value taken:
+  ``THERMAL_DT_PHASE_CHANGE`` 0 becomes 0.01, ``POWER_TURB_P_IN`` above 220
+  (with turbine work on) becomes 200, ``COSTING_ANNUAL_OP_TIME`` 0 becomes
+  8760 and a negative ``THERMAL_DT_CONT`` becomes 0. The changed value is
+  kept (review finding 78, G-APP-11).
+
 - A temperature difference no longer converts to an absolute temperature:
   ``Value({"value": 100, "unit": "delta_degC"}, "degC")`` raises, as
   ``Value.to`` already did; it gave 100 degC (review finding 73).
