@@ -80,3 +80,25 @@ def test_dual_annealing_on_an_all_nan_objective_raises_the_documented_error():
         run_multistart_minimisation(
             problem, method="dual_annealing", options={"maxfun": 20}
         )
+
+
+@pytest.mark.parametrize("method", ["cmaes", "bo", "rbf_surrogate"])
+def test_a_narrow_box_is_searched(method):
+    # A box 0.008 wide at 1000 passed np.allclose, so one call was made and
+    # the lower corner returned, f = 7.2e-5 (G-PRES-16).
+    calls = []
+
+    def objective(x):
+        calls.append(x)
+        return float(np.sum((np.asarray(x) - 1000.006) ** 2))
+
+    problem = OptimisationProblem(
+        objective=objective, bounds=((1000.0, 1000.008), (1000.0, 1000.008))
+    )
+
+    result = run_multistart_minimisation(
+        problem, method=method, options={"maxfun": 60, "local_method": None}
+    )
+
+    assert len(calls) > 1
+    assert result.candidates[0].objective < 7.2e-5

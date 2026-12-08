@@ -1009,6 +1009,9 @@ Optimisation
 - Dual annealing on an objective that is never finite raises
   ``InvalidObjectiveValueError``, as the other backends do, not scipy's
   ``ValueError`` (G-HPC-15).
+- CMA-ES, Bayesian optimisation and the RBF surrogate search a narrow box.
+  A box 0.008 wide at 1000 was taken as fixed: one call, and its lower
+  corner returned (G-PRES-16).
 
 Testing and CI
 ~~~~~~~~~~~~~~

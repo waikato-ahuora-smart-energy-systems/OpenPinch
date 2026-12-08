@@ -95,7 +95,9 @@ def _run_cma_single(
         mean = rng.uniform(lb, ub)
     mean = np.clip(mean, lb, ub)
 
-    if np.allclose(ub, lb):
+    # Exactly equal only: np.allclose took a box 0.008 wide at 1000 as
+    # fixed (review finding 79).
+    if np.array_equal(ub, lb):
         f_fixed = _evaluate_scalar_objective(func, mean, args)
         return [mean], [f_fixed]
 
