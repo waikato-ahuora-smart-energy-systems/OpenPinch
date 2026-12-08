@@ -131,29 +131,62 @@ class HeatExchangerNetworkDesignView:
 
     @property
     def total_hot_utility(self) -> float:
+        """Hot utility (kW): on a site network the site's net import, the
+        heaters' duty less the steam the site raises itself; otherwise the
+        heaters' duty (``gross_hot_utility``)."""
+        balance = self._site_balance()
+        if balance is None:
+            return self.gross_hot_utility
+        return self._weighted(balance.hot_utility)
+
+    @property
+    def total_cold_utility(self) -> float:
+        """Cold utility (kW): on a site network the site's net dump;
+        otherwise the coolers' duty (``gross_cold_utility``)."""
+        balance = self._site_balance()
+        if balance is None:
+            return self.gross_cold_utility
+        return self._weighted(balance.cold_utility)
+
+    @property
+    def gross_hot_utility(self) -> float:
+        """The heaters' duty (kW), whatever the site raises itself."""
         from ....domain.enums import HeatExchangerKind
 
         return self._total_duty(HeatExchangerKind.HOT_UTILITY)
 
     @property
-    def total_cold_utility(self) -> float:
+    def gross_cold_utility(self) -> float:
+        """The coolers' duty (kW)."""
         from ....domain.enums import HeatExchangerKind
 
         return self._total_duty(HeatExchangerKind.COLD_UTILITY)
+
+    def _site_balance(self):
+        """The selected network's site utility balance, or None."""
+        return (self.selected_network.source_metadata or {}).get("site_utility_balance")
 
     def _total_duty(self, kind) -> float:
         """The selected network's duty of ``kind`` (kW): over several
         periods, the mean by each period's share of the year."""
         network = self.selected_network
-        periods = network.period_ids
-        if len(periods) <= 1:
+        if len(network.period_ids) <= 1:
             return network.total_duty(kind=kind)
+        return self._weighted(
+            [network.total_duty(kind=kind, period_id=p) for p in network.period_ids]
+        )
+
+    def _weighted(self, values) -> float:
+        """``values``, one per period of the selected network in its period
+        order, as their mean by each period's share of the year."""
+        periods = self.selected_network.period_ids
+        if len(periods) <= 1:
+            return float(values[0])
         weights = [float(self._period_weights.get(p, 1.0)) for p in periods]
         total = sum(weights)
-        return sum(
-            w * network.total_duty(kind=kind, period_id=p)
-            for w, p in zip(weights, periods)
-        ) / (total if total > 0.0 else 1.0)
+        return sum(w * float(v) for w, v in zip(weights, values, strict=True)) / (
+            total if total > 0.0 else 1.0
+        )
 
     def _network_utility_name(self, name: str) -> str:
         """The network's stream name for ``name``, a utility or stream name."""

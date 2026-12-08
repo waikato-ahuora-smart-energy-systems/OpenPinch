@@ -110,6 +110,15 @@ Heat exchanger network synthesis
   and retrofitted: its network is checked as it stands, and a retrofit
   returns it alone. Both failed with "prepared PinchProblem must contain
   hot and cold streams" (review finding 76).
+- On a site network the design view's ``total_hot_utility`` and
+  ``total_cold_utility`` are the site's net import and dump, from its
+  utility balance; they were the heaters' and coolers' duty (506 kW where
+  the site imports a weighted 186 kW on the review's two-period site). The
+  gross duties are ``gross_hot_utility`` and ``gross_cold_utility``, new on
+  every design view. ``summary_metrics["hot_utility_load"]`` stays the
+  heaters' duty. The guide also says that at the default letdown price of
+  0 the reported letdowns are one of several equal-cost balances (review
+  finding 77, G-SITE-15 and 16).
 - With ``levels="placed"``, when no placed level count gives a site design,
   the case's given levels are still designed and returned if they design.
   The call raised "no level count gave a site design" before trying them
