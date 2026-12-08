@@ -57,8 +57,8 @@ def installed_carnot_machine(results: Sequence[HPRBackendResult]) -> CarnotMachi
     its peak duty over those periods, and the peak work."""
     sized = [result for result in results if result.success]
     return CarnotMachine(
-        condenser_duties=_peaks(result.Q_cond for result in sized),
-        evaporator_duties=_peaks(result.Q_evap for result in sized),
+        condenser_duties=_peaks(_levels(result, "cond") for result in sized),
+        evaporator_duties=_peaks(_levels(result, "evap") for result in sized),
         # A design that recovers heat at no work, or gives work at a negative
         # lift, installs no compressor work.
         work=max((max(float(result.w_net), 0.0) for result in sized), default=0.0),
@@ -72,9 +72,21 @@ def runs_a_machine(result: HPRBackendResult) -> bool:
     review of #710)."""
     return bool(result.success) and any(
         float(np.sum(np.atleast_1d(np.asarray(duty, dtype=float)))) > 0.0
-        for duty in (result.Q_cond, result.Q_evap)
-        if duty is not None
+        for duty in (_levels(result, "cond"), _levels(result, "evap"))
     )
+
+
+def _levels(result: HPRBackendResult, side: str) -> np.ndarray:
+    """Each condenser (``"cond"``) or evaporator (``"evap"``) level's duty:
+    its heat pumping plus, for a cascade, the recovery and heat engine duty
+    on it (``Q_cond_he``, ``Q_evap_he``), which the streams carry too (Codex
+    review of #710)."""
+    pumping = getattr(result, f"Q_{side}")
+    duty = np.atleast_1d(np.asarray(0.0 if pumping is None else pumping, dtype=float))
+    engine = getattr(result, f"Q_{side}_he")
+    if engine is not None:
+        duty = duty + np.atleast_1d(np.asarray(engine, dtype=float))
+    return duty
 
 
 def _peaks(duties) -> tuple[float, ...]:
@@ -97,12 +109,12 @@ def carnot_shortfall(
     """
     pairs = [
         *zip(
-            np.atleast_1d(np.asarray(result.Q_cond, dtype=float)),
+            _levels(result, "cond"),
             installed.condenser_duties,
             strict=True,
         ),
         *zip(
-            np.atleast_1d(np.asarray(result.Q_evap, dtype=float)),
+            _levels(result, "evap"),
             installed.evaporator_duties,
             strict=True,
         ),

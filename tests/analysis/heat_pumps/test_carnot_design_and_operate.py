@@ -166,3 +166,23 @@ def test_a_period_runs_a_machine_when_it_serves_duty_whatever_its_work():
     assert installed_carnot_machine([recovers, gives_work]) == CarnotMachine(
         condenser_duties=(40.0,), evaporator_duties=(40.0,), work=0.0
     )
+
+
+def test_a_cascade_levels_duty_includes_its_recovery_and_engine_duty():
+    # A cascade Carnot target's Q_cond and Q_evap are its heat pumping only;
+    # its recovery and heat engine duties are Q_cond_he and Q_evap_he, and
+    # the level carries both (Codex review of #710).
+    period = _period([30.0], [25.0], 5.0).with_updates(
+        Q_cond_he=np.array([20.0]), Q_evap_he=np.array([20.0])
+    )
+
+    machine = installed_carnot_machine([period])
+    smaller = CarnotMachine(
+        condenser_duties=(40.0,), evaporator_duties=(45.0,), work=5.0
+    )
+
+    assert machine == CarnotMachine(
+        condenser_duties=(50.0,), evaporator_duties=(45.0,), work=5.0
+    )
+    # 50 kW on a 40 kW condenser level: 25 % over.
+    assert carnot_shortfall(period, smaller, turndown=0.25) == pytest.approx(0.25)
