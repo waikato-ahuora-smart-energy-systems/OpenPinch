@@ -60,7 +60,7 @@ Environment
    :header: "Option", "Type", "Default", "Unit", "Limits", "Description"
    :widths: 22, 8, 12, 8, 10, 40
 
-   "``ENV_TEMPERATURE``","number","``15.0``","degC","","Dead-state temperature for exergy, the ambient air level for heat pumps, and the sink for below-pinch turbines."
+   "``ENV_TEMPERATURE``","number","``15.0``","degC",">= -273.15","Dead-state temperature for exergy, the ambient air level for heat pumps, and the sink for below-pinch turbines."
    "``ENV_PRESSURE``","number","``101.0``","kPa",">= 0","Dead-state pressure. No current calculation reads this setting."
 
 Thermal
@@ -94,7 +94,7 @@ Costing
    :widths: 22, 8, 12, 8, 10, 40
 
    "``COSTING_UTILITY_PRICE``","number","``100.0``","$/MWh",">= 0","Price of the default utilities and of any utility that does not give its own price."
-   "``COSTING_ANNUAL_OP_TIME``","number","``8300.0``","h/y","> 0","Operating hours per year, used to turn duties and prices into annual costs."
+   "``COSTING_ANNUAL_OP_TIME``","number","``8300.0``","h/y","> 0 to 8784","Operating hours per year, used to turn duties and prices into annual costs."
    "``COSTING_HX_UNIT_COST``","number","``0.0``","$",">= 0","Fixed installed cost per heat exchanger in area-based capital costs."
    "``COSTING_HX_AREA_COEFF``","number","``10000.0``","$",">= 0","Multiplies (area per exchanger in m^2) raised to the area exponent, per exchanger, in capital costs."
    "``COSTING_HX_AREA_EXP``","number","``0.6``","",">= 0","Exponent on the area per exchanger in heat exchanger capital costs."

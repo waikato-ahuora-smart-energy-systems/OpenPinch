@@ -809,6 +809,9 @@ Input
 - The period id ``weighted_average`` is refused in ``PROBLEM_PERIOD_IDS``:
   the summary's period-weighted row carries it, so a period of that id gave
   two rows with one id (G-APP-14).
+- ``COSTING_ANNUAL_OP_TIME`` above 8784 h/y (a leap year) and
+  ``ENV_TEMPERATURE`` below -273.15 C are refused; ``1e6`` hours and -300 C
+  were accepted (G-APP-18).
 - Renaming a problem to a name with a dot gives the root zone the name a
   rebuild gives it, dots as dashes: ``"Plant v1.2"`` is ``"Plant v1-2"`` at
   once, not only after the next ``update_options`` (G-APP-10).

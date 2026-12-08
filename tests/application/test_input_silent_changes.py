@@ -108,3 +108,16 @@ def test_the_weighted_average_period_id_is_reserved():
     # real period and one the average (G-APP-14).
     with pytest.raises(ValueError, match="'weighted_average' is reserved"):
         PinchProblem(_payload(PROBLEM_PERIOD_IDS=["base", "weighted_average"]))
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"COSTING_ANNUAL_OP_TIME": 1e6}, "COSTING_ANNUAL_OP_TIME must be"),
+        ({"ENV_TEMPERATURE": -300.0}, "ENV_TEMPERATURE must be"),
+    ],
+)
+def test_an_impossible_option_value_is_refused(options, message):
+    # 1e6 operating hours a year and -300 C were accepted (G-APP-18).
+    with pytest.raises(ValueError, match=message):
+        PinchProblem(_payload(**options))
