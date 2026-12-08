@@ -15,7 +15,12 @@ from typing import Any
 
 from .....contracts.synthesis.site import SiteUtilityLevels, UtilitySystemBalance
 from .....domain.heat_exchanger_network import HeatExchangerNetwork
-from ...site.utility_system import add_site_balance, period_cost, solved_balance
+from ...site.utility_system import (
+    add_site_balance,
+    balance_of_loads,
+    period_cost,
+    solved_balance,
+)
 
 # A level's solved balance may miss closing by this much (relative to its
 # largest flow, or of 1 kW): the solver's feasibility tolerance.
@@ -79,6 +84,30 @@ def site_balance(model) -> UtilitySystemBalance | None:
     )
 
 
+def priced_site_balance(model) -> UtilitySystemBalance | None:
+    """The cheapest balance of a solved model's loads, else ``None``.
+
+    The model's own balance bounds a credited dump by the steam raised on
+    its level, since its loads are variables there; with the loads solved,
+    ``balance_of_loads`` bounds it by the steam the level exports, net of
+    its use (user, 2026-12-08). Without that a main used and raised the
+    same steam, bought it, and sold its own for the credit (Codex review of
+    #708). A network reports and ranks by this balance.
+    """
+    balance = site_balance(model)
+    if balance is None:
+        return None
+    periods = len(model.site_utilities.levels.period_weights)
+    use: dict[str, list[float]] = {}
+    generation: dict[str, list[float]] = {}
+    for row in balance.balances:
+        use.setdefault(row.level, [0.0] * periods)[row.period_idx] = row.use
+        generation.setdefault(row.level, [0.0] * periods)[row.period_idx] = (
+            row.generation
+        )
+    return balance_of_loads(model.site_utilities.levels, use, generation)
+
+
 def balance_misses(model) -> list[str]:
     """Each level and period whose solved balance does not close."""
     balance = site_balance(model)
@@ -128,6 +157,7 @@ def _blocks(owner) -> dict:
 
 
 __all__ = [
+    "priced_site_balance",
     "BALANCE_TOLERANCE",
     "SiteUtilities",
     "balance_misses",

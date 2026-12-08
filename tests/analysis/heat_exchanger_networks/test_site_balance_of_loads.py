@@ -61,3 +61,69 @@ def test_the_balance_of_fixed_loads_is_solved_without_a_synthesis_solver(monkeyp
     assert balance.level("LPS").letdown_out == pytest.approx(15.0, abs=1e-7)
     assert balance.level("CW").dump == pytest.approx(15.0, abs=1e-7)
     assert balance.operating_cost == pytest.approx(75.0, abs=1e-5)
+
+
+def _credited_main() -> SiteUtilityLevels:
+    """A main whose steam is bought at 40 $/MWh and sold at 200."""
+    return SiteUtilityLevels(
+        levels=(
+            SiteUtilityLevel(
+                name="LPS",
+                kind="both",
+                t_high=(150.1,),
+                t_low=(150.0,),
+                import_price=(40.0,),
+                dump_price=(-200.0,),
+            ),
+        )
+    )
+
+
+def test_a_main_earns_its_credit_on_its_net_export_only():
+    # 10 kW used and 10 kW raised on one main export nothing: the credit is
+    # earned net per level (user, 2026-12-08). Bounded by the steam raised
+    # alone, the balance bought 10 kW to sell its own 10 kW for 160 $/MWh
+    # (Codex review of #708).
+    balance = balance_of_loads(_credited_main(), {"LPS": (10.0,)}, {"LPS": (10.0,)})
+
+    assert balance.level("LPS").dump == pytest.approx(0.0, abs=1e-7)
+    assert balance.level("LPS").imported == pytest.approx(0.0, abs=1e-7)
+    assert balance.operating_cost == pytest.approx(0.0, abs=1e-5)
+
+
+def test_a_site_model_reports_the_cheapest_net_balance_of_its_loads():
+    # The site model's own balance bounds a credited dump by the steam
+    # raised (its loads are variables there); the network reports the
+    # cheapest balance of its solved loads, which nets each level.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities import (
+        SiteUtilities,
+        priced_site_balance,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.site.utility_system import (
+        SiteBalancePeriod,
+    )
+
+    solved = SimpleNamespace(
+        site_utilities=SiteUtilities(
+            levels=_credited_main(), hot_levels=(0,), cold_levels=(0,)
+        ),
+        _site_balance_blocks={
+            0: SiteBalancePeriod(
+                period_idx=0,
+                use=(10.0,),
+                generation=(10.0,),
+                imports={0: 10.0},
+                dumps={0: 10.0},
+                flows={},
+                hot_cost=400.0,
+                cold_cost=-2000.0,
+            )
+        },
+    )
+
+    balance = priced_site_balance(solved)
+
+    assert balance.level("LPS").dump == pytest.approx(0.0, abs=1e-7)
+    assert balance.operating_cost == pytest.approx(0.0, abs=1e-5)
