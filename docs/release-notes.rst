@@ -100,6 +100,16 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Ipopt's default limit is 120 s of CPU time (``max_cpu_time``), not of
+  wall time. Under load an eight-process site's network evolution solves
+  passed the 120 s wall-clock cap (121.8 and 123.1 s, where they take 68 s
+  alone) and ended unconverged, so a design depended on what else the
+  machine ran: the review's run lost its level-held seed and came out 43 %
+  dearer. Under the same load with the CPU-time cap every solve finished,
+  at the quiet machine's result (review finding 10, row 10.4). A limit you
+  set is kept as you set it; the advice on a solve stopped at a limit now
+  names ``max_cpu_time``. HiGHS has no CPU-time limit: the 60 s MILP that
+  places a seeded site task's staged units still stops by the clock.
 - A standalone ``thermal_derivative`` ranks its seeds at the call's
   costing. A seed was ranked at the cost it was designed at: on the
   four-stream case a pinch design priced at 1,000 h/y (157,595 $/y) won a

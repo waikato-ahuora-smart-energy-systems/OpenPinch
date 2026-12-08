@@ -71,7 +71,7 @@ HEURISTIC_STAGE_TIME_LIMIT = 300.0
 # verified like any other; a task without one fails.
 TDM_TIME_LIMIT = 300.0
 # Seconds allowed for an evolution (ESM) solve on a solver with a time-limit
-# option, unless the user sets a limit: Ipopt's own wall-time cap
+# option, unless the user sets a limit: Ipopt's own CPU-time cap
 # (DEFAULT_IPOPT_PYOMO_OPTIONS), so Couenne or MindtPy as the evolution
 # solver stops too (review finding 42). A solve stopped there keeps its
 # incumbent, verified as any.
@@ -101,14 +101,17 @@ DEFAULT_COUENNE_OPTIONS: dict[str, Any] = {
 # (about 3.5 K at 350 K), which undoes warm starts from solved networks.
 # Stopping at an error of 1e-4 held for 5 iterations converges evolution
 # solves that stalled near the optimum, with the same networks; the
-# wall-time cap stops a solve that hangs. acceptable_iter and max_wall_time
-# need Ipopt 3.14 or later (openpinch-solvers ships it).
+# CPU-time cap stops a solve that hangs. It is CPU time, not wall time: under
+# load an eight-process site's evolution solves passed a 120 s wall-clock cap
+# (121.8 and 123.1 s where they take 68 s alone) and ended unconverged, so a
+# design depended on what else the machine ran (review finding 10, row 10.4).
+# acceptable_iter needs Ipopt 3.14 or later (openpinch-solvers ships it).
 DEFAULT_IPOPT_PYOMO_OPTIONS: dict[str, Any] = {
     "bound_push": 1e-6,
     "bound_frac": 1e-6,
     "acceptable_tol": 1e-4,
     "acceptable_iter": 5,
-    "max_wall_time": 120.0,
+    "max_cpu_time": EVOLUTION_TIME_LIMIT,
 }
 # Defaults under the given options: MindtPy runs outer approximation with
 # HiGHS masters and Ipopt subproblems.
