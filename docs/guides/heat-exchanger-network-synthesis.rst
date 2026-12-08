@@ -539,8 +539,16 @@ guide). So steam a process raises on a main offsets steam another process
 uses there, and only the surplus is charged. The selected network's ``summary_metrics`` hold ``site_capital_cost``, ``site_operating_cost`` and
 ``site_total_annual_cost``, and its ``source_metadata["site_utility_balance"]``
 holds each level's use, generation, imports, letdowns and dumps per period.
+The design view's ``total_hot_utility`` and ``total_cold_utility`` are the
+site's net import and dump (each period's, weighted by its share of the
+year); ``gross_hot_utility`` and ``gross_cold_utility``, like
+``summary_metrics["hot_utility_load"]`` and ``"cold_utility_load"``, are the
+heaters' and coolers' duty, steam the site raises itself included.
 Heat let down from a level to a colder one costs ``HENS_SITE_LETDOWN_PRICE``
 ($/MWh, annualised as utility prices are; default 0, so letdowns are free).
+At a price of 0 many balances can cost the same, and the letdowns and
+per-level dumps reported are then one of them. A small price, such as 0.1,
+makes the balance with the least letdown the cheapest, at no material cost.
 Network evolution of a site network holds no process's utility levels by
 default (``HENS_SITE_LEVEL_HOLDS: "relaxed"``): each process takes the levels
 the site utility balance makes cheapest, and its streams still match only

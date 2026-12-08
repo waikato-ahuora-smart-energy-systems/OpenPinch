@@ -19,7 +19,7 @@ also imports it.
 - `locate_summary_row` (`reporting.py`): select one summary row by scope, zone type, integration type and target method.
 - `compare_problem_summaries` (`reporting.py`): base, other and change rows for the headline metrics of two summary frames.
 - `format_res` (`reporting.py`): one utility or value as text with two decimals and a unit.
-- `HeatExchangerNetworkDesignView` (`design_view.py`, in `__all__`): wraps one `HeatExchangerNetworkSynthesisResult`; `result`, `selected_network`, `top`, `network`, `grid`, `grid_layout`, `view`, `views`, `utility`, and the `total_heat_recovery`, `total_hot_utility`, `total_cold_utility` properties.
+- `HeatExchangerNetworkDesignView` (`design_view.py`, in `__all__`): wraps one `HeatExchangerNetworkSynthesisResult`; `result`, `selected_network`, `top`, `network`, `grid`, `grid_layout`, `view`, `views`, `utility`, and the `total_heat_recovery`, `total_hot_utility`, `total_cold_utility`, `gross_hot_utility`, `gross_cold_utility` properties.
 - Subdirectories: none.
 
 ## Invariants
@@ -33,7 +33,7 @@ also imports it.
 - Text columns of a comparison frame are kept as `object` so missing entries stay `None`. [reporting.py:_text_columns_as_objects]
 - `build_problem_report` copies targets, so edits to the report do not change the results. [reporting.py:build_problem_report]
 - A design view's ranks are one-based positive integers; booleans are rejected [design_view.py:HeatExchangerNetworkDesignView.network] [design_view.py:HeatExchangerNetworkDesignView.top].
-- A design view's `total_heat_recovery`, `total_hot_utility` and `total_cold_utility` are the selected network's duties of that kind (kW); over several periods, their mean by each period's share of the year (`period_weights`, which the design accessor passes from the problem; equal shares when not given). [design_view.py:HeatExchangerNetworkDesignView._total_duty]
+- A design view's `total_heat_recovery`, `gross_hot_utility` and `gross_cold_utility` are the selected network's recovery, heater and cooler duties (kW); over several periods, their mean by each period's share of the year (`period_weights`, which the design accessor passes from the problem; equal shares when not given). `total_hot_utility` and `total_cold_utility` are the gross duties, except on a site network (one whose `source_metadata` holds `site_utility_balance`, as a `UtilitySystemBalance` or, reloaded from JSON, its dict), where they are the balance's per-period import and dump, weighted the same way. [design_view.py:HeatExchangerNetworkDesignView._total_duty, _weighted, total_hot_utility]
 
 ## Side Effects
 - `extract_results` reads the zone's graph data through `get_output_graph_data`. [result_extraction.py:extract_results]

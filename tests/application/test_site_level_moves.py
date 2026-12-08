@@ -304,6 +304,21 @@ def test_the_sweep_refines_the_cheapest_counts_design(monkeypatch):
     }
 
 
+def test_no_designed_count_leaves_the_runs_for_the_given_levels():
+    from OpenPinch.application.workflows import site_levels
+
+    # No placed count designed: nothing to refine, and the given levels,
+    # tried next, may still give a design.
+    runs = (
+        site_levels.LevelCountRun(2, 2, 0, "failed", message="infeasible"),
+        site_levels.LevelCountRun(3, 3, 0, "not run", message="time limit"),
+    )
+
+    assert moves.refine_selected(
+        runs, evaluate=pytest.fail, step=5.0, step_min=1.0
+    ) == (runs, ())
+
+
 def test_level_steps_are_configuration_keys():
     from OpenPinch.domain.configuration_fields import USER_CONFIG_FIELD_SPECS
 

@@ -110,6 +110,19 @@ Heat exchanger network synthesis
   and retrofitted: its network is checked as it stands, and a retrofit
   returns it alone. Both failed with "prepared PinchProblem must contain
   hot and cold streams" (review finding 76).
+- On a site network the design view's ``total_hot_utility`` and
+  ``total_cold_utility`` are the site's net import and dump, from its
+  utility balance; they were the heaters' and coolers' duty (506 kW where
+  the site imports a weighted 186 kW on the review's two-period site). The
+  gross duties are ``gross_hot_utility`` and ``gross_cold_utility``, new on
+  every design view. ``summary_metrics["hot_utility_load"]`` stays the
+  heaters' duty. The guide also says that at the default letdown price of
+  0 the reported letdowns are one of several equal-cost balances (review
+  finding 77, G-SITE-15 and 16).
+- With ``levels="placed"``, when no placed level count gives a site design,
+  the case's given levels are still designed and returned if they design.
+  The call raised "no level count gave a site design" before trying them
+  (review finding 77, G-SITE-13).
 - The joined process networks a site design returns carry their streams'
   data, so verification checks their balances, and one network reached
   both as level-held and as lowest-cost is returned once (review finding
@@ -442,6 +455,14 @@ Cogeneration
 
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
+
+- A zone given by name resolves by its full address first, then by its
+  address under the root, then by its name alone. A process whose own
+  subtree holds a zone of the same name (a process called ``O1``, the name
+  an auto-created unit operation takes, or a process ``A`` holding ``A/A``)
+  can be targeted and designed by name, and joins a total site design; it
+  raised "Target zone 'A' was not found or is ambiguous" (review finding 77,
+  G-SITE-11).
 
 - An exactly balanced problem (no utility needed) reports the band where
   its process composite curves carry heat as its pinch, and one unit per

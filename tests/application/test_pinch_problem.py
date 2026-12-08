@@ -3674,3 +3674,17 @@ def test_rename_also_updates_an_explicit_top_zone_name_option():
 
     assert problem.master_zone.name == "Renamed"
     assert problem.to_problem_json()["options"]["PROBLEM_TOP_ZONE_NAME"] == "Renamed"
+
+
+def test_a_zone_named_like_a_subzone_of_its_own_resolves_by_name():
+    # Process A holds a zone also called A: "A" names the process, the
+    # zone right under the root; "Site/A/A" names the inner one.
+    problem = PinchProblem()
+    root = Zone("Site")
+    process = Zone("A", parent_zone=root)
+    root.subzones["A"] = process
+    inner = Zone("A", parent_zone=process)
+    process.subzones["A"] = inner
+
+    assert problem._resolve_target_zone("A", master_zone=root) is process
+    assert problem._resolve_target_zone("Site/A/A", master_zone=root) is inner

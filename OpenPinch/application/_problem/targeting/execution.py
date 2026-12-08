@@ -37,12 +37,17 @@ def resolve_target_zone(
     if not isinstance(application_zone, str) or not application_zone.strip():
         raise ValueError("Target zone must be a non-empty local address.")
     selector = application_zone.strip()
-    matches = [
-        zone
-        for zone in walk_zone_tree(selected_master_zone)
-        if selector in (zone.address, zone.name)
-        or zone.address == f"{selected_master_zone.name}/{selector}"
-    ]
+    zones = list(walk_zone_tree(selected_master_zone))
+    # A full address, then an address under the root, then a name: so a
+    # process holding a zone of its own name is found by that name.
+    for wanted in (
+        lambda zone: zone.address == selector,
+        lambda zone: zone.address == f"{selected_master_zone.name}/{selector}",
+        lambda zone: zone.name == selector,
+    ):
+        matches = [zone for zone in zones if wanted(zone)]
+        if matches:
+            break
     if len(matches) != 1:
         raise ValueError(f"Target zone {selector!r} was not found or is ambiguous.")
     return matches[0]
