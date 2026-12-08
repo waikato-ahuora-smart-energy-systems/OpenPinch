@@ -96,6 +96,7 @@ def run_multistart_minimisation(
     bounds, initial_points = _validate_problem(problem)
     backend_kwargs = options.to_backend_kwargs()
     _validate_options(method, backend_kwargs)
+    backend_kwargs = _with_integer_options(backend_kwargs)
     validate_constraints(problem.constraints)
 
     backend = _resolve_backend(method)
@@ -208,11 +209,13 @@ def _validate_options(
         )
     if _integer_option(backend_kwargs, "n_runs") < 1:
         raise InvalidOptimisationProblemError("n_runs must be at least one.")
-    if _integer_option(backend_kwargs, "maxiter") < 0:
-        raise InvalidOptimisationProblemError("maxiter must be non-negative.")
+    # 0 left dual annealing spinning forever (review finding 79).
+    if _integer_option(backend_kwargs, "maxiter") < 1:
+        raise InvalidOptimisationProblemError("maxiter must be at least one.")
     if _integer_option(backend_kwargs, "maxfun") < 1:
         raise InvalidOptimisationProblemError("maxfun must be positive.")
-    _integer_option(backend_kwargs, "seed")
+    if _integer_option(backend_kwargs, "seed") < 0:
+        raise InvalidOptimisationProblemError("seed must be a non-negative integer.")
     cluster_tol = backend_kwargs["cluster_tol"]
     if (
         isinstance(cluster_tol, bool)
@@ -235,6 +238,27 @@ def _validate_options(
         raise InvalidOptimisationProblemError(
             f"local_method must be None or one of: {names}."
         )
+
+
+# Options a backend reads as integers.
+_INTEGER_OPTION_NAMES = frozenset(
+    {"n_runs", "maxiter", "seed", "maxfun", "max_minima", "maxfevals", "popsize"}
+    | {"n_init", "acq_candidates", "n_candidates"}
+)
+
+
+def _with_integer_options(backend_kwargs: dict) -> dict:
+    """``backend_kwargs`` with each integer option given as a whole-number
+    float (``seed=1.0``) as an int: scipy and numpy refused the float
+    (review finding 79)."""
+    return {
+        name: (
+            _integer_option(backend_kwargs, name)
+            if name in _INTEGER_OPTION_NAMES and value is not None
+            else value
+        )
+        for name, value in backend_kwargs.items()
+    }
 
 
 def _integer_option(backend_kwargs: Mapping[str, object], name: str) -> int:
