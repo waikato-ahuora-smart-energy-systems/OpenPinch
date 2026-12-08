@@ -36,8 +36,8 @@ from ..common.shared import (
     condensing_temperature_search_range,
     cycle_limits,
     evaluate_vapour_hpr_result,
+    fit_cascade_stage_limits,
     floor_stage_evaporating_temperatures,
-    limit_cascade_pressure_ratios,
     subcritical_stage_condensing_temperatures,
     validate_vapour_hp_refrigerant_ls,
     vapour_seed_evaporating_temperatures,
@@ -201,9 +201,9 @@ def _get_cascade_hp_opt_setup(
         args.T_hot[-1],
         args.T_hot[0],
     ).tolist()
-    # Nor about pressure ratios, which the search penalises: seed within the
-    # limit so even a small search starts from an unpenalised design.
-    T_cond_seed, T_evap_seed = limit_cascade_pressure_ratios(
+    # Nor about the stage limits, which the search penalises: seed within
+    # them so even a small search starts from an unpenalised design.
+    T_cond_seed, T_evap_seed = fit_cascade_stage_limits(
         subcritical_stage_condensing_temperatures(
             map_x_arr_to_T_arr(
                 np.asarray(x_cond), *condensing_temperature_search_range(args)

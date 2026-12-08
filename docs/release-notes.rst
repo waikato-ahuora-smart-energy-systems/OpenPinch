@@ -578,6 +578,16 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A cascade vapour compression search starts inside every stage fluid's
+  limits: the discharge and suction pressures, the pressure ratio and the
+  minimum lift. It started below the critical point and within the
+  pressure ratio only, so the default call on ``basic_pinch`` (water over
+  three ammonia stages) put two ammonia stages at 130 C, over the 60 bar
+  discharge limit, and with heat at the electricity price reported no
+  heat pump that improves on the baseline after 178 s. It now finds one
+  at 567,444 $/y against 643,250 $/y without a heat pump. At the case's
+  own heat price the call still finds none, which polished searches
+  confirm for these fluids (review finding 7, row 10.1).
 - A shared multiperiod heat pump's annual COP (``hpr_details.
   weighted_output["cop_h"]``) is the year's heat delivered over its
   electricity, in kWh. It was a time-weighted mean of the periods' COPs
