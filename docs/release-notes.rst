@@ -831,6 +831,9 @@ Input
   (with turbine work on) becomes 200, ``COSTING_ANNUAL_OP_TIME`` 0 becomes
   8760 and a negative ``THERMAL_DT_CONT`` becomes 0. The changed value is
   kept (review finding 78, G-APP-11).
+- ``workspace.batch`` refuses ``close`` as its command. It ran ``close`` on
+  the first case, deleting its own session, and every other case failed
+  with ``unknown_session`` (review finding 78, G-APP-16).
 
 - A temperature difference no longer converts to an absolute temperature:
   ``Value({"value": 100, "unit": "delta_degC"}, "degC")`` raises, as

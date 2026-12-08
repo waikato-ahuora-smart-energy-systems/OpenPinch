@@ -1299,6 +1299,22 @@ def test_workspace_batch_cannot_run_a_batch():
         )
 
 
+def test_workspace_batch_cannot_close_its_own_session():
+    # It ran "close" on the first case, deleting the session, and every
+    # other case failed with unknown_session (review finding 78, G-APP-16).
+    session = _workspace_session()
+
+    with pytest.raises(ValueError, match="cannot run 'close'"):
+        run_command(
+            {
+                "command": "workspace.batch",
+                "session": session,
+                "arguments": {"command": "close"},
+            }
+        )
+    assert session in commands._SESSIONS
+
+
 def test_workspace_batch_caps_the_cases_one_request_runs(monkeypatch):
     session = _workspace_session()
     request = {
