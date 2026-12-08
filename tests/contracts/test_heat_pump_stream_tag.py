@@ -42,3 +42,14 @@ def test_a_stream_names_its_heat_pump_machine_and_one_of_three_roles():
     for role in ("evaporator", "ambient_source"):
         StreamSchema.model_validate(_stream({"machine": "HP", "role": role}))
     assert StreamSchema.model_validate(_stream(None)).heat_pump is None
+
+
+def test_a_stream_can_be_the_air_a_condenser_rejects_to():
+    # Refrigeration rejects its condenser heat to air; the derived case
+    # left that air out, so design could not place it (review finding 38,
+    # row 10.7).
+    marked = StreamSchema.model_validate(
+        _stream({"machine": "HP", "role": "ambient_sink"})
+    )
+
+    assert marked.heat_pump.role == "ambient_sink"

@@ -100,6 +100,12 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A heat pump stream can be marked as the machine's ``ambient_sink``: the
+  air a condenser rejects to, the cold counterpart of ``ambient_source``.
+  It meets the machine's condensers only: no process hot stream is cooled
+  into it and no hot utility heats it. It is the first step of
+  refrigeration through design (review finding 38, row 10.7); the case
+  built from a refrigeration target writes it in row 10.9.
 - Ipopt's default limit is 120 s of CPU time (``max_cpu_time``), not of
   wall time. Under load an eight-process site's network evolution solves
   passed the 120 s wall-clock cap (121.8 and 123.1 s, where they take 68 s

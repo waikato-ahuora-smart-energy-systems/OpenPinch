@@ -119,14 +119,16 @@ class HeatPumpStreamSchema(BaseModel):
     """Marks a process stream as one side of a heat pump of a fixed size.
 
     ``machine`` names the heat pump; the streams of one machine share it.
-    A condenser is a hot stream, an evaporator a cold stream, and an ambient
-    source the hot stream of the air an evaporator draws on. ``placement``
+    A condenser is a hot stream, an evaporator a cold stream, an ambient
+    source the hot stream of the air an evaporator draws on, and an ambient
+    sink the cold stream of the air a condenser rejects to (refrigeration;
+    row 10.7). ``placement``
     says what the machine exchanges heat with: the process's streams
     (``"process"``) or the site's utility levels (``"utility"``).
     """
 
     machine: Annotated[str, non_empty_str("heat pump machine name must be non-empty")]
-    role: Literal["condenser", "evaporator", "ambient_source"]
+    role: Literal["condenser", "evaporator", "ambient_source", "ambient_sink"]
     placement: Literal["process", "utility"] = "process"
 
     model_config = ConfigDict(extra="forbid")
