@@ -223,3 +223,26 @@ def test_a_period_without_an_import_cap_keeps_none():
     balance = priced_site_balance(solved)
 
     assert balance.operating_cost == pytest.approx(40.0 * 30.0, rel=1e-9)
+
+
+def test_a_site_network_reports_its_balance_as_its_utility_cost():
+    # The repriced balance reached only the site metrics; the network's
+    # utility and total cost kept the model's, which a ranking table shows
+    # (Codex review of #708).
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities import (
+        with_site_cost,
+    )
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+
+    model_priced = HeatExchangerNetwork(
+        utility_cost=-1_600.0, capital_cost=100.0, total_annual_cost=-1_500.0
+    )
+    balance = balance_of_loads(_credited_main(), {"LPS": (10.0,)}, {"LPS": (10.0,)})
+
+    network = with_site_cost(model_priced, balance)
+
+    assert network.utility_cost == pytest.approx(0.0, abs=1e-5)
+    assert network.total_annual_cost == pytest.approx(100.0, abs=1e-5)
+    assert network.summary_metrics["site_total_annual_cost"] == pytest.approx(
+        100.0, abs=1e-5
+    )

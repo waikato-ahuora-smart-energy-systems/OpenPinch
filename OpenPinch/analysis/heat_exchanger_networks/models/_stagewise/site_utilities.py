@@ -163,14 +163,20 @@ def with_site_cost(
 ) -> HeatExchangerNetwork:
     """``network`` with its site balance and cost.
 
-    ``summary_metrics`` gain ``site_capital_cost``, ``site_operating_cost``
-    and ``site_total_annual_cost`` (scalars, as summary metrics must be);
-    ``source_metadata["site_utility_balance"]`` holds the balance.
+    Its ``utility_cost`` is the balance's operating cost and its
+    ``total_annual_cost`` that plus its capital cost, so a network reports
+    the balance it ranks by (a repriced balance reached only the metrics,
+    Codex review of #708). ``summary_metrics`` gain ``site_capital_cost``,
+    ``site_operating_cost`` and ``site_total_annual_cost`` (scalars, as
+    summary metrics must be); ``source_metadata["site_utility_balance"]``
+    holds the balance.
     """
     capital = float(network.capital_cost or 0.0)
     operating = float(balance.operating_cost)
     return network.model_copy(
         update={
+            "utility_cost": operating,
+            "total_annual_cost": capital + operating,
             "summary_metrics": network.summary_metrics
             | {
                 "site_capital_cost": capital,
