@@ -334,9 +334,12 @@ def refine_selected(runs, *, evaluate, step: float, step_min: float, expired=Non
     """``runs`` with the cheapest designed count refined by level moves.
 
     Returns the runs, the refined one replaced by its moved case, view and
-    cost, and the moves tried.
+    cost, and the moves tried. With no designed count the runs come back as
+    they are, with no moves: the given levels are still to be tried.
     """
 
+    if not any(run.status == "designed" for run in runs):
+        return tuple(runs), ()
     selected = select_level_count(runs)
     case, view, log = refine_levels(
         selected.case,

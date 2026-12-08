@@ -110,6 +110,10 @@ Heat exchanger network synthesis
   and retrofitted: its network is checked as it stands, and a retrofit
   returns it alone. Both failed with "prepared PinchProblem must contain
   hot and cold streams" (review finding 76).
+- With ``levels="placed"``, when no placed level count gives a site design,
+  the case's given levels are still designed and returned if they design.
+  The call raised "no level count gave a site design" before trying them
+  (review finding 77, G-SITE-13).
 - The joined process networks a site design returns carry their streams'
   data, so verification checks their balances, and one network reached
   both as level-held and as lowest-cost is returned once (review finding
