@@ -195,6 +195,7 @@ def heat_pump_design_case(
     multiplier: float,
     *,
     cycle: str = "carnot",
+    duty: str = "heat_pump",
     load=None,
     levels=None,
     cycle_options=None,
@@ -213,10 +214,20 @@ def heat_pump_design_case(
     ``HPR_DT_CONT``) scaled alike: the contributions the design at that
     multiplier works at. Its streams go into ``problem`` itself at the
     unscaled approach, which the design then scales with every other
-    stream's. ``load``, ``levels``, ``cycle_options``, ``search`` and
-    ``options`` are those of ``target.heat_pump_and_refrigeration``.
+    stream's. ``duty``, ``load``, ``levels``, ``cycle_options``,
+    ``search`` and ``options`` are those of
+    ``target.heat_pump_and_refrigeration``: with ``duty`` "refrigeration"
+    the machine is a refrigerator on the process, its streams marked so
+    (row 10.9).
     """
     _require_heat_pump_stream_support(problem)
+    if duty == "refrigeration" and placement != "process":
+        # As with_heat_pump_streams: a refrigerator's streams are written
+        # into a process zone; one on the utility system is not built.
+        raise ValueError(
+            "A design takes a refrigerator on the process only; drop "
+            "placement='utility' or design a heat pump there."
+        )
     multiplier = float(multiplier)
     root = problem._require_prepared_root_zone()
     levels = HprLevels.model_validate(levels or {})
@@ -235,7 +246,7 @@ def heat_pump_design_case(
     options = _at_drawn_utility_prices(problem, scaled, options, costing)
     target = scaled.target.heat_pump_and_refrigeration(
         cycle,
-        duty="heat_pump",
+        duty=duty,
         placement=placement,
         load=load,
         levels=levels.model_copy(
@@ -310,6 +321,7 @@ def heat_pump_design_case(
 
 _REQUEST_KEYS = (
     "cycle",
+    "duty",
     "load",
     "levels",
     "cycle_options",
@@ -323,10 +335,11 @@ def heat_pump_request(heat_pump) -> dict[str, Any]:
     """The ``heat_pump=`` argument of a design as keyword arguments.
 
     A cycle name (``"carnot"``), or a mapping with any of ``cycle``
-    (``"carnot"`` when left out), ``load``, ``levels``, ``cycle_options``,
-    ``search`` and ``options`` as ``target.heat_pump_and_refrigeration``
-    takes them, and ``machine``, the name the heat pump's streams and
-    record carry.
+    (``"carnot"`` when left out), ``duty`` (``"heat_pump"`` when left out,
+    or ``"refrigeration"`` for a refrigerator on the process), ``load``,
+    ``levels``, ``cycle_options``, ``search`` and ``options`` as
+    ``target.heat_pump_and_refrigeration`` takes them, and ``machine``, the
+    name the heat pump's streams and record carry.
     """
     if isinstance(heat_pump, str):
         return {"cycle": heat_pump}
@@ -350,16 +363,18 @@ def heat_pump_request(heat_pump) -> dict[str, Any]:
 _UTILITY_LOADS = (1.0, 0.75, 0.5)
 
 
-def _load_fractions(problem) -> list[float]:
+def _load_fractions(problem, *, refrigeration: bool = False) -> list[float]:
     """The heat pump sizes worth trying on ``problem``: the logical load
-    fractions of its net load profile, over every period.
+    fractions of its net load profile, over every period; a refrigerator's
+    (``refrigeration``) of its cooling profile.
 
     The profile, and so its kinks, differs from period to period; a size
     is tried over all of them, so the kinks of every period are taken.
     """
+    kinks = problem.target.all_periods.hpr_load_kinks(is_refrigeration=refrigeration)
     fractions = {
         round(float(fraction), 6)
-        for result in problem.target.all_periods.hpr_load_kinks().values()
+        for result in kinks.values()
         for fraction in result.logical_load_fractions
     }
     return sorted(fractions)
@@ -435,7 +450,10 @@ def design_with_heat_pump(
         else:
             loads = [
                 {"fraction": fraction}
-                for fraction in _load_fractions(_scaled(problem, multiplier))
+                for fraction in _load_fractions(
+                    _scaled(problem, multiplier),
+                    refrigeration=request.get("duty") == "refrigeration",
+                )
             ]
         for load in loads:
             for approach in approaches:
@@ -486,8 +504,8 @@ def design_with_heat_pump(
 
 HEAT_PUMP_TRIM = 1e-4
 """The share a heat pump case's machine is trimmed by when the case has no
-network: its condenser, evaporator and ambient source streams and its
-record's duties, work and costs."""
+network: its condenser, evaporator, ambient source and ambient sink
+streams and its record's duties, work and costs."""
 
 
 def _design_or_trimmed(design, run, multiplier):
@@ -502,18 +520,20 @@ def _design_or_trimmed(design, run, multiplier):
 
 
 def _trimmed(run, scale: float):
-    """``run`` with its machine's condenser, evaporator and ambient source
-    streams at ``scale`` of their duty, each period and segment alike;
+    """``run`` with its machine's condenser, evaporator, ambient source and
+    ambient sink streams at ``scale`` of their duty, each period and segment alike;
     another machine's streams are left as they are."""
     source = run.case.to_problem_json()
     for record in source["streams"]:
         marked = record.get("heat_pump") or {}
-        # The air the evaporators draw on may heat only them: it is trimmed
-        # with them.
+        # The air the evaporators draw on may heat only them, and the air a
+        # refrigerator's condensers reject to may cool only them: each is
+        # trimmed with them.
         if marked.get("machine") != run.record.machine or marked.get("role") not in (
             "condenser",
             "evaporator",
             "ambient_source",
+            "ambient_sink",
         ):
             continue
         for part in (record, *(record.get("segments") or ())):

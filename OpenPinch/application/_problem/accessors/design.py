@@ -239,8 +239,11 @@ class DesignAccessor(
 
         ``heat_pump`` designs with a heat pump as well as without. It is a
         cycle name (``"carnot"``) or a mapping with ``cycle`` and any of
-        ``load``, ``levels``, ``cycle_options``, ``search`` and ``options``
-        as ``target.heat_pump_and_refrigeration`` takes them. At each
+        ``duty``, ``load``, ``levels``, ``cycle_options``, ``search`` and
+        ``options`` as ``target.heat_pump_and_refrigeration`` takes them
+        (``duty`` "refrigeration" designs with a refrigerator on the
+        process, its condenser free to reject to cold utility or to air,
+        and not with ``placement`` "utility"). At each
         dt_cont multiplier the heat pump is targeted with every
         contribution at that multiplier, its condenser and evaporator join
         the case as streams (``problem.with_heat_pump_streams``) and a
