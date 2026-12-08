@@ -13,8 +13,6 @@ from .resources import (
     list_notebooks,
 )
 
-_COMMANDS = {"notebook"}
-
 
 def build_parser() -> argparse.ArgumentParser:
     """Create the CLI argument parser."""
