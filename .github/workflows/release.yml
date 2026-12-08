@@ -57,9 +57,15 @@ jobs:
           if grep -qx "refs/tags/v$version" "$tags"; then
             tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/v$version" --jq .sha)"
           fi
+          # A version PyPI holds with no tag is a half-finished release.
+          on_pypi=()
+          if curl -fsS -o /dev/null "https://pypi.org/pypi/OpenPinch/$version/json"; then
+            on_pypi=(--on-pypi)
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           python3 scripts/release_plan.py --version "$version" --tags-file "$tags" \
             --releases-file "$releases" --tag-sha "$tag_sha" --head-sha "$GITHUB_SHA" \
+            "${on_pypi[@]}" \
             2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2) >> "$GITHUB_OUTPUT"
 
   pypi:

@@ -353,6 +353,12 @@ jobs:
             echo "::error title=Version already released::v$version is already tagged; bump again."
             exit 1
           fi
+          # On PyPI with no tag: a release stopped after PyPI. Merging would
+          # tag this commit while PyPI keeps the earlier commit's files.
+          if curl -fsS -o /dev/null "https://pypi.org/pypi/OpenPinch/$version/json"; then
+            echo "::error title=Version already on PyPI::$version is on PyPI with no tag; re-run that release's failed jobs or bump again."
+            exit 1
+          fi
           echo "Merging this PR will release **v$version**." >> "$GITHUB_STEP_SUMMARY"
 
   build:

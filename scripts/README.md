@@ -20,7 +20,8 @@ CI and release
   `validate_version_advance`; prints a strict `X.Y.Z` version, optionally requiring it to exceed
   `--base-pyproject`. Used by `ci.yml`, `release.yml`, `bump-version.yml`.
 - `release_plan.py` (`release_plan.py`): `decide`, `parse`, `expected_files`, `UnsafeRelease`;
-  prints `publish=true|false` from tag and release listings. Used by `release.yml`.
+  prints `publish=true|false` from tag and release listings and whether PyPI holds the version.
+  Used by `release.yml`.
 - `build_dist.py` (`build_dist.py`): builds sdist and wheel into `dist/` (or `--output-dir`).
 - `build_docs.py` (`build_docs.py`): builds the Sphinx HTML tree with `--fail-on-warning`
   into `docs/_build/html` (or `--output-dir`).
@@ -87,7 +88,8 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   [select_tests.py:select_tests, _untraceable]. A stale map can miss a test; the full suite stays the
   backstop.
 - A release is skipped only when its GitHub release has both the wheel and sdist attached; when the version is not already released, a lower
-  version than any existing tag, or a tag on another commit, is an error (exit 1)
+  version than any existing tag, a tag on another commit, or a version on PyPI (`--on-pypi`,
+  which `release.yml` passes when PyPI holds it) with no tag or release, is an error (exit 1)
   [release_plan.py:decide].
 - The CSV generators write a fixed column order. `generate_tutorial_coverage.py` and `generate_hpr_performance_map_contract.py` write LF line endings on every platform, but `generate_analysis_catalog.py` calls `write_text` without `newline=""`, so it writes CRLF on Windows; HPR resources are
   sorted-key JSON, and the fixture version is pinned so golden files do not change with the

@@ -1078,6 +1078,12 @@ Documentation
 Testing and CI
 ~~~~~~~~~~~~~~
 
+- Release planning, and the pull request's Version bump check, refuse a
+  version that is on PyPI with no tag or release. A run that stopped after
+  PyPI left the version untagged, and a later merge of it would have tagged
+  the new commit while PyPI kept the earlier commit's files (review finding
+  81, G-CI-7). Re-run the stopped run's failed jobs instead.
+
 - The application's workflow modules no longer import ``PinchProblem``,
   whose accessors call them: ``with_utilities_from`` checks the donor
   against the receiver's own class, utility placement builds its cases as

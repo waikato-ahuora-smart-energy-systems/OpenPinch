@@ -64,6 +64,21 @@ def test_non_release_tags_are_ignored():
     assert plan("0.6.11", tags=["v0.6.10", "v1.0.0rc1", "latest"])[0] is True
 
 
+def test_a_version_on_pypi_with_no_tag_is_blocked():
+    # PyPI took the first commit's files and the GitHub release failed; a
+    # later merge of the same version would tag the new commit while
+    # skip-existing kept the old files on PyPI (review finding 81, G-CI-7).
+    with pytest.raises(UnsafeRelease, match="on PyPI"):
+        decide(
+            version="0.10.3",
+            tags=["v0.10.2", "v0.10.1"],
+            releases=[],
+            tag_sha="",
+            head_sha=HEAD,
+            on_pypi=True,
+        )
+
+
 def test_cli_writes_github_output(tmp_path, capsys):
     tags = tmp_path / "tags.txt"
     tags.write_text("refs/tags/v0.6.10\n")
