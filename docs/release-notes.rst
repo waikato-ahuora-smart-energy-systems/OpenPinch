@@ -767,6 +767,10 @@ Dashboard and grid diagram
   and degC whatever the Summary's units) and keep full precision. Two
   decimals moved small CP and heat-flow values by more than 5 % in 155
   columns of the ``zonal_site`` workbook (G-PRES-12).
+- ``export_excel(include_weighted_average=True)`` after a single-period run
+  of a multiperiod problem prefixes that period's problem-table sheets with
+  its id; they sat beside the weighted Summary with no period label
+  (G-PRES-13).
 
 - Graph coordinates keep five significant figures of their curve's largest
   value, and at least two decimals (review finding 63). They were rounded

@@ -90,3 +90,31 @@ def test_a_problem_table_sheet_keeps_full_precision(tmp_path):
     written = [row[column].value for row in sheet.iter_rows(min_row=4)]
     expected = list(problem_table_frame(target.pt)["H(net)"])
     assert written == pytest.approx(expected, abs=1e-9)
+
+
+def test_a_weighted_average_export_labels_its_problem_tables_with_their_period(
+    tmp_path,
+):
+    # After an all-periods run and then a run of one period, the weighted
+    # Summary sat beside that one period's problem tables with no period
+    # label (G-PRES-13).
+    import openpyxl
+
+    from OpenPinch import PinchProblem
+    from tests.application.test_commands_and_summaries import _payload
+
+    problem = PinchProblem(
+        _payload(PROBLEM_PERIOD_IDS=["lo", "hi"], PROBLEM_PERIOD_WEIGHTS=[0.5, 0.5])
+    )
+    problem.target.all_periods.direct_heat_integration()
+    problem.target.direct_heat_integration(period_id="hi")
+
+    workbook = openpyxl.load_workbook(
+        problem.export_excel(tmp_path / "out.xlsx", include_weighted_average=True)
+    )
+    tables = [
+        name for name in workbook.sheetnames if name.endswith(("(Shifted)", "(Real)"))
+    ]
+
+    assert tables
+    assert all(name.startswith("_hi_ ") for name in tables)
