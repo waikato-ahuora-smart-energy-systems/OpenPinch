@@ -764,7 +764,7 @@ class FixedStructureDutyExecutor:
             if termination in LIMIT_TERMINATION_CONDITIONS:
                 error += (
                     f" (the solver stopped at a limit ({termination}) before "
-                    "converging: raise max_iter or max_wall_time in "
+                    "converging: raise max_iter or max_cpu_time in "
                     "HENS_SOLVER_OPTIONS_EVM)"
                 )
             elif termination is not None:
@@ -962,7 +962,7 @@ def _warn_if_unconverged(
         if outcome.status != "success" or termination is None:
             continue
         advice = (
-            " Raise the limit (max_iter or max_wall_time for Ipopt) in "
+            " Raise the limit (max_iter or max_cpu_time for Ipopt) in "
             "HENS_SOLVER_OPTIONS_EVM."
             if termination in LIMIT_TERMINATION_CONDITIONS
             else ""

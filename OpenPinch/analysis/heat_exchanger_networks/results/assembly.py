@@ -191,7 +191,7 @@ def _warn_unconverged_seeds(
             f"dropped and the result holds nothing {made} from it."
             + (
                 " Raise the limit (time_limit for HiGHS, max_iter or "
-                f"max_wall_time for Ipopt) in {key}."
+                f"max_cpu_time for Ipopt) in {key}."
                 if termination in LIMIT_TERMINATION_CONDITIONS
                 else ""
             ),
@@ -302,7 +302,7 @@ def _accepted_outcome(
     ):
         message = (
             f"{message} A solve stopped at a solver limit before converging: "
-            "raise the limit (time_limit for HiGHS, max_iter or max_wall_time "
+            "raise the limit (time_limit for HiGHS, max_iter or max_cpu_time "
             "for Ipopt) in "
             "HENS_SOLVER_OPTIONS_PDM, HENS_SOLVER_OPTIONS_TDM or "
             "HENS_SOLVER_OPTIONS_EVM."
