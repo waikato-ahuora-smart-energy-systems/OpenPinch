@@ -198,3 +198,24 @@ def test_every_public_result_has_a_published_schema(name):
     assert model.__name__ == name
     assert mode == "serialization"
     assert contract_json_schemas()[name]["title"] == name
+
+
+def test_the_input_schema_refuses_an_unknown_option():
+    # An unknown option passed the published schema and failed only in
+    # Python (review finding 78, G-APP-23).
+    schema = contract_json_schemas()["TargetInput"]
+    case = {
+        "streams": [
+            {
+                "zone": "A",
+                "name": "H1",
+                "t_supply": 150.0,
+                "t_target": 60.0,
+                "heat_flow": 100.0,
+            }
+        ],
+    }
+
+    jsonschema.validate(case | {"options": {"THERMAL_DT_CONT": 5.0}}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(case | {"options": {"THERMAL_DT_CONTT": 5.0}}, schema)

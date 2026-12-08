@@ -16,7 +16,10 @@ from pydantic import (
 
 import OpenPinch.domain.heat_exchanger_rules as _hx_rules
 
-from ..domain.configuration_fields import validate_configuration_options
+from ..domain.configuration_fields import (
+    USER_CONFIG_FIELD_SPECS,
+    validate_configuration_options,
+)
 from ..domain.enums import FluidPhase, HeatExchangerKind, StreamID, StreamType
 from ..domain.heat_exchanger_network import NetworkHeatPump, NetworkOverdesign
 from ..domain.hpr import HPRResidualSnapshot
@@ -694,7 +697,12 @@ class TargetInput(BaseModel):
     streams: List[StreamSchema]
     residual_basis: HPRResidualSnapshot | None = None
     utilities: List[UtilitySchema] = Field(default_factory=list)
-    options: Optional[dict] = None
+    # The published schema names the option keys, so a typed client refuses
+    # an unknown one as Python does (review finding 78).
+    options: Optional[dict] = Field(
+        default=None,
+        json_schema_extra={"propertyNames": {"enum": sorted(USER_CONFIG_FIELD_SPECS)}},
+    )
     zone_tree: Optional[ZoneTreeSchema] = None
     network: HeatExchangerNetworkSchema | None = None
     plant_profile_data: List[PlantProfileSchema] = Field(default_factory=list)
