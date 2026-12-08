@@ -639,6 +639,21 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A heat pump's design point can be evaluated on its own:
+  ``OpenPinch.analysis.heat_pumps.design_point.design_point(target)`` gives
+  the point a target was solved at (the cycle, each level's temperature
+  and duty, the air its evaporators draw on, the cycle's own design
+  variables and the options it was targeted under) and
+  ``evaluate_design_point(point)`` solves the machine there with the cycle
+  the target used, returning its work, duties and streams. Point and
+  result are plain values that round-trip through JSON
+  (``contracts.hpr_design_point``), so another model can stand behind
+  them. Carnot, vapour compression and VC+MVR heat pumps; it is the first
+  step of freeing a heat pump's temperatures and size in network
+  evolution. Vapour compression targets now report their internal heat
+  exchanger gas-side rise (``dT_ihx_gas_side``) and fluids
+  (``refrigerants``), and VC+MVR targets their source and process splits
+  (review row 10.10).
 - A shared multiperiod heat pump target resizes its installed machine from
   the peak each period's own design needs, where a resized machine costs
   less over the year: a search on a multiplier of each size (each
