@@ -508,9 +508,21 @@ class PinchProblem:
             if include_periods and self._period_result_states
             else None
         )
+        master_zone = self._master_zone
+        if (
+            include_weighted_average
+            and not include_periods
+            and self._results is not None
+            and self._results.period_id is not None
+            and len(self.period_ids) > 1
+        ):
+            # A weighted Summary beside one period's tables: they carry
+            # that period's id, as period sheets do (review finding 79).
+            period_zones = {str(self._results.period_id): master_zone}
+            master_zone = None
         return workbook.export_target_summary_to_excel_with_units(
             target_response=results,
-            master_zone=self._master_zone,
+            master_zone=master_zone,
             out_dir=destination,
             period_zones=period_zones,
         )

@@ -37,6 +37,11 @@ def render_table_export(
     if not destination:
         streamlit.error("Please provide a file path to save the table.")
         return
+    if Path(destination).suffix.lower() != ".xlsx":
+        # Any file at the path was overwritten with workbook bytes, a
+        # notes.txt among them (review finding 79).
+        streamlit.error("Save to a path ending in .xlsx: the table is a workbook.")
+        return
 
     buffer = BytesIO()
     engine_name = _require_openpyxl().__name__

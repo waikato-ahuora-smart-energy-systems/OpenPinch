@@ -760,6 +760,25 @@ Exergy targeting
 Dashboard and grid diagram
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- The grid diagram draws a recovery exchanger in a stage beyond the
+  network's ``stage_count``; it was left off, so a network of 900 kW drew
+  600 (review finding 79, G-PRES-11).
+- Problem-table sheets name each column's unit on row 2 (they stay in kW
+  and degC whatever the Summary's units) and keep full precision. Two
+  decimals moved small CP and heat-flow values by more than 5 % in 155
+  columns of the ``zonal_site`` workbook (G-PRES-12).
+- ``export_excel(include_weighted_average=True)`` after a single-period run
+  of a multiperiod problem prefixes that period's problem-table sheets with
+  its id; they sat beside the weighted Summary with no period label
+  (G-PRES-13).
+- ``export_stream_collection`` writes numbers in fixed units (degC, kW, K,
+  kW/m^2/K), with a row per period and a ``period_id`` column for streams
+  of several periods. It wrote ``"250.0 degC"`` and ``"[236. 250. 260.]
+  degC"``, which read back as strings (G-PRES-14).
+- The dashboard's Save refuses a path that does not end in ``.xlsx``. It
+  wrote workbook bytes over any file at the typed path: a ``notes.txt``
+  became a workbook (G-PRES-15).
+
 - Graph coordinates keep five significant figures of their curve's largest
   value, and at least two decimals (review finding 63). They were rounded
   to 0.01 whatever the scale, so a bench-scale case in kW (targets of 0.003

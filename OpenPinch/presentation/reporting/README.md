@@ -21,7 +21,7 @@ Converts solved targets and tables into external forms: report contracts and JSO
 - For a multiperiod target a utility's duty is reduced to the target's own period. [thermal.py:_period_duty]
 - Summary rows are footer rows for totals and content rows otherwise. [thermal.py:_utility_summary_result]
 - Text starting with `=`, `+`, `-`, `@`, tab or carriage return is stored as a string with a quote prefix. [excel_text.py:write_text_as_plain_strings]
-- Workbook sheet names are at most 31 characters, free of forbidden characters and unique case-insensitively; a problem-table sheet keeps its " (Shifted)" or " (Real)" suffix whole, the name being cut before it and any count put before it, and its cell A1 is the target's name with the same suffix; problem-table values are rounded to 2 decimals. [workbook.py:_unique_sheet_name] [workbook.py:_write_problem_tables]
+- Workbook sheet names are at most 31 characters, free of forbidden characters and unique case-insensitively; a problem-table sheet keeps its " (Shifted)" or " (Real)" suffix whole, the name being cut before it and any count put before it, and its cell A1 is the target's name with the same suffix. Problem-table values are written unrounded, in kW and degC whatever the Summary's units, with each column's unit on row 2 (`problem_table_unit`: T degC, ΔT K, CP kW/K, H and X kW, rCP m^2, the balanced HTC columns m^2*K/kW, being film resistances) and the headers on row 3. [workbook.py:_unique_sheet_name] [workbook.py:_write_problem_tables] [problem_table.py:problem_table_unit]
 - A workbook is written to a scratch file and moved into place only when complete; on failure the scratch file, and a path this call reserved, are removed. [workbook.py:export_target_summary_to_excel_with_units]
 - An `out_dir` ending in `.xlsx` is used as the file name; otherwise the file is named `<project>_<timestamp>.xlsx`, made unique atomically. [workbook.py:_reserve_workbook_path]
 - Utility columns are prefixed `HU:` or `CU:` so they cannot overwrite other columns. [workbook.py:_utility_columns]
@@ -30,7 +30,7 @@ Converts solved targets and tables into external forms: report contracts and JSO
 ## Side Effects
 - Writes `.xlsx` files and creates directories. [workbook.py:export_target_summary_to_excel_with_units] [problem_table.py:export_problem_table]
 - `export_problem_table` and the Excel summary export default to the current working directory; `export_problem_table` keeps only the stem of `filename`. [problem_table.py:export_problem_table]
-- `export_stream_collection` defaults to the working directory, as `export_problem_table` does; it writes a CSV, and `filename` is not sanitised. [stream_collection.py:export_stream_collection]
+- `export_stream_collection` defaults to the working directory, as `export_problem_table` does; it writes a CSV of numbers (temperatures in degC, heat flows in kW, `dt_cont` in K, `htc` in kW/m^2/K), with a row per stream and period and a `period_id` column when a stream has several periods; `filename` is not sanitised. [stream_collection.py:export_stream_collection]
 - `write_text_as_plain_strings` mutates the openpyxl workbook it is given. [excel_text.py:write_text_as_plain_strings]
 - Uses the openpyxl engine through pandas. [workbook.py:export_target_summary_to_excel_with_units]
 
