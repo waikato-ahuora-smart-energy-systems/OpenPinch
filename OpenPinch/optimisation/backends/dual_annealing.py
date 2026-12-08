@@ -5,6 +5,7 @@ from typing import Callable
 import numpy as np
 from scipy.optimize import dual_annealing
 
+from ..errors import InvalidObjectiveValueError
 from ..feasibility import DEFAULT_FEASIBILITY_TOLERANCE
 from ._multistart import run_multistart
 
@@ -96,21 +97,30 @@ def _run_da_single(
         run_minima_f.append(float(f))
         return False
 
-    res = dual_annealing(
-        func=free_func,
-        x0=None if x0 is None else np.asarray(x0, dtype=float)[free],
-        bounds=bounds_array[free],
-        args=args,
-        maxiter=maxiter,
-        initial_temp=initial_temp,
-        restart_temp_ratio=restart_temp_ratio,
-        visit=visit,
-        accept=accept,
-        maxfun=maxfun,
-        seed=seed + run,
-        no_local_search=True,
-        callback=callback,
-    )
+    try:
+        res = dual_annealing(
+            func=free_func,
+            x0=None if x0 is None else np.asarray(x0, dtype=float)[free],
+            bounds=bounds_array[free],
+            args=args,
+            maxiter=maxiter,
+            initial_temp=initial_temp,
+            restart_temp_ratio=restart_temp_ratio,
+            visit=visit,
+            accept=accept,
+            maxfun=maxfun,
+            seed=seed + run,
+            no_local_search=True,
+            callback=callback,
+        )
+    except ValueError as exc:
+        # scipy stops on an objective that is never finite; the other
+        # backends raise this type for it (review finding 79).
+        if "NaN" not in str(exc):
+            raise
+        raise InvalidObjectiveValueError(
+            f"The objective gave no finite value under dual annealing: {exc}"
+        ) from exc
 
     run_minima_x.append(expand(res.x))
     run_minima_f.append(float(res.fun))

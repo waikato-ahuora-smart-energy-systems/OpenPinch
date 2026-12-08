@@ -65,3 +65,18 @@ def test_a_method_option_that_would_fail_or_be_clamped_is_refused(
     # G-PRES-19.
     with pytest.raises(InvalidOptimisationProblemError, match=message):
         run_multistart_minimisation(_problem(), method=method, options=options)
+
+
+def test_dual_annealing_on_an_all_nan_objective_raises_the_documented_error():
+    # It raised scipy's ValueError; the other backends raise
+    # InvalidObjectiveValueError (G-HPC-15).
+    from OpenPinch.optimisation.errors import InvalidObjectiveValueError
+
+    problem = OptimisationProblem(
+        objective=lambda x: float("nan"), bounds=((-1.0, 1.0), (-1.0, 1.0))
+    )
+
+    with pytest.raises(InvalidObjectiveValueError):
+        run_multistart_minimisation(
+            problem, method="dual_annealing", options={"maxfun": 20}
+        )

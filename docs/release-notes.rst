@@ -1006,6 +1006,9 @@ Optimisation
   and the CMA-ES values were clamped silently. ``args`` and ``constraints``
   are no longer accepted as options; they come from the problem, and as
   options they raised ``got multiple values`` (G-PRES-19).
+- Dual annealing on an objective that is never finite raises
+  ``InvalidObjectiveValueError``, as the other backends do, not scipy's
+  ``ValueError`` (G-HPC-15).
 
 Testing and CI
 ~~~~~~~~~~~~~~
