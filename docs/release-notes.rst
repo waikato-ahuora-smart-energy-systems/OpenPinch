@@ -1096,6 +1096,9 @@ Testing and CI
 - The MVR evaporator-duty tests compare at round-off (``rel=1e-9``); they
   allowed 2 % with no reason where the two quantities are the same number
   (G-CI-10).
+- The counter-flow ``HX_NTU`` and ``CalcAreaUE`` are checked against hand
+  values; their tests checked only signs, so a wrong ``1/(1+c)`` or the
+  process CP for Cmin passed (G-CI-11).
 
 - The application's workflow modules no longer import ``PinchProblem``,
   whose accessors call them: ``with_utilities_from`` checks the donor

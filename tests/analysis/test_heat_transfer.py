@@ -421,3 +421,17 @@ def test_one_chen_mean_serves_numbers_and_solver_expressions():
     assert hx.chen_lmtd(30.0, 10.0) == pytest.approx(
         hx.log_mean_temperature_difference(30.0, 10.0), rel=0.02
     )
+
+
+def test_counter_flow_ntu_and_ua_match_hand_values():
+    # The tests checked only signs, so 1/(1+c) for 1/(1-c) in the
+    # counter-flow NTU, or the process CP for Cmin in CalcAreaUE, passed
+    # (review finding 81, G-CI-11).
+    # eff 0.6, c 0.5: NTU = 1/(1 - 0.5) ln((1 - 0.3)/(1 - 0.6)) = 2 ln 1.75.
+    assert HX_NTU(HX.CF, 0.6, 0.5) == pytest.approx(2.0 * math.log(1.75), rel=1e-12)
+    # Cold stream CP 10 from 20 to 60 degC (400 kW) on a utility from 120 to
+    # 40 degC (C 5, so Cmin): c 0.5, eff 400 / 5 / 100 = 0.8, NTU 2 ln 3,
+    # UA = NTU x Cmin = 10 ln 3 with U = 1.
+    assert CalcAreaUE(HX.CF, 1.0, 10.0, 20.0, 60.0, 120.0, 40.0, 1) == pytest.approx(
+        10.0 * math.log(3.0), rel=1e-12
+    )
