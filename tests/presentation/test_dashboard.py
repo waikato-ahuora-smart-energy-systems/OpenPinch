@@ -283,6 +283,26 @@ def test_build_download_handles_empty_path_success_and_oserror(monkeypatch, tmp_
     assert any("Failed to save file" in msg for msg in st_fail.errors)
 
 
+def test_save_refuses_a_path_that_is_not_a_workbook(tmp_path):
+    # A notes.txt became a file starting PK\x03\x04 (review finding 79,
+    # G-PRES-15).
+    notes = tmp_path / "notes.txt"
+    notes.write_text("keep me", encoding="utf-8")
+    stub = _StreamlitStub(button_value=True, text_input_value=str(notes))
+
+    dashboard_exports.render_table_export(
+        stub,
+        str(notes),
+        dashboard_key="base",
+        target_name="z",
+        frame=pd.DataFrame({"A": [1.0]}),
+        table_kind="shifted",
+    )
+
+    assert any(".xlsx" in message for message in stub.errors)
+    assert notes.read_text(encoding="utf-8") == "keep me"
+
+
 def test_apply_dashboard_theme_and_render_dashboard_branches(monkeypatch, tmp_path):
     st = _StreamlitStub(button_value=False)
     dashboard._apply_dashboard_theme(st)

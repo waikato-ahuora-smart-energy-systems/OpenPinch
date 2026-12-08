@@ -17,7 +17,7 @@ Renders a solved zone as a Streamlit page: a sidebar of target metrics and utili
 - Free text put into HTML is escaped. [rendering.py:render_streamlit_dashboard]
 - The stylesheet is read from the package as UTF-8 beside `rendering.py`. [rendering.py:_dashboard_css]
 - Exported Excel text cells are stored as plain strings, not formulas. [exports.py:render_table_export]
-- A blank save path shows an error and writes nothing. [exports.py:render_table_export]
+- A blank save path, or one that does not end in `.xlsx`, shows an error and writes nothing; an existing `.xlsx` at the path is replaced. [exports.py:render_table_export]
 
 ## Side Effects
 - Calls Streamlit page configuration first (it must be the first Streamlit call in the script), markdown, sidebar and chart functions; imports Streamlit lazily, preferring an already loaded module. [rendering.py:render_streamlit_dashboard] [dependencies.py:_require_streamlit]

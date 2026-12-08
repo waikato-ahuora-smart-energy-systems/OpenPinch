@@ -775,6 +775,9 @@ Dashboard and grid diagram
   kW/m^2/K), with a row per period and a ``period_id`` column for streams
   of several periods. It wrote ``"250.0 degC"`` and ``"[236. 250. 260.]
   degC"``, which read back as strings (G-PRES-14).
+- The dashboard's Save refuses a path that does not end in ``.xlsx``. It
+  wrote workbook bytes over any file at the typed path: a ``notes.txt``
+  became a workbook (G-PRES-15).
 
 - Graph coordinates keep five significant figures of their curve's largest
   value, and at least two decimals (review finding 63). They were rounded
