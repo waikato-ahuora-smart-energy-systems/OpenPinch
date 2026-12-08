@@ -213,10 +213,15 @@ def balance_of_loads(
                     )
                 )
             if level.dumps:
-                # A dump credit pays only for steam the processes raise.
+                # A dump credit pays only for the steam a level exports: what
+                # the processes raise on it beyond what they use there (net
+                # per level, user 2026-12-08). Bounded by the raised steam
+                # alone, a main bought steam to sell its own (Codex review
+                # of #708).
                 credit = level.dump_price[n] < 0.0
+                net = max(raised[i] - used[i], 0.0)
                 columns.append(
-                    ("dump", i, level.dump_price[n], raised[i] if credit else None)
+                    ("dump", i, level.dump_price[n], net if credit else None)
                 )
         columns += [
             ("flow", pair, levels.letdown_price, None) for pair in letdowns(levels, n)

@@ -263,7 +263,12 @@ whose price is then the price at the margin. These keep their own price, and any
 ambient costs the same: raising steam is not a cost in itself, and steam no
 one uses is vented or condensed on cooling water. Steam that another
 process uses saves its import, which the site utility balance of a total
-site design accounts for. A cold utility below ambient is refrigeration: it
+site design accounts for. A negative price on steam raising is a credit
+for exporting it, a neighbour being taken to buy it: the steam raised
+beyond what the scope uses on that level earns it, in targets, process
+designs and site designs alike. A cold utility alone at its level exports
+all it raises; the site balance credits only the steam a level dumps, never
+more than the processes raise there. A cold utility below ambient is refrigeration: it
 costs its own price for the work, plus the ambient price on the heat it
 takes and that work, the work per unit of heat being its price over
 ``COSTING_HPR_ELE_PRICE``. The prices are applied per period, and the input
@@ -273,9 +278,8 @@ Every result's provenance names the utility taken to set the cooling price
 and that price, period by period, in
 ``result.provenance.effective_settings["AMBIENT_SINK"]``. A warning says when
 the choice rests on an assumption: no cold utility at or above
-``ENV_TEMPERATURE`` (set it to your site's ambient), a capped sink whose
-excess leaves through the default ``CU``, or a negative price on steam
-raising that is no longer paid as a credit.
+``ENV_TEMPERATURE`` (set it to your site's ambient) or a capped sink whose
+excess leaves through the default ``CU``.
 
 Interpretation
 --------------

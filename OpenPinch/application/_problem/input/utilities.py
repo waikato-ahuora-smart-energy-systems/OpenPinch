@@ -172,7 +172,9 @@ def _price_rejection_at_ambient(
     through the default CU (with none, the cheapest uncapped one near
     ambient) and that one's price is the ambient price at the margin; both
     keep their own price. Any other cold utility above
-    ambient, steam raising included, costs the ambient price. Refrigeration
+    ambient, steam raising included, costs the ambient price, unless its
+    price is a credit (negative): steam raised for export earns it, as a
+    neighbour is taken to buy it (user, 2026-12-08; row 10.3). Refrigeration
     (a supply below ambient) costs its own price for the work, plus the
     ambient price on the heat it takes and that work, the work per unit of
     heat being its price over ``COSTING_HPR_ELE_PRICE``. Each period is
@@ -244,15 +246,14 @@ def _price_rejection_at_ambient(
                 # Refrigeration: its work, then its heat and work rejected.
                 work = own[id(u)] / electricity if electricity > 0.0 else 0.0
                 priced[id(u)].append(own[id(u)] + ambient * (1.0 + work))
+            elif own[id(u)] < 0.0:
+                # An export: a neighbour pays its price for the steam raised
+                # (user, 2026-12-08). Alone at its level all of it is
+                # exported; the site balance credits only dumps of raised
+                # steam, net of the level's use.
+                priced[id(u)].append(own[id(u)])
             else:
                 priced[id(u)].append(ambient)
-                if own[id(u)] < 0.0:
-                    notes.append(
-                        f"{u.name}'s price of {own[id(u)]:g} $/MWh is a credit "
-                        "for the heat it takes; only net cooling is charged, so "
-                        f"it costs the cooling price ({ambient:g} $/MWh): steam "
-                        "raised is worth something only where it is used."
-                    )
     for note in dict.fromkeys(notes):
         warnings.warn(note, UserWarning, stacklevel=2)
     for u in utilities:

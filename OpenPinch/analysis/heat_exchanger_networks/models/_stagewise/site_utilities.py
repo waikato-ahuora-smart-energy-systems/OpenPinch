@@ -15,7 +15,12 @@ from typing import Any
 
 from .....contracts.synthesis.site import SiteUtilityLevels, UtilitySystemBalance
 from .....domain.heat_exchanger_network import HeatExchangerNetwork
-from ...site.utility_system import add_site_balance, period_cost, solved_balance
+from ...site.utility_system import (
+    add_site_balance,
+    balance_of_loads,
+    period_cost,
+    solved_balance,
+)
 
 # A level's solved balance may miss closing by this much (relative to its
 # largest flow, or of 1 kW): the solver's feasibility tolerance.
@@ -79,6 +84,65 @@ def site_balance(model) -> UtilitySystemBalance | None:
     )
 
 
+def priced_site_balance(model) -> UtilitySystemBalance | None:
+    """The cheapest balance of a solved model's loads, else ``None``.
+
+    The model's own balance bounds a credited dump by the steam raised on
+    its level, since its loads are variables there; with the loads solved,
+    ``balance_of_loads`` bounds it by the steam the level exports, net of
+    its use (user, 2026-12-08). Without that a main used and raised the
+    same steam, bought it, and sold its own for the credit (Codex review of
+    #708). A network reports and ranks by this balance.
+    """
+    balance = site_balance(model)
+    if balance is None:
+        return None
+    periods = len(model.site_utilities.levels.period_weights)
+    use: dict[str, list[float]] = {}
+    generation: dict[str, list[float]] = {}
+    for row in balance.balances:
+        use.setdefault(row.level, [0.0] * periods)[row.period_idx] = row.use
+        generation.setdefault(row.level, [0.0] * periods)[row.period_idx] = (
+            row.generation
+        )
+    return balance_of_loads(
+        _within_tolerance(model.site_utilities.levels, use, generation),
+        use,
+        generation,
+    )
+
+
+def _within_tolerance(
+    levels: SiteUtilityLevels,
+    use: dict[str, list[float]],
+    generation: dict[str, list[float]],
+) -> SiteUtilityLevels:
+    """``levels`` with each import capacity widened by the tolerance a
+    solved balance may miss closing by (``BALANCE_TOLERANCE`` of the
+    level's largest flow, or of 1 kW): a load a solver tolerance over a
+    capped import passes ``balance_misses`` and must be priced too (Codex
+    review of #708). A period without a cap (``None``) keeps none."""
+    widened = []
+    for level in levels.levels:
+        capacity = level.import_capacity
+        if capacity is not None:
+            capacity = tuple(
+                None
+                if cap is None
+                else cap
+                + BALANCE_TOLERANCE
+                * max(
+                    1.0,
+                    cap,
+                    use.get(level.name, [0.0] * len(capacity))[n]
+                    + generation.get(level.name, [0.0] * len(capacity))[n],
+                )
+                for n, cap in enumerate(capacity)
+            )
+        widened.append(level.model_copy(update={"import_capacity": capacity}))
+    return levels.model_copy(update={"levels": tuple(widened)})
+
+
 def balance_misses(model) -> list[str]:
     """Each level and period whose solved balance does not close."""
     balance = site_balance(model)
@@ -99,14 +163,20 @@ def with_site_cost(
 ) -> HeatExchangerNetwork:
     """``network`` with its site balance and cost.
 
-    ``summary_metrics`` gain ``site_capital_cost``, ``site_operating_cost``
-    and ``site_total_annual_cost`` (scalars, as summary metrics must be);
-    ``source_metadata["site_utility_balance"]`` holds the balance.
+    Its ``utility_cost`` is the balance's operating cost and its
+    ``total_annual_cost`` that plus its capital cost, so a network reports
+    the balance it ranks by (a repriced balance reached only the metrics,
+    Codex review of #708). ``summary_metrics`` gain ``site_capital_cost``,
+    ``site_operating_cost`` and ``site_total_annual_cost`` (scalars, as
+    summary metrics must be); ``source_metadata["site_utility_balance"]``
+    holds the balance.
     """
     capital = float(network.capital_cost or 0.0)
     operating = float(balance.operating_cost)
     return network.model_copy(
         update={
+            "utility_cost": operating,
+            "total_annual_cost": capital + operating,
             "summary_metrics": network.summary_metrics
             | {
                 "site_capital_cost": capital,
@@ -128,6 +198,7 @@ def _blocks(owner) -> dict:
 
 
 __all__ = [
+    "priced_site_balance",
     "BALANCE_TOLERANCE",
     "SiteUtilities",
     "balance_misses",

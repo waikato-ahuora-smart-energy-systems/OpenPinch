@@ -4,6 +4,20 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Utility accounting
+~~~~~~~~~~~~~~~~~~
+
+- Steam raised for export earns its credit. A cold utility above ambient
+  with a negative price is a neighbour buying the steam: targets, process
+  designs and site designs price it at that credit, where it was charged
+  the cooling price with a warning. A cold utility alone at its level
+  exports all it raises; the site balance credits only the steam a level
+  dumps, never more than the processes raise there. On the site case with
+  LP steam raising at -200 $/MWh the site design's operating cost is
+  -196,710 $/y, the export credit less the high pressure steam it imports
+  to free process heat for export (user, 2026-12-08; review finding 48,
+  row 10.3).
+
 Utility placement
 ~~~~~~~~~~~~~~~~~
 

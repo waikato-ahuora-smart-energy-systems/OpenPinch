@@ -669,11 +669,15 @@ def test_a_credit_for_raised_steam_does_not_unbound_the_site():
 
 @pytest.mark.solver
 @pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt")
-def test_a_credit_on_raised_steam_is_not_paid():
-    """Only net cooling is charged (user rule, 2026-11-27): the LP steam
-    Cooling raises and the site dumps ends at ambient and costs the cooling
-    water price, whatever its own price. At -200 $/MWh it was a credit that
-    made the site's operating cost negative; it is now positive."""
+def test_a_credit_on_raised_steam_is_paid_on_its_export():
+    """Steam raised for export earns its price, a neighbour being taken to
+    buy it (user, 2026-12-08; row 10.3): at -200 $/MWh the LP steam Cooling
+    raises and the site exports is paid for, and only that steam (the site
+    never dumps more than it raises on the level). Under the rule of
+    2026-11-27 it cost the cooling water price and this test held the
+    site's operating cost positive. At these prices the site buys high
+    pressure steam at 40 $/MWh to free process heat for export at 200, so
+    its operating cost is the export credit less that import."""
     source = _site().to_problem_json()
     for utility in source["utilities"]:
         if utility["name"] == "LPG":
@@ -685,5 +689,16 @@ def test_a_credit_on_raised_steam_is_not_paid():
     )
 
     network = view.selected_network
-    assert network.summary_metrics["site_operating_cost"] > 0.0
-    assert network.utility_cost > 0.0
+    rows = {
+        row.level: row
+        for row in network.source_metadata["site_utility_balance"].balances
+    }
+    hours = problem.master_zone.config.costing.annual_op_time / 1000.0
+    exported = rows["LPG"].dump
+    assert exported > 0.0
+    assert exported <= rows["LPG"].generation + 1e-6
+    # Solver tolerance on the balance (1e-5 of a level's flow) times the
+    # 200 $/MWh credit over the year: 0.1 $/y.
+    assert network.summary_metrics["site_operating_cost"] == pytest.approx(
+        (40.0 * rows["HPS"].imported - 200.0 * exported) * hours, abs=1.0
+    )

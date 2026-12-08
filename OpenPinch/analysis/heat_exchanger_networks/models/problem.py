@@ -33,7 +33,11 @@ from ._base.values import _assign_value, _set_value, _value
 from ._pinch_design.equations import _unit_index_sets as _equations_unit_indices
 from ._stagewise import staged_utilities as _staged
 from ._stagewise.level_targets import site_level_targets
-from ._stagewise.site_utilities import SiteUtilities, site_balance, with_site_cost
+from ._stagewise.site_utilities import (
+    SiteUtilities,
+    priced_site_balance,
+    with_site_cost,
+)
 from .stage_packing import add_recovery_stage_packing_constraints
 from .stagewise import StageWiseModel
 
@@ -383,7 +387,7 @@ class InternalHeatExchangerNetworkProblem:
                 candidate, "stages", getattr(candidate, "S", self.stages)
             ),
         )
-        balance = site_balance(candidate)
+        balance = priced_site_balance(candidate)
         if balance is not None:
             network = with_site_cost(network, balance)
         if self.approach_share is not None:
