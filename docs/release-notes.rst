@@ -1000,6 +1000,12 @@ Optimisation
   option (``seed=1.0``, ``maxiter=20.0``) is read as that integer; it
   passed validation and then failed in scipy or numpy (review finding 79,
   G-PRES-10, G-PRES-19, G-HPC-15).
+- An unknown RBF ``kernel``, a CMA-ES ``popsize`` below 4 or a ``sigma0``
+  that is not positive raise ``InvalidOptimisationProblemError``. The
+  kernel's fit error was swallowed and the search became space-filling,
+  and the CMA-ES values were clamped silently. ``args`` and ``constraints``
+  are no longer accepted as options; they come from the problem, and as
+  options they raised ``got multiple values`` (G-PRES-19).
 
 Testing and CI
 ~~~~~~~~~~~~~~

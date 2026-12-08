@@ -27,10 +27,10 @@ from .models import (
     OptimisationResult,
 )
 
+# ``args`` and ``constraints`` come from the problem: as options they were
+# passed twice (review finding 79).
 _COMMON_OPTION_NAMES = frozenset(
     {
-        "args",
-        "constraints",
         "n_runs",
         "maxiter",
         "seed",
@@ -230,6 +230,7 @@ def _validate_options(
         _integer_option(backend_kwargs, "max_minima") < 1
     ):
         raise InvalidOptimisationProblemError("max_minima must be positive or None.")
+    _validate_method_options(backend_kwargs)
     local_method = backend_kwargs["local_method"]
     if local_method is not None and str(local_method).upper() not in {
         name.upper() for name in LOCAL_METHODS
@@ -237,6 +238,45 @@ def _validate_options(
         names = ", ".join(LOCAL_METHODS)
         raise InvalidOptimisationProblemError(
             f"local_method must be None or one of: {names}."
+        )
+
+
+# The kernels scipy's RBFInterpolator takes.
+_RBF_KERNELS = (
+    "cubic",
+    "gaussian",
+    "inverse_multiquadric",
+    "inverse_quadratic",
+    "linear",
+    "multiquadric",
+    "quintic",
+    "thin_plate_spline",
+)
+
+
+def _validate_method_options(backend_kwargs: Mapping[str, object]) -> None:
+    """Refuse method options a backend would swallow or clamp silently: an
+    unknown RBF kernel turned the search space-filling, and CMA-ES held
+    ``popsize`` to 4 and ``sigma0`` to 1e-12 (review finding 79)."""
+    kernel = backend_kwargs.get("kernel")
+    if kernel is not None and kernel not in _RBF_KERNELS:
+        raise InvalidOptimisationProblemError(
+            "kernel must be one of: " + ", ".join(_RBF_KERNELS) + "."
+        )
+    if (
+        backend_kwargs.get("popsize") is not None
+        and _integer_option(backend_kwargs, "popsize") < 4
+    ):
+        raise InvalidOptimisationProblemError("popsize must be at least 4.")
+    sigma0 = backend_kwargs.get("sigma0")
+    if sigma0 is not None and (
+        isinstance(sigma0, bool)
+        or not isinstance(sigma0, (int, float, np.integer, np.floating))
+        or not math.isfinite(float(sigma0))
+        or float(sigma0) <= 0.0
+    ):
+        raise InvalidOptimisationProblemError(
+            "sigma0 must be a finite positive number."
         )
 
 

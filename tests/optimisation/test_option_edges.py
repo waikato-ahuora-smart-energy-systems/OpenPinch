@@ -44,3 +44,24 @@ def test_whole_number_floats_are_read_as_integers(method):
     )
 
     assert result.candidates
+
+
+@pytest.mark.parametrize(
+    ("method", "options", "message"),
+    [
+        # The fit error was swallowed and the search went space-filling.
+        ("rbf_surrogate", {"kernel": "no_such_kernel"}, "kernel must be one of"),
+        # Clamped silently to 4 and 1e-12.
+        ("cmaes", {"popsize": -3}, "popsize must be at least 4"),
+        ("cmaes", {"sigma0": 0.0}, "sigma0 must be a finite positive number"),
+        # Passed on twice: "got multiple values for keyword argument".
+        ("dual_annealing", {"args": (1,)}, "Unsupported dual_annealing option"),
+        ("dual_annealing", {"constraints": ()}, "Unsupported dual_annealing option"),
+    ],
+)
+def test_a_method_option_that_would_fail_or_be_clamped_is_refused(
+    method, options, message
+):
+    # G-PRES-19.
+    with pytest.raises(InvalidOptimisationProblemError, match=message):
+        run_multistart_minimisation(_problem(), method=method, options=options)
