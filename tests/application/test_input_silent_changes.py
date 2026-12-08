@@ -77,3 +77,17 @@ def test_a_renamed_root_takes_the_name_a_rebuild_gives_it():
     assert problem.master_zone.name == "Plant v1-2"
     problem.update_options({"THERMAL_DT_CONT": 5.0})
     assert problem.master_zone.name == "Plant v1-2"
+
+
+@pytest.mark.parametrize("kind", ["", "Neutral"])
+def test_a_utility_of_no_side_is_refused(kind):
+    # Steam typed "" was accepted, reported valid and ignored: results used
+    # the default HU at 100 $/MWh instead of Steam at 30 (G-APP-12).
+    payload = _payload() | {
+        "utilities": [
+            {"name": "Steam", "type": kind, "t_supply": 180.0, "price": 30.0}
+        ]
+    }
+
+    with pytest.raises(ValueError, match="'Hot', 'Cold' or 'Both'"):
+        PinchProblem(payload)

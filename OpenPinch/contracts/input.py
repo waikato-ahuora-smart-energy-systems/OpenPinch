@@ -249,6 +249,18 @@ class UtilitySchema(BaseModel):
         extra="forbid",
     )
 
+    @field_validator("type")
+    @classmethod
+    def _require_a_side(cls, value):
+        # "" and "Neutral" were accepted and the utility ignored (review
+        # finding 78).
+        side = value.value if isinstance(value, StreamType) else value
+        if side not in ("Hot", "Cold", "Both"):
+            raise ValueError(
+                f"a utility's type must be 'Hot', 'Cold' or 'Both'; got {side!r}."
+            )
+        return value
+
     @field_validator("t_supply")
     @classmethod
     def _require_ordinary_supply_temperature(

@@ -800,6 +800,9 @@ Input
   raise ``ValueError`` naming it, in ``PinchProblem(...)`` and on
   assignment. ``None`` gave "No validated data load", and ``""`` built a
   problem that failed only at targeting (review finding 78, G-APP-9).
+- A utility of ``type`` ``""`` or ``"Neutral"`` is refused at load with a
+  message naming the allowed types. It was accepted, reported valid and
+  ignored, so results used the default hot utility instead (G-APP-12).
 - Renaming a problem to a name with a dot gives the root zone the name a
   rebuild gives it, dots as dashes: ``"Plant v1.2"`` is ``"Plant v1-2"`` at
   once, not only after the next ``update_options`` (G-APP-10).
