@@ -815,6 +815,9 @@ Input
 - A zone tree nested more than 100 levels deep is refused with a message
   naming ``zone_tree``. A tree 2,000 levels deep raised ``RecursionError``,
   reachable from a command request (G-APP-21).
+- A failed load reports one issue for one bad value, as the validation
+  report does. A ``t_supply`` of ``"hot"`` gave four, one for each form a
+  value may take (G-APP-20).
 - Renaming a problem to a name with a dot gives the root zone the name a
   rebuild gives it, dots as dashes: ``"Plant v1.2"`` is ``"Plant v1-2"`` at
   once, not only after the next ``update_options`` (G-APP-10).

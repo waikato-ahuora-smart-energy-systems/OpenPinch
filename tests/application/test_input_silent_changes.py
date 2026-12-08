@@ -133,3 +133,17 @@ def test_a_zone_tree_too_deep_is_a_validation_error():
 
     with pytest.raises(ValueError, match="zone_tree is nested deeper than 100"):
         PinchProblem(_payload() | {"zone_tree": tree})
+
+
+def test_one_bad_value_raises_one_issue():
+    # The raising path listed every branch of the value union, one issue
+    # each, where the report path gave one (G-APP-20).
+    payload = _payload()
+    payload["streams"][0]["t_supply"] = "hot"
+
+    with pytest.raises(ValueError) as raised:
+        PinchProblem(payload)
+
+    message = str(raised.value)
+    assert "failed with 1 issue(s)" in message
+    assert "ValueWithUnit" not in message and "function-before" not in message
