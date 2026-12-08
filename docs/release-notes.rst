@@ -1089,6 +1089,10 @@ Testing and CI
   and controllability services called for real (fakes asserted on
   themselves), the quickstart snippet run rather than compiled, and the
   install smoke reading the installed version (G-CI-8).
+- The test over the 54 shipped literature cases checks each case's energy
+  balance at its root (recovery plus cold utility is the hot streams' duty,
+  recovery plus hot utility the cold streams'); it checked only that the
+  targets were finite and non-negative (G-CI-9).
 
 - The application's workflow modules no longer import ``PinchProblem``,
   whose accessors call them: ``with_utilities_from`` checks the donor

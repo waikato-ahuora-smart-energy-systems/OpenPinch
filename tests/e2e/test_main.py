@@ -79,6 +79,18 @@ def test_problem_pipeline_solves_every_shipped_example(problem_path: Path) -> No
             assert math.isfinite(value)
             assert value >= 0.0
 
+    # The root's targets close its energy balance: recovery and cold utility
+    # take every hot stream's duty, recovery and hot utility give every cold
+    # stream's. It asserted only finite and non-negative values (review
+    # finding 81, G-CI-9).
+    root = next(t for t in actual["targets"] if t["scope"] == project_name)
+    assert root["Qh"]["unit"] == root["Qc"]["unit"] == root["Qr"]["unit"] == "kW"
+    hot = sum(float(s.heat_flow.to("kW").value) for s in problem.hot_streams)
+    cold = sum(float(s.heat_flow.to("kW").value) for s in problem.cold_streams)
+    qh, qc, qr = (_scalar_value(root[field]) for field in ("Qh", "Qc", "Qr"))
+    assert qr + qc == pytest.approx(hot, rel=1e-6, abs=1e-3)
+    assert qr + qh == pytest.approx(cold, rel=1e-6, abs=1e-3)
+
 
 def test_root_import_does_not_require_optional_feature_packages() -> None:
     blocked = {
