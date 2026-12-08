@@ -52,6 +52,14 @@ def _get_da_multiminima_in_parallel(
     )
 
 
+class _ObjectiveFailure(Exception):
+    """An exception the objective raised, carried through scipy."""
+
+    def __init__(self, original: BaseException) -> None:
+        super().__init__(original)
+        self.original = original
+
+
 def _run_da_single(
     run: int,
     func: Callable,
@@ -90,7 +98,12 @@ def _run_da_single(
         return [template.copy()], [value]
 
     def free_func(x_free, *func_args):
-        return func(expand(x_free), *func_args)
+        try:
+            return func(expand(x_free), *func_args)
+        except Exception as exc:
+            # Kept apart from scipy's own failures, so the objective's
+            # exception reaches the caller unchanged.
+            raise _ObjectiveFailure(exc) from exc
 
     def callback(x, f, context):
         run_minima_x.append(expand(x))
@@ -113,6 +126,8 @@ def _run_da_single(
             no_local_search=True,
             callback=callback,
         )
+    except _ObjectiveFailure as failure:
+        raise failure.original from None
     except ValueError as exc:
         # scipy stops on an objective that is never finite; the other
         # backends raise this type for it (review finding 79).

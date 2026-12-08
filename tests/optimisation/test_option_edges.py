@@ -169,3 +169,23 @@ def test_cma_es_searches_a_box_of_very_different_widths(seed):
     )
 
     assert result.candidates[0].objective < 1e-6
+
+
+def test_an_objective_error_under_dual_annealing_propagates_unchanged():
+    # An objective's own ValueError naming NaN was relabelled as "no finite
+    # value" (Codex review of #701).
+    calls = []
+
+    def objective(x):
+        calls.append(x)
+        if len(calls) > 3:
+            raise ValueError("array must not contain infs or NaNs")
+        return float(np.sum(np.asarray(x) ** 2))
+
+    problem = OptimisationProblem(objective=objective, bounds=((-1.0, 1.0),) * 2)
+
+    with pytest.raises(ValueError, match="array must not contain infs") as raised:
+        run_multistart_minimisation(
+            problem, method="dual_annealing", options={"maxfun": 20}
+        )
+    assert type(raised.value) is ValueError
