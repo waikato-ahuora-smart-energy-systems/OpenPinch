@@ -204,3 +204,34 @@ def test_a_collection_of_several_periods_exports_a_row_per_period(tmp_path):
 
     assert [row["period_id"] for row in rows] == ["lo", "hi"]
     assert [float(row["t_supply"]) for row in rows] == [150.0, 150.0]
+
+
+def test_period_rows_follow_the_collections_period_indices(tmp_path):
+    # {"hi": 1, "lo": 0} labelled the rows by insertion order, so "hi" took
+    # period 0's 150 C (Codex review of #702).
+    import csv
+
+    from OpenPinch.domain.stream import Stream
+    from OpenPinch.domain.stream_collection import StreamCollection
+    from OpenPinch.presentation.reporting.stream_collection import (
+        export_stream_collection,
+    )
+
+    streams = StreamCollection()
+    streams.add(
+        Stream(
+            name="H",
+            supply_temperature=[150.0, 180.0],
+            target_temperature=[100.0, 120.0],
+            heat_flow=[1.0, 1.0],
+        )
+    )
+    streams.set_period_context(period_ids={"hi": 1, "lo": 0}, weights=[0.5, 0.5])
+
+    path = export_stream_collection(streams, "streams", output_dir=tmp_path)
+    with path.open(newline="", encoding="utf-8") as handle:
+        supply = {
+            row["period_id"]: float(row["t_supply"]) for row in csv.DictReader(handle)
+        }
+
+    assert supply == {"lo": 150.0, "hi": 180.0}

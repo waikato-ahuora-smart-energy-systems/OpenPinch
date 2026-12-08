@@ -47,7 +47,13 @@ def export_stream_collection(
         default=1,
     )
     periods = max(periods, len(streams.period_ids or ()))
-    period_ids = [str(item) for item in (streams.period_ids or range(periods))]
+    # In the order of their indices: a mapping need not be inserted in it.
+    mapping = streams.period_ids or {}
+    period_ids = (
+        [str(item) for item in sorted(mapping, key=mapping.__getitem__)]
+        if isinstance(mapping, dict) and mapping
+        else [str(item) for item in (mapping or range(periods))]
+    )
     with output_path.open("w", newline="", encoding="utf-8") as csvfile:
         writer = csv.writer(csvfile)
         names = [column for column, _attribute, _unit in _COLUMNS]
