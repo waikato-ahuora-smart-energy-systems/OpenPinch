@@ -510,6 +510,7 @@ install_catalog_forwarders(
     exclude=(
         "brayton_heat_pump",
         "brayton_refrigeration",
+        "cogeneration_models",
         "hpr_cycles",
         "hpr_performance_map",
         "hpr_refrigerant_screen",

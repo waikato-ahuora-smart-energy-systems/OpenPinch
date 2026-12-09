@@ -155,14 +155,17 @@ def test_catalog_workspace_period_adapters_and_docs_remain_consistent():
     designs = {
         name.split(".")[1] for name in METHOD_CATALOG if name.startswith("design.")
     }
-    # hpr_cycles describes the cycle registry, not a case or a period.
+    # hpr_cycles describes the cycle registry, not a case or a period;
+    # cogeneration_models returns several targets, so it has no mirror.
     assert names(CaseBatchTargetAccessor) == targets - {
+        "cogeneration_models",
         "hpr_cycles",
         "hpr_performance_map",
         "hpr_refrigerant_screen",
     }
     assert names(CaseBatchDesignAccessor) == designs
     period_names = targets - {
+        "cogeneration_models",
         "hpr_cycles",
         "hpr_performance_map",
         "hpr_refrigerant_screen",
