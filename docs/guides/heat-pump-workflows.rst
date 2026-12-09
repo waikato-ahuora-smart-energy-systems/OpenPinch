@@ -597,10 +597,16 @@ of that point. Started at 0.45 to 0.7 of the load on the same network the
 machine reaches the same point; on a network whose evaporator draws on
 F2_1 instead of F4 it settles at 37 degC and 233 kW, 360,193 $/y.
 
+The air an evaporator draws on is freed with the machine: it stays at
+ambient temperature and carries whatever the cycle draws at the point.
+On a case with 1000 kW of heating against 200 kW of waste heat, a
+full-load Carnot machine drawing 374 kW of air at -6 degC settles at
+10 degC evaporating and 92 degC condensing, drawing 475 kW, and its network
+falls from 395,951 to 335,567 $/y in 17 passes.
+
 The machine is freed on the topology evolution adopted; the search over
 topologies keeps the target's streams. A machine with more than one
-condenser or evaporator, one drawing on ambient air, a case of several
-periods, a refrigerator, a heat pump on a site's utility system, a design
+condenser or evaporator, a case of several periods, a refrigerator, a heat pump on a site's utility system, a design
 without network evolution, one with an overdesign margin or with utility
 levels held in evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), and a network
 with heaters or coolers between stages or one whose heat pump streams may

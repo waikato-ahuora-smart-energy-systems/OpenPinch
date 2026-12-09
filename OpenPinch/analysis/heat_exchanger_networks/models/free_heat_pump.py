@@ -41,21 +41,26 @@ def free_heat_pump_point(
     model: LocalHeatPumpModel,
     electricity_price: float,
     capital_price: float,
+    air: tuple[str, tuple[float, float]] | None = None,
 ) -> dict[str, tuple[float, float]] | None:
     """One machine freed on ``network``'s topology over a case of one
     period: its condenser and evaporator, each ``(stream key, shift K,
     (least scale, most scale))``, in a heat pump block with ``model`` and
     the prices of its electricity ($/y per kW of work) and annualised
-    compressor ($/y per kW of condenser capacity). Each stream's solved
+    compressor ($/y per kW of condenser capacity); and the air its
+    evaporator draws on, ``(stream key, (least scale, most scale))``, which
+    stays at ambient temperature (plan row 6.8). Each stream's solved
     ``(shift, scale)`` by key (``(0.0, 1.0)`` for one whose box has zero
     width), or ``None`` when the model did not solve."""
+    streams = [condenser, evaporator]
+    if air is not None:
+        streams.append((air[0], 0.0, air[1]))
     solved = free_stream_point(
         problem,
         network,
         dt_cont_multiplier=dt_cont_multiplier,
         free_streams={
-            key: FreeStream(shift=shift, scale=scale)
-            for key, shift, scale in (condenser, evaporator)
+            key: FreeStream(shift=shift, scale=scale) for key, shift, scale in streams
         },
         heat_pumps=(
             HeatPumpBlock(
@@ -73,7 +78,7 @@ def free_heat_pump_point(
     # where it is, unshifted at its own scale.
     return {
         key: solved[key][0] if key in solved else (0.0, 1.0)
-        for key in (condenser[0], evaporator[0])
+        for key, _shift, _scale in streams
     }
 
 

@@ -110,17 +110,21 @@ def _checked(moved, evaluate, solve_fixed):
 
 def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
     """Whether ``moved`` is ``point`` within the tolerances: each level's
-    temperature within ``tolerance_temperature`` K and the condenser duty
-    within ``tolerance_size`` of the point's."""
+    temperature within ``tolerance_temperature`` K, and the condenser duty
+    and the air the evaporators draw on each within ``tolerance_size`` of
+    the point's condenser duty."""
     levels = zip(
         (*moved.condensers, *moved.evaporators),
         (*point.condensers, *point.evaporators),
         strict=True,
     )
     duty = sum(level.duty for level in point.condensers)
-    return all(
-        abs(a.temperature - b.temperature) <= settings.tolerance_temperature
-        for a, b in levels
-    ) and abs(sum(level.duty for level in moved.condensers) - duty) <= (
-        settings.tolerance_size * duty
+    return (
+        all(
+            abs(a.temperature - b.temperature) <= settings.tolerance_temperature
+            for a, b in levels
+        )
+        and abs(sum(level.duty for level in moved.condensers) - duty)
+        <= settings.tolerance_size * duty
+        and abs(moved.air_duty - point.air_duty) <= settings.tolerance_size * duty
     )

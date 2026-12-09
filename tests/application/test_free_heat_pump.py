@@ -560,6 +560,52 @@ def _segmented_run(heat_flow_unit: str = "kW"):
     return HeatPumpDesignCase(multiplier=1.0, target=None, case=case, record=record)
 
 
+def _air_source_run():
+    """A full-load Carnot machine whose evaporator draws 374 kW from air,
+    on 1000 kW of heating against 200 kW of waste heat."""
+    from tests.application.test_heat_pump_stream_case_air_source import (
+        _short_of_heat,
+    )
+
+    return heat_pump_design_case(
+        _short_of_heat(),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 1.0},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+
+
+def test_the_air_an_evaporator_draws_on_moves_to_the_cycles_air_duty():
+    # Plan row 6.8: the air is on the evaporator's side alone, at ambient
+    # temperature; at a new point it carries the air duty the cycle draws
+    # there, its temperatures where they were.
+    run = _air_source_run()
+    start = design_point(run.target)
+    assert start.air_duty > 300.0
+    point = start.model_copy(update={"air_duty": 0.8 * start.air_duty})
+    performance = evaluate_design_point(point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    before, after = _marked(run.case), _marked(moved.case)
+    assert after["ambient_source"]["heat_flow"]["value"] == pytest.approx(
+        0.8 * start.air_duty, rel=1e-9
+    )
+    for end in ("t_supply", "t_target"):
+        assert after["ambient_source"][end] == before["ambient_source"][end]
+
+
+def test_an_air_source_machine_can_be_freed():
+    # Plan row 6.8: the air duty is a variable of the free solve, so a
+    # machine drawing on air is freed like any other.
+    from OpenPinch.application.workflows.heat_pump_free import freeable
+
+    assert freeable(_air_source_run())
+
+
 def test_a_segmented_condenser_moves_segment_by_segment():
     # A vapour compression condenser holds its temperatures and heat flow
     # on its segments alone: with no profile from the cycle, each segment
@@ -772,6 +818,59 @@ def test_a_free_carnot_machine_converges_no_dearer_than_its_fixed_one():
         outcome.cost, rel=1e-9
     )
     assert outcome.cost <= today * (1.0 + 1e-9)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _solvers_available()", reason="needs highs and ipopt")
+def test_an_air_source_machines_air_duty_closes_its_balance_after_it_moves():
+    # Plan row 6.8. The evaporator draws 374 kW from air at the target's
+    # point; freed on the topology network evolution adopts here (given,
+    # with a heater and a cooler to give the machine room), its air duty is
+    # free too. Wherever the machine ends, the air it draws is what the
+    # cycle draws there, its condenser heat is its evaporator heat plus its
+    # work, and the air is part of the evaporator's heat. On 2026-12-10 it
+    # settled in 17 passes at 92 degC condensing and 10 degC evaporating,
+    # drawing 475 kW of air (395,951 to 335,567 $/y).
+    from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
+        ranked_networks,
+    )
+    from OpenPinch.application.workflows.heat_pump_free import free_heat_pump
+
+    run = _air_source_run()
+    start = design_point(run.target)
+    view = run.case.design.optimise_duties(
+        {
+            "recovery": [
+                ("HP_H1", "C1", 1),
+                ("H1", "C1", 2),
+                ("H1", "HP_C1", 3),
+                ("AIR_H1", "HP_C1", 4),
+            ],
+            "heaters": ["C1"],
+            "coolers": ["H1"],
+        },
+        objective="cost",
+    )
+    today = ranked_networks(view.result)[0].network.total_annual_cost
+
+    freed, _view, outcome = free_heat_pump(
+        run,
+        view,
+        arguments={
+            "options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_PASSES": 30}
+        },
+    )
+
+    point = freed.record.free.point
+    assert point["air_duty"] != pytest.approx(start.air_duty, rel=1e-3)
+    assert outcome.cost <= (today + run.record.annual_cost) * (1.0 + 1e-9)
+    air = _marked(freed.case)["ambient_source"]["heat_flow"]["value"]
+    assert air == pytest.approx(point["air_duty"], rel=1e-6)
+    machine = freed.record
+    assert machine.condenser_duty == pytest.approx(
+        machine.evaporator_duty + machine.work, rel=1e-6
+    )
+    assert air <= machine.evaporator_duty * (1.0 + 1e-9)
 
 
 @pytest.mark.solver

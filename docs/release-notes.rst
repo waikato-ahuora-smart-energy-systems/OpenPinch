@@ -100,6 +100,14 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- An air-source heat pump can be freed too (review row 10.10, plan row
+  6.8): the air its evaporator draws on stays at ambient temperature and
+  its duty is free with the machine, so the air drawn is always what the
+  cycle draws at the point the machine ends at. On a case with 1000 kW of
+  heating against 200 kW of waste heat, a full-load Carnot machine drawing
+  374 kW of air settles in 17 passes at 92 degC condensing and 10 degC
+  evaporating, drawing 475 kW, and its network falls from 395,951 to
+  335,567 $/y.
 - A freed heat pump records how it moved (review row 10.10, plan row
   6.7): ``NetworkHeatPump.free`` holds the design point the loop started
   at (the target's) and the one it ended at, each a ``HeatPumpDesignPoint``
@@ -127,8 +135,7 @@ Heat exchanger network synthesis
   half load, targeted with one evaluation, evaporates at -6 degC; freed, it
   settles in 13 passes at 98 degC with 176 kW of condenser where it had
   375 kW, and the network falls from 425,228 to 322,668 $/y. A machine
-  with more than one condenser or evaporator, one drawing on ambient air,
-  a multiperiod case, a refrigerator, a design without network evolution,
+  with more than one condenser or evaporator, a multiperiod case, a refrigerator, a design without network evolution,
   one with an overdesign margin, one holding its utility levels in
   evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), a machine the network gives
   a segmented partner and a network with heaters or coolers between
