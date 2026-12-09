@@ -24,6 +24,7 @@ from tests.application.test_site_heat_exchanger_network import (
     _solvers_available,
     _steam_main_site,
 )
+from tests.support.search import GREEDY_EVOLUTION
 
 # A short placement search: these tests check the sweep, not the placement.
 SHORT_PLACEMENT = {"evaluation_limit": 300, "iteration_limit": 50}
@@ -700,7 +701,7 @@ def test_a_placed_site_network_is_the_cheapest_over_the_counts():
         placement=SHORT_PLACEMENT,
         width=0,
         depth=1,
-        options={"HENS_EVM_N_AD_BRANCHES": 1},
+        options=GREEDY_EVOLUTION,
     )
 
     sweep = view.result.provenance.effective_settings["HENS_SITE_LEVEL_SWEEP"]
@@ -750,7 +751,7 @@ def test_the_steam_main_site_designs_with_placed_levels():
         placement=SHORT_PLACEMENT,
         width=0,
         depth=1,
-        options={"HENS_EVM_N_AD_BRANCHES": 1, "HENS_SITE_LEVEL_STEP": 0.0},
+        options=GREEDY_EVOLUTION | {"HENS_SITE_LEVEL_STEP": 0.0},
     )
 
     sweep = view.result.provenance.effective_settings["HENS_SITE_LEVEL_SWEEP"]

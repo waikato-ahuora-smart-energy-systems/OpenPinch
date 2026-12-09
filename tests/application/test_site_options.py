@@ -17,6 +17,7 @@ from tests.application.test_site_heat_exchanger_network import (
     _site,
     _solvers_available,
 )
+from tests.support.search import GREEDY_EVOLUTION
 
 
 def _level_held(view):
@@ -33,7 +34,7 @@ def _level_held(view):
 
 def _design(options):
     return _site().design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1} | options
+        width=0, depth=1, options=GREEDY_EVOLUTION | options
     )
 
 

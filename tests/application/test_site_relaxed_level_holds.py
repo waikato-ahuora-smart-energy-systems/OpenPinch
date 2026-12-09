@@ -13,6 +13,7 @@ import pytest
 from OpenPinch import PinchProblem
 from tests.application import test_site_heat_exchanger_network as site
 from tests.support.paths import FIXTURES_ROOT
+from tests.support.search import GREEDY_EVOLUTION
 
 pytestmark = [
     pytest.mark.synthesis,
@@ -26,11 +27,14 @@ def test_a_relaxed_site_imports_well_below_its_held_levels():
         str(FIXTURES_ROOT / "site" / "two_process_site.json"), project_name="S2_1p"
     )
 
-    view = problem.design.total_site_heat_exchanger_network(width=0, depth=1)
+    view = problem.design.total_site_heat_exchanger_network(
+        width=0, depth=1, options=GREEDY_EVOLUTION
+    )
 
     network = view.selected_network
     (imported,) = network.source_metadata["site_utility_balance"].hot_utility
-    # 1,121.5 kW measured (1,091.8 at the default width and depth); the
+    # 1,121.5 kW measured, as at depth 1's two branches, in a tenth of the
+    # time (1,091.8 at the default width and depth); the
     # Total Site target is 914.2 kW and the held levels import 1,914.2. A
     # cost optimum trades some utility for area, so the bound is not the
     # target; it leaves room for solver differences between platforms.

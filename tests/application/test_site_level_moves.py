@@ -24,6 +24,7 @@ from tests.application.test_site_heat_exchanger_network import (
     _utility,
 )
 from tests.application.test_site_level_sweep import SHORT_PLACEMENT
+from tests.support.search import GREEDY_EVOLUTION
 
 
 def _main(name, temperature, price, *, periods=1):
@@ -343,7 +344,7 @@ def _recovery(network):
 @pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt")
 def test_level_moves_never_raise_the_placed_designs_cost():
     problem = _site()
-    options = {"HENS_EVM_N_AD_BRANCHES": 1}
+    options = GREEDY_EVOLUTION
     arguments = dict(
         levels="placed",
         level_counts=[2],
