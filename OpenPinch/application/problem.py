@@ -6,7 +6,7 @@ import math
 import warnings
 from copy import deepcopy
 from types import MappingProxyType
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Mapping, Optional
 
 import pandas as pd
 from pydantic import ValidationError
@@ -642,6 +642,27 @@ class PinchProblem:
         if self._problem_data is None:
             raise RuntimeError("No problem data is available. Call load(...) first.")
         return self._canonical_problem_inputs()
+
+    def copy(self) -> "PinchProblem":
+        """A fresh, unsolved problem from the same inputs and project name."""
+        return type(self)(self.to_problem_json(), project_name=self.project_name)
+
+    def with_periods(
+        self,
+        scales: Mapping[str, float],
+        *,
+        weights: Mapping[str, float] | None = None,
+        project_name: str | None = None,
+    ) -> "PinchProblem":
+        """A fresh, unsolved problem of several periods from a one-period one.
+
+        ``scales`` maps each period id, in order, to the factor its process
+        streams' heat flows take (``{"base": 1.0, "turndown": 0.8}``);
+        ``weights`` maps each to its share of the year.
+        """
+        from .workflows.case_derivation import with_periods
+
+        return with_periods(self, scales, weights=weights, project_name=project_name)
 
     def residual_utility(
         self, *, base_target: BaseTargetModel, project_name: str | None = None

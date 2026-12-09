@@ -869,6 +869,29 @@ def _is_refrigeration(target) -> bool:
     return isinstance(target, (DirectRefrigerationTarget, IndirectRefrigerationTarget))
 
 
+def with_periods(problem, scales, *, weights=None, project_name=None):
+    """A new problem of the periods ``scales`` names, in its order: each
+    process stream's heat flow is its own times the period's scale, and the
+    periods are weighted by ``weights`` (by period id)."""
+    source = problem.to_problem_json()
+    period_ids = [str(period_id) for period_id in scales]
+    source["options"]["PROBLEM_PERIOD_IDS"] = period_ids
+    source["options"]["PROBLEM_PERIOD_WEIGHTS"] = [
+        float(weights[period_id]) for period_id in period_ids
+    ]
+    for stream in source["streams"]:
+        duty = stream["heat_flow"]
+        stream["heat_flow"] = {
+            "values": [float(scale) * duty["value"] for scale in scales.values()],
+            "unit": duty["unit"],
+        }
+        stream["heat_capacity_flowrate"] = None
+    return type(problem)(
+        source,
+        project_name=problem.project_name if project_name is None else project_name,
+    )
+
+
 def single_period_case(problem, period_id, *, project_name=None):
     """A new single-period problem holding ``period_id``'s data alone.
 
