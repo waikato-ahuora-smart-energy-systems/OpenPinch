@@ -543,6 +543,42 @@ def test_a_condenser_given_in_megawatts_scales_to_the_cycles_duty():
         }
 
 
+def test_streams_scale_from_the_machine_the_case_holds():
+    # A trimmed run's case and record hold the machine at 0.9999 of the
+    # target's duties, the target its own: the streams scale by the
+    # cycle's duty over the record's, the duties the case holds, so they
+    # carry the cycle's duty (Codex review of #720).
+    from OpenPinch.contracts.hpr_design_point import HeatPumpPerformance
+
+    performance = HeatPumpPerformance(
+        work=120.0,
+        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=0.9 * _VC_DUTY),),
+        evaporators=(HeatPumpDesignLevel(temperature=42.0, duty=40.0),),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+    target_point = _vc_point(174.75, 40.0).model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=174.75, duty=_VC_DUTY / 0.9999),
+            ),
+            "evaporators": (HeatPumpDesignLevel(temperature=40.0, duty=50.0 / 0.9999),),
+        }
+    )
+
+    moved = run_at_point(
+        _segmented_run(), target_point, _vc_point(177.75, 42.0), performance
+    )
+
+    marked = _marked(moved.case)
+    assert sum(
+        _quantity(segment["heat_flow"]) for segment in marked["condenser"]["segments"]
+    ) == pytest.approx(0.9 * _VC_DUTY, rel=1e-12)
+    assert _quantity(marked["evaporator"]["heat_flow"]) == pytest.approx(
+        40.0, rel=1e-12
+    )
+
+
 def test_a_segmented_condenser_takes_the_cycles_profile_at_the_point():
     # At a new point a vapour compression condenser's desuperheat and
     # discharge temperature change, not only its offset and duty: the case

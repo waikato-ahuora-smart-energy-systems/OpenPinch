@@ -272,17 +272,20 @@ def run_at_point(
     ``run.target`` stays the target at ``start``.
     """
     machine = run.record.machine
-    # Each side's streams scale by the cycle's duty over the start's, both
-    # in kW: a ratio free of the units the case writes its heat flows in.
+    # Each side's streams scale by the cycle's duty over the duty the case
+    # holds them at (the record's: a trimmed run's case and record hold
+    # less than its target), both in kW: a ratio free of the units the
+    # case writes its heat flows in.
+    record = run.record
     moves = {
         "condenser": (
             _move(start.condensers, point.condensers),
-            _duty(performance.condensers) / _duty(start.condensers),
+            _duty(performance.condensers) / record.condenser_duty,
             performance.condenser_streams,
         ),
         "evaporator": (
             _move(start.evaporators, point.evaporators),
-            _duty(performance.evaporators) / _duty(start.evaporators),
+            _duty(performance.evaporators) / record.evaporator_duty,
             performance.evaporator_streams,
         ),
     }
