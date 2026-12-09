@@ -47,7 +47,8 @@ def free_heat_pump_point(
     (least scale, most scale))``, in a heat pump block with ``model`` and
     the prices of its electricity ($/y per kW of work) and annualised
     compressor ($/y per kW of condenser capacity). Each stream's solved
-    ``(shift, scale)`` by key, or ``None`` when the model did not solve."""
+    ``(shift, scale)`` by key (``(0.0, 1.0)`` for one whose box has zero
+    width), or ``None`` when the model did not solve."""
     solved = free_stream_point(
         problem,
         network,
@@ -68,7 +69,12 @@ def free_heat_pump_point(
     )
     if solved is None:
         return None
-    return {key: periods[0] for key, periods in solved.items()}
+    # A box of zero width is left out of the model: that stream stands
+    # where it is, unshifted at its own scale.
+    return {
+        key: solved[key][0] if key in solved else (0.0, 1.0)
+        for key in (condenser[0], evaporator[0])
+    }
 
 
 def free_stream_point(

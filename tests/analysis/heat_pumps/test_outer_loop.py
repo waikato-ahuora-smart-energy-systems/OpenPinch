@@ -156,6 +156,60 @@ def test_a_step_with_no_fixed_stream_network_is_a_worse_one():
     assert outcome.network == "today"
 
 
+def test_a_step_the_cycle_cannot_evaluate_is_a_worse_one():
+    # A vapour compression cycle may not solve at the point the network
+    # proposes (Codex review of #720): the step is refused and the range
+    # halved, as for a dearer one, and the best so far stands.
+    start = _point(120.0, 60.0, 100.0)
+    ranges = []
+
+    def evaluate(point):
+        if point.condensers[0].temperature < 115.0:
+            raise ValueError("The cycle did not solve at this design point.")
+        return _evaluate(point)
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        ranges.append(temperature_range)
+        return _point(110.0, 60.0, 100.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=1.0),
+        settings=OuterLoopSettings(passes=2),
+    )
+
+    assert ranges == [10.0, 5.0]
+    assert outcome.network == "today"
+
+
+def test_a_point_whose_local_model_cannot_be_built_ends_the_loop():
+    # The step to 110 degC pays, but the cycle does not solve half a kelvin
+    # below it, where the local model's differences reach: no model can be
+    # built there, so the loop stops with that step's network.
+    start = _point(120.0, 60.0, 100.0)
+
+    def evaluate(point):
+        if point.condensers[0].temperature < 110.0:
+            raise ValueError("The cycle did not solve at this design point.")
+        return _evaluate(point)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate,
+        solve_free=lambda *args: _point(110.0, 60.0, 100.0),
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(),
+    )
+
+    assert outcome.network == "moved"
+    assert outcome.passes == 2
+    assert not outcome.converged
+
+
 def test_a_failed_free_solve_ends_the_loop():
     # The network with the machine free did not solve (``solve_free``
     # returns None): there is no step to take, and the best so far stands.

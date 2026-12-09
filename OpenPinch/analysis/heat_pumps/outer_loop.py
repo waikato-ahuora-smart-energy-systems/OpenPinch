@@ -68,15 +68,20 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
     converged, passes = False, 0
     while passes < settings.passes:
         passes += 1
-        performance = evaluate(point)
-        model = local_model(point, evaluate)
+        try:
+            performance = evaluate(point)
+            model = local_model(point, evaluate)
+        except ValueError:
+            # The cycle does not solve where the model's differences reach:
+            # no step can be taken from here.
+            break
         moved = solve_free(point, performance, model, temperature_range, size_range)
         if moved is None:
             break
         if _agrees(moved, point, settings):
             converged = True
             break
-        trial = solve_fixed(moved, evaluate(moved))
+        trial = _checked(moved, evaluate, solve_fixed)
         if trial is not None and trial.cost < best.cost:
             point, best = moved, trial
         else:
@@ -90,6 +95,17 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
         converged=converged,
         passes=passes,
     )
+
+
+def _checked(moved, evaluate, solve_fixed):
+    """The fixed-stream solve at ``moved`` on the actual cycle, or ``None``
+    when the cycle does not solve there (``ValueError``: a vapour
+    compression machine outside its fluid's envelope, say)."""
+    try:
+        performance = evaluate(moved)
+    except ValueError:
+        return None
+    return solve_fixed(moved, performance)
 
 
 def _agrees(moved, point, settings: OuterLoopSettings) -> bool:

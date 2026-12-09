@@ -135,6 +135,56 @@ def test_a_design_without_evolution_keeps_its_machines_streams_fixed():
     assert kept == (run, view)
 
 
+def test_a_machine_that_may_not_move_stays_where_it_is(monkeypatch):
+    # Both ranges at 0 (allowed: a range of zero is today's model) give
+    # boxes of zero width, which the model leaves out: the solve reports
+    # no free stream, and each stream stands unshifted at its own scale
+    # (Codex review of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.models.free_heat_pump import (
+        free_heat_pump_point,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
+        StageWiseModel,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import local_model
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    run = _half_load_run()
+    network = SimpleNamespace(
+        stage_count=1,
+        exchangers=[
+            SimpleNamespace(
+                kind=HeatExchangerKind.RECOVERY,
+                source_stream="Plant.HP_H1",
+                sink_stream="Plant.F3",
+                stage=1,
+                match_allowed=True,
+                period_states=[SimpleNamespace(duty=375.0, active=True)],
+            )
+        ],
+    )
+
+    def optimise(self, print_output):
+        self.mSuccess = 1
+
+    monkeypatch.setattr(StageWiseModel, "optimise", optimise)
+
+    point = free_heat_pump_point(
+        run.case,
+        network,
+        dt_cont_multiplier=1.0,
+        condenser=("Plant.HP_H1", 0.0, (1.0, 1.0)),
+        evaporator=("Plant.HP_C1", 0.0, (1.0, 1.0)),
+        model=local_model(design_point(run.target)),
+        electricity_price=1.0,
+        capital_price=1.0,
+    )
+
+    assert point == {"Plant.HP_H1": (0.0, 1.0), "Plant.HP_C1": (0.0, 1.0)}
+
+
 def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
     # One condenser and one evaporator first (decided 2026-12-08): a
     # machine with more levels is designed with fixed streams, and the
