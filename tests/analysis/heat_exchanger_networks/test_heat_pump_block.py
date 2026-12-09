@@ -311,6 +311,82 @@ def test_a_machine_free_to_scale_has_one_capacity_over_its_periods():
     assert broken() == 1
 
 
+def test_each_period_takes_its_own_local_model():
+    # Plan row 6.8, per-period temperatures: a machine over periods runs at
+    # its own point in each, so its work there follows that period's model.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+
+    first = _two_period_block().model
+    second = first.model_copy(update={"work_per_heat": 0.3})
+    block = HeatPumpBlock(
+        condenser="Plant.HP_H1",
+        evaporator="Plant.HP_C1",
+        model=(first, second),
+        electricity_price=800.0,
+        capital_price=60.0,
+    )
+    model = _model(_two_period_case(), heat_pumps=[block])
+
+    works = [pyo.value(heat_pump_block.work(model, block, n)) for n in (0, 1)]
+
+    assert works == pytest.approx([0.2 * 300.0, 0.3 * 200.0])
+
+
+def test_a_running_period_keeps_the_turndown_share_of_the_capacity():
+    # HPR_TURNDOWN_DUTY applies in each period (user, 2026-12-10): a period
+    # the machine runs in draws at least that share of its one capacity.
+    # At 0.25, a 300 kW machine runs at no less than 75 kW: period b at
+    # 0.36 of its 200 kW (72 kW) breaks it, at 0.4 (80 kW) it holds.
+    from pyomo.core.expr.visitor import identify_variables
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    block = HeatPumpBlock(
+        condenser="Plant.HP_H1",
+        evaporator="Plant.HP_C1",
+        model=_two_period_block().model,
+        electricity_price=800.0,
+        capital_price=60.0,
+        turndown=0.25,
+    )
+    model = _model(
+        _two_period_case(),
+        free_streams={
+            block.condenser: FreeStream(scale=(0.1, 1.0)),
+            block.evaporator: FreeStream(scale=(0.05, 1.5)),
+        },
+        heat_pumps=[block],
+    )
+    condenser = model.solver_arrays.axis_maps["hot_process_streams"][block.condenser]
+    capacity = heat_pump_block.capacity(model, block)
+    capacity.value = 300.0
+    model.free_scale_h[0][condenser].value = 1.0
+    scale_b = model.free_scale_h[1][condenser]
+
+    def broken() -> int:
+        return sum(
+            1
+            for constraint in model.m.model.constraints.values()
+            if any(v is scale_b for v in identify_variables(constraint.body))
+            and any(v is capacity for v in identify_variables(constraint.body))
+            and (constraint.lslack() < -1e-9 or constraint.uslack() < -1e-9)
+        )
+
+    scale_b.value = 0.4
+    assert broken() == 0
+    scale_b.value = 0.36
+    assert broken() == 1
+
+
 @pytest.mark.solver
 @pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
 def test_the_variable_total_cost_adds_the_machine_too():

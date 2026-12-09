@@ -19,15 +19,19 @@ from . import free_streams as _free
 @dataclass(frozen=True)
 class HeatPumpBlock:
     """One machine in the network model: its condenser and evaporator
-    stream keys, its local model about the streams' given point, the price
-    of its electricity ($/y per kW of work) and of its compressor capital
-    ($/y per kW of condenser capacity, annualised)."""
+    stream keys, its local model about the streams' given point (or one
+    per period, for a machine running at its own point in each, plan row
+    6.8), the price of its electricity ($/y per kW of work) and of its
+    compressor capital ($/y per kW of condenser capacity, annualised)."""
 
     condenser: str
     evaporator: str
-    model: LocalHeatPumpModel
+    model: LocalHeatPumpModel | tuple[LocalHeatPumpModel, ...]
     electricity_price: float
     capital_price: float
+    # The least share of its capacity the machine runs at in a period it
+    # runs in (HPR_TURNDOWN_DUTY); 0 adds no constraint.
+    turndown: float = 0.0
 
 
 def annual_cost(owner):
@@ -106,6 +110,17 @@ def set_block_equations(owner) -> None:
                     for n in range(owner.N_periods)
                 ]
             )
+            if block.turndown > 0.0:
+                # Each period it runs in (a given condenser duty above 0)
+                # draws at least the turndown share of the one capacity.
+                owner.m.Equations(
+                    [
+                        _free.duty(owner, "hot", n, condenser)
+                        >= block.turndown * owner.heat_pump_capacity[block]
+                        for n in range(owner.N_periods)
+                        if owner.Qtot_sh_period[n][condenser] > 0.0
+                    ]
+                )
         if condenser not in owner.free_hot and evaporator not in owner.free_cold:
             continue
         owner.m.Equations(
@@ -120,11 +135,12 @@ def set_block_equations(owner) -> None:
 def work(owner, block: HeatPumpBlock, n: int):
     """A machine's work (kW) in period ``n``: its condenser duty times its
     local model's work per unit heat at the shifts of its condenser and
-    evaporator streams (the model's point is the streams' given one)."""
+    evaporator streams (the model's point is the streams' given one; with
+    a model per period, that period's)."""
     maps = owner.solver_arrays.axis_maps
     condenser = maps["hot_process_streams"][block.condenser]
     evaporator = maps["cold_process_streams"][block.evaporator]
-    local = block.model
+    local = block.model[n] if isinstance(block.model, tuple) else block.model
     return _free.duty(owner, "hot", n, condenser) * (
         local.work_per_heat
         + local.d_condensing * _free.shift(owner, "hot", n, condenser)
