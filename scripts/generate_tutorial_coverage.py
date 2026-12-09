@@ -363,11 +363,11 @@ def _dimensions(
 
 
 def _problem_tutorial(name: str) -> int:
-    if name in {"residual_utility", "with_utilities_from"}:
+    if name in {"residual_utility", "with_utilities_from", "copy", "compare"}:
         return 8
     if name == "utility_placement_result":
         return 19
-    if name in {"period_ids", "period_results"}:
+    if name in {"period_ids", "period_results", "with_periods"}:
         return 6
     if name in {"components", "process_components"}:
         return 11
