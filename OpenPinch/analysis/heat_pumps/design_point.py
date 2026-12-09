@@ -147,6 +147,11 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
         eta_ii_he_carnot=args.eta_ii_he_carnot,
         args=args,
     )
+    if cycle.lift_excess > 0.0:
+        # Targeting refuses such a design (``reject_penalised_design``).
+        raise ValueError(
+            "The Carnot machine lifts past HPR_MAX_CARNOT_LIFT at this design point."
+        )
     streams = get_carnot_hpr_cycle_streams(
         T_cond, cycle.Q_cond, T_evap, cycle.Q_evap, args
     )

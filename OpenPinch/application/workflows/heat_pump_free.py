@@ -1,0 +1,400 @@
+"""The free heat pump in network evolution, on a heat pump design case.
+
+Review row 10.10, the 2026-11-25 plan's row 6.6. A heat pump design case
+holds one machine's condenser and evaporator as process streams at the
+point its target was solved at. The outer loop
+(``analysis.heat_pumps.outer_loop``) moves that point; each point it
+checks is a case whose streams sit there on the actual cycle.
+"""
+
+from __future__ import annotations
+
+import warnings
+from dataclasses import replace
+
+from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
+from ...analysis.heat_exchanger_networks.models.free_heat_pump import (
+    free_heat_pump_point,
+)
+from ...analysis.heat_exchanger_networks.results.selection import ranked_networks
+from ...analysis.heat_exchanger_networks.solver.arrays import (
+    heat_pump_stream_machines,
+    heat_pump_stream_roles,
+)
+from ...analysis.heat_pumps.design_point import design_point, evaluate_design_point
+from ...analysis.heat_pumps.outer_loop import (
+    FixedSolve,
+    OuterLoopOutcome,
+    OuterLoopSettings,
+    run_outer_loop,
+)
+from ...contracts.hpr_design_point import HeatPumpDesignLevel
+from ...domain.enums import HeatExchangerKind
+from .._problem.arguments import temporary_zone_configuration
+from .case_derivation import heat_pump_stream_records
+from .heat_pump_design import (
+    HeatPumpDesignCase,
+    _most_exchangers,
+    capped_heat_pump_streams,
+)
+
+__all__ = ["design_hens", "evaluated", "free_heat_pump", "freeable", "run_at_point"]
+
+# The design's arguments that set its configuration
+# (``design.heat_exchanger_network``'s ``_arguments``).
+_CONFIGURING = (
+    "options",
+    "period_id",
+    "width",
+    "depth",
+    "dt_cont_multipliers",
+    "derivative_thresholds",
+    "stages",
+    "pack_stages",
+    "solver",
+    "max_parallel",
+    "best_solutions",
+    "solve_tolerance",
+)
+
+
+def _configuration(case, arguments) -> dict:
+    """The configuration a design of ``case`` with ``arguments`` runs with."""
+    _runtime, configuration = case.design._arguments(
+        **{"period_id": None} | {key: arguments.get(key) for key in _CONFIGURING}
+    )
+    return configuration
+
+
+def design_hens(case, arguments):
+    """The HENS configuration group a design of ``case`` with ``arguments``
+    (``design.heat_exchanger_network``'s keywords) runs with."""
+    return case.design._effective_hens(_configuration(case, arguments))
+
+
+# The least scale a free evaporator's box goes down to: its duty must stay
+# above zero, whatever the lift a pass allows.
+_LEAST_EVAPORATOR_SCALE = 1e-3
+
+
+def evaluated(point):
+    """The machine at ``point`` (``evaluate_design_point``); ``ValueError``
+    when it does no work there, a lift of zero, which is no heat pump and
+    which its record cannot price per kW of work."""
+    performance = evaluate_design_point(point)
+    if not performance.work > 0.0:
+        raise ValueError("The machine does no work at this design point.")
+    return performance
+
+
+def freeable(run: HeatPumpDesignCase) -> bool:
+    """Whether the loop can free ``run``'s machine: a heat pump with one
+    condenser and one evaporator, drawing on no ambient air (plan row
+    6.8), on a case of one period (row 6.8)."""
+    point = design_point(run.target)
+    return (
+        point.duty == "heat_pump"
+        and len(point.condensers) == 1
+        and len(point.evaporators) == 1
+        and point.air_duty == 0.0
+        and len(run.case.period_ids) <= 1
+    )
+
+
+def free_heat_pump(
+    run: HeatPumpDesignCase, view, *, arguments
+) -> tuple[HeatPumpDesignCase, object, OuterLoopOutcome | None]:
+    """``run``'s machine freed on the topology of ``view``'s best network
+    within the cap on exchangers per heat pump stream
+    (``HENS_HEAT_PUMP_STREAM_EXCHANGERS``, as the ranking applies it).
+
+    ``view`` is the design of ``run.case`` at ``run.multiplier`` with
+    ``arguments`` (``design.heat_exchanger_network``'s keywords), whose
+    configuration's ``HENS_HEAT_PUMP_*`` keys set the loop. Each
+    pass solves that topology with the machine's condenser and evaporator
+    free (``free_heat_pump_point``), and each point it reaches is checked
+    by optimising the topology's duties for cost on the case at that point
+    (``run_at_point``), at the approach the design held. The first
+    incumbent is that network with ``run``'s machine; the run and view
+    returned are those of the network kept, with the outcome. With no
+    network within the cap, ``run`` and ``view`` are returned with no
+    outcome.
+    """
+    configuration = _configuration(run.case, arguments)
+    hens = run.case.design._effective_hens(configuration)
+    settings = OuterLoopSettings(
+        temperature_range=float(hens.heat_pump_temperature_range),
+        size_range=float(hens.heat_pump_size_range),
+        passes=int(hens.heat_pump_passes),
+        tolerance_temperature=float(hens.heat_pump_tolerance_temperature),
+        tolerance_size=float(hens.heat_pump_tolerance_size),
+    )
+    # The cheapest network the ranking keeps: one within the cap on
+    # exchangers per heat pump stream (HENS_HEAT_PUMP_STREAM_EXCHANGERS).
+    capped = capped_heat_pump_streams(run.case)
+    eligible = [
+        outcome.network
+        for outcome in ranked_networks(view.result)
+        if _most_exchangers(outcome.network, capped) <= hens.heat_pump_stream_exchangers
+    ]
+    if not eligible:
+        return run, view, None
+    topology = eligible[0]
+    if any(
+        exchanger.kind is not HeatExchangerKind.RECOVERY and exchanger.stage is not None
+        for exchanger in topology.exchangers
+    ):
+        # The free solve offers stream-end heaters and coolers alone.
+        warnings.warn(
+            "The free heat pump (HENS_HEAT_PUMP_FREE) does not take a network "
+            "with heaters or coolers between stages; machine "
+            f"{run.record.machine} keeps its streams fixed.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return run, view, None
+    start = design_point(run.target)
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        moved = run_at_point(run, start, point, performance)
+        record = moved.record
+        # This machine's streams alone: the case may hold another's.
+        machines = heat_pump_stream_machines(moved.case)
+        roles = {
+            key: role
+            for key, role in heat_pump_stream_roles(moved.case).items()
+            if machines.get(key) == record.machine
+        }
+        (condenser,) = [key for key, role in roles.items() if role == "condenser"]
+        (evaporator,) = [key for key, role in roles.items() if role == "evaporator"]
+        upper = 1.0 + size_range
+        if record.load_fraction:
+            # Never above the full load.
+            upper = min(upper, 1.0 / record.load_fraction)
+        # The evaporator follows the condenser less the work, whose share
+        # of the heat moves with the temperatures as the local model says.
+        spread = (
+            (abs(model.d_condensing) + abs(model.d_evaporating))
+            * temperature_range
+            / (1.0 - model.work_per_heat)
+        )
+        root = moved.case._require_prepared_root_zone()
+        try:
+            with temporary_zone_configuration(root, configuration):
+                solved = free_heat_pump_point(
+                    moved.case,
+                    topology,
+                    dt_cont_multiplier=run.multiplier,
+                    condenser=(
+                        condenser,
+                        temperature_range,
+                        (1.0 - size_range, upper),
+                    ),
+                    evaporator=(
+                        evaporator,
+                        temperature_range,
+                        (
+                            max(
+                                (1.0 - size_range) * (1.0 - spread),
+                                _LEAST_EVAPORATOR_SCALE,
+                            ),
+                            upper * (1.0 + spread),
+                        ),
+                    ),
+                    model=model,
+                    electricity_price=record.electricity_cost / record.work,
+                    capital_price=record.annual_capital_cost / record.condenser_duty,
+                )
+        except ValueError as error:
+            # The model refuses to move the machine on this network (one of
+            # its streams may meet a segmented stream, say): it stays put.
+            warnings.warn(
+                f"The free heat pump (HENS_HEAT_PUMP_FREE) cannot move machine "
+                f"{record.machine} on this network: {error} It keeps its "
+                "streams fixed.",
+                UserWarning,
+                stacklevel=2,
+            )
+            return None
+        if solved is None:
+            return None
+        shift_c, scale_c = solved[condenser]
+        shift_e, _scale_e = solved[evaporator]
+        (level_c,), (level_e,) = point.condensers, point.evaporators
+        duty = record.condenser_duty * scale_c
+        return point.model_copy(
+            update={
+                "condensers": (
+                    HeatPumpDesignLevel(
+                        temperature=level_c.temperature + shift_c, duty=duty
+                    ),
+                ),
+                # The evaporator may draw up to the condenser's duty: the
+                # cycle sets what it draws.
+                "evaporators": (
+                    HeatPumpDesignLevel(
+                        temperature=level_e.temperature + shift_e, duty=duty
+                    ),
+                ),
+            }
+        )
+
+    def solve_fixed(point, performance):
+        moved = run_at_point(run, start, point, performance)
+        at = moved.case.design
+        try:
+            fixed = at._optimise_duties(
+                topology,
+                objective="cost",
+                options=configuration,
+                **at._design_approach(topology, hens),
+            )
+        except (WorkflowContractError, ValueError):
+            return None
+        network = ranked_networks(fixed.result)[0].network
+        return FixedSolve(
+            network=(moved, fixed),
+            cost=network.total_annual_cost + moved.record.annual_cost,
+        )
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(
+            network=(run, view),
+            cost=topology.total_annual_cost + run.record.annual_cost,
+        ),
+        evaluate=evaluated,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=settings,
+    )
+    kept_run, kept_view = outcome.network
+    return kept_run, kept_view, outcome
+
+
+def run_at_point(
+    run: HeatPumpDesignCase, start, point, performance
+) -> HeatPumpDesignCase:
+    """``run`` with its machine moved from ``start`` to ``point``, the
+    design point ``performance`` evaluates.
+
+    Each condenser stream shifts by the condensing temperature's move and
+    each evaporator stream by the evaporating one's, segments and all, and
+    each side's streams scale together to the cycle's duty there, keeping
+    their shape. The record keeps the machine's prices per kW: its
+    electricity on the cycle's work, its compressor on the condenser duty.
+    ``run.target`` stays the target at ``start``.
+    """
+    machine = run.record.machine
+    # Each side's streams scale by the cycle's duty over the duty the case
+    # holds them at (the record's: a trimmed run's case and record hold
+    # less than its target), both in kW: a ratio free of the units the
+    # case writes its heat flows in.
+    record = run.record
+    moves = {
+        "condenser": (
+            _move(start.condensers, point.condensers),
+            _duty(performance.condensers) / record.condenser_duty,
+            performance.condenser_streams,
+        ),
+        "evaporator": (
+            _move(start.evaporators, point.evaporators),
+            _duty(performance.evaporators) / record.evaporator_duty,
+            performance.evaporator_streams,
+        ),
+    }
+    source = run.case.to_problem_json()
+    for role, (shift, scale, profiles) in moves.items():
+        records = [
+            record
+            for record in source["streams"]
+            if (record.get("heat_pump") or {}).get("machine") == machine
+            and record["heat_pump"].get("role") == role
+        ]
+        if (
+            len(records) == len(profiles) == 1
+            and records[0].get("segments")
+            and profiles[0].segments
+        ):
+            # A segmented stream's shape changes with the point (a vapour
+            # compression condenser's desuperheat): the cycle's profile.
+            _take_profile(records[0], profiles[0])
+            continue
+        for record in records:
+            for part in (record, *(record.get("segments") or ())):
+                for end in ("t_supply", "t_target"):
+                    if part.get(end) is not None:
+                        part[end] = _mapped(part[end], lambda value: value + shift)
+                if part.get("heat_flow") is not None:
+                    part["heat_flow"] = _mapped(
+                        part["heat_flow"], lambda value: value * scale
+                    )
+    case = type(run.case)(source, project_name=run.case.project_name)
+    return replace(
+        run,
+        case=case,
+        record=_record_at(
+            run.record, performance, heat_pump_stream_records(case, machine)
+        ),
+    )
+
+
+def _take_profile(record: dict, profile) -> None:
+    """``record``'s segments made ``profile``'s, in order: each segment's
+    temperatures and heat flow, written in the profile's degC and kW (a
+    case reads bare numbers in its own input units), its other fields
+    those of the record's first segment."""
+    template = record["segments"][0]
+    record["segments"] = [
+        {
+            **template,
+            "t_supply": {"value": segment.supply_temperature, "unit": "degC"},
+            "t_target": {"value": segment.target_temperature, "unit": "degC"},
+            "heat_flow": {"value": segment.heat_flow, "unit": "kW"},
+        }
+        for segment in profile.segments
+    ]
+
+
+def _record_at(record, performance, streams):
+    """``record``'s machine at ``performance``, at the same prices per kW."""
+    work = float(performance.work)
+    condenser = sum(level.duty for level in performance.condensers)
+    size = condenser / record.condenser_duty
+    return record.model_copy(
+        update={
+            "condenser_duty": condenser,
+            "evaporator_duty": sum(level.duty for level in performance.evaporators),
+            "work": work,
+            "cop": condenser / work,
+            "electricity_cost": record.electricity_cost * work / record.work,
+            "capital_cost": record.capital_cost * size,
+            "annual_capital_cost": record.annual_capital_cost * size,
+            "load_fraction": (
+                None if record.load_fraction is None else record.load_fraction * size
+            ),
+            "streams": streams,
+        }
+    )
+
+
+def _move(start_levels, point_levels) -> float:
+    """The move (K) of a machine's one level on a side."""
+    (start,), (point,) = start_levels, point_levels
+    return point.temperature - start.temperature
+
+
+def _duty(levels) -> float:
+    """A side's duty (kW): its levels' duties."""
+    return sum(level.duty for level in levels)
+
+
+def _mapped(quantity, function):
+    """``quantity`` (a bare number, or ``value`` or per-period ``values``)
+    mapped by ``function``, in its own unit: a shift of temperature is the
+    same in K and degC, and a scale of heat flow in any unit."""
+    if not isinstance(quantity, dict):
+        return function(float(quantity))
+    if "values" in quantity:
+        return {**quantity, "values": [function(value) for value in quantity["values"]]}
+    return {**quantity, "value": function(quantity["value"])}

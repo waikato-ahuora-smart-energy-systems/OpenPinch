@@ -316,3 +316,18 @@ def test_minimum_stage_lift_defaults_to_ten_kelvin():
     # Each heat pump stage, vapour compression or cascade Carnot, lifts at
     # least 10 K unless HPR_MIN_STAGE_LIFT says otherwise.
     assert Configuration().hpr.min_stage_lift == pytest.approx(10.0, abs=0.0)
+
+
+def test_the_free_heat_pump_is_off_with_the_plans_ranges():
+    # Review row 10.10, plan row 6.6: off until row 6.9 measures it; each
+    # pass may move each temperature 10 K and the duty a quarter, at most
+    # eight passes, a point unmoved within 0.1 K and 0.1 %.
+    hens = Configuration().hens
+    assert (
+        hens.heat_pump_free,
+        hens.heat_pump_temperature_range,
+        hens.heat_pump_size_range,
+        hens.heat_pump_passes,
+        hens.heat_pump_tolerance_temperature,
+        hens.heat_pump_tolerance_size,
+    ) == (False, 10.0, 0.25, 8, 0.1, 0.001)

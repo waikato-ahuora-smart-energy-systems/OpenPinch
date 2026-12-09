@@ -178,6 +178,7 @@ def _runtime_import_targets(path: Path) -> set[str]:
 APPLICATION_WORKFLOWS = (
     "case_derivation",
     "heat_pump_design",
+    "heat_pump_free",
     "heat_pump_retrofit",
     "heat_recovery_dt_min",
     "hpr_fluid_set_runs",

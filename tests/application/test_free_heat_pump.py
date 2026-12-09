@@ -1,0 +1,775 @@
+"""The free heat pump on a heat pump design case.
+
+Review row 10.10, the 2026-11-25 plan's row 6.6: the outer loop checks each
+point the network moves a machine to with a fixed-stream solve on a case
+whose streams sit at that point on the actual cycle.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_pumps.design_point import (
+    design_point,
+    evaluate_design_point,
+)
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
+from OpenPinch.application.workflows.heat_pump_free import run_at_point
+from OpenPinch.contracts.hpr_design_point import HeatPumpDesignLevel
+from tests.application.heat_pump_stream_cases import basic_source
+
+# The target's first start alone: see ``full_load_target``.
+SMALL_SEARCH = {"restarts": 0, "evaluations": 1}
+ONE_LEVEL = {"condensers": 1, "evaporators": 1}
+
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
+def _marked(case) -> dict:
+    return {
+        record["heat_pump"]["role"]: record
+        for record in case.to_problem_json()["streams"]
+        if record["heat_pump"] is not None
+    }
+
+
+def test_a_case_at_a_moved_point_holds_the_machine_there():
+    # The condenser 3 K cooler and a tenth smaller, the evaporator 2 K
+    # warmer: the case's streams shift with their temperatures and carry
+    # the cycle's duties there, and the record prices the cycle's work.
+    problem = PinchProblem(source=basic_source(), project_name="basic")
+    run = heat_pump_design_case(
+        problem,
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+    start = design_point(run.target)
+    (condenser,), (evaporator,) = start.condensers, start.evaporators
+    duty = 0.9 * condenser.duty
+    point = start.model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=condenser.temperature - 3.0, duty=duty),
+            ),
+            "evaporators": (
+                HeatPumpDesignLevel(
+                    temperature=evaporator.temperature + 2.0, duty=duty
+                ),
+            ),
+        }
+    )
+    performance = evaluate_design_point(point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    before, after = _marked(run.case), _marked(moved.case)
+    for role, shift in (("condenser", -3.0), ("evaporator", 2.0)):
+        for end in ("t_supply", "t_target"):
+            assert after[role][end]["value"] == pytest.approx(
+                before[role][end]["value"] + shift, abs=1e-9
+            )
+    assert after["condenser"]["heat_flow"]["value"] == pytest.approx(
+        performance.condensers[0].duty, rel=1e-9
+    )
+    assert after["evaporator"]["heat_flow"]["value"] == pytest.approx(
+        performance.evaporators[0].duty, rel=1e-9
+    )
+    assert moved.record.work == pytest.approx(performance.work, rel=1e-9)
+    assert moved.record.condenser_duty == pytest.approx(duty, rel=1e-9)
+    assert moved.record.electricity_cost == pytest.approx(
+        run.record.electricity_cost * performance.work / run.record.work, rel=1e-9
+    )
+    assert moved.record.capital_cost == pytest.approx(200.0 * duty, rel=1e-9)
+
+
+def _half_load_run():
+    return heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+
+
+def test_a_design_frees_its_machine_only_when_asked(monkeypatch):
+    # HENS_HEAT_PUMP_FREE off (the default) leaves the run and its view
+    # alone; on, the loop's run and view replace them.
+    from OpenPinch.application.workflows import heat_pump_design
+
+    run, view = _half_load_run(), object()
+    freed = (object(), object())
+    monkeypatch.setattr(
+        "OpenPinch.application.workflows.heat_pump_free.free_heat_pump",
+        lambda run, view, *, arguments: (*freed, None),
+    )
+
+    assert heat_pump_design._freed(run, view, arguments={"depth": 1}) == (run, view)
+    assert (
+        heat_pump_design._freed(
+            run, view, arguments={"depth": 1, "options": {"HENS_HEAT_PUMP_FREE": True}}
+        )
+        == freed
+    )
+
+
+def test_a_design_without_evolution_keeps_its_machines_streams_fixed():
+    # The machine is freed in network evolution only: depth 0 runs the
+    # heuristic pinch design method alone, whose networks keep the
+    # target's point, and the design says so.
+    from OpenPinch.application.workflows import heat_pump_design
+
+    run, view = _half_load_run(), object()
+    with pytest.warns(UserWarning, match="network evolution"):
+        kept = heat_pump_design._freed(
+            run, view, arguments={"depth": 0, "options": {"HENS_HEAT_PUMP_FREE": True}}
+        )
+
+    assert kept == (run, view)
+
+
+def test_a_machine_that_may_not_move_stays_where_it_is(monkeypatch):
+    # Both ranges at 0 (allowed: a range of zero is today's model) give
+    # boxes of zero width, which the model leaves out: the solve reports
+    # no free stream, and each stream stands unshifted at its own scale
+    # (Codex review of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.models.free_heat_pump import (
+        free_heat_pump_point,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
+        StageWiseModel,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import local_model
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    run = _half_load_run()
+    network = SimpleNamespace(
+        stage_count=1,
+        exchangers=[
+            SimpleNamespace(
+                kind=HeatExchangerKind.RECOVERY,
+                source_stream="Plant.HP_H1",
+                sink_stream="Plant.F3",
+                stage=1,
+                match_allowed=True,
+                period_states=[SimpleNamespace(duty=375.0, active=True)],
+            )
+        ],
+    )
+
+    def optimise(self, print_output):
+        self.mSuccess = 1
+
+    monkeypatch.setattr(StageWiseModel, "optimise", optimise)
+
+    point = free_heat_pump_point(
+        run.case,
+        network,
+        dt_cont_multiplier=1.0,
+        condenser=("Plant.HP_H1", 0.0, (1.0, 1.0)),
+        evaporator=("Plant.HP_C1", 0.0, (1.0, 1.0)),
+        model=local_model(design_point(run.target)),
+        electricity_price=1.0,
+        capital_price=1.0,
+    )
+
+    assert point == {"Plant.HP_H1": (0.0, 1.0), "Plant.HP_C1": (0.0, 1.0)}
+
+
+def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
+    # The free-stream model refuses a machine it cannot move on a network
+    # (a condenser that may meet a segmented stream, say): the design keeps
+    # its fixed-stream network and says why (Codex review of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    view = SimpleNamespace(result=None)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+
+    def refuse(*args, **kwargs):
+        raise ValueError("Free stream Plant.HP_H1 may match segmented stream X.")
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", refuse)
+
+    with pytest.warns(UserWarning, match="may match segmented stream"):
+        kept_run, kept_view, outcome = heat_pump_free.free_heat_pump(
+            run, view, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+        )
+
+    assert (kept_run, kept_view) == (run, view)
+    assert outcome.cost == 1000.0 + run.record.annual_cost
+    assert not outcome.converged
+
+
+def test_a_design_holding_its_levels_in_evolution_keeps_its_machine_fixed():
+    # HENS_EVOLUTION_LEVEL_HOLDS "fixed" holds each utility level at its
+    # targeted duty in evolution; the loop's solves do not carry those
+    # holds, so a step could pay by breaking them. The machine keeps its
+    # streams fixed, and the design says so (Codex review of #720).
+    from OpenPinch.application.workflows import heat_pump_design
+
+    run, view = _half_load_run(), object()
+    options = {"HENS_HEAT_PUMP_FREE": True, "HENS_EVOLUTION_LEVEL_HOLDS": "fixed"}
+    with pytest.warns(UserWarning, match="HENS_EVOLUTION_LEVEL_HOLDS"):
+        kept = heat_pump_design._freed(
+            run, view, arguments={"depth": 1, "options": options}
+        )
+
+    assert kept == (run, view)
+
+
+def test_a_design_with_an_overdesign_margin_keeps_its_machine_fixed():
+    # A margin enlarges and rates every network after synthesis; the
+    # loop's fixed-stream check sizes areas afresh, so a step would drop
+    # the margin. The machine keeps its streams fixed, and the design says
+    # so (Codex review of #720).
+    from OpenPinch.application.workflows import heat_pump_design
+
+    run, view = _half_load_run(), object()
+    with pytest.warns(UserWarning, match="overdesign"):
+        kept = heat_pump_design._freed(
+            run,
+            view,
+            arguments={
+                "depth": 1,
+                "overdesign_percentage": 10.0,
+                "options": {"HENS_HEAT_PUMP_FREE": True},
+            },
+        )
+
+    assert kept == (run, view)
+
+
+def test_the_loop_frees_the_cheapest_network_within_the_exchanger_cap(monkeypatch):
+    # The cheapest network puts three exchangers on the condenser, over
+    # HENS_HEAT_PUMP_STREAM_EXCHANGERS (2), and the ranking leaves it out:
+    # the loop frees the cheapest network that keeps the cap (Codex review
+    # of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    def network(cost, sinks):
+        return SimpleNamespace(
+            total_annual_cost=cost,
+            exchangers=[
+                SimpleNamespace(
+                    kind=HeatExchangerKind.RECOVERY,
+                    source_stream="Plant.HP_H1",
+                    sink_stream=sink,
+                    stage=1,
+                    period_states=[SimpleNamespace(duty=10.0)],
+                )
+                for sink in sinks
+            ],
+        )
+
+    crowded = network(900.0, ["Plant.F1", "Plant.F3", "Plant.F1_1"])
+    eligible = network(1000.0, ["Plant.F3"])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=n) for n in (crowded, eligible)],
+    )
+    freed = []
+
+    def free_point(problem, topology, **kwargs):
+        freed.append(topology)
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    run = _half_load_run()
+
+    _run, _view, outcome = heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert freed == [eligible]
+    assert outcome.cost == 1000.0 + run.record.annual_cost
+
+
+def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
+    # The case already holds another machine's condenser and evaporator:
+    # the loop frees the streams of the machine it was asked about (Codex
+    # review of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "heat_pump_stream_roles",
+        lambda case: {
+            "Plant.OLD_H1": "condenser",
+            "Plant.OLD_C1": "evaporator",
+            "Plant.HP_H1": "condenser",
+            "Plant.HP_C1": "evaporator",
+        },
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "heat_pump_stream_machines",
+        lambda case: {
+            "Plant.OLD_H1": "OLD",
+            "Plant.OLD_C1": "OLD",
+            "Plant.HP_H1": "HP",
+            "Plant.HP_C1": "HP",
+        },
+    )
+    freed = []
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        freed.append((condenser[0], evaporator[0]))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    heat_pump_free.free_heat_pump(
+        _half_load_run(),
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert freed == [("Plant.HP_H1", "Plant.HP_C1")]
+
+
+def test_a_network_with_a_staged_heater_keeps_its_machine_fixed(monkeypatch):
+    # A heater between stages (utility levels placed by temperature) is not
+    # carried into the free solve, which offers stream-end units alone: the
+    # machine keeps its streams fixed, and the design says so (Codex review
+    # of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    network = SimpleNamespace(
+        total_annual_cost=1000.0,
+        exchangers=[
+            SimpleNamespace(
+                kind=HeatExchangerKind.HOT_UTILITY,
+                source_stream="Hot Utility.LP",
+                sink_stream="Plant.F3",
+                stage=2,
+                period_states=[SimpleNamespace(duty=10.0)],
+            )
+        ],
+    )
+    view = SimpleNamespace(result=None)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run = _half_load_run()
+
+    with pytest.warns(UserWarning, match="between stages"):
+        kept_run, kept_view, outcome = heat_pump_free.free_heat_pump(
+            run, view, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+        )
+
+    assert (kept_run, kept_view, outcome) == (run, view, None)
+
+
+def test_a_point_with_no_lift_is_not_a_heat_pump():
+    # A Carnot machine condensing where it evaporates does no work: the
+    # loop's evaluator refuses the point, as it does one the cycle cannot
+    # solve, so the step is refused (Codex review of #720).
+    from OpenPinch.application.workflows.heat_pump_free import evaluated
+
+    level = HeatPumpDesignLevel(temperature=100.0, duty=100.0)
+    point = design_point(_half_load_run().target).model_copy(
+        update={"condensers": (level,), "evaporators": (level,)}
+    )
+
+    with pytest.raises(ValueError, match="no work"):
+        evaluated(point)
+
+
+def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
+    # One condenser and one evaporator first (decided 2026-12-08): a
+    # machine with more levels is designed with fixed streams, and the
+    # design says so.
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels={"condensers": 2, "evaporators": 1},
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+    from OpenPinch.application.workflows import heat_pump_design
+
+    view = object()
+    with pytest.warns(UserWarning, match="one condenser and one evaporator"):
+        kept = heat_pump_design._freed(
+            run, view, arguments={"depth": 1, "options": {"HENS_HEAT_PUMP_FREE": True}}
+        )
+
+    assert kept == (run, view)
+
+
+_VC_SEGMENTS = (
+    {"t_supply": 224.75, "t_target": 196.3, "heat_flow": 5.7},
+    {"t_supply": 196.3, "t_target": 174.76, "heat_flow": 4.67},
+    {"t_supply": 174.76, "t_target": 174.75, "heat_flow": 177.1},
+)
+_VC_DUTY = 5.7 + 4.67 + 177.1
+
+
+def _vc_point(condensing: float, evaporating: float):
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    return HeatPumpDesignPoint(
+        cycle="Cascade vapour compression",
+        condensers=(HeatPumpDesignLevel(temperature=condensing, duty=_VC_DUTY),),
+        evaporators=(HeatPumpDesignLevel(temperature=evaporating, duty=50.0),),
+    )
+
+
+def _quantity(quantity) -> float:
+    # A segment's quantities may be bare numbers in the default units.
+    return quantity["value"] if isinstance(quantity, dict) else quantity
+
+
+def _segmented_run(heat_flow_unit: str = "kW"):
+    """A vapour compression machine's case written by hand: its condenser
+    V holds its temperatures and heat flow on its segments alone, its heat
+    flows in ``heat_flow_unit`` (kW as bare numbers, MW as quantities)."""
+    from OpenPinch.application.workflows.heat_pump_design import HeatPumpDesignCase
+    from OpenPinch.domain.heat_exchanger_network import NetworkHeatPump
+
+    def degc(value):
+        return {"value": value, "unit": "degC"}
+
+    mark = {"machine": "HP", "placement": "process"}
+    segments = [dict(segment) for segment in _VC_SEGMENTS]
+    if heat_flow_unit == "MW":
+        for segment in segments:
+            segment["heat_flow"] = {"value": segment["heat_flow"] / 1e3, "unit": "MW"}
+    utility = {"heat_flow": None}
+    case = PinchProblem(
+        source={
+            "streams": [
+                {
+                    "zone": "Plant",
+                    "name": "V",
+                    "segments": segments,
+                    "heat_pump": mark | {"role": "condenser"},
+                },
+                {
+                    "zone": "Plant",
+                    "name": "E",
+                    "t_supply": degc(40.0),
+                    "t_target": degc(40.01),
+                    "heat_flow": {"value": 50.0, "unit": "kW"},
+                    "heat_pump": mark | {"role": "evaporator"},
+                },
+                {
+                    "zone": "Plant",
+                    "name": "C",
+                    "t_supply": degc(160.0),
+                    "t_target": degc(190.0),
+                    "heat_flow": {"value": 150.0, "unit": "kW"},
+                },
+            ],
+            "utilities": [
+                utility
+                | {"name": "HU", "type": "Hot", "t_supply": degc(260.0)}
+                | {"t_target": degc(259.0)},
+                utility
+                | {"name": "CU", "type": "Cold", "t_supply": degc(20.0)}
+                | {"t_target": degc(25.0)},
+            ],
+        },
+        project_name="segmented",
+    )
+    record = NetworkHeatPump(
+        machine="HP",
+        cycle="Cascade vapour compression",
+        condenser_duty=_VC_DUTY,
+        evaporator_duty=50.0,
+        work=_VC_DUTY - 50.0,
+        cop=_VC_DUTY / (_VC_DUTY - 50.0),
+        electricity_cost=1000.0,
+        capital_cost=2000.0,
+        annual_capital_cost=200.0,
+    )
+    return HeatPumpDesignCase(multiplier=1.0, target=None, case=case, record=record)
+
+
+def test_a_segmented_condenser_moves_segment_by_segment():
+    # A vapour compression condenser holds its temperatures and heat flow
+    # on its segments alone: with no profile from the cycle, each segment
+    # shifts with the condensing temperature and the segments scale
+    # together to the cycle's duty (Codex review of #720).
+    from OpenPinch.contracts.hpr_design_point import HeatPumpPerformance
+
+    performance = HeatPumpPerformance(
+        work=120.0,
+        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=0.9 * _VC_DUTY),),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=42.0, duty=0.9 * _VC_DUTY - 120.0),
+        ),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+
+    moved = run_at_point(
+        _segmented_run(), _vc_point(174.75, 40.0), _vc_point(177.75, 42.0), performance
+    )
+
+    condenser = _marked(moved.case)["condenser"]
+    assert condenser["heat_flow"] is None
+    for given, part in zip(_VC_SEGMENTS, condenser["segments"], strict=True):
+        assert _quantity(part["t_supply"]) == pytest.approx(given["t_supply"] + 3.0)
+        assert _quantity(part["t_target"]) == pytest.approx(given["t_target"] + 3.0)
+        assert _quantity(part["heat_flow"]) == pytest.approx(
+            given["heat_flow"] * 0.9, rel=1e-9
+        )
+
+
+def test_a_condenser_given_in_megawatts_scales_to_the_cycles_duty():
+    # The case's heat flows are in MW, the cycle's duties in kW: the
+    # streams scale by the cycle's duty over the start point's, a ratio
+    # free of the case's units.
+    from OpenPinch.contracts.hpr_design_point import HeatPumpPerformance
+
+    performance = HeatPumpPerformance(
+        work=120.0,
+        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=0.9 * _VC_DUTY),),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=42.0, duty=0.9 * _VC_DUTY - 120.0),
+        ),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+
+    moved = run_at_point(
+        _segmented_run("MW"),
+        _vc_point(174.75, 40.0),
+        _vc_point(177.75, 42.0),
+        performance,
+    )
+
+    segments = _marked(moved.case)["condenser"]["segments"]
+    for given, part in zip(_VC_SEGMENTS, segments, strict=True):
+        assert part["heat_flow"] == {
+            "value": pytest.approx(given["heat_flow"] * 0.9 / 1e3, rel=1e-9),
+            "unit": "MW",
+        }
+
+
+def test_streams_scale_from_the_machine_the_case_holds():
+    # A trimmed run's case and record hold the machine at 0.9999 of the
+    # target's duties, the target its own: the streams scale by the
+    # cycle's duty over the record's, the duties the case holds, so they
+    # carry the cycle's duty (Codex review of #720).
+    from OpenPinch.contracts.hpr_design_point import HeatPumpPerformance
+
+    performance = HeatPumpPerformance(
+        work=120.0,
+        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=0.9 * _VC_DUTY),),
+        evaporators=(HeatPumpDesignLevel(temperature=42.0, duty=40.0),),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+    target_point = _vc_point(174.75, 40.0).model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=174.75, duty=_VC_DUTY / 0.9999),
+            ),
+            "evaporators": (HeatPumpDesignLevel(temperature=40.0, duty=50.0 / 0.9999),),
+        }
+    )
+
+    moved = run_at_point(
+        _segmented_run(), target_point, _vc_point(177.75, 42.0), performance
+    )
+
+    marked = _marked(moved.case)
+    assert sum(
+        _quantity(segment["heat_flow"]) for segment in marked["condenser"]["segments"]
+    ) == pytest.approx(0.9 * _VC_DUTY, rel=1e-12)
+    assert _quantity(marked["evaporator"]["heat_flow"]) == pytest.approx(
+        40.0, rel=1e-12
+    )
+
+
+def test_a_segmented_condenser_takes_the_cycles_profile_at_the_point():
+    # At a new point a vapour compression condenser's desuperheat and
+    # discharge temperature change, not only its offset and duty: the case
+    # takes the profile the cycle reports there, segment by segment
+    # (Codex review of #720).
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpPerformance,
+        HeatPumpStreamProfile,
+    )
+
+    def part(supply, target, heat):
+        return HeatPumpStreamProfile(
+            name="V",
+            supply_temperature=supply,
+            target_temperature=target,
+            heat_flow=heat,
+            heat_transfer_coefficient=1.0,
+            contribution=0.0,
+        )
+
+    profile = (part(240.0, 177.76, 12.0), part(177.76, 177.75, 150.0))
+    performance = HeatPumpPerformance(
+        work=120.0,
+        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=162.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=42.0, duty=42.0),),
+        condenser_streams=(
+            part(240.0, 177.75, 162.0).model_copy(update={"segments": profile}),
+        ),
+        evaporator_streams=(),
+    )
+
+    moved = run_at_point(
+        _segmented_run(), _vc_point(174.75, 40.0), _vc_point(177.75, 42.0), performance
+    )
+
+    segments = _marked(moved.case)["condenser"]["segments"]
+    # In the profile's own units: a case may read bare numbers in others
+    # (INPUT_UNIT_TEMPERATURE, INPUT_UNIT_HEAT_FLOW).
+    assert [
+        (segment["t_supply"], segment["t_target"], segment["heat_flow"])
+        for segment in segments
+    ] == [
+        (
+            {"value": supply, "unit": "degC"},
+            {"value": target, "unit": "degC"},
+            {"value": heat, "unit": "kW"},
+        )
+        for supply, target, heat in [(240.0, 177.76, 12.0), (177.76, 177.75, 150.0)]
+    ]
+
+
+def _solvers_available() -> bool:
+    """HiGHS for the heuristic pinch design, Ipopt for evolution."""
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+    from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
+        MissingSynthesisDependencyError,
+        MissingSynthesisSolverError,
+    )
+
+    try:
+        for solver in ("highs", "ipopt-pyomo"):
+            backend.require_solver_backend(solver)
+    except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
+        return False
+    return True
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _solvers_available()", reason="needs highs and ipopt")
+def test_a_free_carnot_machine_converges_no_dearer_than_its_fixed_one():
+    # The basic pinch case at half load, with the machine freed on the
+    # topology evolution adopted there on 2026-12-09, given here and solved
+    # for cost: a design's own search can adopt another topology on CI's
+    # Linux, where the loop then did not settle in 20 passes. The point
+    # settles, and the network kept costs no more than the one at the
+    # target's point. The target's one evaluation evaporates at -6 degC;
+    # the network takes the evaporator up 10 K a pass to about 98 degC, so
+    # the default eight passes are not enough: 13 were on 2026-12-10
+    # (425,140 to 322,668 $/y).
+    from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
+        ranked_networks,
+    )
+    from OpenPinch.application.workflows.heat_pump_free import free_heat_pump
+
+    run = _half_load_run()
+    topology = {
+        "recovery": [
+            ("F2", "F3", 1),
+            ("F2_1", "F1", 2),
+            ("HP_H1", "F3", 3),
+            ("F2", "F3", 4),
+            ("F4", "F3", 4),
+            ("F4", "F1_1", 6),
+            ("F2_1", "F1_1", 6),
+            ("F4", "HP_C1", 7),
+        ],
+        "heaters": ["F3"],
+        "coolers": ["F4_1"],
+    }
+    view = run.case.design.optimise_duties(topology, objective="cost")
+    arguments = {"options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_PASSES": 20}}
+    today = min(
+        outcome.network.total_annual_cost + run.record.annual_cost
+        for outcome in ranked_networks(view.result)
+    )
+
+    freed, freed_view, outcome = free_heat_pump(run, view, arguments=arguments)
+
+    assert outcome.converged
+    best = ranked_networks(freed_view.result)[0].network
+    assert best.total_annual_cost + freed.record.annual_cost == pytest.approx(
+        outcome.cost, rel=1e-9
+    )
+    assert outcome.cost <= today * (1.0 + 1e-9)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _solvers_available()", reason="needs highs and ipopt")
+def test_a_design_asked_to_free_its_heat_pump_ranks_the_moved_machine():
+    # The same half-load machine through the design call: with
+    # HENS_HEAT_PUMP_FREE on, the heat pump network ranked first holds the
+    # machine the loop moved it to (176 kW of condenser on 2026-12-09,
+    # from the target's 375 kW), at its own streams.
+    fixed = _half_load_run().record
+    design = PinchProblem(
+        source=basic_source(), project_name="basic"
+    ).design.heat_exchanger_network(
+        heat_pump={
+            "load": {"fraction": 0.5},
+            "levels": ONE_LEVEL,
+            "search": SMALL_SEARCH,
+        },
+        heat_pump_cost=200.0,
+        width=0,
+        depth=1,
+        max_parallel=1,
+        options={"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_PASSES": 20},
+    )
+
+    (machine,) = next(
+        outcome.network.heat_pumps
+        for outcome in design.top(1000)
+        if outcome.network.heat_pumps
+    )
+    assert machine.condenser_duty < fixed.condenser_duty * 0.99
+    condenser = next(
+        stream
+        for stream in machine.streams
+        if stream["heat_pump"]["role"] == "condenser"
+    )
+    assert condenser["heat_flow"]["value"] == pytest.approx(
+        machine.condenser_duty, rel=1e-9
+    )

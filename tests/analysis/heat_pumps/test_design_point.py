@@ -240,6 +240,27 @@ def test_a_cascades_point_gives_each_process_level_its_own_duty():
     )
 
 
+def test_a_carnot_point_past_the_lift_limit_is_not_evaluated():
+    # Targeting refuses a Carnot design lifting past HPR_MAX_CARNOT_LIFT;
+    # the evaluator refuses such a point too, so the free heat pump's loop
+    # cannot keep one (Codex review of #720).
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        condensers=(HeatPumpDesignLevel(temperature=150.0, duty=100.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=50.0, duty=100.0),),
+        options={"HPR_MAX_CARNOT_LIFT": 50.0},
+    )
+
+    with pytest.raises(ValueError, match="HPR_MAX_CARNOT_LIFT"):
+        evaluate_design_point(point)
+
+
 def test_a_machine_beyond_one_condenser_and_one_evaporator_is_not_evaluated_yet():
     # One condenser and one evaporator first (decided 2026-12-08); a cascade's
     # warmer evaporators and its condensers' split follow in a later row.

@@ -270,6 +270,16 @@ class DesignAccessor(
         period, its electricity is weighted by the period weights and its
         compressor sized on its largest condenser duty; the sizes tried
         are the load kinks of every period.
+
+        With ``HENS_HEAT_PUMP_FREE`` in ``options`` (off by default), a
+        machine with one condenser and one evaporator, on the process and
+        on a case of one period, is then freed on the topology network
+        evolution adopted: its temperatures move up to
+        ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` and its size up to
+        ``HENS_HEAT_PUMP_SIZE_RANGE`` a pass, each step checked on the
+        actual cycle with the streams fixed there and kept only when the
+        network then costs less, for at most ``HENS_HEAT_PUMP_PASSES``
+        passes. The network ranked holds the machine where it stopped.
         """
         if heat_pump is not None:
             if record is not None:

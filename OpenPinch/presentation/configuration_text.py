@@ -478,6 +478,48 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "how many were."
         ),
     ),
+    "HENS_HEAT_PUMP_FREE": FieldText(
+        "Free heat pump", None,
+        (
+            "Let network evolution move a designed heat pump's condensing and "
+            "evaporating temperatures and its size. Each step is checked on "
+            "the actual cycle and kept only when the network then costs less."
+        ),
+    ),
+    "HENS_HEAT_PUMP_TEMPERATURE_RANGE": FieldText(
+        "Free heat pump temperature range", "delta_degC",
+        (
+            "How far one step of the free heat pump may move each of its "
+            "temperatures. A step that costs more halves the range."
+        ),
+    ),
+    "HENS_HEAT_PUMP_SIZE_RANGE": FieldText(
+        "Free heat pump size range", None,
+        (
+            "How far one step of the free heat pump may change its condenser "
+            "duty, as a fraction of it. A step that costs more halves the "
+            "range."
+        ),
+    ),
+    "HENS_HEAT_PUMP_PASSES": FieldText(
+        "Free heat pump steps", None,
+        "The most steps the free heat pump takes from one network.",
+    ),
+    "HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE": FieldText(
+        "Free heat pump temperature tolerance", "delta_degC",
+        (
+            "The free heat pump stops when a step moves each temperature less "
+            "than this and the size less than its size tolerance."
+        ),
+    ),
+    "HENS_HEAT_PUMP_TOLERANCE_SIZE": FieldText(
+        "Free heat pump size tolerance", None,
+        (
+            "The free heat pump stops when a step changes its condenser duty "
+            "by less than this fraction and each temperature by less than "
+            "its temperature tolerance."
+        ),
+    ),
     "HENS_SITE_LEVELS": FieldText(
         "Total site utility levels", None,
         (

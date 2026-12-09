@@ -1,0 +1,126 @@
+"""The outer loop of the free heat pump in network evolution.
+
+Review row 10.10, the 2026-11-25 plan's row 6.6. One machine's point moves
+in passes: evaluate the actual cycle there, rebuild the local model
+(``local_model``), solve the network with the machine free inside its range,
+then solve the network again with the streams fixed at the solved point on
+the actual cycle. Only a fixed-stream network that costs less than the
+best so far replaces it, so the loop returns a fixed-stream network never
+dearer than the one it started from. The solves are passed in, so the loop
+holds no network model of its own.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from .local_model import local_model
+
+__all__ = ["FixedSolve", "OuterLoopOutcome", "OuterLoopSettings", "run_outer_loop"]
+
+
+@dataclass(frozen=True)
+class OuterLoopSettings:
+    """How far one pass may move the point (``temperature_range`` K for
+    each temperature, ``size_range`` a fraction of the condenser duty), the
+    most passes, and when a point counts as unmoved."""
+
+    temperature_range: float = 10.0
+    size_range: float = 0.25
+    passes: int = 8
+    tolerance_temperature: float = 0.1
+    tolerance_size: float = 0.001
+
+
+@dataclass(frozen=True)
+class FixedSolve:
+    """A network solved with the machine's streams fixed, and its annual
+    cost with the machine's."""
+
+    network: Any
+    cost: float
+
+
+@dataclass(frozen=True)
+class OuterLoopOutcome:
+    """The point the loop ended at and the fixed-stream network there."""
+
+    point: Any
+    network: Any
+    cost: float
+    converged: bool
+    passes: int
+
+
+def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings):
+    """Move ``point`` from ``today``'s fixed-stream network.
+
+    ``evaluate`` is the design point evaluator; ``solve_free(point,
+    performance, model, temperature_range, size_range)`` returns the point
+    the network moves the machine to, or ``None`` when that network did not
+    solve, which ends the loop; ``solve_fixed(point, performance)``
+    returns the ``FixedSolve`` there, or ``None`` when there is no network
+    around the streams there.
+    """
+    best = today
+    temperature_range, size_range = settings.temperature_range, settings.size_range
+    converged, passes = False, 0
+    while passes < settings.passes:
+        passes += 1
+        try:
+            performance = evaluate(point)
+            model = local_model(point, evaluate)
+        except ValueError:
+            # The cycle does not solve where the model's differences reach:
+            # no step can be taken from here.
+            break
+        moved = solve_free(point, performance, model, temperature_range, size_range)
+        if moved is None:
+            break
+        if _agrees(moved, point, settings):
+            converged = True
+            break
+        trial = _checked(moved, evaluate, solve_fixed)
+        if trial is not None and trial.cost < best.cost:
+            point, best = moved, trial
+        else:
+            # The local model led the network astray: a smaller step from
+            # the same point.
+            temperature_range, size_range = temperature_range / 2.0, size_range / 2.0
+    return OuterLoopOutcome(
+        point=point,
+        network=best.network,
+        cost=best.cost,
+        converged=converged,
+        passes=passes,
+    )
+
+
+def _checked(moved, evaluate, solve_fixed):
+    """The fixed-stream solve at ``moved`` on the actual cycle, or ``None``
+    when the cycle does not solve there (``ValueError``: a vapour
+    compression machine outside its fluid's envelope, say)."""
+    try:
+        performance = evaluate(moved)
+    except ValueError:
+        return None
+    return solve_fixed(moved, performance)
+
+
+def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
+    """Whether ``moved`` is ``point`` within the tolerances: each level's
+    temperature within ``tolerance_temperature`` K and the condenser duty
+    within ``tolerance_size`` of the point's."""
+    levels = zip(
+        (*moved.condensers, *moved.evaporators),
+        (*point.condensers, *point.evaporators),
+        strict=True,
+    )
+    duty = sum(level.duty for level in point.condensers)
+    return all(
+        abs(a.temperature - b.temperature) <= settings.tolerance_temperature
+        for a, b in levels
+    ) and abs(sum(level.duty for level in moved.condensers) - duty) <= (
+        settings.tolerance_size * duty
+    )

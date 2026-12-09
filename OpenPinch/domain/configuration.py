@@ -213,6 +213,12 @@ class HensConfig:
     utility_slices: bool
     forbidden_matches: list[list[str]]
     heat_pump_stream_exchangers: int
+    heat_pump_free: bool
+    heat_pump_temperature_range: float
+    heat_pump_size_range: float
+    heat_pump_passes: int
+    heat_pump_tolerance_temperature: float
+    heat_pump_tolerance_size: float
     site_levels: str
     site_level_counts: list[int]
     site_level_early_stop: bool
