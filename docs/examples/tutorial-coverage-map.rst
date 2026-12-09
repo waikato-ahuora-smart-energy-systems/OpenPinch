@@ -34,7 +34,7 @@ lists the key options of mapped operations, each with the source text that
 shows it and the notebook that demonstrates it. A demonstrated option's text
 must appear in that notebook's code cells
 (``test_a_demonstrated_option_is_in_its_notebooks_code``):
-**5/9 key options are demonstrated**. The others
+**7/9 key options are demonstrated**. The others
 are the gaps the remaining tutorials close.
 
 Counting Rules

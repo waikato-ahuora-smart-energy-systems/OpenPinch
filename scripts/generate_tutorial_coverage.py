@@ -612,13 +612,13 @@ KEY_OPTIONS = (
         "problem.design.heat_exchanger_network",
         "overdesign_percentage",
         "overdesign_percentage=",
-        None,
+        17,
     ),
     (
         "problem.design.heat_exchanger_network",
         'design_basis="period"',
         'design_basis="period"',
-        None,
+        17,
     ),
     (
         "problem.design.total_site_heat_exchanger_network",

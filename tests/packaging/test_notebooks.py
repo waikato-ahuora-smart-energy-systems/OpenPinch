@@ -494,6 +494,28 @@ def test_notebook_21_targets_carnot_and_simulated_orcs_over_periods() -> None:
         assert token in source, token
 
 
+def test_notebook_17_designs_from_a_period_and_with_an_overdesign_margin() -> None:
+    notebook = _load_notebook(
+        ROOT
+        / "OpenPinch"
+        / "tutorials"
+        / "notebooks"
+        / "17_multiperiod_hen_synthesis.ipynb"
+    )
+    source = _combined_source(notebook)
+
+    for token in (
+        ".with_periods(",
+        'design_basis="period"',
+        "overdesign_percentage=10.0",
+        'overdesign_percentage="optimise"',
+        "selected_network.overdesign",
+        "PinchProblem.compare(",
+    ):
+        assert token in source, token
+    assert "PROBLEM_PERIOD_IDS" not in source
+
+
 def test_notebook_08_hpr_calls_are_explicitly_bounded() -> None:
     notebook = _load_notebook(
         ROOT
