@@ -261,6 +261,48 @@ def test_a_carnot_point_past_the_lift_limit_is_not_evaluated():
         evaluate_design_point(point)
 
 
+def test_a_shared_design_has_a_point_in_each_period():
+    # Plan row 6.8, per-period temperatures (user, 2026-12-10): a machine
+    # shared over periods runs at its own temperatures and duties in each,
+    # as its target solved them.
+    import json
+    from pathlib import Path
+
+    import OpenPinch
+    from OpenPinch.analysis.heat_pumps.design_point import period_points
+
+    source = (
+        Path(OpenPinch.__file__).parent
+        / "tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    )
+    problem = PinchProblem(
+        source=json.loads(source.read_text(encoding="utf-8")), project_name="periods"
+    )
+    target = problem.target.heat_pump_and_refrigeration(
+        "carnot",
+        load={"fraction": 1.0},
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 1},
+        options={
+            "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+            "HPR_TURNDOWN_DUTY": 0.0,
+        },
+    )
+    outputs = target.hpr_details.period_outputs
+
+    points = period_points(target)
+
+    assert len(points) == 3
+    for point, period in zip(points, ("turndown", "base", "peak"), strict=True):
+        output = outputs[period]
+        (condenser,), (evaporator,) = point.condensers, point.evaporators
+        assert condenser.temperature == pytest.approx(float(output["T_cond"][0]))
+        assert condenser.duty == pytest.approx(float(output["Q_cond"][0]))
+        assert evaporator.temperature == pytest.approx(float(output["T_evap"][0]))
+        assert evaporator.duty == pytest.approx(float(output["Q_evap"][0]))
+        assert point.air_duty == pytest.approx(float(output["Q_amb_hot"] or 0.0))
+
+
 def test_a_machine_beyond_one_condenser_and_one_evaporator_is_not_evaluated_yet():
     # One condenser and one evaporator first (decided 2026-12-08); a cascade's
     # warmer evaporators and its condensers' split follow in a later row.

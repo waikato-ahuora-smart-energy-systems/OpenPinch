@@ -40,7 +40,7 @@ from .cycles.carnot_cycles import CascadeCarnotCycle, ParallelCarnotCycles
 from .cycles.cascade_vapour_compression_cycle import CascadeVapourCompressionCycle
 from .cycles.vapour_compression_mvr_cascade import VapourCompressionMvrCascade
 
-__all__ = ["design_point", "evaluate_design_point"]
+__all__ = ["design_point", "evaluate_design_point", "period_points"]
 
 _CARNOT = {
     HeatPumpAndRefrigerationCycle.CascadeCarnot.value: CascadeCarnotCycle,
@@ -108,6 +108,38 @@ def design_point(target) -> HeatPumpDesignPoint:
             and value != USER_CONFIG_FIELD_SPECS[key].default
         },
     )
+
+
+def period_points(target) -> tuple[HeatPumpDesignPoint, ...]:
+    """A shared design's point in each of its periods, in its periods'
+    order: ``design_point`` with each period's own levels and air, as its
+    period outputs hold them (plan row 6.8). A target of one period gives
+    its one point."""
+    point = design_point(target)
+    outputs = getattr(target.hpr_details, "period_outputs", None) or {}
+    if not outputs:
+        return (point,)
+    vapour_compression = str(target.hpr_cycle) in _VAPOUR_COMPRESSION
+    points = []
+    for output in outputs.values():
+        Q_cond = output.get("Q_cond")
+        Q_evap = output.get("Q_evap")
+        Q_cond = Q_cond if Q_cond is not None else output.get("Q_heat")
+        Q_evap = Q_evap if Q_evap is not None else output.get("Q_cool")
+        if vapour_compression:
+            Q_cond, Q_evap = _process_levels(
+                output["T_cond"], output["T_evap"], Q_cond, Q_evap
+            )
+        points.append(
+            point.model_copy(
+                update={
+                    "condensers": _levels(output["T_cond"], Q_cond),
+                    "evaporators": _levels(output["T_evap"], Q_evap),
+                    "air_duty": float(output.get("Q_amb_hot") or 0.0),
+                }
+            )
+        )
+    return tuple(points)
 
 
 def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
