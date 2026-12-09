@@ -69,8 +69,8 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
     while passes < settings.passes:
         passes += 1
         try:
-            performance = evaluate(point)
-            model = local_model(point, evaluate)
+            performance = _each(evaluate, point)
+            model = _each(lambda one: local_model(one, evaluate), point)
         except ValueError:
             # The cycle does not solve where the model's differences reach:
             # no step can be taken from here.
@@ -102,13 +102,26 @@ def _checked(moved, evaluate, solve_fixed):
     when the cycle does not solve there (``ValueError``: a vapour
     compression machine outside its fluid's envelope, say)."""
     try:
-        performance = evaluate(moved)
+        performance = _each(evaluate, moved)
     except ValueError:
         return None
     return solve_fixed(moved, performance)
 
 
+def _each(function, point):
+    """``function`` of ``point``, or of each period's point of a machine
+    over several periods (a tuple of points, plan row 6.8)."""
+    if isinstance(point, tuple):
+        return tuple(function(one) for one in point)
+    return function(point)
+
+
 def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
+    if isinstance(point, tuple):
+        return all(
+            _agrees(one_moved, one, settings)
+            for one_moved, one in zip(moved, point, strict=True)
+        )
     """Whether ``moved`` is ``point`` within the tolerances: each level's
     temperature within ``tolerance_temperature`` K, and the condenser duty
     and the air the evaporators draw on each within ``tolerance_size`` of
