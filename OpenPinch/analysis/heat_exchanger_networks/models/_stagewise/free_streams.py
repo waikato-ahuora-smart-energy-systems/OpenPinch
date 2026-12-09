@@ -82,6 +82,14 @@ def coldest(owner, side: str, n: int, index: int) -> float:
     return min(_temperatures(owner, side, n, index))
 
 
+def supply_span(owner, n: int, i: int, j: int) -> float:
+    """The widest gap between a hot and a cold stream's supply temperatures
+    over their boxes."""
+    hot = _temperatures(owner, "hot", n, i)[:2]
+    cold = _temperatures(owner, "cold", n, j)[:2]
+    return max(abs(h - c) for h in hot for c in cold)
+
+
 def _temperatures(owner, side: str, n: int, index: int) -> tuple[float, ...]:
     """A stream's supply and target temperatures at both ends of its shift."""
     supply, target = _ends(owner, side, n, index)

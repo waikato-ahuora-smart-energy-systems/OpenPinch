@@ -99,6 +99,32 @@ def test_duty_bounds_big_m_and_feasibility_flags_hold_over_the_box():
     )
 
 
+def _upper_bounds(grid) -> list:
+    return [
+        theta.ub
+        for by_hot in grid
+        for by_cold in by_hot
+        for by_stage in by_cold
+        for theta in by_stage
+        if hasattr(theta, "ub")
+    ]
+
+
+def test_each_matchs_approach_ranges_over_the_box():
+    corners = [
+        _model(source=_moved_case(-5.0, 0.5)),
+        _model(source=_moved_case(5.0, 1.5)),
+    ]
+
+    boxed = _model({CONDENSER: FreeStream(shift=5.0, scale=(0.5, 1.5))})
+
+    for grid in ("theta_1_by_period", "theta_2_by_period"):
+        largest = np.maximum(
+            *(np.asarray(_upper_bounds(getattr(m, grid))) for m in corners)
+        )
+        assert _upper_bounds(getattr(boxed, grid)) == pytest.approx(largest)
+
+
 def _degc(value: float) -> dict:
     return {"value": value, "unit": "degC"}
 

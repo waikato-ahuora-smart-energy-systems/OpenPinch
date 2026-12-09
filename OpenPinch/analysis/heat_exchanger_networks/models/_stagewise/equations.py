@@ -51,9 +51,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
                     (
                         owner.m.Var(
                             value=approaches[n][i][j],
-                            ub=abs(
-                                owner.T_h_in_period[n][i] - owner.T_c_in_period[n][j]
-                            ),
+                            ub=_free.supply_span(owner, n, i, j),
                             lb=approaches[n][i][j],
                         )
                         if _runs(owner, n, i, j, k)
@@ -74,9 +72,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
                     (
                         owner.m.Var(
                             value=approaches[n][i][j],
-                            ub=abs(
-                                owner.T_h_in_period[n][i] - owner.T_c_in_period[n][j]
-                            ),
+                            ub=_free.supply_span(owner, n, i, j),
                             lb=approaches[n][i][j],
                         )
                         if _runs(owner, n, i, j, k)
