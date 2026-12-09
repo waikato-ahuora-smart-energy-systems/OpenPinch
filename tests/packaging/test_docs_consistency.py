@@ -616,9 +616,7 @@ def test_the_decision_map_release_steps_and_guide_links_are_current():
     decisions = " ".join(_read(EXAMPLES_ROOT / "decision-workflows.rst").split())
     assert "notebook 19" in decisions
     assert "notebook 16" in decisions
-    releasing = " ".join(
-        _read(DOCS_ROOT / "developer" / "releasing.rst").split()
-    )
+    releasing = " ".join(_read(DOCS_ROOT / "developer" / "releasing.rst").split())
     assert "Unreleased" in releasing
     hen = _read(GUIDES_ROOT / "heat-exchanger-network-synthesis.rst")
     assert ":doc:`heat-pump-workflows`" in hen
