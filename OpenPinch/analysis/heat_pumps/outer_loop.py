@@ -24,13 +24,16 @@ __all__ = ["FixedSolve", "OuterLoopOutcome", "OuterLoopSettings", "run_outer_loo
 class OuterLoopSettings:
     """How far one pass may move the point (``temperature_range`` K for
     each temperature, ``size_range`` a fraction of the condenser duty), the
-    most passes, and when a point counts as unmoved."""
+    most passes, when a point counts as unmoved, and the share of its
+    starting condenser duty below which a machine is dropped
+    (``drop_size``: the network shrinking it away says it does not pay)."""
 
     temperature_range: float = 10.0
     size_range: float = 0.25
     passes: int = 8
     tolerance_temperature: float = 0.1
     tolerance_size: float = 0.001
+    drop_size: float = 0.05
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,7 @@ class OuterLoopOutcome:
     cost: float
     converged: bool
     passes: int
+    dropped: bool = False
 
 
 def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings):
@@ -65,7 +69,8 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
     """
     best = today
     temperature_range, size_range = settings.temperature_range, settings.size_range
-    converged, passes = False, 0
+    converged, passes, dropped = False, 0, False
+    starting_size = _size(point)
     while passes < settings.passes:
         passes += 1
         try:
@@ -84,6 +89,11 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
         trial = _checked(moved, evaluate, solve_fixed)
         if trial is not None and trial.cost < best.cost:
             point, best = moved, trial
+            if _size(point) < settings.drop_size * starting_size:
+                # Shrinking away: it does not pay, and the design without
+                # it is ranked anyway.
+                dropped = True
+                break
         else:
             # The local model led the network astray: a smaller step from
             # the same point.
@@ -94,7 +104,15 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
         cost=best.cost,
         converged=converged,
         passes=passes,
+        dropped=dropped,
     )
+
+
+def _size(point) -> float:
+    """A machine's size: its condenser duty, the largest of any period for
+    a machine over several."""
+    points = point if isinstance(point, tuple) else (point,)
+    return max(sum(level.duty for level in one.condensers) for one in points)
 
 
 def _checked(moved, evaluate, solve_fixed):

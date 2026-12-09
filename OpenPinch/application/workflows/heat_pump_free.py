@@ -160,12 +160,10 @@ def free_heat_pump(
         for exchanger in topology.exchangers
     ):
         # The free solve offers stream-end heaters and coolers alone.
-        warnings.warn(
-            "The free heat pump (HENS_HEAT_PUMP_FREE) does not take a network "
-            "with heaters or coolers between stages; machine "
-            f"{run.record.machine} keeps its streams fixed.",
-            UserWarning,
-            stacklevel=2,
+        _say(
+            arguments,
+            "does not take a network with heaters or coolers between stages; "
+            f"machine {run.record.machine} keeps its streams fixed.",
         )
         return run, view, None
     # A machine shared over periods starts at its target's point in each
@@ -261,12 +259,10 @@ def free_heat_pump(
         except ValueError as error:
             # The model refuses to move the machine on this network (one of
             # its streams may meet a segmented stream, say): it stays put.
-            warnings.warn(
-                f"The free heat pump (HENS_HEAT_PUMP_FREE) cannot move machine "
-                f"{record.machine} on this network: {error} It keeps its "
-                "streams fixed.",
-                UserWarning,
-                stacklevel=2,
+            _say(
+                arguments,
+                f"cannot move machine {record.machine} on this network: "
+                f"{error} It keeps its streams fixed.",
             )
             return None
         if solved is None:
@@ -319,6 +315,7 @@ def free_heat_pump(
         point=_point_json(outcome.point),
         passes=outcome.passes,
         converged=outcome.converged,
+        dropped=outcome.dropped,
     )
     kept_run = replace(
         kept_run, record=kept_run.record.model_copy(update={"free": free})
@@ -430,6 +427,18 @@ def run_at_point(
             _period_shares(run.case, len(performances)),
         ),
     )
+
+
+def _say(arguments, message: str) -> None:
+    """Warn that the machine keeps its streams fixed, and why, when the
+    design asked for ``HENS_HEAT_PUMP_FREE`` in its options; on by default,
+    freeing is otherwise quiet where it cannot apply (plan row 6.9)."""
+    if "HENS_HEAT_PUMP_FREE" in (arguments.get("options") or {}):
+        warnings.warn(
+            f"The free heat pump (HENS_HEAT_PUMP_FREE) {message}",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _point_json(point) -> dict:

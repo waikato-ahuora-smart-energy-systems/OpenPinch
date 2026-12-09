@@ -271,15 +271,19 @@ class DesignAccessor(
         compressor sized on its largest condenser duty; the sizes tried
         are the load kinks of every period.
 
-        With ``HENS_HEAT_PUMP_FREE`` in ``options`` (off by default), a
-        machine with one condenser and one evaporator, on the process and
-        on a case of one period, is then freed on the topology network
-        evolution adopted: its temperatures move up to
+        With ``HENS_HEAT_PUMP_FREE`` on (the default; set it ``False`` in
+        ``options`` to keep the target's streams), a machine with one
+        condenser and one evaporator on the process, running in every
+        period of the case, is then freed on the topology network evolution
+        adopted: its temperatures move up to
         ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` and its size up to
         ``HENS_HEAT_PUMP_SIZE_RANGE`` a pass, each step checked on the
         actual cycle with the streams fixed there and kept only when the
         network then costs less, for at most ``HENS_HEAT_PUMP_PASSES``
-        passes. The network ranked holds the machine where it stopped.
+        passes, and a machine shrunk under a twentieth of its starting size
+        is dropped. The network ranked holds the machine where it stopped.
+        A machine it cannot free keeps the target's streams, with a warning
+        when ``HENS_HEAT_PUMP_FREE`` is set in ``options``.
         """
         if heat_pump is not None:
             if record is not None:

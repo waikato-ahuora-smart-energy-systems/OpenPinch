@@ -99,9 +99,9 @@ def _half_load_run():
     )
 
 
-def test_a_design_frees_its_machine_only_when_asked(monkeypatch):
-    # HENS_HEAT_PUMP_FREE off (the default) leaves the run and its view
-    # alone; on, the loop's run and view replace them.
+def test_a_design_frees_its_machine_unless_told_not_to(monkeypatch):
+    # HENS_HEAT_PUMP_FREE off leaves the run and its view alone; on (the
+    # default since plan row 6.9), the loop's run and view replace them.
     from OpenPinch.application.workflows import heat_pump_design
 
     run, view = _half_load_run(), object()
@@ -111,7 +111,9 @@ def test_a_design_frees_its_machine_only_when_asked(monkeypatch):
         lambda run, view, *, arguments: (*freed, None),
     )
 
-    assert heat_pump_design._freed(run, view, arguments={"depth": 1}) == (run, view)
+    off = {"depth": 1, "options": {"HENS_HEAT_PUMP_FREE": False}}
+    assert heat_pump_design._freed(run, view, arguments=off) == (run, view)
+    assert heat_pump_design._freed(run, view, arguments={"depth": 1}) == freed
     assert (
         heat_pump_design._freed(
             run, view, arguments={"depth": 1, "options": {"HENS_HEAT_PUMP_FREE": True}}
@@ -220,6 +222,43 @@ def test_a_freed_machine_records_where_the_loop_started_and_ended(monkeypatch):
         1,
         False,
     )
+
+
+def test_a_dropped_machine_says_so_in_its_record(monkeypatch):
+    # Plan row 6.9: a machine the loop drops (shrunk under 5 % of its
+    # starting size) records that it was dropped.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.outer_loop import OuterLoopOutcome
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    view = SimpleNamespace(result=None)
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    start = design_point(run.target)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "run_outer_loop",
+        lambda point, today, **kwargs: OuterLoopOutcome(
+            point=start,
+            network=(run, view),
+            cost=900.0,
+            converged=False,
+            passes=5,
+            dropped=True,
+        ),
+    )
+
+    kept_run, _view, _outcome = heat_pump_free.free_heat_pump(
+        run, view, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+    )
+
+    assert kept_run.record.free.dropped
 
 
 def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
@@ -433,6 +472,43 @@ def test_a_network_with_a_staged_heater_keeps_its_machine_fixed(monkeypatch):
     assert (kept_run, kept_view, outcome) == (run, view, None)
 
 
+def test_a_staged_heater_keeps_the_machine_fixed_quietly_by_default(monkeypatch):
+    # Freeing is on by default: a network the loop cannot take keeps its
+    # machine fixed and says nothing unless HENS_HEAT_PUMP_FREE was asked
+    # for (plan row 6.9).
+    import warnings
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    network = SimpleNamespace(
+        total_annual_cost=1000.0,
+        exchangers=[
+            SimpleNamespace(
+                kind=HeatExchangerKind.HOT_UTILITY,
+                source_stream="Hot Utility.LP",
+                sink_stream="Plant.F3",
+                stage=2,
+                period_states=[SimpleNamespace(duty=10.0)],
+            )
+        ],
+    )
+    view = SimpleNamespace(result=None)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run = _half_load_run()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        kept = heat_pump_free.free_heat_pump(run, view, arguments={})
+
+    assert kept == (run, view, None)
+
+
 def test_a_point_with_no_lift_is_not_a_heat_pump():
     # A Carnot machine condensing where it evaporates does no work: the
     # loop's evaluator refuses the point, as it does one the cycle cannot
@@ -446,6 +522,22 @@ def test_a_point_with_no_lift_is_not_a_heat_pump():
 
     with pytest.raises(ValueError, match="no work"):
         evaluated(point)
+
+
+def test_a_machine_kept_fixed_by_default_says_nothing():
+    # Freeing is on by default (plan row 6.9): a design that cannot free
+    # its machine (here one that runs no network evolution) keeps it fixed
+    # quietly; it says why only when HENS_HEAT_PUMP_FREE was asked for.
+    import warnings
+
+    from OpenPinch.application.workflows import heat_pump_design
+
+    run, view = _half_load_run(), object()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        kept = heat_pump_design._freed(run, view, arguments={"depth": 0})
+
+    assert kept == (run, view)
 
 
 def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
