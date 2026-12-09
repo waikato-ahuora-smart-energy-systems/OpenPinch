@@ -30,6 +30,7 @@ from ...analysis.heat_pumps.outer_loop import (
 )
 from ...contracts.hpr_design_point import HeatPumpDesignLevel
 from ...domain.enums import HeatExchangerKind
+from ...domain.heat_exchanger_network import FreeHeatPumpRecord
 from .._problem.arguments import temporary_zone_configuration
 from .case_derivation import heat_pump_stream_records
 from .heat_pump_design import (
@@ -269,6 +270,16 @@ def free_heat_pump(
         settings=settings,
     )
     kept_run, kept_view = outcome.network
+    # The machine kept records where the loop moved it from and to.
+    free = FreeHeatPumpRecord(
+        start=start.model_dump(mode="json"),
+        point=outcome.point.model_dump(mode="json"),
+        passes=outcome.passes,
+        converged=outcome.converged,
+    )
+    kept_run = replace(
+        kept_run, record=kept_run.record.model_copy(update={"free": free})
+    )
     return kept_run, kept_view, outcome
 
 

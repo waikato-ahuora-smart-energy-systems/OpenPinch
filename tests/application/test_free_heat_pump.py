@@ -185,6 +185,42 @@ def test_a_machine_that_may_not_move_stays_where_it_is(monkeypatch):
     assert point == {"Plant.HP_H1": (0.0, 1.0), "Plant.HP_C1": (0.0, 1.0)}
 
 
+def test_a_freed_machine_records_where_the_loop_started_and_ended(monkeypatch):
+    # Plan row 6.7: the record says where the machine started (the
+    # target's point), where it ended and the passes taken. Here the free
+    # solve does not solve, so the loop ends on its first pass where it
+    # started, unsettled.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    monkeypatch.setattr(
+        heat_pump_free, "free_heat_pump_point", lambda *args, **kwargs: None
+    )
+    run = _half_load_run()
+
+    kept_run, _view, _outcome = heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    start = design_point(run.target).model_dump(mode="json")
+    free = kept_run.record.free
+    assert (free.start, free.point, free.passes, free.converged) == (
+        start,
+        start,
+        1,
+        False,
+    )
+
+
 def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
     # The free-stream model refuses a machine it cannot move on a network
     # (a condenser that may meet a segmented stream, say): the design keeps
@@ -212,7 +248,9 @@ def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
             run, view, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
         )
 
-    assert (kept_run, kept_view) == (run, view)
+    # The case and network stand; the record says the machine stayed put.
+    assert (kept_run.case, kept_view) == (run.case, view)
+    assert kept_run.record.free.point == kept_run.record.free.start
     assert outcome.cost == 1000.0 + run.record.annual_cost
     assert not outcome.converged
 
