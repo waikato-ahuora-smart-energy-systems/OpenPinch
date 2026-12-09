@@ -8,12 +8,14 @@ from typing import Any, Literal
 from ..solver.arrays import PreparedSolverArrays
 from ._stagewise import equations as _equations
 from ._stagewise import evolution as _evolution
+from ._stagewise import free_streams as _free_streams
 from ._stagewise import objectives as _objectives
 from ._stagewise import postprocess as _postprocess
 from ._stagewise import setup as _setup
 from ._stagewise import site_utilities as _site
 from ._stagewise import verification as _verification
 from ._stagewise import warm_start as _warm_start
+from ._stagewise.free_streams import FreeStream
 from ._stagewise.level_targets import UtilityLevelTarget
 from ._stagewise.site_utilities import SiteUtilities
 from .base import BaseHeatExchangerNetworkModel
@@ -52,8 +54,11 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         level_targets: Sequence[UtilityLevelTarget] = (),
         stream_groups: tuple[Sequence[str], Sequence[str]] | None = None,
         site_utilities: SiteUtilities | None = None,
+        free_streams: Mapping[str, FreeStream] | None = None,
     ) -> None:
         self.stages = stages
+        # Streams that move inside a box, by key (``_stagewise/free_streams.py``).
+        self.free_streams = dict(free_streams or {})
         # A site network's levels: the model closes each level per period
         # and costs the site's imports, letdowns and dumps instead of each
         # heater and cooler (``_stagewise/site_utilities.py``).
@@ -236,8 +241,11 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         return super()._utilities_cost_value(side, period_index, duties_by_utility)
 
     def verify(self) -> tuple[bool, list[str]]:
-        """Run the source solution checks used by topology evolution."""
+        """Run the source solution checks used by topology evolution. A
+        model with free streams is refused: the checks read each stream's
+        given values (``_stagewise/free_streams.py``)."""
 
+        _free_streams.refuse_verification(self)
         return _verification.verify(self)
 
 

@@ -1,0 +1,286 @@
+"""Free streams: a stream whose temperatures shift and whose duty scales.
+
+The free heat pump in evolution (review row 10.10, the 2026-11-25 plan's row
+6.3) lets a heat pump's condenser or evaporator move inside a box. Its
+supply and target temperatures shift together by a model variable within
+``shift`` K either way, and its duty and heat capacity flowrate scale by a
+model variable within ``scale``. A box of zero width is the model of today.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .._base import piecewise as _piecewise
+from . import staged_utilities as _staged
+
+
+@dataclass(frozen=True)
+class FreeStream:
+    """The box a free stream moves in: its temperatures within ``shift`` K
+    of the given ones, its duty within ``scale`` (lower, upper) times the
+    given one."""
+
+    shift: float = 0.0
+    scale: tuple[float, float] = (1.0, 1.0)
+
+
+def index_boxes(owner) -> None:
+    """Hold each free stream's box by its side and position in the arrays:
+    ``free_hot`` and ``free_cold``. A box of zero width is left out; a key
+    that names no process stream raises ``ValueError``."""
+    maps = owner.solver_arrays.axis_maps
+    unknown = [
+        key
+        for key in owner.free_streams
+        if key not in maps["hot_process_streams"]
+        and key not in maps["cold_process_streams"]
+    ]
+    if unknown:
+        raise ValueError(f"Free stream {unknown[0]} names no process stream.")
+    moving = {
+        key: box
+        for key, box in owner.free_streams.items()
+        if box.shift != 0.0 or box.scale != (1.0, 1.0)
+    }
+    owner.free_hot = {
+        maps["hot_process_streams"][key]: box
+        for key, box in moving.items()
+        if key in maps["hot_process_streams"]
+    }
+    owner.free_cold = {
+        maps["cold_process_streams"][key]: box
+        for key, box in moving.items()
+        if key in maps["cold_process_streams"]
+    }
+
+
+def refuse_unsupported(owner) -> None:
+    """Raise ``ValueError`` for a free stream this version cannot move: a
+    segmented one, whose profile does not move yet (row 6.5), or one a
+    utility may meet, whose heater or cooler holds its fixed target."""
+    maps = owner.solver_arrays.axis_maps
+    names = {
+        **{("hot", i): key for key, i in maps["hot_process_streams"].items()},
+        **{("cold", j): key for key, j in maps["cold_process_streams"].items()},
+    }
+    segmented = [
+        names[side, index]
+        for side, boxes in (("hot", owner.free_hot), ("cold", owner.free_cold))
+        for index in boxes
+        if _piecewise._solver_parent_is_segmented(owner, side, index)
+    ]
+    if segmented:
+        raise ValueError(
+            f"Free stream {segmented[0]} is segmented; only an unsegmented "
+            "stream may move yet."
+        )
+    # A match with a segmented stream is sliced on both streams' given
+    # profiles, which a moved stream leaves (Codex review of #717).
+    partners = [
+        (names["hot", i], names["cold", j])
+        for i in owner.free_hot
+        for j in range(owner.J)
+        if any(owner.z_feasible[i][j])
+        and _piecewise._solver_parent_is_segmented(owner, "cold", j)
+    ] + [
+        (names["cold", j], names["hot", i])
+        for j in owner.free_cold
+        for i in range(owner.I)
+        if any(owner.z_feasible[i][j])
+        and _piecewise._solver_parent_is_segmented(owner, "hot", i)
+    ]
+    if partners:
+        free, partner = partners[0]
+        raise ValueError(
+            f"Free stream {free} may match segmented stream {partner}; a "
+            "match with a segmented stream does not follow a moved stream yet."
+        )
+    # A staged unit between stages is offered on the stream's supply side,
+    # so it can reach a stream no stream-end unit can (Codex review of #717).
+    staged_coolers = _staged._allowed(owner, "cold")
+    staged_heaters = _staged._allowed(owner, "hot")
+    meets = [
+        names["hot", i]
+        for i in owner.free_hot
+        if any(owner.z_cu_feasible[i]) or _any_flag(staged_coolers[i])
+    ] + [
+        names["cold", j]
+        for j in owner.free_cold
+        if any(owner.z_hu_feasible[j]) or _any_flag(staged_heaters[j])
+    ]
+    if meets:
+        raise ValueError(
+            f"Free stream {meets[0]} may meet a utility; only a stream that "
+            "meets none, as a heat pump's condenser or evaporator, may move."
+        )
+
+
+def refuse_verification(owner) -> None:
+    """Raise ``ValueError`` for a model with a free stream that moves:
+    verification and extraction read each stream's given values, so its
+    network is solved again with the streams fixed at the solved point
+    (plan row 6.6) and that network is verified."""
+    moving = getattr(owner, "free_hot", {}) or getattr(owner, "free_cold", {})
+    if moving:
+        raise ValueError(
+            "A model with free streams is not verified; solve it again with "
+            "its streams fixed at the solved point."
+        )
+
+
+def solved_point(owner) -> dict[str, list[tuple[float, float]]]:
+    """Each moving free stream's solved (shift in K, scale) per period, by
+    key: the point its streams are fixed at for the network verified."""
+    maps = owner.solver_arrays.axis_maps
+    point = {}
+    for side, boxes, temperatures, supplies, scales, inlet in (
+        (
+            "hot",
+            owner.free_hot,
+            owner.T_h_by_period,
+            owner.T_h_in_period,
+            owner.free_scale_h,
+            0,
+        ),
+        (
+            "cold",
+            owner.free_cold,
+            owner.T_c_by_period,
+            owner.T_c_in_period,
+            owner.free_scale_c,
+            owner.S,
+        ),
+    ):
+        keys = {index: key for key, index in maps[f"{side}_process_streams"].items()}
+        for index in boxes:
+            point[keys[index]] = [
+                (
+                    float(temperatures[n][index][inlet].value) - supplies[n][index],
+                    float(scales[n][index].value) if index in scales[n] else 1.0,
+                )
+                for n in range(owner.N_periods)
+            ]
+    return point
+
+
+def _any_flag(by_utility) -> bool:
+    """Whether any utility is offered at any boundary."""
+    return any(any(by_boundary) for by_boundary in by_utility)
+
+
+def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ...]:
+    """A stream's (supply, target, heat capacity flowrate, duty) at each
+    corner of its box in period ``n``; today's values alone when it is
+    fixed. A bound taken over a box is its largest over these."""
+    if side == "hot":
+        values = (
+            owner.T_h_in_period[n][index],
+            owner.T_h_out_period[n][index],
+            owner.f_h_period[n][index],
+            owner.Qtot_sh_period[n][index],
+        )
+    else:
+        values = (
+            owner.T_c_in_period[n][index],
+            owner.T_c_out_period[n][index],
+            owner.f_c_period[n][index],
+            owner.Qtot_sc_period[n][index],
+        )
+    box = _box(owner, side, index)
+    if box is None:
+        return (values,)
+    supply, target, cp, duty = values
+    return tuple(
+        (supply + shift, target + shift, cp * scale, duty * scale)
+        for shift in (-box.shift, box.shift)
+        for scale in box.scale
+    )
+
+
+def hottest(owner, side: str, n: int, index: int) -> float:
+    """The hottest a stream's temperatures reach over its box."""
+    return max(_temperatures(owner, side, n, index))
+
+
+def coldest(owner, side: str, n: int, index: int) -> float:
+    """The coldest a stream's temperatures reach over its box."""
+    return min(_temperatures(owner, side, n, index))
+
+
+def create_scale_variables(owner) -> None:
+    """A scale variable per period for each free stream whose duty may
+    change, in ``free_scale_h`` and ``free_scale_c`` by period and position.
+    """
+    owner.free_scale_h = [
+        {
+            i: owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
+            for i, box in owner.free_hot.items()
+            if box.scale != (1.0, 1.0)
+        }
+        for _n in range(owner.N_periods)
+    ]
+    owner.free_scale_c = [
+        {
+            j: owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
+            for j, box in owner.free_cold.items()
+            if box.scale != (1.0, 1.0)
+        }
+        for _n in range(owner.N_periods)
+    ]
+
+
+def duty(owner, side: str, n: int, index: int):
+    """A stream's duty in period ``n``: a free stream's times its scale."""
+    given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
+    return _scaled(owner, side, n, index, given)
+
+
+def cp(owner, side: str, n: int, index: int):
+    """A stream's heat capacity flowrate in period ``n``: a free stream's
+    times its scale."""
+    given = (owner.f_h_period if side == "hot" else owner.f_c_period)[n][index]
+    return _scaled(owner, side, n, index, given)
+
+
+def _scaled(owner, side: str, n: int, index: int, given):
+    scales = (owner.free_scale_h if side == "hot" else owner.free_scale_c)[n]
+    return given * scales[index] if index in scales else given
+
+
+def supply_span(owner, n: int, i: int, j: int) -> float:
+    """The widest gap between a hot and a cold stream's supply temperatures
+    over their boxes."""
+    hot = _temperatures(owner, "hot", n, i)[:2]
+    cold = _temperatures(owner, "cold", n, j)[:2]
+    return max(abs(h - c) for h in hot for c in cold)
+
+
+def _temperatures(owner, side: str, n: int, index: int) -> tuple[float, ...]:
+    """A stream's supply and target temperatures at both ends of its shift."""
+    supply, target = _ends(owner, side, n, index)
+    box = _box(owner, side, index)
+    shift = 0.0 if box is None else box.shift
+    return (supply - shift, supply + shift, target - shift, target + shift)
+
+
+def _ends(owner, side: str, n: int, index: int) -> tuple[float, float]:
+    if side == "hot":
+        return owner.T_h_in_period[n][index], owner.T_h_out_period[n][index]
+    return owner.T_c_in_period[n][index], owner.T_c_out_period[n][index]
+
+
+def inlet(owner, side: str, n: int, index: int):
+    """A stream's inlet temperature in the model: a parameter at its supply
+    temperature, or a variable within the box of a stream that shifts."""
+    supply, _ = _ends(owner, side, n, index)
+    box = _box(owner, side, index)
+    if box is None or box.shift == 0.0:
+        return owner.m.Param(value=supply)
+    return owner.m.Var(value=supply, lb=supply - box.shift, ub=supply + box.shift)
+
+
+def _box(owner, side: str, index: int) -> FreeStream | None:
+    """A stream's box, or None when it is fixed. The pinch design models
+    have no free streams."""
+    return getattr(owner, "free_hot" if side == "hot" else "free_cold", {}).get(index)

@@ -15,6 +15,7 @@ from .._base.superstructure import (
     create_utility_duty_grids,
     set_match_switch_equations,
 )
+from . import free_streams as _free
 from . import level_targets as _levels
 from . import staged_utilities as _staged
 
@@ -50,9 +51,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
                     (
                         owner.m.Var(
                             value=approaches[n][i][j],
-                            ub=abs(
-                                owner.T_h_in_period[n][i] - owner.T_c_in_period[n][j]
-                            ),
+                            ub=_free.supply_span(owner, n, i, j),
                             lb=approaches[n][i][j],
                         )
                         if _runs(owner, n, i, j, k)
@@ -73,9 +72,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
                     (
                         owner.m.Var(
                             value=approaches[n][i][j],
-                            ub=abs(
-                                owner.T_h_in_period[n][i] - owner.T_c_in_period[n][j]
-                            ),
+                            ub=_free.supply_span(owner, n, i, j),
                             lb=approaches[n][i][j],
                         )
                         if _runs(owner, n, i, j, k)
@@ -104,11 +101,14 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
 
     # A values-only model keeps no constraints, so their expressions are
     # not built.
+    # A free stream's duty and heat capacity flowrate scale together by a
+    # variable within its box.
+    _free.create_scale_variables(owner)
     if not owner.values_only:
         for n in range(owner.N_periods):
             owner.m.Equations(
                 [
-                    owner.Qtot_sh_period[n][i]
+                    _free.duty(owner, "hot", n, i)
                     - owner.m.sum(
                         [
                             owner.Q_r_by_period[n][i][j][k]
@@ -124,7 +124,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
             )
             owner.m.Equations(
                 [
-                    owner.Qtot_sc_period[n][j]
+                    _free.duty(owner, "cold", n, j)
                     - owner.m.sum(
                         [
                             owner.Q_r_by_period[n][i][j][k]
@@ -144,7 +144,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
                         owner.T_h_mid_by_period[n][i][k + 1]
                         - owner.T_h_by_period[n][i][k]
                     )
-                    * owner.f_h_period[n][i]
+                    * _free.cp(owner, "hot", n, i)
                     + sum(owner.Q_r_by_period[n][i][j][k] for j in range(owner.J))
                     == 0
                     for k in range(owner.S)
@@ -158,7 +158,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
                         owner.T_c_by_period[n][j][k + 1]
                         - owner.T_c_mid_by_period[n][j][k]
                     )
-                    * owner.f_c_period[n][j]
+                    * _free.cp(owner, "cold", n, j)
                     + sum(owner.Q_r_by_period[n][i][j][k] for i in range(owner.I))
                     == 0
                     for k in range(owner.S)
@@ -311,8 +311,8 @@ def _set_multiperiod_non_isothermal_equations(owner) -> None:
                     (
                         owner.m.Var(
                             value=owner.T_h_in_period[n][i],
-                            ub=owner.T_h_in_period[n][i],
-                            lb=owner.T_h_out_period[n][i],
+                            ub=_free.hottest(owner, "hot", n, i),
+                            lb=_free.coldest(owner, "hot", n, i),
                         )
                         if owner.z_allowed[i][j][k] > 0
                         # Warm start writes the stage outlet temperature
@@ -334,8 +334,8 @@ def _set_multiperiod_non_isothermal_equations(owner) -> None:
                     (
                         owner.m.Var(
                             value=owner.T_c_in_period[n][j],
-                            ub=owner.T_c_out_period[n][j],
-                            lb=owner.T_c_in_period[n][j],
+                            ub=_free.hottest(owner, "cold", n, j),
+                            lb=_free.coldest(owner, "cold", n, j),
                         )
                         if owner.z_allowed[i][j][k] > 0
                         # Warm start writes the stage outlet temperature
@@ -399,7 +399,7 @@ def _set_multiperiod_non_isothermal_equations(owner) -> None:
                 owner.m.Equation(
                     owner.Q_r_by_period[n][i][j][k]
                     - owner.X_by_period[n][i][j][k]
-                    * owner.f_h_period[n][i]
+                    * _free.cp(owner, "hot", n, i)
                     * (
                         owner.T_h_by_period[n][i][k]
                         - owner.T_h_out_x_by_period[n][i][j][k]
@@ -419,7 +419,7 @@ def _set_multiperiod_non_isothermal_equations(owner) -> None:
                 owner.m.Equation(
                     owner.Q_r_by_period[n][i][j][k]
                     - owner.Y_by_period[n][j][i][k]
-                    * owner.f_c_period[n][j]
+                    * _free.cp(owner, "cold", n, j)
                     * (
                         owner.T_c_out_y_by_period[n][j][i][k]
                         - owner.T_c_by_period[n][j][k + 1]

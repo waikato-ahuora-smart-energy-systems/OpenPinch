@@ -100,6 +100,20 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- The stage-wise model can let a stream move inside a box (review row
+  10.10, the next step of freeing a heat pump in network evolution):
+  ``StageWiseModel(free_streams={key: FreeStream(shift, scale)})``
+  (``FreeStream`` from ``models._stagewise.free_streams``) shifts
+  the stream's temperatures by a model variable within ``shift`` K and
+  scales its duty by one within ``scale``. Each match's duty bound, big-M,
+  feasibility flag and approach bound is taken over the box, and a box of
+  zero width builds today's model unchanged. Only an unsegmented stream
+  that meets no utility, at its end or between stages, as a heat pump's
+  condenser or evaporator, and that matches no segmented stream, may move
+  yet. ``solved_point`` reports where
+  each free stream moved; a model with free streams is not verified,
+  since its network is solved again with the streams fixed there; nothing prices the machine's work in the model until a later
+  row, and synthesis does not use it yet.
 - A refrigerator can be designed with. ``problem.with_heat_pump_streams``
   takes a refrigeration target on the process, where it took heat pump
   targets only: its condensers and evaporators are marked with duty
