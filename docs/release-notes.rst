@@ -120,7 +120,8 @@ Heat exchanger network synthesis
   375 kW, and the network falls from 425,228 to 322,668 $/y. A machine
   with more than one condenser or evaporator, one drawing on ambient air,
   a multiperiod case, a refrigerator and a design without network
-  evolution keep fixed streams, with a warning; a heat pump on the utility
+  evolution keep fixed streams, with a warning, as does a machine the
+  network gives a segmented partner; a heat pump on the utility
   system is not freed yet.
 - A free stream in the stage-wise model may be segmented (review row
   10.10, plan row 6.5): a vapour compression condenser's profile shifts

@@ -9,6 +9,7 @@ checks is a case whose streams sit there on the actual cycle.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import replace
 
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
@@ -127,31 +128,43 @@ def free_heat_pump(
             / (1.0 - model.work_per_heat)
         )
         root = moved.case._require_prepared_root_zone()
-        with temporary_zone_configuration(root, configuration):
-            solved = free_heat_pump_point(
-                moved.case,
-                topology,
-                dt_cont_multiplier=run.multiplier,
-                condenser=(
-                    condenser,
-                    temperature_range,
-                    (1.0 - size_range, upper),
-                ),
-                evaporator=(
-                    evaporator,
-                    temperature_range,
-                    (
-                        max(
-                            (1.0 - size_range) * (1.0 - spread),
-                            _LEAST_EVAPORATOR_SCALE,
-                        ),
-                        upper * (1.0 + spread),
+        try:
+            with temporary_zone_configuration(root, configuration):
+                solved = free_heat_pump_point(
+                    moved.case,
+                    topology,
+                    dt_cont_multiplier=run.multiplier,
+                    condenser=(
+                        condenser,
+                        temperature_range,
+                        (1.0 - size_range, upper),
                     ),
-                ),
-                model=model,
-                electricity_price=record.electricity_cost / record.work,
-                capital_price=record.annual_capital_cost / record.condenser_duty,
+                    evaporator=(
+                        evaporator,
+                        temperature_range,
+                        (
+                            max(
+                                (1.0 - size_range) * (1.0 - spread),
+                                _LEAST_EVAPORATOR_SCALE,
+                            ),
+                            upper * (1.0 + spread),
+                        ),
+                    ),
+                    model=model,
+                    electricity_price=record.electricity_cost / record.work,
+                    capital_price=record.annual_capital_cost / record.condenser_duty,
+                )
+        except ValueError as error:
+            # The model refuses to move the machine on this network (one of
+            # its streams may meet a segmented stream, say): it stays put.
+            warnings.warn(
+                f"The free heat pump (HENS_HEAT_PUMP_FREE) cannot move machine "
+                f"{record.machine} on this network: {error} It keeps its "
+                "streams fixed.",
+                UserWarning,
+                stacklevel=2,
             )
+            return None
         if solved is None:
             return None
         shift_c, scale_c = solved[condenser]

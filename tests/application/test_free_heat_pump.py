@@ -185,6 +185,38 @@ def test_a_machine_that_may_not_move_stays_where_it_is(monkeypatch):
     assert point == {"Plant.HP_H1": (0.0, 1.0), "Plant.HP_C1": (0.0, 1.0)}
 
 
+def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
+    # The free-stream model refuses a machine it cannot move on a network
+    # (a condenser that may meet a segmented stream, say): the design keeps
+    # its fixed-stream network and says why (Codex review of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    network = SimpleNamespace(total_annual_cost=1000.0)
+    view = SimpleNamespace(result=None)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+
+    def refuse(*args, **kwargs):
+        raise ValueError("Free stream Plant.HP_H1 may match segmented stream X.")
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", refuse)
+
+    with pytest.warns(UserWarning, match="may match segmented stream"):
+        kept_run, kept_view, outcome = heat_pump_free.free_heat_pump(
+            run, view, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+        )
+
+    assert (kept_run, kept_view) == (run, view)
+    assert outcome.cost == 1000.0 + run.record.annual_cost
+    assert not outcome.converged
+
+
 def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
     # One condenser and one evaporator first (decided 2026-12-08): a
     # machine with more levels is designed with fixed streams, and the
