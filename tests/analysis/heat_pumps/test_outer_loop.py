@@ -133,6 +133,34 @@ def test_the_loop_stops_when_the_network_agrees_with_the_point():
     assert outcome.passes == 2
 
 
+def test_a_step_that_moves_only_the_air_is_checked():
+    # Plan row 6.8: the air an evaporator draws on is part of the point. A
+    # step that moves it alone is a step, checked on the actual cycle, not
+    # agreement (Codex review of #722).
+    start = _point(120.0, 60.0, 100.0).model_copy(update={"air_duty": 20.0})
+    more_air = start.model_copy(update={"air_duty": 30.0})
+    fixed = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        return more_air
+
+    def solve_fixed(point, performance):
+        fixed.append(point)
+        return FixedSolve(network="more air", cost=90.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=2),
+    )
+
+    assert fixed == [more_air]
+    assert outcome.network == "more air"
+
+
 def test_a_step_with_no_fixed_stream_network_is_a_worse_one():
     # No network around the streams at the moved point (``solve_fixed``
     # returns None): the step is refused and the range halved.
