@@ -308,6 +308,51 @@ class HeatPumpTargetBase(GraphBackedTarget, UtilitySummaryTarget):
             "simulation_backend": self.hpr_simulation_backend,
         }
 
+    def summary(self, label: str | None = None) -> dict[str, Any]:
+        """The target's headline results as plain JSON values
+        (``heat_pump_summary``)."""
+        return heat_pump_summary(self, label)
+
+
+def heat_pump_summary(target: Any, label: str | None = None) -> dict[str, Any]:
+    """A heat pump or refrigeration target's headline results as plain JSON
+    values: ``label`` (as ``name``), the backend, cycle, selected and
+    achieved load, objective, period ids and weights, design vector,
+    simulated loop count, the effective topology's label and each
+    alternative design's label and objective gap."""
+    details = target.hpr_details
+    record = details.target_simulation_record
+    load = target.hpr_load
+
+    def floats(values) -> list[float]:
+        return [] if values is None else [float(value) for value in values]
+
+    return {
+        "name": label,
+        "status": "feasible",
+        "backend": details.simulation_backend,
+        "cycle": target.hpr_cycle,
+        "selected_load": None if load is None else float(load.selected),
+        "achieved_load": None if load is None else float(load.achieved),
+        "objective": float(details.obj),
+        "period_ids": [] if details.period_ids is None else list(details.period_ids),
+        "period_weights": floats(details.period_weights),
+        "design_vector": floats(details.design_vector),
+        "loop_count": 0 if record is None else len(record.loops),
+        "effective_topology": (
+            None
+            if details.effective_topology is None
+            else details.effective_topology.label
+        ),
+        "alternatives": [
+            {
+                "design": alternative.topology.label,
+                "objective_gap": alternative.objective_gap,
+            }
+            for alternative in details.alternatives
+        ],
+    }
+
 
 class DirectHeatPumpTarget(HeatPumpTargetBase):
     """Direct heat pump targeting result."""
@@ -407,6 +452,7 @@ __all__ = [
     "IndirectRefrigerationTarget",
     "SubzoneAggregateTarget",
     "UtilitySummaryTarget",
+    "heat_pump_summary",
 ]
 
 

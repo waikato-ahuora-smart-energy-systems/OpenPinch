@@ -5,6 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated
 
+import pandas as pd
 from pydantic import field_validator, model_validator
 
 from ..domain.analysis import AnalysisProvenance
@@ -127,6 +128,43 @@ class HprLoadKinksResult(StrictFrozenModel):
                 "(refrigeration: flattens) vertices followed by 1.0"
             )
         return self
+
+    def frame(self) -> pd.DataFrame:
+        """One row per vertex: its load fraction, duty (kW), shifted
+        temperature (degC), slopes before and after (K, none after a step),
+        kind, and whether it is a logical load."""
+        kinds = logical_load_kinds(self.is_refrigeration)
+        return pd.DataFrame(
+            [
+                {
+                    "load_fraction": vertex.load_fraction,
+                    "duty_kW": _canonical(vertex.duty, "kW", "duty"),
+                    "temperature_degC": _canonical(
+                        vertex.temperature, "degC", "temperature"
+                    ),
+                    "slope_before_K": _canonical(
+                        vertex.slope_before, "delta_degC", "slope_before"
+                    ),
+                    "slope_after_K": (
+                        None
+                        if vertex.slope_after is None
+                        else _canonical(vertex.slope_after, "delta_degC", "slope_after")
+                    ),
+                    "kind": vertex.kind.value,
+                    "logical": vertex.kind in kinds,
+                }
+                for vertex in self.vertices
+            ],
+            columns=[
+                "load_fraction",
+                "duty_kW",
+                "temperature_degC",
+                "slope_before_K",
+                "slope_after_K",
+                "kind",
+                "logical",
+            ],
+        )
 
 
 __all__ = [

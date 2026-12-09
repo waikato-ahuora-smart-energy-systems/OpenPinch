@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Mapping, Sequence
 
+import pandas as pd
+
 if TYPE_CHECKING:
     from ....contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
     from ....contracts.synthesis.task import HeatExchangerNetworkSynthesisTaskOutcome
@@ -58,6 +60,57 @@ class HeatExchangerNetworkDesignView:
         )
 
         return ranked_networks(self.result, n)
+
+    def ranking(self, n: int | None = None) -> "pd.DataFrame":
+        """The ranked networks as a table, the first ``n`` (every one when
+        ``None``), in ``top``'s order: each one's rank, method, dt_cont
+        multiplier, total annual, capital and utility cost ($/y), units
+        with duty, and its heat pump when it has one (machine, condenser
+        duty in kW, COP, and the passes a freed machine took)."""
+        from ....analysis.heat_exchanger_networks.results.selection import (
+            ranked_networks,
+        )
+
+        columns = [
+            "rank",
+            "method",
+            "dt_cont_multiplier",
+            "total_annual_cost",
+            "capital_cost",
+            "utility_cost",
+            "units",
+            "heat_pump",
+            "heat_pump_condenser_kW",
+            "heat_pump_cop",
+            "heat_pump_free_passes",
+        ]
+        rows = []
+        for rank, outcome in enumerate(ranked_networks(self.result, n), start=1):
+            network = outcome.network
+            machine = network.heat_pumps[0] if network.heat_pumps else None
+            free = None if machine is None else machine.free
+            rows.append(
+                {
+                    "rank": rank,
+                    "method": str(outcome.task.method),
+                    "dt_cont_multiplier": float(outcome.task.dt_cont_multiplier),
+                    "total_annual_cost": network.total_annual_cost,
+                    "capital_cost": network.capital_cost,
+                    "utility_cost": network.utility_cost,
+                    "units": sum(
+                        1
+                        for exchanger in network.exchangers
+                        if any(state.duty > 0.0 for state in exchanger.period_states)
+                    ),
+                    "heat_pump": None if machine is None else machine.machine,
+                    "heat_pump_condenser_kW": (
+                        None if machine is None else machine.condenser_duty
+                    ),
+                    "heat_pump_cop": None if machine is None else machine.cop,
+                    "heat_pump_free_passes": None if free is None else free.passes,
+                }
+            )
+        return pd.DataFrame(rows, columns=columns)
 
     def network(self, *, rank: int = 1) -> "HeatExchangerNetwork":
         """Return one ranked network using a one-based rank."""
