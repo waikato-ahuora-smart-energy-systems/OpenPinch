@@ -1,0 +1,99 @@
+"""A heat pump's local model, from finite differences of its evaluator.
+
+Inside a network model the free heat pump's work is its condenser duty
+times a work per unit of condenser heat that is first order in the
+condensing and evaporating temperatures (review row 10.10, the 2026-11-25
+plan's row 6.2). The slopes are central differences of any design point
+evaluator, so the model is the evaluator's own; the outer loop checks each
+point the network reaches on the evaluator and rebuilds the model there.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict
+
+from ...contracts.hpr_design_point import (
+    HeatPumpDesignLevel,
+    HeatPumpDesignPoint,
+    HeatPumpEvaluator,
+)
+from .design_point import evaluate_design_point
+
+__all__ = ["LocalHeatPumpModel", "local_model"]
+
+FINITE_DIFFERENCE_STEP = 0.5
+"""The temperature step of the central differences (K)."""
+
+
+class LocalHeatPumpModel(BaseModel):
+    """Work per unit of condenser heat about one machine's design point:
+    ``work_per_heat`` there, and its slope with the condensing and the
+    evaporating temperature (per K). Temperatures in degC."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    condensing_temperature: float
+    evaporating_temperature: float
+    work_per_heat: float
+    d_condensing: float
+    d_evaporating: float
+
+    def work(
+        self,
+        condensing_temperature: float,
+        evaporating_temperature: float,
+        condenser_duty: float,
+    ) -> float:
+        """The machine's work (kW) at the temperatures and condenser duty."""
+        return condenser_duty * (
+            self.work_per_heat
+            + self.d_condensing * (condensing_temperature - self.condensing_temperature)
+            + self.d_evaporating
+            * (evaporating_temperature - self.evaporating_temperature)
+        )
+
+
+def local_model(
+    point: HeatPumpDesignPoint,
+    evaluator: HeatPumpEvaluator = evaluate_design_point,
+    *,
+    step: float = FINITE_DIFFERENCE_STEP,
+) -> LocalHeatPumpModel:
+    """The local model of a machine with one condenser and one evaporator
+    about ``point``, from five evaluations: the point and each temperature
+    ``step`` K either side of it, at the point's condenser duty."""
+    (condenser,) = point.condensers
+    (evaporator,) = point.evaporators
+
+    def per_heat(dT_cond: float, dT_evap: float) -> float:
+        performance = evaluator(_moved(point, condenser, evaporator, dT_cond, dT_evap))
+        return performance.work / sum(level.duty for level in performance.condensers)
+
+    return LocalHeatPumpModel(
+        condensing_temperature=condenser.temperature,
+        evaporating_temperature=evaporator.temperature,
+        work_per_heat=per_heat(0.0, 0.0),
+        d_condensing=(per_heat(step, 0.0) - per_heat(-step, 0.0)) / (2.0 * step),
+        d_evaporating=(per_heat(0.0, step) - per_heat(0.0, -step)) / (2.0 * step),
+    )
+
+
+def _moved(point, condenser, evaporator, dT_cond, dT_evap) -> HeatPumpDesignPoint:
+    """``point`` with its levels moved. The evaporator may draw up to the
+    condenser's duty, more than a heat pump ever draws, so no cap moves the
+    condenser duty while the lift changes."""
+    return point.model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(
+                    temperature=condenser.temperature + dT_cond, duty=condenser.duty
+                ),
+            ),
+            "evaporators": (
+                HeatPumpDesignLevel(
+                    temperature=evaporator.temperature + dT_evap,
+                    duty=condenser.duty,
+                ),
+            ),
+        }
+    )
