@@ -105,6 +105,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
     # A free stream's duty and heat capacity flowrate scale together by a
     # variable within its box.
     _free.create_scale_variables(owner)
+    _heat_pumps.create_capacity_variables(owner)
     if not owner.values_only:
         for n in range(owner.N_periods):
             owner.m.Equations(

@@ -259,6 +259,43 @@ def test_over_two_periods_the_machine_is_sized_on_its_larger_duty():
 
 @pytest.mark.solver
 @pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_machine_free_to_scale_has_one_capacity_over_its_periods():
+    # Its duty is a variable in each period; one compressor covers the
+    # largest, and the capital is paid on that capacity.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        free_streams,
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    block = _two_period_block()
+    model = _model(
+        _two_period_case(),
+        free_streams={
+            block.condenser: FreeStream(scale=(0.5, 1.0)),
+            block.evaporator: FreeStream(scale=(0.2, 1.5)),
+        },
+        heat_pumps=[block],
+    )
+
+    model.optimise(False)
+
+    assert model.mSuccess == 1
+    condenser = model.solver_arrays.axis_maps["hot_process_streams"][block.condenser]
+    duties = [
+        pyo.value(free_streams.duty(model, "hot", n, condenser)) for n in range(2)
+    ]
+    assert pyo.value(heat_pump_block.capacity(model, block)) == pytest.approx(
+        max(duties), rel=1e-6
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
 def test_the_variable_total_cost_adds_the_machine_too():
     # The variable total cost leaves out units, not operating cost or
     # capital that grows with size: the machine's whole annual cost is in.

@@ -38,32 +38,68 @@ def annual_cost(owner):
     blocks = getattr(owner, "heat_pumps", ())
     if not blocks:
         return 0.0
-    maps = owner.solver_arrays.axis_maps
     total = 0.0
     for block in blocks:
-        condenser = maps["hot_process_streams"][block.condenser]
-        duties = [
-            _free.duty(owner, "hot", n, condenser) for n in range(owner.N_periods)
-        ]
         mean_work = _approach._weighted_state_average(
             owner, [work(owner, block, n) for n in range(owner.N_periods)]
         )
         total = (
             total
             + block.electricity_price * mean_work
-            + block.capital_price * max(duties)
+            + block.capital_price * capacity(owner, block)
         )
     return total
 
 
+def create_capacity_variables(owner) -> None:
+    """A capacity variable for each machine whose condenser duty scales, in
+    ``heat_pump_capacity`` by machine: one compressor covers every period,
+    so it is at least the condenser duty in each (``set_block_equations``).
+    """
+    owner.heat_pump_capacity = {}
+    for block in getattr(owner, "heat_pumps", ()):
+        condenser = _condenser(owner, block)
+        if condenser not in owner.free_scale_h[0]:
+            continue
+        given = [owner.Qtot_sh_period[n][condenser] for n in range(owner.N_periods)]
+        owner.heat_pump_capacity[block] = owner.m.Var(
+            value=max(given),
+            lb=0.0,
+            ub=max(given) * owner.free_hot[condenser].scale[1],
+        )
+
+
+def capacity(owner, block: HeatPumpBlock):
+    """A machine's compressor capacity (kW of condenser): its variable when
+    its condenser duty scales, else its largest condenser duty."""
+    variables = getattr(owner, "heat_pump_capacity", {})
+    if block in variables:
+        return variables[block]
+    condenser = _condenser(owner, block)
+    return max(owner.Qtot_sh_period[n][condenser] for n in range(owner.N_periods))
+
+
+def _condenser(owner, block: HeatPumpBlock) -> int:
+    return owner.solver_arrays.axis_maps["hot_process_streams"][block.condenser]
+
+
 def set_block_equations(owner) -> None:
     """Each machine's energy balance per period: its condenser's heat is
-    its evaporator's plus its work. With both streams fixed the balance
-    holds in the given data and is not added."""
+    its evaporator's plus its work, and its capacity covers its condenser
+    duty. With both streams fixed the balance holds in the given data and
+    is not added."""
     maps = owner.solver_arrays.axis_maps
     for block in getattr(owner, "heat_pumps", ()):
         condenser = maps["hot_process_streams"][block.condenser]
         evaporator = maps["cold_process_streams"][block.evaporator]
+        if block in owner.heat_pump_capacity:
+            owner.m.Equations(
+                [
+                    owner.heat_pump_capacity[block]
+                    >= _free.duty(owner, "hot", n, condenser)
+                    for n in range(owner.N_periods)
+                ]
+            )
         if condenser not in owner.free_hot and evaporator not in owner.free_cold:
             continue
         owner.m.Equations(
