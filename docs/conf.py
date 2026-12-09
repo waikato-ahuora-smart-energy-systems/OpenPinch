@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from datetime import datetime
 
@@ -42,7 +43,22 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
+    "myst_nb",
 ]
+
+# The packaged tutorials are pages of the notebook series, static and without
+# outputs: the build never runs them (wave 11, decision 2). They are copied
+# from the package into examples/notebooks/ (git-ignored) on every build.
+nb_execution_mode = "off"
+_NOTEBOOK_SOURCE = os.path.join(PROJECT_ROOT, "OpenPinch", "tutorials", "notebooks")
+_NOTEBOOK_PAGES = os.path.join(os.path.dirname(__file__), "examples", "notebooks")
+os.makedirs(_NOTEBOOK_PAGES, exist_ok=True)
+for _name in sorted(os.listdir(_NOTEBOOK_SOURCE)):
+    if _name.endswith(".ipynb"):
+        shutil.copyfile(
+            os.path.join(_NOTEBOOK_SOURCE, _name),
+            os.path.join(_NOTEBOOK_PAGES, _name),
+        )
 
 exclude_patterns = [
     "_build",

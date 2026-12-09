@@ -669,3 +669,22 @@ def test_the_api_reference_documents_every_accessor_in_one_tree():
     for page in ("api-analysis", "api-heat-pump", "api-classes", "api-utils"):
         assert (DOCS_ROOT / "api" / f"{page}.rst").exists(), page
         assert f"   {page}\n" in index, page
+
+
+def test_the_tutorials_render_on_the_site_without_running():
+    # Wave 11 decision 2: every packaged notebook is a page, static and
+    # without outputs (no execution in the docs build).
+    config = _sphinx_config()
+
+    assert "myst_nb" in config["extensions"]
+    assert config["nb_execution_mode"] == "off"
+    pages = DOCS_ROOT / "examples" / "notebooks"
+    notebooks = sorted(
+        path.name
+        for path in (REPO_ROOT / "OpenPinch" / "tutorials" / "notebooks").glob(
+            "*.ipynb"
+        )
+    )
+    assert sorted(path.name for path in pages.glob("*.ipynb")) == notebooks
+    series = _read(EXAMPLES_ROOT / "notebook-series.rst")
+    assert "   notebooks/*\n" in series
