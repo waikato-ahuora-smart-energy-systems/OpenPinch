@@ -37,6 +37,7 @@ from OpenPinch.application.problem import PinchProblem
 from OpenPinch.domain.enums import HeatExchangerKind
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 from tests.support.paths import FIXTURES_ROOT, REPOSITORY_ROOT
+from tests.support.search import GREEDY_EVOLUTION
 
 REPO_ROOT = REPOSITORY_ROOT
 FIXTURE_ROOT = FIXTURES_ROOT / "openhens"
@@ -368,7 +369,8 @@ def test_default_design_removes_every_model_run_directory(
     problem = PinchProblem(source=FIXTURE_ROOT / f"{FOUR_STREAM}.json")
 
     design = problem.design.heat_exchanger_network(
-        options={
+        options=GREEDY_EVOLUTION
+        | {
             "HENS_SOLVER_PDM": "couenne",
             "HENS_SOLVER_OPTIONS_PDM": {"time_limit": 600},
             "HENS_SOLVER_OPTIONS_TDM": {"time_limit": 600},

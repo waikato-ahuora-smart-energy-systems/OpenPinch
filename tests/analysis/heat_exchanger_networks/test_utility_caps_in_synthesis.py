@@ -17,6 +17,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
     nominal_approach_temperature,
     problem_to_solver_arrays,
 )
+from tests.support.search import GREEDY_EVOLUTION
 
 
 def _value(value, unit):
@@ -120,7 +121,9 @@ def test_a_site_design_with_every_hot_utility_capped_has_a_network():
     # them it had no solution and the design raised. On a site a cap is the
     # level's import capacity: steam raised by one process may run through
     # the level to another (raised by the review of #623).
-    view = _site().design.total_site_heat_exchanger_network(width=1, depth=1)
+    view = _site().design.total_site_heat_exchanger_network(
+        width=1, depth=1, options=GREEDY_EVOLUTION
+    )
 
     balances = view.selected_network.site["site_utility_balance"]["balances"]
     imported = {row["level"]: row["imported"] for row in balances}

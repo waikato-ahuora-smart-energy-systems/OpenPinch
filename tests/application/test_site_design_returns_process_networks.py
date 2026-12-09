@@ -19,6 +19,7 @@ from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
 from OpenPinch.application._problem.accessors import design
 from OpenPinch.domain.enums import HeatExchangerKind
 from tests.application import test_site_heat_exchanger_network as site
+from tests.support.search import GREEDY_EVOLUTION
 
 pytestmark = [
     pytest.mark.synthesis,
@@ -75,7 +76,9 @@ def test_a_site_design_selects_its_joined_process_networks_over_a_dearer_evoluti
 
     monkeypatch.setattr(design.DesignAccessor, "network_evolution", dearer_evolution)
 
-    view = site._site().design.total_site_heat_exchanger_network(width=0, depth=1)
+    view = site._site().design.total_site_heat_exchanger_network(
+        width=0, depth=1, options=GREEDY_EVOLUTION
+    )
 
     assert view.selected_network.method == "site_pinch_design"
     # Its run and task are the result's (raised by the review of #596).
@@ -126,6 +129,8 @@ def test_a_joined_network_the_site_balance_cannot_close_is_left_out(monkeypatch)
 
     monkeypatch.setattr(levels, "priced_by_site_balance", unbalanced)
 
-    view = site._site().design.total_site_heat_exchanger_network(width=0, depth=1)
+    view = site._site().design.total_site_heat_exchanger_network(
+        width=0, depth=1, options=GREEDY_EVOLUTION
+    )
 
     assert view.selected_network.method != "site_pinch_design"

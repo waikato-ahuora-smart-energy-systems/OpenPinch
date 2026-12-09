@@ -19,6 +19,7 @@ from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
 )
 from tests.analysis.heat_pumps.two_level_site import recovering_two_level_site
 from tests.application.test_utility_heat_pump_site_design import _solvers_available
+from tests.support.search import GREEDY_EVOLUTION
 
 # Heat pump network designs whose Carnot targets lift further than
 # HPR_MAX_CARNOT_LIFT (140 K): these check the design, not the lift.
@@ -37,6 +38,7 @@ def test_a_site_design_ranks_its_utility_heat_pump_networks_with_the_plain_ones(
     view = recovering_two_level_site().design.total_site_heat_exchanger_network(
         width=0,
         depth=1,
+        options=GREEDY_EVOLUTION,
         heat_pump={
             "cycle": "carnot",
             "load": {"fraction": 1.0},
@@ -141,6 +143,7 @@ def test_a_site_of_several_periods_is_designed_with_its_heat_pump():
     view = problem.design.total_site_heat_exchanger_network(
         width=0,
         depth=1,
+        options=GREEDY_EVOLUTION,
         heat_pump={
             "cycle": "carnot",
             "load": {"fraction": 1.0},
