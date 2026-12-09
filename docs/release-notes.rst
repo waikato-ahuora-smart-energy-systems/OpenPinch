@@ -323,6 +323,13 @@ Results, JSON and Python API
   ``AllPeriodsTargetAccessor``, ``PlotAccessor``, ``ComponentAccessor``,
   ``DesignAccessor``, ``CaseBatch`` and its accessors.
 - Removed: ``ProblemTable.delete_row``, ``insert`` and ``sort_by_column``.
+- Result tables: ``frame()`` on load kinks, refrigerant screens, the
+  retrofit result (its frontier), retrofit heat pump targets and the
+  design record; ``retarget_frame()`` on a utility placement result.
+  ``design.ranking(n)`` lists the ranked networks with their costs, units
+  and heat pump. A heat pump target's ``summary(label)`` (also
+  ``heat_pump_summary`` in ``OpenPinch.domain.targets``) gives its headline
+  results as plain values.
 
 Dashboard, graphs and exports
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
