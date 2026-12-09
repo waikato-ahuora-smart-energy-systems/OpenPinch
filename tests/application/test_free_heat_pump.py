@@ -392,27 +392,40 @@ def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
     assert kept == (run, view)
 
 
-def test_a_segmented_condenser_moves_segment_by_segment():
-    # A vapour compression condenser holds its temperatures and heat flow
-    # on its segments alone: each segment shifts with the condensing
-    # temperature and the segments scale together to the cycle's duty
-    # (Codex review of #720).
-    from OpenPinch.application.workflows.heat_pump_design import HeatPumpDesignCase
-    from OpenPinch.contracts.hpr_design_point import (
-        HeatPumpDesignPoint,
-        HeatPumpPerformance,
+_VC_SEGMENTS = (
+    {"t_supply": 224.75, "t_target": 196.3, "heat_flow": 5.7},
+    {"t_supply": 196.3, "t_target": 174.76, "heat_flow": 4.67},
+    {"t_supply": 174.76, "t_target": 174.75, "heat_flow": 177.1},
+)
+_VC_DUTY = 5.7 + 4.67 + 177.1
+
+
+def _vc_point(condensing: float, evaporating: float):
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    return HeatPumpDesignPoint(
+        cycle="Cascade vapour compression",
+        condensers=(HeatPumpDesignLevel(temperature=condensing, duty=_VC_DUTY),),
+        evaporators=(HeatPumpDesignLevel(temperature=evaporating, duty=50.0),),
     )
+
+
+def _quantity(quantity) -> float:
+    # A segment's quantities may be bare numbers in the default units.
+    return quantity["value"] if isinstance(quantity, dict) else quantity
+
+
+def _segmented_run():
+    """A vapour compression machine's case written by hand: its condenser
+    V holds its temperatures and heat flow on its segments alone."""
+    from OpenPinch.application.workflows.heat_pump_design import HeatPumpDesignCase
     from OpenPinch.domain.heat_exchanger_network import NetworkHeatPump
 
     def degc(value):
         return {"value": value, "unit": "degC"}
 
     mark = {"machine": "HP", "placement": "process"}
-    segments = [
-        {"t_supply": 224.75, "t_target": 196.3, "heat_flow": 5.7},
-        {"t_supply": 196.3, "t_target": 174.76, "heat_flow": 4.67},
-        {"t_supply": 174.76, "t_target": 174.75, "heat_flow": 177.1},
-    ]
+    segments = [dict(segment) for segment in _VC_SEGMENTS]
     utility = {"heat_flow": None}
     case = PinchProblem(
         source={
@@ -450,49 +463,95 @@ def test_a_segmented_condenser_moves_segment_by_segment():
         },
         project_name="segmented",
     )
-    duty = 5.7 + 4.67 + 177.1
     record = NetworkHeatPump(
         machine="HP",
         cycle="Cascade vapour compression",
-        condenser_duty=duty,
+        condenser_duty=_VC_DUTY,
         evaporator_duty=50.0,
-        work=duty - 50.0,
-        cop=duty / (duty - 50.0),
+        work=_VC_DUTY - 50.0,
+        cop=_VC_DUTY / (_VC_DUTY - 50.0),
         electricity_cost=1000.0,
         capital_cost=2000.0,
         annual_capital_cost=200.0,
     )
-    run = HeatPumpDesignCase(multiplier=1.0, target=None, case=case, record=record)
+    return HeatPumpDesignCase(multiplier=1.0, target=None, case=case, record=record)
 
-    def point(condensing, evaporating):
-        return HeatPumpDesignPoint(
-            cycle="Cascade vapour compression",
-            condensers=(HeatPumpDesignLevel(temperature=condensing, duty=duty),),
-            evaporators=(HeatPumpDesignLevel(temperature=evaporating, duty=50.0),),
-        )
+
+def test_a_segmented_condenser_moves_segment_by_segment():
+    # A vapour compression condenser holds its temperatures and heat flow
+    # on its segments alone: with no profile from the cycle, each segment
+    # shifts with the condensing temperature and the segments scale
+    # together to the cycle's duty (Codex review of #720).
+    from OpenPinch.contracts.hpr_design_point import HeatPumpPerformance
 
     performance = HeatPumpPerformance(
         work=120.0,
-        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=0.9 * duty),),
-        evaporators=(HeatPumpDesignLevel(temperature=42.0, duty=0.9 * duty - 120.0),),
+        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=0.9 * _VC_DUTY),),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=42.0, duty=0.9 * _VC_DUTY - 120.0),
+        ),
         condenser_streams=(),
         evaporator_streams=(),
     )
 
-    moved = run_at_point(run, point(174.75, 40.0), point(177.75, 42.0), performance)
-
-    def value(quantity) -> float:
-        # A segment's quantities may be bare numbers in the default units.
-        return quantity["value"] if isinstance(quantity, dict) else quantity
+    moved = run_at_point(
+        _segmented_run(), _vc_point(174.75, 40.0), _vc_point(177.75, 42.0), performance
+    )
 
     condenser = _marked(moved.case)["condenser"]
     assert condenser["heat_flow"] is None
-    for given, part in zip(segments, condenser["segments"], strict=True):
-        assert value(part["t_supply"]) == pytest.approx(given["t_supply"] + 3.0)
-        assert value(part["t_target"]) == pytest.approx(given["t_target"] + 3.0)
-        assert value(part["heat_flow"]) == pytest.approx(
+    for given, part in zip(_VC_SEGMENTS, condenser["segments"], strict=True):
+        assert _quantity(part["t_supply"]) == pytest.approx(given["t_supply"] + 3.0)
+        assert _quantity(part["t_target"]) == pytest.approx(given["t_target"] + 3.0)
+        assert _quantity(part["heat_flow"]) == pytest.approx(
             given["heat_flow"] * 0.9, rel=1e-9
         )
+
+
+def test_a_segmented_condenser_takes_the_cycles_profile_at_the_point():
+    # At a new point a vapour compression condenser's desuperheat and
+    # discharge temperature change, not only its offset and duty: the case
+    # takes the profile the cycle reports there, segment by segment
+    # (Codex review of #720).
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpPerformance,
+        HeatPumpStreamProfile,
+    )
+
+    def part(supply, target, heat):
+        return HeatPumpStreamProfile(
+            name="V",
+            supply_temperature=supply,
+            target_temperature=target,
+            heat_flow=heat,
+            heat_transfer_coefficient=1.0,
+            contribution=0.0,
+        )
+
+    profile = (part(240.0, 177.76, 12.0), part(177.76, 177.75, 150.0))
+    performance = HeatPumpPerformance(
+        work=120.0,
+        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=162.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=42.0, duty=42.0),),
+        condenser_streams=(
+            part(240.0, 177.75, 162.0).model_copy(update={"segments": profile}),
+        ),
+        evaporator_streams=(),
+    )
+
+    moved = run_at_point(
+        _segmented_run(), _vc_point(174.75, 40.0), _vc_point(177.75, 42.0), performance
+    )
+
+    segments = _marked(moved.case)["condenser"]["segments"]
+    assert [
+        (
+            _quantity(segment["t_supply"]),
+            _quantity(segment["t_target"]),
+            _quantity(segment["heat_flow"]),
+        )
+        for segment in segments
+    ] == [(240.0, 177.76, 12.0), (177.76, 177.75, 150.0)]
 
 
 def _solvers_available() -> bool:

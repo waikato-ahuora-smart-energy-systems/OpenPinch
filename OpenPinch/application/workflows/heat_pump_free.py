@@ -276,20 +276,31 @@ def run_at_point(
         "condenser": (
             _move(start.condensers, point.condensers),
             sum(level.duty for level in performance.condensers),
+            performance.condenser_streams,
         ),
         "evaporator": (
             _move(start.evaporators, point.evaporators),
             sum(level.duty for level in performance.evaporators),
+            performance.evaporator_streams,
         ),
     }
     source = run.case.to_problem_json()
-    for role, (shift, duty) in moves.items():
+    for role, (shift, duty, profiles) in moves.items():
         records = [
             record
             for record in source["streams"]
             if (record.get("heat_pump") or {}).get("machine") == machine
             and record["heat_pump"].get("role") == role
         ]
+        if (
+            len(records) == len(profiles) == 1
+            and records[0].get("segments")
+            and profiles[0].segments
+        ):
+            # A segmented stream's shape changes with the point (a vapour
+            # compression condenser's desuperheat): the cycle's profile.
+            _take_profile(records[0], profiles[0])
+            continue
         # A segmented stream may hold its heat flow on its segments alone.
         scale = duty / sum(
             _kw(part["heat_flow"])
@@ -313,6 +324,22 @@ def run_at_point(
             run.record, performance, heat_pump_stream_records(case, machine)
         ),
     )
+
+
+def _take_profile(record: dict, profile) -> None:
+    """``record``'s segments made ``profile``'s, in order: each segment's
+    temperatures (degC) and heat flow (kW), its other fields those of the
+    record's first segment."""
+    template = record["segments"][0]
+    record["segments"] = [
+        {
+            **template,
+            "t_supply": segment.supply_temperature,
+            "t_target": segment.target_temperature,
+            "heat_flow": segment.heat_flow,
+        }
+        for segment in profile.segments
+    ]
 
 
 def _record_at(record, performance, streams):
