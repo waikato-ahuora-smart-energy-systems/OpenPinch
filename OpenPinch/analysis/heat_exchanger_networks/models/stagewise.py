@@ -14,6 +14,7 @@ from ._stagewise import setup as _setup
 from ._stagewise import site_utilities as _site
 from ._stagewise import verification as _verification
 from ._stagewise import warm_start as _warm_start
+from ._stagewise.free_streams import FreeStream
 from ._stagewise.level_targets import UtilityLevelTarget
 from ._stagewise.site_utilities import SiteUtilities
 from .base import BaseHeatExchangerNetworkModel
@@ -52,8 +53,11 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         level_targets: Sequence[UtilityLevelTarget] = (),
         stream_groups: tuple[Sequence[str], Sequence[str]] | None = None,
         site_utilities: SiteUtilities | None = None,
+        free_streams: Mapping[str, FreeStream] | None = None,
     ) -> None:
         self.stages = stages
+        # Streams that move inside a box, by key (``_stagewise/free_streams.py``).
+        self.free_streams = dict(free_streams or {})
         # A site network's levels: the model closes each level per period
         # and costs the site's imports, letdowns and dumps instead of each
         # heater and cooler (``_stagewise/site_utilities.py``).
@@ -241,4 +245,4 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         return _verification.verify(self)
 
 
-__all__ = ["StageWiseModel"]
+__all__ = ["FreeStream", "StageWiseModel"]
