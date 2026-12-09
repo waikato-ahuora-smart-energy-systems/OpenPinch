@@ -6,6 +6,7 @@ from ....heat_transfer import chen_lmtd
 from ...indexing import build_index_grid
 from .._base import approach as _approach
 from .._base import piecewise as _piecewise
+from . import heat_pump_block as _heat_pumps
 from . import site_utilities as _site
 from . import staged_utilities as _staged
 
@@ -370,6 +371,7 @@ def _set_source_total_cost_objective(owner) -> None:
         owner.m.Minimize(
             owner.hu_cost_total
             + owner.cu_cost_total
+            + _heat_pumps.annual_cost(owner)
             + owner.utility_unit_cost_total
             + sum(
                 owner.recovery_unit_cost[k][j]
