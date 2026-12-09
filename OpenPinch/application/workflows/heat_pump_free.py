@@ -319,6 +319,7 @@ def free_heat_pump(
         point=_point_json(outcome.point),
         passes=outcome.passes,
         converged=outcome.converged,
+        dropped=outcome.dropped,
     )
     kept_run = replace(
         kept_run, record=kept_run.record.model_copy(update={"free": free})

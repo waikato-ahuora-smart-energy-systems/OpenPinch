@@ -222,6 +222,43 @@ def test_a_freed_machine_records_where_the_loop_started_and_ended(monkeypatch):
     )
 
 
+def test_a_dropped_machine_says_so_in_its_record(monkeypatch):
+    # Plan row 6.9: a machine the loop drops (shrunk under 5 % of its
+    # starting size) records that it was dropped.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.outer_loop import OuterLoopOutcome
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    view = SimpleNamespace(result=None)
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    start = design_point(run.target)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "run_outer_loop",
+        lambda point, today, **kwargs: OuterLoopOutcome(
+            point=start,
+            network=(run, view),
+            cost=900.0,
+            converged=False,
+            passes=5,
+            dropped=True,
+        ),
+    )
+
+    kept_run, _view, _outcome = heat_pump_free.free_heat_pump(
+        run, view, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+    )
+
+    assert kept_run.record.free.dropped
+
+
 def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
     # The free-stream model refuses a machine it cannot move on a network
     # (a condenser that may meet a segmented stream, say): the design keeps

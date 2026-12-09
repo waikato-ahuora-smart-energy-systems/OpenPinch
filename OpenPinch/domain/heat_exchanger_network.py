@@ -101,8 +101,10 @@ class FreeHeatPumpRecord(BaseModel):
     """How network evolution moved a free heat pump (review row 10.10,
     ``HENS_HEAT_PUMP_FREE``): the design point it started at (its
     target's) and the one it ended at, each a ``HeatPumpDesignPoint`` in
-    its JSON form (``contracts.hpr_design_point``), the passes taken and
-    whether the point settled within the tolerances."""
+    its JSON form (``contracts.hpr_design_point``), the passes taken,
+    whether the point settled within the tolerances, and whether the loop
+    dropped the machine (it shrank under a twentieth of its starting
+    size: it does not pay)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -110,6 +112,7 @@ class FreeHeatPumpRecord(BaseModel):
     point: dict[str, Any]
     passes: int
     converged: bool
+    dropped: bool = False
 
 
 class NetworkHeatPump(BaseModel):

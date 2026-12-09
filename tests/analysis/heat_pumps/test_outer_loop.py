@@ -191,6 +191,36 @@ def test_a_machine_over_periods_moves_one_point_per_period():
     assert outcome.converged
 
 
+def test_a_machine_shrinking_away_is_dropped():
+    # Plan row 6.9, user 2026-12-10: a machine the network keeps shrinking
+    # does not pay. Once a kept step leaves its condenser under 5 % of
+    # where it started, the loop stops: the design without it is ranked
+    # anyway, and the passes left would only shrink it further.
+    start = _point(120.0, 60.0, 100.0)
+    sizes = iter([75.0, 56.0, 42.0, 31.0, 4.0, 3.0, 2.0])
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        return _point(120.0, 60.0, next(sizes))
+
+    costs = iter(range(99, 0, -1))
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: FixedSolve(
+            network=point.condensers[0].duty, cost=next(costs)
+        ),
+        settings=OuterLoopSettings(passes=15),
+    )
+
+    assert outcome.dropped
+    assert outcome.passes == 5
+    assert outcome.network == 4.0
+    assert not outcome.converged
+
+
 def test_a_step_with_no_fixed_stream_network_is_a_worse_one():
     # No network around the streams at the moved point (``solve_fixed``
     # returns None): the step is refused and the range halved.
