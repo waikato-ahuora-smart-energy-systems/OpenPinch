@@ -83,7 +83,7 @@ workflows depend on.
 
 - :mod:`OpenPinch.analysis.targeting.cascade` generates the cascade tables
   and extracts pinch, utility, and heat-recovery targets from them.
-- :mod:`OpenPinch.analysis.targeting.heat_recovery_dt_min` evaluates detached
+- ``OpenPinch.analysis.targeting.heat_recovery_dt_min`` evaluates detached
   uniform-global-``dt_min`` cascades and deterministically inverts requested
   process recovery. External callers should use the
   ``PinchProblem.target.heat_recovery_dt_min`` facade.

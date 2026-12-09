@@ -626,3 +626,22 @@ def test_the_decision_map_release_steps_and_guide_links_are_current():
     assert "Unreleased" in releasing
     hen = _read(GUIDES_ROOT / "heat-exchanger-network-synthesis.rst")
     assert ":doc:`heat-pump-workflows`" in hen
+
+
+def _sphinx_config() -> dict:
+    """The names docs/conf.py defines, executed as Sphinx would."""
+    import runpy
+
+    return runpy.run_path(str(DOCS_ROOT / "conf.py"))
+
+
+def test_the_docs_build_is_nitpicky_with_no_dead_settings():
+    # Wave 11 decision 7: nitpicky mode, no linkcheck lane. The autosummary
+    # extension had no directive and the templates directory did not exist;
+    # CoolProp and pint are core dependencies, so they are not mocked.
+    config = _sphinx_config()
+
+    assert config["nitpicky"] is True
+    assert "sphinx.ext.autosummary" not in config["extensions"]
+    assert "templates_path" not in config
+    assert not {"CoolProp", "pint"} & set(config["autodoc_mock_imports"])

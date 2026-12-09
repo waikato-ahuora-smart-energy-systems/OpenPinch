@@ -40,12 +40,10 @@ version = release
 # -- General configuration ---------------------------------------------------
 extensions = [
     "sphinx.ext.autodoc",
-    "sphinx.ext.autosummary",
     "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
 ]
 
-templates_path = ["_templates"]
 exclude_patterns = [
     "_build",
     "Thumbs.db",
@@ -60,20 +58,38 @@ autodoc_default_options = {
 
 autodoc_typehints = "description"
 autoclass_content = "both"
-autosummary_generate = True
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
 napoleon_use_param = True
 napoleon_use_rtype = True
 
 autodoc_mock_imports = [
-    "CoolProp",
     "openpyxl",
-    "pint",
     "plotly",
     "pyxlsb",
     "streamlit",
     "tespy",
+]
+
+# Every cross-reference must resolve (wave 11, decision 7). Class names in
+# type hints that the reference does not document are left out: those of
+# Python, numpy, pandas and pydantic (no intersphinx, so the build needs no
+# network), pydantic's field metadata, names autodoc reads from string
+# annotations, and OpenPinch classes no page documents. Explicit roles
+# (:func:, :meth:, :mod:, :doc:) are still checked.
+nitpicky = True
+nitpick_ignore_regex = [
+    (
+        "py:class",
+        r"(numpy|np|pandas|pd|pydantic|annotated_types|collections|enum|pathlib"
+        r"|types|abc|argparse|typing|datetime|os)\..*",
+    ),
+    ("py:class", r".*=.*"),
+    ("py:class", r"[A-Za-z_][A-Za-z0-9_]*"),
+    ("py:class", r"'[^']*'"),
+    # Prose napoleon reads as a return type ("Compressor shaft power in kW").
+    ("py:class", r".* .*"),
+    ("py:class", r"OpenPinch\..*"),
 ]
 
 # -- Options for HTML output -------------------------------------------------

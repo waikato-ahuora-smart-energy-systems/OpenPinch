@@ -232,7 +232,7 @@ metadata, and an optional manifest.
 Ranks passed to ``design.network(...)`` and ``design.grid(...)`` are one-based.
 
 Grid diagrams for the selected network are created with
-:func:`OpenPinch.presentation.network_grid.service.build_grid_diagram`. The
+``OpenPinch.presentation.network_grid.service.build_grid_diagram``. The
 service accepts one or more
 :class:`~OpenPinch.domain.heat_exchanger_network.HeatExchangerNetwork`
 objects. Select a ranked network first when needed. Multiperiod networks
@@ -366,7 +366,7 @@ values so a dumped map remains independent of OpenPinch Python objects.
 Enums and Typed Constants
 -------------------------
 
-The :mod:`OpenPinch.domain.enums` module owns stream types, target labels, HPR
+The ``OpenPinch.domain.enums`` module owns stream types, target labels, HPR
 cycle selectors, turbine model choices, and other canonical identifiers.
 
 .. automodule:: OpenPinch.domain.enums
