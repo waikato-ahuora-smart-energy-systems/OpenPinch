@@ -566,7 +566,7 @@ def _freed(run, view, *, arguments):
     if not heat_pump_free.freeable(run):
         warnings.warn(
             "The free heat pump (HENS_HEAT_PUMP_FREE) takes a heat pump with "
-            "one condenser and one evaporator, no ambient air and one period; "
+            "one condenser and one evaporator and one period; "
             f"machine {run.record.machine} keeps its streams fixed.",
             UserWarning,
             stacklevel=2,

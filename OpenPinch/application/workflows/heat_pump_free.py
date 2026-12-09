@@ -90,14 +90,13 @@ def evaluated(point):
 
 def freeable(run: HeatPumpDesignCase) -> bool:
     """Whether the loop can free ``run``'s machine: a heat pump with one
-    condenser and one evaporator, drawing on no ambient air (plan row
-    6.8), on a case of one period (row 6.8)."""
+    condenser and one evaporator, on a case of one period (plan row 6.8).
+    The air its evaporator draws on, if any, is freed with it."""
     point = design_point(run.target)
     return (
         point.duty == "heat_pump"
         and len(point.condensers) == 1
         and len(point.evaporators) == 1
-        and point.air_duty == 0.0
         and len(run.case.period_ids) <= 1
     )
 
@@ -179,6 +178,22 @@ def free_heat_pump(
             * temperature_range
             / (1.0 - model.work_per_heat)
         )
+        evaporator_upper = upper * (1.0 + spread)
+        # The air the evaporator draws on, at ambient temperature: free to
+        # give it anything up to all its heat at the most it may draw.
+        airs = [key for key, role in roles.items() if role == "ambient_source"]
+        air = airs[0] if len(airs) == 1 else None
+        air_box = None
+        if air is not None and point.air_duty > 0.0:
+            air_box = (
+                air,
+                (
+                    _LEAST_EVAPORATOR_SCALE,
+                    evaporator_upper
+                    * _duty(performance.evaporators)
+                    / performance.air_duty,
+                ),
+            )
         root = moved.case._require_prepared_root_zone()
         try:
             with temporary_zone_configuration(root, configuration):
@@ -199,12 +214,13 @@ def free_heat_pump(
                                 (1.0 - size_range) * (1.0 - spread),
                                 _LEAST_EVAPORATOR_SCALE,
                             ),
-                            upper * (1.0 + spread),
+                            evaporator_upper,
                         ),
                     ),
                     model=model,
                     electricity_price=record.electricity_cost / record.work,
                     capital_price=record.annual_capital_cost / record.condenser_duty,
+                    air=air_box,
                 )
         except ValueError as error:
             # The model refuses to move the machine on this network (one of
@@ -225,6 +241,11 @@ def free_heat_pump(
         duty = record.condenser_duty * scale_c
         return point.model_copy(
             update={
+                "air_duty": (
+                    point.air_duty * solved[air][1]
+                    if air_box is not None
+                    else point.air_duty
+                ),
                 "condensers": (
                     HeatPumpDesignLevel(
                         temperature=level_c.temperature + shift_c, duty=duty
@@ -314,6 +335,16 @@ def run_at_point(
             performance.evaporator_streams,
         ),
     }
+    if start.air_duty > 0.0:
+        # The air the evaporator draws on stays at ambient temperature and
+        # carries the cycle's air duty, held as the case holds the rest of
+        # the machine (a trimmed run's at its trim).
+        held = record.condenser_duty / _duty(start.condensers)
+        moves["ambient_source"] = (
+            0.0,
+            performance.air_duty / (start.air_duty * held),
+            (),
+        )
     source = run.case.to_problem_json()
     for role, (shift, scale, profiles) in moves.items():
         records = [
