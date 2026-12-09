@@ -70,6 +70,7 @@ TARGET_TUTORIALS = {
     "varbanov_small_turbine_cogeneration": 12,
     "varbanov_large_turbine_cogeneration": 12,
     "isentropic_cogeneration": 12,
+    "cogeneration_models": 12,
     "energy_transfer": 14,
     "carnot_orc": 21,
     "organic_rankine_cycle": 21,
@@ -126,9 +127,9 @@ DESIGN_TUTORIALS = {
     "thermal_derivative": 16,
     "network_evolution": 16,
     "optimise_duties": 16,
-    "retrofit": 16,
-    "retrofit_heat_pumps": 16,
-    "total_site_heat_exchanger_network": 16,
+    "retrofit": 22,
+    "retrofit_heat_pumps": 22,
+    "total_site_heat_exchanger_network": 22,
 }
 PLOT_TUTORIALS = {
     "catalog": 1,
@@ -611,19 +612,19 @@ KEY_OPTIONS = (
         "problem.design.heat_exchanger_network",
         "overdesign_percentage",
         "overdesign_percentage=",
-        None,
+        17,
     ),
     (
         "problem.design.heat_exchanger_network",
         'design_basis="period"',
         'design_basis="period"',
-        None,
+        17,
     ),
     (
         "problem.design.total_site_heat_exchanger_network",
         'levels="placed"',
         'levels="placed"',
-        None,
+        22,
     ),
     ("problem.design.retrofit", "heat_pump_cycle", "heat_pump_cycle=", None),
 )

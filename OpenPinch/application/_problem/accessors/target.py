@@ -510,6 +510,7 @@ install_catalog_forwarders(
     exclude=(
         "brayton_heat_pump",
         "brayton_refrigeration",
+        "cogeneration_models",
         "hpr_cycles",
         "hpr_performance_map",
         "hpr_refrigerant_screen",
@@ -2016,6 +2017,23 @@ class TargetAccessor:
             efficiency=efficiency,
             **kwargs,
         )
+
+    def cogeneration_models(
+        self, *, efficiency: float = 0.8, **kwargs
+    ) -> dict[str, BaseTargetModel]:
+        """Every turbine model's cogeneration target, by model: Medina-Flores
+        (``cogeneration``), Sun-Smith, Varbanov small and large, and
+        isentropic at ``efficiency``. The other keywords (``base_target``,
+        ``zone``, ``period_id``, ``options``) go to each, so every model runs
+        on the same base target. ``PinchProblem.compare`` tabulates them.
+        """
+        return {
+            "Medina-Flores": self.cogeneration(**kwargs),
+            "Sun-Smith": self.sun_smith_cogeneration(**kwargs),
+            "Varbanov small": self.varbanov_small_turbine_cogeneration(**kwargs),
+            "Varbanov large": self.varbanov_large_turbine_cogeneration(**kwargs),
+            "isentropic": self.isentropic_cogeneration(efficiency=efficiency, **kwargs),
+        }
 
     @target_transaction
     def exergy(

@@ -167,7 +167,12 @@ install_catalog_forwarders(
     CaseBatchTargetAccessor,
     surface="target",
     factory=_case_batch_forwarder,
-    exclude=("hpr_cycles", "hpr_performance_map", "hpr_refrigerant_screen"),
+    exclude=(
+        "cogeneration_models",
+        "hpr_cycles",
+        "hpr_performance_map",
+        "hpr_refrigerant_screen",
+    ),
 )
 install_catalog_forwarders(
     CaseBatchAllPeriodsTargetAccessor,
@@ -176,6 +181,7 @@ install_catalog_forwarders(
     exclude=(
         "brayton_heat_pump",
         "brayton_refrigeration",
+        "cogeneration_models",
         "hpr_cycles",
         "hpr_performance_map",
         "hpr_refrigerant_screen",

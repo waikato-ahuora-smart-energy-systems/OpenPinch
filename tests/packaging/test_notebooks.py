@@ -132,12 +132,9 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert 'site_evidence.termination.model_dump(mode="json")' in source
     assert "display(process_search)" in source
     assert "display(site_search)" in source
-    assert "def retarget_comparison(evidence, target):" in source
-    assert source.count("retarget_comparison(") == 3
-    assert "period = evidence.best.period_results[0]" in source
-    assert '"optimizer_duty_kW"' in source
-    assert '"retargeted_duty_kW"' in source
-    assert '"difference_kW"' in source
+    # The placement result tabulates its own retarget comparison (wave 11).
+    assert "def retarget_comparison" not in source
+    assert source.count(".retarget_frame()") == 2
     assert "display(process_retarget_comparison)" in source
     assert "display(site_retarget_comparison)" in source
     assert "assert " not in source
@@ -150,9 +147,7 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert 'name="optimized_site_utilities"' in source
     assert "replacement_input" not in source
     assert "workspace.add(" in source
-    assert "process_target = process_case.results.targets[-1]" in source
     assert "process_case.target.direct_heat_integration(" not in source
-    assert "site_target = site_case.results.targets[-1]" in source
     assert "site_case.target.total_site_heat_integration(" not in source
     assert "process_case.plot.grand_composite_curve(" in source
     assert "site_case.plot.total_site_profiles(" in source
@@ -431,7 +426,7 @@ def test_notebook_09_demonstrates_comprehensive_hpr_target_to_map() -> None:
 
     for token in (
         "HprPerformanceMapRequest",
-        "HPRTargetingError",
+        "screen_heat_pump",
         "assert coolprop_target.hpr_success",
         'simulation_backend="tespy"',
         "HEOS::R32[0.5]&R125[0.5]",
@@ -494,6 +489,28 @@ def test_notebook_21_targets_carnot_and_simulated_orcs_over_periods() -> None:
         assert token in source, token
 
 
+def test_notebook_17_designs_from_a_period_and_with_an_overdesign_margin() -> None:
+    notebook = _load_notebook(
+        ROOT
+        / "OpenPinch"
+        / "tutorials"
+        / "notebooks"
+        / "17_multiperiod_hen_synthesis.ipynb"
+    )
+    source = _combined_source(notebook)
+
+    for token in (
+        ".with_periods(",
+        'design_basis="period"',
+        "overdesign_percentage=10.0",
+        'overdesign_percentage="optimise"',
+        "selected_network.overdesign",
+        "PinchProblem.compare(",
+    ):
+        assert token in source, token
+    assert "PROBLEM_PERIOD_IDS" not in source
+
+
 def test_notebook_08_hpr_calls_are_explicitly_bounded() -> None:
     notebook = _load_notebook(
         ROOT
@@ -528,12 +545,10 @@ def test_notebook_09_required_coolprop_calls_fail_loudly_and_are_bounded() -> No
     )
     assert "assert coolprop_target.hpr_success" in source
     assert "assert vc_refrigeration.hpr_success" in source
-    assert source.count("maximum_iterations=20") == 3
-    assert source.count("maximum_evaluations=50") == 3
-    assert source.count("screen_optional_hpr(") == 2
-    assert '"optional dependency unavailable"' in source
-    assert '"method unavailable"' in source
-    assert "return hpr_failure_summary(error)" in source
+    # Each target runs the bounded screening search, typed (wave 11).
+    assert source.count("search=HprSearchLimits.screening()") == 3
+    assert source.count("screen_heat_pump(") == 1
+    assert "def screen_optional_hpr" not in source
     assert "except Exception" not in source
 
 
@@ -591,15 +606,37 @@ def test_notebook_16_follows_the_live_network_record() -> None:
     assert re.search(r"\bheat_exchanger_network\(", source) is None
 
 
-def test_notebook_16_retrofits_with_relocation_and_tube_inserts() -> None:
+def test_notebook_22_designs_sites_and_retrofits_networks() -> None:
+    # Wave 11 decision 6: site design and retrofit moved from 16 into 22.
     notebook = _load_notebook(
-        ROOT / "OpenPinch" / "tutorials" / "notebooks" / "16_advanced_hen_methods.ipynb"
+        ROOT
+        / "OpenPinch"
+        / "tutorials"
+        / "notebooks"
+        / "22_site_and_retrofit_network_design.ipynb"
     )
     source = _combined_source(notebook)
 
+    assert source.count("total_site_heat_exchanger_network(") == 2
+    assert 'levels="placed"' in source
     assert "relocation_cost=" in source
     assert "enhancement_factors=" in source
     assert "display(upgraded_frontier)" in source
+    assert "retrofit_heat_pumps(" in source
+    # Two retrofits of the network as built, one of a network designed here.
+    assert source.count("retrofit_problem.design.retrofit(") == 3
+    assert "    design.selected_network,\n" in source
+    sixteen = _combined_source(
+        _load_notebook(
+            ROOT
+            / "OpenPinch"
+            / "tutorials"
+            / "notebooks"
+            / "16_advanced_hen_methods.ipynb"
+        )
+    )
+    for moved in ("retrofit(", "total_site_heat_exchanger_network("):
+        assert moved not in sixteen, moved
 
 
 def test_notebook_11_required_mvr_paths_are_explicit_and_bounded() -> None:

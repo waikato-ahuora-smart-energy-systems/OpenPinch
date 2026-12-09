@@ -22,6 +22,7 @@ target.sun_smith_cogeneration,Region; Community; Site; Process Zone; Unit Operat
 target.varbanov_small_turbine_cogeneration,Region; Community; Site; Process Zone; Unit Operation,independent,compatible_thermal_target,thermal,available
 target.varbanov_large_turbine_cogeneration,Region; Community; Site; Process Zone; Unit Operation,independent,compatible_thermal_target,thermal,available
 target.isentropic_cogeneration,Region; Community; Site; Process Zone; Unit Operation,independent,compatible_thermal_target,thermal,available
+target.cogeneration_models,Region; Community; Site; Process Zone; Unit Operation,independent,compatible_thermal_target,thermal,available
 target.exergy,Region; Community; Site; Process Zone; Unit Operation,independent,compatible_thermal_target,thermal,available
 target.energy_transfer,Region; Community; Site; Process Zone; Unit Operation,independent,compatible_thermal_target,thermal,available
 target.utility_placement,Region; Community; Site; Process Zone; Unit Operation,shared,direct_heat_integration,placement,available

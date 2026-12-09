@@ -29,6 +29,12 @@ def _metrics(result: Any) -> dict[str, Any]:
             "heat_recovery": result.heat_recovery_target,
             "utility_cost": result.utility_cost,
         }
+        if getattr(result, "work_target", None) is not None:
+            # A cogeneration target: its turbines' work and efficiency.
+            metrics |= {
+                "work": result.work_target,
+                "turbine_efficiency": result.turbine_efficiency_target,
+            }
         if isinstance(result, HeatPumpTargetBase):
             # The summary's single values; its lists stay with the target.
             metrics |= {

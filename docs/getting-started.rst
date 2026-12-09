@@ -97,5 +97,5 @@ Next Steps
 - :doc:`guides/first-solve-python` for the full lifecycle.
 - :doc:`guides/heat-recovery-dt-min` when recovery is specified.
 - :doc:`api/pinchproblem` and :doc:`api/pinchworkspace` for interaction maps.
-- :doc:`examples/notebook-series` for the twenty-one maintained tutorials.
+- :doc:`examples/notebook-series` for the twenty-two maintained tutorials.
 - :doc:`examples/tutorial-coverage-map` for the complete operation coverage.

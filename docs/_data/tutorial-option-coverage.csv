@@ -4,7 +4,7 @@ problem.design.heat_exchanger_network,heat_pump_cost,heat_pump_cost=,20_heat_pum
 problem.design.heat_exchanger_network,"heat_pump duty ""refrigeration""","""duty"": ""refrigeration""",,not yet demonstrated
 problem.design.heat_exchanger_network,HENS_HEAT_PUMP_FREE,HENS_HEAT_PUMP_FREE,20_heat_pump_network_design.ipynb,demonstrated
 problem.design.optimise_duties,"objective=""rating""","objective=""rating""",20_heat_pump_network_design.ipynb,demonstrated
-problem.design.heat_exchanger_network,overdesign_percentage,overdesign_percentage=,,not yet demonstrated
-problem.design.heat_exchanger_network,"design_basis=""period""","design_basis=""period""",,not yet demonstrated
-problem.design.total_site_heat_exchanger_network,"levels=""placed""","levels=""placed""",,not yet demonstrated
+problem.design.heat_exchanger_network,overdesign_percentage,overdesign_percentage=,17_multiperiod_hen_synthesis.ipynb,demonstrated
+problem.design.heat_exchanger_network,"design_basis=""period""","design_basis=""period""",17_multiperiod_hen_synthesis.ipynb,demonstrated
+problem.design.total_site_heat_exchanger_network,"levels=""placed""","levels=""placed""",22_site_and_retrofit_network_design.ipynb,demonstrated
 problem.design.retrofit,heat_pump_cycle,heat_pump_cycle=,,not yet demonstrated

@@ -52,15 +52,20 @@ def test_a_target_is_summarised_under_the_method_name_by_default():
 
 
 @pytest.mark.parametrize(
-    "error",
-    [ImportError("TESPy is not installed"), NotImplementedError("not available")],
+    ("error", "status"),
+    [
+        (ImportError("TESPy is not installed"), "optional dependency unavailable"),
+        (NotImplementedError("not available"), "method unavailable"),
+    ],
 )
-def test_a_method_that_cannot_run_here_is_reported_unavailable(error):
+def test_a_method_that_cannot_run_here_says_why(error, status):
+    # A missing optional dependency and a method under development are
+    # different statuses, as tutorial 09 reported them.
     def brayton_heat_pump(**arguments):
         raise error
 
     assert screen_heat_pump(brayton_heat_pump) == {
         "name": "brayton_heat_pump",
-        "status": "unavailable",
+        "status": status,
         "reason": str(error),
     }

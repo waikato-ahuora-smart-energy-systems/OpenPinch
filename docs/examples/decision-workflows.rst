@@ -23,11 +23,14 @@ Assess cogeneration or site energy transfer
    Use notebooks 12 through 14.
 
 Synthesize a network
-   Use notebooks 15 through 17 with the HEN solver extras.
+   Use notebooks 15 through 17 with the HEN solver extras, and notebook 20
+   to design a network around a heat pump.
 
-Retrofit an existing network
-   Use notebook 16 for area addition, splits, relocation, enhancement and
-   heat pump retrofit targets.
+Design a site or retrofit an existing network
+   Use notebook 22 for one network for a site of several processes, placed
+   site utility levels, and the retrofit of an existing network: area
+   addition, splits, relocation, enhancement and heat pump retrofit
+   targets.
 
 Place utility levels
    Use notebook 19 for utility placement at process and site level.
