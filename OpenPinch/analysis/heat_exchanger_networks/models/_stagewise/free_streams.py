@@ -57,24 +57,13 @@ def index_boxes(owner) -> None:
 
 def refuse_unsupported(owner) -> None:
     """Raise ``ValueError`` for a free stream this version cannot move: a
-    segmented one, whose profile does not move yet (row 6.5), or one a
-    utility may meet, whose heater or cooler holds its fixed target."""
+    stream that may match a segmented one, or one a utility may meet, whose
+    heater or cooler holds its fixed target."""
     maps = owner.solver_arrays.axis_maps
     names = {
         **{("hot", i): key for key, i in maps["hot_process_streams"].items()},
         **{("cold", j): key for key, j in maps["cold_process_streams"].items()},
     }
-    segmented = [
-        names[side, index]
-        for side, boxes in (("hot", owner.free_hot), ("cold", owner.free_cold))
-        for index in boxes
-        if _piecewise._solver_parent_is_segmented(owner, side, index)
-    ]
-    if segmented:
-        raise ValueError(
-            f"Free stream {segmented[0]} is segmented; only an unsegmented "
-            "stream may move yet."
-        )
     # A match with a segmented stream is sliced on both streams' given
     # profiles, which a moved stream leaves (Codex review of #717).
     partners = [
@@ -134,34 +123,57 @@ def solved_point(owner) -> dict[str, list[tuple[float, float]]]:
     key: the point its streams are fixed at for the network verified."""
     maps = owner.solver_arrays.axis_maps
     point = {}
-    for side, boxes, temperatures, supplies, scales, inlet in (
-        (
-            "hot",
-            owner.free_hot,
-            owner.T_h_by_period,
-            owner.T_h_in_period,
-            owner.free_scale_h,
-            0,
-        ),
-        (
-            "cold",
-            owner.free_cold,
-            owner.T_c_by_period,
-            owner.T_c_in_period,
-            owner.free_scale_c,
-            owner.S,
-        ),
-    ):
+    for side, boxes in (("hot", owner.free_hot), ("cold", owner.free_cold)):
         keys = {index: key for key, index in maps[f"{side}_process_streams"].items()}
         for index in boxes:
             point[keys[index]] = [
                 (
-                    float(temperatures[n][index][inlet].value) - supplies[n][index],
-                    float(scales[n][index].value) if index in scales[n] else 1.0,
+                    solved_shift(owner, side, n, index),
+                    solved_scale(owner, side, n, index),
                 )
                 for n in range(owner.N_periods)
             ]
     return point
+
+
+def solved_shift(owner, side: str, n: int, index: int) -> float:
+    """How far a stream's temperatures sit from its given ones at the
+    model's current values (K): 0 for a stream that does not shift."""
+    box = _box(owner, side, index)
+    if box is None or box.shift == 0.0:
+        return 0.0
+    supply, _ = _ends(owner, side, n, index)
+    inlet = (
+        owner.T_h_by_period[n][index][0]
+        if side == "hot"
+        else owner.T_c_by_period[n][index][owner.S]
+    )
+    return float(inlet.value) - supply
+
+
+def solved_scale(owner, side: str, n: int, index: int) -> float:
+    """A stream's duty scale at the model's current values: 1 for a stream
+    that does not scale."""
+    scales = (owner.free_scale_h if side == "hot" else owner.free_scale_c)[n]
+    return float(scales[index].value) if index in scales else 1.0
+
+
+def profile(owner, side: str, n: int, index: int):
+    """A process stream's profile in period ``n`` from the solver arrays,
+    moved to a free stream's current shift and scale: what a solved model's
+    cuts and areas read."""
+    from ...solver.piecewise import moved_profile, profile_from_solver_arrays
+
+    given = profile_from_solver_arrays(
+        owner.solver_arrays, side=side, parent_index=index, period_index=n
+    )
+    if _box(owner, side, index) is None:
+        return given
+    return moved_profile(
+        given,
+        solved_shift(owner, side, n, index),
+        solved_scale(owner, side, n, index),
+    )
 
 
 def _any_flag(by_utility) -> bool:
@@ -256,9 +268,36 @@ def shift(owner, side: str, n: int, index: int):
     return owner.T_c_by_period[n][index][owner.S] - supply
 
 
+def is_free(owner, side: str, index: int) -> bool:
+    """Whether a stream moves in the model (a box of non-zero width)."""
+    return _box(owner, side, index) is not None
+
+
+def shifts(owner, side: str, index: int) -> bool:
+    """Whether a stream's temperatures shift in the model."""
+    box = _box(owner, side, index)
+    return box is not None and box.shift != 0.0
+
+
+def unshifted(owner, side: str, n: int, index: int, temperature):
+    """``temperature`` of a stream in its given frame: less its shift, or
+    itself for a stream that does not shift (so its expression is today's).
+    """
+    if not shifts(owner, side, index):
+        return temperature
+    return temperature - shift(owner, side, n, index)
+
+
 def _scaled(owner, side: str, n: int, index: int, given):
-    scales = (owner.free_scale_h if side == "hot" else owner.free_scale_c)[n]
-    return given * scales[index] if index in scales else given
+    """``given`` times a stream's scale variable, or itself for a stream
+    that does not scale (so its expression is today's)."""
+    scales = getattr(owner, "free_scale_h" if side == "hot" else "free_scale_c", None)
+    if scales is None or index not in scales[n]:
+        return given
+    return given * scales[n][index]
+
+
+scaled = _scaled
 
 
 def supply_span(owner, n: int, i: int, j: int) -> float:

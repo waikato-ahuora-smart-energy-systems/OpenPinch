@@ -235,6 +235,27 @@ def branch_profile(
     )
 
 
+def moved_profile(
+    profile: PiecewiseThermalProfile, shift: float, scale: float
+) -> PiecewiseThermalProfile:
+    """``profile`` moved as a whole: its temperatures ``shift`` K higher and
+    its duties and heat capacity flowrates times ``scale``, its shape kept
+    (a free stream, ``models/_stagewise/free_streams.py``)."""
+    if shift == 0.0 and scale == 1.0:
+        return profile
+    return PiecewiseThermalProfile(
+        identities=profile.identities,
+        temperatures_in=np.asarray(profile.temperatures_in, dtype=float) + shift,
+        temperatures_out=np.asarray(profile.temperatures_out, dtype=float) + shift,
+        duties=np.asarray(profile.duties, dtype=float) * scale,
+        heat_capacity_flowrates=np.asarray(profile.heat_capacity_flowrates, dtype=float)
+        * scale,
+        heat_transfer_coefficients=profile.heat_transfer_coefficients,
+        prices=profile.prices,
+        temperature_contributions=profile.temperature_contributions,
+    )
+
+
 def branch_fractions(
     duty_of, hot_count: int, cold_count: int, i: int, j: int, k: int
 ) -> tuple[float, float]:

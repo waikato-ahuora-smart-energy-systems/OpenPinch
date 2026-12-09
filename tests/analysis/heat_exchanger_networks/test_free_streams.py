@@ -241,22 +241,6 @@ def test_a_model_with_free_streams_is_not_verified():
         boxed.verify()
 
 
-def test_a_segmented_stream_is_not_free_yet():
-    # A vapour compression condenser's profile moves with its condensing
-    # temperature in a later row (6.5); unsegmented streams come first.
-    source = _one_condenser_case()
-    (condenser,) = [s for s in source["streams"] if s["name"] == "HP_H1"]
-    for end in ("t_supply", "t_target", "heat_flow"):
-        del condenser[end]
-    condenser["segments"] = [
-        {"t_supply": 160.0, "t_target": 150.01, "heat_flow": 20.0},
-        {"t_supply": 150.01, "t_target": 150.0, "heat_flow": 280.0},
-    ]
-
-    with pytest.raises(ValueError, match="Plant.HP_H1 is segmented"):
-        _model({"Plant.HP_H1": FreeStream(shift=5.0)}, source=source, stages=1)
-
-
 def test_a_box_for_no_process_stream_is_refused():
     with pytest.raises(ValueError, match="Plant.HP_H2 names no process stream"):
         _model({"Plant.HP_H2": FreeStream(shift=5.0)})
