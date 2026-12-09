@@ -158,6 +158,13 @@ def free_heat_pump(
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = run_at_point(run, start, point, performance)
         record = moved.record
+        # A machine shared over periods moves one point per period.
+        shared = isinstance(point, tuple)
+        points, performances, models = (
+            (point, performance, model)
+            if shared
+            else ((point,), (performance,), (model,))
+        )
         # This machine's streams alone: the case may hold another's.
         machines = heat_pump_stream_machines(moved.case)
         roles = {
@@ -173,10 +180,11 @@ def free_heat_pump(
             upper = min(upper, 1.0 / record.load_fraction)
         # The evaporator follows the condenser less the work, whose share
         # of the heat moves with the temperatures as the local model says.
-        spread = (
-            (abs(model.d_condensing) + abs(model.d_evaporating))
+        spread = max(
+            (abs(one.d_condensing) + abs(one.d_evaporating))
             * temperature_range
-            / (1.0 - model.work_per_heat)
+            / (1.0 - one.work_per_heat)
+            for one in models
         )
         evaporator_upper = upper * (1.0 + spread)
         # The air the evaporator draws on, at ambient temperature: free to
@@ -184,14 +192,17 @@ def free_heat_pump(
         airs = [key for key, role in roles.items() if role == "ambient_source"]
         air = airs[0] if len(airs) == 1 else None
         air_box = None
-        if air is not None and point.air_duty > 0.0:
+        if air is not None and any(one.air_duty > 0.0 for one in points):
             air_box = (
                 air,
                 (
                     _LEAST_EVAPORATOR_SCALE,
                     evaporator_upper
-                    * _duty(performance.evaporators)
-                    / performance.air_duty,
+                    * max(
+                        _duty(one.evaporators) / one.air_duty
+                        for one in performances
+                        if one.air_duty > 0.0
+                    ),
                 ),
             )
         root = moved.case._require_prepared_root_zone()
@@ -221,6 +232,9 @@ def free_heat_pump(
                     electricity_price=record.electricity_cost / record.work,
                     capital_price=record.annual_capital_cost / record.condenser_duty,
                     air=air_box,
+                    # Each running period draws at least the turndown share
+                    # of the one machine (HPR_TURNDOWN_DUTY).
+                    turndown=(float(root.config.hpr.turndown_duty) if shared else 0.0),
                 )
         except ValueError as error:
             # The model refuses to move the machine on this network (one of
@@ -235,31 +249,17 @@ def free_heat_pump(
             return None
         if solved is None:
             return None
-        shift_c, scale_c = solved[condenser]
-        shift_e, _scale_e = solved[evaporator]
-        (level_c,), (level_e,) = point.condensers, point.evaporators
-        duty = record.condenser_duty * scale_c
-        return point.model_copy(
-            update={
-                "air_duty": (
-                    point.air_duty * solved[air][1]
-                    if air_box is not None
-                    else point.air_duty
-                ),
-                "condensers": (
-                    HeatPumpDesignLevel(
-                        temperature=level_c.temperature + shift_c, duty=duty
-                    ),
-                ),
-                # The evaporator may draw up to the condenser's duty: the
-                # cycle sets what it draws.
-                "evaporators": (
-                    HeatPumpDesignLevel(
-                        temperature=level_e.temperature + shift_e, duty=duty
-                    ),
-                ),
-            }
+        moved_points = tuple(
+            _solved_point(
+                one,
+                performances[n],
+                solved[condenser][n],
+                solved[evaporator][n],
+                solved[air][n] if air_box is not None else None,
+            )
+            for n, one in enumerate(points)
         )
+        return moved_points if shared else moved_points[0]
 
     def solve_fixed(point, performance):
         moved = run_at_point(run, start, point, performance)
@@ -407,6 +407,34 @@ def run_at_point(
             heat_pump_stream_records(case, machine),
             _period_shares(run.case, len(performances)),
         ),
+    )
+
+
+def _solved_point(point, performance, condenser, evaporator, air):
+    """``point`` moved by one period's solved ``(shift, scale)`` of its
+    condenser and evaporator, and its air's (``None`` for a machine on no
+    air). The scales apply to the case at ``point``, whose streams carry
+    ``performance``'s duties."""
+    shift_c, scale_c = condenser
+    shift_e, _scale_e = evaporator
+    (level_c,), (level_e,) = point.condensers, point.evaporators
+    duty = _duty(performance.condensers) * scale_c
+    return point.model_copy(
+        update={
+            "air_duty": point.air_duty * air[1] if air is not None else point.air_duty,
+            "condensers": (
+                HeatPumpDesignLevel(
+                    temperature=level_c.temperature + shift_c, duty=duty
+                ),
+            ),
+            # The evaporator may draw up to the condenser's duty: the cycle
+            # sets what it draws.
+            "evaporators": (
+                HeatPumpDesignLevel(
+                    temperature=level_e.temperature + shift_e, duty=duty
+                ),
+            ),
+        }
     )
 
 

@@ -182,7 +182,8 @@ def test_a_machine_that_may_not_move_stays_where_it_is(monkeypatch):
         capital_price=1.0,
     )
 
-    assert point == {"Plant.HP_H1": (0.0, 1.0), "Plant.HP_C1": (0.0, 1.0)}
+    # One (shift, scale) per period (plan row 6.8), here the one period.
+    assert point == {"Plant.HP_H1": ((0.0, 1.0),), "Plant.HP_C1": ((0.0, 1.0),)}
 
 
 def test_a_freed_machine_records_where_the_loop_started_and_ended(monkeypatch):
