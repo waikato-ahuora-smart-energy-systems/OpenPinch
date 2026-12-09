@@ -243,6 +243,19 @@ def cp(owner, side: str, n: int, index: int):
     return _scaled(owner, side, n, index, given)
 
 
+def shift(owner, side: str, n: int, index: int):
+    """How far a stream's temperatures moved in period ``n`` (K): its inlet
+    variable less its supply temperature, or 0 for a stream that does not
+    shift."""
+    box = _box(owner, side, index)
+    if box is None or box.shift == 0.0:
+        return 0.0
+    supply, _ = _ends(owner, side, n, index)
+    if side == "hot":
+        return owner.T_h_by_period[n][index][0] - supply
+    return owner.T_c_by_period[n][index][owner.S] - supply
+
+
 def _scaled(owner, side: str, n: int, index: int, given):
     scales = (owner.free_scale_h if side == "hot" else owner.free_scale_c)[n]
     return given * scales[index] if index in scales else given

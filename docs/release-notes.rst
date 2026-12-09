@@ -100,6 +100,17 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- The stage-wise model can carry a heat pump (review row 10.10, plan row
+  6.4): ``StageWiseModel(heat_pumps=[HeatPumpBlock(...)])`` (from
+  ``models._stagewise.heat_pump_block``) names a machine's condenser and
+  evaporator streams, its local model and the prices of its electricity
+  and annualised compressor capital. The total-cost goals add the
+  machine's electricity on its period-weighted work, taken from the local
+  model at the streams' shifts, and its capital on one capacity that
+  covers its condenser duty in every period; once its streams are free,
+  its condenser heat equals its evaporator heat plus its work. With its
+  streams fixed it adds the annual cost a design records for the
+  machine. Synthesis does not use it yet.
 - The stage-wise model can let a stream move inside a box (review row
   10.10, the next step of freeing a heat pump in network evolution):
   ``StageWiseModel(free_streams={key: FreeStream(shift, scale)})``

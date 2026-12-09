@@ -16,6 +16,7 @@ from .._base.superstructure import (
     set_match_switch_equations,
 )
 from . import free_streams as _free
+from . import heat_pump_block as _heat_pumps
 from . import level_targets as _levels
 from . import staged_utilities as _staged
 
@@ -104,6 +105,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
     # A free stream's duty and heat capacity flowrate scale together by a
     # variable within its box.
     _free.create_scale_variables(owner)
+    _heat_pumps.create_capacity_variables(owner)
     if not owner.values_only:
         for n in range(owner.N_periods):
             owner.m.Equations(
@@ -174,6 +176,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
     # The approach builders add constraints only; a values-only model skips
     # them. The non-isothermal one also creates the branch variables.
     if not owner.values_only:
+        _heat_pumps.set_block_equations(owner)
         _approach._set_multiperiod_utility_approach_equations(owner)
         _staged.set_staged_utility_equations(owner)
         _slices.set_utility_slice_coupling(owner)
