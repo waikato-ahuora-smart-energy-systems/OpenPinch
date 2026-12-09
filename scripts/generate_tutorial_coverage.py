@@ -71,6 +71,8 @@ TARGET_TUTORIALS = {
     "varbanov_large_turbine_cogeneration": 12,
     "isentropic_cogeneration": 12,
     "energy_transfer": 14,
+    "carnot_orc": 21,
+    "organic_rankine_cycle": 21,
     "all_periods": 6,
     "utility_placement": 19,
 }
@@ -96,18 +98,14 @@ ALL_PERIOD_TUTORIALS = {
     "varbanov_large_turbine_cogeneration": 13,
     "isentropic_cogeneration": 13,
     "utility_placement": 19,
+    "carnot_orc": 21,
+    "organic_rankine_cycle": 21,
 }
 # Public methods still under development: no notebook demonstrates them.
 UNDER_DEVELOPMENT_METHODS = frozenset(
     {
         "brayton_heat_pump",
         "brayton_refrigeration",
-        "carnot_orc",
-        "organic_rankine_cycle",
-        "grand_composite_curve_with_orc",
-        "net_load_profiles_with_orc",
-        # A step of heat pump network design, which no notebook owns yet.
-        "with_heat_pump_streams",
     }
 )
 UNDER_DEVELOPMENT_STATUS = "unmapped; under development"
@@ -149,6 +147,8 @@ PLOT_TUTORIALS = {
     "grand_composite_curve_with_refrigeration": 8,
     "net_load_profiles_with_refrigeration": 8,
     "energy_transfer_diagram": 14,
+    "grand_composite_curve_with_orc": 21,
+    "net_load_profiles_with_orc": 21,
     "net_load_profiles": 18,
     "export": 18,
     "export_gallery": 18,
@@ -365,6 +365,8 @@ def _dimensions(
 def _problem_tutorial(name: str) -> int:
     if name in {"residual_utility", "with_utilities_from", "copy", "compare"}:
         return 8
+    if name == "with_heat_pump_streams":
+        return 20
     if name == "utility_placement_result":
         return 19
     if name in {"period_ids", "period_results", "with_periods"}:
@@ -574,9 +576,85 @@ def render_manifest() -> str:
     return stream.getvalue()
 
 
+OPTION_DESTINATION = ROOT / "docs" / "_data" / "tutorial-option-coverage.csv"
+# Key options of mapped operations: an operation counts as covered when any
+# notebook calls it, so these track the choices that change what it does.
+# Each row: operation, option, the source text that shows it, and the
+# notebook number that demonstrates it (None while no notebook does).
+KEY_OPTIONS = (
+    ("problem.design.heat_exchanger_network", "heat_pump", "heat_pump=", 20),
+    (
+        "problem.design.heat_exchanger_network",
+        "heat_pump_cost",
+        "heat_pump_cost=",
+        20,
+    ),
+    (
+        "problem.design.heat_exchanger_network",
+        'heat_pump duty "refrigeration"',
+        '"duty": "refrigeration"',
+        None,
+    ),
+    (
+        "problem.design.heat_exchanger_network",
+        "HENS_HEAT_PUMP_FREE",
+        "HENS_HEAT_PUMP_FREE",
+        20,
+    ),
+    (
+        "problem.design.optimise_duties",
+        'objective="rating"',
+        'objective="rating"',
+        20,
+    ),
+    (
+        "problem.design.heat_exchanger_network",
+        "overdesign_percentage",
+        "overdesign_percentage=",
+        None,
+    ),
+    (
+        "problem.design.heat_exchanger_network",
+        'design_basis="period"',
+        'design_basis="period"',
+        None,
+    ),
+    (
+        "problem.design.total_site_heat_exchanger_network",
+        'levels="placed"',
+        'levels="placed"',
+        None,
+    ),
+    ("problem.design.retrofit", "heat_pump_cycle", "heat_pump_cycle=", None),
+)
+
+
+def render_option_manifest() -> str:
+    """Return the key-option coverage CSV text."""
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(
+        ["operation", "option", "source_text", "primary_tutorial", "coverage_status"]
+    )
+    for operation, option, text, number in KEY_OPTIONS:
+        writer.writerow(
+            [
+                operation,
+                option,
+                text,
+                "" if number is None else NOTEBOOKS[number],
+                "not yet demonstrated" if number is None else "demonstrated",
+            ]
+        )
+    return stream.getvalue()
+
+
 def main() -> None:
     DESTINATION.parent.mkdir(parents=True, exist_ok=True)
     DESTINATION.write_text(render_manifest(), encoding="utf-8", newline="")
+    OPTION_DESTINATION.write_text(
+        render_option_manifest(), encoding="utf-8", newline=""
+    )
 
 
 if __name__ == "__main__":

@@ -336,6 +336,9 @@ Results, JSON and Python API
   by the period's factor. ``PinchProblem.compare({"label": result, ...})``
   sets heat integration targets, heat pump targets and designs side by side,
   one row per label.
+- ``design.ranking()`` shows the dt_cont multiplier a network was designed
+  at; a freed heat pump's network showed the multiplier times the approach
+  share its duties were solved again at.
 - The named heat pump methods (``carnot_*``, ``vapour_compression_*``,
   ``mvr_heat_pump``) take ``load=``, ``levels=`` and ``search=`` as models or
   mappings, as the gateway does, and refuse one given with its flat
@@ -405,6 +408,17 @@ Documentation
   ``machine`` keys, the ``ambient_sink`` stream); the extras, the examples
   index, the decision map and the release steps are brought up to date,
   and the release notes are condensed to the changes a user sees.
+- New tutorial 20, heat pump network design: a heat pump target as
+  streams, a network designed with and without it, the machine freed on
+  the network against fixed, the network rated from its JSON, and an
+  air-source machine, in about 15 s. New tutorial 21, organic Rankine
+  cycles: ideal and simulated ORC targets, their curves, and separate
+  against shared machines over two periods. The ORC targets and plots and
+  ``with_heat_pump_streams`` now have tutorials.
+- The tutorial coverage map also tracks key options (``heat_pump=``,
+  ``heat_pump_cost``, ``HENS_HEAT_PUMP_FREE``, ``objective="rating"`` and
+  more) and which tutorial demonstrates each, in
+  ``docs/_data/tutorial-option-coverage.csv``.
 
 For contributors
 ~~~~~~~~~~~~~~~~

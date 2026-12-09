@@ -1,11 +1,10 @@
 Examples
 ========
 
-OpenPinch ships nineteen output-free process-engineer tutorials and maintained
+OpenPinch ships twenty-one output-free process-engineer tutorials and maintained
 sample cases. Every supported public operation has an executable tutorial owner
 in the canonical coverage manifest, except the operations still listed as
-unmapped there: the ORC and Brayton targets and plots, and
-``with_heat_pump_streams``.
+unmapped there: the Brayton targets, which are under development.
 
 .. toctree::
    :maxdepth: 1

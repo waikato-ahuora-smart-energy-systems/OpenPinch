@@ -120,8 +120,9 @@ Notebooks and sample cases live in `OpenPinch/tutorials/notebooks` and
 `OpenPinch/tutorials/sample_cases`, with discovery and copying available through
 `OpenPinch.resources`.
 
-The nineteen-notebook series progresses from first solve through multiperiod
-HPR, cogeneration, HEN synthesis, and publication workflows.
+The twenty-one-notebook series progresses from first solve through multiperiod
+HPR, cogeneration, HEN synthesis, heat pump network design, ORC and
+publication workflows.
 
 The CLI copies notebooks (`openpinch notebook`) and writes the contract JSON
 Schemas (`openpinch schema -o DIR`). Solves, validation, graph export, Excel

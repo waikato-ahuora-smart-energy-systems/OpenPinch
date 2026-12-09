@@ -52,7 +52,9 @@ Generators
 - `generate_configuration_reference.py` (`generate_configuration_reference.py`): `render_reference`,
   `DESTINATION`; writes `docs/_data/configuration-options.inc` from `configuration_options()`.
 - `generate_tutorial_coverage.py` (`generate_tutorial_coverage.py`): writes
-  `docs/_data/tutorial-coverage.csv` by introspecting the public accessors and notebook metadata.
+  `docs/_data/tutorial-coverage.csv` by introspecting the public accessors and notebook metadata (`render_manifest`),
+  and `docs/_data/tutorial-option-coverage.csv` from `KEY_OPTIONS` (`render_option_manifest`): each key option of a
+  mapped operation with the source text that shows it and the notebook that demonstrates it, or "not yet demonstrated".
 - `generate_hpr_performance_map_contract.py` (`generate_hpr_performance_map_contract.py`):
   `render_contract_resources`, `check_contract_resources`, `write_contract_resources`
   (`--check` or `--write`); owns `OpenPinch/contracts/resources/hpr_performance_map`.
@@ -149,6 +151,6 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   `tests/application/test_analysis_contracts.py`, `tests/contracts/test_hpr_performance_map.py`,
   `tests/analysis/heat_exchanger_networks/test_benchmark_performance.py` and
   `tests/analysis/heat_exchanger_networks/test_heat_exchanger_network_array_adapter.py`).
-- `generate_tutorial_coverage.py`: `tests/packaging/test_tutorial_coverage.py` compares `render_manifest` with the committed CSV.
+- `generate_tutorial_coverage.py`: `tests/packaging/test_tutorial_coverage.py` compares `render_manifest` and `render_option_manifest` with the committed CSVs, and checks that a demonstrated option's source text is in its notebook's code cells.
 - `format_repo.py` and `update_toolchain.py` have no direct test of their own beyond
   `tests/packaging/test_packaging_metadata.py` for the latter.

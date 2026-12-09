@@ -102,7 +102,13 @@ class HeatExchangerNetworkDesignView:
                 {
                     "rank": rank,
                     "method": str(outcome.task.method),
-                    "dt_cont_multiplier": float(outcome.task.dt_cont_multiplier),
+                    # The multiplier the network was designed at; a task
+                    # solving its duties again runs at it times the share.
+                    "dt_cont_multiplier": float(
+                        (getattr(network, "summary_metrics", None) or {}).get(
+                            "dt_cont_multiplier", outcome.task.dt_cont_multiplier
+                        )
+                    ),
                     "total_annual_cost": network.total_annual_cost,
                     "capital_cost": network.capital_cost,
                     "utility_cost": network.utility_cost,

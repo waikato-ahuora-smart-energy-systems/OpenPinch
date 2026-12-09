@@ -92,6 +92,18 @@ HEN Design and Publication
     levels) at Process and Site scope, replacement in a new case, and standard
     GCC and Total Site Profile plots (``base``).
 
+Heat Pump Networks and Power
+----------------------------
+
+20. ``20_heat_pump_network_design.ipynb`` -- a heat pump target written as
+    streams, a network designed with and without the heat pump, the machine
+    freed on the network against fixed, the network rated from its JSON, and
+    a heat pump drawing on ambient air, each at one multiplier, one size and
+    a bounded search (``solver``).
+21. ``21_organic_rankine_cycles.ipynb`` -- ideal (Carnot) and simulated
+    organic Rankine cycles on the surplus below the pinch, their curves, and
+    separate against shared machines over two periods (``base``).
+
 Copy the Series
 ---------------
 

@@ -107,18 +107,6 @@ def test_manifest_exactly_matches_live_public_inventory() -> None:
         "problem.target.brayton_refrigeration",
         "batch.target.brayton_heat_pump",
         "batch.target.brayton_refrigeration",
-        "problem.target.carnot_orc",
-        "problem.target.all_periods.carnot_orc",
-        "batch.target.carnot_orc",
-        "batch.target.all_periods.carnot_orc",
-        "problem.target.organic_rankine_cycle",
-        "problem.target.all_periods.organic_rankine_cycle",
-        "batch.target.organic_rankine_cycle",
-        "batch.target.all_periods.organic_rankine_cycle",
-        "problem.plot.grand_composite_curve_with_orc",
-        "problem.plot.net_load_profiles_with_orc",
-        # A step of heat pump network design, which no notebook owns yet.
-        "PinchProblem.with_heat_pump_streams",
     }
     documented_replays = {
         row["operation"]
@@ -198,6 +186,49 @@ def test_committed_manifest_matches_generator_output() -> None:
     from scripts.generate_tutorial_coverage import render_manifest
 
     assert MANIFEST.read_text(encoding="utf-8") == render_manifest()
+
+
+OPTION_MANIFEST = ROOT / "docs" / "_data" / "tutorial-option-coverage.csv"
+
+
+def test_committed_option_manifest_matches_generator_output() -> None:
+    from scripts.generate_tutorial_coverage import render_option_manifest
+
+    assert OPTION_MANIFEST.read_text(encoding="utf-8") == render_option_manifest()
+
+
+def _option_rows() -> list[dict[str, str]]:
+    with OPTION_MANIFEST.open(newline="", encoding="utf-8") as stream:
+        return list(csv.DictReader(stream))
+
+
+def _code_source(notebook: str) -> str:
+    """A notebook's code cells, joined: Markdown mentions do not count."""
+    import json
+
+    path = ROOT / "OpenPinch" / "tutorials" / "notebooks" / notebook
+    cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
+    return "\n".join(
+        "".join(cell["source"]) for cell in cells if cell["cell_type"] == "code"
+    )
+
+
+def test_rtd_option_summary_matches_the_option_manifest() -> None:
+    summary = (ROOT / "docs" / "examples" / "tutorial-coverage-map.rst").read_text(
+        encoding="utf-8"
+    )
+    rows = _option_rows()
+    shown = sum(row["coverage_status"] == "demonstrated" for row in rows)
+
+    assert f"**{shown}/{len(rows)} key options are demonstrated**" in summary
+
+
+def test_a_demonstrated_option_is_in_its_notebooks_code() -> None:
+    operations = {row["operation"] for row in _rows()}
+    for row in _option_rows():
+        assert row["operation"] in operations, row
+        if row["coverage_status"] == "demonstrated":
+            assert row["source_text"] in _code_source(row["primary_tutorial"]), row
 
 
 def test_observation_operations_are_not_explicit_execution() -> None:
