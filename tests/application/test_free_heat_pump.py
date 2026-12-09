@@ -392,6 +392,109 @@ def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
     assert kept == (run, view)
 
 
+def test_a_segmented_condenser_moves_segment_by_segment():
+    # A vapour compression condenser holds its temperatures and heat flow
+    # on its segments alone: each segment shifts with the condensing
+    # temperature and the segments scale together to the cycle's duty
+    # (Codex review of #720).
+    from OpenPinch.application.workflows.heat_pump_design import HeatPumpDesignCase
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignPoint,
+        HeatPumpPerformance,
+    )
+    from OpenPinch.domain.heat_exchanger_network import NetworkHeatPump
+
+    def degc(value):
+        return {"value": value, "unit": "degC"}
+
+    mark = {"machine": "HP", "placement": "process"}
+    segments = [
+        {"t_supply": 224.75, "t_target": 196.3, "heat_flow": 5.7},
+        {"t_supply": 196.3, "t_target": 174.76, "heat_flow": 4.67},
+        {"t_supply": 174.76, "t_target": 174.75, "heat_flow": 177.1},
+    ]
+    utility = {"heat_flow": None}
+    case = PinchProblem(
+        source={
+            "streams": [
+                {
+                    "zone": "Plant",
+                    "name": "V",
+                    "segments": segments,
+                    "heat_pump": mark | {"role": "condenser"},
+                },
+                {
+                    "zone": "Plant",
+                    "name": "E",
+                    "t_supply": degc(40.0),
+                    "t_target": degc(40.01),
+                    "heat_flow": {"value": 50.0, "unit": "kW"},
+                    "heat_pump": mark | {"role": "evaporator"},
+                },
+                {
+                    "zone": "Plant",
+                    "name": "C",
+                    "t_supply": degc(160.0),
+                    "t_target": degc(190.0),
+                    "heat_flow": {"value": 150.0, "unit": "kW"},
+                },
+            ],
+            "utilities": [
+                utility
+                | {"name": "HU", "type": "Hot", "t_supply": degc(260.0)}
+                | {"t_target": degc(259.0)},
+                utility
+                | {"name": "CU", "type": "Cold", "t_supply": degc(20.0)}
+                | {"t_target": degc(25.0)},
+            ],
+        },
+        project_name="segmented",
+    )
+    duty = 5.7 + 4.67 + 177.1
+    record = NetworkHeatPump(
+        machine="HP",
+        cycle="Cascade vapour compression",
+        condenser_duty=duty,
+        evaporator_duty=50.0,
+        work=duty - 50.0,
+        cop=duty / (duty - 50.0),
+        electricity_cost=1000.0,
+        capital_cost=2000.0,
+        annual_capital_cost=200.0,
+    )
+    run = HeatPumpDesignCase(multiplier=1.0, target=None, case=case, record=record)
+
+    def point(condensing, evaporating):
+        return HeatPumpDesignPoint(
+            cycle="Cascade vapour compression",
+            condensers=(HeatPumpDesignLevel(temperature=condensing, duty=duty),),
+            evaporators=(HeatPumpDesignLevel(temperature=evaporating, duty=50.0),),
+        )
+
+    performance = HeatPumpPerformance(
+        work=120.0,
+        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=0.9 * duty),),
+        evaporators=(HeatPumpDesignLevel(temperature=42.0, duty=0.9 * duty - 120.0),),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+
+    moved = run_at_point(run, point(174.75, 40.0), point(177.75, 42.0), performance)
+
+    def value(quantity) -> float:
+        # A segment's quantities may be bare numbers in the default units.
+        return quantity["value"] if isinstance(quantity, dict) else quantity
+
+    condenser = _marked(moved.case)["condenser"]
+    assert condenser["heat_flow"] is None
+    for given, part in zip(segments, condenser["segments"], strict=True):
+        assert value(part["t_supply"]) == pytest.approx(given["t_supply"] + 3.0)
+        assert value(part["t_target"]) == pytest.approx(given["t_target"] + 3.0)
+        assert value(part["heat_flow"]) == pytest.approx(
+            given["heat_flow"] * 0.9, rel=1e-9
+        )
+
+
 def _solvers_available() -> bool:
     """HiGHS for the heuristic pinch design, Ipopt for evolution."""
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend

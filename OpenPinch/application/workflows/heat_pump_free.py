@@ -290,11 +290,17 @@ def run_at_point(
             if (record.get("heat_pump") or {}).get("machine") == machine
             and record["heat_pump"].get("role") == role
         ]
-        scale = duty / sum(_kw(record["heat_flow"]) for record in records)
+        # A segmented stream may hold its heat flow on its segments alone.
+        scale = duty / sum(
+            _kw(part["heat_flow"])
+            for record in records
+            for part in (record.get("segments") or (record,))
+        )
         for record in records:
             for part in (record, *(record.get("segments") or ())):
                 for end in ("t_supply", "t_target"):
-                    part[end] = _mapped(part[end], lambda value: value + shift)
+                    if part.get(end) is not None:
+                        part[end] = _mapped(part[end], lambda value: value + shift)
                 if part.get("heat_flow") is not None:
                     part["heat_flow"] = _mapped(
                         part["heat_flow"], lambda value: value * scale
@@ -338,13 +344,20 @@ def _move(start_levels, point_levels) -> float:
 
 
 def _kw(flow) -> float:
+    """A heat flow in kW: a bare number (a segment's, in the default kW)
+    or a quantity in kW."""
+    if not isinstance(flow, dict):
+        return float(flow)
     if flow.get("unit") != "kW":
         raise ValueError(f"A heat pump stream's heat flow is in {flow.get('unit')!r}.")
     return float(flow["value"])
 
 
-def _mapped(quantity: dict, function) -> dict:
-    """``quantity`` (``value`` or per-period ``values``) mapped by ``function``."""
+def _mapped(quantity, function):
+    """``quantity`` (a bare number, or ``value`` or per-period ``values``)
+    mapped by ``function``."""
+    if not isinstance(quantity, dict):
+        return function(float(quantity))
     if "values" in quantity:
         return {**quantity, "values": [function(value) for value in quantity["values"]]}
     return {**quantity, "value": function(quantity["value"])}
