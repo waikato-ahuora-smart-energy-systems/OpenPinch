@@ -21,7 +21,11 @@ from ...analysis.heat_exchanger_networks.solver.arrays import (
     heat_pump_stream_machines,
     heat_pump_stream_roles,
 )
-from ...analysis.heat_pumps.design_point import design_point, evaluate_design_point
+from ...analysis.heat_pumps.design_point import (
+    design_point,
+    evaluate_design_point,
+    period_points,
+)
 from ...analysis.heat_pumps.outer_loop import (
     FixedSolve,
     OuterLoopOutcome,
@@ -29,6 +33,7 @@ from ...analysis.heat_pumps.outer_loop import (
     run_outer_loop,
 )
 from ...contracts.hpr_design_point import HeatPumpDesignLevel
+from ...domain.configuration import Configuration
 from ...domain.enums import HeatExchangerKind
 from ...domain.heat_exchanger_network import FreeHeatPumpRecord
 from .._problem.arguments import temporary_zone_configuration
@@ -90,14 +95,22 @@ def evaluated(point):
 
 def freeable(run: HeatPumpDesignCase) -> bool:
     """Whether the loop can free ``run``'s machine: a heat pump with one
-    condenser and one evaporator, on a case of one period (plan row 6.8).
-    The air its evaporator draws on, if any, is freed with it."""
+    condenser and one evaporator; over several periods, one that runs in
+    each (plan row 6.8: it moves at its own point in each period; a period
+    it is off in is not modelled yet). The air its evaporator draws on, if
+    any, is freed with it."""
     point = design_point(run.target)
     return (
         point.duty == "heat_pump"
         and len(point.condensers) == 1
         and len(point.evaporators) == 1
-        and len(run.case.period_ids) <= 1
+        and (
+            len(run.case.period_ids) <= 1
+            or all(
+                _duty(one.condensers) > 0.0 and len(one.condensers) == 1
+                for one in period_points(run.target)
+            )
+        )
     )
 
 
@@ -153,7 +166,13 @@ def free_heat_pump(
             stacklevel=2,
         )
         return run, view, None
-    start = design_point(run.target)
+    # A machine shared over periods starts at its target's point in each
+    # (plan row 6.8, per-period temperatures).
+    start = (
+        period_points(run.target)
+        if len(run.case.period_ids) > 1
+        else design_point(run.target)
+    )
 
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = run_at_point(run, start, point, performance)
@@ -233,8 +252,9 @@ def free_heat_pump(
                     capital_price=record.annual_capital_cost / record.condenser_duty,
                     air=air_box,
                     # Each running period draws at least the turndown share
-                    # of the one machine (HPR_TURNDOWN_DUTY).
-                    turndown=(float(root.config.hpr.turndown_duty) if shared else 0.0),
+                    # of the one machine (HPR_TURNDOWN_DUTY), as its target
+                    # was designed and operated under.
+                    turndown=_turndown(points[0]) if shared else 0.0,
                 )
         except ValueError as error:
             # The model refuses to move the machine on this network (one of
@@ -293,8 +313,8 @@ def free_heat_pump(
     kept_run, kept_view = outcome.network
     # The machine kept records where the loop moved it from and to.
     free = FreeHeatPumpRecord(
-        start=start.model_dump(mode="json"),
-        point=outcome.point.model_dump(mode="json"),
+        start=_point_json(start),
+        point=_point_json(outcome.point),
         passes=outcome.passes,
         converged=outcome.converged,
     )
@@ -408,6 +428,20 @@ def run_at_point(
             _period_shares(run.case, len(performances)),
         ),
     )
+
+
+def _point_json(point) -> dict:
+    """A design point's JSON form, or ``{"periods": [...]}`` with one per
+    period for a machine shared over periods."""
+    if isinstance(point, tuple):
+        return {"periods": [one.model_dump(mode="json") for one in point]}
+    return point.model_dump(mode="json")
+
+
+def _turndown(point) -> float:
+    """The turndown share of capacity (``HPR_TURNDOWN_DUTY``) the machine
+    at ``point`` was targeted under: its options', else the default."""
+    return float(Configuration.from_options(point.options).hpr.turndown_duty)
 
 
 def _solved_point(point, performance, condenser, evaporator, air):

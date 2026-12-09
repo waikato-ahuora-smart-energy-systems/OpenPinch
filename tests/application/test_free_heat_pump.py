@@ -637,6 +637,14 @@ def _shared_run():
     )
 
 
+def test_a_shared_machine_running_in_every_period_can_be_freed():
+    # Plan row 6.8: a machine shared over periods is freed at its own
+    # point in each period it runs in.
+    from OpenPinch.application.workflows.heat_pump_free import freeable
+
+    assert freeable(_shared_run())
+
+
 def test_a_shared_machine_moves_period_by_period():
     # Plan row 6.8, per-period temperatures: the condenser moves 2 K up in
     # the base period alone and every period runs at 0.9 of its duty. Each
@@ -900,6 +908,66 @@ def test_a_free_carnot_machine_converges_no_dearer_than_its_fixed_one():
         outcome.cost, rel=1e-9
     )
     assert outcome.cost <= today * (1.0 + 1e-9)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _solvers_available()", reason="needs highs and ipopt")
+def test_a_shared_machine_moves_at_its_own_point_in_each_period():
+    # Plan row 6.8, per-period temperatures (user, 2026-12-10). The crude
+    # preheat train's machine shared over turndown, base and peak, freed on
+    # the topology evolution adopts here (given, with heaters on the
+    # condenser's sinks and a cooler on the evaporator's source for room):
+    # each period's point moves on its own, one size covers the largest
+    # duty, and the network kept is no dearer than the target's.
+    from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
+        ranked_networks,
+    )
+    from OpenPinch.analysis.heat_pumps.design_point import period_points
+    from OpenPinch.application.workflows.heat_pump_free import free_heat_pump
+
+    run = _shared_run()
+    start = period_points(run.target)
+    residue = "Atmospheric residue pumparound"
+    desalted = "Desalted crude to preheat train"
+    feed, kerosene = "Crude charge heater feed", "Kerosene side-draw preheat"
+    diesel = "Diesel pumparound return"
+    view = run.case.design.optimise_duties(
+        {
+            "recovery": [
+                ("HP_H1", kerosene, 1),
+                ("HP_H1", feed, 2),
+                ("Atmospheric residue rundown", kerosene, 2),
+                (residue, feed, 3),
+                (diesel, kerosene, 3),
+                (residue, desalted, 4),
+                (diesel, desalted, 4),
+                (residue, "HP_C1", 5),
+            ],
+            "heaters": [desalted, feed, kerosene],
+            "coolers": ["Overhead reflux trim cooler", diesel, residue],
+        },
+        objective="cost",
+    )
+    today = ranked_networks(view.result)[0].network.total_annual_cost
+
+    freed, _view, outcome = free_heat_pump(
+        run,
+        view,
+        arguments={
+            "options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_PASSES": 20}
+        },
+    )
+
+    periods = freed.record.free.point["periods"]
+    moves = [
+        period["condensers"][0]["temperature"] - one.condensers[0].temperature
+        for period, one in zip(periods, start, strict=True)
+    ]
+    assert max(moves) - min(moves) > 1.0
+    assert outcome.cost <= (today + run.record.annual_cost) * (1.0 + 1e-9)
+    assert freed.record.condenser_duty == pytest.approx(
+        max(period["condensers"][0]["duty"] for period in periods), rel=1e-6
+    )
 
 
 @pytest.mark.solver

@@ -604,9 +604,19 @@ full-load Carnot machine drawing 374 kW of air at -6 degC settles at
 10 degC evaporating and 92 degC condensing, drawing 475 kW, and its network
 falls from 395,951 to 335,567 $/y in 17 passes.
 
+A machine shared over several periods moves at its own point in each:
+every period's temperatures and duty are free, one installed size covers
+the largest duty, and each period it runs in draws at least its target's
+``HPR_TURNDOWN_DUTY`` share of that size. ``free.start`` and
+``free.point`` then hold ``{"periods": [...]}``, a point per period. On the
+crude preheat train's machine the evaporators rise from -6 to 33-39 degC,
+the condensers move by -2, +4 and +10 K from turndown to peak, and the
+installed size falls from 1,337 to 683 kW: the network falls from 629,447
+to 455,916 $/y within 20 passes.
+
 The machine is freed on the topology evolution adopted; the search over
 topologies keeps the target's streams. A machine with more than one
-condenser or evaporator, a case of several periods, a refrigerator, a heat pump on a site's utility system, a design
+condenser or evaporator, a machine shared over periods that is off in one, a refrigerator, a heat pump on a site's utility system, a design
 without network evolution, one with an overdesign margin or with utility
 levels held in evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), and a network
 with heaters or coolers between stages or one whose heat pump streams may
