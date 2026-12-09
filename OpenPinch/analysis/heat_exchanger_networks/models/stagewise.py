@@ -245,4 +245,4 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         return _verification.verify(self)
 
 
-__all__ = ["FreeStream", "StageWiseModel"]
+__all__ = ["StageWiseModel"]

@@ -13,8 +13,10 @@ import numpy as np
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
+from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
     FreeStream,
+)
+from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
     StageWiseModel,
 )
 from OpenPinch.analysis.heat_exchanger_networks.solver import backend
