@@ -9,7 +9,11 @@ import pytest
 
 from OpenPinch import PinchProblem
 from OpenPinch.application._problem.accessors.target import TargetAccessor
-from OpenPinch.contracts.hpr import HPRTopologyIdentifier
+from OpenPinch.contracts.hpr import (
+    HprLevels,
+    HprSearchLimits,
+    HPRTopologyIdentifier,
+)
 from OpenPinch.contracts.hpr_fluid_set_runs import HprFluidSetRunsResult
 from OpenPinch.contracts.hpr_refrigerant_screen import HprRefrigerantScreenResult
 from OpenPinch.domain.value import Value
@@ -317,6 +321,21 @@ def test_a_sweep_keeps_the_other_arguments(calls):
 
     assert all(call["load_fraction"] == 0.25 for call in calls)
     assert all(call["maximum_evaluations"] == 20 for call in calls)
+
+
+def test_a_sweep_takes_typed_load_levels_and_search(calls):
+    runs = PinchProblem().target.vapour_compression_heat_pump(
+        refrigerants=_screen(),
+        load={"fraction": 0.25},
+        levels=HprLevels(condensers=1, evaporators=1),
+        search=HprSearchLimits.screening(),
+    )
+
+    assert {run.method for run in runs.runs} == {
+        HPRTopologyIdentifier.SINGLE_STAGE_VAPOUR_COMPRESSION
+    }
+    assert all(call["load_fraction"] == 0.25 for call in calls)
+    assert all(call["maximum_evaluations"] == 50 for call in calls)
 
 
 def test_a_real_screen_runs_through_the_coolprop_target():

@@ -382,3 +382,27 @@ def test_each_named_method_takes_load_levels_and_search_typed(monkeypatch, metho
     )
 
     assert call == GOLDEN[method]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"load": {"fraction": 0.5}, "load_duty": 10.0}, "load, or load_duty"),
+        (
+            {"levels": HprLevels(condensers=1), "evaporators": 1},
+            "levels, or evaporators",
+        ),
+        (
+            {"search": HprSearchLimits.screening(), "maximum_restarts": 0},
+            "search, or maximum_restarts",
+        ),
+    ],
+)
+def test_a_typed_argument_with_its_flat_ones_is_refused(
+    monkeypatch, arguments, message
+):
+    with pytest.raises(ValueError, match=message):
+        _captured(
+            monkeypatch,
+            lambda problem: problem.target.carnot_heat_pump(**arguments),
+        )

@@ -282,6 +282,20 @@ def _legacy_load(load_fraction, load_duty, period_loads):
     return HprLoad(fraction=load_fraction, duty=load_duty, period_loads=period_loads)
 
 
+# Each flat heat pump argument: the typed argument and field that hold it.
+_FLAT_HPR_FIELDS = {
+    "load_fraction": ("load", "fraction"),
+    "load_duty": ("load", "duty"),
+    "period_loads": ("load", "period_loads"),
+    "condensers": ("levels", "condensers"),
+    "evaporators": ("levels", "evaporators"),
+    "minimum_approach_temperature": ("levels", "minimum_approach_temperature"),
+    "maximum_restarts": ("search", "restarts"),
+    "maximum_iterations": ("search", "iterations"),
+    "maximum_evaluations": ("search", "evaluations"),
+}
+
+
 def _hpr_models(
     load,
     levels,
@@ -298,7 +312,32 @@ def _hpr_models(
     maximum_evaluations,
 ):
     """A named method's load, levels and search: each typed one (a model or a
-    mapping of its fields) as given, else built from its flat arguments."""
+    mapping of its fields) as given, else built from its flat arguments.
+    A typed argument given with any of its flat ones raises ``ValueError``."""
+    flat = {
+        "load": {
+            "load_fraction": load_fraction,
+            "load_duty": load_duty,
+            "period_loads": period_loads,
+        },
+        "levels": {
+            "condensers": condensers,
+            "evaporators": evaporators,
+            "minimum_approach_temperature": minimum_approach_temperature,
+        },
+        "search": {
+            "maximum_restarts": maximum_restarts,
+            "maximum_iterations": maximum_iterations,
+            "maximum_evaluations": maximum_evaluations,
+        },
+    }
+    for name, typed in (("load", load), ("levels", levels), ("search", search)):
+        given = [key for key, value in flat[name].items() if value is not None]
+        if typed is not None and given:
+            raise ValueError(
+                f"Supply {name}, or {', '.join(given)}, not both: {name} "
+                f"holds {', '.join(flat[name])}."
+            )
     if load is None:
         load = _legacy_load(load_fraction, load_duty, period_loads)
     if levels is None:
@@ -935,6 +974,19 @@ class TargetAccessor:
     ):
         """Run ``surface`` once per fluid set the screened refrigerants propose."""
         arguments = {k: v for k, v in arguments.items() if k != "self"}
+        # Typed load, levels and search run as their flat arguments.
+        load, levels, search = _hpr_models(
+            arguments.pop("load"),
+            arguments.pop("levels"),
+            arguments.pop("search"),
+            **{key: arguments.pop(key) for key in _FLAT_HPR_FIELDS},
+        )
+        load = None if load is None else HprLoad.model_validate(load)
+        levels = HprLevels.model_validate(levels)
+        search = HprSearchLimits.model_validate(search)
+        for key, (model, field) in _FLAT_HPR_FIELDS.items():
+            source = {"load": load, "levels": levels, "search": search}[model]
+            arguments[key] = None if source is None else getattr(source, field)
         if arguments.get("mvr_fluids") is not None:
             raise ValueError(
                 "mvr_fluids names the vapour compression fluids, which the "
