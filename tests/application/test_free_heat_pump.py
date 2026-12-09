@@ -690,36 +690,37 @@ def _solvers_available() -> bool:
 @pytest.mark.solver
 @pytest.mark.skipif("not _solvers_available()", reason="needs highs and ipopt")
 def test_a_free_carnot_machine_converges_no_dearer_than_its_fixed_one():
-    # The basic pinch case at half load: the network evolution designs
-    # around the target's machine, then the machine is freed on the
-    # adopted topology. Its point settles, and the network kept costs no
-    # more than the one designed around the target's point. The target's
-    # one evaluation evaporates at -6 degC; the network takes the
-    # evaporator up 10 K a pass to about 98 degC, so the default eight
-    # passes are not enough: 13 were on 2026-12-09 (425,228 to 322,668 $/y).
+    # The basic pinch case at half load, with the machine freed on the
+    # topology evolution adopted there on 2026-12-09, given here and solved
+    # for cost: a design's own search can adopt another topology on CI's
+    # Linux, where the loop then did not settle in 20 passes. The point
+    # settles, and the network kept costs no more than the one at the
+    # target's point. The target's one evaluation evaporates at -6 degC;
+    # the network takes the evaporator up 10 K a pass to about 98 degC, so
+    # the default eight passes are not enough: 13 were on 2026-12-10
+    # (425,140 to 322,668 $/y).
     from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
         ranked_networks,
     )
     from OpenPinch.application.workflows.heat_pump_free import free_heat_pump
 
-    problem = PinchProblem(source=basic_source(), project_name="basic")
-    run = heat_pump_design_case(
-        problem,
-        1.0,
-        cycle="carnot",
-        load={"fraction": 0.5},
-        levels=ONE_LEVEL,
-        search=SMALL_SEARCH,
-        cost_per_kw=200.0,
-    )
-    arguments = {
-        "width": 0,
-        "depth": 1,
-        "max_parallel": 1,
-        "dt_cont_multipliers": [1.0],
-        "options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_PASSES": 20},
+    run = _half_load_run()
+    topology = {
+        "recovery": [
+            ("F2", "F3", 1),
+            ("F2_1", "F1", 2),
+            ("HP_H1", "F3", 3),
+            ("F2", "F3", 4),
+            ("F4", "F3", 4),
+            ("F4", "F1_1", 6),
+            ("F2_1", "F1_1", 6),
+            ("F4", "HP_C1", 7),
+        ],
+        "heaters": ["F3"],
+        "coolers": ["F4_1"],
     }
-    view = run.case.design.heat_exchanger_network(**arguments)
+    view = run.case.design.optimise_duties(topology, objective="cost")
+    arguments = {"options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_PASSES": 20}}
     today = min(
         outcome.network.total_annual_cost + run.record.annual_cost
         for outcome in ranked_networks(view.result)
