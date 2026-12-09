@@ -194,7 +194,7 @@ def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
     from OpenPinch.application.workflows import heat_pump_free
 
     run = _half_load_run()
-    network = SimpleNamespace(total_annual_cost=1000.0)
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
     view = SimpleNamespace(result=None)
     monkeypatch.setattr(
         heat_pump_free,
@@ -254,6 +254,68 @@ def test_a_design_with_an_overdesign_margin_keeps_its_machine_fixed():
         )
 
     assert kept == (run, view)
+
+
+def test_the_loop_frees_the_cheapest_network_within_the_exchanger_cap(monkeypatch):
+    # The cheapest network puts three exchangers on the condenser, over
+    # HENS_HEAT_PUMP_STREAM_EXCHANGERS (2), and the ranking leaves it out:
+    # the loop frees the cheapest network that keeps the cap (Codex review
+    # of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    def network(cost, sinks):
+        return SimpleNamespace(
+            total_annual_cost=cost,
+            exchangers=[
+                SimpleNamespace(
+                    source_stream="Plant.HP_H1",
+                    sink_stream=sink,
+                    period_states=[SimpleNamespace(duty=10.0)],
+                )
+                for sink in sinks
+            ],
+        )
+
+    crowded = network(900.0, ["Plant.F1", "Plant.F3", "Plant.F1_1"])
+    eligible = network(1000.0, ["Plant.F3"])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=n) for n in (crowded, eligible)],
+    )
+    freed = []
+
+    def free_point(problem, topology, **kwargs):
+        freed.append(topology)
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    run = _half_load_run()
+
+    _run, _view, outcome = heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert freed == [eligible]
+    assert outcome.cost == 1000.0 + run.record.annual_cost
+
+
+def test_a_point_with_no_lift_is_not_a_heat_pump():
+    # A Carnot machine condensing where it evaporates does no work: the
+    # loop's evaluator refuses the point, as it does one the cycle cannot
+    # solve, so the step is refused (Codex review of #720).
+    from OpenPinch.application.workflows.heat_pump_free import evaluated
+
+    level = HeatPumpDesignLevel(temperature=100.0, duty=100.0)
+    point = design_point(_half_load_run().target).model_copy(
+        update={"condensers": (level,), "evaporators": (level,)}
+    )
+
+    with pytest.raises(ValueError, match="no work"):
+        evaluated(point)
 
 
 def test_a_machine_with_two_condensers_keeps_its_streams_fixed():

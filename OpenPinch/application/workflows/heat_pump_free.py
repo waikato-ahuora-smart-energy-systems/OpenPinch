@@ -28,9 +28,13 @@ from ...analysis.heat_pumps.outer_loop import (
 from ...contracts.hpr_design_point import HeatPumpDesignLevel
 from .._problem.arguments import temporary_zone_configuration
 from .case_derivation import heat_pump_stream_records
-from .heat_pump_design import HeatPumpDesignCase
+from .heat_pump_design import (
+    HeatPumpDesignCase,
+    _most_exchangers,
+    capped_heat_pump_streams,
+)
 
-__all__ = ["design_hens", "free_heat_pump", "freeable", "run_at_point"]
+__all__ = ["design_hens", "evaluated", "free_heat_pump", "freeable", "run_at_point"]
 
 # The design's arguments that set its configuration
 # (``design.heat_exchanger_network``'s ``_arguments``).
@@ -69,6 +73,16 @@ def design_hens(case, arguments):
 _LEAST_EVAPORATOR_SCALE = 1e-3
 
 
+def evaluated(point):
+    """The machine at ``point`` (``evaluate_design_point``); ``ValueError``
+    when it does no work there, a lift of zero, which is no heat pump and
+    which its record cannot price per kW of work."""
+    performance = evaluate_design_point(point)
+    if not performance.work > 0.0:
+        raise ValueError("The machine does no work at this design point.")
+    return performance
+
+
 def freeable(run: HeatPumpDesignCase) -> bool:
     """Whether the loop can free ``run``'s machine: a heat pump with one
     condenser and one evaporator, drawing on no ambient air (plan row
@@ -85,18 +99,22 @@ def freeable(run: HeatPumpDesignCase) -> bool:
 
 def free_heat_pump(
     run: HeatPumpDesignCase, view, *, arguments
-) -> tuple[HeatPumpDesignCase, object, OuterLoopOutcome]:
-    """``run``'s machine freed on the topology of ``view``'s best network.
+) -> tuple[HeatPumpDesignCase, object, OuterLoopOutcome | None]:
+    """``run``'s machine freed on the topology of ``view``'s best network
+    within the cap on exchangers per heat pump stream
+    (``HENS_HEAT_PUMP_STREAM_EXCHANGERS``, as the ranking applies it).
 
     ``view`` is the design of ``run.case`` at ``run.multiplier`` with
     ``arguments`` (``design.heat_exchanger_network``'s keywords), whose
     configuration's ``HENS_HEAT_PUMP_*`` keys set the loop. Each
     pass solves that topology with the machine's condenser and evaporator
-    free (``free_stream_point``), and each point it reaches is checked by
-    optimising the topology's duties for cost on the case at that point
+    free (``free_heat_pump_point``), and each point it reaches is checked
+    by optimising the topology's duties for cost on the case at that point
     (``run_at_point``), at the approach the design held. The first
-    incumbent is ``view``'s best network with ``run``'s machine; the run
-    and view returned are those of the network kept, with the outcome.
+    incumbent is that network with ``run``'s machine; the run and view
+    returned are those of the network kept, with the outcome. With no
+    network within the cap, ``run`` and ``view`` are returned with no
+    outcome.
     """
     configuration = _configuration(run.case, arguments)
     hens = run.case.design._effective_hens(configuration)
@@ -107,7 +125,17 @@ def free_heat_pump(
         tolerance_temperature=float(hens.heat_pump_tolerance_temperature),
         tolerance_size=float(hens.heat_pump_tolerance_size),
     )
-    topology = ranked_networks(view.result)[0].network
+    # The cheapest network the ranking keeps: one within the cap on
+    # exchangers per heat pump stream (HENS_HEAT_PUMP_STREAM_EXCHANGERS).
+    capped = capped_heat_pump_streams(run.case)
+    eligible = [
+        outcome.network
+        for outcome in ranked_networks(view.result)
+        if _most_exchangers(outcome.network, capped) <= hens.heat_pump_stream_exchangers
+    ]
+    if not eligible:
+        return run, view, None
+    topology = eligible[0]
     start = design_point(run.target)
 
     def solve_free(point, performance, model, temperature_range, size_range):
@@ -212,7 +240,7 @@ def free_heat_pump(
             network=(run, view),
             cost=topology.total_annual_cost + run.record.annual_cost,
         ),
-        evaluate=evaluate_design_point,
+        evaluate=evaluated,
         solve_free=solve_free,
         solve_fixed=solve_fixed,
         settings=settings,
