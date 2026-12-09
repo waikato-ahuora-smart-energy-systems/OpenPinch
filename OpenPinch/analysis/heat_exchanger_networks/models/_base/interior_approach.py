@@ -20,6 +20,7 @@ from functools import partial
 import numpy as np
 
 from ...solver.arrays import pair_minimum_approach
+from .._stagewise import free_streams as _free
 from . import piecewise as _piecewise
 from .values import _solver_value
 
@@ -104,9 +105,15 @@ def _add_interior_approach_cuts(owner, M_ij_period) -> bool:
             if side == "hot"
             else (owner.T_c_in_period[n][index], owner.T_c_out_period[n][index])
         )
-        return profile_from_solver_arrays(
-            owner.solver_arrays, side=side, parent_index=index, period_index=n
-        ).clipped(*ends)
+        if not _free.is_free(owner, side, index):
+            return profile_from_solver_arrays(
+                owner.solver_arrays, side=side, parent_index=index, period_index=n
+            ).clipped(*ends)
+        # A free stream's profile where the solution moved it.
+        shift = _free.solved_shift(owner, side, n, index)
+        return _free.profile(owner, side, n, index).clipped(
+            ends[0] + shift, ends[1] + shift
+        )
 
     # Without integers a cut holds whatever the branch does next: one whose
     # boundary has left the branch and still binds is released first.
@@ -163,7 +170,9 @@ def _add_interior_approach_cuts(owner, M_ij_period) -> bool:
                                 j,
                                 k,
                                 "hot",
-                                boundary,
+                                # In the stream's given frame: the cut moves
+                                # with a free stream's shift.
+                                boundary - _free.solved_shift(owner, "hot", n, i),
                                 approach,
                             )
                     for boundary in (float(t) for t in cold.temperatures_in[1:]):
@@ -190,7 +199,7 @@ def _add_interior_approach_cuts(owner, M_ij_period) -> bool:
                                 j,
                                 k,
                                 "cold",
-                                boundary,
+                                boundary - _free.solved_shift(owner, "cold", n, j),
                                 approach,
                             )
     return added
@@ -211,6 +220,7 @@ def _release_cuts_off_their_boundary(owner) -> bool:
             continue
         n, i, j, k, side, _rounded = key
         boundary, approach = owner._interior_cuts[key]
+        boundary += _free.solved_shift(owner, side, n, i if side == "hot" else j)
         h_in, h_out, c_in, c_out = (value(t) for t in _branch_ends(owner, n, i, j, k))
         if side == "hot":
             ends = (h_out, h_in)
@@ -254,7 +264,9 @@ def replay_interior_cuts(target, source) -> None:
 def _cut(
     owner, M_ij_period, n, i, j, k, side: str, boundary: float, approach: float
 ) -> bool:
-    """Add the linear cut for one match, stage and segment boundary, once."""
+    """Add the linear cut for one match, stage and segment boundary, once.
+    ``boundary`` is in its stream's given frame; on a free stream that
+    shifts the cut holds the boundary plus the shift variable."""
 
     key = (n, i, j, k, side, round(boundary, 9))
     if key in owner._interior_cuts:
@@ -271,6 +283,9 @@ def _cut(
     m = owner.m
     big = M_ij_period[n][i][j]
     h_in, h_out, c_in, c_out = _branch_ends(owner, n, i, j, k)
+    index = i if side == "hot" else j
+    if _free.shifts(owner, side, index):
+        boundary = boundary + _free.shift(owner, side, n, index)
     gap = boundary - c_out if side == "hot" else h_out - boundary
     if not owner.integers:
         # The stage crossed with the boundary inside the branch; the cut
@@ -280,12 +295,11 @@ def _cut(
             gap >= approach - big * (1 - owner.z[i][j][k])
         )
         return True
-    if side == "hot":
-        ends = (h_in, h_out)
-        span = abs(owner.T_h_in_period[n][i] - owner.T_h_out_period[n][i]) + 1.0
-    else:
-        ends = (c_out, c_in)
-        span = abs(owner.T_c_out_period[n][j] - owner.T_c_in_period[n][j]) + 1.0
+    # The stream's temperature range, over its box when it shifts.
+    span = (
+        _free.hottest(owner, side, n, index) - _free.coldest(owner, side, n, index)
+    ) + 1.0
+    ends = (h_in, h_out) if side == "hot" else (c_out, c_in)
     # 1 when the branch end is at or above the boundary: the boundary is
     # inside the branch when its upper end is above and its lower end not.
     flags = []

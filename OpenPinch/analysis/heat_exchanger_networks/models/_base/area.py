@@ -60,8 +60,11 @@ def _apply_segment_recovery_areas(model, q_r) -> None:
         branch_fractions,
         branch_profile,
         duty_aligned_area_contributions,
-        profile_from_solver_arrays,
     )
+
+    # Imported here: free_streams reaches this module through the staged
+    # utilities.
+    from .._stagewise import free_streams as _free
 
     contribution_grid = [
         [
@@ -80,19 +83,10 @@ def _apply_segment_recovery_areas(model, q_r) -> None:
     for n in range(model.N_periods):
         period = str(model.period_ids[n])
         for i in range(model.I):
-            hot_profile = profile_from_solver_arrays(
-                model.solver_arrays,
-                side="hot",
-                parent_index=i,
-                period_index=n,
-            )
+            # A free stream's profile where the solution moved it.
+            hot_profile = _free.profile(model, "hot", n, i)
             for j in range(model.J):
-                cold_profile = profile_from_solver_arrays(
-                    model.solver_arrays,
-                    side="cold",
-                    parent_index=j,
-                    period_index=n,
-                )
+                cold_profile = _free.profile(model, "cold", n, j)
                 if len(hot_profile.duties) == len(cold_profile.duties) == 1:
                     for k in range(model.S):
                         area_grid[n][i][j][k] = model.area_r_by_period[n][i][j][k]
@@ -474,26 +468,14 @@ def _segment_exact_dqda(
     from ...solver.piecewise import (
         branch_profile,
         duty_aligned_area_contributions,
-        profile_from_solver_arrays,
     )
+    from .._stagewise import free_streams as _free
 
     hot_profile = branch_profile(
-        profile_from_solver_arrays(
-            model.solver_arrays,
-            side="hot",
-            parent_index=hot_parent_index,
-            period_index=period_index,
-        ),
-        hot_share,
+        _free.profile(model, "hot", period_index, hot_parent_index), hot_share
     )
     cold_profile = branch_profile(
-        profile_from_solver_arrays(
-            model.solver_arrays,
-            side="cold",
-            parent_index=cold_parent_index,
-            period_index=period_index,
-        ),
-        cold_share,
+        _free.profile(model, "cold", period_index, cold_parent_index), cold_share
     )
     hot_start = hot_profile.heat_at_temperature(hot_inlet_temperature)
     cold_start = cold_profile.heat_at_temperature(cold_inlet_temperature)

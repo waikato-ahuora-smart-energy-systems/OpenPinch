@@ -194,6 +194,9 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
         profile_from_solver_arrays,
     )
 
+    # Imported here: free_streams reads this module's helpers.
+    from .._stagewise import free_streams as _free
+
     integer_capable = model.solver in backend.INTEGER_SOLVERS
     model.Q_coordinate_h_by_period = [
         [[None for _k in range(model.K)] for _i in range(model.I)]
@@ -230,21 +233,35 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                     )
                 )
                 model.Q_coordinate_h_by_period[n][i][k] = coordinate
+                # A free stream that shifts sits at its supply plus the shift
+                # at the inlet by definition: no mapping there.
+                if k == 0 and _free.shifts(model, "hot", i):
+                    continue
                 _register_piecewise_mapping(
                     model,
                     add_piecewise_temperature_mapping(
                         model.m,
                         coordinate,
-                        model.T_h_by_period[n][i][k],
+                        _free.unshifted(
+                            model, "hot", n, i, model.T_h_by_period[n][i][k]
+                        ),
                         profile,
                         integer_capable=integer_capable,
                         initial_segment=profile.segment_index_at_heat(initial_q),
                     ),
                 )
+            # A free stream's heat coordinates stay in its given profile's
+            # units; its scale turns them into the heat it exchanges.
             model.m.Equations(
                 [
-                    model.Q_coordinate_h_by_period[n][i][k + 1]
-                    - model.Q_coordinate_h_by_period[n][i][k]
+                    _free.scaled(
+                        model,
+                        "hot",
+                        n,
+                        i,
+                        model.Q_coordinate_h_by_period[n][i][k + 1]
+                        - model.Q_coordinate_h_by_period[n][i][k],
+                    )
                     - sum(model.Q_r_by_period[n][i][j][k] for j in range(model.J))
                     == 0.0
                     for k in range(model.S)
@@ -277,12 +294,16 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                     )
                 )
                 model.Q_coordinate_c_by_period[n][j][k] = coordinate
+                if k == model.S and _free.shifts(model, "cold", j):
+                    continue
                 _register_piecewise_mapping(
                     model,
                     add_piecewise_temperature_mapping(
                         model.m,
                         coordinate,
-                        model.T_c_by_period[n][j][k],
+                        _free.unshifted(
+                            model, "cold", n, j, model.T_c_by_period[n][j][k]
+                        ),
                         profile,
                         integer_capable=integer_capable,
                         initial_segment=profile.segment_index_at_heat(initial_q),
@@ -290,8 +311,14 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                 )
             model.m.Equations(
                 [
-                    model.Q_coordinate_c_by_period[n][j][k]
-                    - model.Q_coordinate_c_by_period[n][j][k + 1]
+                    _free.scaled(
+                        model,
+                        "cold",
+                        n,
+                        j,
+                        model.Q_coordinate_c_by_period[n][j][k]
+                        - model.Q_coordinate_c_by_period[n][j][k + 1],
+                    )
                     - sum(model.Q_r_by_period[n][i][j][k] for i in range(model.I))
                     == 0.0
                     for k in range(model.S)
@@ -539,6 +566,7 @@ def _set_piecewise_match_outlet_equations(model) -> None:
         add_piecewise_temperature_mapping,
         profile_from_solver_arrays,
     )
+    from .._stagewise import free_streams as _free
 
     integer_capable = model.solver in backend.INTEGER_SOLVERS
     model.Q_coordinate_h_out_x_by_period = [
@@ -591,14 +619,21 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                         model.Q_coordinate_h_out_x_by_period[n][i][j][k] = q_out
                         model.m.Equation(
                             model.Q_r_by_period[n][i][j][k]
-                            == model.X_by_period[n][i][j][k] * (q_out - q_in)
+                            == model.X_by_period[n][i][j][k]
+                            * _free.scaled(model, "hot", n, i, q_out - q_in)
                         )
                         _register_piecewise_mapping(
                             model,
                             add_piecewise_temperature_mapping(
                                 model.m,
                                 q_out,
-                                model.T_h_out_x_by_period[n][i][j][k],
+                                _free.unshifted(
+                                    model,
+                                    "hot",
+                                    n,
+                                    i,
+                                    model.T_h_out_x_by_period[n][i][j][k],
+                                ),
                                 hot_profile,
                                 integer_capable=integer_capable,
                                 initial_segment=hot_profile.segment_index_at_heat(
@@ -618,14 +653,21 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                         model.Q_coordinate_c_out_y_by_period[n][j][i][k] = q_out
                         model.m.Equation(
                             model.Q_r_by_period[n][i][j][k]
-                            == model.Y_by_period[n][j][i][k] * (q_out - q_in)
+                            == model.Y_by_period[n][j][i][k]
+                            * _free.scaled(model, "cold", n, j, q_out - q_in)
                         )
                         _register_piecewise_mapping(
                             model,
                             add_piecewise_temperature_mapping(
                                 model.m,
                                 q_out,
-                                model.T_c_out_y_by_period[n][j][i][k],
+                                _free.unshifted(
+                                    model,
+                                    "cold",
+                                    n,
+                                    j,
+                                    model.T_c_out_y_by_period[n][j][i][k],
+                                ),
                                 cold_profile,
                                 integer_capable=integer_capable,
                                 initial_segment=cold_profile.segment_index_at_heat(

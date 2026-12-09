@@ -98,14 +98,14 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
     owner.theta_1 = owner.theta_1_by_period[0]
     owner.theta_2 = owner.theta_2_by_period[0]
 
+    # A free stream's duty and heat capacity flowrate scale together by a
+    # variable within its box; a segmented one's heat coordinates use it.
+    _free.create_scale_variables(owner)
+    _heat_pumps.create_capacity_variables(owner)
     _piecewise._set_piecewise_stage_heat_coordinates(owner)
 
     # A values-only model keeps no constraints, so their expressions are
     # not built.
-    # A free stream's duty and heat capacity flowrate scale together by a
-    # variable within its box.
-    _free.create_scale_variables(owner)
-    _heat_pumps.create_capacity_variables(owner)
     if not owner.values_only:
         for n in range(owner.N_periods):
             owner.m.Equations(
