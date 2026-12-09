@@ -207,3 +207,30 @@ def test_a_condenser_free_to_move_lowers_the_cost():
     assert boxed.T_h_by_period[0][condenser][0].value == pytest.approx(
         fixed.T_h_in_period[0][condenser] + 10.0, abs=1e-4
     )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_condenser_free_to_grow_serves_more_of_the_cold_stream():
+    # Nothing prices the heat pump's work yet (row 6.4), so a larger
+    # condenser only saves hot utility: it grows until its approach to the
+    # cold stream limits it, at 7.5 K below 150 degC, about 531 kW.
+    fixed = _model(source=_one_condenser_case(), stages=1)
+    boxed = _model(
+        {"Plant.HP_H1": FreeStream(scale=(0.5, 2.0))},
+        source=_one_condenser_case(),
+        stages=1,
+    )
+
+    fixed.optimise(False)
+    boxed.optimise(False)
+
+    assert fixed.mSuccess == boxed.mSuccess == 1
+    assert boxed.solver_run.objective_value < fixed.solver_run.objective_value
+    condenser = boxed.solver_arrays.axis_maps["hot_process_streams"]["Plant.HP_H1"]
+    recovered = sum(
+        float(duty.value)
+        for by_cold in boxed.Q_r_by_period[0][condenser]
+        for duty in by_cold
+    )
+    assert 400.0 < recovered < 531.5

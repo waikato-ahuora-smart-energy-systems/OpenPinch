@@ -82,6 +82,46 @@ def coldest(owner, side: str, n: int, index: int) -> float:
     return min(_temperatures(owner, side, n, index))
 
 
+def create_scale_variables(owner) -> None:
+    """A scale variable per period for each free stream whose duty may
+    change, in ``free_scale_h`` and ``free_scale_c`` by period and position.
+    """
+    owner.free_scale_h = [
+        {
+            i: owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
+            for i, box in owner.free_hot.items()
+            if box.scale != (1.0, 1.0)
+        }
+        for _n in range(owner.N_periods)
+    ]
+    owner.free_scale_c = [
+        {
+            j: owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
+            for j, box in owner.free_cold.items()
+            if box.scale != (1.0, 1.0)
+        }
+        for _n in range(owner.N_periods)
+    ]
+
+
+def duty(owner, side: str, n: int, index: int):
+    """A stream's duty in period ``n``: a free stream's times its scale."""
+    given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
+    return _scaled(owner, side, n, index, given)
+
+
+def cp(owner, side: str, n: int, index: int):
+    """A stream's heat capacity flowrate in period ``n``: a free stream's
+    times its scale."""
+    given = (owner.f_h_period if side == "hot" else owner.f_c_period)[n][index]
+    return _scaled(owner, side, n, index, given)
+
+
+def _scaled(owner, side: str, n: int, index: int, given):
+    scales = (owner.free_scale_h if side == "hot" else owner.free_scale_c)[n]
+    return given * scales[index] if index in scales else given
+
+
 def supply_span(owner, n: int, i: int, j: int) -> float:
     """The widest gap between a hot and a cold stream's supply temperatures
     over their boxes."""
