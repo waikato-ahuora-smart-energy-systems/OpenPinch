@@ -303,6 +303,56 @@ def test_the_loop_frees_the_cheapest_network_within_the_exchanger_cap(monkeypatc
     assert outcome.cost == 1000.0 + run.record.annual_cost
 
 
+def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
+    # The case already holds another machine's condenser and evaporator:
+    # the loop frees the streams of the machine it was asked about (Codex
+    # review of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "heat_pump_stream_roles",
+        lambda case: {
+            "Plant.OLD_H1": "condenser",
+            "Plant.OLD_C1": "evaporator",
+            "Plant.HP_H1": "condenser",
+            "Plant.HP_C1": "evaporator",
+        },
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "heat_pump_stream_machines",
+        lambda case: {
+            "Plant.OLD_H1": "OLD",
+            "Plant.OLD_C1": "OLD",
+            "Plant.HP_H1": "HP",
+            "Plant.HP_C1": "HP",
+        },
+    )
+    freed = []
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        freed.append((condenser[0], evaporator[0]))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    heat_pump_free.free_heat_pump(
+        _half_load_run(),
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert freed == [("Plant.HP_H1", "Plant.HP_C1")]
+
+
 def test_a_point_with_no_lift_is_not_a_heat_pump():
     # A Carnot machine condensing where it evaporates does no work: the
     # loop's evaluator refuses the point, as it does one the cycle cannot

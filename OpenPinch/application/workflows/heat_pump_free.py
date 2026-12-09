@@ -17,7 +17,10 @@ from ...analysis.heat_exchanger_networks.models.free_heat_pump import (
     free_heat_pump_point,
 )
 from ...analysis.heat_exchanger_networks.results.selection import ranked_networks
-from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
+from ...analysis.heat_exchanger_networks.solver.arrays import (
+    heat_pump_stream_machines,
+    heat_pump_stream_roles,
+)
 from ...analysis.heat_pumps.design_point import design_point, evaluate_design_point
 from ...analysis.heat_pumps.outer_loop import (
     FixedSolve,
@@ -140,10 +143,16 @@ def free_heat_pump(
 
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = run_at_point(run, start, point, performance)
-        roles = heat_pump_stream_roles(moved.case)
+        record = moved.record
+        # This machine's streams alone: the case may hold another's.
+        machines = heat_pump_stream_machines(moved.case)
+        roles = {
+            key: role
+            for key, role in heat_pump_stream_roles(moved.case).items()
+            if machines.get(key) == record.machine
+        }
         (condenser,) = [key for key, role in roles.items() if role == "condenser"]
         (evaporator,) = [key for key, role in roles.items() if role == "evaporator"]
-        record = moved.record
         upper = 1.0 + size_range
         if record.load_fraction:
             # Never above the full load.

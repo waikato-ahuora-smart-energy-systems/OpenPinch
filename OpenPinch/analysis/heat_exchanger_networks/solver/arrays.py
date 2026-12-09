@@ -913,6 +913,14 @@ def heat_pump_stream_duties(
     return _marked(problem, "duty", placements)
 
 
+def heat_pump_stream_machines(
+    problem: PreparedProblem, placements: tuple[str, ...] = ("process",)
+) -> dict[str, str]:
+    """The machine each marked process stream belongs to, by its key in the
+    master zone, found as ``heat_pump_stream_roles`` finds roles."""
+    return _marked(problem, "machine", placements)
+
+
 def _marked(
     problem: PreparedProblem, attribute: str, placements: tuple[str, ...]
 ) -> dict[str, str]:
@@ -1072,6 +1080,7 @@ __all__ = [
     "PreparedSolverArrays",
     "check_forbidden_matches",
     "heat_pump_stream_keys",
+    "heat_pump_stream_machines",
     "heat_pump_stream_roles",
     "nominal_approach_temperature",
     "pair_minimum_approach",
