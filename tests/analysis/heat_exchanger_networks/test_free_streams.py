@@ -206,6 +206,11 @@ def test_a_segmented_stream_is_not_free_yet():
         _model({"Plant.HP_H1": FreeStream(shift=5.0)}, source=source, stages=1)
 
 
+def test_a_box_for_no_process_stream_is_refused():
+    with pytest.raises(ValueError, match="Plant.HP_H2 names no process stream"):
+        _model({"Plant.HP_H2": FreeStream(shift=5.0)})
+
+
 def _ipopt_available() -> bool:
     try:
         backend.require_solver_backend("ipopt-pyomo")

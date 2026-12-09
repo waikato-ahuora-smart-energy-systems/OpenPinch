@@ -26,8 +26,17 @@ class FreeStream:
 
 def index_boxes(owner) -> None:
     """Hold each free stream's box by its side and position in the arrays:
-    ``free_hot`` and ``free_cold``. A box of zero width is left out."""
+    ``free_hot`` and ``free_cold``. A box of zero width is left out; a key
+    that names no process stream raises ``ValueError``."""
     maps = owner.solver_arrays.axis_maps
+    unknown = [
+        key
+        for key in owner.free_streams
+        if key not in maps["hot_process_streams"]
+        and key not in maps["cold_process_streams"]
+    ]
+    if unknown:
+        raise ValueError(f"Free stream {unknown[0]} names no process stream.")
     moving = {
         key: box
         for key, box in owner.free_streams.items()
