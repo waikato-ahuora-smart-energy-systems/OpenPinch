@@ -390,6 +390,7 @@ def _set_source_total_cost_objective(owner) -> None:
         owner.m.Minimize(
             owner.hu_cost_total
             + owner.cu_cost_total
+            + _heat_pumps.annual_cost(owner)
             + sum(
                 owner.recovery_area_cost_filtered[k][j]
                 for k in range(owner.S)

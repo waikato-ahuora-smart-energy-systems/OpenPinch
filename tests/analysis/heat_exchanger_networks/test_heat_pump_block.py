@@ -71,7 +71,7 @@ def _machine():
     return target, case, block
 
 
-def _model(case, **kwargs) -> StageWiseModel:
+def _model(case, goal="total cost", **kwargs) -> StageWiseModel:
     return StageWiseModel(
         name="block",
         framework="ESM",
@@ -81,7 +81,7 @@ def _model(case, **kwargs) -> StageWiseModel:
         dTmin=APPROACH,
         z_restriction=None,
         min_dqda=0.0,
-        minimisation_goal="total cost",
+        minimisation_goal=goal,
         non_isothermal_model=True,
         integers=False,
         tol=1e-6,
@@ -176,6 +176,29 @@ def test_the_objective_adds_the_machines_recorded_annual_cost():
     )
     today = _model(case)
     with_block = _model(case, heat_pumps=[block])
+
+    today.optimise(False)
+    with_block.optimise(False)
+
+    assert today.mSuccess == with_block.mSuccess == 1
+    added = with_block.solver_run.objective_value - today.solver_run.objective_value
+    assert added == pytest.approx(record.annual_cost, rel=1e-6)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_the_variable_total_cost_adds_the_machine_too():
+    # The variable total cost leaves out units, not operating cost or
+    # capital that grows with size: the machine's whole annual cost is in.
+    target, case, block = _machine()
+    record = heat_pump_record(
+        target,
+        machine="HP",
+        costing=case.master_zone.config.costing,
+        cost_per_kw=COST_PER_KW,
+    )
+    today = _model(case, goal="variable total cost")
+    with_block = _model(case, goal="variable total cost", heat_pumps=[block])
 
     today.optimise(False)
     with_block.optimise(False)
