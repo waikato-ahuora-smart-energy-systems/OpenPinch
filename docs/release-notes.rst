@@ -100,6 +100,15 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A freed heat pump records how it moved (review row 10.10, plan row
+  6.7): ``NetworkHeatPump.free`` holds the design point the loop started
+  at (the target's) and the one it ended at, each a ``HeatPumpDesignPoint``
+  in JSON form, the passes taken and whether the point settled. Each
+  ranked network holds its own machine, streams and record, and its JSON
+  rates as any heat pump network does: on ``basic_pinch`` at half load the
+  machine freed on two networks settles at two points (evaporating at 98
+  and 37 degC) and each rates at its own cost. The heat pump guide
+  describes freeing the machine.
 - A design with a heat pump can free its machine in network evolution
   (review row 10.10, plan row 6.6): with ``HENS_HEAT_PUMP_FREE`` on, the
   machine's condensing and evaporating temperatures and its size move on
@@ -119,12 +128,11 @@ Heat exchanger network synthesis
   settles in 13 passes at 98 degC with 176 kW of condenser where it had
   375 kW, and the network falls from 425,228 to 322,668 $/y. A machine
   with more than one condenser or evaporator, one drawing on ambient air,
-  a multiperiod case, a refrigerator, a design without network
-  evolution, one with an overdesign margin and one holding its utility
-  levels in evolution
-  (``HENS_EVOLUTION_LEVEL_HOLDS``) keep fixed streams, with a warning, as does a machine the
-  network gives a segmented partner or a network with heaters or coolers
-  between stages; a heat pump on the utility
+  a multiperiod case, a refrigerator, a design without network evolution,
+  one with an overdesign margin, one holding its utility levels in
+  evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), a machine the network gives
+  a segmented partner and a network with heaters or coolers between
+  stages keep fixed streams, with a warning; a heat pump on the utility
   system is not freed yet.
 - A free stream in the stage-wise model may be segmented (review row
   10.10, plan row 6.5): a vapour compression condenser's profile shifts

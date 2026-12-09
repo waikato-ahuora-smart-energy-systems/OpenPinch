@@ -476,8 +476,9 @@ which is selected. With steam at 200 $/MWh the design without it costs
 load (``"load": {"fraction": 0.5}``) the best heat pump network costs
 348,861 $/y, at multiplier 0.75 with the machine drawing 51.5 kW.
 
-The size of a heat pump is not a variable of the design: each size is its
-own target and its own networks. Without a ``load`` the design tries every
+The size of a heat pump is not a variable of the design (unless the
+heat pump is freed, below): each size is its own target and its own
+networks. Without a ``load`` the design tries every
 size worth trying, the load fractions at the kinks of the net load profile
 where the lift a heat pump needs jumps or steepens
 (``target.hpr_load_kinks().logical_load_fractions``) and the full load, at
@@ -549,6 +550,62 @@ applied to the designed networks, not inside the design models, so with a
 low cap a size can lose every network; on the basic pinch sample the
 heuristic's networks put one or two exchangers on each heat pump stream,
 and a cap of 1 keeps those with one.
+
+Freeing the heat pump in network evolution
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With ``HENS_HEAT_PUMP_FREE`` on, the machine's condensing and evaporating
+temperatures and its size become free on the network evolution adopts::
+
+   design = problem.design.heat_exchanger_network(
+       heat_pump={"cycle": "carnot", "load": {"fraction": 0.5},
+                  "levels": {"condensers": 1, "evaporators": 1}},
+       heat_pump_cost=200.0,
+       options={"HENS_HEAT_PUMP_FREE": True},
+   )
+   machine = design.top(10)[0].network.heat_pumps[0]
+   machine.free.start, machine.free.point, machine.free.passes
+
+The machine moves in passes. Each pass evaluates the actual cycle at the
+point, takes the work per unit of condenser heat there and its slopes with
+the two temperatures, solves the network with the machine's streams free
+inside a range, and then solves that network again with the streams fixed
+where it moved them, on the actual cycle (a vapour compression condenser
+takes the cycle's own profile there, desuperheat and all). The step is
+kept only when that network costs less, so the network returned is never
+dearer than the one designed around the target's point; a dearer step
+halves the range. ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
+``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, never above the
+full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (8) the passes, and
+``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE`` (0.1 K) and
+``HENS_HEAT_PUMP_TOLERANCE_SIZE`` (0.001) say when the point stands. It is
+off by default until it is measured on more cases.
+
+Each network keeps its own machine: ``NetworkHeatPump.free`` holds the
+design point the loop started at (the target's) and the one it ended at,
+each a ``HeatPumpDesignPoint`` in JSON form, the passes taken and whether
+the point settled, and ``streams`` the machine's streams at the point it
+ended at, so the network's JSON rates and retrofits as any heat pump
+network does.
+
+On the basic pinch sample at half load, a Carnot target found with one
+evaluation evaporates at -6 degC. Freed on the network evolution adopts,
+the evaporator rises about 10 K a pass to 98 degC, the condenser settles at
+202 degC and its duty falls from 375 to 176 kW: the network falls from
+425,140 to 322,668 $/y in 13 passes, 6 s. The default 8 passes stop short
+of that point. Started at 0.45 to 0.7 of the load on the same network the
+machine reaches the same point; on a network whose evaporator draws on
+F2_1 instead of F4 it settles at 37 degC and 233 kW, 360,193 $/y.
+
+The machine is freed on the topology evolution adopted; the search over
+topologies keeps the target's streams. A machine with more than one
+condenser or evaporator, one drawing on ambient air, a case of several
+periods, a refrigerator, a heat pump on a site's utility system, a design
+without network evolution, one with an overdesign margin or with utility
+levels held in evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), and a network
+with heaters or coolers between stages or one whose heat pump streams may
+meet a segmented stream keep the target's streams, with a warning (none
+for a utility heat pump).
 
 A multiplier and size at which no heat pump target is found, or no network
 is designed around its streams, is left out with a warning. ``record=`` is
