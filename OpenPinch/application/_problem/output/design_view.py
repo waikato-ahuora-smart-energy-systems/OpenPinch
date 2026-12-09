@@ -17,6 +17,15 @@ if TYPE_CHECKING:
     from ....presentation.network_grid.results import HeatExchangerNetworkGridDiagram
 
 
+def network_units(network) -> int:
+    """A network's units: its exchangers with duty in any period."""
+    return sum(
+        1
+        for exchanger in network.exchangers
+        if any(state.duty > 0.0 for state in exchanger.period_states)
+    )
+
+
 class HeatExchangerNetworkDesignView:
     """Explicit application behavior around one serializable HEN result."""
 
@@ -97,11 +106,7 @@ class HeatExchangerNetworkDesignView:
                     "total_annual_cost": network.total_annual_cost,
                     "capital_cost": network.capital_cost,
                     "utility_cost": network.utility_cost,
-                    "units": sum(
-                        1
-                        for exchanger in network.exchangers
-                        if any(state.duty > 0.0 for state in exchanger.period_states)
-                    ),
+                    "units": network_units(network),
                     "heat_pump": None if machine is None else machine.machine,
                     "heat_pump_condenser_kW": (
                         None if machine is None else machine.condenser_duty

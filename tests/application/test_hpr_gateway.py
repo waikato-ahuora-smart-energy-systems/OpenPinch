@@ -376,9 +376,7 @@ def _typed(arguments: dict) -> dict:
 def test_each_named_method_takes_load_levels_and_search_typed(monkeypatch, method):
     call = _captured(
         monkeypatch,
-        lambda problem: getattr(problem.target, method)(
-            **_typed(LEGACY_CALLS[method])
-        ),
+        lambda problem: getattr(problem.target, method)(**_typed(LEGACY_CALLS[method])),
     )
 
     assert call == GOLDEN[method]

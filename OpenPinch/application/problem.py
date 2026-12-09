@@ -643,6 +643,17 @@ class PinchProblem:
             raise RuntimeError("No problem data is available. Call load(...) first.")
         return self._canonical_problem_inputs()
 
+    @staticmethod
+    def compare(results: Mapping[str, Any]) -> "pd.DataFrame":
+        """Labelled results (``{"label": target_or_design, ...}``) as one
+        table, one row per label: a heat integration target's hot and cold
+        utility, recovery and utility cost; a heat pump target's as well,
+        with its ``summary()`` values; a design's costs, units and utility.
+        """
+        from ._problem.output.comparison import compare_results
+
+        return compare_results(results)
+
     def copy(self) -> "PinchProblem":
         """A fresh, unsolved problem from the same inputs and project name."""
         return type(self)(self.to_problem_json(), project_name=self.project_name)
