@@ -224,3 +224,46 @@ def test_a_placements_retarget_comparison_as_a_table():
     ]
     assert frame.loc[0, "difference_kW"] == pytest.approx(10.0)
     assert frame.loc[0, "kind"] == "isothermal"
+
+
+def test_a_design_record_as_a_table():
+    # The networks a synthesis run verified, cheapest first, with the order
+    # they arrived in (``version``); notebook 16 tabulated its snapshot.
+    from OpenPinch.analysis.heat_exchanger_networks.results.record import (
+        HeatExchangerNetworkRecord,
+        _Entry,
+    )
+
+    def entry(key, cost, version):
+        data = {
+            "key": key,
+            "method": "network_evolution_method",
+            "task_id": f"task-{key}",
+            "dt_cont_multiplier": 1.0,
+            "total_annual_cost": cost,
+            "holds_utility_levels": False,
+            "unit_count": 4,
+            "network": {},
+            "version": version,
+        }
+        return _Entry(key, (cost, f"task-{key}", key), None, version, data)
+
+    record = HeatExchangerNetworkRecord()
+    record._entries = {"b": entry("b", 200.0, 1), "a": entry("a", 150.0, 2)}
+
+    frame = record.frame()
+
+    assert list(frame.columns) == [
+        "rank",
+        "key",
+        "method",
+        "task_id",
+        "dt_cont_multiplier",
+        "unit_count",
+        "total_annual_cost",
+        "holds_utility_levels",
+        "version",
+    ]
+    assert frame["key"].tolist() == ["a", "b"]
+    assert frame["rank"].tolist() == [1, 2]
+    assert frame["version"].tolist() == [2, 1]

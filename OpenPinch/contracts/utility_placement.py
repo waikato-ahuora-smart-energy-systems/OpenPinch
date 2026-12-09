@@ -146,8 +146,6 @@ class PlacementUnitSystem(StrictFrozenModel):
 
 
 def _require_convertible(unit: str, reference: str, field: str) -> None:
-    from ..domain.value import Value
-
     try:
         Value(1.0, unit).to(reference)
     except Exception as exc:
