@@ -97,6 +97,21 @@ class NetworkOverdesign(BaseModel):
     failed_margins: tuple[float, ...] = ()
 
 
+class FreeHeatPumpRecord(BaseModel):
+    """How network evolution moved a free heat pump (review row 10.10,
+    ``HENS_HEAT_PUMP_FREE``): the design point it started at (its
+    target's) and the one it ended at, each a ``HeatPumpDesignPoint`` in
+    its JSON form (``contracts.hpr_design_point``), the passes taken and
+    whether the point settled within the tolerances."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: dict[str, Any]
+    point: dict[str, Any]
+    passes: int
+    converged: bool
+
+
 class NetworkHeatPump(BaseModel):
     """A heat pump designed into a network as streams of fixed duty.
 
@@ -131,6 +146,9 @@ class NetworkHeatPump(BaseModel):
     # stream input records of the case its network was designed on; empty
     # for a machine whose network's problem holds them, or on a site.
     streams: tuple[dict[str, Any], ...] = ()
+    # Where the free heat pump's loop moved the machine from and to; None
+    # for a machine designed at its target's point.
+    free: FreeHeatPumpRecord | None = None
 
     @property
     def annual_cost(self) -> float:
@@ -616,6 +634,7 @@ def _require_recovery_label(
 
 
 __all__ = [
+    "FreeHeatPumpRecord",
     "HeatExchangerNetwork",
     "NetworkHeatPump",
     "NetworkOverdesign",

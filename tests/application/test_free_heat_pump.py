@@ -185,6 +185,42 @@ def test_a_machine_that_may_not_move_stays_where_it_is(monkeypatch):
     assert point == {"Plant.HP_H1": (0.0, 1.0), "Plant.HP_C1": (0.0, 1.0)}
 
 
+def test_a_freed_machine_records_where_the_loop_started_and_ended(monkeypatch):
+    # Plan row 6.7: the record says where the machine started (the
+    # target's point), where it ended and the passes taken. Here the free
+    # solve does not solve, so the loop ends on its first pass where it
+    # started, unsettled.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    monkeypatch.setattr(
+        heat_pump_free, "free_heat_pump_point", lambda *args, **kwargs: None
+    )
+    run = _half_load_run()
+
+    kept_run, _view, _outcome = heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    start = design_point(run.target).model_dump(mode="json")
+    free = kept_run.record.free
+    assert (free.start, free.point, free.passes, free.converged) == (
+        start,
+        start,
+        1,
+        False,
+    )
+
+
 def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
     # The free-stream model refuses a machine it cannot move on a network
     # (a condenser that may meet a segmented stream, say): the design keeps
@@ -212,7 +248,9 @@ def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
             run, view, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
         )
 
-    assert (kept_run, kept_view) == (run, view)
+    # The case and network stand; the record says the machine stayed put.
+    assert (kept_run.case, kept_view) == (run.case, view)
+    assert kept_run.record.free.point == kept_run.record.free.start
     assert outcome.cost == 1000.0 + run.record.annual_cost
     assert not outcome.converged
 
@@ -734,6 +772,76 @@ def test_a_free_carnot_machine_converges_no_dearer_than_its_fixed_one():
         outcome.cost, rel=1e-9
     )
     assert outcome.cost <= today * (1.0 + 1e-9)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _solvers_available()", reason="needs highs and ipopt")
+def test_two_freed_networks_hold_their_own_points_and_rate_from_json():
+    # Plan row 6.7. The half-load machine freed on two topologies, given
+    # here (a design's search adopts them on one platform and not another):
+    # its evaporator fed by F4 settles at about 98 degC, by F2_1 at about
+    # 37 degC (2026-12-10). Each network holds its own machine, streams and
+    # record of the loop, and rates from its JSON alone at its own cost.
+    from OpenPinch.analysis.heat_exchanger_networks.heat_pump_cost import (
+        network_with_heat_pumps,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
+        ranked_networks,
+    )
+    from OpenPinch.application.workflows.heat_pump_free import free_heat_pump
+
+    shared = [
+        ("F2", "F3", 1),
+        ("F2_1", "F1", 2),
+        ("HP_H1", "F3", 3),
+        ("F2", "F3", 4),
+        ("F4", "F3", 4),
+        ("F4", "F1_1", 6),
+        ("F2_1", "F1_1", 6),
+    ]
+    topologies = {
+        "F4": {
+            "recovery": [*shared, ("F4", "HP_C1", 7)],
+            "heaters": ["F3"],
+            "coolers": ["F4_1"],
+        },
+        "F2_1": {
+            "recovery": [*shared, ("F2_1", "HP_C1", 7)],
+            "heaters": ["F3"],
+            "coolers": ["F4_1", "F4", "F2", "F2_1"],
+        },
+    }
+    problem = PinchProblem(source=basic_source(), project_name="basic")
+    run = _half_load_run()
+    networks = {}
+    for source, topology in topologies.items():
+        view = run.case.design.optimise_duties(topology, objective="cost")
+        freed, freed_view, outcome = free_heat_pump(
+            run,
+            view,
+            arguments={
+                "options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_PASSES": 20}
+            },
+        )
+        assert outcome.converged
+        networks[source] = network_with_heat_pumps(
+            ranked_networks(freed_view.result)[0].network, (freed.record,)
+        )
+
+    def evaporating(network) -> float:
+        return network.heat_pumps[0].free.point["evaporators"][0]["temperature"]
+
+    assert evaporating(networks["F4"]) - evaporating(networks["F2_1"]) > 30.0
+    for network in networks.values():
+        rated = problem.design.optimise_duties(
+            network.model_dump(mode="json"), objective="rating"
+        )
+        rated_network = ranked_networks(rated.result)[0].network
+        (machine,) = rated_network.heat_pumps
+        assert machine.free == network.heat_pumps[0].free
+        assert rated_network.total_annual_cost == pytest.approx(
+            network.total_annual_cost, rel=1e-4
+        )
 
 
 @pytest.mark.solver
