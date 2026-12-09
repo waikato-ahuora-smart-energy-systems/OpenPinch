@@ -55,7 +55,13 @@ def create_capacity_variables(owner) -> None:
     """A capacity variable for each machine whose condenser duty scales, in
     ``heat_pump_capacity`` by machine: one compressor covers every period,
     so it is at least the condenser duty in each (``set_block_equations``).
-    """
+    A block whose condenser is not a hot process stream, or whose
+    evaporator is not a cold one, raises ``ValueError``."""
+    maps = owner.solver_arrays.axis_maps if getattr(owner, "heat_pumps", ()) else {}
+    for block in getattr(owner, "heat_pumps", ()):
+        for key, side in ((block.condenser, "hot"), (block.evaporator, "cold")):
+            if key not in maps[f"{side}_process_streams"]:
+                raise ValueError(f"{key} is not a {side} process stream.")
     owner.heat_pump_capacity = {}
     for block in getattr(owner, "heat_pumps", ()):
         condenser = _condenser(owner, block)

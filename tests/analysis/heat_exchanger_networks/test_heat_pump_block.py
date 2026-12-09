@@ -185,6 +185,18 @@ def test_the_objective_adds_the_machines_recorded_annual_cost():
     assert added == pytest.approx(record.annual_cost, rel=1e-6)
 
 
+def test_a_block_must_name_a_hot_condenser_and_a_cold_evaporator():
+    import dataclasses
+
+    _target, case, block = _machine()
+    swapped = dataclasses.replace(
+        block, condenser=block.evaporator, evaporator=block.condenser
+    )
+
+    with pytest.raises(ValueError, match="Plant.HP_C1 is not a hot process stream"):
+        _model(case, heat_pumps=[swapped])
+
+
 def _two_period_case() -> PinchProblem:
     """A machine at 300 kW of condenser in period a and 200 kW in b, equal
     weights, with a work per unit heat of 0.2 in both."""
