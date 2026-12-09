@@ -1,5 +1,6 @@
 """Application-owned case derivation with independent runtime ownership."""
 
+import math
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -872,20 +873,52 @@ def _is_refrigeration(target) -> bool:
 def with_periods(problem, scales, *, weights=None, project_name=None):
     """A new problem of the periods ``scales`` names, in its order: each
     process stream's heat flow is its own times the period's scale, and the
-    periods are weighted by ``weights`` (by period id)."""
+    periods are weighted by ``weights`` (by period id; each 1.0 without)."""
+    if len(problem.period_ids) > 1:
+        raise ValueError(
+            "the problem already has periods "
+            + ", ".join(repr(period_id) for period_id in problem.period_ids)
+            + "; with_periods starts from a problem of one period."
+        )
+    if problem._process_components:
+        raise ValueError(
+            "a problem with process components cannot be made into periods."
+        )
+    for period_id, scale in scales.items():
+        if not (math.isfinite(float(scale)) and float(scale) > 0.0):
+            raise ValueError(
+                f"period {period_id!r} has scale {scale!r}; a period's scale "
+                "must be finite and positive."
+            )
     source = problem.to_problem_json()
+    for stream in source["streams"]:
+        if stream.get("segments") or stream.get("profile"):
+            raise ValueError(
+                f"stream {stream['name']!r} is given by segments or a profile, "
+                "whose heat flows with_periods does not scale."
+            )
     period_ids = [str(period_id) for period_id in scales]
+    source["options"] = source.get("options") or {}
     source["options"]["PROBLEM_PERIOD_IDS"] = period_ids
     source["options"]["PROBLEM_PERIOD_WEIGHTS"] = [
-        float(weights[period_id]) for period_id in period_ids
+        1.0 if weights is None else float(weights[period_id])
+        for period_id in period_ids
     ]
     for stream in source["streams"]:
-        duty = stream["heat_flow"]
-        stream["heat_flow"] = {
-            "values": [float(scale) * duty["value"] for scale in scales.values()],
-            "unit": duty["unit"],
+        # Scale the heat flow, or the heat capacity flowrate given alone.
+        key = (
+            "heat_flow"
+            if stream["heat_flow"] is not None
+            else ("heat_capacity_flowrate")
+        )
+        quantity = stream[key]
+        if not isinstance(quantity, dict):
+            quantity = {"value": quantity, "unit": None}
+        stream["heat_flow"] = stream["heat_capacity_flowrate"] = None
+        stream[key] = {
+            "values": [float(scale) * quantity["value"] for scale in scales.values()],
+            "unit": quantity["unit"],
         }
-        stream["heat_capacity_flowrate"] = None
     return type(problem)(
         source,
         project_name=problem.project_name if project_name is None else project_name,
