@@ -57,6 +57,12 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _guide_family(guide: str) -> str:
+    """A guide and the task pages split from it (wave 11 row 11.19)."""
+    pages = (guide, *SPLIT_GUIDES.get(guide, ()))
+    return "\n".join(_read(GUIDES_ROOT / f"{page}.rst") for page in pages)
+
+
 def _docs_text(paths: list[Path] | None = None) -> str:
     if paths is None:
         paths = [*DOCS_ROOT.rglob("*.rst"), README]
@@ -349,7 +355,7 @@ def test_docs_do_not_present_removed_cli_surfaces():
 
 
 def test_hen_synthesis_docs_keep_internal_cutover_and_dependency_notes():
-    guide = _read(GUIDES_ROOT / "heat-exchanger-network-synthesis.rst")
+    guide = _guide_family("heat-exchanger-network-synthesis")
     service_layer = _read(API_ROOT / "service-layer.rst")
     schemas_config = _read(API_ROOT / "schemas-and-config.rst")
 
@@ -374,7 +380,7 @@ def test_hen_synthesis_docs_keep_internal_cutover_and_dependency_notes():
 
 def test_segmented_stream_docs_cover_input_targeting_and_hen_contracts():
     input_guide = _read(GUIDES_ROOT / "input-formats-and-validation.rst")
-    hen_guide = _read(GUIDES_ROOT / "heat-exchanger-network-synthesis.rst")
+    hen_guide = _guide_family("heat-exchanger-network-synthesis")
     domain_model = _read(API_ROOT / "domain-model.rst")
     capability_matrix = _read(DOCS_ROOT / "overview" / "capability-matrix.rst")
     normalized_input_guide = " ".join(input_guide.split())
@@ -404,7 +410,7 @@ def test_segmented_stream_docs_cover_input_targeting_and_hen_contracts():
 
 
 def test_heat_pump_docs_keep_advanced_workflow_boundaries():
-    guide = _read(GUIDES_ROOT / "heat-pump-workflows.rst")
+    guide = _guide_family("heat-pump-workflows")
     fundamentals = _read(
         DOCS_ROOT / "fundamentals" / "heat-pump-and-refrigeration-methods.rst"
     )
@@ -462,7 +468,7 @@ def test_hpr_rtd_publishes_bounded_and_multiperiod_reliability_contracts():
 
 
 def test_hpr_backend_and_target_owned_map_docs_publish_the_complete_boundary():
-    guide = _read(GUIDES_ROOT / "heat-pump-workflows.rst")
+    guide = _guide_family("heat-pump-workflows")
     fundamentals = _read(
         DOCS_ROOT / "fundamentals" / "heat-pump-and-refrigeration-methods.rst"
     )
@@ -563,7 +569,7 @@ def test_the_heat_pump_guides_sample_prices_are_the_samples():
         ).read_text()
     )
     prices = {u["name"]: u["price"]["value"] for u in sample["utilities"]}
-    guide = _read(GUIDES_ROOT / "heat-pump-workflows.rst")
+    guide = _guide_family("heat-pump-workflows")
 
     stated = re.search(
         r"On the basic pinch sample \(steam at (\d+) \$/MWh, cooling at (\d+)",
@@ -577,7 +583,7 @@ def test_the_heat_pump_guide_describes_refrigeration_in_design():
     # Wave 11 (docs survey 2026-12-10): a refrigeration target goes into a
     # design case (row 10.9), the request takes ``duty`` and ``machine``,
     # and a refrigerator's condenser air is its ``ambient_sink`` stream.
-    guide = _read(GUIDES_ROOT / "heat-pump-workflows.rst")
+    guide = _guide_family("heat-pump-workflows")
     flat = " ".join(guide.split())
 
     assert "and a refrigeration target are refused" not in flat
@@ -624,7 +630,7 @@ def test_the_decision_map_release_steps_and_guide_links_are_current():
     assert "notebook 16 for area addition" not in decisions
     releasing = " ".join(_read(DOCS_ROOT / "developer" / "releasing.rst").split())
     assert "Unreleased" in releasing
-    hen = _read(GUIDES_ROOT / "heat-exchanger-network-synthesis.rst")
+    hen = _guide_family("heat-exchanger-network-synthesis")
     assert ":doc:`heat-pump-workflows`" in hen
 
 
@@ -688,3 +694,35 @@ def test_the_tutorials_render_on_the_site_without_running():
     assert sorted(path.name for path in pages.glob("*.ipynb")) == notebooks
     series = _read(EXAMPLES_ROOT / "notebook-series.rst")
     assert "   notebooks/*\n" in series
+
+
+SPLIT_GUIDES = {
+    "heat-exchanger-network-synthesis": (
+        "multiperiod-network-design",
+        "site-network-design",
+        "network-duty-optimisation",
+        "network-retrofit",
+    ),
+    "heat-pump-workflows": (
+        "heat-pump-residual-utility",
+        "heat-pumps-in-network-design",
+    ),
+}
+
+
+def test_the_long_guides_are_split_into_task_pages():
+    # Wave 11 row 11.19: the network synthesis and heat pump guides were
+    # 1,375 and 1,023 lines; each task has its own page on the guide
+    # template, and the guides index lists every page; ORC and energy
+    # transfer get guides of their own (row 11.20).
+    index = _read(GUIDES_ROOT / "index.rst")
+    for guide, pages in SPLIT_GUIDES.items():
+        assert len(_read(GUIDES_ROOT / f"{guide}.rst").splitlines()) < 700, guide
+        for page in pages:
+            text = _read(GUIDES_ROOT / f"{page}.rst")
+            assert f"   {page}\n" in index, page
+            for heading in ("Purpose", "Prerequisites", "Next steps"):
+                assert heading in text, (page, heading)
+    for page in ("organic-rankine-cycles", "energy-transfer"):
+        assert f"   {page}\n" in index, page
+        assert "Purpose" in _read(GUIDES_ROOT / f"{page}.rst"), page

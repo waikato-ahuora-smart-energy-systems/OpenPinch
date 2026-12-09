@@ -19,8 +19,16 @@ under :doc:`../examples/index`.
    zonal-and-total-site-workflows
    heat-recovery-dt-min
    heat-pump-workflows
+   heat-pump-residual-utility
+   heat-pumps-in-network-design
+   organic-rankine-cycles
    heat-exchanger-network-synthesis
+   multiperiod-network-design
+   site-network-design
+   network-duty-optimisation
+   network-retrofit
    cogeneration-workflows
+   energy-transfer
    utility-placement-optimisation
    exergy-workflows
    graphing-and-interpretation
