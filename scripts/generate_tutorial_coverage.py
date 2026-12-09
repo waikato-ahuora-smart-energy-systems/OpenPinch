@@ -70,6 +70,7 @@ TARGET_TUTORIALS = {
     "varbanov_small_turbine_cogeneration": 12,
     "varbanov_large_turbine_cogeneration": 12,
     "isentropic_cogeneration": 12,
+    "cogeneration_models": 12,
     "energy_transfer": 14,
     "carnot_orc": 21,
     "organic_rankine_cycle": 21,

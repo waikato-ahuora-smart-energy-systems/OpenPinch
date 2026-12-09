@@ -230,6 +230,9 @@ Organic Rankine cycles
 Cogeneration
 ~~~~~~~~~~~~
 
+- ``target.cogeneration_models(base_target=...)`` runs the five turbine
+  models on one base target and returns them by model name;
+  ``PinchProblem.compare`` shows each one's work and turbine efficiency.
 - A sensible hot utility condenses as a turbine stage at its supply
   temperature: the pulp mill's work target falls from 14,251.2 to
   13,983.8 kW.
