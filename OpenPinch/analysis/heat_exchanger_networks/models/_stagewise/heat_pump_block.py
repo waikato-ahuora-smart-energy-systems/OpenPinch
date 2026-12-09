@@ -45,10 +45,27 @@ def annual_cost(owner):
         duties = [
             _free.duty(owner, "hot", n, condenser) for n in range(owner.N_periods)
         ]
-        work = _approach._weighted_state_average(
-            owner, [duty * block.model.work_per_heat for duty in duties]
+        mean_work = _approach._weighted_state_average(
+            owner, [work(owner, block, n) for n in range(owner.N_periods)]
         )
         total = (
-            total + block.electricity_price * work + block.capital_price * max(duties)
+            total
+            + block.electricity_price * mean_work
+            + block.capital_price * max(duties)
         )
     return total
+
+
+def work(owner, block: HeatPumpBlock, n: int):
+    """A machine's work (kW) in period ``n``: its condenser duty times its
+    local model's work per unit heat at the shifts of its condenser and
+    evaporator streams (the model's point is the streams' given one)."""
+    maps = owner.solver_arrays.axis_maps
+    condenser = maps["hot_process_streams"][block.condenser]
+    evaporator = maps["cold_process_streams"][block.evaporator]
+    local = block.model
+    return _free.duty(owner, "hot", n, condenser) * (
+        local.work_per_heat
+        + local.d_condensing * _free.shift(owner, "hot", n, condenser)
+        + local.d_evaporating * _free.shift(owner, "cold", n, evaporator)
+    )

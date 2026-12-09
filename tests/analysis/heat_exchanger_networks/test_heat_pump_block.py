@@ -89,6 +89,38 @@ def _model(case, **kwargs) -> StageWiseModel:
     )
 
 
+def test_the_work_follows_the_local_model_as_the_streams_shift():
+    # Moving the condenser 5 K up its box raises the lift; the block's work
+    # is the condenser duty times the local model there.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    _target, case, block = _machine()
+    model = _model(
+        case,
+        free_streams={block.condenser: FreeStream(shift=10.0)},
+        heat_pumps=[block],
+    )
+    condenser = model.solver_arrays.axis_maps["hot_process_streams"][block.condenser]
+    model.T_h_by_period[0][condenser][0].value = model.T_h_in_period[0][condenser] + 5.0
+
+    work = pyo.value(heat_pump_block.work(model, block, 0))
+
+    assert work == pytest.approx(
+        block.model.work(
+            block.model.condensing_temperature + 5.0,
+            block.model.evaporating_temperature,
+            model.Qtot_sh_period[0][condenser],
+        )
+    )
+
+
 @pytest.mark.solver
 @pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
 def test_the_objective_adds_the_machines_recorded_annual_cost():
