@@ -100,6 +100,12 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A free stream in the stage-wise model may be segmented (review row
+  10.10, plan row 6.5): a vapour compression condenser's profile shifts
+  with its temperatures and scales with its duty, keeping its shape, and
+  the cuts that hold the approach inside a match follow its moving kink.
+  On a condensing stream free to move 5 K and to shrink, the match with
+  its cold stream is cut at the moved kink and keeps its 2 K approach.
 - The stage-wise model can carry a heat pump (review row 10.10, plan row
   6.4): ``StageWiseModel(heat_pumps=[HeatPumpBlock(...)])`` (from
   ``models._stagewise.heat_pump_block``) names a machine's condenser and

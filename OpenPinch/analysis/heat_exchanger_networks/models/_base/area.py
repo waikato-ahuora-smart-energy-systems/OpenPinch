@@ -6,7 +6,6 @@ import numpy as np
 
 from OpenPinch.analysis.heat_transfer import log_mean_temperature_difference
 
-from .._stagewise import free_streams as _free
 from . import piecewise as _piecewise
 from . import utility_axis as _utility_axis
 from . import values as _values
@@ -62,6 +61,10 @@ def _apply_segment_recovery_areas(model, q_r) -> None:
         branch_profile,
         duty_aligned_area_contributions,
     )
+
+    # Imported here: free_streams reaches this module through the staged
+    # utilities.
+    from .._stagewise import free_streams as _free
 
     contribution_grid = [
         [
@@ -466,6 +469,7 @@ def _segment_exact_dqda(
         branch_profile,
         duty_aligned_area_contributions,
     )
+    from .._stagewise import free_streams as _free
 
     hot_profile = branch_profile(
         _free.profile(model, "hot", period_index, hot_parent_index), hot_share
