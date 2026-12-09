@@ -119,8 +119,9 @@ Heat exchanger network synthesis
   settles in 13 passes at 98 degC with 176 kW of condenser where it had
   375 kW, and the network falls from 425,228 to 322,668 $/y. A machine
   with more than one condenser or evaporator, one drawing on ambient air,
-  a multiperiod case, a refrigerator and a design without network
-  evolution keep fixed streams, with a warning, as does a machine the
+  a multiperiod case, a refrigerator, a design without network
+  evolution and one holding its utility levels in evolution
+  (``HENS_EVOLUTION_LEVEL_HOLDS``) keep fixed streams, with a warning, as does a machine the
   network gives a segmented partner; a heat pump on the utility
   system is not freed yet.
 - A free stream in the stage-wise model may be segmented (review row

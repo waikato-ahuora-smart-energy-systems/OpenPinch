@@ -540,6 +540,16 @@ def _freed(run, view, *, arguments):
             stacklevel=2,
         )
         return run, view
+    if hens.evolution_level_holds != "none":
+        # The loop's solves do not carry the levels' held duties.
+        warnings.warn(
+            "The free heat pump (HENS_HEAT_PUMP_FREE) does not hold utility "
+            "levels (HENS_EVOLUTION_LEVEL_HOLDS); machine "
+            f"{run.record.machine} keeps its streams fixed.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return run, view
     if not heat_pump_free.freeable(run):
         warnings.warn(
             "The free heat pump (HENS_HEAT_PUMP_FREE) takes a heat pump with "

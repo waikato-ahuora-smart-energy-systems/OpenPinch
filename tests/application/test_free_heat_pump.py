@@ -217,6 +217,23 @@ def test_a_network_the_model_will_not_free_keeps_its_machine_fixed(monkeypatch):
     assert not outcome.converged
 
 
+def test_a_design_holding_its_levels_in_evolution_keeps_its_machine_fixed():
+    # HENS_EVOLUTION_LEVEL_HOLDS "fixed" holds each utility level at its
+    # targeted duty in evolution; the loop's solves do not carry those
+    # holds, so a step could pay by breaking them. The machine keeps its
+    # streams fixed, and the design says so (Codex review of #720).
+    from OpenPinch.application.workflows import heat_pump_design
+
+    run, view = _half_load_run(), object()
+    options = {"HENS_HEAT_PUMP_FREE": True, "HENS_EVOLUTION_LEVEL_HOLDS": "fixed"}
+    with pytest.warns(UserWarning, match="HENS_EVOLUTION_LEVEL_HOLDS"):
+        kept = heat_pump_design._freed(
+            run, view, arguments={"depth": 1, "options": options}
+        )
+
+    assert kept == (run, view)
+
+
 def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
     # One condenser and one evaporator first (decided 2026-12-08): a
     # machine with more levels is designed with fixed streams, and the
