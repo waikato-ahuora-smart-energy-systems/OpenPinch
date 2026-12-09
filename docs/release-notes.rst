@@ -120,7 +120,8 @@ Heat exchanger network synthesis
   375 kW, and the network falls from 425,228 to 322,668 $/y. A machine
   with more than one condenser or evaporator, one drawing on ambient air,
   a multiperiod case, a refrigerator, a design without network
-  evolution and one holding its utility levels in evolution
+  evolution, one with an overdesign margin and one holding its utility
+  levels in evolution
   (``HENS_EVOLUTION_LEVEL_HOLDS``) keep fixed streams, with a warning, as does a machine the
   network gives a segmented partner; a heat pump on the utility
   system is not freed yet.

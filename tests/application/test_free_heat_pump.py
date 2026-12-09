@@ -234,6 +234,28 @@ def test_a_design_holding_its_levels_in_evolution_keeps_its_machine_fixed():
     assert kept == (run, view)
 
 
+def test_a_design_with_an_overdesign_margin_keeps_its_machine_fixed():
+    # A margin enlarges and rates every network after synthesis; the
+    # loop's fixed-stream check sizes areas afresh, so a step would drop
+    # the margin. The machine keeps its streams fixed, and the design says
+    # so (Codex review of #720).
+    from OpenPinch.application.workflows import heat_pump_design
+
+    run, view = _half_load_run(), object()
+    with pytest.warns(UserWarning, match="overdesign"):
+        kept = heat_pump_design._freed(
+            run,
+            view,
+            arguments={
+                "depth": 1,
+                "overdesign_percentage": 10.0,
+                "options": {"HENS_HEAT_PUMP_FREE": True},
+            },
+        )
+
+    assert kept == (run, view)
+
+
 def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
     # One condenser and one evaporator first (decided 2026-12-08): a
     # machine with more levels is designed with fixed streams, and the

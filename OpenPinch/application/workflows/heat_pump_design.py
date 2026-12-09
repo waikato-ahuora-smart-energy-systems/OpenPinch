@@ -540,6 +540,19 @@ def _freed(run, view, *, arguments):
             stacklevel=2,
         )
         return run, view
+    margin = run.case.design._overdesign_margin(
+        arguments.get("overdesign_percentage"), hens
+    )
+    if margin is not None:
+        # The loop's check sizes areas afresh, without the margin.
+        warnings.warn(
+            "The free heat pump (HENS_HEAT_PUMP_FREE) does not apply an "
+            "overdesign margin (HENS_OVERDESIGN_PERCENTAGE); machine "
+            f"{run.record.machine} keeps its streams fixed.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return run, view
     if hens.evolution_level_holds != "none":
         # The loop's solves do not carry the levels' held duties.
         warnings.warn(
