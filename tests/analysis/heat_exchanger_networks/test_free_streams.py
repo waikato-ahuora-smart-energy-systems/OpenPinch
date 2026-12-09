@@ -178,6 +178,18 @@ def _one_condenser_case() -> dict:
     }
 
 
+def test_a_stream_a_utility_may_meet_is_not_free_yet():
+    # A heater's approach and area hold the cold stream's fixed target, so
+    # only a stream that meets no utility, as a heat pump's condenser and
+    # evaporator do, may move.
+    with pytest.raises(ValueError, match="Plant.C may meet a utility"):
+        _model(
+            {"Plant.C": FreeStream(shift=5.0)},
+            source=_one_condenser_case(),
+            stages=1,
+        )
+
+
 def _ipopt_available() -> bool:
     try:
         backend.require_solver_backend("ipopt-pyomo")

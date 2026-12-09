@@ -43,6 +43,24 @@ def index_boxes(owner) -> None:
     }
 
 
+def refuse_unsupported(owner) -> None:
+    """Raise ``ValueError`` for a free stream this version cannot move: one
+    a utility may meet, whose heater or cooler holds its fixed target."""
+    maps = owner.solver_arrays.axis_maps
+    names = {
+        **{("hot", i): key for key, i in maps["hot_process_streams"].items()},
+        **{("cold", j): key for key, j in maps["cold_process_streams"].items()},
+    }
+    meets = [names["hot", i] for i in owner.free_hot if any(owner.z_cu_feasible[i])] + [
+        names["cold", j] for j in owner.free_cold if any(owner.z_hu_feasible[j])
+    ]
+    if meets:
+        raise ValueError(
+            f"Free stream {meets[0]} may meet a utility; only a stream that "
+            "meets none, as a heat pump's condenser or evaporator, may move."
+        )
+
+
 def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ...]:
     """A stream's (supply, target, heat capacity flowrate, duty) at each
     corner of its box in period ``n``; today's values alone when it is

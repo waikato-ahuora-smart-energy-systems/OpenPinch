@@ -177,6 +177,7 @@ def set_preprocessing(owner) -> None:
     owner.z_hu_feasible, owner.z_cu_feasible = _approach.utility_match_feasibility(
         owner
     )
+    _free.refuse_unsupported(owner)
 
 
 def _utility_heat_transfer_coefficients(owner) -> tuple[np.ndarray, np.ndarray]:
