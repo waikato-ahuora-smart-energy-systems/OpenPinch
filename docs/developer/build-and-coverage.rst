@@ -100,8 +100,9 @@ Coverage Expectations
 
 The target state for docs coverage is:
 
-- the sole main-service contract documented in the curated API pages
-- internal ``PinchProblem`` workflows explicitly labelled unsupported
+- the public ``PinchProblem`` and ``PinchWorkspace`` surface documented in
+  the API pages
+- contributor-level modules labelled as such where the docs name them
 - every packaged sample case and notebook represented in the examples section
 - support status called out explicitly for partial or expert-only subsystems
 

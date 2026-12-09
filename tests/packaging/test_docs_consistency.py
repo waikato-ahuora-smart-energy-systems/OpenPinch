@@ -571,3 +571,54 @@ def test_the_heat_pump_guides_sample_prices_are_the_samples():
     )
     assert stated is not None
     assert (float(stated[1]), float(stated[2])) == (prices["HU"], prices["CU"])
+
+
+def test_the_heat_pump_guide_describes_refrigeration_in_design():
+    # Wave 11 (docs survey 2026-12-10): a refrigeration target goes into a
+    # design case (row 10.9), the request takes ``duty`` and ``machine``,
+    # and a refrigerator's condenser air is its ``ambient_sink`` stream.
+    guide = _read(GUIDES_ROOT / "heat-pump-workflows.rst")
+    flat = " ".join(guide.split())
+
+    assert "and a refrigeration target are refused" not in flat
+    assert '"duty": "refrigeration"' in guide
+    assert "``machine``" in guide
+    assert "``ambient_sink``" in guide
+    assert "``Q_amb_cold_condenser``" in guide
+
+
+def test_the_docs_name_the_current_extras_unmapped_operations_and_lanes():
+    # Wave 11 (docs survey 2026-12-10): the stability page names every
+    # optional extra; the examples index names every unmapped operation;
+    # the architecture page no longer names a Pyodide build (its CI lane
+    # was removed); the dead audit plan page is gone.
+    import tomllib
+
+    extras = tomllib.loads(_read(REPO_ROOT / "pyproject.toml"))["project"][
+        "optional-dependencies"
+    ]
+    stability = _read(DOCS_ROOT / "overview" / "support-and-stability.rst")
+    for extra in ("notebook", "dashboard", "synthesis", "tespy", "couenne"):
+        assert extra in extras
+        assert f"openpinch[{extra}]" in stability
+
+    examples = " ".join(_read(EXAMPLES_ROOT / "index.rst").split())
+    assert "with_heat_pump_streams" in examples
+    assert "Pyodide" not in _read(DOCS_ROOT / "developer" / "architecture.rst")
+    assert not (DOCS_ROOT / "developer" / "audit-2026-10-fix-plan.rst").exists()
+
+
+def test_the_decision_map_release_steps_and_guide_links_are_current():
+    # Wave 11 (docs survey 2026-12-10): the decision map routes utility
+    # placement and network retrofit to their notebooks; cutting a release
+    # moves the Unreleased notes under the version; the network synthesis
+    # guide links the heat pump guide.
+    decisions = " ".join(_read(EXAMPLES_ROOT / "decision-workflows.rst").split())
+    assert "notebook 19" in decisions
+    assert "notebook 16" in decisions
+    releasing = " ".join(
+        _read(DOCS_ROOT / "developer" / "releasing.rst").split()
+    )
+    assert "Unreleased" in releasing
+    hen = _read(GUIDES_ROOT / "heat-exchanger-network-synthesis.rst")
+    assert ":doc:`heat-pump-workflows`" in hen
