@@ -645,6 +645,20 @@ def test_a_shared_machine_running_in_every_period_can_be_freed():
     assert freeable(_shared_run())
 
 
+def test_a_shared_machine_off_in_a_period_is_not_freed(monkeypatch):
+    # A period with no heat pump load is left out of the shared solve, so
+    # its target holds a point for fewer periods than the case has: that
+    # machine is off there and keeps its streams fixed (Codex review of
+    # #723).
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _shared_run()
+    two = heat_pump_free.period_points(run.target)[1:]
+    monkeypatch.setattr(heat_pump_free, "period_points", lambda target: two)
+
+    assert not heat_pump_free.freeable(run)
+
+
 def test_a_shared_machine_moves_period_by_period():
     # Plan row 6.8, per-period temperatures: the condenser moves 2 K up in
     # the base period alone and every period runs at 0.9 of its duty. Each

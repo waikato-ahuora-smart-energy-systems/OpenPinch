@@ -100,17 +100,19 @@ def freeable(run: HeatPumpDesignCase) -> bool:
     it is off in is not modelled yet). The air its evaporator draws on, if
     any, is freed with it."""
     point = design_point(run.target)
+    periods = len(run.case.period_ids)
+    if periods > 1:
+        # A period with no load is left out of the shared solve: the
+        # target then holds fewer points than the case has periods.
+        points = period_points(run.target)
+        if len(points) != periods or not all(
+            _duty(one.condensers) > 0.0 and len(one.condensers) == 1 for one in points
+        ):
+            return False
     return (
         point.duty == "heat_pump"
         and len(point.condensers) == 1
         and len(point.evaporators) == 1
-        and (
-            len(run.case.period_ids) <= 1
-            or all(
-                _duty(one.condensers) > 0.0 and len(one.condensers) == 1
-                for one in period_points(run.target)
-            )
-        )
     )
 
 

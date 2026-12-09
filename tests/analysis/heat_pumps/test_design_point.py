@@ -303,6 +303,57 @@ def test_a_shared_design_has_a_point_in_each_period():
         assert point.air_duty == pytest.approx(float(output["Q_amb_hot"] or 0.0))
 
 
+def test_each_period_of_a_vapour_compression_design_keeps_its_own_state(monkeypatch):
+    # A shared vapour compression design operates each period on its own,
+    # subcooling and internal exchanger included: each period's point takes
+    # its period's state, not the reporting period's (Codex review of #723).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps import design_point as module
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    base = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(HeatPumpDesignLevel(temperature=120.0, duty=100.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=60.0, duty=80.0),),
+        state={
+            "refrigerants": ["water"],
+            "subcooling": [1.0],
+            "ihx_gas_rise": [0.0],
+            "superheat": [0.0],
+        },
+    )
+    monkeypatch.setattr(module, "design_point", lambda target: base)
+
+    def output(subcooling, rise):
+        return {
+            "T_cond": [120.0],
+            "T_evap": [60.0],
+            "Q_heat": [100.0],
+            "Q_cool": [80.0],
+            "Q_amb_hot": 0.0,
+            "dT_subcool": [subcooling],
+            "dT_ihx_gas_side": [rise],
+        }
+
+    target = SimpleNamespace(
+        hpr_cycle="Cascade vapour compression cycles",
+        hpr_details=SimpleNamespace(
+            period_outputs={"a": output(2.0, 3.0), "b": output(5.0, 0.5)}
+        ),
+    )
+
+    points = module.period_points(target)
+
+    assert [(p.state["subcooling"], p.state["ihx_gas_rise"]) for p in points] == [
+        ([2.0], [3.0]),
+        ([5.0], [0.5]),
+    ]
+
+
 def test_a_machine_beyond_one_condenser_and_one_evaporator_is_not_evaluated_yet():
     # One condenser and one evaporator first (decided 2026-12-08); a cascade's
     # warmer evaporators and its condensers' split follow in a later row.
