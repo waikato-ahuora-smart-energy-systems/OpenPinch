@@ -415,9 +415,10 @@ def _quantity(quantity) -> float:
     return quantity["value"] if isinstance(quantity, dict) else quantity
 
 
-def _segmented_run():
+def _segmented_run(heat_flow_unit: str = "kW"):
     """A vapour compression machine's case written by hand: its condenser
-    V holds its temperatures and heat flow on its segments alone."""
+    V holds its temperatures and heat flow on its segments alone, its heat
+    flows in ``heat_flow_unit`` (kW as bare numbers, MW as quantities)."""
     from OpenPinch.application.workflows.heat_pump_design import HeatPumpDesignCase
     from OpenPinch.domain.heat_exchanger_network import NetworkHeatPump
 
@@ -426,6 +427,9 @@ def _segmented_run():
 
     mark = {"machine": "HP", "placement": "process"}
     segments = [dict(segment) for segment in _VC_SEGMENTS]
+    if heat_flow_unit == "MW":
+        for segment in segments:
+            segment["heat_flow"] = {"value": segment["heat_flow"] / 1e3, "unit": "MW"}
     utility = {"heat_flow": None}
     case = PinchProblem(
         source={
@@ -508,6 +512,37 @@ def test_a_segmented_condenser_moves_segment_by_segment():
         )
 
 
+def test_a_condenser_given_in_megawatts_scales_to_the_cycles_duty():
+    # The case's heat flows are in MW, the cycle's duties in kW: the
+    # streams scale by the cycle's duty over the start point's, a ratio
+    # free of the case's units.
+    from OpenPinch.contracts.hpr_design_point import HeatPumpPerformance
+
+    performance = HeatPumpPerformance(
+        work=120.0,
+        condensers=(HeatPumpDesignLevel(temperature=177.75, duty=0.9 * _VC_DUTY),),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=42.0, duty=0.9 * _VC_DUTY - 120.0),
+        ),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+
+    moved = run_at_point(
+        _segmented_run("MW"),
+        _vc_point(174.75, 40.0),
+        _vc_point(177.75, 42.0),
+        performance,
+    )
+
+    segments = _marked(moved.case)["condenser"]["segments"]
+    for given, part in zip(_VC_SEGMENTS, segments, strict=True):
+        assert part["heat_flow"] == {
+            "value": pytest.approx(given["heat_flow"] * 0.9 / 1e3, rel=1e-9),
+            "unit": "MW",
+        }
+
+
 def test_a_segmented_condenser_takes_the_cycles_profile_at_the_point():
     # At a new point a vapour compression condenser's desuperheat and
     # discharge temperature change, not only its offset and duty: the case
@@ -544,14 +579,19 @@ def test_a_segmented_condenser_takes_the_cycles_profile_at_the_point():
     )
 
     segments = _marked(moved.case)["condenser"]["segments"]
+    # In the profile's own units: a case may read bare numbers in others
+    # (INPUT_UNIT_TEMPERATURE, INPUT_UNIT_HEAT_FLOW).
     assert [
-        (
-            _quantity(segment["t_supply"]),
-            _quantity(segment["t_target"]),
-            _quantity(segment["heat_flow"]),
-        )
+        (segment["t_supply"], segment["t_target"], segment["heat_flow"])
         for segment in segments
-    ] == [(240.0, 177.76, 12.0), (177.76, 177.75, 150.0)]
+    ] == [
+        (
+            {"value": supply, "unit": "degC"},
+            {"value": target, "unit": "degC"},
+            {"value": heat, "unit": "kW"},
+        )
+        for supply, target, heat in [(240.0, 177.76, 12.0), (177.76, 177.75, 150.0)]
+    ]
 
 
 def _solvers_available() -> bool:

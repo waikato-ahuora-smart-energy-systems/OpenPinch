@@ -272,20 +272,22 @@ def run_at_point(
     ``run.target`` stays the target at ``start``.
     """
     machine = run.record.machine
+    # Each side's streams scale by the cycle's duty over the start's, both
+    # in kW: a ratio free of the units the case writes its heat flows in.
     moves = {
         "condenser": (
             _move(start.condensers, point.condensers),
-            sum(level.duty for level in performance.condensers),
+            _duty(performance.condensers) / _duty(start.condensers),
             performance.condenser_streams,
         ),
         "evaporator": (
             _move(start.evaporators, point.evaporators),
-            sum(level.duty for level in performance.evaporators),
+            _duty(performance.evaporators) / _duty(start.evaporators),
             performance.evaporator_streams,
         ),
     }
     source = run.case.to_problem_json()
-    for role, (shift, duty, profiles) in moves.items():
+    for role, (shift, scale, profiles) in moves.items():
         records = [
             record
             for record in source["streams"]
@@ -301,12 +303,6 @@ def run_at_point(
             # compression condenser's desuperheat): the cycle's profile.
             _take_profile(records[0], profiles[0])
             continue
-        # A segmented stream may hold its heat flow on its segments alone.
-        scale = duty / sum(
-            _kw(part["heat_flow"])
-            for record in records
-            for part in (record.get("segments") or (record,))
-        )
         for record in records:
             for part in (record, *(record.get("segments") or ())):
                 for end in ("t_supply", "t_target"):
@@ -328,15 +324,16 @@ def run_at_point(
 
 def _take_profile(record: dict, profile) -> None:
     """``record``'s segments made ``profile``'s, in order: each segment's
-    temperatures (degC) and heat flow (kW), its other fields those of the
-    record's first segment."""
+    temperatures and heat flow, written in the profile's degC and kW (a
+    case reads bare numbers in its own input units), its other fields
+    those of the record's first segment."""
     template = record["segments"][0]
     record["segments"] = [
         {
             **template,
-            "t_supply": segment.supply_temperature,
-            "t_target": segment.target_temperature,
-            "heat_flow": segment.heat_flow,
+            "t_supply": {"value": segment.supply_temperature, "unit": "degC"},
+            "t_target": {"value": segment.target_temperature, "unit": "degC"},
+            "heat_flow": {"value": segment.heat_flow, "unit": "kW"},
         }
         for segment in profile.segments
     ]
@@ -370,19 +367,15 @@ def _move(start_levels, point_levels) -> float:
     return point.temperature - start.temperature
 
 
-def _kw(flow) -> float:
-    """A heat flow in kW: a bare number (a segment's, in the default kW)
-    or a quantity in kW."""
-    if not isinstance(flow, dict):
-        return float(flow)
-    if flow.get("unit") != "kW":
-        raise ValueError(f"A heat pump stream's heat flow is in {flow.get('unit')!r}.")
-    return float(flow["value"])
+def _duty(levels) -> float:
+    """A side's duty (kW): its levels' duties."""
+    return sum(level.duty for level in levels)
 
 
 def _mapped(quantity, function):
     """``quantity`` (a bare number, or ``value`` or per-period ``values``)
-    mapped by ``function``."""
+    mapped by ``function``, in its own unit: a shift of temperature is the
+    same in K and degC, and a scale of heat flow in any unit."""
     if not isinstance(quantity, dict):
         return function(float(quantity))
     if "values" in quantity:
