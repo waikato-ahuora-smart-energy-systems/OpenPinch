@@ -71,3 +71,19 @@ def test_a_designs_ranking_as_a_table(monkeypatch):
     assert frame.loc[1, "heat_pump_condenser_kW"] == pytest.approx(176.0)
     assert pd.isna(frame.loc[0, "heat_pump"])
     assert len(design.ranking(1)) == 1
+
+
+def test_the_ranking_shows_the_multiplier_a_network_was_designed_at(monkeypatch):
+    # A network whose duties were solved again (a freed heat pump's) comes
+    # from a task at the multiplier times the approach share; the network
+    # records the multiplier it was designed at.
+    outcome = _outcome("network_evolution_method", 0.25, 300_000.0, 5)
+    outcome.network.summary_metrics = {"dt_cont_multiplier": 1.0}
+    monkeypatch.setattr(
+        "OpenPinch.analysis.heat_exchanger_networks.results.selection.ranked_networks",
+        lambda result, n=None: (outcome,),
+    )
+
+    frame = HeatExchangerNetworkDesignView(result=object()).ranking()
+
+    assert frame.loc[0, "dt_cont_multiplier"] == 1.0
