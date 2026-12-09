@@ -23,6 +23,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
 )
 from OpenPinch.application.problem import PinchProblem
 from OpenPinch.domain.enums import HeatExchangerKind
+from tests.support.search import GREEDY_EVOLUTION
 
 D_TMIN = 10.0
 
@@ -130,7 +131,7 @@ def test_a_site_network_holds_each_processs_levels_and_matches_within_it():
     problem = _site()
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION
     )
     networks = [outcome.network for outcome in view.result.ranked_networks]
 
@@ -204,7 +205,7 @@ def test_a_multiperiod_site_network_holds_each_processs_levels_in_every_period()
     problem = _site(periods=True)
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION
     )
     networks = [outcome.network for outcome in view.result.ranked_networks]
 
@@ -298,7 +299,7 @@ def test_a_site_network_is_costed_with_site_utility_accounting():
     problem = _steam_main_site()
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION
     )
     network = view.selected_network
 
@@ -338,7 +339,7 @@ def test_a_site_networks_own_cost_credits_steam_raised_on_a_main():
     network = (
         _steam_main_site()
         .design.total_site_heat_exchanger_network(
-            width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+            width=0, depth=1, options=GREEDY_EVOLUTION
         )
         .selected_network
     )
@@ -534,7 +535,7 @@ def test_retrofit_of_a_site_network_mapping_matches_within_each_process():
 
     problem = _site()
     network = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION
     ).selected_network
     existing = {"recovery": [], "heaters": [], "coolers": []}
     for e in network.exchangers:
@@ -659,7 +660,7 @@ def test_a_credit_for_raised_steam_does_not_unbound_the_site():
     problem = PinchProblem(source=source)
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1, "HENS_MAX_PARALLEL": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION | {"HENS_MAX_PARALLEL": 1}
     )
 
     for row in view.selected_network.source_metadata["site_utility_balance"].balances:
@@ -685,7 +686,7 @@ def test_a_credit_on_raised_steam_is_paid_on_its_export():
     problem = PinchProblem(source=source)
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1, "HENS_MAX_PARALLEL": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION | {"HENS_MAX_PARALLEL": 1}
     )
 
     network = view.selected_network

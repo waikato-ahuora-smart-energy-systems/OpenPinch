@@ -13,6 +13,7 @@ import pytest
 
 from OpenPinch.application.problem import PinchProblem
 from tests.application import test_site_heat_exchanger_network as site
+from tests.support.search import GREEDY_EVOLUTION
 
 pytestmark = [
     pytest.mark.synthesis,
@@ -55,7 +56,7 @@ def test_a_site_design_returns_a_network_after_evolution_adopts_a_candidate():
     view = _site_with_a_unit_operation().design.total_site_heat_exchanger_network(
         width=0,
         depth=1,
-        options={"HENS_EVM_N_AD_BRANCHES": 1, "HENS_MAX_PARALLEL": 1},
+        options=GREEDY_EVOLUTION | {"HENS_MAX_PARALLEL": 1},
     )
 
     network = view.selected_network

@@ -26,6 +26,9 @@ def _two_periods() -> PinchProblem:
         "COSTING_HPR_ELE_PRICE": 50.0,
         "PROBLEM_PERIOD_IDS": ["base", "peak"],
         "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+        # The machine stays at the peak size: the outer size search doubles
+        # the time and this test does not check it.
+        "HPR_SIZE_SEARCH_EVALUATIONS": 0,
     }
     for stream in source["streams"]:
         if stream["name"] == "C1":
