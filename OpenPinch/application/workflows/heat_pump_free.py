@@ -308,45 +308,67 @@ def run_at_point(
     run: HeatPumpDesignCase, start, point, performance
 ) -> HeatPumpDesignCase:
     """``run`` with its machine moved from ``start`` to ``point``, the
-    design point ``performance`` evaluates.
+    design point ``performance`` evaluates; for a machine shared over
+    periods, each a tuple with one per period (plan row 6.8).
 
     Each condenser stream shifts by the condensing temperature's move and
     each evaporator stream by the evaporating one's, segments and all, and
     each side's streams scale together to the cycle's duty there, keeping
-    their shape. The record keeps the machine's prices per kW: its
-    electricity on the cycle's work, its compressor on the condenser duty.
+    their shape, period by period. The record keeps the machine's prices
+    per kW: its electricity on the cycle's work (period-weighted), its
+    compressor on the condenser duty (the largest over periods).
     ``run.target`` stays the target at ``start``.
     """
+    shared = isinstance(point, tuple)
+    starts, points, performances = (
+        (start, point, performance) if shared else ((start,), (point,), (performance,))
+    )
     machine = run.record.machine
     # Each side's streams scale by the cycle's duty over the duty the case
-    # holds them at (the record's: a trimmed run's case and record hold
-    # less than its target), both in kW: a ratio free of the units the
-    # case writes its heat flows in.
+    # holds them at: the start's, held as the record holds the machine (a
+    # trimmed run's case and record hold less than its target), both in
+    # kW, a ratio free of the units the case writes its heat flows in.
     record = run.record
+    held = record.condenser_duty / max(_duty(one.condensers) for one in starts)
+
+    def scales(side) -> list[float]:
+        return [
+            _ratio(_duty(getattr(new, side)), _duty(getattr(old, side)) * held)
+            for old, new in zip(starts, performances, strict=True)
+        ]
+
+    def moves_of(side) -> list[float]:
+        return [
+            _move(getattr(old, side), getattr(new, side))
+            for old, new in zip(starts, points, strict=True)
+        ]
+
     moves = {
         "condenser": (
-            _move(start.condensers, point.condensers),
-            _duty(performance.condensers) / record.condenser_duty,
-            performance.condenser_streams,
+            moves_of("condensers"),
+            scales("condensers"),
+            () if shared else performance.condenser_streams,
         ),
         "evaporator": (
-            _move(start.evaporators, point.evaporators),
-            _duty(performance.evaporators) / record.evaporator_duty,
-            performance.evaporator_streams,
+            moves_of("evaporators"),
+            scales("evaporators"),
+            () if shared else performance.evaporator_streams,
         ),
     }
-    if start.air_duty > 0.0:
+    if any(one.air_duty > 0.0 for one in starts):
         # The air the evaporator draws on stays at ambient temperature and
         # carries the cycle's air duty, held as the case holds the rest of
-        # the machine (a trimmed run's at its trim).
-        held = record.condenser_duty / _duty(start.condensers)
+        # the machine.
         moves["ambient_source"] = (
-            0.0,
-            performance.air_duty / (start.air_duty * held),
+            [0.0] * len(starts),
+            [
+                _ratio(new.air_duty, old.air_duty * held)
+                for old, new in zip(starts, performances, strict=True)
+            ],
             (),
         )
     source = run.case.to_problem_json()
-    for role, (shift, scale, profiles) in moves.items():
+    for role, (shifts, scale, profiles) in moves.items():
         records = [
             record
             for record in source["streams"]
@@ -366,19 +388,44 @@ def run_at_point(
             for part in (record, *(record.get("segments") or ())):
                 for end in ("t_supply", "t_target"):
                     if part.get(end) is not None:
-                        part[end] = _mapped(part[end], lambda value: value + shift)
+                        part[end] = _mapped(
+                            part[end],
+                            [lambda value, s=s: value + s for s in shifts],
+                        )
                 if part.get("heat_flow") is not None:
                     part["heat_flow"] = _mapped(
-                        part["heat_flow"], lambda value: value * scale
+                        part["heat_flow"],
+                        [lambda value, f=f: value * f for f in scale],
                     )
     case = type(run.case)(source, project_name=run.case.project_name)
     return replace(
         run,
         case=case,
         record=_record_at(
-            run.record, performance, heat_pump_stream_records(case, machine)
+            run.record,
+            performances,
+            heat_pump_stream_records(case, machine),
+            _period_shares(run.case, len(performances)),
         ),
     )
+
+
+def _ratio(new: float, old: float) -> float:
+    """``new`` over ``old``, or 1 where ``old`` is 0 (a period the machine
+    is off in stays off)."""
+    return new / old if old > 0.0 else 1.0
+
+
+def _period_shares(case, periods: int) -> list[float]:
+    """Each period's share of the year in ``case`` (one period: 1)."""
+    if periods == 1:
+        return [1.0]
+    weights = [
+        float(weight)
+        for weight in case._require_prepared_root_zone().config.problem.period_weights
+    ]
+    total = sum(weights)
+    return [weight / total for weight in weights]
 
 
 def _take_profile(record: dict, profile) -> None:
@@ -398,17 +445,23 @@ def _take_profile(record: dict, profile) -> None:
     ]
 
 
-def _record_at(record, performance, streams):
-    """``record``'s machine at ``performance``, at the same prices per kW."""
-    work = float(performance.work)
-    condenser = sum(level.duty for level in performance.condensers)
+def _record_at(record, performances, streams, shares):
+    """``record``'s machine at ``performances`` (one per period, with
+    their ``shares`` of the year), at the same prices per kW: its work the
+    period-weighted mean, its duties the largest of any period, as a shared
+    design's record holds them (``heat_pump_cost.heat_pump_record``)."""
+    work = sum(share * float(one.work) for share, one in zip(shares, performances))
+    delivered = sum(
+        share * _duty(one.condensers) for share, one in zip(shares, performances)
+    )
+    condenser = max(_duty(one.condensers) for one in performances)
     size = condenser / record.condenser_duty
     return record.model_copy(
         update={
             "condenser_duty": condenser,
-            "evaporator_duty": sum(level.duty for level in performance.evaporators),
+            "evaporator_duty": max(_duty(one.evaporators) for one in performances),
             "work": work,
-            "cop": condenser / work,
+            "cop": delivered / work,
             "electricity_cost": record.electricity_cost * work / record.work,
             "capital_cost": record.capital_cost * size,
             "annual_capital_cost": record.annual_capital_cost * size,
@@ -431,12 +484,27 @@ def _duty(levels) -> float:
     return sum(level.duty for level in levels)
 
 
-def _mapped(quantity, function):
+def _mapped(quantity, functions):
     """``quantity`` (a bare number, or ``value`` or per-period ``values``)
-    mapped by ``function``, in its own unit: a shift of temperature is the
-    same in K and degC, and a scale of heat flow in any unit."""
+    mapped by ``functions``, one per period, in its own unit: a shift of
+    temperature is the same in K and degC, and a scale of heat flow in any
+    unit. A single value moved differently by period becomes per-period
+    values."""
     if not isinstance(quantity, dict):
-        return function(float(quantity))
+        if len(functions) == 1:
+            return functions[0](float(quantity))
+        return [function(float(quantity)) for function in functions]
     if "values" in quantity:
-        return {**quantity, "values": [function(value) for value in quantity["values"]]}
-    return {**quantity, "value": function(quantity["value"])}
+        values = quantity["values"]
+        return {
+            **quantity,
+            "values": [
+                functions[n % len(functions)](value) for n, value in enumerate(values)
+            ],
+        }
+    if len(functions) == 1:
+        return {**quantity, "value": functions[0](quantity["value"])}
+    values = [function(quantity["value"]) for function in functions]
+    return {key: item for key, item in quantity.items() if key != "value"} | {
+        "values": values
+    }

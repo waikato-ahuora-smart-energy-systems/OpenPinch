@@ -606,6 +606,87 @@ def test_an_air_source_machine_can_be_freed():
     assert freeable(_air_source_run())
 
 
+def _shared_run():
+    """The crude preheat train's full-load Carnot machine shared over its
+    turndown, base and peak periods, running in each."""
+    import json
+    from pathlib import Path
+
+    import OpenPinch
+
+    source = (
+        Path(OpenPinch.__file__).parent
+        / "tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    )
+    return heat_pump_design_case(
+        PinchProblem(
+            source=json.loads(source.read_text(encoding="utf-8")),
+            project_name="periods",
+        ),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 1.0},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+        options={
+            "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0,
+            "HPR_TURNDOWN_DUTY": 0.0,
+        },
+    )
+
+
+def test_a_shared_machine_moves_period_by_period():
+    # Plan row 6.8, per-period temperatures: the condenser moves 2 K up in
+    # the base period alone and every period runs at 0.9 of its duty. Each
+    # period's stream values move by that period's step, and the record
+    # keeps one size (the largest condenser duty) with its electricity on
+    # the period-weighted work.
+    from OpenPinch.analysis.heat_pumps.design_point import period_points
+
+    run = _shared_run()
+    start = period_points(run.target)
+    point = tuple(
+        one.model_copy(
+            update={
+                "condensers": (
+                    HeatPumpDesignLevel(
+                        temperature=one.condensers[0].temperature + shift,
+                        duty=0.9 * one.condensers[0].duty,
+                    ),
+                ),
+                "evaporators": (
+                    one.evaporators[0].model_copy(
+                        update={"duty": 0.9 * one.condensers[0].duty}
+                    ),
+                ),
+            }
+        )
+        for one, shift in zip(start, (0.0, 2.0, 0.0), strict=True)
+    )
+    performance = tuple(evaluate_design_point(one) for one in point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    before, after = _marked(run.case)["condenser"], _marked(moved.case)["condenser"]
+    assert after["t_supply"]["values"] == pytest.approx(
+        [
+            value + shift
+            for value, shift in zip(
+                before["t_supply"]["values"], (0.0, 2.0, 0.0), strict=True
+            )
+        ]
+    )
+    duties = [one.condensers[0].duty for one in performance]
+    assert after["heat_flow"]["values"] == pytest.approx(duties, rel=1e-9)
+    assert moved.record.condenser_duty == pytest.approx(max(duties), rel=1e-9)
+    weights = (0.2, 0.6, 0.2)
+    assert moved.record.work == pytest.approx(
+        sum(w * one.work for w, one in zip(weights, performance, strict=True)),
+        rel=1e-9,
+    )
+
+
 def test_a_segmented_condenser_moves_segment_by_segment():
     # A vapour compression condenser holds its temperatures and heat flow
     # on its segments alone: with no profile from the cycle, each segment
