@@ -90,6 +90,44 @@ def _couenne_available() -> bool:
     return available()
 
 
+def test_a_scaling_segmented_streams_stage_balances_carry_its_scale():
+    # Its stage heat coordinates are in its given profile's units, so each
+    # stage balance turns them into heat by its scale (Codex review of
+    # #719: the scale variables were made after these balances).
+    from pyomo.core.expr.visitor import identify_variables
+
+    model = StageWiseModel(
+        name="kink-scale",
+        framework="ESM",
+        solver="ipopt-pyomo",
+        solver_arrays=problem_to_solver_arrays(_kink_condenser_problem(), 2.0),
+        stages=2,
+        dTmin=2.0,
+        z_restriction=None,
+        min_dqda=0.0,
+        minimisation_goal="hot utility",
+        non_isothermal_model=True,
+        integers=False,
+        tol=1e-6,
+        free_streams={"Plant.V": FreeStream(scale=(0.3, 1.0))},
+    )
+    v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
+    scale = model.free_scale_h[0][v]
+    # Stage 1's balance is the one constraint on both of its boundaries'
+    # coordinates (a branch balance holds its own outlet coordinate).
+    inlet, outlet = model.Q_coordinate_h_by_period[0][v][1:3]
+
+    def holds(constraint, variable) -> bool:
+        return any(x is variable for x in identify_variables(constraint.body))
+
+    (balance,) = [
+        constraint
+        for constraint in model.m.model.constraints.values()
+        if holds(constraint, inlet) and holds(constraint, outlet)
+    ]
+    assert holds(balance, scale)
+
+
 @pytest.mark.solver
 @pytest.mark.skipif("not _couenne_available()", reason="needs couenne")
 def test_the_kink_cases_crossing_is_still_cut_after_the_profile_moves():
