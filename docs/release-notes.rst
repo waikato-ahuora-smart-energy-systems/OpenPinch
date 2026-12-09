@@ -639,6 +639,13 @@ Zones and targeting
 Heat pump targeting
 ~~~~~~~~~~~~~~~~~~~
 
+- A heat pump's local model: ``analysis.heat_pumps.local_model.local_model``
+  gives a machine's work per unit of condenser heat about a design point,
+  first order in its condensing and evaporating temperatures, from central
+  differences of the design point evaluator. A Carnot machine's slopes are
+  the analytic ones; a water vapour compression machine's model is within
+  0.27 % of the cycle over +-10 K, which sets the default range of 10 K
+  (review row 10.10).
 - A heat pump's design point can be evaluated on its own:
   ``OpenPinch.analysis.heat_pumps.design_point.design_point(target)`` gives
   the point a target was solved at (the cycle, each level's temperature

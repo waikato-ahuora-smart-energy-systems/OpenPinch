@@ -19,7 +19,13 @@ from ...contracts.hpr_design_point import (
 )
 from .design_point import evaluate_design_point
 
-__all__ = ["LocalHeatPumpModel", "local_model"]
+__all__ = ["DEFAULT_TEMPERATURE_RANGE", "LocalHeatPumpModel", "local_model"]
+
+DEFAULT_TEMPERATURE_RANGE = 10.0
+"""How far a pass may move each temperature (K). Measured 2026-12-09 on
+``basic_pinch``, water 1x1 at 227 degC condensing and 116 degC evaporating:
+the model is off the cycle's work per unit heat by at most 0.27 % over
++-10 K, 0.06 % over +-5 K and 0.02 % over +-2.5 K."""
 
 FINITE_DIFFERENCE_STEP = 0.5
 """The temperature step of the central differences (K)."""

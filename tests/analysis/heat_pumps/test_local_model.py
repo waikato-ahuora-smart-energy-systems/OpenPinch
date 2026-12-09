@@ -51,3 +51,63 @@ def test_a_carnot_machines_slopes_are_the_analytic_ones():
     # error, about 2e-6 of it here.
     assert model.d_condensing == pytest.approx(eta * Te / D**2, rel=1e-5)
     assert model.d_evaporating == pytest.approx(-eta * Tc / D**2, rel=1e-5)
+
+
+def test_a_water_machines_model_holds_over_the_default_range():
+    # Measured 2026-12-09 on basic_pinch, water 1x1 at 227 C condensing and
+    # 116 C evaporating: the model is off the cycle's work per unit heat by
+    # at most 0.27 % over +-10 K (0.06 % over +-5 K), so the default range
+    # is 10 K, as the plan proposed.
+    import itertools
+
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import (
+        DEFAULT_TEMPERATURE_RANGE,
+        local_model,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Local")
+    point = design_point(
+        problem.target.vapour_compression_heat_pump(
+            refrigerants=["water"],
+            condensers=1,
+            evaporators=1,
+            maximum_restarts=0,
+            maximum_evaluations=40,
+        )
+    )
+    model = local_model(point)
+    span = DEFAULT_TEMPERATURE_RANGE
+
+    errors = []
+    for dT_cond, dT_evap in itertools.product((-span, 0.0, span), repeat=2):
+        moved = point.model_copy(
+            update={
+                "condensers": (
+                    point.condensers[0].model_copy(
+                        update={
+                            "temperature": point.condensers[0].temperature + dT_cond
+                        }
+                    ),
+                ),
+                "evaporators": (
+                    point.evaporators[0].model_copy(
+                        update={
+                            "temperature": point.evaporators[0].temperature + dT_evap,
+                            "duty": point.condensers[0].duty,
+                        }
+                    ),
+                ),
+            }
+        )
+        performance = evaluate_design_point(moved)
+        actual = performance.work / performance.condensers[0].duty
+        predicted = model.work(
+            moved.condensers[0].temperature, moved.evaporators[0].temperature, 1.0
+        )
+        errors.append(abs(predicted - actual) / actual)
+
+    assert max(errors) < 0.005
