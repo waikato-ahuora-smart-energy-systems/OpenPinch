@@ -128,3 +128,99 @@ def test_a_retrofit_frontier_as_a_table():
     assert frame["structural_changes"].tolist() == [0, 1]
     assert frame.loc[1, "modifications"] == "new_match E8; area_addition E1"
     assert frame.loc[1, "net_annual_benefit"] == 5e4
+
+
+def test_retrofit_heat_pump_targets_as_a_table():
+    # The ideal and the as-piped heat pump of an existing network, a row
+    # each, with their utilities and operating costs before and after.
+    from OpenPinch.contracts.synthesis.retrofit import (
+        RetrofitHeatPumpTarget,
+        RetrofitHeatPumpTargets,
+    )
+
+    def target(hot, delivered):
+        return RetrofitHeatPumpTarget.model_construct(
+            hot_utility_before=hot,
+            cold_utility_before=500.0,
+            heat_delivered=delivered,
+            process_heat_absorbed=0.6 * delivered,
+            ambient_heat=0.0,
+            work=0.4 * delivered,
+            cop=2.5,
+            hot_utility_price=50.0,
+            cold_utility_price=5.0,
+            electricity_price=100.0,
+            relieved_heat_price=None,
+            relieved_cooling_price=None,
+        )
+
+    targets = RetrofitHeatPumpTargets.model_construct(
+        ideal=target(800.0, 300.0), as_piped=target(1000.0, 200.0)
+    )
+
+    frame = targets.frame()
+
+    assert frame["target"].tolist() == ["ideal", "as_piped"]
+    assert list(frame.columns) == [
+        "target",
+        "hot_utility_before_kW",
+        "hot_utility_after_kW",
+        "cold_utility_before_kW",
+        "cold_utility_after_kW",
+        "heat_delivered_kW",
+        "process_heat_absorbed_kW",
+        "ambient_heat_kW",
+        "work_kW",
+        "cop",
+        "operating_cost_before",
+        "operating_cost_after",
+    ]
+    assert frame.loc[1, "hot_utility_after_kW"] == 800.0
+    assert frame.loc[0, "operating_cost_after"] == pytest.approx(
+        targets.ideal.operating_cost_after
+    )
+
+
+def test_a_placements_retarget_comparison_as_a_table():
+    # Each placed level's duty from the optimiser beside its duty when the
+    # placed case is targeted again; notebook 19 rebuilt this by hand.
+    from OpenPinch.contracts.utility_placement import (
+        QuantityValue,
+        UtilityPlacementResult,
+        UtilityPlacementRetargetRow,
+    )
+
+    def quantity(value, unit):
+        return QuantityValue(value=value, unit=unit)
+
+    row = UtilityPlacementRetargetRow.model_construct(
+        period_id="0",
+        side="hot",
+        utility="HU1",
+        kind="isothermal",
+        placement_rank=1,
+        supply_temperature=quantity(150.0, "degC"),
+        target_temperature=quantity(149.0, "degC"),
+        optimizer_duty=quantity(400.0, "kW"),
+        retargeted_duty=quantity(410.0, "kW"),
+        is_fallback=False,
+    )
+    result = UtilityPlacementResult.model_construct(retarget_comparison=(row,))
+
+    frame = result.retarget_frame()
+
+    assert list(frame.columns) == [
+        "period_id",
+        "side",
+        "utility",
+        "kind",
+        "placement_rank",
+        "supply_degC",
+        "target_degC",
+        "optimizer_duty_kW",
+        "retargeted_duty_kW",
+        "difference_kW",
+        "fallback",
+    ]
+    assert frame.loc[0, "difference_kW"] == pytest.approx(10.0)
+    assert frame.loc[0, "kind"] == "isothermal"

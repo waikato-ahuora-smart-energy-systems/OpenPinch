@@ -5,11 +5,13 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
+import pandas as pd
 from pydantic import Field, field_validator, model_validator
 
 from ..domain.analysis import AnalysisProvenance
 from ..domain.frozen_model import StrictFrozenModel
 from ..domain.validation import finite_float, non_empty_str, require_finite
+from ..domain.value import Value
 from .common import FiniteQuantity
 
 
@@ -707,6 +709,50 @@ class UtilityPlacementResult(StrictFrozenModel):
         if len(self.period_ids) != len(self.period_weights):
             raise ValueError("period identifiers and weights must align")
         return self
+
+    def retarget_frame(self) -> pd.DataFrame:
+        """One row per placed level of each winning period: its side, name,
+        kind and rank, its temperatures (degC), its duty from the optimiser
+        and when the placed case is targeted again (kW), their difference
+        (retargeted less optimiser), and whether it is a fallback."""
+        columns = [
+            "period_id",
+            "side",
+            "utility",
+            "kind",
+            "placement_rank",
+            "supply_degC",
+            "target_degC",
+            "optimizer_duty_kW",
+            "retargeted_duty_kW",
+            "difference_kW",
+            "fallback",
+        ]
+        rows = []
+        for row in self.retarget_comparison:
+            optimizer = _in(row.optimizer_duty, "kW")
+            retargeted = _in(row.retargeted_duty, "kW")
+            rows.append(
+                {
+                    "period_id": row.period_id,
+                    "side": str(row.side),
+                    "utility": row.utility,
+                    "kind": str(row.kind),
+                    "placement_rank": row.placement_rank,
+                    "supply_degC": _in(row.supply_temperature, "degC"),
+                    "target_degC": _in(row.target_temperature, "degC"),
+                    "optimizer_duty_kW": optimizer,
+                    "retargeted_duty_kW": retargeted,
+                    "difference_kW": retargeted - optimizer,
+                    "fallback": row.is_fallback,
+                }
+            )
+        return pd.DataFrame(rows, columns=columns)
+
+
+def _in(quantity: QuantityValue, unit: str) -> float:
+    """``quantity`` in ``unit``."""
+    return float(Value(quantity.value, unit=quantity.unit).to(unit))
 
 
 class UtilityPlacementRequest(StrictFrozenModel):

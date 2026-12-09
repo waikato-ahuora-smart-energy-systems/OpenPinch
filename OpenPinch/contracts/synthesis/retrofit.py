@@ -298,3 +298,27 @@ class RetrofitHeatPumpTargets(BaseModel):
             return target.operating_cost_before - target.operating_cost_after
 
         return saving(self.ideal) - saving(self.as_piped)
+
+    def frame(self) -> pd.DataFrame:
+        """A row for the ideal and one for the as-piped target: utilities
+        before and after, heat delivered, process and ambient heat absorbed,
+        work (kW), COP, and operating cost before and after ($/y)."""
+        return pd.DataFrame(
+            [
+                {
+                    "target": name,
+                    "hot_utility_before_kW": target.hot_utility_before,
+                    "hot_utility_after_kW": target.hot_utility_after,
+                    "cold_utility_before_kW": target.cold_utility_before,
+                    "cold_utility_after_kW": target.cold_utility_after,
+                    "heat_delivered_kW": target.heat_delivered,
+                    "process_heat_absorbed_kW": target.process_heat_absorbed,
+                    "ambient_heat_kW": target.ambient_heat,
+                    "work_kW": target.work,
+                    "cop": target.cop,
+                    "operating_cost_before": target.operating_cost_before,
+                    "operating_cost_after": target.operating_cost_after,
+                }
+                for name, target in (("ideal", self.ideal), ("as_piped", self.as_piped))
+            ]
+        )
