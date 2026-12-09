@@ -46,7 +46,9 @@ def _moved_case(shift: float = 0.0, scale: float = 1.0) -> dict:
     return source
 
 
-def _model(free_streams=None, source=None, stages=2) -> StageWiseModel:
+def _model(
+    free_streams=None, source=None, stages=2, staged_utilities=False
+) -> StageWiseModel:
     return StageWiseModel(
         name="free",
         framework="ESM",
@@ -63,6 +65,7 @@ def _model(free_streams=None, source=None, stages=2) -> StageWiseModel:
         non_isothermal_model=True,
         integers=False,
         tol=1e-6,
+        staged_utilities=staged_utilities,
         **({} if free_streams is None else {"free_streams": free_streams}),
     )
 
@@ -189,6 +192,25 @@ def test_a_stream_a_utility_may_meet_is_not_free_yet():
             {"Plant.C": FreeStream(shift=5.0)},
             source=_one_condenser_case(),
             stages=1,
+        )
+
+
+def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
+    # The hot utility enters at 170 degC, below the cold stream's 180 degC
+    # target, so no heater can sit at the stream's end; a staged heater
+    # between stages still can, and it holds the stream's fixed flowrate
+    # and temperatures (Codex review of #717).
+    source = _one_condenser_case()
+    (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
+    utility["t_supply"] = _degc(170.0)
+    utility["t_target"] = _degc(169.0)
+
+    with pytest.raises(ValueError, match="Plant.C may meet a utility"):
+        _model(
+            {"Plant.C": FreeStream(shift=5.0)},
+            source=source,
+            stages=2,
+            staged_utilities=True,
         )
 
 

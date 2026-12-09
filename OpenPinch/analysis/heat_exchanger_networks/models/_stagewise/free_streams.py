@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .._base import piecewise as _piecewise
+from . import staged_utilities as _staged
 
 
 @dataclass(frozen=True)
@@ -74,14 +75,29 @@ def refuse_unsupported(owner) -> None:
             f"Free stream {segmented[0]} is segmented; only an unsegmented "
             "stream may move yet."
         )
-    meets = [names["hot", i] for i in owner.free_hot if any(owner.z_cu_feasible[i])] + [
-        names["cold", j] for j in owner.free_cold if any(owner.z_hu_feasible[j])
+    # A staged unit between stages is offered on the stream's supply side,
+    # so it can reach a stream no stream-end unit can (Codex review of #717).
+    staged_coolers = _staged._allowed(owner, "cold")
+    staged_heaters = _staged._allowed(owner, "hot")
+    meets = [
+        names["hot", i]
+        for i in owner.free_hot
+        if any(owner.z_cu_feasible[i]) or _any_flag(staged_coolers[i])
+    ] + [
+        names["cold", j]
+        for j in owner.free_cold
+        if any(owner.z_hu_feasible[j]) or _any_flag(staged_heaters[j])
     ]
     if meets:
         raise ValueError(
             f"Free stream {meets[0]} may meet a utility; only a stream that "
             "meets none, as a heat pump's condenser or evaporator, may move."
         )
+
+
+def _any_flag(by_utility) -> bool:
+    """Whether any utility is offered at any boundary."""
+    return any(any(by_boundary) for by_boundary in by_utility)
 
 
 def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ...]:
