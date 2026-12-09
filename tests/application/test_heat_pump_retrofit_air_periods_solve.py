@@ -64,6 +64,9 @@ def _short_of_heat_in_two_periods() -> PinchProblem:
                 "COSTING_HPR_ELE_PRICE": 30.0,
                 "PROBLEM_PERIOD_IDS": ["low", "high"],
                 "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+                # The machine stays at the peak size: the outer size search
+                # doubles the time and this test does not check it.
+                "HPR_SIZE_SEARCH_EVALUATIONS": 0,
             },
         },
         project_name="air periods retrofit",
