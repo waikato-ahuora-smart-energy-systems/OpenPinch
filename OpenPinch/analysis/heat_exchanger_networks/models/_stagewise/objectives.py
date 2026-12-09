@@ -593,7 +593,11 @@ def _set_multiperiod_total_cost_objective(owner) -> None:
         + owner.hu_area_cost_total
         + owner.cu_area_cost_total,
     )
-    owner.m.Minimize(owner.capital_cost_total + owner.weighted_operating_cost)
+    owner.m.Minimize(
+        owner.capital_cost_total
+        + owner.weighted_operating_cost
+        + _heat_pumps.annual_cost(owner)
+    )
 
 
 def _staged_unit_cost(owner):

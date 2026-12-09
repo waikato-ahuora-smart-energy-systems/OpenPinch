@@ -185,6 +185,78 @@ def test_the_objective_adds_the_machines_recorded_annual_cost():
     assert added == pytest.approx(record.annual_cost, rel=1e-6)
 
 
+def _two_period_case() -> PinchProblem:
+    """A machine at 300 kW of condenser in period a and 200 kW in b, equal
+    weights, with a work per unit heat of 0.2 in both."""
+
+    def stream(name, supply, target, duties, role=None):
+        record = {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": {"values": duties, "unit": "kW"},
+        }
+        if role is not None:
+            record["heat_pump"] = {"machine": "HP", "role": role}
+        return record
+
+    return PinchProblem(
+        {
+            "streams": [
+                stream("H1", 200.0, 40.0, [800.0, 800.0]),
+                stream("C1", 100.0, 180.0, [800.0, 600.0]),
+                stream("HP_H1", 150.01, 150.0, [300.0, 200.0], "condenser"),
+                stream("HP_C1", 90.0, 90.01, [240.0, 160.0], "evaporator"),
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 250.0, "t_target": 249.0},
+                {"name": "CU", "type": "Cold", "t_supply": 20.0, "t_target": 25.0},
+            ],
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["a", "b"],
+                "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+            },
+        },
+        project_name="periods",
+    )
+
+
+def _two_period_block() -> HeatPumpBlock:
+    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+
+    return HeatPumpBlock(
+        condenser="Plant.HP_H1",
+        evaporator="Plant.HP_C1",
+        model=LocalHeatPumpModel(
+            condensing_temperature=150.0,
+            evaporating_temperature=90.0,
+            work_per_heat=0.2,
+            d_condensing=0.004,
+            d_evaporating=-0.004,
+        ),
+        electricity_price=800.0,
+        capital_price=60.0,
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_over_two_periods_the_machine_is_sized_on_its_larger_duty():
+    # Electricity on the period-weighted work, 0.2 x (300 + 200) / 2 kW, and
+    # one compressor sized for the larger period's 300 kW.
+    case = _two_period_case()
+    today = _model(case)
+    with_block = _model(case, heat_pumps=[_two_period_block()])
+
+    today.optimise(False)
+    with_block.optimise(False)
+
+    assert today.mSuccess == with_block.mSuccess == 1
+    added = with_block.solver_run.objective_value - today.solver_run.objective_value
+    assert added == pytest.approx(800.0 * 50.0 + 60.0 * 300.0, rel=1e-6)
+
+
 @pytest.mark.solver
 @pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
 def test_the_variable_total_cost_adds_the_machine_too():
