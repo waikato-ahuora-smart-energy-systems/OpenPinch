@@ -127,9 +127,9 @@ DESIGN_TUTORIALS = {
     "thermal_derivative": 16,
     "network_evolution": 16,
     "optimise_duties": 16,
-    "retrofit": 16,
-    "retrofit_heat_pumps": 16,
-    "total_site_heat_exchanger_network": 16,
+    "retrofit": 22,
+    "retrofit_heat_pumps": 22,
+    "total_site_heat_exchanger_network": 22,
 }
 PLOT_TUTORIALS = {
     "catalog": 1,
@@ -624,7 +624,7 @@ KEY_OPTIONS = (
         "problem.design.total_site_heat_exchanger_network",
         'levels="placed"',
         'levels="placed"',
-        None,
+        22,
     ),
     ("problem.design.retrofit", "heat_pump_cycle", "heat_pump_cycle=", None),
 )

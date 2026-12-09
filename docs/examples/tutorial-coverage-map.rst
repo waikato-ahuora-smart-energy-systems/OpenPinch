@@ -34,7 +34,7 @@ lists the key options of mapped operations, each with the source text that
 shows it and the notebook that demonstrates it. A demonstrated option's text
 must appear in that notebook's code cells
 (``test_a_demonstrated_option_is_in_its_notebooks_code``):
-**4/9 key options are demonstrated**. The others
+**5/9 key options are demonstrated**. The others
 are the gaps the remaining tutorials close.
 
 Counting Rules
@@ -87,7 +87,7 @@ temporary directories:
 
 - ``base``: 12 notebooks, passed in the routine non-solver suite;
 - ``slow-hpr``: 4 notebooks, passed;
-- ``solver``: 4 HEN notebooks, passed with the synthesis environment; and
+- ``solver``: 5 HEN notebooks, passed with the synthesis environment; and
 - ``interactive``: 1 notebook, passed with dashboard launch guarded while real
   plot and workbook exports executed.
 

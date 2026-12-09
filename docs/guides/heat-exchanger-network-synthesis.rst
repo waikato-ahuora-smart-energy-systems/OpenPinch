@@ -808,7 +808,7 @@ modifications that recover more heat. Give the network as for
 be mappings with ``area`` and an optional ``id`` (a plant tag), or a
 ``HeatExchangerNetwork`` whose exchangers carry ``area``. The example is
 Example 1 of Hallberg and Scribner (2009), adapted from Ciric and Floudas
-(1989), packaged as ``Five-stream-Ciric-and-Floudas-1989.json``; notebook 16
+(1989), packaged as ``Five-stream-Ciric-and-Floudas-1989.json``; notebook 22
 runs it.
 
 .. code-block:: python

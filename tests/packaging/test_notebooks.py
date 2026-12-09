@@ -591,15 +591,37 @@ def test_notebook_16_follows_the_live_network_record() -> None:
     assert re.search(r"\bheat_exchanger_network\(", source) is None
 
 
-def test_notebook_16_retrofits_with_relocation_and_tube_inserts() -> None:
+def test_notebook_22_designs_sites_and_retrofits_networks() -> None:
+    # Wave 11 decision 6: site design and retrofit moved from 16 into 22.
     notebook = _load_notebook(
-        ROOT / "OpenPinch" / "tutorials" / "notebooks" / "16_advanced_hen_methods.ipynb"
+        ROOT
+        / "OpenPinch"
+        / "tutorials"
+        / "notebooks"
+        / "22_site_and_retrofit_network_design.ipynb"
     )
     source = _combined_source(notebook)
 
+    assert source.count("total_site_heat_exchanger_network(") == 2
+    assert 'levels="placed"' in source
     assert "relocation_cost=" in source
     assert "enhancement_factors=" in source
     assert "display(upgraded_frontier)" in source
+    assert "retrofit_heat_pumps(" in source
+    # Two retrofits of the network as built, one of a network designed here.
+    assert source.count("retrofit_problem.design.retrofit(") == 3
+    assert "    design.selected_network,\n" in source
+    sixteen = _combined_source(
+        _load_notebook(
+            ROOT
+            / "OpenPinch"
+            / "tutorials"
+            / "notebooks"
+            / "16_advanced_hen_methods.ipynb"
+        )
+    )
+    for moved in ("retrofit(", "total_site_heat_exchanger_network("):
+        assert moved not in sixteen, moved
 
 
 def test_notebook_11_required_mvr_paths_are_explicit_and_bounded() -> None:
