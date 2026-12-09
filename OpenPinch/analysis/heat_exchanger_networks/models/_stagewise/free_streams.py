@@ -95,6 +95,19 @@ def refuse_unsupported(owner) -> None:
         )
 
 
+def refuse_verification(owner) -> None:
+    """Raise ``ValueError`` for a model with a free stream that moves:
+    verification and extraction read each stream's given values, so its
+    network is solved again with the streams fixed at the solved point
+    (plan row 6.6) and that network is verified."""
+    moving = getattr(owner, "free_hot", {}) or getattr(owner, "free_cold", {})
+    if moving:
+        raise ValueError(
+            "A model with free streams is not verified; solve it again with "
+            "its streams fixed at the solved point."
+        )
+
+
 def _any_flag(by_utility) -> bool:
     """Whether any utility is offered at any boundary."""
     return any(any(by_boundary) for by_boundary in by_utility)

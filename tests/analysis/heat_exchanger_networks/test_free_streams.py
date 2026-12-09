@@ -214,6 +214,17 @@ def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
         )
 
 
+def test_a_model_with_free_streams_is_not_verified():
+    # Verification and extraction read each stream's given values; a free
+    # model's network is solved again with its streams fixed at the solved
+    # point (row 6.6), and that network is the one verified (Codex review
+    # of #717).
+    boxed = _model({CONDENSER: FreeStream(shift=5.0)})
+
+    with pytest.raises(ValueError, match="fixed at the solved point"):
+        boxed.verify()
+
+
 def test_a_segmented_stream_is_not_free_yet():
     # A vapour compression condenser's profile moves with its condensing
     # temperature in a later row (6.5); unsegmented streams come first.

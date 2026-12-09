@@ -8,6 +8,7 @@ from typing import Any, Literal
 from ..solver.arrays import PreparedSolverArrays
 from ._stagewise import equations as _equations
 from ._stagewise import evolution as _evolution
+from ._stagewise import free_streams as _free_streams
 from ._stagewise import objectives as _objectives
 from ._stagewise import postprocess as _postprocess
 from ._stagewise import setup as _setup
@@ -240,8 +241,11 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         return super()._utilities_cost_value(side, period_index, duties_by_utility)
 
     def verify(self) -> tuple[bool, list[str]]:
-        """Run the source solution checks used by topology evolution."""
+        """Run the source solution checks used by topology evolution. A
+        model with free streams is refused: the checks read each stream's
+        given values (``_stagewise/free_streams.py``)."""
 
+        _free_streams.refuse_verification(self)
         return _verification.verify(self)
 
 
