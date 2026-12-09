@@ -161,6 +161,36 @@ def test_a_step_that_moves_only_the_air_is_checked():
     assert outcome.network == "more air"
 
 
+def test_a_machine_over_periods_moves_one_point_per_period():
+    # Plan row 6.8, per-period temperatures: the point is one design point
+    # per period, each evaluated and modelled on its own; the step is the
+    # network's move of all of them, and agreement needs every period's.
+    start = (_point(120.0, 60.0, 100.0), _point(125.0, 60.0, 150.0))
+    moved = (_point(116.0, 60.0, 100.0), _point(125.0, 64.0, 150.0))
+    seen = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        seen.append((point, len(performance), len(model)))
+        return moved if point == start else point
+
+    def solve_fixed(point, performance):
+        assert len(performance) == 2
+        return FixedSolve(network="moved", cost=90.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(),
+    )
+
+    assert seen == [(start, 2, 2), (moved, 2, 2)]
+    assert outcome.point == moved
+    assert outcome.converged
+
+
 def test_a_step_with_no_fixed_stream_network_is_a_worse_one():
     # No network around the streams at the moved point (``solve_fixed``
     # returns None): the step is refused and the range halved.

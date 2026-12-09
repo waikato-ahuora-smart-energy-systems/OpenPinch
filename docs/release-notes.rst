@@ -100,6 +100,19 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A heat pump shared over several periods can be freed too (review row
+  10.10, plan row 6.8, per-period temperatures, decided 2026-12-10): it
+  starts at its target's point in each period and each period's
+  condensing and evaporating temperatures and duty move on their own,
+  while one installed size covers the largest duty and each period it runs
+  in draws at least its target's ``HPR_TURNDOWN_DUTY`` share of it. The
+  record holds a point per period. On the crude preheat train's machine
+  (turndown, base and peak) the evaporators rise from -6 to 33-39 degC,
+  the condensers move by -2, +4 and +10 K, the installed size falls from
+  1,337 to 683 kW and the network falls from 629,447 to 455,916 $/y; it is
+  still moving after 20 passes, its turndown period shrinking toward zero.
+  A shared machine that is off in a period keeps fixed streams, with a
+  warning.
 - An air-source heat pump can be freed too (review row 10.10, plan row
   6.8): the air its evaporator draws on stays at ambient temperature and
   its duty is free with the machine, so the air drawn is always what the
@@ -135,7 +148,7 @@ Heat exchanger network synthesis
   half load, targeted with one evaluation, evaporates at -6 degC; freed, it
   settles in 13 passes at 98 degC with 176 kW of condenser where it had
   375 kW, and the network falls from 425,228 to 322,668 $/y. A machine
-  with more than one condenser or evaporator, a multiperiod case, a refrigerator, a design without network evolution,
+  with more than one condenser or evaporator, a refrigerator, a design without network evolution,
   one with an overdesign margin, one holding its utility levels in
   evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), a machine the network gives
   a segmented partner and a network with heaters or coolers between

@@ -182,7 +182,8 @@ def test_a_machine_that_may_not_move_stays_where_it_is(monkeypatch):
         capital_price=1.0,
     )
 
-    assert point == {"Plant.HP_H1": (0.0, 1.0), "Plant.HP_C1": (0.0, 1.0)}
+    # One (shift, scale) per period (plan row 6.8), here the one period.
+    assert point == {"Plant.HP_H1": ((0.0, 1.0),), "Plant.HP_C1": ((0.0, 1.0),)}
 
 
 def test_a_freed_machine_records_where_the_loop_started_and_ended(monkeypatch):
@@ -606,6 +607,109 @@ def test_an_air_source_machine_can_be_freed():
     assert freeable(_air_source_run())
 
 
+def _shared_run():
+    """The crude preheat train's full-load Carnot machine shared over its
+    turndown, base and peak periods, running in each."""
+    import json
+    from pathlib import Path
+
+    import OpenPinch
+
+    source = (
+        Path(OpenPinch.__file__).parent
+        / "tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    )
+    return heat_pump_design_case(
+        PinchProblem(
+            source=json.loads(source.read_text(encoding="utf-8")),
+            project_name="periods",
+        ),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 1.0},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+        options={
+            "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0,
+            "HPR_TURNDOWN_DUTY": 0.0,
+        },
+    )
+
+
+def test_a_shared_machine_running_in_every_period_can_be_freed():
+    # Plan row 6.8: a machine shared over periods is freed at its own
+    # point in each period it runs in.
+    from OpenPinch.application.workflows.heat_pump_free import freeable
+
+    assert freeable(_shared_run())
+
+
+def test_a_shared_machine_off_in_a_period_is_not_freed(monkeypatch):
+    # A period with no heat pump load is left out of the shared solve, so
+    # its target holds a point for fewer periods than the case has: that
+    # machine is off there and keeps its streams fixed (Codex review of
+    # #723).
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _shared_run()
+    two = heat_pump_free.period_points(run.target)[1:]
+    monkeypatch.setattr(heat_pump_free, "period_points", lambda target: two)
+
+    assert not heat_pump_free.freeable(run)
+
+
+def test_a_shared_machine_moves_period_by_period():
+    # Plan row 6.8, per-period temperatures: the condenser moves 2 K up in
+    # the base period alone and every period runs at 0.9 of its duty. Each
+    # period's stream values move by that period's step, and the record
+    # keeps one size (the largest condenser duty) with its electricity on
+    # the period-weighted work.
+    from OpenPinch.analysis.heat_pumps.design_point import period_points
+
+    run = _shared_run()
+    start = period_points(run.target)
+    point = tuple(
+        one.model_copy(
+            update={
+                "condensers": (
+                    HeatPumpDesignLevel(
+                        temperature=one.condensers[0].temperature + shift,
+                        duty=0.9 * one.condensers[0].duty,
+                    ),
+                ),
+                "evaporators": (
+                    one.evaporators[0].model_copy(
+                        update={"duty": 0.9 * one.condensers[0].duty}
+                    ),
+                ),
+            }
+        )
+        for one, shift in zip(start, (0.0, 2.0, 0.0), strict=True)
+    )
+    performance = tuple(evaluate_design_point(one) for one in point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    before, after = _marked(run.case)["condenser"], _marked(moved.case)["condenser"]
+    assert after["t_supply"]["values"] == pytest.approx(
+        [
+            value + shift
+            for value, shift in zip(
+                before["t_supply"]["values"], (0.0, 2.0, 0.0), strict=True
+            )
+        ]
+    )
+    duties = [one.condensers[0].duty for one in performance]
+    assert after["heat_flow"]["values"] == pytest.approx(duties, rel=1e-9)
+    assert moved.record.condenser_duty == pytest.approx(max(duties), rel=1e-9)
+    weights = (0.2, 0.6, 0.2)
+    assert moved.record.work == pytest.approx(
+        sum(w * one.work for w, one in zip(weights, performance, strict=True)),
+        rel=1e-9,
+    )
+
+
 def test_a_segmented_condenser_moves_segment_by_segment():
     # A vapour compression condenser holds its temperatures and heat flow
     # on its segments alone: with no profile from the cycle, each segment
@@ -818,6 +922,66 @@ def test_a_free_carnot_machine_converges_no_dearer_than_its_fixed_one():
         outcome.cost, rel=1e-9
     )
     assert outcome.cost <= today * (1.0 + 1e-9)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _solvers_available()", reason="needs highs and ipopt")
+def test_a_shared_machine_moves_at_its_own_point_in_each_period():
+    # Plan row 6.8, per-period temperatures (user, 2026-12-10). The crude
+    # preheat train's machine shared over turndown, base and peak, freed on
+    # the topology evolution adopts here (given, with heaters on the
+    # condenser's sinks and a cooler on the evaporator's source for room):
+    # each period's point moves on its own, one size covers the largest
+    # duty, and the network kept is no dearer than the target's.
+    from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
+        ranked_networks,
+    )
+    from OpenPinch.analysis.heat_pumps.design_point import period_points
+    from OpenPinch.application.workflows.heat_pump_free import free_heat_pump
+
+    run = _shared_run()
+    start = period_points(run.target)
+    residue = "Atmospheric residue pumparound"
+    desalted = "Desalted crude to preheat train"
+    feed, kerosene = "Crude charge heater feed", "Kerosene side-draw preheat"
+    diesel = "Diesel pumparound return"
+    view = run.case.design.optimise_duties(
+        {
+            "recovery": [
+                ("HP_H1", kerosene, 1),
+                ("HP_H1", feed, 2),
+                ("Atmospheric residue rundown", kerosene, 2),
+                (residue, feed, 3),
+                (diesel, kerosene, 3),
+                (residue, desalted, 4),
+                (diesel, desalted, 4),
+                (residue, "HP_C1", 5),
+            ],
+            "heaters": [desalted, feed, kerosene],
+            "coolers": ["Overhead reflux trim cooler", diesel, residue],
+        },
+        objective="cost",
+    )
+    today = ranked_networks(view.result)[0].network.total_annual_cost
+
+    freed, _view, outcome = free_heat_pump(
+        run,
+        view,
+        arguments={
+            "options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_PASSES": 20}
+        },
+    )
+
+    periods = freed.record.free.point["periods"]
+    moves = [
+        period["condensers"][0]["temperature"] - one.condensers[0].temperature
+        for period, one in zip(periods, start, strict=True)
+    ]
+    assert max(moves) - min(moves) > 1.0
+    assert outcome.cost <= (today + run.record.annual_cost) * (1.0 + 1e-9)
+    assert freed.record.condenser_duty == pytest.approx(
+        max(period["condensers"][0]["duty"] for period in periods), rel=1e-6
+    )
 
 
 @pytest.mark.solver
