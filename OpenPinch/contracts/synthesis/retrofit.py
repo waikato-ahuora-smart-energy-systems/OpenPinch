@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...domain.heat_exchanger_network import HeatExchangerNetwork
@@ -135,6 +136,57 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
             key=lambda n: (self.frontier[n].net_annual_benefit, -n),
         )
         return self.frontier[best]
+
+    def frame(self) -> pd.DataFrame:
+        """One row per frontier step (0 is the existing network): its
+        structural changes (modifications other than area additions and
+        enhancements), its modifications as "kind exchanger" in order,
+        utilities (kW), utility cost, savings, capital, annualised capital
+        and net annual benefit ($/y; capital in $), payback (years) and
+        whether it is dominated."""
+        columns = [
+            "steps",
+            "structural_changes",
+            "modifications",
+            "hot_utility_kW",
+            "cold_utility_kW",
+            "utility_cost",
+            "annual_savings",
+            "capital_cost",
+            "annualised_capital_cost",
+            "net_annual_benefit",
+            "payback_years",
+            "dominated",
+        ]
+        return pd.DataFrame(
+            [
+                {
+                    "steps": n,
+                    "structural_changes": sum(
+                        m.kind not in _NOT_STRUCTURAL for m in design.modifications
+                    ),
+                    "modifications": "; ".join(
+                        f"{m.kind} {m.exchanger_id}" for m in design.modifications
+                    ),
+                    "hot_utility_kW": design.hot_utility,
+                    "cold_utility_kW": design.cold_utility,
+                    "utility_cost": design.utility_cost,
+                    "annual_savings": design.annual_savings,
+                    "capital_cost": design.capital_cost,
+                    "annualised_capital_cost": design.annualised_capital_cost,
+                    "net_annual_benefit": design.net_annual_benefit,
+                    "payback_years": design.payback_years,
+                    "dominated": design.dominated,
+                }
+                for n, design in enumerate(self.frontier)
+            ],
+            columns=columns,
+        )
+
+
+# Modifications that change no structure: more area on an existing unit, or
+# an enhanced one.
+_NOT_STRUCTURAL = frozenset({"area_addition", "enhancement"})
 
 
 class RetrofitHeatPumpTarget(BaseModel):

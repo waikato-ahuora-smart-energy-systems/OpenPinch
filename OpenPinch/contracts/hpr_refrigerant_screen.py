@@ -7,11 +7,13 @@ from collections.abc import Sequence
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
+import pandas as pd
 from pydantic import Field, model_validator
 
 from ..domain.analysis import AnalysisProvenance
 from ..domain.frozen_model import StrictFrozenModel
 from ..domain.validation import non_empty_str
+from ..domain.value import Value
 from .common import FiniteQuantity
 from .hpr import HPRTopologyIdentifier
 
@@ -273,6 +275,54 @@ class HprRefrigerantScreenResult(StrictFrozenModel):
     def feasible_layouts(self) -> tuple[RefrigerantScreenLayout, ...]:
         """The layouts with at least one fluid set, in screening order."""
         return tuple(layout for layout in self.layouts if layout.n_fluid_sets)
+
+    def frame(self) -> pd.DataFrame:
+        """One row per fluid screened on each stage of each layout: the
+        layout's method, the stage (from 0, hottest first) and its kind, the
+        fluid, the stage's levels (degC), its pressure ratio and suction
+        volumetric heating capacity (kJ/m3; none for a fluid with no
+        saturation properties there), its verdict and its rank."""
+        columns = [
+            "method",
+            "stage",
+            "kind",
+            "fluid",
+            "T_evap_degC",
+            "T_cond_degC",
+            "pressure_ratio",
+            "suction_vhc_kJ_per_m3",
+            "verdict",
+            "rank",
+        ]
+        return pd.DataFrame(
+            [
+                {
+                    "method": layout.method.value,
+                    "stage": index,
+                    "kind": stage.kind,
+                    "fluid": row.fluid,
+                    "T_evap_degC": _in(stage.T_evap, "degC"),
+                    "T_cond_degC": _in(stage.T_cond, "degC"),
+                    "pressure_ratio": row.pressure_ratio,
+                    "suction_vhc_kJ_per_m3": (
+                        None
+                        if row.suction_vhc is None
+                        else _in(row.suction_vhc, "kJ/m^3")
+                    ),
+                    "verdict": row.verdict.value,
+                    "rank": row.rank,
+                }
+                for layout in self.layouts
+                for index, stage in enumerate(layout.stages)
+                for row in stage.rows
+            ],
+            columns=columns,
+        )
+
+
+def _in(quantity: RefrigerantScreenQuantity, unit: str) -> float:
+    """``quantity`` in ``unit``."""
+    return float(Value(quantity.value, unit=quantity.unit).to(unit))
 
 
 __all__ = [
