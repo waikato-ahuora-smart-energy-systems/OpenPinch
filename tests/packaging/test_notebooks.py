@@ -444,6 +444,56 @@ def test_notebook_09_demonstrates_comprehensive_hpr_target_to_map() -> None:
     assert "except (ImportError, RuntimeError, ValueError" not in source
 
 
+def test_notebook_20_designs_with_a_bounded_heat_pump_at_one_multiplier() -> None:
+    # Decision 5 (wave 11): under about two minutes, one size, bounded search.
+    notebook = _load_notebook(
+        ROOT
+        / "OpenPinch"
+        / "tutorials"
+        / "notebooks"
+        / "20_heat_pump_network_design.ipynb"
+    )
+    source = _combined_source(notebook)
+
+    assert source.count("heat_exchanger_network(") == 3
+    assert source.count("dt_cont_multipliers=[1.0]") == 3
+    assert "HprSearchLimits.screening()" in source
+    assert '"load": {"fraction": 1.0}' in source
+    for token in (
+        "with_heat_pump_streams(",
+        "heat_pump=heat_pump",
+        "heat_pump_cost=200.0",
+        '"HENS_HEAT_PUMP_FREE": False',
+        'objective="rating"',
+        "ambient_source",
+        "machine.free",
+    ):
+        assert token in source, token
+
+
+def test_notebook_21_targets_carnot_and_simulated_orcs_over_periods() -> None:
+    notebook = _load_notebook(
+        ROOT
+        / "OpenPinch"
+        / "tutorials"
+        / "notebooks"
+        / "21_organic_rankine_cycles.ipynb"
+    )
+    source = _combined_source(notebook)
+
+    for token in (
+        "target.carnot_orc(",
+        "target.organic_rankine_cycle(",
+        "maximum_iterations=20",
+        "plot.grand_composite_curve_with_orc(",
+        "plot.net_load_profiles_with_orc(",
+        "target.all_periods.carnot_orc(",
+        '"ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": True',
+        "with_periods(",
+    ):
+        assert token in source, token
+
+
 def test_notebook_08_hpr_calls_are_explicitly_bounded() -> None:
     notebook = _load_notebook(
         ROOT

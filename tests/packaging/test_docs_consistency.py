@@ -603,7 +603,11 @@ def test_the_docs_name_the_current_extras_unmapped_operations_and_lanes():
         assert f"openpinch[{extra}]" in stability
 
     examples = " ".join(_read(EXAMPLES_ROOT / "index.rst").split())
-    assert "with_heat_pump_streams" in examples
+    # Notebooks 20 and 21 own heat pump network design and the ORC targets;
+    # the Brayton targets are the operations left unmapped.
+    assert "Brayton" in examples
+    for owned in ("with_heat_pump_streams", "ORC"):
+        assert owned not in examples, owned
     assert "Pyodide" not in _read(DOCS_ROOT / "developer" / "architecture.rst")
     assert not (DOCS_ROOT / "developer" / "audit-2026-10-fix-plan.rst").exists()
 
