@@ -330,6 +330,21 @@ Results, JSON and Python API
   and heat pump. A heat pump target's ``summary(label)`` (also
   ``heat_pump_summary`` in ``OpenPinch.domain.targets``) gives its headline
   results as plain values.
+- ``problem.copy()`` gives a fresh, unsolved problem of the same inputs, and
+  ``problem.with_periods({"base": 1.0, "turndown": 0.8}, weights=...)`` makes
+  a one-period problem into several, each process stream's heat flow scaled
+  by the period's factor. ``PinchProblem.compare({"label": result, ...})``
+  sets heat integration targets, heat pump targets and designs side by side,
+  one row per label.
+- The named heat pump methods (``carnot_*``, ``vapour_compression_*``,
+  ``mvr_heat_pump``) take ``load=``, ``levels=`` and ``search=`` as models or
+  mappings, as the gateway does, and refuse one given with its flat
+  arguments. ``HprSearchLimits.screening()`` is a bounded search for
+  screening (one restart, 20 iterations, 50 evaluations).
+- ``screen_heat_pump(method, label, **arguments)`` in
+  ``OpenPinch.presentation.reporting.hpr`` runs a heat pump target in a
+  screen: its summary, or a failure summary when it raises
+  ``HPRTargetingError``, or ``"unavailable"`` when it cannot run here.
 
 Dashboard, graphs and exports
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

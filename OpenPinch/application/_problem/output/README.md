@@ -5,7 +5,7 @@ Shapes solved zone trees into serialisable results and report tables for `PinchP
 `result_extraction.py` serialises targets, default utilities and graph data from a `Zone`;
 `reporting.py` builds summary frames, typed report metrics, graph catalogues and cross-problem
 comparisons from a `TargetOutput`. `OpenPinch/application/problem.py` is the consumer.
-`design_view.py` holds `HeatExchangerNetworkDesignView`, the view the design accessor
+`comparison.py` holds `compare_results`, behind `PinchProblem.compare`. `design_view.py` holds `HeatExchangerNetworkDesignView`, the view the design accessor
 (`../accessors/design.py`) returns from every synthesis method; `OpenPinch/application/commands.py`
 also imports it.
 
@@ -20,6 +20,8 @@ also imports it.
 - `compare_problem_summaries` (`reporting.py`): base, other and change rows for the headline metrics of two summary frames.
 - `format_res` (`reporting.py`): one utility or value as text with two decimals and a unit.
 - `HeatExchangerNetworkDesignView` (`design_view.py`, in `__all__`): wraps one `HeatExchangerNetworkSynthesisResult`; `result`, `selected_network`, `top`, `ranking` (the first `n` ranked networks as a table: rank, method, multiplier, total annual, capital and utility cost, units with duty, and the heat pump's machine, condenser duty, COP and free passes), `network`, `grid`, `grid_layout`, `view`, `views`, `utility`, and the `total_heat_recovery`, `total_hot_utility`, `total_cold_utility`, `gross_hot_utility`, `gross_cold_utility` properties.
+- `network_units` (`design_view.py`): a network's units, its exchangers with duty in any period.
+- `compare_results` (`comparison.py`): labelled results as one DataFrame, one row per label in order: a heat integration target's (`UtilitySummaryTarget`) hot and cold utility, recovery and utility cost; a heat pump target's as well, with its `summary()` values that are not lists; a design view's total annual, capital and utility cost, units, and hot and cold utility (`total_hot_utility`, `total_cold_utility`). Any other result raises `TypeError`.
 - Subdirectories: none.
 
 ## Invariants
