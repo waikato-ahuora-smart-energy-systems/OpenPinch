@@ -337,3 +337,48 @@ def test_the_named_methods_still_accept_their_zero_values(
     )
 
     assert call["configuration"][key] == value
+
+
+_TYPED = {
+    "load": {
+        "load_fraction": "fraction",
+        "load_duty": "duty",
+        "period_loads": "period_loads",
+    },
+    "levels": {
+        "condensers": "condensers",
+        "evaporators": "evaporators",
+        "minimum_approach_temperature": "minimum_approach_temperature",
+    },
+    "search": {
+        "maximum_restarts": "restarts",
+        "maximum_iterations": "iterations",
+        "maximum_evaluations": "evaluations",
+    },
+}
+
+
+def _typed(arguments: dict) -> dict:
+    """A named method's flat load, level and search arguments as mappings."""
+    typed = {
+        key: value
+        for key, value in arguments.items()
+        if not any(key in flat for flat in _TYPED.values())
+    }
+    for name, flat in _TYPED.items():
+        fields = {flat[key]: arguments[key] for key in flat if key in arguments}
+        if fields:
+            typed[name] = fields
+    return typed
+
+
+@pytest.mark.parametrize("method", list(LEGACY_CALLS))
+def test_each_named_method_takes_load_levels_and_search_typed(monkeypatch, method):
+    call = _captured(
+        monkeypatch,
+        lambda problem: getattr(problem.target, method)(
+            **_typed(LEGACY_CALLS[method])
+        ),
+    )
+
+    assert call == GOLDEN[method]

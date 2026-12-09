@@ -282,6 +282,40 @@ def _legacy_load(load_fraction, load_duty, period_loads):
     return HprLoad(fraction=load_fraction, duty=load_duty, period_loads=period_loads)
 
 
+def _hpr_models(
+    load,
+    levels,
+    search,
+    *,
+    load_fraction,
+    load_duty,
+    period_loads,
+    condensers,
+    evaporators,
+    minimum_approach_temperature,
+    maximum_restarts,
+    maximum_iterations,
+    maximum_evaluations,
+):
+    """A named method's load, levels and search: each typed one (a model or a
+    mapping of its fields) as given, else built from its flat arguments."""
+    if load is None:
+        load = _legacy_load(load_fraction, load_duty, period_loads)
+    if levels is None:
+        levels = HprLevels(
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+        )
+    if search is None:
+        search = HprSearchLimits(
+            restarts=maximum_restarts,
+            iterations=maximum_iterations,
+            evaluations=maximum_evaluations,
+        )
+    return load, levels, search
+
+
 def _legacy_hpr_arguments(request, topology, cycle_options, zone) -> dict[str, Any]:
     """A gateway request as its named method's keyword arguments."""
     load = request.load or None
@@ -1181,6 +1215,9 @@ class TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
+        load=None,
+        levels=None,
+        search=None,
     ) -> BaseTargetModel:
         """Target a heat pump of ideal (Carnot) cycles.
 
@@ -1191,27 +1228,36 @@ class TargetAccessor:
         available heating, or ``load_duty`` kW, or ``period_loads``, with
         ``condensers`` and ``evaporators`` levels (``HPR_N_COND`` 3 and
         ``HPR_N_EVAP`` 2 by default). ``maximum_*`` bound its search.
+        ``load`` (``HprLoad``), ``levels`` (``HprLevels``) and ``search``
+        (``HprSearchLimits``, for example ``HprSearchLimits.screening()``)
+        take the same as models or mappings, in place of their flat arguments.
         """
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "carnot",
             duty="heat_pump",
             topology="cascade" if is_cascade_cycle else "parallel",
             placement="utility" if is_utility_heat_pump else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=CarnotCycleOptions(
                 compressor_efficiency=compressor_efficiency,
                 expander_efficiency=expander_efficiency,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,
@@ -1238,6 +1284,9 @@ class TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
+        load=None,
+        levels=None,
+        search=None,
     ) -> BaseTargetModel:
         """Target refrigeration of ideal (Carnot) cycles.
 
@@ -1245,26 +1294,32 @@ class TargetAccessor:
         duty="refrigeration")``, with the arguments of ``carnot_heat_pump``; the
         load is a share of the cooling below ambient, taken from its cold end.
         """
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "carnot",
             duty="refrigeration",
             topology="cascade" if is_cascade_cycle else "parallel",
             placement="utility" if is_utility_refrigeration else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=CarnotCycleOptions(
                 compressor_efficiency=compressor_efficiency,
                 expander_efficiency=expander_efficiency,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,
@@ -1297,6 +1352,9 @@ class TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
+        load=None,
+        levels=None,
+        search=None,
     ) -> BaseTargetModel | HprFluidSetRunsResult:
         """Target a heat pump of vapour-compression cycles.
 
@@ -1319,17 +1377,27 @@ class TargetAccessor:
                 is_heat_pumping=True,
             )
         simulation_backend = normalize_hpr_simulation_backend(simulation_backend)
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "vapour_compression",
             duty="heat_pump",
             topology="cascade" if is_cascade_cycle else "parallel",
             placement="utility" if is_utility_heat_pump else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=VapourCompressionCycleOptions(
                 compressor_efficiency=compressor_efficiency,
                 expander_efficiency=expander_efficiency,
@@ -1340,11 +1408,7 @@ class TargetAccessor:
                 compressor_model=compressor_model,
                 simulation_backend=simulation_backend,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,
@@ -1377,6 +1441,9 @@ class TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
+        load=None,
+        levels=None,
+        search=None,
     ) -> BaseTargetModel | HprFluidSetRunsResult:
         """Target vapour-compression refrigeration.
 
@@ -1396,17 +1463,27 @@ class TargetAccessor:
                 is_heat_pumping=False,
             )
         simulation_backend = normalize_hpr_simulation_backend(simulation_backend)
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "vapour_compression",
             duty="refrigeration",
             topology="cascade" if is_cascade_cycle else "parallel",
             placement="utility" if is_utility_refrigeration else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=VapourCompressionCycleOptions(
                 compressor_efficiency=compressor_efficiency,
                 expander_efficiency=expander_efficiency,
@@ -1417,11 +1494,7 @@ class TargetAccessor:
                 compressor_model=compressor_model,
                 simulation_backend=simulation_backend,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,
@@ -1538,6 +1611,9 @@ class TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
+        load=None,
+        levels=None,
+        search=None,
     ) -> BaseTargetModel | HprFluidSetRunsResult:
         """Target a heat pump with mechanical vapour recompression stages.
 
@@ -1553,15 +1629,25 @@ class TargetAccessor:
                 methods=cycle_spec("mvr").screening_methods["cascade"],
                 is_heat_pumping=True,
             )
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "mvr",
             placement="utility" if is_utility_heat_pump else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=MvrCycleOptions(
                 refrigerants=refrigerants,
                 mvr_fluids=mvr_fluids,
@@ -1571,11 +1657,7 @@ class TargetAccessor:
                 mvr_stages=mvr_stages,
                 motor_efficiency=motor_efficiency,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,

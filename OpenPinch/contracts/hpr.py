@@ -367,6 +367,12 @@ class HprSearchLimits(_RequestModel):
     iterations: int | None = Field(default=None, strict=True, ge=1)
     evaluations: int | None = Field(default=None, strict=True, ge=1)
 
+    @classmethod
+    def screening(cls) -> "HprSearchLimits":
+        """A bounded search for screening: one restart, 20 iterations and
+        50 evaluations."""
+        return cls(restarts=1, iterations=20, evaluations=50)
+
 
 _Efficiency = Field(default=None, gt=0.0, le=1.0)
 # 0 means no expander recovery, as HPR_ETA_EXP allows.
