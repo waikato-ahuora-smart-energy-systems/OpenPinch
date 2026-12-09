@@ -108,6 +108,41 @@ def refuse_verification(owner) -> None:
         )
 
 
+def solved_point(owner) -> dict[str, list[tuple[float, float]]]:
+    """Each moving free stream's solved (shift in K, scale) per period, by
+    key: the point its streams are fixed at for the network verified."""
+    maps = owner.solver_arrays.axis_maps
+    point = {}
+    for side, boxes, temperatures, supplies, scales, inlet in (
+        (
+            "hot",
+            owner.free_hot,
+            owner.T_h_by_period,
+            owner.T_h_in_period,
+            owner.free_scale_h,
+            0,
+        ),
+        (
+            "cold",
+            owner.free_cold,
+            owner.T_c_by_period,
+            owner.T_c_in_period,
+            owner.free_scale_c,
+            owner.S,
+        ),
+    ):
+        keys = {index: key for key, index in maps[f"{side}_process_streams"].items()}
+        for index in boxes:
+            point[keys[index]] = [
+                (
+                    float(temperatures[n][index][inlet].value) - supplies[n][index],
+                    float(scales[n][index].value) if index in scales[n] else 1.0,
+                )
+                for n in range(owner.N_periods)
+            ]
+    return point
+
+
 def _any_flag(by_utility) -> bool:
     """Whether any utility is offered at any boundary."""
     return any(any(by_boundary) for by_boundary in by_utility)

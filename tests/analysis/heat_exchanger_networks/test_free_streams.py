@@ -279,6 +279,28 @@ def test_a_condenser_free_to_move_lowers_the_cost():
 
 @pytest.mark.solver
 @pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_solved_model_reports_where_its_free_streams_moved():
+    # Each free stream's shift (K) and scale per period: the point its
+    # streams are fixed at for the network that is verified.
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        solved_point,
+    )
+
+    boxed = _model(
+        {"Plant.HP_H1": FreeStream(shift=10.0)},
+        source=_one_condenser_case(),
+        stages=1,
+    )
+
+    boxed.optimise(False)
+
+    ((shift, scale),) = solved_point(boxed)["Plant.HP_H1"]
+    assert shift == pytest.approx(10.0, abs=1e-4)
+    assert scale == 1.0
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
 def test_a_condenser_free_to_grow_serves_more_of_the_cold_stream():
     # Nothing prices the heat pump's work yet (row 6.4), so a larger
     # condenser only saves hot utility: it grows until its approach to the

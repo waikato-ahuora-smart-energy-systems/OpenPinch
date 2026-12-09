@@ -108,8 +108,10 @@ Heat exchanger network synthesis
   scales its duty by one within ``scale``. Each match's duty bound, big-M,
   feasibility flag and approach bound is taken over the box, and a box of
   zero width builds today's model unchanged. Only an unsegmented stream
-  that meets no utility, as a heat pump's condenser or evaporator, may
-  move yet; nothing prices the machine's work in the model until a later
+  that meets no utility, at its end or between stages, as a heat pump's
+  condenser or evaporator, may move yet. ``solved_point`` reports where
+  each free stream moved; a model with free streams is not verified,
+  since its network is solved again with the streams fixed there; nothing prices the machine's work in the model until a later
   row, and synthesis does not use it yet.
 - A refrigerator can be designed with. ``problem.with_heat_pump_streams``
   takes a refrigeration target on the process, where it took heat pump
