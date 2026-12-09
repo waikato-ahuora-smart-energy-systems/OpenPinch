@@ -350,7 +350,8 @@ Results, JSON and Python API
 - ``screen_heat_pump(method, label, **arguments)`` in
   ``OpenPinch.presentation.reporting.hpr`` runs a heat pump target in a
   screen: its summary, or a failure summary when it raises
-  ``HPRTargetingError``, or ``"unavailable"`` when it cannot run here.
+  ``HPRTargetingError``, or why it cannot run here (an optional dependency
+  missing, or a method under development).
 
 Dashboard, graphs and exports
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -422,6 +423,13 @@ Documentation
   ``heat_pump_cost``, ``HENS_HEAT_PUMP_FREE``, ``objective="rating"`` and
   more) and which tutorial demonstrates each, in
   ``docs/_data/tutorial-option-coverage.csv``.
+- New tutorial 22, site and retrofit network design: site design and
+  retrofit move there from tutorial 16, with placed site utility levels and
+  the retrofit of a network a design returned added. Tutorial 17 adds a
+  period design basis and an area margin; tutorial 12 runs every turbine
+  model on one base target; tutorials 06, 08, 09 and 17 use
+  ``with_periods``, ``summary()``, ``frame()``, ``screen_heat_pump`` and
+  ``HprSearchLimits.screening()`` in place of hand-written loops.
 
 For contributors
 ~~~~~~~~~~~~~~~~

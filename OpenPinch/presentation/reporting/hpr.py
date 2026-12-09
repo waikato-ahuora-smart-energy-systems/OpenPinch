@@ -32,16 +32,23 @@ def screen_heat_pump(method, label: str | None = None, **arguments) -> dict[str,
     """Run a heat pump target method in a screen: ``method(**arguments)``'s
     ``summary(label)`` (``label`` the method's name by default), or
     ``hpr_failure_summary`` of the ``HPRTargetingError`` it raises, so a
-    screen keeps going. A method that cannot run here (``ImportError`` or
-    ``NotImplementedError``) gives status ``"unavailable"`` and the reason."""
+    screen keeps going. A method that cannot run here gives its reason and
+    status ``"optional dependency unavailable"`` (``ImportError``) or
+    ``"method unavailable"`` (``NotImplementedError``, a cycle under
+    development)."""
     label = method.__name__ if label is None else label
     try:
         return method(**arguments).summary(label)
     except HPRTargetingError as error:
         return hpr_failure_summary(error)
-    except (ImportError, NotImplementedError) as error:
-        # An optional dependency missing, or a cycle under development.
-        return {"name": label, "status": "unavailable", "reason": str(error)}
+    except ImportError as error:
+        return _unavailable(label, "optional dependency unavailable", error)
+    except NotImplementedError as error:
+        return _unavailable(label, "method unavailable", error)
+
+
+def _unavailable(label, status: str, error: Exception) -> dict[str, Any]:
+    return {"name": label, "status": status, "reason": str(error)}
 
 
 __all__ = ["hpr_failure_summary", "hpr_summary", "screen_heat_pump"]

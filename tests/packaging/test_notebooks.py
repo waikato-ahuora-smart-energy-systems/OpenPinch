@@ -431,7 +431,7 @@ def test_notebook_09_demonstrates_comprehensive_hpr_target_to_map() -> None:
 
     for token in (
         "HprPerformanceMapRequest",
-        "HPRTargetingError",
+        "screen_heat_pump",
         "assert coolprop_target.hpr_success",
         'simulation_backend="tespy"',
         "HEOS::R32[0.5]&R125[0.5]",
@@ -550,12 +550,10 @@ def test_notebook_09_required_coolprop_calls_fail_loudly_and_are_bounded() -> No
     )
     assert "assert coolprop_target.hpr_success" in source
     assert "assert vc_refrigeration.hpr_success" in source
-    assert source.count("maximum_iterations=20") == 3
-    assert source.count("maximum_evaluations=50") == 3
-    assert source.count("screen_optional_hpr(") == 2
-    assert '"optional dependency unavailable"' in source
-    assert '"method unavailable"' in source
-    assert "return hpr_failure_summary(error)" in source
+    # Each target runs the bounded screening search, typed (wave 11).
+    assert source.count("search=HprSearchLimits.screening()") == 3
+    assert source.count("screen_heat_pump(") == 1
+    assert "def screen_optional_hpr" not in source
     assert "except Exception" not in source
 
 
