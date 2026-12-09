@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .._base import piecewise as _piecewise
+
 
 @dataclass(frozen=True)
 class FreeStream:
@@ -44,13 +46,25 @@ def index_boxes(owner) -> None:
 
 
 def refuse_unsupported(owner) -> None:
-    """Raise ``ValueError`` for a free stream this version cannot move: one
-    a utility may meet, whose heater or cooler holds its fixed target."""
+    """Raise ``ValueError`` for a free stream this version cannot move: a
+    segmented one, whose profile does not move yet (row 6.5), or one a
+    utility may meet, whose heater or cooler holds its fixed target."""
     maps = owner.solver_arrays.axis_maps
     names = {
         **{("hot", i): key for key, i in maps["hot_process_streams"].items()},
         **{("cold", j): key for key, j in maps["cold_process_streams"].items()},
     }
+    segmented = [
+        names[side, index]
+        for side, boxes in (("hot", owner.free_hot), ("cold", owner.free_cold))
+        for index in boxes
+        if _piecewise._solver_parent_is_segmented(owner, side, index)
+    ]
+    if segmented:
+        raise ValueError(
+            f"Free stream {segmented[0]} is segmented; only an unsegmented "
+            "stream may move yet."
+        )
     meets = [names["hot", i] for i in owner.free_hot if any(owner.z_cu_feasible[i])] + [
         names["cold", j] for j in owner.free_cold if any(owner.z_hu_feasible[j])
     ]
