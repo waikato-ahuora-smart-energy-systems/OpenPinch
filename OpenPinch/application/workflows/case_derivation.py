@@ -907,17 +907,17 @@ def with_periods(problem, scales, *, weights=None, project_name=None):
     for stream in source["streams"]:
         # Scale the heat flow, or the heat capacity flowrate given alone.
         key = (
-            "heat_flow"
-            if stream["heat_flow"] is not None
-            else ("heat_capacity_flowrate")
+            "heat_flow" if stream["heat_flow"] is not None else "heat_capacity_flowrate"
         )
         quantity = stream[key]
         if not isinstance(quantity, dict):
             quantity = {"value": quantity, "unit": None}
+        # A one-period problem may give the quantity as its one period's value.
+        value = quantity["value"] if "value" in quantity else quantity["values"][0]
         stream["heat_flow"] = stream["heat_capacity_flowrate"] = None
         stream[key] = {
-            "values": [float(scale) * quantity["value"] for scale in scales.values()],
-            "unit": quantity["unit"],
+            "values": [float(scale) * value for scale in scales.values()],
+            "unit": quantity.get("unit"),
         }
     return type(problem)(
         source,

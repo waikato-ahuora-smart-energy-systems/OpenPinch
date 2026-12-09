@@ -162,3 +162,29 @@ def test_a_segmented_or_profile_stream_is_refused(thermal):
 
     with pytest.raises(ValueError, match="'Segmented'"):
         problem.with_periods({"a": 1.0, "b": 0.5})
+
+
+@pytest.mark.parametrize("key", ["heat_flow", "heat_capacity_flowrate"])
+def test_a_one_period_quantity_given_as_values_is_scaled(key):
+    # A one-period source may give a quantity as {"values": [x], "unit": u}.
+    hot = {
+        "zone": "Site",
+        "name": "Hot",
+        "t_supply": 200.0,
+        "t_target": 100.0,
+        key: {"values": [150.0 if key == "heat_flow" else 1.5], "unit": None},
+    }
+    cold = {
+        "zone": "Site",
+        "name": "Cold",
+        "t_supply": 40.0,
+        "t_target": 170.0,
+        "heat_flow": 130.0,
+    }
+    problem = PinchProblem({"streams": [hot, cold], "utilities": []})
+
+    periods = problem.with_periods({"a": 1.0, "b": 0.5})
+
+    stream = periods.to_problem_json()["streams"][0]
+    given = 150.0 if key == "heat_flow" else 1.5
+    assert stream[key]["values"] == pytest.approx([given, 0.5 * given])
