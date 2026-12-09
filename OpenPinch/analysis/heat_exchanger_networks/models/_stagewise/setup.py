@@ -6,6 +6,7 @@ import numpy as np
 
 from .._base import approach as _approach
 from .._base import piecewise as _piecewise
+from . import free_streams as _free
 
 
 def set_preprocessing(owner) -> None:
@@ -73,20 +74,32 @@ def set_preprocessing(owner) -> None:
     owner.U_hu = owner.U_hu_period[0].copy()
     owner.U_cu = owner.U_cu_period[0].copy()
 
+    # A free stream's bounds hold at every corner of its box.
+    _free.index_boxes(owner)
     duty_bounds = np.array(
         [
             [
                 [
                     max(
-                        _piecewise._recovery_heat_upper_bound(
-                            owner,
-                            period_index=n,
-                            hot_index=i,
-                            cold_index=j,
-                            hot_total_duty=owner.Qtot_sh_period[n][i],
-                            cold_total_duty=owner.Qtot_sc_period[n][j],
-                            hot_cp=owner.f_h_period[n][i],
-                            cold_cp=owner.f_c_period[n][j],
+                        *(
+                            _piecewise._recovery_heat_upper_bound(
+                                owner,
+                                period_index=n,
+                                hot_index=i,
+                                cold_index=j,
+                                hot_total_duty=hot_duty,
+                                cold_total_duty=cold_duty,
+                                hot_cp=hot_cp,
+                                cold_cp=cold_cp,
+                                hot_supply=hot_supply,
+                                cold_supply=cold_supply,
+                            )
+                            for hot_supply, _, hot_cp, hot_duty in _free.corners(
+                                owner, "hot", n, i
+                            )
+                            for cold_supply, _, cold_cp, cold_duty in _free.corners(
+                                owner, "cold", n, j
+                            )
                         ),
                         0.0,
                     )
@@ -106,10 +119,16 @@ def set_preprocessing(owner) -> None:
             [
                 [
                     max(
-                        abs(owner.T_h_in_period[n][i] - owner.T_c_in_period[n][j]),
-                        abs(owner.T_h_in_period[n][i] - owner.T_c_out_period[n][j]),
-                        abs(owner.T_h_out_period[n][i] - owner.T_c_in_period[n][j]),
-                        abs(owner.T_h_out_period[n][i] - owner.T_c_out_period[n][j]),
+                        max(
+                            abs(hot_in - cold_in),
+                            abs(hot_in - cold_out),
+                            abs(hot_out - cold_in),
+                            abs(hot_out - cold_out),
+                        )
+                        for hot_in, hot_out, _, _ in _free.corners(owner, "hot", n, i)
+                        for cold_in, cold_out, _, _ in _free.corners(
+                            owner, "cold", n, j
+                        )
                     )
                     + _approach._recovery_approach_temperature(owner, i, j, n)
                     for j in range(owner.J)

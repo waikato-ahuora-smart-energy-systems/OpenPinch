@@ -9,6 +9,9 @@ model of today.
 
 from __future__ import annotations
 
+import numpy as np
+import pytest
+
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
     FreeStream,
@@ -25,13 +28,25 @@ D_TMIN = 7.5
 CONDENSER = "Plant.HP_H1"
 
 
-def _model(free_streams=None) -> StageWiseModel:
+def _moved_case(shift: float = 0.0, scale: float = 1.0) -> dict:
+    """The half-load case with its condenser moved by ``shift`` K and its
+    duty times ``scale``."""
+    source = _half_load_case()
+    (condenser,) = [s for s in source["streams"] if s["name"] == "HP_H1"]
+    for end in ("t_supply", "t_target"):
+        condenser[end]["value"] += shift
+    condenser["heat_flow"]["value"] *= scale
+    return source
+
+
+def _model(free_streams=None, source=None) -> StageWiseModel:
     return StageWiseModel(
         name="free",
         framework="ESM",
         solver="ipopt-pyomo",
         solver_arrays=problem_to_solver_arrays(
-            PinchProblem(source=_half_load_case(), project_name="half"), D_TMIN
+            PinchProblem(source=source or _half_load_case(), project_name="half"),
+            D_TMIN,
         ),
         stages=2,
         dTmin=D_TMIN,
@@ -56,3 +71,24 @@ def test_a_box_of_zero_width_builds_the_model_of_today(tmp_path):
     boxed = _nl(_model({CONDENSER: FreeStream()}), tmp_path / "boxed.nl")
 
     assert boxed == today
+
+
+def test_duty_bounds_big_m_and_feasibility_flags_hold_over_the_box():
+    # Each is the larger of today's values with the condenser at either
+    # corner of its box: 5 K colder at half its duty, or 5 K hotter at one
+    # and a half times it.
+    corners = [
+        _model(source=_moved_case(-5.0, 0.5)),
+        _model(source=_moved_case(5.0, 1.5)),
+    ]
+
+    boxed = _model({CONDENSER: FreeStream(shift=5.0, scale=(0.5, 1.5))})
+
+    largest = np.maximum(*(np.asarray(m.Q_max_period) for m in corners))
+    assert np.asarray(boxed.Q_max_period) == pytest.approx(largest)
+    largest = np.maximum(*(np.asarray(m.M_ij_period) for m in corners))
+    assert np.asarray(boxed.M_ij_period) == pytest.approx(largest)
+    assert (
+        boxed.z_feasible
+        == np.maximum(*(np.asarray(m.z_feasible) for m in corners)).tolist()
+    )

@@ -493,10 +493,26 @@ def _recovery_heat_upper_bound(
     cold_total_duty: float,
     hot_cp: float,
     cold_cp: float,
+    hot_supply: float | None = None,
+    cold_supply: float | None = None,
 ) -> float:
+    """The most heat a match can carry: the span between its streams' supply
+    temperatures less the approach, times the smaller heat capacity
+    flowrate; on a segmented stream, the smaller total duty when that span
+    is positive. ``hot_supply`` and ``cold_supply`` stand in for the
+    streams' own (a free stream's box corner, ``_stagewise/free_streams.py``).
+    """
     temperature_span = max(
-        model.T_h_in_period[period_index][hot_index]
-        - model.T_c_in_period[period_index][cold_index]
+        (
+            model.T_h_in_period[period_index][hot_index]
+            if hot_supply is None
+            else hot_supply
+        )
+        - (
+            model.T_c_in_period[period_index][cold_index]
+            if cold_supply is None
+            else cold_supply
+        )
         - _approach._recovery_approach_temperature(
             model, hot_index, cold_index, period_index
         ),
