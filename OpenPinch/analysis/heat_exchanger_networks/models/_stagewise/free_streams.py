@@ -75,6 +75,27 @@ def refuse_unsupported(owner) -> None:
             f"Free stream {segmented[0]} is segmented; only an unsegmented "
             "stream may move yet."
         )
+    # A match with a segmented stream is sliced on both streams' given
+    # profiles, which a moved stream leaves (Codex review of #717).
+    partners = [
+        (names["hot", i], names["cold", j])
+        for i in owner.free_hot
+        for j in range(owner.J)
+        if any(owner.z_feasible[i][j])
+        and _piecewise._solver_parent_is_segmented(owner, "cold", j)
+    ] + [
+        (names["cold", j], names["hot", i])
+        for j in owner.free_cold
+        for i in range(owner.I)
+        if any(owner.z_feasible[i][j])
+        and _piecewise._solver_parent_is_segmented(owner, "hot", i)
+    ]
+    if partners:
+        free, partner = partners[0]
+        raise ValueError(
+            f"Free stream {free} may match segmented stream {partner}; a "
+            "match with a segmented stream does not follow a moved stream yet."
+        )
     # A staged unit between stages is offered on the stream's supply side,
     # so it can reach a stream no stream-end unit can (Codex review of #717).
     staged_coolers = _staged._allowed(owner, "cold")

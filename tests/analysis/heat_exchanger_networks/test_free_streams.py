@@ -214,6 +214,22 @@ def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
         )
 
 
+def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
+    # A match with a segmented stream is sliced on both streams' given
+    # profiles, which a moved stream leaves (Codex review of #717).
+    source = _one_condenser_case()
+    (cold,) = [s for s in source["streams"] if s["name"] == "C"]
+    for end in ("t_supply", "t_target", "heat_flow"):
+        del cold[end]
+    cold["segments"] = [
+        {"t_supply": 100.0, "t_target": 140.0, "heat_flow": 400.0},
+        {"t_supply": 140.0, "t_target": 180.0, "heat_flow": 600.0},
+    ]
+
+    with pytest.raises(ValueError, match="Plant.HP_H1 may match segmented"):
+        _model({"Plant.HP_H1": FreeStream(shift=5.0)}, source=source, stages=1)
+
+
 def test_a_model_with_free_streams_is_not_verified():
     # Verification and extraction read each stream's given values; a free
     # model's network is solved again with its streams fixed at the solved
