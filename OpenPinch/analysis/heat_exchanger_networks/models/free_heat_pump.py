@@ -1,0 +1,138 @@
+"""A network's topology solved with a heat pump's streams free.
+
+Review row 10.10, the 2026-11-25 plan's row 6.6. The free heat pump's outer
+loop moves a machine on the topology network evolution adopted: that
+topology is solved as an evolution task would solve it, with the machine's
+condenser and evaporator free inside their boxes and its heat pump block
+in the cost, and the point the network moves them to is read back.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from functools import partial
+
+from ....contracts.synthesis.task import HeatExchangerNetworkSynthesisTask
+from ....domain.enums import HeatExchangerKind, HeatExchangerNetworkDesignMethod
+from ....domain.heat_exchanger_network import HeatExchangerNetwork
+from ...heat_pumps.local_model import LocalHeatPumpModel
+from ..execution.executor import LocalSynthesisExecutor
+from ..execution.task_builders import (
+    stage_count_from_network,
+    topology_restrictions_from_network,
+)
+from ._stagewise.free_streams import FreeStream, solved_point
+from ._stagewise.heat_pump_block import HeatPumpBlock
+from .problem import _cleanup_model
+from .stagewise import StageWiseModel
+
+__all__ = ["free_heat_pump_point", "free_stream_point"]
+
+_EVOLUTION = HeatExchangerNetworkDesignMethod.NetworkEvolution
+
+
+def free_heat_pump_point(
+    problem,
+    network: HeatExchangerNetwork,
+    *,
+    dt_cont_multiplier: float,
+    condenser: tuple[str, float, tuple[float, float]],
+    evaporator: tuple[str, float, tuple[float, float]],
+    model: LocalHeatPumpModel,
+    electricity_price: float,
+    capital_price: float,
+) -> dict[str, tuple[float, float]] | None:
+    """One machine freed on ``network``'s topology over a case of one
+    period: its condenser and evaporator, each ``(stream key, shift K,
+    (least scale, most scale))``, in a heat pump block with ``model`` and
+    the prices of its electricity ($/y per kW of work) and annualised
+    compressor ($/y per kW of condenser capacity). Each stream's solved
+    ``(shift, scale)`` by key, or ``None`` when the model did not solve."""
+    solved = free_stream_point(
+        problem,
+        network,
+        dt_cont_multiplier=dt_cont_multiplier,
+        free_streams={
+            key: FreeStream(shift=shift, scale=scale)
+            for key, shift, scale in (condenser, evaporator)
+        },
+        heat_pumps=(
+            HeatPumpBlock(
+                condenser=condenser[0],
+                evaporator=evaporator[0],
+                model=model,
+                electricity_price=electricity_price,
+                capital_price=capital_price,
+            ),
+        ),
+    )
+    if solved is None:
+        return None
+    return {key: periods[0] for key, periods in solved.items()}
+
+
+def free_stream_point(
+    problem,
+    network: HeatExchangerNetwork,
+    *,
+    dt_cont_multiplier: float,
+    free_streams: Mapping[str, FreeStream],
+    heat_pumps: Sequence[HeatPumpBlock],
+) -> dict[str, list[tuple[float, float]]] | None:
+    """Each free stream's solved shift and scale per period, by key, on
+    ``network``'s recovery topology over ``problem`` at
+    ``dt_cont_multiplier``; ``None`` when the model did not solve.
+
+    The model is the one an evolution task builds for that topology
+    (its approach, objective and solver), cold started.
+    """
+    task = HeatExchangerNetworkSynthesisTask(
+        run_id="free-heat-pump",
+        method=_EVOLUTION,
+        dt_cont_multiplier=dt_cont_multiplier,
+        stage_count=stage_count_from_network(network, downstream_method=_EVOLUTION),
+        topology_restrictions=topology_restrictions_from_network(
+            network, downstream_method=_EVOLUTION
+        ),
+    )
+    internal = LocalSynthesisExecutor()._build_problem(
+        task, problem=problem, parent_outcomes={}
+    )
+    # The topology's heaters and coolers too, as an evolution child keeps
+    # its parent's: a unit the network does not have is not offered.
+    internal.z_restriction = [
+        internal.z_restriction[0],
+        *_utility_restriction(network, internal.solver_arrays.axis_maps),
+    ]
+    internal.load_model(
+        model_factories={
+            "stagewise": partial(
+                StageWiseModel, free_streams=free_streams, heat_pumps=heat_pumps
+            )
+        }
+    )
+    model = internal.case
+    try:
+        model.optimise(False)
+        if getattr(model, "mSuccess", 0) != 1:
+            return None
+        return solved_point(model)
+    finally:
+        _cleanup_model(model)
+
+
+def _utility_restriction(network: HeatExchangerNetwork, axes) -> list[list]:
+    """``network``'s stream-end heaters (``[cold stream][hot utility]``)
+    and coolers (``[hot stream][cold utility]``) as 0/1 flags."""
+    heaters = [[0.0] * len(axes["hot_utilities"]) for _ in axes["cold_process_streams"]]
+    coolers = [[0.0] * len(axes["cold_utilities"]) for _ in axes["hot_process_streams"]]
+    for exchanger in network.exchangers:
+        if not any(state.active for state in exchanger.period_states):
+            continue
+        if exchanger.kind is HeatExchangerKind.HOT_UTILITY:
+            j = axes["cold_process_streams"][exchanger.sink_stream]
+            heaters[j][axes["hot_utilities"][exchanger.source_stream]] = 1.0
+        elif exchanger.kind is HeatExchangerKind.COLD_UTILITY:
+            i = axes["hot_process_streams"][exchanger.source_stream]
+            coolers[i][axes["cold_utilities"][exchanger.sink_stream]] = 1.0
+    return [heaters, coolers]

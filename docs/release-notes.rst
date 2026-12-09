@@ -100,6 +100,28 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A design with a heat pump can free its machine in network evolution
+  (review row 10.10, plan row 6.6): with ``HENS_HEAT_PUMP_FREE`` on, the
+  machine's condensing and evaporating temperatures and its size move on
+  the topology evolution adopted. Each pass evaluates the actual cycle,
+  rebuilds its local model, solves the network with the machine's streams
+  free, and checks the point reached by optimising that network's duties
+  for cost on a case whose streams sit there on the actual cycle. A step
+  is kept only when that network costs less, so the network returned is
+  never dearer than the one designed around the target's point; a dearer
+  step halves the range. ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
+  ``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, never above
+  the full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (8) the passes,
+  and ``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE`` (0.1 K) and
+  ``HENS_HEAT_PUMP_TOLERANCE_SIZE`` (0.001) when the point stands. It is
+  off by default until it is measured. A heat pump on ``basic_pinch`` at
+  half load, targeted with one evaluation, evaporates at -6 degC; freed, it
+  settles in 13 passes at 98 degC with 176 kW of condenser where it had
+  375 kW, and the network falls from 425,228 to 322,668 $/y. A machine
+  with more than one condenser or evaporator, one drawing on ambient air,
+  a multiperiod case, a refrigerator and a design without network
+  evolution keep fixed streams, with a warning; a heat pump on the utility
+  system is not freed yet.
 - A free stream in the stage-wise model may be segmented (review row
   10.10, plan row 6.5): a vapour compression condenser's profile shifts
   with its temperatures and scales with its duty, keeping its shape, and

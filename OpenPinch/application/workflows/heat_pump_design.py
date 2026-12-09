@@ -479,6 +479,7 @@ def design_with_heat_pump(
                         view = design(run.case, multiplier)
                     else:
                         run, view = _design_or_trimmed(design, run, multiplier)
+                        run, view = _freed(run, view, arguments=arguments)
                 except (HPRTargetingError, WorkflowContractError, *refused) as error:
                     # No target at this multiplier and size, no network
                     # around its streams, or (on a site) a case that would
@@ -517,6 +518,41 @@ def _design_or_trimmed(design, run, multiplier):
     except WorkflowContractError:
         trimmed = _trimmed(run, 1.0 - HEAT_PUMP_TRIM)
         return trimmed, design(trimmed.case, multiplier)
+
+
+def _freed(run, view, *, arguments):
+    """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on in the design's
+    ``arguments`` the run and view the free heat pump's outer loop keeps
+    (``heat_pump_free.free_heat_pump``)."""
+    from . import heat_pump_free
+
+    hens = heat_pump_free.design_hens(run.case, arguments)
+    if not hens.heat_pump_free:
+        return run, view
+    from ...analysis.heat_exchanger_networks.execution.search import resolve_search
+
+    if not resolve_search(hens).level.evolution:
+        warnings.warn(
+            "The free heat pump (HENS_HEAT_PUMP_FREE) moves the machine in "
+            "network evolution, which this design's depth does not run; "
+            f"machine {run.record.machine} keeps its streams fixed.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return run, view
+    if not heat_pump_free.freeable(run):
+        warnings.warn(
+            "The free heat pump (HENS_HEAT_PUMP_FREE) takes a heat pump with "
+            "one condenser and one evaporator, no ambient air and one period; "
+            f"machine {run.record.machine} keeps its streams fixed.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return run, view
+    freed_run, freed_view, _outcome = heat_pump_free.free_heat_pump(
+        run, view, arguments=arguments
+    )
+    return freed_run, freed_view
 
 
 def _trimmed(run, scale: float):
