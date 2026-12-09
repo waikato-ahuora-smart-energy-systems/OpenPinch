@@ -521,9 +521,11 @@ def _design_or_trimmed(design, run, multiplier):
 
 
 def _freed(run, view, *, arguments):
-    """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on in the design's
-    ``arguments`` the run and view the free heat pump's outer loop keeps
-    (``heat_pump_free.free_heat_pump``)."""
+    """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on (the default) in
+    the design's ``arguments`` the run and view the free heat pump's outer
+    loop keeps (``heat_pump_free.free_heat_pump``). A machine the loop
+    cannot free keeps its streams; the design says why only when the call
+    asked for ``HENS_HEAT_PUMP_FREE`` in its options."""
     from . import heat_pump_free
 
     hens = heat_pump_free.design_hens(run.case, arguments)
@@ -531,46 +533,34 @@ def _freed(run, view, *, arguments):
         return run, view
     from ...analysis.heat_exchanger_networks.execution.search import resolve_search
 
+    reason = None
     if not resolve_search(hens).level.evolution:
-        warnings.warn(
-            "The free heat pump (HENS_HEAT_PUMP_FREE) moves the machine in "
-            "network evolution, which this design's depth does not run; "
-            f"machine {run.record.machine} keeps its streams fixed.",
-            UserWarning,
-            stacklevel=2,
+        reason = (
+            "moves the machine in network evolution, which this design's "
+            "depth does not run"
         )
-        return run, view
-    margin = run.case.design._overdesign_margin(
-        arguments.get("overdesign_percentage"), hens
-    )
-    if margin is not None:
+    elif (
+        run.case.design._overdesign_margin(arguments.get("overdesign_percentage"), hens)
+        is not None
+    ):
         # The loop's check sizes areas afresh, without the margin.
-        warnings.warn(
-            "The free heat pump (HENS_HEAT_PUMP_FREE) does not apply an "
-            "overdesign margin (HENS_OVERDESIGN_PERCENTAGE); machine "
-            f"{run.record.machine} keeps its streams fixed.",
-            UserWarning,
-            stacklevel=2,
-        )
-        return run, view
-    if hens.evolution_level_holds != "none":
+        reason = "does not apply an overdesign margin (HENS_OVERDESIGN_PERCENTAGE)"
+    elif hens.evolution_level_holds != "none":
         # The loop's solves do not carry the levels' held duties.
-        warnings.warn(
-            "The free heat pump (HENS_HEAT_PUMP_FREE) does not hold utility "
-            "levels (HENS_EVOLUTION_LEVEL_HOLDS); machine "
-            f"{run.record.machine} keeps its streams fixed.",
-            UserWarning,
-            stacklevel=2,
+        reason = "does not hold utility levels (HENS_EVOLUTION_LEVEL_HOLDS)"
+    elif not heat_pump_free.freeable(run):
+        reason = (
+            "takes a heat pump with one condenser and one evaporator, running "
+            "in every period"
         )
-        return run, view
-    if not heat_pump_free.freeable(run):
-        warnings.warn(
-            "The free heat pump (HENS_HEAT_PUMP_FREE) takes a heat pump with "
-            "one condenser and one evaporator, running in every period; "
-            f"machine {run.record.machine} keeps its streams fixed.",
-            UserWarning,
-            stacklevel=2,
-        )
+    if reason is not None:
+        if "HENS_HEAT_PUMP_FREE" in (arguments.get("options") or {}):
+            warnings.warn(
+                f"The free heat pump (HENS_HEAT_PUMP_FREE) {reason}; machine "
+                f"{run.record.machine} keeps its streams fixed.",
+                UserWarning,
+                stacklevel=2,
+            )
         return run, view
     freed_run, freed_view, _outcome = heat_pump_free.free_heat_pump(
         run, view, arguments=arguments

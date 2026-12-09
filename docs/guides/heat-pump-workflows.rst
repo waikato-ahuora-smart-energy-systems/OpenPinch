@@ -554,8 +554,9 @@ and a cap of 1 keeps those with one.
 Freeing the heat pump in network evolution
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-With ``HENS_HEAT_PUMP_FREE`` on, the machine's condensing and evaporating
-temperatures and its size become free on the network evolution adopts::
+With ``HENS_HEAT_PUMP_FREE`` on (the default), the machine's condensing
+and evaporating temperatures and its size become free on the network
+evolution adopts::
 
    design = problem.design.heat_exchanger_network(
        heat_pump={"cycle": "carnot", "load": {"fraction": 0.5},
@@ -576,10 +577,15 @@ kept only when that network costs less, so the network returned is never
 dearer than the one designed around the target's point; a dearer step
 halves the range. ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
 ``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, never above the
-full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (8) the passes, and
+full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (15) the passes, and
 ``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE`` (0.1 K) and
-``HENS_HEAT_PUMP_TOLERANCE_SIZE`` (0.001) say when the point stands. It is
-off by default until it is measured on more cases.
+``HENS_HEAT_PUMP_TOLERANCE_SIZE`` (0.001) say when the point stands. A
+machine the network shrinks under a twentieth of its starting size does
+not pay: the loop stops there and its record says it was dropped
+(``free.dropped``); the design without it is ranked anyway. Set
+``HENS_HEAT_PUMP_FREE`` to ``False`` to keep the target's streams; a machine
+the loop cannot free keeps them quietly, with a warning only when the
+option is set in the call.
 
 Each network keeps its own machine: ``NetworkHeatPump.free`` holds the
 design point the loop started at (the target's) and the one it ended at,
@@ -592,8 +598,7 @@ On the basic pinch sample at half load, a Carnot target found with one
 evaluation evaporates at -6 degC. Freed on the network evolution adopts,
 the evaporator rises about 10 K a pass to 98 degC, the condenser settles at
 202 degC and its duty falls from 375 to 176 kW: the network falls from
-425,140 to 322,668 $/y in 13 passes, 6 s. The default 8 passes stop short
-of that point. Started at 0.45 to 0.7 of the load on the same network the
+425,140 to 322,668 $/y in 13 passes, 6 s. Started at 0.45 to 0.7 of the load on the same network the
 machine reaches the same point; on a network whose evaporator draws on
 F2_1 instead of F4 it settles at 37 degC and 233 kW, 360,193 $/y.
 
@@ -613,6 +618,15 @@ crude preheat train's machine the evaporators rise from -6 to 33-39 degC,
 the condensers move by -2, +4 and +10 K from turndown to peak, and the
 installed size falls from 1,337 to 683 kW: the network falls from 629,447
 to 455,916 $/y within 20 passes.
+
+Measured on 2026-12-10 over full designs (depth 1, multipliers 1.0 and
+1.5, the compressor at 200 $/kW), freeing paid where a heat pump paid: the
+air-source case's best design fell from 360,435 to 335,564 $/y, settling
+in 3 passes at no extra run time. On ``basic_pinch`` (Carnot and water
+vapour compression) and the crude preheat train no heat pump pays at these
+prices, and the loop shrank every machine toward nothing; the drop rule
+stops those loops early. The passes of the machines that settled ranged
+from 3 to 16.
 
 The machine is freed on the topology evolution adopted; the search over
 topologies keeps the target's streams. A machine with more than one

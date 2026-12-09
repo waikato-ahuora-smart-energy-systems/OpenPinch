@@ -100,6 +100,19 @@ Organic Rankine cycles
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- The free heat pump is on by default, with a drop rule (review row
+  10.10, plan row 6.9, user 2026-12-10, after the benchmark):
+  ``HENS_HEAT_PUMP_FREE`` defaults to on and ``HENS_HEAT_PUMP_PASSES`` to 15,
+  and a machine the network shrinks under a twentieth of its starting
+  condenser duty is dropped (``NetworkHeatPump.free.dropped``): the loop
+  stops, since it does not pay and the design without it is ranked
+  anyway. Over full designs freeing paid where a heat pump paid (the
+  air-source case's best design 360,435 to 335,564 $/y, 3 passes, no
+  extra time); on ``basic_pinch`` and the crude preheat train no heat pump
+  pays and the loop shrank every machine away, at up to 44 % more run time
+  before the drop rule. A machine the loop cannot free keeps the target's
+  streams quietly, with a warning only when ``HENS_HEAT_PUMP_FREE`` is set
+  in the call. Results of designs with a heat pump change: never dearer.
 - A heat pump shared over several periods can be freed too (review row
   10.10, plan row 6.8, per-period temperatures, decided 2026-12-10): it
   starts at its target's point in each period and each period's
