@@ -71,15 +71,18 @@ Cutting a release
 
       uvx bump-my-version bump minor   # or major
 
-3. Open the ``develop`` → ``main`` pull request. Its **Version bump** job
+3. In ``docs/release-notes.rst``, move the "Unreleased" section under a
+   heading for the new version and its date, condensed to the changes a
+   user sees, and start a new, empty "Unreleased" section above it.
+4. Open the ``develop`` → ``main`` pull request. Its **Version bump** job
    fails when the version is below ``main``'s or already has a
    ``v<version>`` tag. An equal version passes, so a version merged into
    ``main`` whose release run failed can be released again.
-4. Merge once **CI OK (main)** is green. ``release.yml`` then re-validates the
+5. Merge once **CI OK (main)** is green. ``release.yml`` then re-validates the
    merged commit, uploads the wheel and sdist to PyPI with trusted publishing,
    and creates the ``v<version>`` tag and GitHub release with the same files
    attached.
-5. Zenodo archives the published GitHub release and mints its DOI (the
+6. Zenodo archives the published GitHub release and mints its DOI (the
    GitHub integration, see below). The record's title, creator, licence and
    keywords come from ``CITATION.cff``; update that file, not the Zenodo
    record, when they change.

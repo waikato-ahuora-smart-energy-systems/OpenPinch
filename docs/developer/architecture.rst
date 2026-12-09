@@ -79,8 +79,8 @@ The supported request follows this sequence:
 5. ``PinchProblem`` caches the validated output contract for observation.
 
 ``application.commands`` (``run_command`` and ``run_command_json``) exposes the
-same accessors as JSON-in, JSON-out commands for browser and backend engines,
-including the Pyodide build. It never reads host files.
+same accessors as JSON-in, JSON-out commands for browser and backend engines.
+It never reads host files.
 
 Optimisation Boundary
 ---------------------

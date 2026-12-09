@@ -291,9 +291,16 @@ plus:
   below the pinch, as a hot stream at ambient temperature with
   ``HPR_DT_ENV_CONT``. The air a condenser rejects heat to is not added:
   the case's cold utility takes that heat;
+- for a refrigeration target, the heat its condensers reject to air
+  (``Q_amb_cold_condenser``) as a cold stream at ambient temperature, the
+  machine's ``ambient_sink``: it meets the machine's condensers only;
 - a mark on each added stream, ``heat_pump: {"machine": "HP", "role":
-  "condenser"}`` (or ``"evaporator"``, ``"ambient_source"``), which travels
-  with the stream record. ``machine=`` sets the name.
+  "condenser"}`` (or ``"evaporator"``, ``"ambient_source"``,
+  ``"ambient_sink"``), with the machine's ``duty`` (``"heat_pump"`` or
+  ``"refrigeration"``), which travels with the stream record. ``machine=``
+  sets the name. A heat pump's condenser meets no cold utility (its heat
+  is the product); a refrigerator's may reject to cold utility, process
+  cold streams or its air, as synthesis chooses.
 
 The streams go in the process zone the target was solved on, or the only
 process zone under it; on a site with several, name one with ``zone=``.
@@ -406,9 +413,11 @@ designs that have no heat pump::
        network.total_annual_cost, network.heat_pumps
 
 ``heat_pump`` is a cycle name, or a mapping with ``cycle`` and any of
-``load``, ``levels``, ``cycle_options``, ``search`` and ``options`` as
-``target.heat_pump_and_refrigeration`` takes them, for a part load or a
-given number of levels::
+``duty``, ``load``, ``levels``, ``cycle_options``, ``search`` and
+``options`` as ``target.heat_pump_and_refrigeration`` takes them, and
+``machine``, the name its streams and record carry, for a part load, a
+given number of levels or a refrigerator
+(``{"cycle": "carnot", "duty": "refrigeration"}``, on the process only)::
 
    heat_pump = {"cycle": "carnot", "load": {"fraction": 0.5},
                 "levels": {"condensers": 1, "evaporators": 1}}
@@ -562,7 +571,6 @@ evolution adopts::
        heat_pump={"cycle": "carnot", "load": {"fraction": 0.5},
                   "levels": {"condensers": 1, "evaporators": 1}},
        heat_pump_cost=200.0,
-       options={"HENS_HEAT_PUMP_FREE": True},
    )
    machine = design.top(10)[0].network.heat_pumps[0]
    machine.free.start, machine.free.point, machine.free.passes
@@ -664,8 +672,9 @@ and where the target's own period draws no air it is built from the
 configuration as the heat pump service builds it.
 
 ``with_heat_pump_streams`` takes a heat pump target solved on this problem
-as it stands: a target from another problem, one solved before the inputs
-changed, and a refrigeration target are refused. On a problem with several
+as it stands, a heat pump or a refrigeration target on the process: a
+target from another problem, one solved before the inputs changed, and a
+refrigeration target on the utility system are refused. On a problem with several
 periods it takes the target of a heat pump on the process solved as a
 shared design
 (``options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}``), whose streams
@@ -736,9 +745,11 @@ Max (14 cores, macOS, Python 3.14) on 2026-12-08:
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"])``
      - 135 s
    * - ``design.heat_exchanger_network(heat_pump="carnot")``
-     - 511 s
+     - 566 s
 
-A slower or busier machine takes longer: the 2026-12-01 review measured 382 s
+The design call was measured again on 2026-12-10 with the free heat pump on
+(511 s before it); its selected network and its best heat pump network are
+the same. A slower or busier machine takes longer: the 2026-12-01 review measured 382 s
 for the water 1x1 target under load.
 
 Refrigeration uses ``vapour_compression_refrigeration()``. Model-specific

@@ -128,7 +128,7 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   the `solver` lane may download IDAES extensions.
 - `update_toolchain.py` changes the pinned Python, `uv.lock` and the synced environment
   [update_toolchain.py:main].
-- Writes repository files: `generate_analysis_catalog.py`, `generate_tutorial_coverage.py`,
+- Writes repository files: `generate_analysis_catalog.py`, `generate_configuration_reference.py`, `generate_tutorial_coverage.py`,
   `generate_hpr_performance_map_contract.py --write`, `convert_openhens_fixtures.py --write`
   (fixtures under `tests/fixtures/openhens`, packaged sample cases and adapter snapshots).
 - `compare_openhens_openpinch_top5.py` writes into `--output-dir` (default `docs/developer/openhens-openpinch-top5-comparison`), temporarily edits `sys.path` and

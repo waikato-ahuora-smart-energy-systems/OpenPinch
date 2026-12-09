@@ -68,6 +68,9 @@ Docs Maintenance Expectations
   refreshed with
   ``uv run --no-sync python scripts/generate_configuration_reference.py``;
   ``tests/packaging/test_configuration_reference.py`` fails until it is.
+  The analysis catalogue (``scripts/generate_analysis_catalog.py``) and the
+  tutorial coverage manifest (``scripts/generate_tutorial_coverage.py``) are
+  generated the same way, each checked by its own test.
 - New packaged notebooks or sample cases should be added to the examples pages.
 - New packaged notebooks or sample cases should update docs consistency tests
   that compare examples docs with ``OpenPinch.resources``.

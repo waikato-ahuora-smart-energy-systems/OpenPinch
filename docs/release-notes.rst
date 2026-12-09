@@ -4,1537 +4,402 @@ Pre-Release Notes
 Unreleased
 ----------
 
-Utility accounting
-~~~~~~~~~~~~~~~~~~
+Heat exchanger network synthesis
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- Steam raised for export earns its credit. A cold utility above ambient
-  with a negative price is a neighbour buying the steam: targets, process
-  designs and site designs price it at that credit, where it was charged
-  the cooling price with a warning. A cold utility alone at its level
-  exports all it raises; the site balance credits only the steam a level
-  dumps, never more than the processes raise there. On the site case with
-  LP steam raising at -200 $/MWh the site design's operating cost is
-  -196,710 $/y, the export credit less the high pressure steam it imports
-  to free process heat for export (user, 2026-12-08; review finding 48,
-  row 10.3).
+- Changed default: networks rank by total annual cost alone (a site network
+  by its site total annual cost). A network holding its utility levels used
+  to rank ahead of every cheaper one: on a three-process problem the default
+  design selected 19,717 $/y where its own list held 14,111 $/y.
+  ``holds_utility_levels`` is still reported.
+- Network evolution also tries taking out the smallest stream-end heater or
+  cooler on each branch. The four-stream example now designs five units at
+  154,435.90 $/y (was six at 154,853.86 $/y).
+- Placing utility by price (``HENS_UTILITY_PLACEMENT: "price"``, the default
+  for one process) may put utilities in series on a stream, and pinch design
+  sides get a stage for a heater or cooler at the pinch end. One stream
+  cooled from 60 to 2 degC falls from 38,689 to 20,182 $/y. A heater or
+  cooler between stages now honours ``HENS_FORBIDDEN_MATCHES``.
+- Synthesis holds each utility to its ``maximum_heat_flow`` in every period,
+  with the default backup utility taking the rest.
+- Exchangers on segmented streams and utilities are sized by their slices
+  in every goal that sizes area, and hold their approach at segment
+  boundaries inside them (a match solved at 20 m2 needed 31.4 m2). Designs
+  on segmented cases change; overdesign on a condensing case now finishes.
+- A MILP pinch design side with no solution is solved again with one more
+  stage, with a warning, unless ``HENS_PDM_STAGES`` or a stage pair task
+  sets the count.
+- A default hot or cold utility moves with its contribution across a design
+  sweep, so it reaches the process at every multiplier.
+- The median design basis accepts streams with segments or a profile,
+  taking each whole from the period holding its weighted median heat flow.
+- A standalone ``thermal_derivative`` ranks its seeds at the call's costing,
+  not at the costing each seed was designed at.
+- ``design.optimise_duties`` without ``min_approach_temperature`` records
+  the approach it solved at, so later ratings and retrofits hold it. With
+  ``period_id`` on a multiperiod case it raises ``ValueError``.
+- Silent failures now warn: a seeded evolution stopped at a solver limit,
+  evolution tasks that all stopped before converging, and networks dropped
+  when their fit to the periods or rating at a margin failed.
+- Clearer errors: an unknown or reversed ``HENS_FORBIDDEN_MATCHES`` name is
+  refused before synthesis; a design that finds no network names the
+  stream no utility reaches; a verification failure after a solver limit
+  says to raise the limit; an Ipopt wall-clock stop is ``maxTimeLimit``.
+- Failed evolution trials and a retrofit's dropped candidates are logged at
+  debug level, not printed with Pyomo warning blocks.
 
-Utility placement
-~~~~~~~~~~~~~~~~~
+Heat pumps in network design
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- After a multiperiod placement the returned case shows its first period
-  by default, as a plain problem does, whatever order ``period_ids`` was
-  given in. It showed whichever period the caller listed last: ``peak``
-  for ``[turndown, base, peak]``, ``base`` for ``[peak, turndown, base]``
-  (review finding 78, E-PKG-9).
+- New, on by default: network evolution frees a designed heat pump
+  (``HENS_HEAT_PUMP_FREE``). Its condensing and evaporating temperatures and
+  size move on the topology evolution adopted; each step is checked on the
+  actual cycle and kept only when the network costs less, so the result is
+  never dearer. ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
+  ``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25) bound a pass,
+  ``HENS_HEAT_PUMP_PASSES`` (15) the passes, and
+  ``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE`` (0.1 K) and
+  ``HENS_HEAT_PUMP_TOLERANCE_SIZE`` (0.001) when the point stands. A machine
+  shrunk under a twentieth of its starting size is dropped
+  (``free.dropped``). On ``basic_pinch`` at half load the network falls from
+  425,228 to 322,668 $/y in 13 passes; the air-source case's best design
+  from 360,435 to 335,564 $/y in 3 passes.
+- Air-source machines are freed with their air, and machines shared over
+  periods at their own point in each period under one installed size (the
+  crude preheat train falls from 629,447 to 455,916 $/y).
+  ``NetworkHeatPump.free`` records the start and final points, the passes
+  and whether the point settled. Machines with several condensers or
+  evaporators, refrigerators, utility-system heat pumps and designs without
+  evolution, with an overdesign margin or with
+  ``HENS_EVOLUTION_LEVEL_HOLDS`` keep the target's streams.
+- A refrigerator can be designed with: ``problem.with_heat_pump_streams``
+  takes a refrigeration target, and
+  ``heat_exchanger_network(heat_pump={"duty": "refrigeration", ...})``
+  designs with one. Its condenser air is the machine's ``ambient_sink``
+  stream, and its condensers may also reject to cold utility. Targets
+  report that air as ``Q_amb_cold_condenser``.
+- A heat pump case with no network is retried at 0.9999 of the machine's
+  size (``HEAT_PUMP_TRIM``): every size in the guide's ``basic_pinch`` table
+  now ranks where a target is found.
+- ``NetworkHeatPump.load_fraction`` holds the load its target achieved and
+  the new ``asked_load_fraction`` the load asked for.
+- A retrofit's heat pump step keeps to ``HENS_HEAT_PUMP_STREAM_EXCHANGERS``.
 
-- Entropy generation is reported on the process streams at every scope.
-  At Total Site scope it was integrated over the pocket-free net load at
-  shifted temperatures: ``basic_pinch`` with two isothermal levels gave
-  0.288 kW/K at the site and 0.823 kW/K for the same plant placed
-  directly; both now give 0.823. Rankings are unchanged; the reported
-  entropy and exergy destruction at a site change (review finding 74).
-- The fallback hot and cold utilities sit 50 K beyond the process streams'
-  own extremes, not beyond the case's utilities: on the chocolate factory's
-  Almond zone the fallback HU moves from 230 C (HPS 180 + 50) to 210 C
-  (review finding 74).
-- Utility placement runs its search three times by default
-  (``run_count=3``; the evaluation limit is split between the runs) and
-  reports ``status="runs_disagree"`` when the runs end at different
-  objectives. One CMA-ES run stopped at a local optimum on ``basic_pinch``
-  with three isothermal levels for three seeds in eight (0.288 against
-  0.202 kW/K, a level left idle) and reported ``"complete"``; three runs find
-  0.202 kW/K for seven seeds in eight, and the eighth (0.212) says its runs
-  disagree. ``"evaluation_limit_reached"`` still takes precedence (review
-  finding 21).
-- Templates inferred from a case's own utilities (no counts given) are
-  ranked by temperature, bounded by the process, and count a utility as
-  isothermal within 1 K. They were ranked by name, so a utility called VHPS
-  became the coldest hot level at 159.7 degC and kept its 40 $/MWh; at a Site
-  their bounds were where the existing utilities sat, so four cold levels
-  ended at 19.97 to 20.01 degC with S = 0.890 kW/K (basic_pinch with six
-  utilities; now 0.074); and a 0.01 K isothermal test refused ``pulp_mill``
-  and ``zonal_site``, whose steam spans 0.1 or 1 K. ``crude_preheat_train``,
-  with one utility per side, still needs ``isothermal`` given (review finding
-  22).
+Site network design
+~~~~~~~~~~~~~~~~~~~
+
+- Changed default: ``HENS_SITE_LEVEL_HOLDS="relaxed"``. No process's
+  utility levels are held, so one process can take steam another raises,
+  priced by the site balance. A two-process site's network falls from
+  1,542,783 to 1,303,677 $/y. ``"fixed"`` and ``"at_least"`` are unchanged.
+- ``design.total_site_heat_exchanger_network()`` ranks the joined process
+  networks it seeds evolution from beside the evolved ones and selects the
+  cheapest; joined networks are priced with the call's options.
+- ``HENS_SITE_TIME_LIMIT`` bounds the whole site design again.
+- With ``levels="placed"``, the given levels are still designed when no
+  placed count gives a site design.
+- On a site network ``total_hot_utility`` and ``total_cold_utility`` are the
+  net import and dump; the new ``gross_hot_utility`` and
+  ``gross_cold_utility`` hold the heaters' and coolers' duty.
+- The total site design of ``chocolate_factory.json`` no longer raises.
+- A process holding a zone of its own name can be targeted and designed by
+  name.
+
+Network rating, retrofit and verification
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A network that records no design rule, such as one written by hand, is
+  rated and retrofitted by its areas with a 0.1 K guard
+  (``DEFAULT_FEASIBILITY_APPROACH``, was 1 K), and an installed area with
+  no design point is capped on the cube-root mean of its end approaches.
+  ``optimise_duties(objective="rating")`` takes ``area_tolerance``.
+  Retrofit results move: the guide's Ciric and Floudas retrofit ends at
+  $1.98M/y net (was $1.96M/y).
+- A designed network is retrofitted at its design point with no area
+  tolerance unless one is given; a hand-written one keeps 2 %.
+- Verification checks duties at 0.1 % of each stream's load (it allowed
+  1 kW everywhere), walks each stream through its exchangers and checks
+  approaches on the recorded temperatures.
+- A process with only hot or only cold streams can be rated and
+  retrofitted.
+- A retrofit refuses a non-finite or negative ``area_tolerance`` or cost
+  setting.
+- A multiperiod design exports without a ``period_id``, and ``total_area()``
+  needs none.
+
+Solvers and installation
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+- SCIP is removed: ``"scip"`` as a ``HENS_SOLVER_*`` raises
+  ``MissingSynthesisSolverError``. The ``synthesis`` extra installs
+  ``highspy``; a stage left on Couenne without it installed falls back to
+  MindtPy with a warning. Install the ``couenne`` extra for the thermal
+  derivative.
+- Ipopt's default limit is 120 s of CPU time (``max_cpu_time``), not wall
+  time, so results no longer depend on machine load. Network evolution on
+  Couenne, HiGHS or MindtPy stops at 120 s per solve unless
+  ``HENS_SOLVER_OPTIONS_EVM`` sets a limit.
+- Dependency floors raised: ``pint>=0.26`` and ``pydantic>=2.12.2``.
+- The wheel ships ``py.typed``, and public members of ``PinchProblem``,
+  ``PinchWorkspace`` and the accessors declare their return types.
+
+Heat pumps and refrigeration
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- Changed default: a heat pump target prices displaced heat at the case's
+  own hot utility price; ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` is unset
+  (was 1.0). On ``chocolate_factory`` the default Carnot target leaves
+  573.4 kW of hot utility, not 18.9 kW.
+- Changed sample data: ``basic_pinch``, ``crude_preheat_train`` and
+  ``crude_preheat_train_multiperiod`` buy steam at 30 $/MWh, not 10; every
+  cost figure of these cases changes.
+- New option ``HPR_MAX_CARNOT_LIFT`` (default 140 K, ``None`` for no limit)
+  caps each Carnot heat pump stage's lift.
+- A heat pump target's costs cover the whole process at every load
+  fraction, so totals compare across loads, and ``utility_cost`` includes
+  the machine's electricity.
+- Shared multiperiod targets: a Carnot machine is designed once and
+  operated within its sizes in each period; the installed machine is
+  resized by ``HPR_SIZE_SEARCH_EVALUATIONS`` trials (24; 0 keeps the peak);
+  the result no longer depends on the period reported; a vapour
+  compression cascade no longer raises for a period it cannot serve.
+- A shared heat pump's annual COP (``weighted_output["cop_h"]``) is the
+  year's heat over its electricity; shared targets report ``hpr_load`` and
+  ``hpr_residual``.
+- A cascade vapour compression search starts inside every stage fluid's
+  limits, and now finds a machine on ``basic_pinch``.
+- Changed default: a process MVR stage's ``mvr_stage_t_lift`` on a vapour
+  lifts its saturation temperature (20 K on 100 degC steam takes about
+  85 kW of work per 1,000 kW, not 18.2 kW). A gas keeps a discharge rise.
+- A heat pump stands off ambient air by ``HPR_DT_CONT`` plus
+  ``HPR_DT_ENV_CONT``, and air coolers are sized against
+  ``ENV_TEMPERATURE``; they were undersized.
+- A Carnot refrigerator can reject its work to air when the process has
+  little heating.
+- Refrigeration load kinks count from the cold end
+  (``hpr_load_kinks(is_refrigeration=True)``).
+- A search stopped at its budget sets
+  ``hpr_details.search_budget_exhausted`` and warns.
+- ``heat_recovery_target`` and ``degree_of_int`` are the process's own; a
+  Carnot target's ``obj`` excludes its feasibility penalty.
+- A refrigerator rejecting onto a cold utility below ambient warns, and a
+  search that finds nothing says why.
+- New ``design_point(target)`` and ``evaluate_design_point(point)`` in
+  ``OpenPinch.analysis.heat_pumps.design_point`` evaluate a machine at a
+  design point. Vapour compression targets report ``dT_ihx_gas_side`` and
+  ``refrigerants``.
+- Performance maps carry the target's motor efficiency and refuse points
+  outside the cycle limits.
+- Two-stage MVR subcooling respects the water balance;
+  ``VapourCompressionCycle.solve`` refuses invalid efficiencies.
+
+Utility accounting and placement
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- Steam raised for export earns its credit: a cold utility above ambient
+  with a negative price is priced at that credit in targets and designs.
+- Changed default: one cooling price, that of the cheapest cold utility
+  rejecting to ambient. The coldest one set it, so air at 1 $/MWh beside
+  cooling water at 5 cost 5. Packaged cases are unchanged.
+- A utility with no cost data no longer raises in Total Site costing.
+- The ambient rejection warning is given only when it sets another
+  utility's price; a default ``HU`` or ``CU`` behind a given utility that
+  cannot reach the process now warns.
+- Utility placement runs three times by default (``run_count=3``) and
+  reports ``status="runs_disagree"`` when the runs end apart.
+- Inferred placement templates are ranked by temperature, bounded by the
+  process and count a utility as isothermal within 1 K.
+- Entropy generation is reported on the process streams at every scope; at
+  Total Site scope it was too low (0.288 against 0.823 kW/K).
+- Fallback hot and cold utilities sit 50 K beyond the process streams.
+- A multiperiod placement returns the case showing its first period.
 
 Organic Rankine cycles
 ~~~~~~~~~~~~~~~~~~~~~~
 
-- A multiperiod Carnot ORC can be one machine for every period:
-  ``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED`` (default off) places each unit at
-  one evaporating temperature, sizes it to its peak duty and costs the year
-  as the periods' weighted operation of it, with one capital. Each period's
-  target reports its own operation, the installed capital and the year's
-  cost. Off, each period remains a machine of its own, costed as if it ran
-  all year: on the multiperiod crude preheat train the three periods
-  evaporated at 102.27, 90.0 and 82.64 C with -36,970, -26,791 and -36,121
-  $/y; shared, one machine saves 26,790 $/y over the year (review finding
-  74). The simulated ORC (``organic_rankine_cycle``) is shared the same way:
-  each unit keeps one fluid, evaporating temperature and superheat and runs
-  at part load at its cycle's efficiency.
-- ``ORC_T_COND`` must be above absolute zero (-300 C was accepted), and a
-  condenser colder than every cold utility raises a ``UserWarning``: no
-  utility could take its heat. ``ORC_FLUIDS`` must name at least one fluid,
-  and an unknown fluid is refused by name rather than reported as unable to
-  evaporate in the window (review finding 74).
-- An ORC target charges its condenser's reject as cooling. The target
-  dropped the cold utility by the whole evaporator duty and put the
-  condenser's duty in no utility: on ``basic_pinch`` the cold utility fell
-  from 1,000 to 0 kW while the ORC rejected 917 kW at 30 degC. The reject now
-  enters the residual cascade at the condensing temperature less the working
-  fluid's contribution, so a cold utility takes it, the cold utility falls by
-  the net power only (1,000 to 917 kW) and ``utility_cost`` counts the
-  cooling. Where no given cold utility reaches the condenser (``pulp_mill``'s
-  cooling water at the default 30 degC), the default ``CU`` takes it (review
-  finding 25).
-- A simulated ORC holds its evaporator approach when the fluid evaporates
-  near its critical point. The preheat was drawn as one straight segment,
-  but near the critical point the liquid's heat capacity nearly triples on
-  the way up, so most of the preheat is taken near the evaporating
-  temperature: R1233zd(E) at 160.7 degC needed 107.8 kW more above
-  144.75 degC than the cascade had, and held 0.69 K, not 5 K. The preheat and
-  superheat now follow the fluid's enthalpy at the evaporating pressure in
-  twelve segments each; the same design holds 4.94 K and takes 3,133 kW, not
-  3,449 kW (review finding 26).
-
-Heat exchanger network synthesis
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-- The free heat pump is on by default, with a drop rule (review row
-  10.10, plan row 6.9, user 2026-12-10, after the benchmark):
-  ``HENS_HEAT_PUMP_FREE`` defaults to on and ``HENS_HEAT_PUMP_PASSES`` to 15,
-  and a machine the network shrinks under a twentieth of its starting
-  condenser duty is dropped (``NetworkHeatPump.free.dropped``): the loop
-  stops, since it does not pay and the design without it is ranked
-  anyway. Over full designs freeing paid where a heat pump paid (the
-  air-source case's best design 360,435 to 335,564 $/y, 3 passes, no
-  extra time); on ``basic_pinch`` and the crude preheat train no heat pump
-  pays and the loop shrank every machine away, at up to 44 % more run time
-  before the drop rule. A machine the loop cannot free keeps the target's
-  streams quietly, with a warning only when ``HENS_HEAT_PUMP_FREE`` is set
-  in the call. Results of designs with a heat pump change: never dearer.
-- A heat pump shared over several periods can be freed too (review row
-  10.10, plan row 6.8, per-period temperatures, decided 2026-12-10): it
-  starts at its target's point in each period and each period's
-  condensing and evaporating temperatures and duty move on their own,
-  while one installed size covers the largest duty and each period it runs
-  in draws at least its target's ``HPR_TURNDOWN_DUTY`` share of it. The
-  record holds a point per period. On the crude preheat train's machine
-  (turndown, base and peak) the evaporators rise from -6 to 33-39 degC,
-  the condensers move by -2, +4 and +10 K, the installed size falls from
-  1,337 to 683 kW and the network falls from 629,447 to 455,916 $/y; it is
-  still moving after 20 passes, its turndown period shrinking toward zero.
-  A shared machine that is off in a period keeps fixed streams, with a
-  warning.
-- An air-source heat pump can be freed too (review row 10.10, plan row
-  6.8): the air its evaporator draws on stays at ambient temperature and
-  its duty is free with the machine, so the air drawn is always what the
-  cycle draws at the point the machine ends at. On a case with 1000 kW of
-  heating against 200 kW of waste heat, a full-load Carnot machine drawing
-  374 kW of air settles in 17 passes at 92 degC condensing and 10 degC
-  evaporating, drawing 475 kW, and its network falls from 395,951 to
-  335,567 $/y.
-- A freed heat pump records how it moved (review row 10.10, plan row
-  6.7): ``NetworkHeatPump.free`` holds the design point the loop started
-  at (the target's) and the one it ended at, each a ``HeatPumpDesignPoint``
-  in JSON form, the passes taken and whether the point settled. Each
-  ranked network holds its own machine, streams and record, and its JSON
-  rates as any heat pump network does: on ``basic_pinch`` at half load the
-  machine freed on two networks settles at two points (evaporating at 98
-  and 37 degC) and each rates at its own cost. The heat pump guide
-  describes freeing the machine.
-- A design with a heat pump can free its machine in network evolution
-  (review row 10.10, plan row 6.6): with ``HENS_HEAT_PUMP_FREE`` on, the
-  machine's condensing and evaporating temperatures and its size move on
-  the topology evolution adopted. Each pass evaluates the actual cycle,
-  rebuilds its local model, solves the network with the machine's streams
-  free, and checks the point reached by optimising that network's duties
-  for cost on a case whose streams sit there on the actual cycle. A step
-  is kept only when that network costs less, so the network returned is
-  never dearer than the one designed around the target's point; a dearer
-  step halves the range. ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
-  ``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, never above
-  the full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (8) the passes,
-  and ``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE`` (0.1 K) and
-  ``HENS_HEAT_PUMP_TOLERANCE_SIZE`` (0.001) when the point stands. It is
-  off by default until it is measured. A heat pump on ``basic_pinch`` at
-  half load, targeted with one evaluation, evaporates at -6 degC; freed, it
-  settles in 13 passes at 98 degC with 176 kW of condenser where it had
-  375 kW, and the network falls from 425,228 to 322,668 $/y. A machine
-  with more than one condenser or evaporator, a refrigerator, a design without network evolution,
-  one with an overdesign margin, one holding its utility levels in
-  evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), a machine the network gives
-  a segmented partner and a network with heaters or coolers between
-  stages keep fixed streams, with a warning; a heat pump on the utility
-  system is not freed yet.
-- A free stream in the stage-wise model may be segmented (review row
-  10.10, plan row 6.5): a vapour compression condenser's profile shifts
-  with its temperatures and scales with its duty, keeping its shape, and
-  the cuts that hold the approach inside a match follow its moving kink.
-  On a condensing stream free to move 5 K and to shrink, the match with
-  its cold stream is cut at the moved kink and keeps its 2 K approach.
-- The stage-wise model can carry a heat pump (review row 10.10, plan row
-  6.4): ``StageWiseModel(heat_pumps=[HeatPumpBlock(...)])`` (from
-  ``models._stagewise.heat_pump_block``) names a machine's condenser and
-  evaporator streams, its local model and the prices of its electricity
-  and annualised compressor capital. The total-cost goals add the
-  machine's electricity on its period-weighted work, taken from the local
-  model at the streams' shifts, and its capital on one capacity that
-  covers its condenser duty in every period; once its streams are free,
-  its condenser heat equals its evaporator heat plus its work. With its
-  streams fixed it adds the annual cost a design records for the
-  machine. Synthesis does not use it yet.
-- The stage-wise model can let a stream move inside a box (review row
-  10.10, the next step of freeing a heat pump in network evolution):
-  ``StageWiseModel(free_streams={key: FreeStream(shift, scale)})``
-  (``FreeStream`` from ``models._stagewise.free_streams``) shifts
-  the stream's temperatures by a model variable within ``shift`` K and
-  scales its duty by one within ``scale``. Each match's duty bound, big-M,
-  feasibility flag and approach bound is taken over the box, and a box of
-  zero width builds today's model unchanged. Only an unsegmented stream
-  that meets no utility, at its end or between stages, as a heat pump's
-  condenser or evaporator, and that matches no segmented stream, may move
-  yet. ``solved_point`` reports where
-  each free stream moved; a model with free streams is not verified,
-  since its network is solved again with the streams fixed there; nothing prices the machine's work in the model until a later
-  row, and synthesis does not use it yet.
-- A refrigerator can be designed with. ``problem.with_heat_pump_streams``
-  takes a refrigeration target on the process, where it took heat pump
-  targets only: its condensers and evaporators are marked with duty
-  ``refrigeration``, and the heat its condensers reject to air is written
-  as the machine's ``ambient_sink`` stream, at that duty in every period
-  (a heat pump's condenser air is still left to the case's cold utility).
-  ``design.heat_exchanger_network(heat_pump={"duty": "refrigeration",
-  ...})`` designs with one. A refrigerator on the utility system is still
-  refused. Targets report the condensers' part of the heat rejected to
-  air as ``Q_amb_cold_condenser``, apart from process heat cooled to air
-  beside the machine, which the case's cold utility takes (review finding
-  38, row 10.9).
-- A heat pump stream's mark names its machine's ``duty``: ``heat_pump``
-  (the default) or ``refrigeration``. A refrigerator's condenser may reject
-  its heat to cold utility as well as to process cold streams and air,
-  synthesis choosing; a heat pump's condenser still meets no cold utility,
-  its heat being the machine's product (review finding 38, row 10.8).
-- A heat pump stream can be marked as the machine's ``ambient_sink``: the
-  air a condenser rejects to, the cold counterpart of ``ambient_source``.
-  It meets the machine's condensers only: no process hot stream is cooled
-  into it and no hot utility heats it. It is the first step of
-  refrigeration through design (review finding 38, row 10.7).
-- Ipopt's default limit is 120 s of CPU time (``max_cpu_time``), not of
-  wall time. Under load an eight-process site's network evolution solves
-  passed the 120 s wall-clock cap (121.8 and 123.1 s, where they take 68 s
-  alone) and ended unconverged, so a design depended on what else the
-  machine ran: the review's run lost its level-held seed and came out 43 %
-  dearer. Under the same load with the CPU-time cap every solve finished,
-  at the quiet machine's result (review finding 10, row 10.4). A limit you
-  set is kept as you set it; the advice on a solve stopped at a limit now
-  names ``max_cpu_time``. HiGHS has no CPU-time limit: the 60 s MILP that
-  places a seeded site task's staged units still stops by the clock.
-- A standalone ``thermal_derivative`` ranks its seeds at the call's
-  costing. A seed was ranked at the cost it was designed at: on the
-  four-stream case a pinch design priced at 1,000 h/y (157,595 $/y) won a
-  call at ``COSTING_ANNUAL_OP_TIME`` 4,000, where it costs 360,095 $/y; the
-  call now returns a derivative network at 343,820. A site seed keeps its
-  recorded site cost and warns that it is not priced again (review finding
-  41, row 10.2).
-- The network costing law is in one place (``heat_exchanger_networks/
-  costing.py``): exchanger unit and area costs, each utility's annual cost
-  for its period duty (segment prices for a segmented utility, or, on a
-  fixed-structure network, each exchanger's share of the utility's flow to
-  its outlet) and the period-weighted mean. The models' solved costs and
-  utility-only networks use it, and ``network_costs`` prices a stored
-  network from its areas and duties at a call's costing, heat pump
-  machines included.
-- A failed network evolution trial no longer prints to the console: its
-  "[Failed]" line is logged at debug, and Pyomo's "Loading a SolverResults
-  object with a warning status" block is dropped for it. A default design
-  on ``basic_pinch`` printed dozens of these blocks, from trial topologies
-  (heater and cooler removals among them) that simply had no solution; a
-  model that is not a trial still reports its failures.
-
-- Network evolution also tries taking a heater or cooler out: from each
-  branch, in the branched search (the default), the topology without its
-  smallest active stream-end heater or cooler. The evolution model prices
-  every heater and cooler it allows as a unit, so it never dropped one. On
-  the four-stream example the default design now finds the five-unit
-  network at 154,435.90 (was six units at 154,853.86, with a 160 kW cooler
-  on Raw Milk). Evolution makes one more solve per branch and step, and
-  results change wherever a unit pays to remove (review finding 76,
-  G-HENS-6). The guide also says why, on a segmented case, evolution can
-  end dearer than its seed (G-HENS-8).
-
-- The median design basis, the default for a multiperiod design, accepts
-  streams with segments or a profile. Such a stream is taken whole from the
-  member period holding its weighted median heat flow (the medoid on a tie),
-  so its segments stay continuous. It raised ``ValueError`` and pointed to
-  ``design_basis="period"`` or ``"all"`` (review finding 76, G-HENS-9).
-
-- A network a design returned is retrofitted at its design point: its
-  areas are exact, so ``retrofit`` now gives it no area tolerance unless
-  one is given. The four-stream design's 481.15 kW of recovery rated at
-  475.11 kW in its retrofit's base case; a network written by hand keeps
-  the 2 % tolerance (review finding 76, decided 2026-12-07).
-- A retrofit's heat pump step keeps to ``HENS_HEAT_PUMP_STREAM_EXCHANGERS``,
-  as a design does: a step whose matches put more exchangers on one
-  condenser or evaporator stream is left out with a warning (review
-  finding 76).
-- A process with only hot (or only cold) streams can have its design rated
-  and retrofitted: its network is checked as it stands, and a retrofit
-  returns it alone. Both failed with "prepared PinchProblem must contain
-  hot and cold streams" (review finding 76).
-- On a site network the design view's ``total_hot_utility`` and
-  ``total_cold_utility`` are the site's net import and dump, from its
-  utility balance; they were the heaters' and coolers' duty (506 kW where
-  the site imports a weighted 186 kW on the review's two-period site). The
-  gross duties are ``gross_hot_utility`` and ``gross_cold_utility``, new on
-  every design view. ``summary_metrics["hot_utility_load"]`` stays the
-  heaters' duty. The guide also says that at the default letdown price of
-  0 the reported letdowns are one of several equal-cost balances (review
-  finding 77, G-SITE-15 and 16).
-- With ``levels="placed"``, when no placed level count gives a site design,
-  the case's given levels are still designed and returned if they design.
-  The call raised "no level count gave a site design" before trying them
-  (review finding 77, G-SITE-13).
-- The joined process networks a site design returns carry their streams'
-  data, so verification checks their balances, and one network reached
-  both as level-held and as lowest-cost is returned once (review finding
-  76).
-
-- Verification walks each stream of one heat capacity flowrate from its
-  supply temperature through its exchangers, and checks a match's approach
-  on its recorded temperatures as well as its recorded approaches. A
-  network whose exchanger was moved 50 K off its stream, or whose
-  approaches were left at 10 K over a true 1 K, passed (review finding 76).
-- A retrofit refuses an ``area_tolerance`` or cost setting that is not a
-  finite number of at least 0, and an overdesign margin that is not
-  finite. A NaN tolerance gave the unlimited-area base case and costs of
-  -1e6 a payback of -2.02 years, with no error (review finding 76).
-- A design of several periods exports without a ``period_id``, and
-  ``total_area()`` and ``total("recovery_area")`` need none: area belongs to
-  the installed exchanger (review finding 76).
-- A retrofit's dropped candidates log their failed solves at DEBUG, not as
-  ``[Failed]`` errors (review finding 76).
-- The guide says verification checks a match against the approach its
-  network records, the share of its contributions, not against 0.1 K; that
-  an enhancement factor also multiplies area added to its exchanger; and
-  that under a concave area law a retrofit step can stop well short of a
-  design in its own candidate set (review finding 76).
-
-- An unknown or reversed name in ``HENS_FORBIDDEN_MATCHES`` is refused
-  before synthesis starts. It was refused by each evolution task, after
-  warnings that the pinch design found no network without the pairs and
-  that every evolution failed (review finding 76).
-- A design that finds no network says which stream's target no utility
-  the case gives reaches. With HPS at 640 K and a cold stream to 650 K the
-  target put 200 kW on the default hot utility, and the design failed with
-  "Pinch Decomposition failed: Above 0 Below 1" alone (review finding 76).
-- A solve that fails verification after stopping at a solver limit says to
-  raise the limit: a named ``network_evolution`` with ``max_iter: 1``
-  failed with "verification failed: temperature" alone. A Couenne solve
-  that ran for its whole ``time_limit`` says so; Couenne stopped at 0.01 s
-  reports "optimal" with a point of no heat (review finding 76).
-- Ipopt's wall-clock stop is recorded as ``maxTimeLimit``, not
-  ``maxIterations``, and the limit advice names ``max_wall_time`` too
-  (review finding 76).
-- A single-period design whose networks all fail their rating at an
-  overdesign margin says none "could be rated", with the rating's error;
-  it said none "could be fitted to every period and rated" (review finding
-  76).
-- A segmented utility whose temperature and contribution rules hold its
-  heat on either side of a kink is held at the kink; the second hold wrote
-  over the first (review finding 76, a point on #512).
-
-- A heat pump design case with no network is designed once more with the
-  machine at 0.9999 of its size (``HEAT_PUMP_TRIM``): its condenser,
-  evaporator and ambient source streams, and its record's duties, work and
-  costs, scaled alike; another machine's streams are left as they are.
-  A level that condenses over 0.01 K can sit on the case's pinch and close
-  a pocket of the grand composite curve to within a watt, which no pinch
-  design side could solve at any stage count: on ``basic_pinch`` with a
-  full-load Carnot heat pump at multiplier 1.0 and steam 30 $/MWh the design
-  left the full load out. It now ranks (371,077 $/y at best, against
-  300,211 $/y without a heat pump at that multiplier). With this and the
-  pinch design side's extra stage, every size of the heat pump guide's
-  ``basic_pinch`` table ranks at every multiplier where its target finds a
-  heat pump, and at steam 100 $/MWh the full load at multiplier 0.75 is
-  selected (384,650 $/y; the guide had 0.42 of the load at 528,700 $/y),
-  at 200 $/MWh the full load at 0.75 (385,795 $/y; the guide had 1.0 at
-  403,972 $/y). The guide said networks around different sizes shared a
-  structure; none did: those sizes had no network.
-- A MILP pinch design side with no solution at its automatic stage count
-  (its larger number of active hot or cold streams) is solved again with
-  one more stage, with a warning, unless the count is set
-  (``HENS_PDM_STAGES`` or a stage pair task). A heat pump's evaporators,
-  set against the grand composite curve, each make a pinch inside the side
-  below the process pinch, and three stages could not place them: on ``basic_pinch`` with a full-load Carnot
-  heat pump at multiplier 1.0 the side had no solution at steam 40, 100 and
-  200 $/MWh, and at 40 and 100 $/MWh, where the heuristic pinch design found
-  none either, the design left the full load out. With four stages each
-  solves.
-- The install instructions for network synthesis are right (review finding
-  66). The README and the synthesis guide said to run ``idaes
-  get-extensions`` after ``pip install "openpinch[synthesis]"``, which does
-  not install IDAES, and the ``couenne`` extra was named nowhere a user
-  reads. They now install ``openpinch[synthesis]`` (Pyomo, HiGHS and
-  Ipopt), and ``openpinch[synthesis,couenne]`` then ``idaes get-extensions``
-  for Couenne, the thermal derivative's default solver.
-- ``design.total_site_heat_exchanger_network()`` on the packaged
-  ``chocolate_factory.json`` no longer raises (review finding 52). Its
-  ``Tamper`` process has only cold streams, so its network is heaters alone,
-  each running its utility over the utility's whole range; HTHW (60 to
-  50 degC) then met ``tankbeur camion``'s 50 degC inlet with its 50 degC
-  outlet, and the design raised "Segmented exchanger slice has a
-  non-positive terminal temperature difference". A sliding utility now
-  leaves such a heater (or cooler) where the composite curve meets the
-  stream's inlet: HTHW leaves at 56 degC there. When both of a process's
-  designs fail, the error names the process.
-- Placing utility by price (``HENS_UTILITY_PLACEMENT: "price"``, and the
-  default for a design of one process) may put utilities in series on a
-  stream, as placing by temperature does, and price decides each duty
-  (review finding 46). A stream end took one heater or cooler, so on the
-  review's case H2 (60 to 2 degC, 58 kW) went wholly to chilled water:
-  38,689 $/y by price against 20,182 $/y by temperature, which cools it with
-  cooling water and then chilled water. The default design now reaches the
-  same 20,182 $/y network by price, and the pinch design alone 22,791 $/y,
-  not 38,847 $/y. Every single-process design with a choice of hot or cold
-  utilities can change: the pinch design sides get one more stage, for a
-  heater or cooler at the pinch end. A heater or cooler between stages is
-  no longer offered for a pair ``HENS_FORBIDDEN_MATCHES`` names; only the
-  stream-end units honoured it, so a forbidden utility could still serve
-  the stream in series.
-- SCIP is no longer a solver. ``"scip"`` as ``HENS_SOLVER_PDM``, ``_TDM`` or
-  ``_EVM`` raises ``MissingSynthesisSolverError``, as the removed ``apopt``
-  does, and SCIP's parameters (``limits/time``, ``limits/gap`` and the rest)
-  are refused as solver options. The ``synthesis`` extra no longer installs
-  ``pyscipopt`` and now installs ``highspy``, so pinch design always has
-  HiGHS; the ``highs`` extra is kept for installs that name it. A stage left
-  on its default Couenne that is not installed falls back to MindtPy (HiGHS
-  masters, Ipopt subproblems) with a warning, as it fell back to SCIP, and so
-  does a pinch design model HiGHS cannot take. MindtPy's outer approximation
-  is exact only on convex models, so on the thermal derivative it may stop at
-  a worse network than Couenne, or find none; install the ``couenne`` extra
-  for that stage. SCIP as the evolution solver took its full time limit on
-  every candidate, and one run stalled for hours in Pyomo's capture of its
-  output.
-- Network evolution on Couenne, HiGHS or MindtPy stops at a default time
-  limit of 120 s per solve, Ipopt's own wall-time cap, unless
-  ``HENS_SOLVER_OPTIONS_EVM`` sets one (review finding 42); pinch design and
-  the thermal derivative already had limits.
-- ``design.optimise_duties(period_id=...)`` on a multiperiod case raises
-  ``ValueError``, as ``pinch_design``, ``thermal_derivative`` and
-  ``network_evolution`` do (review finding 45). It accepted the period and
-  ignored it, returning the all-period network for any period.
-- Network verification checks duties on a scale of the stream (review
-  finding 44). Duty and balance checks allowed 1 kW on every stream, so on
-  the packaged ``zonal_site.json`` Food Plant (streams of 0.29 to 32 kW) a
-  recovery cut by 0.9 of 3.066 kW, a cooler cut by 0.9 of 1.143 kW and a
-  tripled 0.294 kW duty all passed. The tolerance is now 0.1 % of the
-  stream's load, at least 0.001 kW and at most the old 1 kW, for stream
-  heat balances, exchanger heat balances, the area presence and area
-  checks, and the summary totals. Verification also decides which solver
-  outcomes are ranked; of the 48 successful outcomes of nine sample-case
-  designs (both four-stream searches, Ciric and Floudas, basic_pinch, the
-  crude preheat train and its multiperiod case, process_mvr, the zonal
-  site's Food Plant and the multiperiod dairy), none fails the scaled
-  checks.
-- A network that records no design rule is rated, and retrofitted, by its
-  areas ("Area decides, 0.1 K guard", decided 2026-12-01). A hand-written
-  network (no method, solved approach or dt_cont multiplier) was held to
-  its streams' contributions, which bound before its installed areas did;
-  it is now held only to a 0.1 K guard, in a rating and in a retrofit's
-  base case and every design, new units included. A designed network keeps
-  the rule it records. The guard is one value: ``DEFAULT_FEASIBILITY_APPROACH``
-  is 0.1 K (it was 1 K), the ``"cost"`` and ``"rating"`` default and the
-  fit's fallback when it cannot hold the design approach, whose warning
-  says so. ``optimise_duties(objective="rating")`` takes ``area_tolerance``
-  (a hand-written network defaults to the retrofit's 0.02), and an
-  installed area with no design point to calibrate its cap is capped on the
-  cube-root mean of its end approaches, not Chen's (6 % under the exact
-  LMTD on the guide's Ciric and Floudas network, so the network was refused
-  at its own areas); the guide's network now rates as given at 17,500.6 kW
-  of hot utility (review finding 43). The cube-root cap applies in
-  retrofits too ("Retrofits too", decided 2026-12-04), so retrofit results
-  move: the guide's Ciric and Floudas retrofit (report costs, three
-  changes) ends at $1.98M/y net with $4.19M of capital (was $1.96M/y and
-  $3.87M), and the structure search on Akpomiemie and Smith's case ends at
-  11,023 kW on macOS and 11,194 kW on Linux, 0.6 % and 2.1 % above the
-  published 10,959 kW it reached before.
-- The guide's figures for combining enhancement with structural changes on
-  Akpomiemie and Smith's case are rerun under the cube-root cap. The
-  conclusions stand: with inserts the first change still relocates E7 with
-  five exchangers enhanced ($765k/y net, was $762k/y), and at two changes
-  enhancement cuts capital from $482k to $332k (was $506k to $346k) and
-  raises the net benefit from $743k/y to $938k/y (was $740k/y to $934k/y).
-  Without inserts the search now starts with a new H2-C1 match ($628k/y)
-  rather than relocating E4.
-- An exchanger on a segmented stream holds its approach at a segment
-  boundary inside it. The fixed-structure model rounds each boundary of a
-  segmented profile, which displaces about ``step * width / 2`` of heat
-  there; beside a condensing or boiling segment the step is huge, and a
-  network fitted to every period closed 2.13 K inside an exchanger against a
-  2.5 K floor (0.5 % of a 1,500 kW condensing segment, over the partner's
-  20 kW/K), crossing at a 0.1 K floor. A boundary whose heat capacity step
-  exceeds the smaller flowrate beside it is now rounded over
-  ``SMOOTHING_K * smaller / step``, so it displaces no more than an ordinary
-  step; other boundaries keep their rounding, and the integer solvers'
-  models are unchanged. Verification also reads the approaches at the
-  boundaries (each area slice's ends, on the exact profiles, allowed the
-  0.05 K rounding), where it read the two ends only (review finding 39).
-- Overdesign finishes on a single-period case with a condensing segment.
-  Every rating of a synthesised network failed as infeasible, so
-  ``heat_exchanger_network(overdesign_percentage=...)`` raised "no
-  synthesised heat exchanger network could be fitted to every period and
-  rated"; the boundary rounding above was the cause, and the ratings now
-  hold (review finding 40).
-- Network synthesis holds a utility to its ``maximum_heat_flow``. A
-  process design ignored the cap: with every given hot utility capped at
-  50 kW, a sink process's design took 440 kW of MPS, and the site design
-  raised "the site utility balance of these loads has no solution", since
-  the site balance enforces caps. The pinch design and stage-wise models
-  now hold each capped utility (all its slices together) to its cap in each
-  period, and the default backup utility stays in the synthesis when a
-  given utility is capped, to take the rest: the review's site designs with
-  HPS, MPS and LPS at 50 kW each and the backup at 290 kW. Models with no
-  cap are built as before (review finding 53).
-- A default hot or cold utility reaches the process at every multiplier
-  of a design sweep. It is placed one contribution beyond the process when
-  the problem is prepared, and the sweep scaled its contribution without
-  moving it, so at a multiplier of 1.5 ``process_mvr``'s default HU (105 degC)
-  could no longer heat its product to 100 degC and the design failed. A
-  default utility now moves with its own contribution and with the shifted
-  process end it was placed beyond: ``process_mvr`` designs at 0.75, 1 and
-  1.5 (old P13, decided 2026-12-01).
-- ``HENS_SITE_TIME_LIMIT`` bounds the whole site design again. Since 0.10.2
-  a placed design started the design of the case's own levels after the
-  sweep whatever the time left (at a 1 s limit it started at 13.9 s), and a
-  ``levels="given"`` design ignored the limit with a warning. Now no count,
-  move or given-levels design starts past the limit, and every network
-  evolution the call starts takes no step past it, keeps the best network
-  it has found and is reported in one warning. On the two-process site at
-  width 0 and depth 1, a 5 s limit returns in 15 s (about 90 s without it)
-  at 0.7 % more cost; the process designs before the evolutions are not
-  interrupted (review finding 49).
-- Three failures now reach the caller as warnings. A seeded network
-  evolution (a site design's seeds, or networks given to
-  ``network_evolution``) whose solve stopped at a solver limit was dropped
-  with no message, so a site design could return its other seed's network
-  alone, 43 % dearer; it now names the task, the limit it stopped at and the
-  seed. The "Every network evolution task failed" warning now counts tasks
-  that all stopped before converging, which returned the pinch design
-  silently. A network whose fit to the periods or rating at a margin failed
-  was dropped silently; one warning now gives how many were dropped and the
-  first error (review findings 10 and 47).
-- Changed default: ``HENS_SITE_LEVEL_HOLDS`` takes a third value,
-  ``"relaxed"``, and it is the default. The network evolution of a site
-  design held each process's utility levels at the duties its own pinch
-  design targeted (``"fixed"``), so no process could take steam another
-  raised: a two-process site with a Total Site target of 914.2 kW imported
-  1,914.2 kW. Relaxed, no level is held, streams still match only within
-  their process, and the site utility balance prices what each process
-  takes: that site imports 1,121.5 kW at width 0 and depth 1 (1,091.8 kW at
-  the default width and depth) and its network costs 1,303,677 $/y instead
-  of 1,542,783 $/y. The selected network changes on every site design;
-  ``"fixed"`` and ``"at_least"`` keep their meaning (review finding 50,
-  decided 2026-12-01).
-- ``design.total_site_heat_exchanger_network()`` ranks the process
-  networks it seeds the site evolution from, joined whole and costed by the
-  site utility balance, beside the evolved networks, and selects the
-  cheapest. They were returned only when every evolution task failed, so an
-  evolution that ended dearer than its own starting networks replaced them:
-  on a two-process site at width 0 the design selected an evolved network
-  at 1,561,100 $/y over the joined one at 1,542,783 $/y, which it now
-  selects. A joined network reports its units and utility loads (the sum of
-  its processes'), and is priced with the call's options, so
-  ``HENS_SITE_LETDOWN_PRICE`` given in ``options`` now reaches it. Selected
-  site networks change where a joined network is the cheapest (review
-  finding 51, decided 2026-12-01).
-- Networks rank by total annual cost alone (a site network by its site total
-  annual cost). A network that held its utility levels at their targeted
-  duties used to rank ahead of every network that did not, whatever either
-  cost, so the selected network could be well above the cheapest one the
-  run verified: the default ``heat_exchanger_network()`` on a three-process
-  problem selected 19,717 $/y where its own list held 14,111 $/y at rank 63
-  of 70, and with ``HENS_SITE_LEVEL_HOLDS="at_least"`` a two-process site
-  selected 145,649 $/y over 31,526. ``holds_utility_levels`` is still
-  reported for each network in the record. Selected networks change on
-  multi-zone and site problems, and on any design that records utility
-  level targets (review finding 1, decided 2026-12-01).
-- A network returned by ``design.optimise_duties`` with no
-  ``min_approach_temperature`` records the approach it was solved at: its
-  dt_cont multiplier with an approach share of 1. It recorded nothing and
-  was stamped as an evolution network, so a later rating, fit or retrofit
-  held a quarter of the contributions (``HENS_MIN_EXCHANGER_APPROACH_SHARE``).
-  On the Ciric and Floudas case a retrofit of such a network reported
-  12,824.6 kW of hot utility at a 5.93 K approach and 983,528 $/y saved for
-  2,410,931 $ of capital; it now holds 10 K, as the network was solved, and
-  reports 13,324.6 kW, 776,684 $/y and 1,668,161 $ (review finding 3).
-- The fixed-structure solve sizes an exchanger on a segmented stream or
-  segmented utility by its slices, as the report does, in every goal that
-  sizes area: evolution and ``optimise_duties`` by cost or area, rating,
-  and retrofit. It sized each exchanger as one unit, at its streams' mean
-  film coefficients and the Chen LMTD of its two end approaches, so on a
-  segmented stream it minimised one area and reported another: a match on
-  a hot stream that kinks from CP 2 to CP 6 pinches at 15 K inside while
-  both ends approach 40 K, and was solved at 20 m2 where its slices need
-  31.4 m2. Each slice is now where a hot segment overlaps a cold one, with
-  its own film coefficients and the approaches at its ends. Rated, 25 m2 of
-  that exchanger carries 380 kW, not 400. In a retrofit an existing unit's
-  slices must fit its installed area plus what the design adds, so the
-  added area the solve prices covers them: on Hallberg and Scribner's
-  example 2, E1 had carried a duty its slices needed 5,128.4 m2 for
-  against 4,303.2 m2 installed, with no area addition. A designed network
-  rated again keeps its design: each exchanger's cap is calibrated at its
-  design point against the solver's own slices there, whose rounded kinks
-  put them a few tenths of a percent from the exact ones. Designs on
-  segmented cases change; unsegmented cases solve the same model as
-  before (review finding 2, decided 2026-12-01).
+- An ORC target charges its condenser's reject as cooling: on
+  ``basic_pinch`` the cold utility falls from 1,000 to 917 kW, not to 0.
+- New option ``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED`` (default off): a
+  multiperiod ORC is one machine for every period, with one capital.
+- A simulated ORC near its fluid's critical point holds its evaporator
+  approach (0.69 K, now 4.94 K).
+- ``ORC_T_COND`` must be above absolute zero, and a condenser colder than
+  every cold utility warns. ``ORC_FLUIDS`` must name at least one known
+  fluid.
 
 Cogeneration
 ~~~~~~~~~~~~
 
-- ``POWER_MIN_EFF``, ``POWER_ETA_MECH`` and ``POWER_LOAD_FRACTION`` above
-  1 (a percentage such as 75) are still taken as 1, but with a
-  ``UserWarning`` naming the option; they were clamped silently, making
-  every stage isentropic at ``POWER_MIN_EFF=75``. ``POWER_TURB_P_IN`` and
-  ``POWER_MIN_EFF`` must be above 0 (0 gave no work target and no error).
-  An unknown turbine model raises ``ValueError`` naming the known ones; it
-  returned the efficiency floor. The option text and the cogeneration guide
-  say that only Sun and Smith reads ``POWER_LOAD_FRACTION`` (review finding
-  74).
-- A sensible hot utility, such as a hot water loop, is a turbine stage that
-  condenses at its supply temperature plus twice its contribution. It
-  condensed at its return temperature plus twice its contribution, colder
-  than the water it must heat: the pulp mill's HTHW (80 to 70 degC) was a
-  stage at 74 degC. The pulp mill's default work target falls from
-  14,251.2 kW to 13,983.8 kW; all five turbine models move alike (review
-  finding 23).
-- ``sun_smith_cogeneration`` no longer swaps a stage's result for the
-  efficiency floor when its back-pressure exit is slightly wet. The stage
-  switched to the condensing-turbine coefficients, which change sign at
-  exhausts of a few bar (-87,970 kW on the pulp mill's second stage); they
-  are now used only when their prediction is a turbine's. The pulp mill's
-  Sun and Smith work target is 13,167.0 kW, where it was 8,206 kW against
-  14,251 kW for the default model (review finding 5).
-- A turbine stage whose model predicts an efficiency below
-  ``POWER_MIN_EFF`` or above 1, and is held at that limit, is reported: a
-  diagnostic names the stage, ``turbine_converged`` is false and the target
-  warns. Such stages were silent; small stages on the default model are the
-  common case (``basic_pinch``'s 6.5 kW at 0.1) (review findings 5 and 24).
-- A turbine inlet at or below saturation at its pressure is liquid water,
-  not steam: it is now reported the same way. ``POWER_TURB_T_IN=300`` at
-  90 bar gave 10,664 kW from 1,444 kg/s of "steam" as a converged target
-  (review finding 24).
+- A sensible hot utility condenses as a turbine stage at its supply
+  temperature: the pulp mill's work target falls from 14,251.2 to
+  13,983.8 kW.
+- ``sun_smith_cogeneration`` handles a slightly wet back-pressure exhaust:
+  the pulp mill's Sun and Smith target is 13,167.0 kW, not 8,206 kW.
+- A stage held at an efficiency limit, or with a liquid inlet, sets
+  ``turbine_converged`` false and warns.
+- ``POWER_MIN_EFF``, ``POWER_ETA_MECH`` and ``POWER_LOAD_FRACTION`` above 1
+  are taken as 1 with a warning (they were clamped silently);
+  ``POWER_TURB_P_IN`` and ``POWER_MIN_EFF`` must be above 0; an unknown
+  turbine model raises ``ValueError``.
 
 Zones and targeting
 ~~~~~~~~~~~~~~~~~~~
 
-- A zone given by name resolves by its full address first, then by its
-  address under the root, then by its name alone. A process whose own
-  subtree holds a zone of the same name (a process called ``O1``, the name
-  an auto-created unit operation takes, or a process ``A`` holding ``A/A``)
-  can be targeted and designed by name, and joins a total site design; it
-  raised "Target zone 'A' was not found or is ambiguous" (review finding 77,
-  G-SITE-11).
-
-- An exactly balanced problem (no utility needed) reports the band where
-  its process composite curves carry heat as its pinch, and one unit per
-  band of heat exchange (each a subnetwork). It
-  reported the utility temperatures (250 and 20 C with steam and cooling
-  water given) and 0 units while charging capital for one (review finding
-  73).
-- Area targeting no longer takes U = 1 for a slice whose summed film
-  resistance is at or below 1e-6: with every film coefficient at 3e6
-  kW/m2/K the area was 18.34 m2 where the Bath integral gives about
-  1.2e-5. A slice that maps to no stream now raises rather than take U = 1
-  (review finding 73).
-- ``ProblemTable.delete_row``, ``insert`` and ``sort_by_column`` are
-  removed: they left the interval widths and dH columns stale, and nothing
-  in the package used them (review finding 73).
-- A utility with no cost data adds nothing to a target's utility cost in
-  every targeting method. Total Site targeting had its own sum, which
-  raised ``TypeError`` on such a utility; direct, residual and heat pump
-  targeting already skipped it. The sum and the residual utility
-  retargeting live in ``analysis/targeting/utilities.py``
-  (``compute_utility_cost``, ``retarget_residual_utilities``), so base
-  targeting no longer imports heat pump analysis.
-- The Total Site target honours a utility's ``maximum_heat_flow``. Each
-  process held a capped utility to its cap on its own, so two sinks each
-  drew 100 kW of an LPS capped at 100 kW site-wide and the site reported
-  200 kW; the pooled direct target gave 100. Use beyond a hot utility's cap
-  now passes to a hot utility that can serve every temperature it served
-  (here MPS, 500 kW), then to the default backup, and surplus beyond a cold
-  utility's cap likewise to a colder one (review finding 18).
-- A segment is counted in full or refused, never dropped. Validation
-  accepted a segment spanning more than 1e-6 K, but the cascade counts a
-  stream only past 1e-5 K of overlap, so a 1,000 kW latent segment over
-  5e-6 K vanished: hot composite 250 kW instead of 1,250 and targets
-  250 / 0 instead of 0 / 750, with no warning. A segment must now span at
-  least 1e-3 K (the targeting grid rounds to six decimals, so narrower
-  ones were miscounted by more than 0.1 %); the refusal says to give a
-  latent segment ``THERMAL_DT_PHASE_CHANGE``. And the cascade counts a
-  stream in every interval it covers, however narrow, so a segment split
-  by another stream's end keeps its duty (review finding 17).
-- ``Stream(..., segments=[...], delta_t_contribution=5,
-  heat_transfer_coefficient=2)`` applies both to its segments, as it does
-  the price; they came out at 0 and 1. The JSON input path was right
-  (review finding 20).
-- A profile stream's ``linearisation_tolerance`` is a temperature
-  tolerance at every duty. The simplification measured a point's distance
-  from its chord in the kW-degC plane, so a cubic profile at 3 kW was kept
-  within 4.3 K and at 1 kW within 17 K, the hot utility target 12 % and
-  43 % high; it now holds 0.1 K from 1 kW to 100 MW. And a refinement that
-  moved heat coordinates past each other is dropped, so a valid profile is
-  no longer refused as "not strictly monotonic" (review finding 16).
-- The minimum number of units no longer counts a stream that carries no
-  duty: one at 0 kW in a period (a stream off in one period of a
-  multiperiod case), or with ``"active": false``, added a unit, 3 against
-  2 on the review's case, for 17.6 % more capital and 8.5 % more total
-  cost (review finding 15).
-- ``DIRECT_VERTICAL_GCC_ENABLED`` no longer gives the hot utility nothing on
-  a problem with no heat recovery. An exact comparison of the hot
-  composite's top with the cold utility target took the wrong branch when
-  rounding put it a fraction below (2849.9999999999995 against 2850): HPS
-  got 0 of 1,850 kW without a warning and the area target raised. The
-  comparison now has a tolerance (review finding 14).
-- ``DIRECT_ASSISTED_HT_ENABLED`` gives a pocket's surplus above the pinch
-  a cold utility. The cold utilities were assigned from the cold pinch down,
-  where the profile is flat, so a pocket's 1,600 kW at 260 to 180 degC met
-  none of the 1,800 kW it put on the cold utilities: 2,800 kW of hot
-  utility and none of cold, and the area target then raised. The cold
-  segment now starts where the surplus profile does, as the hot segment
-  already ran on to a pocket below the pinch; the steam raised at 150 degC
-  takes the 1,600 kW (review finding 13).
 - Changed default: a Region, Community or outer Site takes each child
-  Site's Total Site result. It built its indirect target from each child
-  Site's pooled direct integration target, as if a site's processes could
-  exchange heat directly, so it reported less utility than one flat Total
-  Site over the same processes: on two sites of two processes each, 50 and
-  300 kW against the flat site's 100 and 350. It now reports 150 and 400 kW,
-  each site settling its own utilities before the Region shares what is left
-  over, through ``all_heat_integration()`` or a focused
-  ``indirect_heat_integration()`` alike. A process zone with unit
-  operations stays directly integrated (review finding 19, decided
-  2026-12-01).
-- Changed default: one cooling price, that of the cheapest utility that
-  rejects to ambient. The coldest cold utility at or above
-  ``ENV_TEMPERATURE`` set the price every other cold utility above ambient
-  was charged, so an air cooler at 1 $/MWh beside cooling water at 5 cost
-  5: 4,150 $/y on a one-stream case, not 830, and air had no cost advantage
-  in any design. The cold utilities near ambient (at or above it and within
-  10 K of the coldest one's target: cooling water and air, not steam
-  levels) now set it, the cheapest whose price is not a credit; when that
-  one is capped, heat beyond its cap is priced at the default ``CU`` or,
-  with none, the cheapest uncapped one near ambient. Packaged
-  cases are unchanged: their cold utilities above ambient share one price
-  (review finding 48, decided 2026-12-01 and 2026-12-03).
-- ``all_heat_integration()`` no longer gives a process zone or unit
-  operation with no child zones a "Utility" (Total Site) target. The row read 0 kW hot and 0 kW cold
-  in ``summary_frame()``, the Excel summary, the dashboard and the Total Site
-  graphs, on Yee and Grossmann, Ciric and Floudas and ``process_mvr`` among
-  the packaged samples; the focused ``indirect_heat_integration`` call
-  already refused such a zone (review finding 9).
+  Site's Total Site result (two sites of two processes: 150 and 400 kW, was
+  50 and 300 kW).
+- The Total Site target honours ``maximum_heat_flow`` across the site.
+- Exergy targets use the target zone's own contributions:
+  ``exergy_req_min`` moves by up to 22.8 % on packaged samples.
+- ``all_heat_integration()`` no longer gives a zone with no children an
+  empty Total Site row.
+- The minimum number of units ignores a stream with no duty.
+- An exactly balanced problem reports the band where its composites carry
+  heat as its pinch, and one unit per band; it reported the utility
+  temperatures and 0 units.
+- ``DIRECT_VERTICAL_GCC_ENABLED`` no longer gives the hot utility nothing
+  through a rounding error, and ``DIRECT_ASSISTED_HT_ENABLED`` gives a
+  pocket's surplus above the pinch a cold utility.
+- A segment must span at least 1e-3 K and is counted in full.
+- A profile's ``linearisation_tolerance`` is a temperature tolerance at
+  every duty; small-duty targets were up to 43 % high.
+- ``Stream(..., segments=[...])`` applies ``delta_t_contribution`` and
+  ``heat_transfer_coefficient`` to its segments.
+- Area targeting no longer takes U = 1 for near-zero film resistance.
 
-Heat pump targeting
-~~~~~~~~~~~~~~~~~~~
+Input and workspaces
+~~~~~~~~~~~~~~~~~~~~
 
-- A heat pump's local model: ``analysis.heat_pumps.local_model.local_model``
-  gives a machine's work per unit of condenser heat about a design point,
-  first order in its condensing and evaporating temperatures, from central
-  differences of the design point evaluator. A Carnot machine's slopes are
-  the analytic ones; a water vapour compression machine's model is within
-  0.27 % of the cycle over +-10 K, which sets the default range of 10 K
-  (review row 10.10).
-- A heat pump's design point can be evaluated on its own:
-  ``OpenPinch.analysis.heat_pumps.design_point.design_point(target)`` gives
-  the point a target was solved at (the cycle, each level's temperature
-  and duty, the air its evaporators draw on, the cycle's own design
-  variables and the options it was targeted under) and
-  ``evaluate_design_point(point)`` solves the machine there with the cycle
-  the target used, returning its work, duties and streams. Point and
-  result are plain values that round-trip through JSON
-  (``contracts.hpr_design_point``), so another model can stand behind
-  them. Carnot, vapour compression and VC+MVR heat pumps; it is the first
-  step of freeing a heat pump's temperatures and size in network
-  evolution. Vapour compression targets now report their internal heat
-  exchanger gas-side rise (``dT_ihx_gas_side``) and fluids
-  (``refrigerants``), and VC+MVR targets their source and process splits
-  (review row 10.10).
-- A shared multiperiod heat pump target resizes its installed machine from
-  the peak each period's own design needs, where a resized machine costs
-  less over the year: a search on a multiplier of each size (each
-  compressor's volume flow and shaft power and each exchanger's area for
-  vapour compression; each level's duty and the work for Carnot), within
-  0 to 1.5 times the peak, coordinate by coordinate. It is on by default
-  with ``HPR_SIZE_SEARCH_EVALUATIONS`` trials (24; 0 keeps the peak
-  machine). Each trial re-operates every period with a small search (20
-  evaluations, one restart), so it adds little: on the crude preheat train
-  Carnot 1x1 took 95.3 s against 94.6 s and vapour compression 1x1 (water)
-  1,230 s against 1,079 s, neither finding a cheaper machine there. It
-  never returns a dearer year than the peak machine (review finding 34,
-  row 10.6).
-- A shared multiperiod Carnot target is one machine, designed and
-  operated, as vapour compression is: each level's peak duty and the peak
-  work are installed, and each period runs within those sizes, every
-  running level between ``HPR_TURNDOWN_DUTY`` of its size and its size, or
-  idles. It searched one vector shared by the periods. On the crude preheat
-  train with heat at the electricity price the year's weighted work is
-  266.0 kW (1x1; the turndown period idles) and 218.2 kW (2x2), against
-  275.8 and 216.0 with periods solved alone; the shared vector gave 289.3
-  and 243.9 (review finding 34, row 10.5). The design vector is the
-  installed sizes. Like vapour compression, a shared Carnot design is no
-  heat pump unless the year costs less with it: a small search at the
-  case's own heat price can now find none where the shared vector returned
-  a design that cost more than no heat pump.
-- A cascade vapour compression search starts inside every stage fluid's
-  limits: the discharge and suction pressures, the pressure ratio and the
-  minimum lift. It started below the critical point and within the
-  pressure ratio only, so the default call on ``basic_pinch`` (water over
-  three ammonia stages) put two ammonia stages at 130 C, over the 60 bar
-  discharge limit, and with heat at the electricity price reported no
-  heat pump that improves on the baseline after 178 s. It now finds one
-  at 567,444 $/y against 643,250 $/y without a heat pump. At the case's
-  own heat price the call still finds none, which polished searches
-  confirm for these fluids (review finding 7, row 10.1).
-- A shared multiperiod vapour compression cascade prices a period its
-  machine cannot serve at the machine off: its own design with no process
-  duty. It was the cycle at its lower bounds, every level at its hottest,
-  where an ammonia stage is above its critical pressure; the period had no
-  price and the crude preheat train's water and ammonia cascade (notebook
-  10) raised ``ValueError`` once its search reached a machine.
-- A shared multiperiod heat pump's annual COP (``hpr_details.
-  weighted_output["cop_h"]``) is the year's heat delivered over its
-  electricity, in kWh. It was a time-weighted mean of the periods' COPs
-  that counted an idle period as 1.0: 3.635 for a shared vapour compression
-  design whose year's heat over work is 4.36 (review finding 75).
-- A Carnot target's ``obj`` is reported without its feasibility penalty,
-  which the search still ranks on (review finding 75).
-- A heat pump or refrigeration target's ``heat_recovery_target`` and
-  ``degree_of_int`` are the process's own, which a machine on its utilities
-  leaves as they are. They added the fall in utility, which counts the
-  machine's work and air and a refrigerator's reject: a Carnot refrigerator
-  at half load on the dairy case's base period reported 976.3 kW of heat
-  recovery against a limit of 444.2 kW; it now reports the process's
-  335.8 kW. ``basic_pinch``'s full-load heat pump reports 5,150 kW, not
-  5,396 kW (review finding 75).
-- A network's heat pump record (``NetworkHeatPump.load_fraction``) holds
-  the share of the load its target achieved, and the new
-  ``asked_load_fraction`` the share its design or retrofit asked for, which
-  names its size in a ranking. A search can stop short of the share asked;
-  the network labelled full load could carry a smaller machine than the one
-  labelled 0.4 (review finding 75).
-- A heat pump or refrigeration target designed once for several periods
-  reports its reporting period's ``hpr_load`` and ``hpr_residual``, as a
-  single-period target does; both were ``None``, so the warning of unserved
-  cooling could not fire for a shared Carnot refrigerator (review finding
-  75).
-- A refrigeration target whose reject to ambient lands on a cold utility
-  below ambient warns, naming it. With a -35 C brine as the only cold
-  utility, a Carnot refrigerator at 0.6 load moved the brine from 1,000 to
-  1,317 kW, the utility it was meant to relieve, without a word (review
-  finding 75).
-- A refrigeration search with ambient air off that finds no design says
-  its condenser can reject only to the process's heat sinks; a vapour
-  compression refrigerator on the dairy case failed with "failed to return
-  an optimal result" alone (review finding 75).
-- A heat pump or refrigeration search that finds no target says so in
-  the target's own words, and, when every candidate with duty failed to
-  solve, names the fluids and one reason: water on a 47 to 93 C lift, CO2
-  above 140 bar and water refrigeration below its triple point were
-  reported as no heat pump design improving on the baseline (review
-  finding 75).
-- A two-stage serial MVR with subcooling no longer credits more heat than
-  the water balance allows (0.94 kW of 1,084, 0.09 %): each stage subcools
-  only the condensate left after the injection water drawn from it (review
-  finding 75).
-- ``VapourCompressionCycle.solve`` refuses an efficiency outside (0, 1] and
-  a negative superheat or subcooling when called directly; ``eta_comp=1.5``
-  beat the Carnot COP and ``eta_comp=0`` raised ``ZeroDivisionError``
-  (review finding 75).
-- A performance map is held to the cycle limits its target was (pressure
-  ratio, pressures, lift) and refuses a point that breaks one or discharges
-  wet; a water point at a pressure ratio of about 300 was returned as a
-  normal point (review finding 75).
-- The heat pump guide's figures for designing a network with and without a
-  heat pump are those the documented call gives (review finding 67). They
-  were for ``basic_pinch`` with steam at 10 $/MWh, from before the design
-  sized its machine on drawn utility prices and before the sample moved to
-  30 $/MWh: the full-load machine drew 263.4 kW, not 18.0 kW. At 30 $/MWh the
-  best heat pump network costs 343,219 $/y against 299,602 $/y without one.
-  The table gives the best network with and without a heat pump at five
-  steam prices.
-- A performance map made from a target carries the target's motor
-  efficiency. The request's ``motor_efficiency`` defaulted to 1.0, so a map
-  of a target with ``HPR_ETA_MOTOR`` 0.95 reported shaft power as electric
-  power: 58.98 kW at the design point where the target said 62.09 kW. A
-  request without ``motor_efficiency`` now takes the target's (kept in the
-  CoolProp simulation record's assumptions), and the two agree; an explicit
-  value still wins (review finding 36).
-- The results JSON of a heat pump or refrigeration target reloads.
-  ``hpr_hot_streams`` and ``hpr_cold_streams`` were written as stream rows
-  but read back only as live collections, so
-  ``TargetOutput.model_validate_json`` raised on the results of every such
-  target. The rows are now rebuilt into a ``StreamCollection``
-  (``StreamCollection.from_dict``), one period's values, as written (review
-  finding 32).
-- Refrigeration load kinks count from the cold end, as the refrigeration
-  target takes the coldest share of the cooling. ``hpr_load_kinks(
-  is_refrigeration=True)`` walked the source profile down from the pinch, so
-  with a warm product (600 kW) and a freezer (400 kW) it reported the step at
-  0.6, and ``carnot_refrigeration(load_fraction=0.6)`` served the freezer and
-  200 kW of the warm product. The step is now at 0.4, which serves the
-  freezer. Walking up from the cold end, the end of a steep cold tail is a
-  flattening kink, so refrigeration's logical loads are its steps and
-  flattening kinks; ``chocolate_factory``'s logical load is 0.001, not 0.999
-  (review finding 31).
-- A heat pump target's costs cover the whole process at every load
-  fraction. A heat pump targets the coldest share of the heating, and
-  ``hpr_operating_cost`` and ``hpr_total_annualized_cost`` priced all of the
-  cooling but only that share of the heating: on ``basic_pinch`` 28,286 $/y
-  at load 0.05 against 304,969 at 1.0, where the whole process costs 619,661
-  and 304,969. The heating outside the target is now priced as hot utility
-  (and in the hot utility capital) in every design, so totals compare across
-  load fractions; the search's choice at one load is unchanged, since every
-  design carries the same amount. A target's ``utility_cost`` also includes
-  the machine's electricity at ``COSTING_HPR_ELE_PRICE``, as a network's does:
-  ``basic_pinch`` at full load reported 5.13 $/h with 26.3 $/h of electricity
-  outside it (review findings 29 and 30).
-- A heat pump stands off ambient air by ``HPR_DT_CONT`` and
-  ``HPR_DT_ENV_CONT`` together, and its air cooler or heater is sized
-  against ``ENV_TEMPERATURE``. The placement subtracted ``HPR_DT_CONT`` where
-  it should add it, so a condenser could reject to air 9 K above it, not
-  11 K, and the sizing then put air at ``ENV_TEMPERATURE`` less twice
-  ``HPR_DT_CONT``: a cold room's ammonia refrigerator reported a 623.2 m2 air
-  cooler where 682.8 m2 is needed against 15 degC. It now reports 737.3 m2,
-  the hand value for its design, which condenses at 33.9 degC (review
-  finding 37, decided 2026-12-01). Air that warms or cools a process
-  stream directly keeps ``HPR_DT_ENV_CONT`` alone: the process side is
-  already shifted by ``HPR_DT_CONT``.
-- Changed default: a process MVR stage's ``mvr_stage_t_lift`` on a vapour
-  is a lift of its saturation temperature. It raised the superheated
-  discharge temperature, so the default 20 K on steam at 100 degC condensed
-  only 4.5 K higher, for 18.2 kW of work on 1,000 kW; it now condenses at
-  120 degC, for about 85 kW. A gas (``fluid_phase`` ``"gas"``, as the
-  packaged ``process_mvr`` case's air) keeps a rise of its discharge
-  temperature, as it has no condensing temperature, and so does a vapour
-  at or above its critical pressure, at or below its triple-point
-  pressure, or lifted past its critical temperature (review finding 35).
-- New key ``HPR_MAX_CARNOT_LIFT`` (default 140 K, above 0; ``None`` sets
-  no limit): a Carnot heat pump stage lifts no more than this from evaporating
-  to condensing. A Carnot cycle has a COP at any lift, which no machine has;
-  the 140 K limit the retired retrofit heat pump move applied comes back on
-  every Carnot target (process, site and the retrofit step). A cascade
-  stage or a parallel heat pump lifting more is penalised and a final
-  design that still does is refused. The limit is per stage: with heat
-  priced as electricity (``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` 1.0) the
-  guide's ``basic_pinch`` refrigeration example still condenses at
-  271.8 degC from -0.7 degC, now over four stages of 52 to 87 K, at a COP of
-  0.50; at the case's own prices (the default above) it condenses at
-  46 degC from -2 degC, COP 7.8. The Carnot seed of a vapour compression
-  search is not limited (review finding 28, decided 2026-12-01). Tutorial
-  08's single-stage refrigeration step now runs on the chocolate factory:
-  ``basic_pinch`` has no cooling below ambient, and its one-stage
-  refrigeration within the limit finds nothing better than the case
-  without one.
-- Changed default: a heat pump target prices the heat it displaces at the
-  case's own hot utility price. ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
-  defaulted to 1.0, so heat cost as much as electricity whatever the
-  steam's price, and a Carnot target took a lift no case's prices would
-  pay for. It is now unset by default: a target draws the price of the hot
-  utility its zone's direct integration target draws, in its period, over
-  ``COSTING_HPR_ELE_PRICE``; a value set overrides it, as before. On
-  ``chocolate_factory`` (steam at 30 $/MWh, electricity at 100) the default
-  Carnot target leaves 573.4 kW of hot utility, not 18.9 kW (review
-  finding 28, decided 2026-12-01).
-- ``basic_pinch``, ``crude_preheat_train`` and
-  ``crude_preheat_train_multiperiod`` buy steam at 30 $/MWh, as most
-  packaged cases do, not 10. At 10 against electricity at 100 no heat pump
-  paid for its work, so their heat pump targets found none. Every cost
-  figure of these cases changes with it: ``basic_pinch``'s direct
-  integration utility cost is 32.5 $/h, not 17.5, and its default Carnot
-  target leaves 450.2 kW of hot utility, not 0.
-- A Carnot refrigeration target can reject its work to air. The condenser's
-  room on air was capped at twice the process heating plus the cooling,
-  which left no room for the work when the process has little or no heating
-  demand: a cold room of 500 kW (10 to -20 degC) was served 377.7 kW and
-  the warning blamed the Carnot model. The room now includes the most work
-  a machine in the search box can draw. The cold room is served in full at
-  195.9 kW of work, as by hand, and a one-evaluation refrigeration target
-  on ``basic_pinch`` serves 1,000 kW where it served 889.1 (review
-  finding 6).
-- A shared multiperiod heat pump design no longer depends on the period
-  reported. Its search started and was bounded from the ``period_id`` asked
-  for, so the guide's example gave 134,847, 162,017 and 164,648 $/y of year
-  total for its three periods, and in two of them the peak period ran no
-  machine. It now starts from every period's warm starts and is bounded by
-  the box holding them all; the example gives 134,814 $/y whichever period
-  is reported. Two turndown tests' search budgets were re-chosen with it
-  (review finding 8).
-- A heat pump or refrigeration target whose search stopped at its
-  evaluation budget says so: ``hpr_details.search_budget_exhausted`` is
-  true and a ``UserWarning`` suggests raising ``maximum_evaluations``. Such
-  a search returned success with no public trace; the guide's own example
-  at 50 evaluations was 1.94 times the optimum (review finding 27).
-
-Exergy targeting
-~~~~~~~~~~~~~~~~
-
-- Exergy targets un-shift the curves with the contributions of the target
-  zone's own streams. They read the streams of the zone's parent instead, so
-  a top-level zone fell back to ``THERMAL_DT_CONT`` (5 K) whatever its
-  streams carried, and a subzone used the whole site's mix. Cases where
-  every contribution is 5 K are unchanged. On packaged samples
-  ``exergy_req_min`` moves by up to 22.8 % (``process_mvr``), 14.6 % on the
-  dairy case, and ``exergy_des_min`` by 17.8 % on ``chocolate_factory``;
-  ``ETE`` and ``exergy_released`` were already right (review finding 4).
-
-Dashboard and grid diagram
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-- The grid diagram draws a recovery exchanger in a stage beyond the
-  network's ``stage_count``; it was left off, so a network of 900 kW drew
-  600 (review finding 79, G-PRES-11).
-- Problem-table sheets name each column's unit on row 2 (they stay in kW
-  and degC whatever the Summary's units) and keep full precision. Two
-  decimals moved small CP and heat-flow values by more than 5 % in 155
-  columns of the ``zonal_site`` workbook (G-PRES-12).
-- ``export_excel(include_weighted_average=True)`` after a single-period run
-  of a multiperiod problem prefixes that period's problem-table sheets with
-  its id; they sat beside the weighted Summary with no period label
-  (G-PRES-13).
-- ``export_stream_collection`` writes numbers in fixed units (degC, kW, K,
-  kW/m^2/K), with a row per period and a ``period_id`` column for streams
-  of several periods. It wrote ``"250.0 degC"`` and ``"[236. 250. 260.]
-  degC"``, which read back as strings (G-PRES-14).
-- The dashboard's Save refuses a path that does not end in ``.xlsx``. It
-  wrote workbook bytes over any file at the typed path: a ``notes.txt``
-  became a workbook (G-PRES-15).
-
-- Graph coordinates keep five significant figures of their curve's largest
-  value, and at least two decimals (review finding 63). They were rounded
-  to 0.01 whatever the scale, so a bench-scale case in kW (targets of 0.003
-  and 0.011 kW) drew 0.0 and 0.01, and a false pinch region. Graphs of
-  100 kW or more round as before; a curve of 1 to 100 kW now keeps three or
-  four decimals.
-- Exergetic graphs are labelled "Exergy Flow / kW" and "Exergetic
-  Temperature / K", on their axes and in their hover text, not "Heat Flow /
-  kW" and "Temperature / degC" (review finding 65): their y values are
-  exergetic temperatures, 67.7 K for 260 degC steam against 15 degC.
-- An exported problem-table sheet keeps "(Shifted)" or "(Real)" in its name
-  when the name is cut to Excel's 31 characters, and cell A1 says which too
-  (review finding 64). On the crude multiperiod workbook 55 of 60 sheets,
-  and on ``zonal_site_multiperiod`` 204 of 207, had lost the marker, and
-  the two tables differ by the contribution.
-- The dashboard's zone selector, save path and Save button work in the
-  documented ``app.py``. Streamlit reruns the script on every interaction,
-  which builds the problem again, and every widget key held the zone's
-  object identity, so each interaction reset the widgets: only the first
-  target could be viewed and a save click wrote nothing. Widget keys now
-  come from the zone's address (review finding 11). ``show_dashboard(key=...)``
-  tells apart two dashboards on one page (``PinchWorkspace.show_dashboard``
-  uses the case's name unless given one); their charts and tables are keyed
-  too, as two on one page raised a duplicate element error.
-- The dashboard shows a multiperiod case: the utility cards formatted each
-  utility's heat flow, a value per period, as one number and raised
-  "Cannot convert multiperiod Value to float". They now show the selected
-  target's period, in the configured heat flow unit (they were fixed to
-  kW). Heat flows keep three significant figures below 100, so with
-  ``OUTPUT_UNIT_HEAT_FLOW="MW"`` the overview reads 0.75, 1 and 5.15 MW,
-  not "1 MW", "1 MW" and "5 MW" (review finding 62).
-- Grid diagram rows carry the streams' own names. They were labelled H1,
-  H2, C1 and so on by first appearance, so on the packaged five-stream case
-  the exchanger "H3 -> C2" was drawn on the rows labelled H1 and C1, and a
-  saved image had only those labels. A row takes its stream's short name, or
-  its full key where two short names clash; long names are cut to 16
-  characters. Duty labels read in kW below 1 MW: a 9 kW network read
-  "0.00 MW" on every label (review findings 12 and 63).
-
-Input
-~~~~~
-
-- ``project_name`` must be a non-empty string: ``None``, ``""`` or a number
-  raise ``ValueError`` naming it, in ``PinchProblem(...)`` and on
-  assignment. ``None`` gave "No validated data load", and ``""`` built a
-  problem that failed only at targeting (review finding 78, G-APP-9).
-- A utility of ``type`` ``""`` or ``"Neutral"`` is refused at load with a
-  message naming the allowed types. It was accepted, reported valid and
-  ignored, so results used the default hot utility instead (G-APP-12).
-- A boolean given where a number is read (``t_supply: true``, or
-  ``{"value": true}``) is refused. It was read as 1.0, which turned a hot
-  stream into a cold one (G-APP-13).
-- The period id ``weighted_average`` is refused in ``PROBLEM_PERIOD_IDS``:
-  the summary's period-weighted row carries it, so a period of that id gave
-  two rows with one id (G-APP-14).
-- ``COSTING_ANNUAL_OP_TIME`` above 8784 h/y (a leap year) and
-  ``ENV_TEMPERATURE`` below -273.15 C are refused; ``1e6`` hours and -300 C
-  were accepted (G-APP-18).
-- A zone tree nested more than 100 levels deep is refused with a message
-  naming ``zone_tree``. A tree 2,000 levels deep raised ``RecursionError``,
-  reachable from a command request (G-APP-21).
-- A failed load reports one issue for one bad value, as the validation
-  report does. A ``t_supply`` of ``"hot"`` gave four, one for each form a
-  value may take (G-APP-20).
-- The published ``TargetInput`` JSON schema lists the option keys, so a
-  typed client refuses an unknown option as Python does; it accepted any
-  key (G-APP-23).
-- Renaming a problem to a name with a dot gives the root zone the name a
-  rebuild gives it, dots as dashes: ``"Plant v1.2"`` is ``"Plant v1-2"`` at
-  once, not only after the next ``update_options`` (G-APP-10).
-
-- An option changed when the problem is built now says so with a
-  ``UserWarning`` naming the option, its value and the value taken:
-  ``THERMAL_DT_PHASE_CHANGE`` 0 becomes 0.01, ``POWER_TURB_P_IN`` above 220
-  (with turbine work on) becomes 200, ``COSTING_ANNUAL_OP_TIME`` 0 becomes
-  8760 and a negative ``THERMAL_DT_CONT`` becomes 0. The changed value is
-  kept (review finding 78, G-APP-11).
-- ``get_results_from_excel`` on a workbook ``export_excel`` wrote raises a
-  ``ValueError`` saying it reads only the legacy Summary layout; it raised
-  ``TypeError: can only concatenate str (not "int") to str`` (G-APP-17).
-- Correction to the 0.10.1 note "Utility costs": the warning that the
-  warmest cold utility is assumed to reject heat to ambient is given only
-  when it sets the price for another cold utility. A lone cold utility
-  below ambient, such as a chiller at 2 C, keeps its own price and is not
-  warned; the input guide now says so (review finding 78, E-PKG-11).
-- ``workspace.batch`` refuses ``close`` as its command. It ran ``close`` on
-  the first case, deleting its own session, and every other case failed
-  with ``unknown_session`` (review finding 78, G-APP-16).
-
-- A temperature difference no longer converts to an absolute temperature:
-  ``Value({"value": 100, "unit": "delta_degC"}, "degC")`` raises, as
-  ``Value.to`` already did; it gave 100 degC (review finding 73).
-- A unit text that divides by zero (``"1/0"``) is a validation issue on
-  its field, ``Unit '1/0' divides by zero.``; it escaped ``validate`` as
-  ``ZeroDivisionError`` (review finding 73).
-- A default ``HU`` or ``CU`` added behind a given, uncapped utility of the
-  same kind that cannot reach the process now raises a ``UserWarning``
-  naming both. Cooling water at 16 C beside a hot stream cooled to 10 C
-  silently added a 0 C ``CU`` at the default price for 120 of 800 kW
-  (review finding 73).
-- A stream or utility table with no units row is refused. A workbook with
-  a header row and no units row read its first stream and first utility
-  as the units row and dropped them without a word: targets of 290 / 0 /
-  300 kW in place of 75 / 100 / 515, and the validation report said
-  valid. A units row that holds a number is now a data row, and the load
-  says so, in a workbook and a CSV table alike (review finding 54).
-- A stream or utility value of NaN, as a blank cell of a pandas frame
-  gives, is "not given" all the way through. The input contract took it
-  as not given, but every target call then failed with "Out of range
-  float values are not JSON compliant" when it fingerprinted the input;
-  it now targets as the same case with the value left out (review finding
-  55).
-- Three name defects (review finding 56). A ``PROBLEM_TOP_ZONE_NAME``
-  with a dot has it written as a dash, as ``project_name`` does, so
-  ``update_options``, ``set_dt_cont_multiplier`` and workspace scenarios no
-  longer fail after the case targets. A project name with "/" takes a
-  zone multiplier and a scenario. Two zones whose names become one after
-  clean-up ("Unit 1.0" and "Unit 1-0") are refused, not merged into one
-  zone that halved the site's utility row.
-- Loud input refusals made quiet (review findings 57, 58 and 59). A JSON
-  case file with a UTF-8 byte-order mark, as Windows Notepad and
-  PowerShell write, loads. A workbook ``Options`` sheet keeps each cell's
-  type: an all-number column turned 2 into 2.0 ("must be an integer") and
-  ``False`` beside a number into 0. A cell for a list or dict option takes
-  a literal (``['base', 'peak']``), so a multiperiod case can be set up
-  from a workbook. A CSV units row may hold text such as "-" under
-  ``zone``, ``name`` and ``type``, as a workbook's may.
-- A ``base_target`` serves more than one call. After
-  ``cogeneration(base_target=base)`` a second cogeneration model, or
-  ``exergy(base_target=base)``, raised "base_target must reference a
-  current local target", so the cogeneration guide's comparison of five
-  models from one base failed (review finding 60).
-- After an all-periods run, ``summary_frame()``, ``metrics()``, ``report()``
-  and the ``report`` command show that run, period by period, as
-  ``include_periods=True`` does; they said no target had been run and
-  told the user to run what they just ran (review finding 61).
-
-Workspaces
-~~~~~~~~~~
-
+- A stream or utility table with no units row is refused; it silently
+  dropped its first stream and utility.
+- More cases load: JSON with a byte-order mark, typed ``Options`` cells and
+  list literals from a workbook, text in a CSV units row, and NaN as "not
+  given".
+- Refused at load: an empty ``project_name``, a utility ``type`` of ``""`` or
+  ``"Neutral"``, a boolean for a number, the period id
+  ``weighted_average``, ``COSTING_ANNUAL_OP_TIME`` above 8784 h/y,
+  ``ENV_TEMPERATURE`` below absolute zero, a zone tree over 100 levels and
+  zone names that clean up alike.
+- An option changed when the problem is built (for example
+  ``THERMAL_DT_PHASE_CHANGE`` 0 to 0.01) warns with the value taken.
+- A dotted ``PROBLEM_TOP_ZONE_NAME`` or project name becomes dashes at once,
+  so ``update_options``, ``set_dt_cont_multiplier`` and scenarios no longer
+  fail after targeting; a project name with "/" takes a scenario.
+- A ``base_target`` serves more than one ``cogeneration`` or ``exergy`` call.
 - ``PinchWorkspace.set_dt_cont_multiplier`` returns the case's
-  ``PinchProblem``, as ``PinchWorkspace.update_options`` does. It returned
-  the case's ``Zone``; code that needs the zone can call
-  ``workspace.case(name).set_dt_cont_multiplier(...)``, which still returns
-  it (though only the workspace method keeps the stored case input in sync).
+  ``PinchProblem``, as ``update_options`` does; it returned the ``Zone``.
+- ``workspace.batch`` refuses ``close``, which deleted its own session.
+- Load errors report one issue per bad value.
+- ``get_results_from_excel`` explains it reads only the legacy layout.
 
-Results and JSON
-~~~~~~~~~~~~~~~~
+Results, JSON and Python API
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- A missing (NaN) period value serialises as ``null``, as a scalar one
-  does; a multiperiod ``Value`` wrote a bare ``NaN``, which strict JSON
-  refuses (review finding 73).
-- Report values resolve through ``domain.value_resolution`` instead of a
-  second copy in ``contracts/report_units.py`` that had drifted: a boolean
-  such as ``{"value": True, "unit": "kW"}`` now reports no value (it read as
-  1.0). Period ids without values, ``Value`` objects and missing
-  magnitudes (NaN shown as no value) behave as before. Utility placement's
-  contract and context share ``domain.validation.require_finite`` instead of
-  two copies.
-- Report results refuse an infinite value: ``TargetResults``,
-  ``HeatUtility`` and ``PinchTemp`` raise ``ValidationError`` for ``inf`` or
-  ``-inf``, scalar or in any period, on construction and on assignment. JSON
-  has no infinity, so it was written as ``null`` and reloaded as NaN. A
-  missing value (NaN or ``None``) is still allowed. Area targeting with a
-  zero or negative approach temperature therefore raises ``ValueError``
-  instead of warning and returning infinite area and capital cost; direct
-  heat integration still gives the energy targets.
-- The HPR solver bundles move from ``OpenPinch.contracts.hpr`` to
-  ``OpenPinch.analysis.heat_pumps.common.bundles``: ``HeatPumpTargetInputs``,
-  ``HPRPeriodCase``, ``MultiPeriodHPRTargetInputs``,
-  ``HeatPumpTargetOutputs``, ``SimulatedHPRAnnualizedCostAccounting``,
-  ``HPRParsedState``, ``HPRThermoArtifacts``, ``HPRBackendResult`` and the
-  failure reasons such as ``ZERO_USEFUL_DUTY_REASON``. They hold numpy
-  arrays, stream collections and callables, had no JSON form, and only the
-  heat pump solvers use them; ``contracts`` now holds only models with a
-  JSON form, and a test keeps it so. Code importing them from
-  ``contracts.hpr`` must import them from the new module.
-- ``TargetOutput``, ``TargetResults``, ``HeatUtility`` and ``PinchTemp``
-  validate a value assigned to one of their fields, as on construction:
-  ``results.targets[0].Qh = "abc"`` was accepted and left a string where a
-  ``Value`` belongs; it now raises ``ValidationError``, and a plain number
-  takes the metric's display unit.
-- The HPR request models (``HprLoad``, ``HprLevels``, ``HprSearchLimits``,
-  the four cycle options and ``HprTargetRequest``) and ``HprFluidSetRun`` no
-  longer allow arbitrary types: none of their fields holds one, so the
-  setting only hid a field that might.
+- Report results refuse infinite values; area targeting at a zero or
+  negative approach raises ``ValueError``.
+- Result models validate assigned values, and a missing period value
+  serialises as ``null``.
+- Heat pump target results JSON reloads with
+  ``TargetOutput.model_validate_json``.
+- After an all-periods run, ``summary_frame()``, ``metrics()`` and
+  ``report()`` show that run.
 - ``contract_json_schemas()`` and ``openpinch schema`` also publish
   ``ProblemReport``, ``ReportMetric``, ``HprCycleCatalog``,
   ``HprFluidSetRunsResult``, ``HeatExchangerNetworkRetrofitResult``,
-  ``RetrofitHeatPumpTargets`` and ``HeatExchangerNetworkGridLayout``: public
-  results (from ``report()``, ``metrics()``, ``target.hpr_cycles()``, the
-  screened HPR targets, ``design.retrofit()``, ``retrofit_heat_pumps()``
-  and ``grid_layout()``) that typed clients received without a schema.
-- The HPR records and solver bundles in ``OpenPinch.contracts.hpr``
-  (``HeatPumpTargetInputs``, ``HPRPeriodCase``,
-  ``MultiPeriodHPRTargetInputs``, ``HPRActiveStage``,
-  ``HPREffectiveTopology``, ``HPRAlternativeDesign``,
-  ``SimulatedHPRAnnualizedCostAccounting``, ``HPRParsedState``,
-  ``HPRThermoArtifacts``, ``HPRBackendResult``), ``HprFluidSetRun``,
-  ``HprFluidSetRunsResult`` and ``TurbineStageResult`` refuse unknown keys.
-  They dropped them silently, so a misspelt optional keyword had no effect;
-  six of them contradicted the contracts README, which said they forbid
-  them, and ``TurbineStageResult`` sat beside a ``TurbineSolveResult`` that
-  did.
-- Immutable records and results share one base,
-  ``OpenPinch.domain.frozen_model.StrictFrozenModel`` (unknown keys,
-  reassignment and non-finite floats fail), instead of eight identical
-  private copies in the utility placement, heat recovery dt_min, HPR load
-  kink, performance map, refrigerant screen and HPR residual modules.
-  ``QuantityValue``, ``HeatRecoveryQuantity`` and
-  ``RefrigerantScreenQuantity`` keep their names and subclass one
-  ``FiniteQuantity`` with ``HeatRecoveryQuantity``'s rule: a finite real
-  number, negative zero as ``0.0``, and a stripped, non-empty unit.
-  ``QuantityValue`` and ``RefrigerantScreenQuantity`` accepted ``True`` as
-  1.0 and a numeric string such as ``"2.5"``, and the screen kept ``-0.0``;
-  both now refuse booleans and strings. That includes a utility level
-  template's ``fixed_span``, so a span given as text must now be a number.
-  The JSON Schemas are unchanged.
-- ``TargetOutput``, ``TargetResults`` and ``ProblemReport`` give their JSON
-  Schema through Pydantic's own ``model_json_schema()``: ``Value`` and
-  ``StreamCollection`` fields are typed ``ReportValue`` and
-  ``ReportStreamCollection`` (``OpenPinch.contracts.domain_types``), which
-  carry their validation, JSON form and schema. Before, the default
-  generator raised on them and only ``contract_json_schemas()`` worked,
-  through a private generator. The schemas are unchanged apart from
-  per-field ``title`` keys on those fields, which fields referencing any
-  other shared definition never had. ``VALUE_JSON_SCHEMA`` and
-  ``STREAM_COLLECTION_JSON_SCHEMA`` move from ``contracts.schema`` to
-  ``contracts.domain_types``, and the report models no longer need
-  ``arbitrary_types_allowed``.
+  ``RetrofitHeatPumpTargets`` and ``HeatExchangerNetworkGridLayout``, and
+  the ``TargetInput`` schema lists the option keys. ``model_json_schema()``
+  works on ``TargetOutput``, ``TargetResults`` and ``ProblemReport``.
+- HPR records refuse unknown keys; ``QuantityValue`` refuses booleans and
+  strings.
+- Moved: HPR solver bundles (``HeatPumpTargetInputs`` and the rest) from
+  ``OpenPinch.contracts.hpr`` to
+  ``OpenPinch.analysis.heat_pumps.common.bundles``; workflow modules such as
+  ``heat_recovery_dt_min`` to ``OpenPinch.application.workflows``;
+  ``VALUE_JSON_SCHEMA`` and ``STREAM_COLLECTION_JSON_SCHEMA`` to
+  ``contracts.domain_types``; LMTD helpers to
+  ``log_mean_temperature_difference`` and ``chen_lmtd`` in
+  ``OpenPinch.analysis.heat_transfer``.
+- Accessor classes have public names: ``TargetAccessor``,
+  ``AllPeriodsTargetAccessor``, ``PlotAccessor``, ``ComponentAccessor``,
+  ``DesignAccessor``, ``CaseBatch`` and its accessors.
+- Removed: ``ProblemTable.delete_row``, ``insert`` and ``sort_by_column``.
+
+Dashboard, graphs and exports
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- The dashboard's zone selector, save path and Save button work in the
+  documented ``app.py``; they had reset on every interaction.
+  ``show_dashboard(key=...)`` separates two dashboards on one page.
+- The dashboard shows a multiperiod case, with utility cards in the
+  configured heat flow unit (it raised). Save refuses a path not ending in
+  ``.xlsx``.
+- Grid diagram rows carry the streams' own names (an exchanger could be
+  drawn on the wrong rows), duty labels read in kW below 1 MW, and
+  exchangers beyond ``stage_count`` are drawn.
+- Graph coordinates keep five significant figures, so bench-scale cases
+  draw correctly. Exergetic graphs are labelled "Exergy Flow / kW" and
+  "Exergetic Temperature / K".
+- Problem-table sheets name each column's unit, keep full precision and
+  keep "(Shifted)" or "(Real)" when the sheet name is shortened.
+  ``export_excel(include_weighted_average=True)`` after a single-period run
+  labels that period's sheets.
+- ``export_stream_collection`` writes numbers in fixed units, with a row
+  per period and a ``period_id`` column for multiperiod streams.
 
 Optimisation
 ~~~~~~~~~~~~
 
-- ``maxiter`` must be at least 1; with ``maxiter=0`` dual annealing never
-  returned. A negative ``seed`` raises ``InvalidOptimisationProblemError``
-  rather than numpy's ``ValueError``. A whole-number float for an integer
-  option (``seed=1.0``, ``maxiter=20.0``) is read as that integer; it
-  passed validation and then failed in scipy or numpy (review finding 79,
-  G-PRES-10, G-PRES-19, G-HPC-15).
-- An unknown RBF ``kernel``, a CMA-ES ``popsize`` below 4 or a ``sigma0``
-  that is not positive raise ``InvalidOptimisationProblemError``. The
-  kernel's fit error was swallowed and the search became space-filling,
-  and the CMA-ES values were clamped silently. ``args`` and ``constraints``
-  are no longer accepted as options; they come from the problem, and as
-  options they raised ``got multiple values`` (G-PRES-19).
-- Dual annealing on an objective that is never finite raises
-  ``InvalidObjectiveValueError``, as the other backends do, not scipy's
-  ``ValueError`` (G-HPC-15).
-- CMA-ES, Bayesian optimisation and the RBF surrogate search a narrow box.
-  A box 0.008 wide at 1000 was taken as fixed: one call, and its lower
-  corner returned (G-PRES-16).
-- CMA-ES evaluates the starts it is given, as the other backends do. A
-  start at the optimum was never evaluated, so the search could return a
-  best worse than a point it was handed. The start is evaluated outside
-  the budget, so the search runs as before and the package's own heat pump
-  searches, which add their starts back, are unchanged (G-PRES-17).
-- Constraints given with ``local_method=None``, or a local method that
-  cannot take them (L-BFGS-B, TNC, Nelder-Mead, Powell), raise a
-  ``UserWarning``: only the infeasible candidates are dropped. The sphere
-  with ``x0 + x1 >= 2`` returned 1.75 against a best of 0.98 with no word
-  for ``None`` (G-PRES-20).
-- CMA-ES starts its search shaped like the box, each coordinate's step a
-  share of its own width. On a box with widths 1, 1e3 and 1e6 it stopped
-  0.09, 0.0012, 0.0064, 0.0001 and 0.42 short for seeds 0 to 4 with no
-  polish; it now reaches below 1e-6 for each. An equal-width box, as the
-  package's own searches use, is searched as before (G-PRES-21).
-- The optimiser README now says that ``maxfun`` does not count the local
-  polish (``maxfun=50`` made 399 to 1,248 calls per run with SLSQP), and
-  that on a spawn platform a short batch runs almost wholly in the calling
-  process while workers import (G-PRES-18, G-PRES-22).
+- CMA-ES shapes its initial step to the box, so boxes with widths of very
+  different scale converge, and evaluates the starts it is given.
+- CMA-ES, Bayesian optimisation and the RBF surrogate search a narrow box
+  rather than treating it as fixed.
+- Invalid options raise ``InvalidOptimisationProblemError``: ``maxiter``
+  below 1, a negative ``seed``, an unknown RBF ``kernel``, a CMA-ES
+  ``popsize`` below 4 or a non-positive ``sigma0``. A whole-number float
+  for an integer option is read as that integer.
+- Constraints with no local method that can take them warn that only
+  infeasible candidates are dropped. Dual annealing on an objective that is
+  never finite raises ``InvalidObjectiveValueError``.
 
 Documentation
 ~~~~~~~~~~~~~
 
+- Network synthesis install instructions are corrected:
+  ``openpinch[synthesis]`` for Pyomo, HiGHS and Ipopt, and
+  ``openpinch[synthesis,couenne]`` then ``idaes get-extensions`` for
+  Couenne.
+- The heat pump guide's network figures are rerun at current prices, with
+  the best network with and without a heat pump at five steam prices, and
+  a section on freeing the machine. Tutorial 08's refrigeration step runs
+  on the chocolate factory.
+- The network synthesis guide's retrofit figures are rerun under the
+  cube-root area cap, and it explains verification's approach check and
+  why evolution on a segmented case can end dearer than its seed.
 - The heat pump, network synthesis and utility placement guides give the
-  wall times of their default calls, measured on an Apple M3 Max: on
-  ``basic_pinch`` a default Carnot heat pump target takes 84 s, a water
-  vapour compression target of 3 x 2 levels 135 s, and a design with
-  ``heat_pump="carnot"`` 511 s (review finding 80, G-HPC-12).
-- The heat pump fundamentals page charges air as a sink at the cooling
-  water price, as the code does; describes the component capital model in
-  use; and says a CoolProp stage may run transcritical (G-DOCS-6, 7,
-  G-HPC-11). "Hot Pinch" and "Cold Pinch" are documented as shifted
-  temperatures (G-DOCS-8).
-- The core target methods (``direct_heat_integration``, the Carnot,
-  vapour compression, MVR and Brayton methods, the cogeneration models,
-  ``exergy``, ``energy_transfer`` and others) have docstrings stating their
-  defaults (G-DOCS-9).
-- Corrected: the TESPy note on ``basic_pinch`` (water now runs), the
-  ``retrofit_heat_pumps`` pricing (sized again at the prices of the heaters
-  it relieves), the dashboard from plain Python, the placement evaluation
-  count, which solver tests run on a pull request into ``develop``, the
-  version check, and the 0.10.1 date and figures (G-DOCS-5, 11, 12,
-  G-HPT-10, G-CI-12, E-HEN-18, E-PKG-13).
+  wall times of their default calls.
+- The heat pump fundamentals page and the core target methods' docstrings
+  are corrected; the optimiser README says ``maxfun`` excludes the polish.
+- The heat pump guide describes refrigeration in design (the ``duty`` and
+  ``machine`` keys, the ``ambient_sink`` stream); the extras, the examples
+  index, the decision map and the release steps are brought up to date,
+  and the release notes are condensed to the changes a user sees.
 
-Testing and CI
-~~~~~~~~~~~~~~
+For contributors
+~~~~~~~~~~~~~~~~
 
-- Release planning, and the pull request's Version bump check, refuse a
-  version that is on PyPI with no tag or release. A run that stopped after
-  PyPI left the version untagged, and a later merge of it would have tagged
-  the new commit while PyPI kept the earlier commit's files (review finding
-  81, G-CI-7). Re-run the stopped run's failed jobs instead. Only a 404
-  from PyPI counts as absent; any other failed lookup stops the check.
-- Five assertions that could not fail now check something: a stream's
-  entropic mean temperature against its hand value (it was compared with
-  itself), the Sun and Smith turbine's zero work at no capacity, the grid
-  and controllability services called for real (fakes asserted on
-  themselves), the quickstart snippet run rather than compiled, and the
-  install smoke reading the installed version (G-CI-8).
-- The test over the 54 shipped literature cases checks each case's energy
-  balance at its root (recovery plus cold utility is the hot streams' duty,
-  recovery plus hot utility the cold streams'); it checked only that the
-  targets were finite and non-negative (G-CI-9).
-- The MVR evaporator-duty tests compare at round-off (``rel=1e-9``); they
-  allowed 2 % with no reason where the two quantities are the same number
-  (G-CI-10).
-- The counter-flow ``HX_NTU`` and ``CalcAreaUE`` are checked against hand
-  values; their tests checked only signs, so a wrong ``1/(1+c)`` or the
-  process CP for Cmin passed (G-CI-11).
-- The multiperiod heat-recovery property tests draw a cold stream idle in
-  one period (zero duty), which their strategy never generated (G-CI-12).
-
-- The application's workflow modules no longer import ``PinchProblem``,
-  whose accessors call them: ``with_utilities_from`` checks the donor
-  against the receiver's own class, utility placement builds its cases as
-  ``type(problem)(...)``, and the placed-level pattern lives in
-  ``site_levels``, which ``site_level_moves`` imports. A dependency test
-  keeps the nine-module import cycle from coming back.
-- Domain modules that other packages import have public names:
-  ``validation`` (was ``_validation``), ``value_resolution`` and
-  ``value_coercion`` (``_value/``), ``stream_linearisation``,
-  ``stream_value_state`` and ``stream_segment`` (``_stream/``),
-  ``heat_exchanger_period_state``, ``heat_exchanger_rules`` and
-  ``heat_exchanger_area`` (``_heat_exchanger/``, now removed), and
-  ``problem_table_types`` and ``problem_table_intervals``
-  (``_problem_table/``), all under ``OpenPinch.domain``. The private-module
-  ratchet loses its 35 domain entries; code importing the old private paths
-  must use the new ones.
-- The heat pump air, stream and plotting helpers that the targeting, cycle
-  and case-derivation modules import are public: ``air``, ``streams`` and
-  ``plotting`` under ``OpenPinch.analysis.heat_pumps.common`` (were under
-  ``common._shared``, now removed). The private-module ratchet loses its 8
-  ``_shared`` entries; code importing the old private paths must use the new
-  ones.
-- Utility placement's snapshot of a solved target (load profiles scaled to
-  the residual duties, pinch indices, entropy slices) is built in
-  ``analysis/utility_placement/profiles.py`` (``target_snapshot``), not in
-  the application layer. The profile helpers there and the direct-targeting
-  replay preparation (``prepare_direct_integration_profile``,
-  ``prepare_utility_load_profile`` and their result types in
-  ``analysis/targeting/direct.py``) have public names. The private-names
-  ratchet loses its 9 ``application/utility_placement.py`` entries.
-- The wheel ships ``py.typed``, so type checkers such as mypy and Pyright
-  read OpenPinch's own annotations. Every public member of ``PinchProblem``
-  and ``PinchWorkspace`` now declares its return type (17 did not; for
-  example ``PinchWorkspace.report`` returns ``ProblemReport`` and
-  ``PinchProblem.period_results`` a read-only mapping of ``TargetOutput``).
-  The ``target`` accessor's methods and its ``all_periods`` forwarders
-  declare theirs too (40 did not): most return ``BaseTargetModel``, the
-  vapour compression and MVR methods and ``heat_pump_and_refrigeration``
-  ``BaseTargetModel | HprFluidSetRunsResult``, ``utility_placement`` a
-  ``PinchProblem``, and ``target.all_periods.<method>`` a
-  ``dict[str, TargetOutput]`` keyed by period id.
-  The classes of the objects users receive have public names:
-  ``TargetAccessor``, ``AllPeriodsTargetAccessor``, ``PlotAccessor``,
-  ``ComponentAccessor``, and from ``PinchWorkspace.cases`` ``CaseBatch``,
-  ``CaseBatchTargetAccessor``, ``CaseBatchAllPeriodsTargetAccessor`` and
-  ``CaseBatchDesignAccessor``, and ``DesignAccessor`` (each was the same
-  name with a leading underscore; ``PlotAccessor`` is in
-  ``OpenPinch.presentation.graphs.problem``). ``problem.target``,
-  ``problem.plot``, ``problem.components`` and ``problem.design`` are typed
-  as those accessors, and the design accessor and
-  ``HeatExchangerNetworkDesignView`` declare every public return type.
-- Helpers with identical copies have one definition: the Plotly guard
-  (``require_plotly`` in ``adapters/optional_dependencies.py``, used by the
-  heat pump plots and both presentation graph modules, each with its own
-  message), ``enthalpy_delta_to_j_per_kg`` (``analysis/heat_pumps/common/units.py``)
-  and the HPR search budget (``hpr_search_budget`` in the multiperiod
-  preparation module, which the heat pump service imports). The two
-  ``stage_mass_flow`` helpers stay apart: the direct MVR one uses a stage's
-  explicit mass flow and the process MVR one does not.
-- ``HeatExchangerNetworkDesignView``, the view every design method
-  returns, moves out of the design accessor into
-  ``OpenPinch.application._problem.output.design_view``; code importing it
-  from ``_problem.accessors.design`` must use the new module.
-- The application's workflow modules move into ``OpenPinch.application.workflows``:
-  ``case_derivation``, ``heat_pump_design``, ``heat_pump_retrofit``,
-  ``heat_recovery_dt_min``, ``hpr_fluid_set_runs``, ``hpr_load_kinks``,
-  ``hpr_refrigerant_screen``, ``hpr_selection``, ``residual_utility``,
-  ``site_level_moves``, ``site_levels`` and ``utility_placement`` (for
-  example ``OpenPinch.application.heat_recovery_dt_min`` is now
-  ``OpenPinch.application.workflows.heat_recovery_dt_min``). A dependency
-  test keeps every one of them from importing ``PinchProblem`` at run time.
-- The heat exchanger network models' ``_base`` helpers no longer import
-  each other in a ring (``approach``, ``execution`` and ``piecewise`` did):
-  the value readers and writers move to ``_base/values.py`` and the
-  segmented-utility checks to ``_base/utility_axis.py``, which import
-  nothing from ``_base``. The import ratchet now allows no module-level
-  import cycle. The Couenne models are byte for byte the same.
-- One exact log-mean temperature difference and one Chen approximation
-  serve the heat exchanger network code: ``log_mean_temperature_difference``
-  and ``chen_lmtd`` in ``OpenPinch.analysis.heat_transfer``, the first
-  taking what a crossed exchanger gives and how close two ends must be to
-  count as equal, so each caller says so. The fixed-structure model's
-  ``exact_lmtd`` and ``chen_lmtd`` are gone (use the two above), as are
-  the copies in network verification, the stage-wise checks and
-  objectives, and the base area post-processing. The HEN backend's and
-  verification's float readers are ``optional_float`` and
-  ``is_finite_number`` in ``OpenPinch.analysis.numerics``. The Couenne
-  models are byte for byte the same.
-- The design accessor is assembled from one mixin module per
-  responsibility (package review step 12), each split in its own change.
-  Total site design (``total_site_heat_exchanger_network`` and its
-  helpers) moves to ``_problem/accessors/_design_site.py``, design bases
-  (``design_basis`` and its helpers) to ``_design_basis.py`` and duty
-  optimisation (``optimise_duties`` and the fit to every period) to
-  ``_design_duties.py`` and retrofit (``retrofit``,
-  ``retrofit_heat_pumps`` and the reading of hand-written networks, with
-  ``UtilityChoiceError``) to ``_design_retrofit.py`` and finalising,
-  fitting and overdesigning a designed network to ``_design_finalise.py``,
-  with the helpers they share in ``_design_common.py``. ``design.py`` keeps
-  the synthesis entry points and goes from 2,899 to about 600 lines;
-  method names and behaviour are unchanged.
-- The fixed-structure duty model splits by stage into
-  ``models/_fixed_structure/`` (``spec``, ``common``, ``preprocessing``,
-  ``start``, ``equations``, ``slices``, ``areas``, ``objective``,
-  ``postprocess``), as the stage-wise and pinch design models are;
-  ``fixed_structure.py`` keeps ``FixedStructureModel`` (181 lines, was
-  2,535) and still offers the specification and result types, so
-  ``from ...models.fixed_structure import FixedStructureSpec`` works as
-  before. Its private helpers are imported from their new modules. The
-  Couenne models are byte for byte the same.
-- The pinch design side and the stage-wise model build their recovery
-  duties, stage temperatures and big-M switches with shared builders in
-  ``models/_base/superstructure.py`` (``create_recovery_duty_grid``,
-  ``create_stream_temperature_grids``, ``set_match_switch_equations``), not
-  two copies (package review step 15); each model's differences are
-  arguments. The Couenne models are byte for byte the same.
-- Eighteen lazy (function-level) imports outside the heat exchanger network
-  code move to their module's top: each imported a module that the file's
-  own top-level imports already load, so deferring it saved nothing. A
-  ratchet refuses new ones; the network code keeps its 15 on an allowlist.
-  ``PinchProblem.export_excel`` calls the workbook writer through its module,
-  so a test can still replace it.
-- Ratchets on the import debt (``tests/architecture/test_import_ratchets.py``):
-  private names imported across top-level packages (23), private modules
-  imported from outside their owning package (46) and module-level import
-  cycles (one) must equal their allowlists. A new one fails the test, and so
-  does a fixed one left on its list, so the lists only shrink.
-- The docs build and the dependency audit run in the lint job (now **Lint,
-  docs and audit**) instead of their own jobs: each took under a minute and
-  was billed a whole one. They run even after a lint failure, so each
-  reports, and the audit stays informational. CI timeouts are set to about
-  1.5 to 2 times the slowest successful run: the solver lane allowed 120
-  minutes (one run hung for all of them) against a slowest success of 28,
-  and the HPR notebook lane 90 against 1.9.
-- On a pull request into ``develop`` the unit lane runs only the test files
-  the change can affect (``scripts/select_tests.py``). Each run headed for
-  ``main`` records which tests ran which source file and publishes the map
-  as the ``test-map`` artifact; pull requests take the latest release run's
-  map, and run every unit test when there is none or a change cannot be
-  traced. Replayed on recent merges this runs a median of 15 percent of the
-  unit tests. The 95 percent coverage floor is enforced whenever the whole
-  suite runs, so for a selected subset it waits for the pull request into
+- The Pyodide CI lane and ``scripts/pyodide`` are removed.
+- No CI rerun on merge into ``develop``; pull requests run tests chosen by
+  ``scripts/select_tests.py``.
+- ``--strict-markers`` is on; a test gated on Couenne needs the ``solver``
+  mark.
+- Docs build and dependency audit run in **Lint, docs and audit**; the audit
+  cannot fail a run.
+- Install smoke runs in one Ubuntu job; Windows and macOS smoke only towards
   ``main``.
-- The install smoke tests run in one Ubuntu job, each surface in its own
-  environment, instead of nine one-surface jobs: each finished in under a
-  minute and was billed a whole one. The Windows and macOS smoke of the core
-  surface, billed at about 2 and 10 times Linux, runs only for pull requests
-  into ``main`` and releases, where ``CI OK (main)`` requires it. Together
-  the smoke jobs were about a fifth of the project's billed Actions minutes,
-  and nearly half by price.
-- A merge into ``develop`` no longer runs CI a second time. The
-  ``push: develop`` run repeated the standard profile the pull request had
-  just passed (a quarter of the project's Actions minutes from 2026-11-20 to
-  2026-12-04); the pull request's run is now the only check, and a breakage
-  that only shows once branches are combined surfaces at release, where
-  every push to ``main`` runs the full profile. ``bump-version.yml`` still
-  runs on each push to ``develop``.
-- The Pyodide CI lane is removed, with its Node runner (``scripts/pyodide``)
-  and the tests that only ran inside it. Its seven shards took 54 percent of
-  the project's GitHub Actions minutes (about 38,000 of 70,000 billed minutes
-  from 2026-11-20 to 2026-12-04). ``CI OK`` no longer requires it. The
-  package keeps its Emscripten fallbacks (serial execution, no worker
-  processes), but CI no longer runs the suite under WebAssembly.
-- ``scripts/select_tests.py`` selects the unit test files a branch can
-  affect. ``build`` turns a unit run with ``--cov-context=test`` into a map
-  from each source file to the test files that ran it; ``select`` prints the
-  test files for the changes since the merge base with develop, or the whole
-  suite when a change cannot be traced (dependencies, conftests, test
-  helpers, package data, a source file no test ran). Replayed on the 58
-  merges into develop from 2026-11-20, it selects a median of 15 percent of
-  the unit tests; an import graph selected about 60 percent, because most
-  tests reach ``PinchProblem`` and it imports nearly every module.
-- A failed dependency audit no longer fails the CI run, so it cannot block
-  a release. It is informational and outside ``CI OK``, but its job failing
-  failed the run (develop's run 47025880637, where the audit timed out),
-  and the release workflow calls CI, so ``plan`` would have been skipped and
-  nothing published. The audit step may fail, within a shorter limit than
-  its job's, and a warning on the run says so (review finding 70).
-- Core formulas on default paths are pinned to values worked by hand: the
-  entropic mean temperature, a stream's log-mean entropic temperature, the
-  exergetic temperature against its reference, and the fixed isentropic,
-  Medina-Flores and Sun and Smith turbine models. A mutant of each (an
-  arithmetic mean, a reference fixed at 15 degC, a coefficient ten times
-  low, an efficiency ignored) passed the whole unit lane; each now fails
-  its test (review finding 69).
-- Four instances of ``test_total_cost_prices_a_staged_heaters_area`` ran
-  in no CI lane: gated on Couenne, which the unit lane lacks, with no
-  ``solver`` mark for the solver lane. They carry the mark now, a test
-  checks that no test in a lane is gated on Couenne without it, and
-  ``--strict-markers`` is on, so a misspelt mark stops the run (review
-  finding 71).
-- The ``floors`` CI lane installs the lowest allowed runtime dependencies.
-  It ran ``uv pip install --resolution lowest-direct`` on top of the locked
-  environment, and uv keeps an installed version that satisfies the range, so
-  the lane tested the locked versions (numpy 2.5.4, pandas 3.1.0) and nothing
-  below them. It now passes ``--upgrade``.
-- At the real floors 14 unit tests failed, so two floors are raised:
-  ``pint>=0.26`` (was 0.24.4; 0.24 and 0.25 reject the unit spelling
-  ``kW⋅h`` and fail inside pint's offset-unit check on some zone summaries)
-  and ``pydantic>=2.12.2`` (was 2.12; under 2.12.0 a stream given only a
-  ``heat_capacity_flowrate`` is refused as having no ``heat_flow``). numpy 2.3.2,
-  pandas 2.3.3, scipy 1.16.1 and CoolProp 8.0.0 pass as they are.
+- The ``floors`` lane installs the lowest allowed dependencies (``--upgrade``).
+- Import ratchets (``tests/architecture/test_import_ratchets.py``) hold
+  allowlists that only shrink.
+- Release planning refuses a version already on PyPI without a tag.
 
 0.10.2 (2026-11-30)
 -------------------
