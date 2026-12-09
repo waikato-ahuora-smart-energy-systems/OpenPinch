@@ -264,14 +264,17 @@ def test_the_loop_frees_the_cheapest_network_within_the_exchanger_cap(monkeypatc
     from types import SimpleNamespace
 
     from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind
 
     def network(cost, sinks):
         return SimpleNamespace(
             total_annual_cost=cost,
             exchangers=[
                 SimpleNamespace(
+                    kind=HeatExchangerKind.RECOVERY,
                     source_stream="Plant.HP_H1",
                     sink_stream=sink,
+                    stage=1,
                     period_states=[SimpleNamespace(duty=10.0)],
                 )
                 for sink in sinks
@@ -351,6 +354,44 @@ def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
     )
 
     assert freed == [("Plant.HP_H1", "Plant.HP_C1")]
+
+
+def test_a_network_with_a_staged_heater_keeps_its_machine_fixed(monkeypatch):
+    # A heater between stages (utility levels placed by temperature) is not
+    # carried into the free solve, which offers stream-end units alone: the
+    # machine keeps its streams fixed, and the design says so (Codex review
+    # of #720).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    network = SimpleNamespace(
+        total_annual_cost=1000.0,
+        exchangers=[
+            SimpleNamespace(
+                kind=HeatExchangerKind.HOT_UTILITY,
+                source_stream="Hot Utility.LP",
+                sink_stream="Plant.F3",
+                stage=2,
+                period_states=[SimpleNamespace(duty=10.0)],
+            )
+        ],
+    )
+    view = SimpleNamespace(result=None)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run = _half_load_run()
+
+    with pytest.warns(UserWarning, match="between stages"):
+        kept_run, kept_view, outcome = heat_pump_free.free_heat_pump(
+            run, view, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+        )
+
+    assert (kept_run, kept_view, outcome) == (run, view, None)
 
 
 def test_a_point_with_no_lift_is_not_a_heat_pump():

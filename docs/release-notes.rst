@@ -123,7 +123,8 @@ Heat exchanger network synthesis
   evolution, one with an overdesign margin and one holding its utility
   levels in evolution
   (``HENS_EVOLUTION_LEVEL_HOLDS``) keep fixed streams, with a warning, as does a machine the
-  network gives a segmented partner; a heat pump on the utility
+  network gives a segmented partner or a network with heaters or coolers
+  between stages; a heat pump on the utility
   system is not freed yet.
 - A free stream in the stage-wise model may be segmented (review row
   10.10, plan row 6.5): a vapour compression condenser's profile shifts

@@ -29,6 +29,7 @@ from ...analysis.heat_pumps.outer_loop import (
     run_outer_loop,
 )
 from ...contracts.hpr_design_point import HeatPumpDesignLevel
+from ...domain.enums import HeatExchangerKind
 from .._problem.arguments import temporary_zone_configuration
 from .case_derivation import heat_pump_stream_records
 from .heat_pump_design import (
@@ -139,6 +140,19 @@ def free_heat_pump(
     if not eligible:
         return run, view, None
     topology = eligible[0]
+    if any(
+        exchanger.kind is not HeatExchangerKind.RECOVERY and exchanger.stage is not None
+        for exchanger in topology.exchangers
+    ):
+        # The free solve offers stream-end heaters and coolers alone.
+        warnings.warn(
+            "The free heat pump (HENS_HEAT_PUMP_FREE) does not take a network "
+            "with heaters or coolers between stages; machine "
+            f"{run.record.machine} keeps its streams fixed.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return run, view, None
     start = design_point(run.target)
 
     def solve_free(point, performance, model, temperature_range, size_range):
