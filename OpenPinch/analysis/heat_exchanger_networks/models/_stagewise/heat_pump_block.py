@@ -56,6 +56,25 @@ def annual_cost(owner):
     return total
 
 
+def set_block_equations(owner) -> None:
+    """Each machine's energy balance per period: its condenser's heat is
+    its evaporator's plus its work. With both streams fixed the balance
+    holds in the given data and is not added."""
+    maps = owner.solver_arrays.axis_maps
+    for block in getattr(owner, "heat_pumps", ()):
+        condenser = maps["hot_process_streams"][block.condenser]
+        evaporator = maps["cold_process_streams"][block.evaporator]
+        if condenser not in owner.free_hot and evaporator not in owner.free_cold:
+            continue
+        owner.m.Equations(
+            [
+                _free.duty(owner, "hot", n, condenser)
+                == _free.duty(owner, "cold", n, evaporator) + work(owner, block, n)
+                for n in range(owner.N_periods)
+            ]
+        )
+
+
 def work(owner, block: HeatPumpBlock, n: int):
     """A machine's work (kW) in period ``n``: its condenser duty times its
     local model's work per unit heat at the shifts of its condenser and

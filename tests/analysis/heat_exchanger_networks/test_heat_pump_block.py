@@ -123,6 +123,47 @@ def test_the_work_follows_the_local_model_as_the_streams_shift():
 
 @pytest.mark.solver
 @pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_the_condensers_heat_is_the_evaporators_plus_the_work():
+    # Both duties are free to scale; the block ties them, as the machine's
+    # energy balance does.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        free_streams,
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    _target, case, block = _machine()
+    model = _model(
+        case,
+        free_streams={
+            block.condenser: FreeStream(scale=(0.5, 1.0)),
+            block.evaporator: FreeStream(scale=(0.2, 1.5)),
+        },
+        heat_pumps=[block],
+    )
+
+    model.optimise(False)
+
+    assert model.mSuccess == 1
+    maps = model.solver_arrays.axis_maps
+    condenser = pyo.value(
+        free_streams.duty(model, "hot", 0, maps["hot_process_streams"][block.condenser])
+    )
+    evaporator = pyo.value(
+        free_streams.duty(
+            model, "cold", 0, maps["cold_process_streams"][block.evaporator]
+        )
+    )
+    work = pyo.value(heat_pump_block.work(model, block, 0))
+    assert condenser == pytest.approx(evaporator + work, rel=1e-6)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
 def test_the_objective_adds_the_machines_recorded_annual_cost():
     # With its streams fixed, the block adds a constant: the electricity
     # and annualised compressor capital a design records for the machine.
