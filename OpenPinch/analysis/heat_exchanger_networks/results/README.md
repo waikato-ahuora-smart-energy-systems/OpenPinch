@@ -6,7 +6,7 @@ Turns executed task outcomes into the canonical synthesis result, resolves seed 
 ## Interface
 - `SynthesisWorkflowResult` (`assembly.py`): frozen dataclass of tasks, outcomes, accepted result and run time.
 - `build_synthesis_result` (`assembly.py`): ranks the run record's networks, accepts the first and builds the result with its manifest.
-- `HeatExchangerNetworkRecord` (`record.py`, public): thread-safe record of one run's verified networks; `version`, `status`, `outcomes()`, `snapshot()`, `changed_since(version)`.
+- `HeatExchangerNetworkRecord` (`record.py`, public): thread-safe record of one run's verified networks; `version`, `status`, `outcomes()`, `snapshot()`, `changed_since(version)`, and `frame()`, one row per network so far, cheapest first (rank, key, method, task, multiplier, units, total annual cost, `holds_utility_levels`, `version`, the order it arrived in).
 - `admit(outcome)` (`record.py`): offers one solved outcome to the records installed in the current context; returns whether any changed.
 - `recording_active()` (`record.py`): whether any record is installed in the current context.
 - `recording(record, *, finalise=None)` and `running(record, *, finalise=None)` (`record.py`): context managers that install a record; `running` also makes it the run's record and settles its status.

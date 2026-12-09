@@ -19,7 +19,7 @@ also imports it.
 - `locate_summary_row` (`reporting.py`): select one summary row by scope, zone type, integration type and target method.
 - `compare_problem_summaries` (`reporting.py`): base, other and change rows for the headline metrics of two summary frames.
 - `format_res` (`reporting.py`): one utility or value as text with two decimals and a unit.
-- `HeatExchangerNetworkDesignView` (`design_view.py`, in `__all__`): wraps one `HeatExchangerNetworkSynthesisResult`; `result`, `selected_network`, `top`, `network`, `grid`, `grid_layout`, `view`, `views`, `utility`, and the `total_heat_recovery`, `total_hot_utility`, `total_cold_utility`, `gross_hot_utility`, `gross_cold_utility` properties.
+- `HeatExchangerNetworkDesignView` (`design_view.py`, in `__all__`): wraps one `HeatExchangerNetworkSynthesisResult`; `result`, `selected_network`, `top`, `ranking` (the first `n` ranked networks as a table: rank, method, multiplier, total annual, capital and utility cost, units with duty, and the heat pump's machine, condenser duty, COP and free passes), `network`, `grid`, `grid_layout`, `view`, `views`, `utility`, and the `total_heat_recovery`, `total_hot_utility`, `total_cold_utility`, `gross_hot_utility`, `gross_cold_utility` properties.
 - Subdirectories: none.
 
 ## Invariants
