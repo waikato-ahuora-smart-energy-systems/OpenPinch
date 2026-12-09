@@ -29,6 +29,7 @@ _VAPOUR_CYCLES = frozenset(
 __all__ = [
     "construct_HPRTargetInputs",
     "default_refrigeration_to_power_ratio",
+    "machine_inputs",
 ]
 
 
@@ -55,9 +56,6 @@ def construct_HPRTargetInputs(
     """Prepare normalised background cascades and solver arguments for HPR targeting."""
     T_vals, H_hot, H_cold = T_vals.copy(), H_hot.copy(), H_cold.copy()
     hpr = config.hpr
-    costing = config.costing
-    environment = config.environment
-    thermal = config.thermal
     T_hot, T_cold = _apply_temperature_shift_for_hpr_stream_dtmin_cont(
         T_vals, hpr.dt_cont
     )
@@ -103,7 +101,25 @@ def construct_HPRTargetInputs(
         debug=debug,
         period_idx=period_idx,
         simulation_backend=normalize_hpr_simulation_backend(simulation_backend),
-        # Direct config pass-through.
+        **_configured_fields(
+            config, T_min=float(np.min(T_vals)), heat_price=heat_price
+        ),
+    )
+
+
+def _configured_fields(
+    config: Configuration,
+    *,
+    T_min: float,
+    heat_price: float | None = None,
+) -> dict:
+    """The fields of ``HeatPumpTargetInputs`` that pass ``config`` through:
+    the cycle's settings, efficiencies, limits and prices."""
+    hpr = config.hpr
+    costing = config.costing
+    environment = config.environment
+    thermal = config.thermal
+    return dict(
         hpr_type=hpr.type,
         hpr_capital_recovery=costing.hpr_capital_recovery_enabled,
         utility_capital_recovery=costing.hpr_utility_capital_recovery_enabled,
@@ -160,7 +176,7 @@ def construct_HPRTargetInputs(
         heat_to_power_ratio=heat_to_power_ratio(costing, heat_price),
         cooling_water_to_power_ratio=costing.hpr_price_ratio_cooling_water_to_ele,
         refrigeration_to_power_ratio=default_refrigeration_to_power_ratio(
-            T_min=float(np.min(T_vals)),
+            T_min=T_min,
             costing=costing,
         ),
         T_cooling_water=costing.hpr_cooling_water_temperature,
@@ -169,6 +185,37 @@ def construct_HPRTargetInputs(
         annual_op_time=costing.annual_op_time,
         discount_rate=costing.discount_rate,
         serv_life=costing.service_life,
+    )
+
+
+def machine_inputs(
+    config: Configuration,
+    *,
+    is_heat_pumping: bool = True,
+    simulation_backend: str = "coolprop",
+) -> HeatPumpTargetInputs:
+    """``HeatPumpTargetInputs`` for a machine alone: the settings of
+    ``config``, with no process background and no load. A cycle solved
+    with them is the cycle a target solves, without the process
+    availability that caps a target's duties (row 10.10)."""
+    empty = np.empty(0, dtype=float)
+    return HeatPumpTargetInputs(
+        Q_hpr_target=0.0,
+        Q_heat_max=0.0,
+        Q_cool_max=0.0,
+        dt_range_max=0.0,
+        T_hot=empty,
+        H_hot=empty,
+        z_amb_hot=empty,
+        T_cold=empty,
+        H_cold=empty,
+        z_amb_cold=empty,
+        bckgrd_hot_streams=StreamCollection(),
+        bckgrd_cold_streams=StreamCollection(),
+        is_heat_pumping=bool(is_heat_pumping),
+        debug=False,
+        simulation_backend=normalize_hpr_simulation_backend(simulation_backend),
+        **_configured_fields(config, T_min=0.0),
     )
 
 

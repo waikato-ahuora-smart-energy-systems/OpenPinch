@@ -1,0 +1,286 @@
+"""A heat pump's design point, evaluated on its own.
+
+The free heat pump in evolution (row 10.10, the 2026-11-25 plan's row 6.1)
+moves a machine's temperatures and size and checks each point it reaches on
+the actual cycle. The check is an interface: a design point in (the cycle,
+each level's temperature and duty, the cycle's own design variables and its
+settings), the work, each level's duty, the condenser and evaporator streams
+and the air duty out, all plain values, so a remote model can stand behind
+it. The default evaluator solves the machine with the cycle the target used.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from OpenPinch import PinchProblem
+
+pytestmark = [
+    pytest.mark.heat_at_electricity_price,
+    pytest.mark.carnot_lift_unlimited,
+]
+
+BASIC_PINCH = "OpenPinch/tutorials/sample_cases/basic_pinch.json"
+
+
+def _streams(collection) -> list[float]:
+    def values(part) -> list[float]:
+        return [
+            float(part.supply_temperature.value),
+            float(part.target_temperature.value),
+            float(part.heat_flow.value),
+            float(part.heat_transfer_coefficient.value),
+        ]
+
+    return [
+        value
+        for _key, stream in collection.items()
+        for part in (stream, *(stream.segments if stream.has_segments else ()))
+        for value in values(part)
+    ]
+
+
+def _profiles(profiles) -> list[float]:
+    return [
+        value
+        for profile in profiles
+        for part in (profile, *profile.segments)
+        for value in (
+            part.supply_temperature,
+            part.target_temperature,
+            part.heat_flow,
+            part.heat_transfer_coefficient,
+        )
+    ]
+
+
+def _assert_reproduces(target, performance) -> None:
+    details = target.hpr_details
+    assert performance.work == pytest.approx(float(details.w_net))
+    assert sum(level.duty for level in performance.condensers) == pytest.approx(
+        sum(float(s.heat_flow.value) for _k, s in target.hpr_hot_streams.items())
+    )
+    assert _profiles(performance.condenser_streams) == pytest.approx(
+        _streams(target.hpr_hot_streams)
+    )
+    assert _profiles(performance.evaporator_streams) == pytest.approx(
+        _streams(target.hpr_cold_streams)
+    )
+    assert performance.air_duty == pytest.approx(float(details.Q_amb_hot))
+
+
+def test_a_carnot_target_evaluated_at_its_own_point_reproduces_it():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.carnot_heat_pump(
+        condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=50
+    )
+
+    point = design_point(target)
+    # Values only: the point goes to a remote model and back as JSON.
+    assert HeatPumpDesignPoint.model_validate_json(point.model_dump_json()) == point
+    performance = evaluate_design_point(point)
+
+    details = target.hpr_details
+    assert performance.work == pytest.approx(float(details.w_net))
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        list(details.Q_cond)
+    )
+    assert [level.duty for level in performance.evaporators] == pytest.approx(
+        list(details.Q_evap)
+    )
+    assert _profiles(performance.condenser_streams) == pytest.approx(
+        _streams(target.hpr_hot_streams)
+    )
+    assert _profiles(performance.evaporator_streams) == pytest.approx(
+        _streams(target.hpr_cold_streams)
+    )
+    assert performance.air_duty == pytest.approx(float(details.Q_amb_hot))
+
+
+def test_a_vapour_compression_target_evaluated_at_its_own_point_reproduces_it():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.vapour_compression_heat_pump(
+        refrigerants=["water"],
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=40,
+    )
+
+    performance = evaluate_design_point(design_point(target))
+
+    _assert_reproduces(target, performance)
+
+
+def test_a_vapour_compression_mvr_target_evaluated_at_its_own_point_reproduces_it():
+    # The vapour compression stage's condenser feeds the MVR stage (the source
+    # split) and the process; the MVR stage delivers to the process.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.heat_pump_and_refrigeration(
+        "mvr",
+        levels={"condensers": 1, "evaporators": 1},
+        search={"restarts": 0, "evaluations": 40},
+        cycle_options={"refrigerants": ["water"]},
+    )
+
+    performance = evaluate_design_point(design_point(target))
+
+    _assert_reproduces(target, performance)
+
+
+def test_the_air_an_evaporator_draws_on_comes_out_at_its_duty():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from tests.application.heat_pump_stream_cases import full_load_target
+    from tests.application.test_heat_pump_stream_case_air_source import (
+        _short_of_heat,
+    )
+
+    target = full_load_target(_short_of_heat())
+    assert float(target.hpr_details.Q_amb_hot) > 0.0
+
+    performance = evaluate_design_point(design_point(target))
+
+    assert performance.air_duty == pytest.approx(float(target.hpr_details.Q_amb_hot))
+    air = [s for _k, s in target.hpr_details.amb_streams.items()]
+    assert _profiles(performance.air_streams) == pytest.approx(
+        _streams(target.hpr_details.amb_streams)
+    )
+    assert [p.contribution for p in performance.air_streams] == pytest.approx(
+        [float(s.delta_t_contribution.value) for s in air]
+    )
+
+
+def test_a_point_keeps_its_cycles_compressor_model():
+    # The cycle is a method selector, not a user option: the point names it
+    # and the evaluator restores it, or a vapour compression machine's
+    # compressor model falls back to the constant efficiency of Carnot.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.vapour_compression_heat_pump(
+        refrigerants=["water"],
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=40,
+        options={"HPR_COMPRESSOR_MODEL": "brendel"},
+    )
+
+    performance = evaluate_design_point(design_point(target))
+
+    _assert_reproduces(target, performance)
+
+
+def test_a_refrigerators_point_names_its_duty_and_is_not_evaluated_yet():
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.carnot_refrigeration(
+        condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=1
+    )
+
+    point = design_point(target)
+
+    assert point.duty == "refrigeration"
+    with pytest.raises(ValueError, match="heat pumps only"):
+        evaluate_design_point(point)
+
+
+def _two_condenser_vapour_compression():
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    return problem.target.vapour_compression_heat_pump(
+        refrigerants=["water"],
+        condensers=2,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=40,
+    )
+
+
+def test_a_cascades_point_gives_each_process_level_its_own_duty():
+    # A cascade reports one duty per stage; a stage between two condensers
+    # cools nothing, so the evaporator's duty is the coldest stage's.
+    from OpenPinch.analysis.heat_pumps.design_point import design_point
+
+    target = _two_condenser_vapour_compression()
+
+    point = design_point(target)
+
+    assert [level.duty for level in point.evaporators] == pytest.approx(
+        [float(s.heat_flow.value) for _k, s in target.hpr_cold_streams.items()]
+    )
+    assert sum(level.duty for level in point.condensers) == pytest.approx(
+        sum(float(s.heat_flow.value) for _k, s in target.hpr_hot_streams.items())
+    )
+
+
+def test_a_machine_beyond_one_condenser_and_one_evaporator_is_not_evaluated_yet():
+    # One condenser and one evaporator first (decided 2026-12-08); a cascade's
+    # warmer evaporators and its condensers' split follow in a later row.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    point = design_point(_two_condenser_vapour_compression())
+
+    with pytest.raises(ValueError, match="one condenser and one evaporator"):
+        evaluate_design_point(point)
+
+
+def test_a_points_superheat_is_carried_and_applied():
+    # A TESPy-backed target records the superheat it ran with (5 K); its
+    # point carries it, and the evaluator's cycle applies it.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    target = problem.target.vapour_compression_heat_pump(
+        refrigerants=["water"],
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=40,
+    )
+    superheated = target.model_copy(
+        update={
+            "hpr_details": target.hpr_details.model_copy(
+                update={"dT_superheat": np.array([5.0])}
+            )
+        }
+    )
+
+    point = design_point(superheated)
+
+    assert point.state["superheat"] == [5.0]
+    assert evaluate_design_point(point).work != pytest.approx(
+        evaluate_design_point(design_point(target)).work
+    )
