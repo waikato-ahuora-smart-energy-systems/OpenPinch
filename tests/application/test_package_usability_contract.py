@@ -22,6 +22,7 @@ EXPECTED_TARGET_METHODS = {
     "carnot_orc",
     "carnot_refrigeration",
     "cogeneration",
+    "cogeneration_models",
     "direct_heat_integration",
     "energy_transfer",
     "exergy",

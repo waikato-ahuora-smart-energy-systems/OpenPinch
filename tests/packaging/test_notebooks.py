@@ -132,12 +132,9 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert 'site_evidence.termination.model_dump(mode="json")' in source
     assert "display(process_search)" in source
     assert "display(site_search)" in source
-    assert "def retarget_comparison(evidence, target):" in source
-    assert source.count("retarget_comparison(") == 3
-    assert "period = evidence.best.period_results[0]" in source
-    assert '"optimizer_duty_kW"' in source
-    assert '"retargeted_duty_kW"' in source
-    assert '"difference_kW"' in source
+    # The placement result tabulates its own retarget comparison (wave 11).
+    assert "def retarget_comparison" not in source
+    assert source.count(".retarget_frame()") == 2
     assert "display(process_retarget_comparison)" in source
     assert "display(site_retarget_comparison)" in source
     assert "assert " not in source
@@ -150,9 +147,7 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert 'name="optimized_site_utilities"' in source
     assert "replacement_input" not in source
     assert "workspace.add(" in source
-    assert "process_target = process_case.results.targets[-1]" in source
     assert "process_case.target.direct_heat_integration(" not in source
-    assert "site_target = site_case.results.targets[-1]" in source
     assert "site_case.target.total_site_heat_integration(" not in source
     assert "process_case.plot.grand_composite_curve(" in source
     assert "site_case.plot.total_site_profiles(" in source

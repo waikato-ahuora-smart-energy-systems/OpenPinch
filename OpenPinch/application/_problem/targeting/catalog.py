@@ -107,6 +107,7 @@ METHOD_CATALOG = MappingProxyType(
                 "varbanov_small_turbine_cogeneration",
                 "varbanov_large_turbine_cogeneration",
                 "isentropic_cogeneration",
+                "cogeneration_models",
                 "exergy",
                 "energy_transfer",
             )
