@@ -15,6 +15,7 @@ from .._base.superstructure import (
     create_utility_duty_grids,
     set_match_switch_equations,
 )
+from . import free_streams as _free
 from . import level_targets as _levels
 from . import staged_utilities as _staged
 
@@ -311,8 +312,8 @@ def _set_multiperiod_non_isothermal_equations(owner) -> None:
                     (
                         owner.m.Var(
                             value=owner.T_h_in_period[n][i],
-                            ub=owner.T_h_in_period[n][i],
-                            lb=owner.T_h_out_period[n][i],
+                            ub=_free.hottest(owner, "hot", n, i),
+                            lb=_free.coldest(owner, "hot", n, i),
                         )
                         if owner.z_allowed[i][j][k] > 0
                         # Warm start writes the stage outlet temperature
@@ -334,8 +335,8 @@ def _set_multiperiod_non_isothermal_equations(owner) -> None:
                     (
                         owner.m.Var(
                             value=owner.T_c_in_period[n][j],
-                            ub=owner.T_c_out_period[n][j],
-                            lb=owner.T_c_in_period[n][j],
+                            ub=_free.hottest(owner, "cold", n, j),
+                            lb=_free.coldest(owner, "cold", n, j),
                         )
                         if owner.z_allowed[i][j][k] > 0
                         # Warm start writes the stage outlet temperature

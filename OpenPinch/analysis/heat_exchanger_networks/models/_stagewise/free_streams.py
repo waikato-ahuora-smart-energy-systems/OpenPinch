@@ -54,7 +54,6 @@ def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ..
             owner.f_h_period[n][index],
             owner.Qtot_sh_period[n][index],
         )
-        box = owner.free_hot.get(index)
     else:
         values = (
             owner.T_c_in_period[n][index],
@@ -62,7 +61,7 @@ def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ..
             owner.f_c_period[n][index],
             owner.Qtot_sc_period[n][index],
         )
-        box = owner.free_cold.get(index)
+    box = _box(owner, side, index)
     if box is None:
         return (values,)
     supply, target, cp, duty = values
@@ -71,3 +70,43 @@ def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ..
         for shift in (-box.shift, box.shift)
         for scale in box.scale
     )
+
+
+def hottest(owner, side: str, n: int, index: int) -> float:
+    """The hottest a stream's temperatures reach over its box."""
+    return max(_temperatures(owner, side, n, index))
+
+
+def coldest(owner, side: str, n: int, index: int) -> float:
+    """The coldest a stream's temperatures reach over its box."""
+    return min(_temperatures(owner, side, n, index))
+
+
+def _temperatures(owner, side: str, n: int, index: int) -> tuple[float, ...]:
+    """A stream's supply and target temperatures at both ends of its shift."""
+    supply, target = _ends(owner, side, n, index)
+    box = _box(owner, side, index)
+    shift = 0.0 if box is None else box.shift
+    return (supply - shift, supply + shift, target - shift, target + shift)
+
+
+def _ends(owner, side: str, n: int, index: int) -> tuple[float, float]:
+    if side == "hot":
+        return owner.T_h_in_period[n][index], owner.T_h_out_period[n][index]
+    return owner.T_c_in_period[n][index], owner.T_c_out_period[n][index]
+
+
+def inlet(owner, side: str, n: int, index: int):
+    """A stream's inlet temperature in the model: a parameter at its supply
+    temperature, or a variable within the box of a stream that shifts."""
+    supply, _ = _ends(owner, side, n, index)
+    box = _box(owner, side, index)
+    if box is None or box.shift == 0.0:
+        return owner.m.Param(value=supply)
+    return owner.m.Var(value=supply, lb=supply - box.shift, ub=supply + box.shift)
+
+
+def _box(owner, side: str, index: int) -> FreeStream | None:
+    """A stream's box, or None when it is fixed. The pinch design models
+    have no free streams."""
+    return getattr(owner, "free_hot" if side == "hot" else "free_cold", {}).get(index)

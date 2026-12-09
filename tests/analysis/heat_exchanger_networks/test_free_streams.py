@@ -17,8 +17,13 @@ from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
     FreeStream,
     StageWiseModel,
 )
+from OpenPinch.analysis.heat_exchanger_networks.solver import backend
 from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
     problem_to_solver_arrays,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
+    MissingSynthesisDependencyError,
+    MissingSynthesisSolverError,
 )
 from tests.analysis.heat_exchanger_networks.test_heat_pump_case_pinch_split import (
     _half_load_case,
@@ -39,7 +44,7 @@ def _moved_case(shift: float = 0.0, scale: float = 1.0) -> dict:
     return source
 
 
-def _model(free_streams=None, source=None) -> StageWiseModel:
+def _model(free_streams=None, source=None, stages=2) -> StageWiseModel:
     return StageWiseModel(
         name="free",
         framework="ESM",
@@ -48,7 +53,7 @@ def _model(free_streams=None, source=None) -> StageWiseModel:
             PinchProblem(source=source or _half_load_case(), project_name="half"),
             D_TMIN,
         ),
-        stages=2,
+        stages=stages,
         dTmin=D_TMIN,
         z_restriction=None,
         min_dqda=0.0,
@@ -91,4 +96,88 @@ def test_duty_bounds_big_m_and_feasibility_flags_hold_over_the_box():
     assert (
         boxed.z_feasible
         == np.maximum(*(np.asarray(m.z_feasible) for m in corners)).tolist()
+    )
+
+
+def _degc(value: float) -> dict:
+    return {"value": value, "unit": "degC"}
+
+
+def _one_condenser_case() -> dict:
+    # A condenser at 150 degC heats one cold stream from 100 degC. It has
+    # duty to spare for the stream at any point of a 10 K box, so moving it
+    # only changes the match's driving force.
+    contribution = {"value": 5.0, "unit": "delta_degC"}
+    return {
+        "streams": [
+            {
+                "zone": "Plant",
+                "name": "C",
+                "t_supply": _degc(100.0),
+                "t_target": _degc(180.0),
+                "heat_flow": {"value": 1000.0, "unit": "kW"},
+                "dt_cont": contribution,
+            },
+            {
+                "zone": "Plant",
+                "name": "HP_H1",
+                "t_supply": _degc(150.01),
+                "t_target": _degc(150.0),
+                "heat_flow": {"value": 300.0, "unit": "kW"},
+                "dt_cont": contribution,
+                "heat_pump": {"machine": "HP", "role": "condenser"},
+            },
+        ],
+        "utilities": [
+            {
+                "name": "HU",
+                "type": "Hot",
+                "t_supply": _degc(250.0),
+                "t_target": _degc(249.0),
+                "dt_cont": contribution,
+                "price": {"value": 50.0, "unit": "$/MWh"},
+                "heat_flow": None,
+            },
+            {
+                "name": "CU",
+                "type": "Cold",
+                "t_supply": _degc(20.0),
+                "t_target": _degc(25.0),
+                "dt_cont": contribution,
+                "price": {"value": 5.0, "unit": "$/MWh"},
+                "heat_flow": None,
+            },
+        ],
+        "options": {"THERMAL_DT_CONT": 5.0},
+    }
+
+
+def _ipopt_available() -> bool:
+    try:
+        backend.require_solver_backend("ipopt-pyomo")
+    except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
+        return False
+    return True
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_condenser_free_to_move_lowers_the_cost():
+    # Nothing prices the heat pump's lift yet (row 6.4), so the condenser
+    # moves to the hot end of its box, where the match needs least area.
+    fixed = _model(source=_one_condenser_case(), stages=1)
+    boxed = _model(
+        {"Plant.HP_H1": FreeStream(shift=10.0)},
+        source=_one_condenser_case(),
+        stages=1,
+    )
+
+    fixed.optimise(False)
+    boxed.optimise(False)
+
+    assert fixed.mSuccess == boxed.mSuccess == 1
+    assert boxed.solver_run.objective_value < fixed.solver_run.objective_value
+    condenser = boxed.solver_arrays.axis_maps["hot_process_streams"]["Plant.HP_H1"]
+    assert boxed.T_h_by_period[0][condenser][0].value == pytest.approx(
+        fixed.T_h_in_period[0][condenser] + 10.0, abs=1e-4
     )

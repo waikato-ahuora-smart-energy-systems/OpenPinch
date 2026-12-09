@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ...indexing import build_index_grid
+from .._stagewise import free_streams as _free
 
 
 def create_utility_duty_grids(owner) -> None:
@@ -124,17 +125,17 @@ def create_stream_temperature_grids(owner, *, hold_inactive: bool) -> None:
     (``z_i_active`` / ``z_j_active`` zero) is fixed at its inlet throughout.
     """
 
+    # A free stream's temperatures range over its box, and its inlet is a
+    # variable there (``_stagewise/free_streams.py``).
     owner.T_h_by_period = build_index_grid(
         lambda n, i, k: (
             owner.m.Var(
                 value=owner.T_h_in_period[n][i],
-                ub=owner.T_h_in_period[n][i],
-                lb=owner.T_h_out_period[n][i],
+                ub=_free.hottest(owner, "hot", n, i),
+                lb=_free.coldest(owner, "hot", n, i),
             )
             if k > 0 and (not hold_inactive or owner.z_i_active[i] > 0)
-            else owner.m.Param(
-                value=owner.T_h_in_period[n][i],
-            )
+            else _free.inlet(owner, "hot", n, i)
         ),
         (owner.N_periods, owner.I, owner.K),
     )
@@ -142,13 +143,11 @@ def create_stream_temperature_grids(owner, *, hold_inactive: bool) -> None:
         lambda n, j, k: (
             owner.m.Var(
                 value=owner.T_c_in_period[n][j],
-                ub=owner.T_c_out_period[n][j],
-                lb=owner.T_c_in_period[n][j],
+                ub=_free.hottest(owner, "cold", n, j),
+                lb=_free.coldest(owner, "cold", n, j),
             )
             if k < owner.S and (not hold_inactive or owner.z_j_active[j] > 0)
-            else owner.m.Param(
-                value=owner.T_c_in_period[n][j],
-            )
+            else _free.inlet(owner, "cold", n, j)
         ),
         (owner.N_periods, owner.J, owner.K),
     )
