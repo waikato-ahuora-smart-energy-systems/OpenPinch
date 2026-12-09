@@ -13,6 +13,7 @@ only when accepting internal API churn.
    package-root
    pinchproblem
    pinchworkspace
+   accessors
    configuration-options
    cli-and-resources
 
@@ -23,7 +24,7 @@ only when accepting internal API churn.
    service-layer
    schemas-and-config
    domain-model
-   ../reference/api-analysis
-   ../reference/api-heat-pump
-   ../reference/api-classes
-   ../reference/api-utils
+   api-analysis
+   api-heat-pump
+   api-classes
+   api-utils
