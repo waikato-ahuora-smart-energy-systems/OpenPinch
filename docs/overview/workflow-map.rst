@@ -39,7 +39,16 @@ Process MVR
    ``components.add_process_mvr -> direct_heat_integration -> compare case``
 
 HEN design
-   ``problem.design.<named method> -> design.top -> design.network -> grid``
+   ``problem.design.<named method> -> design.ranking -> design.network -> grid``
+
+Heat pump network design
+   ``heat pump target -> with_heat_pump_streams -> design.heat_exchanger_network(heat_pump=...) -> network.heat_pumps``
+
+Site network design
+   ``design.total_site_heat_exchanger_network(levels=...) -> site utility balance``
+
+Network retrofit
+   ``existing network (as built, or a design's) -> design.retrofit(...) -> result.frame()``
 
 Observation operations never choose a path. An unsolved scenario remains
 unsolved until its target or design method is called.

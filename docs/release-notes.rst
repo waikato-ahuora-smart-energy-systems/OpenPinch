@@ -419,6 +419,12 @@ Documentation
   cycles: ideal and simulated ORC targets, their curves, and separate
   against shared machines over two periods. The ORC targets and plots and
   ``with_heat_pump_streams`` now have tutorials.
+- The network synthesis guide is split into pages for multiperiod design,
+  site network design, duty optimisation and rating, and retrofit; the heat
+  pump guide into targeting, residual utility, and heat pumps in network
+  design. New guides cover organic Rankine cycles and energy transfer. The
+  start page, getting started, the workflow map and the capability matrix
+  reach heat pumps, network design, site design and retrofit.
 - The tutorials are pages of the documentation site, as packaged and
   without outputs. A new API page documents the accessors
   (``problem.target``, ``.design``, ``.plot``, ``.components``,

@@ -36,6 +36,14 @@ I know the required process heat recovery
    Use :doc:`guides/heat-recovery-dt-min` to calculate its
    equivalent global ``dt_min`` and understand the thermodynamic-limit checks.
 
+I want a heat pump, a power cycle or a network
+   Use :doc:`guides/heat-pump-workflows` to target a heat pump or
+   refrigeration, :doc:`guides/organic-rankine-cycles` for power from surplus
+   heat, :doc:`guides/heat-exchanger-network-synthesis` to design a network,
+   :doc:`guides/heat-pumps-in-network-design` to design one around a heat
+   pump, and :doc:`guides/site-network-design` or
+   :doc:`guides/network-retrofit` for a site or an existing network.
+
 I am building a reusable study
    Start with :doc:`api/package-root` and :doc:`developer/architecture`.
    The contributor reference in :doc:`api/index` documents implementation owners for
