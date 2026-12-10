@@ -268,85 +268,82 @@ def _problem_table_algorithm(
     delta_tolerance: float,
 ) -> ProblemTable:
     """Populate one problem table with an explicit interval tolerance."""
+    columns = _cascade_columns(
+        np.asarray(pt[ProblemTableLabel.T], dtype=float),
+        hot_streams,
+        cold_streams,
+        is_shifted=is_shifted,
+        idx=idx,
+        interval_tolerance=interval_tolerance,
+        delta_tolerance=delta_tolerance,
+    )
+    for label, column in columns.items():
+        pt[label] = column
+    return pt
 
-    # Sum m_dot*Cp contributions from hot streams per interval (sets CP_HOT and rCP_HOT)
-    if hot_streams is not None:
-        pt[ProblemTableLabel.CP_HOT], pt[ProblemTableLabel.RCP_HOT] = (
-            _sum_mcp_between_temperature_boundaries(
-                pt[ProblemTableLabel.T],
-                hot_streams,
-                is_shifted,
-                idx=idx,
-                interval_tolerance=interval_tolerance,
-            )
-        )
-    else:
-        pt[ProblemTableLabel.CP_HOT].fill(0.0)
-        pt[ProblemTableLabel.RCP_HOT].fill(0.0)
 
-    # Sum m_dot*Cp contributions from cold streams per interval.
-    if cold_streams is not None:
-        pt[ProblemTableLabel.CP_COLD], pt[ProblemTableLabel.RCP_COLD] = (
-            _sum_mcp_between_temperature_boundaries(
-                pt[ProblemTableLabel.T],
-                cold_streams,
-                is_shifted,
-                idx=idx,
-                interval_tolerance=interval_tolerance,
-            )
+def _cascade_columns(
+    temperatures: np.ndarray,
+    hot_streams: StreamCollection | StreamCollectionNumericView | None,
+    cold_streams: StreamCollection | StreamCollectionNumericView | None,
+    *,
+    is_shifted: bool,
+    idx: int | None,
+    interval_tolerance: float,
+    delta_tolerance: float,
+) -> dict[ProblemTableLabel, np.ndarray]:
+    """The problem table algorithm on a descending temperature grid: each
+    interval's heat capacity flows, enthalpy changes and the hot, cold and
+    net cascades (the net one shifted so its least is zero, the hot and cold
+    composites aligned at the pinch), by problem table column."""
+
+    # Sum m_dot*Cp contributions per interval (CP and rCP) for each side.
+    def capacity_flows(streams) -> tuple[np.ndarray, np.ndarray]:
+        if streams is None:
+            return np.zeros(temperatures.size), np.zeros(temperatures.size)
+        cp, rcp = _sum_mcp_between_temperature_boundaries(
+            temperatures,
+            streams,
+            is_shifted,
+            idx=idx,
+            interval_tolerance=interval_tolerance,
         )
-    else:
-        pt[ProblemTableLabel.CP_COLD].fill(0.0)
-        pt[ProblemTableLabel.RCP_COLD].fill(0.0)
+        return np.asarray(cp, dtype=float), np.asarray(rcp, dtype=float)
+
+    cp_hot, rcp_hot = capacity_flows(hot_streams)
+    cp_cold, rcp_cold = capacity_flows(cold_streams)
 
     # ΔT_i = T_{i-1} - T_i
-    temperatures = pt[ProblemTableLabel.T]
     deltas = temperatures[:-1] - temperatures[1:]
     deltas[np.abs(deltas) <= delta_tolerance] = 0.0
     delta_t = np.insert(deltas, 0, 0.0)
-    pt[ProblemTableLabel.DELTA_T] = delta_t
 
-    # ΔH_hot = ΔT * CP_hot
-    pt[ProblemTableLabel.DELTA_H_HOT] = (
-        pt[ProblemTableLabel.DELTA_T] * pt[ProblemTableLabel.CP_HOT]
-    )
-
-    # H_hot = Σ ΔH_hot
-    pt[ProblemTableLabel.H_HOT] = np.cumsum(pt[ProblemTableLabel.DELTA_H_HOT])
-
-    # ΔH_cold = ΔT * CP_cold
-    pt[ProblemTableLabel.DELTA_H_COLD] = (
-        pt[ProblemTableLabel.DELTA_T] * pt[ProblemTableLabel.CP_COLD]
-    )
-
-    # H_cold = Σ ΔH_cold
-    pt[ProblemTableLabel.H_COLD] = np.cumsum(pt[ProblemTableLabel.DELTA_H_COLD])
-
-    # CP_NET = CP_cold - CP_hot
-    pt[ProblemTableLabel.CP_NET] = (
-        pt[ProblemTableLabel.CP_COLD] - pt[ProblemTableLabel.CP_HOT]
-    )
-
-    # ΔH_net = ΔT * CP_NET
-    pt[ProblemTableLabel.DELTA_H_NET] = (
-        pt[ProblemTableLabel.DELTA_T] * pt[ProblemTableLabel.CP_NET]
-    )
-
+    # ΔH = ΔT * CP and H = Σ ΔH for each side; CP_NET = CP_cold - CP_hot.
+    delta_h_hot = delta_t * cp_hot
+    h_hot = np.cumsum(delta_h_hot)
+    delta_h_cold = delta_t * cp_cold
+    h_cold = np.cumsum(delta_h_cold)
+    cp_net = cp_cold - cp_hot
+    delta_h_net = delta_t * cp_net
     # H_net = -Σ ΔH_net
-    pt[ProblemTableLabel.H_NET] = -np.cumsum(pt[ProblemTableLabel.DELTA_H_NET])
+    h_net = -np.cumsum(delta_h_net)
 
     # Shift cascades so minimum H_net is zero and the curves align at the pinch.
-    pt[ProblemTableLabel.H_HOT] = (
-        pt[ProblemTableLabel.H_HOT][-1] - pt[ProblemTableLabel.H_HOT]
-    )
-    pt[ProblemTableLabel.H_COLD] = (
-        pt[ProblemTableLabel.H_COLD][-1]
-        + pt[ProblemTableLabel.H_NET][-1]
-        - pt[ProblemTableLabel.H_NET].min()
-    ) - pt[ProblemTableLabel.H_COLD]
-    pt[ProblemTableLabel.H_NET] -= pt[ProblemTableLabel.H_NET].min()
-
-    return pt
+    least = h_net.min()
+    return {
+        ProblemTableLabel.CP_HOT: cp_hot,
+        ProblemTableLabel.RCP_HOT: rcp_hot,
+        ProblemTableLabel.CP_COLD: cp_cold,
+        ProblemTableLabel.RCP_COLD: rcp_cold,
+        ProblemTableLabel.DELTA_T: delta_t,
+        ProblemTableLabel.DELTA_H_HOT: delta_h_hot,
+        ProblemTableLabel.H_HOT: h_hot[-1] - h_hot,
+        ProblemTableLabel.DELTA_H_COLD: delta_h_cold,
+        ProblemTableLabel.H_COLD: (h_cold[-1] + h_net[-1] - least) - h_cold,
+        ProblemTableLabel.CP_NET: cp_net,
+        ProblemTableLabel.DELTA_H_NET: delta_h_net,
+        ProblemTableLabel.H_NET: h_net - least,
+    }
 
 
 def get_heat_recovery_target_from_pt(
