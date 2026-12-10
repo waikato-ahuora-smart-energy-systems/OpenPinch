@@ -266,7 +266,12 @@ Zones and targeting
 - ``DIRECT_VERTICAL_GCC_ENABLED`` no longer gives the hot utility nothing
   through a rounding error, and ``DIRECT_ASSISTED_HT_ENABLED`` gives a
   pocket's surplus above the pinch a cold utility.
-- A segment must span at least 1e-3 K and is counted in full.
+- A segment must span at least 1e-3 K and is counted in full. Multiperiod
+  profiles that break a duty apart (50 and 50.001 kW of 100) still load:
+  a breakpoint that is not a period's own slides along that period's
+  profile, so no profile changes. Where a straight piece is too narrow
+  for its segments, the breakpoint whose removal moves its profile least
+  is dropped.
 - A profile's ``linearisation_tolerance`` is a temperature tolerance at
   every duty; small-duty targets were up to 43 % high.
 - ``Stream(..., segments=[...])`` applies ``delta_t_contribution`` and

@@ -87,7 +87,16 @@ def normalise_temperature_heat_profile(
 
 
 def align_temperature_heat_profiles(profiles) -> tuple[np.ndarray, ...]:
-    """Interpolate period profiles onto their union cumulative-duty-fraction grid."""
+    """Interpolate period profiles onto their union cumulative-duty-fraction grid.
+
+    Every period gets the same number of points, each on its own profile. A
+    breakpoint that is not a period's own slides along that period's straight
+    piece as far as needed for each segment to span at least
+    ``MIN_SEGMENT_SPAN``, so periods breaking a hair apart do not leave a
+    segment a stream refuses. Where a piece is too narrow for the segments cut
+    into it, the breakpoint whose removal moves its own periods' profiles
+    least is dropped, until every piece holds its segments.
+    """
     prepared: list[tuple[np.ndarray, np.ndarray]] = []
     breakpoints: list[np.ndarray] = []
     for profile in profiles:
@@ -121,12 +130,110 @@ def align_temperature_heat_profiles(profiles) -> tuple[np.ndarray, ...]:
             kept.append(fraction)
     kept[-1] = 1.0
     union = np.asarray(kept)
+    owned = [_owned_breakpoints(union, fractions) for _points, fractions in prepared]
+    while True:
+        temperatures = [
+            _corner_interp(union, own, fractions, points[:, 1])
+            for (points, fractions), own in zip(prepared, owned)
+        ]
+        crowded = [
+            index
+            for own, period_temperatures in zip(owned, temperatures)
+            for index in _crowded_breakpoints(own, period_temperatures)
+        ]
+        if not crowded:
+            break
+        # A straight piece too narrow for the segments cut into it: drop the
+        # breakpoint whose removal moves its own periods' profiles least.
+        drop = min(
+            crowded,
+            key=lambda index: _drop_cost(index, union, owned, temperatures),
+        )
+        union = np.delete(union, drop)
+        owned = [np.delete(own, drop) for own in owned]
     aligned = []
-    for points, fractions in prepared:
-        heat = np.interp(union, fractions, points[:, 0])
-        temperature = np.interp(union, fractions, points[:, 1])
+    for (points, fractions), own, period_temperatures in zip(
+        prepared, owned, temperatures
+    ):
+        positions = _spread_free_breakpoints(union, own, period_temperatures)
+        # Heat is linear in the duty fraction along the whole profile.
+        heat = np.interp(positions, fractions, points[:, 0])
+        temperature = np.interp(positions, union[own], period_temperatures[own])
         aligned.append(np.column_stack((heat, temperature)))
     return tuple(aligned)
+
+
+def _corner_interp(
+    union: np.ndarray, owned: np.ndarray, fractions: np.ndarray, values: np.ndarray
+) -> np.ndarray:
+    """A profile's values at the union, straight between its kept own breakpoints."""
+    corners = union[owned]
+    return np.interp(union, corners, np.interp(corners, fractions, values))
+
+
+def _crowded_breakpoints(owned: np.ndarray, temperatures: np.ndarray) -> list[int]:
+    """Free breakpoints on a straight piece too narrow for its segments."""
+    from .configuration import MIN_SEGMENT_SPAN
+
+    corners = np.flatnonzero(owned)
+    crowded: list[int] = []
+    for start, end in zip(corners[:-1], corners[1:]):
+        span = abs(temperatures[end] - temperatures[start])
+        # The same rounding allowance a segment's own span check gives.
+        if end - start > 1 and span < (end - start) * MIN_SEGMENT_SPAN * (1 - 1e-9):
+            crowded.extend(range(start + 1, end))
+    return crowded
+
+
+def _drop_cost(index: int, union, owned, temperatures) -> float:
+    """How far dropping a breakpoint moves the profiles it belongs to, in K."""
+    cost = 0.0
+    for own, period_temperatures in zip(owned, temperatures):
+        if own[index]:
+            rest = own.copy()
+            rest[index] = False
+            chord = np.interp(union[index], union[rest], period_temperatures[rest])
+            cost = max(cost, abs(period_temperatures[index] - chord))
+    return cost
+
+
+def _owned_breakpoints(union: np.ndarray, fractions: np.ndarray) -> np.ndarray:
+    """Which union breakpoints are one profile's own (or its end points)."""
+    owned = np.zeros(len(union), dtype=bool)
+    indices = np.searchsorted(union, fractions, side="right") - 1
+    owned[np.clip(indices, 0, len(union) - 1)] = True
+    owned[[0, -1]] = True
+    return owned
+
+
+def _spread_free_breakpoints(
+    union: np.ndarray, owned: np.ndarray, temperatures: np.ndarray
+) -> np.ndarray:
+    """One profile's positions for the union breakpoints, as duty fractions.
+
+    A breakpoint that is not the profile's own lies on one of its straight
+    pieces, so it may slide along that piece without changing the profile;
+    each is moved only as far as needed for every segment of the piece to
+    span at least ``MIN_SEGMENT_SPAN``.
+    """
+    from .configuration import MIN_SEGMENT_SPAN
+
+    positions = union.copy()
+    corners = np.flatnonzero(owned)
+    for start, end in zip(corners[:-1], corners[1:]):
+        pieces = end - start
+        span = abs(temperatures[end] - temperatures[start])
+        if pieces == 1:
+            continue
+        step = MIN_SEGMENT_SPAN / span
+        width = union[end] - union[start]
+        previous = 0.0
+        for offset, index in enumerate(range(start + 1, end), start=1):
+            share = (union[index] - union[start]) / width
+            share = min(max(share, previous + step), 1.0 - step * (pieces - offset))
+            positions[index] = union[start] + share * width
+            previous = share
+    return positions
 
 
 def build_segmented_stream_from_profile(
