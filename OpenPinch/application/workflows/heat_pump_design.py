@@ -6,6 +6,7 @@ import time
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -18,6 +19,7 @@ from ...analysis.heat_exchanger_networks.heat_pump_cost import (
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
 from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
+from ...domain.value import Value
 from .case_derivation import (
     _case_with_heat_pump_streams,
     _case_with_utility_heat_pump_zones,
@@ -149,7 +151,7 @@ _PRICE_RATIO_KEYS = {
 
 def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     """``options`` with the heat pump's price ratios at the utilities the
-    direct integration target of ``scaled`` draws.
+    direct integration targets of ``scaled``, one per period, draw.
 
     The heat pump target prices heat and cooling as ratios of the
     electricity price (``COSTING_HPR_PRICE_RATIO_*``, heat at the
@@ -165,13 +167,17 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     if electricity <= 0.0:
         return options
     named = set(options or {}) | set((problem.to_problem_json().get("options") or {}))
-    direct = scaled.target.direct_heat_integration()
+    # A target holds one period's duty: target each period.
+    directs = [
+        scaled.target.direct_heat_integration(period_id=period_id)
+        for period_id in scaled.period_ids
+    ]
     out = dict(options or {})
     for side, key in _PRICE_RATIO_KEYS.items():
         if key in named:
             continue
         price = _drawn_price(
-            getattr(direct, f"{side}_utilities", None),
+            _drawn_in_each_period(directs, side),
             weights=tuple(scaled.master_zone.config.problem.period_weights),
         )
         if price is not None:
@@ -179,6 +185,35 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
             # cooling on that side worth nothing to it, not a cost.
             out[key] = max(price, 0.0) / electricity
     return out
+
+
+def _drawn_in_each_period(targets, side: str) -> list:
+    """``side``'s utilities, each with the duty drawn in period ``n`` taken
+    from ``targets[n]``, the target of that period: a period's target holds
+    its own period's duty alone."""
+    utilities = getattr(targets[0], f"{side}_utilities", None) or []
+    drawn = []
+    for utility in utilities:
+        duties = []
+        for period, target in enumerate(targets):
+            same = next(
+                (
+                    each
+                    for each in getattr(target, f"{side}_utilities", None) or []
+                    if each.name == utility.name
+                ),
+                None,
+            )
+            flow = np.atleast_1d(
+                np.asarray(0.0 if same is None else same.heat_flow.value, float)
+            )
+            duties.append(float(flow[min(period, flow.size - 1)]))
+        drawn.append(
+            SimpleNamespace(
+                price=utility.price, heat_flow=Value(duties, utility.heat_flow.unit)
+            )
+        )
+    return drawn
 
 
 def _scaled(problem, multiplier: float):

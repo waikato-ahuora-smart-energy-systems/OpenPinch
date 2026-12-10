@@ -84,6 +84,33 @@ def test_a_utilitys_price_is_weighted_by_the_duty_drawn_in_each_period():
     assert _drawn_price([steam], weights=(0.5, 0.5)) == pytest.approx(10.0)
 
 
+def test_the_drawn_price_weights_the_duty_drawn_in_every_period():
+    # Steam at 10 $/MWh in one period and 100 in the other, weighted
+    # equally, and the same 750 kW drawn in each: 55 $/MWh. Targeting the
+    # first period alone drew nothing in the second and priced heat at 10.
+    from OpenPinch import PinchProblem
+    from OpenPinch.application.workflows.heat_pump_design import (
+        _at_drawn_utility_prices,
+        _scaled,
+    )
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {
+        "PROBLEM_PERIOD_IDS": ["a", "b"],
+        "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+    }
+    for utility in source["utilities"]:
+        if utility["name"] == "HU":
+            utility["price"] = {"values": [10.0, 100.0], "unit": "$/MWh"}
+    problem = PinchProblem(source=source, project_name="periods")
+
+    options = _at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
+
+    # Electricity at its default 100 $/MWh.
+    assert options["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == pytest.approx(0.55)
+
+
 def test_a_utility_credit_is_a_ratio_of_nothing(monkeypatch):
     # A cold utility with a negative price (a credit, such as exported
     # steam) gave a negative ratio, which the configuration refuses: the
