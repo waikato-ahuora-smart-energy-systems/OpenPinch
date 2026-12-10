@@ -58,6 +58,59 @@ def test_idle_levels_with_no_duty_to_give_are_moved_without_a_second_solve(
     assert len(solves) == 1
 
 
+def test_moving_an_empty_level_that_admits_a_heat_pump_source_solves_again(
+    monkeypatch,
+):
+    # The empty 150 degC condenser is the only one above the 120 degC
+    # evaporator, which so joins the heat pumps' source pool. Placed at
+    # 55 degC it admits it no longer: the duties change (review of #737).
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
+    from OpenPinch.analysis.heat_pumps.common.shared import (
+        evaluate_carnot_hpr_result,
+    )
+    from OpenPinch.analysis.heat_pumps.cycles.carnot_cycles import (
+        CascadeCarnotCycle,
+    )
+
+    args = _base_args(
+        n_cond=2,
+        n_evap=2,
+        min_stage_lift=5.0,
+        eta_ii_hpr_carnot=0.5,
+        eta_ii_he_carnot=0.3,
+    )
+    state = HPRParsedState(
+        T_cond=np.array([150.0, 50.0]),
+        T_evap=np.array([120.0, 20.0]),
+        Q_heat_base=180.0,
+        x_heat_split=np.array([1.0, 1.0]),
+        Q_heat_available=np.array([0.0, 180.0]),
+        Q_cool_available=np.array([70.0, 190.0]),
+    )
+
+    def objective():
+        return _carnot_common.compute_carnot_objective(
+            np.zeros(1),
+            args,
+            topology=cascade_carnot._CASCADE_CARNOT,
+            parse_state=lambda *_: state,
+            cycle_cls=CascadeCarnotCycle,
+            evaluate=evaluate_carnot_hpr_result,
+        )
+
+    result = objective()
+    monkeypatch.setattr(
+        _carnot_common,
+        "_idle_levels_have_no_duty_to_give",
+        lambda *_args, **_kwargs: False,
+    )
+    solved_again = objective()
+
+    np.testing.assert_allclose(result.T_cond, solved_again.T_cond)
+    assert result.w_net == pytest.approx(solved_again.w_net, rel=1e-9)
+    np.testing.assert_allclose(result.Q_evap, solved_again.Q_evap, rtol=1e-9)
+
+
 @pytest.mark.parametrize("seed", range(40))
 def test_the_result_matches_the_cycle_solved_again(monkeypatch, seed):
     args = _base_args(n_cond=3, n_evap=2, min_stage_lift=5.0)

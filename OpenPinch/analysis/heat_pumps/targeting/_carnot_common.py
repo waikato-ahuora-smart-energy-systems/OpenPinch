@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode
+from ....domain.configuration import tol
 from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
 from ..common.encoding import (
     DutyAllocationRequest,
@@ -270,14 +271,27 @@ def compute_carnot_objective(
 
 
 def _idle_levels_have_no_duty_to_give(state_vars: HPRParsedState, cycle: Any) -> bool:
-    """Whether every idle level of ``cycle`` has an empty pool in the duties
-    ``state_vars`` allocates, so the cycle would give it nothing anywhere."""
+    """Whether moving ``cycle``'s idle levels to ``state_vars``' levels can
+    change no duty: every idle level has an empty pool in the duties
+    ``state_vars`` allocates, and every level with a pool is in the heat
+    pumps' pools at the new levels as at the old. A level joins them when a
+    level on the other side, empty or not, lies across a lift from it, so
+    moving an empty level can admit or drop a level with duty (review of
+    #737)."""
     duties = DutyAllocationRequest.from_state(state_vars)
     heat = duties.heat.allocate("heat").Q_model
     cool = np.maximum(duties.cool.Q_available, 0.0)
-    return not (
-        np.any(heat[~_active_levels(cycle.Q_cond)] != 0.0)
-        or np.any(cool[~_active_levels(cycle.Q_evap)] != 0.0)
+    if np.any(heat[~_active_levels(cycle.Q_cond)] != 0.0) or np.any(
+        cool[~_active_levels(cycle.Q_evap)] != 0.0
+    ):
+        return False
+    before = np.subtract.outer(cycle.T_cond, cycle.T_evap) > tol
+    after = np.subtract.outer(state_vars.T_cond, state_vars.T_evap) > tol
+    with_pool_c, with_pool_e = heat != 0.0, cool != 0.0
+    return np.array_equal(
+        before.any(axis=1) & with_pool_c, after.any(axis=1) & with_pool_c
+    ) and np.array_equal(
+        before.any(axis=0) & with_pool_e, after.any(axis=0) & with_pool_e
     )
 
 
