@@ -54,6 +54,10 @@ Heat exchanger network synthesis
 Heat pumps in network design
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A multiperiod heat pump design prices heat and cooling over every period:
+  each period's drawn utility duty comes from that period's own target.
+  The first period's target alone drew nothing in the others, so steam at
+  10 and 100 $/MWh in two equal periods priced heat at 10, not 55.
 - New, on by default: network evolution frees a designed heat pump
   (``HENS_HEAT_PUMP_FREE``). Its condensing and evaporating temperatures and
   size move on the topology evolution adopted; each step is checked on the
