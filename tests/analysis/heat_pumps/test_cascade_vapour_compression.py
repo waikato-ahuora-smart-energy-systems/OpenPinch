@@ -23,7 +23,6 @@ from OpenPinch.contracts.hpr import HPRTopologyIdentifier
 from .helpers import (
     _base_args,
     _patch_output_model_validate,
-    _pt_with_hnet,
     _sc,
     _stream,
 )
@@ -254,9 +253,14 @@ def test_compute_cascade_hp_system_obj_unsolved_and_solved(monkeypatch):
             return _sc(_stream("HP", 100.0, 90.0, 10.0, is_process_stream=False))
 
     monkeypatch.setattr(hp_cascade, "CascadeVapourCompressionCycle", _FakeCascadeSolved)
-    seq = iter([_pt_with_hnet(5.0, 1.0), _pt_with_hnet(6.0, 2.0)])
+    seq = iter(
+        [
+            (np.array([120.0, 60.0]), np.array([5.0, 1.0])),
+            (np.array([120.0, 60.0]), np.array([6.0, 2.0])),
+        ]
+    )
     monkeypatch.setattr(
-        target_cascade, "get_process_heat_cascade", lambda **kwargs: next(seq)
+        target_cascade, "net_heat_cascade", lambda *args, **kwargs: next(seq)
     )
     calls = {"plot": 0}
     monkeypatch.setattr(
@@ -317,9 +321,9 @@ def test_compute_cascade_refrigeration_obj_solves_refrigeration_mode(monkeypatch
     monkeypatch.setattr(hp_cascade, "CascadeVapourCompressionCycle", _FakeCascadeSolved)
     # Condenser and evaporator cascades, then the full background for the
     # refrigeration allowance.
-    seq = iter([_pt_with_hnet(1.0, 1.0) for _ in range(3)])
+    seq = iter([(np.array([120.0, 60.0]), np.array([1.0, 1.0])) for _ in range(3)])
     monkeypatch.setattr(
-        target_cascade, "get_process_heat_cascade", lambda **kwargs: next(seq)
+        target_cascade, "net_heat_cascade", lambda *args, **kwargs: next(seq)
     )
 
     out = hp_cascade._compute_cascade_hp_system_obj(np.array([0.2]), args)

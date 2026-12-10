@@ -251,6 +251,27 @@ def test_disabled_air_takes_nothing_and_leaves_cooling_water_in_place():
     assert out.Q_ext_top == pytest.approx(0.0)
 
 
+@pytest.mark.parametrize("as_view", [False, True])
+def test_air_duties_build_no_problem_table(monkeypatch, as_view):
+    # A search reads air duties from tens of thousands of cascades; building
+    # a problem table, and inserting intervals in it, was most of each.
+    import OpenPinch.analysis.targeting.cascade as cascade
+
+    def refused(*_args, **_kwargs):
+        raise AssertionError("a ProblemTable was built")
+
+    monkeypatch.setattr(cascade, "ProblemTable", refused)
+    args = SimpleNamespace(period_idx=0)
+    hot = _sc(_stream("H", 150.0, 50.0, 100.0))
+    cold = _sc(_stream("C", 40.0, 120.0, 60.0))
+    if as_view:
+        hot, cold = hot.segment_numeric_view(0), cold.segment_numeric_view(0)
+
+    out = _cascade_air_duties(hot, cold, args, T_air_source=0.0, T_air_sink=20.0)
+
+    assert out.Q_ext_top == pytest.approx(0.0)
+
+
 @pytest.mark.parametrize("enabled, expected_air", [(True, 2000.0), (False, 0.0)])
 def test_air_duties_follow_the_ambient_air_option(enabled, expected_air):
     args = SimpleNamespace(period_idx=0, ambient_air_enabled=enabled)
