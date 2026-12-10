@@ -230,11 +230,15 @@ def compute_carnot_objective(
             and np.array_equal(T_evap, state_vars.T_evap)
         ):
             # The design is the one reported: the cycle is solved again with
-            # the same duties at the placed levels.
+            # the same duties at the placed levels. Levels with no duty to
+            # give change no duty where they are, so they are only moved.
             state_vars = state_vars.model_copy(
                 update={"T_cond": T_cond, "T_evap": T_evap}
             )
-            cycle = _solve_carnot_cycle(cycle_cls, state_vars, args)
+            if _idle_levels_have_no_duty_to_give(state_vars, cycle):
+                cycle.move_idle_levels(T_cond=T_cond, T_evap=T_evap)
+            else:
+                cycle = _solve_carnot_cycle(cycle_cls, state_vars, args)
     if not cycle.solved:
         return HPRBackendResult.failure(
             reason=(
@@ -263,6 +267,18 @@ def compute_carnot_objective(
     if not result.success:
         return result
     return result.with_updates(carnot_lift_excess=cycle.lift_excess)
+
+
+def _idle_levels_have_no_duty_to_give(state_vars: HPRParsedState, cycle: Any) -> bool:
+    """Whether every idle level of ``cycle`` has an empty pool in the duties
+    ``state_vars`` allocates, so the cycle would give it nothing anywhere."""
+    duties = DutyAllocationRequest.from_state(state_vars)
+    heat = duties.heat.allocate("heat").Q_model
+    cool = np.maximum(duties.cool.Q_available, 0.0)
+    return not (
+        np.any(heat[~_active_levels(cycle.Q_cond)] != 0.0)
+        or np.any(cool[~_active_levels(cycle.Q_evap)] != 0.0)
+    )
 
 
 def _solve_carnot_cycle(

@@ -30,6 +30,34 @@ def _point(seed: int, args) -> np.ndarray:
     return x
 
 
+def test_idle_levels_with_no_duty_to_give_are_moved_without_a_second_solve(
+    monkeypatch,
+):
+    # The heat split gives the hot condenser nothing, so it is idle and is
+    # moved; moving it can change no duty. A second solve was most of the
+    # repeat solves of a default search.
+    from OpenPinch.analysis.heat_pumps.cycles.carnot_cycles import (
+        CascadeCarnotCycle,
+    )
+
+    args = _base_args(n_cond=2, n_evap=2, min_stage_lift=5.0)
+    solves = []
+    real = CascadeCarnotCycle.solve
+
+    def counting(self, **kwargs):
+        solves.append(kwargs["T_cond"])
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(CascadeCarnotCycle, "solve", counting)
+
+    result = cascade_carnot._compute_cascade_carnot_cycle_obj(
+        np.array([0.1, 0.1, 0.3, 0.2, 0.0, 1.0]), args
+    )
+
+    np.testing.assert_allclose(result.T_cond, [116.0, 111.0], atol=1e-9)
+    assert len(solves) == 1
+
+
 @pytest.mark.parametrize("seed", range(40))
 def test_the_result_matches_the_cycle_solved_again(monkeypatch, seed):
     args = _base_args(n_cond=3, n_evap=2, min_stage_lift=5.0)

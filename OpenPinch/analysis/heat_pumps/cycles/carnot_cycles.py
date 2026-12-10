@@ -423,6 +423,20 @@ class CascadeCarnotCycle:
         )
         return self.work
 
+    def move_idle_levels(self, *, T_cond: np.ndarray, T_evap: np.ndarray) -> None:
+        """Move the solved cycle's levels to ``T_cond`` and ``T_evap``, for
+        levels the cycle gives no duty wherever they are: every duty and the
+        work stand, and the stage lifts and second-law check follow the move.
+        """
+        self._T_cond, self._T_evap = T_cond, T_evap
+        self._penalty = self._stage_lift_violations(
+            float(getattr(self._args, "min_stage_lift", 0.0) or 0.0),
+            getattr(self._args, "max_carnot_lift", None),
+        )
+        self._solved = self._solved and satisfies_second_law(
+            self._T_cond, self._Q_cond, self._T_evap, self._Q_evap
+        )
+
     def _stage_lift_violations(
         self, min_lift: float, max_lift: float | None = None
     ) -> np.ndarray:
