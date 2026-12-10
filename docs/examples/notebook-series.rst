@@ -108,6 +108,18 @@ Heat Pump Networks, Power, Sites and Retrofit
     pump targets on it, and the retrofit of a network a design returned
     (``solver``).
 
+Read the Notebooks Here
+-----------------------
+
+Each notebook is also a page of this site, as packaged: its code and
+explanations, without outputs. Run it to see the results.
+
+.. toctree::
+   :glob:
+   :maxdepth: 1
+
+   notebooks/*
+
 Copy the Series
 ---------------
 

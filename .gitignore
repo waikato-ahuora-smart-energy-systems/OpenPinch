@@ -250,3 +250,6 @@ reports/
 
 # Git bundles used to move commits between machines
 *.bundle
+
+# The tutorials, copied into the docs tree by docs/conf.py on every build.
+docs/examples/notebooks/

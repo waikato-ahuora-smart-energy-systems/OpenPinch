@@ -79,7 +79,7 @@ Key Classes
 
 ``Zone``, ``Stream``, ``StreamCollection``, ``ProblemTable``,
 ``HeatExchangerNetwork`` and ``HeatExchanger`` are documented member by member
-in :doc:`../reference/api-classes`, under Streams and Collections, Zones,
+in :doc:`api-classes`, under Streams and Collections, Zones,
 Targets, and Tables, and Heat Exchanger Network Design Records.
 
 Process Components
@@ -91,7 +91,7 @@ stream set before targeting. The input's ``process_components`` field saves each
 component as the call that made it, and loading that input re-solves it.
 
 ``ProcessComponent`` and ``ProcessMVRComponent`` are documented under Process
-Component Models in :doc:`../reference/api-classes`.
+Component Models in :doc:`api-classes`.
 
 Solved Target Records
 ---------------------

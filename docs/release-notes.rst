@@ -419,6 +419,11 @@ Documentation
   cycles: ideal and simulated ORC targets, their curves, and separate
   against shared machines over two periods. The ORC targets and plots and
   ``with_heat_pump_streams`` now have tutorials.
+- The tutorials are pages of the documentation site, as packaged and
+  without outputs. A new API page documents the accessors
+  (``problem.target``, ``.design``, ``.plot``, ``.components``,
+  ``target.all_periods`` and workspace batches). The docs build checks every
+  cross-reference (nitpicky mode).
 - The tutorial coverage map also tracks key options (``heat_pump=``,
   ``heat_pump_cost``, ``HENS_HEAT_PUMP_FREE``, ``objective="rating"`` and
   more) and which tutorial demonstrates each, in

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from datetime import datetime
 
@@ -40,12 +41,25 @@ version = release
 # -- General configuration ---------------------------------------------------
 extensions = [
     "sphinx.ext.autodoc",
-    "sphinx.ext.autosummary",
     "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
+    "myst_nb",
 ]
 
-templates_path = ["_templates"]
+# The packaged tutorials are pages of the notebook series, static and without
+# outputs: the build never runs them (wave 11, decision 2). They are copied
+# from the package into examples/notebooks/ (git-ignored) on every build.
+nb_execution_mode = "off"
+_NOTEBOOK_SOURCE = os.path.join(PROJECT_ROOT, "OpenPinch", "tutorials", "notebooks")
+_NOTEBOOK_PAGES = os.path.join(os.path.dirname(__file__), "examples", "notebooks")
+os.makedirs(_NOTEBOOK_PAGES, exist_ok=True)
+for _name in sorted(os.listdir(_NOTEBOOK_SOURCE)):
+    if _name.endswith(".ipynb"):
+        shutil.copyfile(
+            os.path.join(_NOTEBOOK_SOURCE, _name),
+            os.path.join(_NOTEBOOK_PAGES, _name),
+        )
+
 exclude_patterns = [
     "_build",
     "Thumbs.db",
@@ -60,20 +74,38 @@ autodoc_default_options = {
 
 autodoc_typehints = "description"
 autoclass_content = "both"
-autosummary_generate = True
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
 napoleon_use_param = True
 napoleon_use_rtype = True
 
 autodoc_mock_imports = [
-    "CoolProp",
     "openpyxl",
-    "pint",
     "plotly",
     "pyxlsb",
     "streamlit",
     "tespy",
+]
+
+# Every cross-reference must resolve (wave 11, decision 7). Class names in
+# type hints that the reference does not document are left out: those of
+# Python, numpy, pandas and pydantic (no intersphinx, so the build needs no
+# network), pydantic's field metadata, names autodoc reads from string
+# annotations, and OpenPinch classes no page documents. Explicit roles
+# (:func:, :meth:, :mod:, :doc:) are still checked.
+nitpicky = True
+nitpick_ignore_regex = [
+    (
+        "py:class",
+        r"(numpy|np|pandas|pd|pydantic|annotated_types|collections|enum|pathlib"
+        r"|types|abc|argparse|typing|datetime|os)\..*",
+    ),
+    ("py:class", r".*=.*"),
+    ("py:class", r"[A-Za-z_][A-Za-z0-9_]*"),
+    ("py:class", r"'[^']*'"),
+    # Prose napoleon reads as a return type ("Compressor shaft power in kW").
+    ("py:class", r".* .*"),
+    ("py:class", r"OpenPinch\..*"),
 ]
 
 # -- Options for HTML output -------------------------------------------------

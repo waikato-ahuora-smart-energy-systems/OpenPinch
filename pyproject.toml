@@ -121,6 +121,7 @@ full = [
 [dependency-groups]
 # Read the Docs installs only this group (plus the package) from uv.lock.
 docs = [
+    "myst-nb>=1.4.0",
     "sphinx>=9.1.0",
     "sphinx-rtd-theme>=3.1.0",
 ]
@@ -153,6 +154,7 @@ dev = [
     "pytest-xdist>=3.8.0",
     "pytest-cov>=7.0.0",
     "highspy>=1.11.0",
+    "myst-nb>=1.4.0",
 ]
 
 [tool.black]

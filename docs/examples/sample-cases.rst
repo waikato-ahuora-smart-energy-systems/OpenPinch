@@ -56,7 +56,8 @@ Included Cases
 How To Copy Them
 ----------------
 
-Browse or copy packaged cases through :mod:`OpenPinch.resources` when an
+Browse or copy packaged cases through ``OpenPinch.resources``
+(:doc:`../api/cli-and-resources`) when an
 editable local copy is useful:
 
 .. code-block:: python

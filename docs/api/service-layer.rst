@@ -35,7 +35,7 @@ Main Service Surface
 --------------------
 
 ``OpenPinch.application.targeting`` holds the service functions; its members
-are documented in :doc:`../reference/api-analysis`.
+are documented in :doc:`api-analysis`.
 
 Inverse Heat-Recovery ``dt_min`` Service
 ----------------------------------------

@@ -431,7 +431,7 @@ def test_hpr_rtd_publishes_bounded_and_multiperiod_reliability_contracts():
     fundamentals = _read(
         DOCS_ROOT / "fundamentals" / "heat-pump-and-refrigeration-methods.rst"
     )
-    reference = _read(DOCS_ROOT / "reference" / "api-heat-pump.rst")
+    reference = _read(DOCS_ROOT / "api" / "api-heat-pump.rst")
     capability = _read(DOCS_ROOT / "overview" / "capability-matrix.rst")
     support = _read(DOCS_ROOT / "overview" / "support-and-stability.rst")
     release_notes = _read(DOCS_ROOT / "release-notes.rst")
@@ -466,7 +466,7 @@ def test_hpr_backend_and_target_owned_map_docs_publish_the_complete_boundary():
     fundamentals = _read(
         DOCS_ROOT / "fundamentals" / "heat-pump-and-refrigeration-methods.rst"
     )
-    api = _read(DOCS_ROOT / "reference" / "api-heat-pump.rst")
+    api = _read(DOCS_ROOT / "api" / "api-heat-pump.rst")
     capability = _read(DOCS_ROOT / "overview" / "capability-matrix.rst")
     support = _read(DOCS_ROOT / "overview" / "support-and-stability.rst")
     release_notes = _read(DOCS_ROOT / "release-notes.rst")
@@ -626,3 +626,65 @@ def test_the_decision_map_release_steps_and_guide_links_are_current():
     assert "Unreleased" in releasing
     hen = _read(GUIDES_ROOT / "heat-exchanger-network-synthesis.rst")
     assert ":doc:`heat-pump-workflows`" in hen
+
+
+def _sphinx_config() -> dict:
+    """The names docs/conf.py defines, executed as Sphinx would."""
+    import runpy
+
+    return runpy.run_path(str(DOCS_ROOT / "conf.py"))
+
+
+def test_the_docs_build_is_nitpicky_with_no_dead_settings():
+    # Wave 11 decision 7: nitpicky mode, no linkcheck lane. The autosummary
+    # extension had no directive and the templates directory did not exist;
+    # CoolProp and pint are core dependencies, so they are not mocked.
+    config = _sphinx_config()
+
+    assert config["nitpicky"] is True
+    assert "sphinx.ext.autosummary" not in config["extensions"]
+    assert "templates_path" not in config
+    assert not {"CoolProp", "pint"} & set(config["autodoc_mock_imports"])
+
+
+def test_the_api_reference_documents_every_accessor_in_one_tree():
+    # Wave 11 row 11.18: problem.target, .design, .plot, .components,
+    # target.all_periods and the batch accessors had no API page; the
+    # contributor pages under reference/ join api/.
+    accessors = _read(DOCS_ROOT / "api" / "accessors.rst")
+    for owner in (
+        "OpenPinch.application._problem.accessors.target.TargetAccessor",
+        "OpenPinch.application._problem.accessors.target.AllPeriodsTargetAccessor",
+        "OpenPinch.application._problem.accessors.design.DesignAccessor",
+        "OpenPinch.presentation.graphs.problem.PlotAccessor",
+        "OpenPinch.application._problem.accessors.component.ComponentAccessor",
+        "OpenPinch.application._problem.output.design_view."
+        "HeatExchangerNetworkDesignView",
+        "OpenPinch.application.workspace.CaseBatch",
+    ):
+        assert f".. autoclass:: {owner}\n" in accessors, owner
+    index = _read(DOCS_ROOT / "api" / "index.rst")
+    assert "   accessors\n" in index
+    assert not (DOCS_ROOT / "reference").exists()
+    for page in ("api-analysis", "api-heat-pump", "api-classes", "api-utils"):
+        assert (DOCS_ROOT / "api" / f"{page}.rst").exists(), page
+        assert f"   {page}\n" in index, page
+
+
+def test_the_tutorials_render_on_the_site_without_running():
+    # Wave 11 decision 2: every packaged notebook is a page, static and
+    # without outputs (no execution in the docs build).
+    config = _sphinx_config()
+
+    assert "myst_nb" in config["extensions"]
+    assert config["nb_execution_mode"] == "off"
+    pages = DOCS_ROOT / "examples" / "notebooks"
+    notebooks = sorted(
+        path.name
+        for path in (REPO_ROOT / "OpenPinch" / "tutorials" / "notebooks").glob(
+            "*.ipynb"
+        )
+    )
+    assert sorted(path.name for path in pages.glob("*.ipynb")) == notebooks
+    series = _read(EXAMPLES_ROOT / "notebook-series.rst")
+    assert "   notebooks/*\n" in series
