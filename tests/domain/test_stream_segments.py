@@ -18,7 +18,7 @@ from OpenPinch.application._problem.input.construction import prepare_problem
 from OpenPinch.application._problem.input.validation import validate_problem_inputs
 from OpenPinch.application.workspace import PinchWorkspace
 from OpenPinch.contracts.input import TargetInput
-from OpenPinch.domain.configuration import tol
+from OpenPinch.domain.configuration import MIN_SEGMENT_SPAN, tol
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
 from OpenPinch.domain.stream_linearisation import align_temperature_heat_profiles
@@ -959,6 +959,25 @@ def test_profile_alignment_keeps_breakpoints_a_small_real_duty_apart():
     assert first.shape == second.shape == (4, 2)
 
 
+def test_profile_alignment_holds_every_segment_to_the_minimum_span():
+    # The periods break 0.001 kW apart: cut at both, each period would get a
+    # 0.0002 K segment, which a segmented stream refuses. A breakpoint slides
+    # along the period's own straight piece instead, so no profile changes.
+    profiles = [
+        [[0.0, 100.0], [50.0, 90.0], [100.0, 80.0]],
+        [[0.0, 100.0], [50.001, 90.0], [100.0, 80.0]],
+    ]
+
+    aligned = align_temperature_heat_profiles(profiles)
+
+    for profile, points in zip(profiles, aligned):
+        profile = np.asarray(profile)
+        assert np.all(np.abs(np.diff(points[:, 1])) >= MIN_SEGMENT_SPAN * (1 - 1e-9))
+        np.testing.assert_allclose(
+            points[:, 1], np.interp(points[:, 0], profile[:, 0], profile[:, 1])
+        )
+
+
 def test_profile_alignment_leaves_a_single_profile_unchanged():
     profile = np.asarray([[0.0, 200.0], [1.0 / 3.0, 175.0], [100.0, 100.0]])
 
@@ -1118,6 +1137,44 @@ def test_structured_multiperiod_profile_linearises_onto_one_stable_union_grid():
         )
         for left, right in zip(stream.segments[:-1], stream.segments[1:])
     )
+
+
+def test_structured_multiperiod_profile_with_near_coincident_breakpoints_loads():
+    # The second period breaks 0.001 kW later; 0.10.2 accepted this profile.
+    inputs = TargetInput.model_validate(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "Near coincident breakpoints",
+                    "profile": {
+                        "points": [
+                            {
+                                "cumulative_heat": {"values": [0, 0]},
+                                "temperature": {"values": [100, 100]},
+                            },
+                            {
+                                "cumulative_heat": {"values": [50, 50.001]},
+                                "temperature": {"values": [90, 90]},
+                            },
+                            {
+                                "cumulative_heat": {"values": [100, 100]},
+                                "temperature": {"values": [60, 60]},
+                            },
+                        ],
+                    },
+                }
+            ]
+        }
+    )
+
+    stream = next(
+        iter(
+            prepare_problem(streams=inputs.streams, project_name="Site").process_streams
+        )
+    )
+
+    np.testing.assert_allclose(stream.heat_flow.period_values, [100.0, 100.0])
 
 
 def test_scalar_segmented_utility_total_duty_changes_only_selected_period():
