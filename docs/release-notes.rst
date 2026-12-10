@@ -22,6 +22,10 @@ Heat pumps and refrigeration
   takes 25 s (36 s before this change), and the default
   ``vapour_compression_heat_pump()`` with heat at the electricity price
   96 s (110 s). Results are unchanged.
+- A cascade Carnot cycle with no heat-engine or recovery duty, as in every
+  solve of the sample cases' default searches, no longer scans its
+  heat-engine share. The default ``carnot_heat_pump()`` on ``basic_pinch``
+  takes 19 s (25 s before this change); results are unchanged.
 
 0.11.0 (2026-12-10)
 -------------------
