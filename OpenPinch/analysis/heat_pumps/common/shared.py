@@ -16,7 +16,6 @@ from ....analysis.economics import (
 )
 from ....contracts.hpr import HPREvaluationMode
 from ....domain.configuration import tol as _tol
-from ....domain.enums import ProblemTableLabel
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
 from ....domain.stream_collection import StreamCollection, StreamCollectionNumericView
 from ....domain.value import Value
@@ -344,24 +343,16 @@ def _cascade_air_duties(
     """Cascade the streams and let air, then any cooling water, cover what they can.
 
     On a utility background, the narrow steps of ``T_background`` are utility bands.
-    The streams are collections, or their numeric views (both sides views).
+    The streams are collections or their numeric views.
     """
-    if isinstance(hot_streams, StreamCollectionNumericView):
-        if not hot_streams.cp.size and not cold_streams.cp.size:
-            return CascadeWithAir(0.0, 0.0, 0.0, 0.0)
-        pt = _cascade.get_process_heat_cascade_from_views(hot_streams, cold_streams)
-    else:
-        if not len(hot_streams) and not len(cold_streams):
-            return CascadeWithAir(0.0, 0.0, 0.0, 0.0)
-        pt = _cascade.get_process_heat_cascade(
-            hot_streams=hot_streams,
-            cold_streams=cold_streams,
-            is_shifted=True,
-            period_idx=args.period_idx,
-        )
+    if not _stream_count(hot_streams) and not _stream_count(cold_streams):
+        return CascadeWithAir(0.0, 0.0, 0.0, 0.0)
+    T, H_net = _cascade.net_heat_cascade(
+        hot_streams, cold_streams, period_idx=args.period_idx
+    )
     return cascade_with_air(
-        np.asarray(pt[ProblemTableLabel.T], dtype=float),
-        np.asarray(pt[ProblemTableLabel.H_NET], dtype=float),
+        T,
+        H_net,
         T_air_source=T_air_source,
         T_air_sink=T_air_sink,
         T_cooling_water=T_cooling_water,
@@ -373,6 +364,12 @@ def _cascade_air_duties(
         ),
         air=getattr(args, "ambient_air_enabled", True),
     )
+
+
+def _stream_count(streams: StreamCollection | StreamCollectionNumericView) -> int:
+    if isinstance(streams, StreamCollectionNumericView):
+        return int(streams.cp.size)
+    return len(streams)
 
 
 def evaluate_carnot_hpr_result(

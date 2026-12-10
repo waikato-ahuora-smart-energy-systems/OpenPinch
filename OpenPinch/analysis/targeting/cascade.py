@@ -24,7 +24,7 @@ from .grand_composite import get_additional_GCCs
 
 __all__ = [
     "get_process_heat_cascade",
-    "get_process_heat_cascade_from_views",
+    "net_heat_cascade",
     "get_utility_heat_cascade",
     "create_problem_table_with_t_int",
     "problem_table_algorithm",
@@ -98,27 +98,47 @@ def get_process_heat_cascade(
     return pt
 
 
-def get_process_heat_cascade_from_views(
-    hot: StreamCollectionNumericView,
-    cold: StreamCollectionNumericView,
-) -> ProblemTable:
-    """``get_process_heat_cascade`` at shifted temperatures, on numeric views
-    of the hot and cold streams: for a caller that holds arrays, not streams."""
-    pt = ProblemTable(
-        {
-            ProblemTableLabel.T: canonical_temperature_values(
-                np.concatenate(
-                    (hot.t_min_star, hot.t_max_star, cold.t_min_star, cold.t_max_star)
-                )
-            )
-        }
+def net_heat_cascade(
+    hot_streams: StreamCollection | StreamCollectionNumericView,
+    cold_streams: StreamCollection | StreamCollectionNumericView,
+    *,
+    period_idx: int | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The shifted temperature grid of the streams, hottest first, and the net
+    heat cascade (``H_NET``) on it, as ``get_process_heat_cascade`` computes
+    them, for a caller that reads only these, such as a heat pump search.
+
+    The streams are collections or their numeric views. No problem table is
+    built, and no interval is inserted where the composite curves meet: such
+    a point lies on a straight segment of the cascade.
+    """
+    hot = _numeric_view(hot_streams, period_idx)
+    cold = _numeric_view(cold_streams, period_idx)
+    temperatures = canonical_temperature_values(
+        np.concatenate(
+            (hot.t_min_star, hot.t_max_star, cold.t_min_star, cold.t_max_star)
+        )
     )
-    if len(pt) == 0:
-        return pt
-    problem_table_algorithm(pt=pt, hot_streams=hot, cold_streams=cold)
-    if get_heat_recovery_target_from_pt(pt) > tol:
-        _insert_temperature_interval_into_pt_at_constant_h(pt)
-    return pt
+    if temperatures.size == 0:
+        return temperatures, temperatures
+    columns = _cascade_columns(
+        temperatures,
+        hot,
+        cold,
+        is_shifted=True,
+        idx=period_idx,
+        interval_tolerance=INTERVAL_SPAN_TOL,
+        delta_tolerance=tol,
+    )
+    return temperatures, columns[ProblemTableLabel.H_NET]
+
+
+def _numeric_view(
+    streams: StreamCollection | StreamCollectionNumericView, period_idx: int | None
+) -> StreamCollectionNumericView:
+    if isinstance(streams, StreamCollectionNumericView):
+        return streams
+    return streams.segment_numeric_view(period_idx)
 
 
 def _get_precise_process_heat_cascade(
