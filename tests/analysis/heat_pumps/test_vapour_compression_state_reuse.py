@@ -54,6 +54,28 @@ def _solve(cycle, point, refrigerant):
     return cycle
 
 
+def test_a_cycle_reuses_its_coolprop_state_from_point_to_point(monkeypatch):
+    # Each flash built a CoolProp state of its own: about 22 a solve and a
+    # quarter of a default vapour compression search's time.
+    from OpenPinch.analysis.heat_pumps.cycles import vapour_compression_cycle
+
+    cycle = _solve(VapourCompressionCycle(), CASES[1][1], "Ammonia")
+    built = []
+    real = vapour_compression_cycle.build_coolprop_abstract_state
+
+    def counting(value):
+        built.append(value)
+        return real(value)
+
+    monkeypatch.setattr(
+        vapour_compression_cycle, "build_coolprop_abstract_state", counting
+    )
+
+    _solve(cycle, CASES[1][2], "Ammonia")
+
+    assert len(built) <= 1
+
+
 @pytest.mark.parametrize(("refrigerant", "first", "second"), CASES)
 def test_a_cycle_solves_as_a_fresh_one_after_another_point(refrigerant, first, second):
     reused = _solve(
