@@ -26,6 +26,11 @@ Heat pumps and refrigeration
   solve of the sample cases' default searches, no longer scans its
   heat-engine share. The default ``carnot_heat_pump()`` on ``basic_pinch``
   takes 19 s (25 s before this change); results are unchanged.
+- A vapour compression cycle flashes all its states on one CoolProp state
+  instead of building one per flash, and a compressor's fluid family is read
+  once per fluid. The default ``vapour_compression_heat_pump()`` on
+  ``basic_pinch`` with heat at the electricity price takes 48 s (92 s before
+  this change); results are unchanged.
 
 0.11.0 (2026-12-10)
 -------------------

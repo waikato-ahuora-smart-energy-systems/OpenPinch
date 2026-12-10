@@ -28,6 +28,56 @@ _SATURATION_QUALITY_TOL = 1e-9
 __all__ = ["VapourCompressionCycle"]
 
 
+class _FluidPoint:
+    """The properties of one fluid state, read as it was set.
+
+    A cycle flashes every state on its one CoolProp state in turn, so a point
+    keeps what it needs: building a CoolProp state per flash was a quarter of
+    a vapour compression search. The fluid's constants come from that state.
+    """
+
+    __slots__ = ("_T", "_p", "_h", "_s", "_rho", "_Q", "_fluid")
+
+    def __init__(self, state) -> None:
+        self._T = state.T()
+        self._p = state.p()
+        self._h = state.hmass()
+        self._s = state.smass()
+        self._rho = state.rhomass()
+        self._Q = state.Q()
+        self._fluid = state
+
+    def T(self) -> float:
+        return self._T
+
+    def p(self) -> float:
+        return self._p
+
+    def hmass(self) -> float:
+        return self._h
+
+    def smass(self) -> float:
+        return self._s
+
+    def rhomass(self) -> float:
+        return self._rho
+
+    def Q(self) -> float:
+        return self._Q
+
+    def T_critical(self) -> float:
+        return self._fluid.T_critical()
+
+    def p_critical(self) -> float:
+        return self._fluid.p_critical()
+
+    def rhomass_critical(self) -> float:
+        return self._fluid.rhomass_critical()
+
+    def fluid_names(self) -> list[str]:
+        return self._fluid.fluid_names()
+
+
 # More IHX in a re-solve only moves the applied subcooling this little, by rounding.
 SUBCOOLING_SETTLED_K = 1e-6
 
@@ -82,6 +132,9 @@ class VapourCompressionCycle:
         self._solved: bool = False
 
         self._state = None
+        # The one CoolProp state every flash of the cycle's refrigerant uses.
+        self._flash_state = None
+        self._flash_spec = None
         self._w_net: Optional[float] = None
         self._q_cond: Optional[float] = None
         self._Q_cond: Optional[float] = None
@@ -109,6 +162,17 @@ class VapourCompressionCycle:
     def _get_fluid_state(value: str | Any):
         """Build a CoolProp abstract state from a refrigerant spec."""
         return build_coolprop_abstract_state(value)
+
+    def _flash(self):
+        """The cycle's CoolProp state for its refrigerant, built once.
+
+        Each flash updates it in turn: a flash depends only on its inputs, and
+        a state a caller keeps is a ``_FluidPoint`` of what it read.
+        """
+        if self._flash_state is None or self._flash_spec != self._refrigerant:
+            self._flash_state = self._get_fluid_state(self._refrigerant)
+            self._flash_spec = self._refrigerant
+        return self._flash_state
 
     @property
     def system(self) -> dict[str, str]:
@@ -422,7 +486,7 @@ class VapourCompressionCycle:
         T: float,
         Q: float = None,
     ):
-        s = self._get_fluid_state(self._refrigerant)
+        s = self._flash()
         if (T > self._t_crit - 1) or (Q is None):
             s.update(CoolProp.DmassT_INPUTS, self._d_crit, T)
         else:
@@ -436,12 +500,12 @@ class VapourCompressionCycle:
         *,
         phase: str = 1.0,
     ) -> CoolProp.AbstractState:
-        s = self._get_fluid_state(self._refrigerant)
+        s = self._flash()
         try:
             s.update(CoolProp.PT_INPUTS, P, T)
         except ValueError:
             s.update(CoolProp.PQ_INPUTS, P, phase)  # Close to saturated liquid/vapour
-        return s
+        return _FluidPoint(s)
 
     def _solve_single_phase_state_from_pressure_target(
         self,
@@ -459,7 +523,7 @@ class VapourCompressionCycle:
         T_high = max(T_high, T_low + 1.0)
 
         def residual(T: float) -> float:
-            state = self._get_fluid_state(self._refrigerant)
+            state = self._flash()
             state.update(CoolProp.PT_INPUTS, P, T)
             return getattr(state, property_name)() - target
 
@@ -497,9 +561,9 @@ class VapourCompressionCycle:
         P: float,
         Q: float,
     ) -> CoolProp.AbstractState:
-        s = self._get_fluid_state(self._refrigerant)
+        s = self._flash()
         s.update(CoolProp.PQ_INPUTS, P, Q)
-        return s
+        return _FluidPoint(s)
 
     def _isobar_points(
         self,
@@ -516,7 +580,7 @@ class VapourCompressionCycle:
         on the same isobar. Segment ends keep their exact enthalpies so that
         adjacent profile blocks still share their boundary point.
         """
-        if len(self._get_fluid_state(self._refrigerant).fluid_names()) == 1:
+        if len(self._flash().fluid_names()) == 1:
             return [
                 [h, float(self._compute_state_from_pressure_enthalpy(P=P, h=h).T())]
                 for h in np.linspace(h_start, h_end, num)
@@ -595,7 +659,7 @@ class VapourCompressionCycle:
         P_out: float,
         suction: CoolProp.AbstractState | None = None,
     ) -> CoolProp.AbstractState:
-        s = self._get_fluid_state(self._refrigerant)
+        s = self._flash()
         try:
             s.update(CoolProp.PSmass_INPUTS, P_out, s_in)
         except ValueError:
@@ -624,10 +688,10 @@ class VapourCompressionCycle:
         P: float,
         h: float,
     ):
-        s = self._get_fluid_state(self._refrigerant)
+        s = self._flash()
         try:
             s.update(CoolProp.HmassP_INPUTS, h, P)
-            return s
+            return _FluidPoint(s)
         except ValueError:
             sat_liquid = self._compute_state_from_pressure_quality(P, 0.0)
             sat_vapour = self._compute_state_from_pressure_quality(P, 1.0)
@@ -1153,8 +1217,7 @@ class VapourCompressionCycle:
         max_discharge = (
             limits.max_discharge_pressure_co2
             if limits.max_discharge_pressure_co2 is not None
-            and self._get_fluid_state(self._refrigerant).fluid_names()
-            == ["CarbonDioxide"]
+            and self._flash().fluid_names() == ["CarbonDioxide"]
             else limits.max_discharge_pressure
         )
         if max_discharge is not None:
