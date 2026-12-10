@@ -386,7 +386,8 @@ class CascadeCarnotCycle:
             eta_ii_he_carnot=eta_ii_he_carnot,
         )
 
-        if np.any(~is_hp):
+        # With no heat-engine or recovery duty the share multiplies nothing.
+        if self._Q_cond_he.any() or self._Q_evap_he.any():
             share = self._least_work_share(
                 is_hp=is_hp,
                 Q_cond=Q_cond,

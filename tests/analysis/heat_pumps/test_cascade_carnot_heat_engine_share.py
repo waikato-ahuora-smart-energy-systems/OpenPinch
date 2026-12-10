@@ -82,6 +82,28 @@ def _scanned_least_work(state) -> float:
     return float(min(work(x) for x in np.concatenate((coarse, fine))))
 
 
+def test_a_cycle_with_no_heat_engine_duty_scans_no_share(monkeypatch):
+    # The 120 degC evaporator could feed the 80 degC condenser, but it has
+    # nothing to give, so no pair takes heat-engine or recovery duty and the
+    # share multiplies nothing. Every solve of a default search was so.
+    def refused(*_args, **_kwargs):
+        raise AssertionError("the share was scanned")
+
+    monkeypatch.setattr(CascadeCarnotCycle, "_net_work_at_shares", refused)
+    state = dict(
+        T_cond=np.array([80.0]),
+        T_evap=np.array([120.0, 20.0]),
+        Q_cond=np.array([100.0]),
+        Q_evap=np.array([0.0, 100.0]),
+        eta_he=0.3,
+    )
+
+    cycle = _solve(state)
+
+    assert cycle.solved
+    assert not cycle.Q_cond_he.any() and not cycle.Q_evap_he.any()
+
+
 def test_the_share_is_found_without_a_scalar_minimiser(monkeypatch):
     # scipy's bounded minimiser took about 25 calls a solve and two fifths
     # of a default Carnot search; the work is cheap to scan as arrays.
