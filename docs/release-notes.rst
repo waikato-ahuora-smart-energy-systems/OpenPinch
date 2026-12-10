@@ -4,6 +4,9 @@ Pre-Release Notes
 Unreleased
 ----------
 
+0.11.0 (2026-12-10)
+-------------------
+
 Heat exchanger network synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
