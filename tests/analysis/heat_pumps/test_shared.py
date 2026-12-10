@@ -482,6 +482,37 @@ def test_carnot_debug_plot_uses_unmodified_background_profiles(monkeypatch):
     assert result.artifacts.debug_figure == "figure"
 
 
+def test_a_carnot_search_evaluation_builds_no_streams(monkeypatch):
+    # The search scores tens of thousands of candidates; building a domain
+    # stream for each level was half of each evaluation's time.
+    args = _base_args()
+    built = []
+    real = hp_streams.Stream
+
+    def counting(*stream_args, **kwargs):
+        built.append(kwargs.get("name"))
+        return real(*stream_args, **kwargs)
+
+    monkeypatch.setattr(hp_streams, "Stream", counting)
+
+    hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+        artifact_mode=hp_shared.HPREvaluationMode.SEARCH,
+    )
+
+    assert built == []
+
+
 def test_vapour_debug_plot_uses_the_background_profiles(monkeypatch):
     args = _base_args()
     seen = {}

@@ -16,7 +16,7 @@ from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
 from ...domain.problem_table_intervals import canonical_temperature_values
 from ...domain.problem_table_types import ProblemTableUpdateKwargs
-from ...domain.stream_collection import StreamCollection
+from ...domain.stream_collection import StreamCollection, StreamCollectionNumericView
 from ..numerics import (
     linear_interpolation,
 )
@@ -24,6 +24,7 @@ from .grand_composite import get_additional_GCCs
 
 __all__ = [
     "get_process_heat_cascade",
+    "get_process_heat_cascade_from_views",
     "get_utility_heat_cascade",
     "create_problem_table_with_t_int",
     "problem_table_algorithm",
@@ -94,6 +95,29 @@ def get_process_heat_cascade(
     if is_full_analysis:
         get_additional_GCCs(pt, is_process_stream=True)
 
+    return pt
+
+
+def get_process_heat_cascade_from_views(
+    hot: StreamCollectionNumericView,
+    cold: StreamCollectionNumericView,
+) -> ProblemTable:
+    """``get_process_heat_cascade`` at shifted temperatures, on numeric views
+    of the hot and cold streams: for a caller that holds arrays, not streams."""
+    pt = ProblemTable(
+        {
+            ProblemTableLabel.T: canonical_temperature_values(
+                np.concatenate(
+                    (hot.t_min_star, hot.t_max_star, cold.t_min_star, cold.t_max_star)
+                )
+            )
+        }
+    )
+    if len(pt) == 0:
+        return pt
+    problem_table_algorithm(pt=pt, hot_streams=hot, cold_streams=cold)
+    if get_heat_recovery_target_from_pt(pt) > tol:
+        _insert_temperature_interval_into_pt_at_constant_h(pt)
     return pt
 
 
@@ -384,19 +408,23 @@ def _sum_mcp_between_temperature_boundaries(
     *,
     interval_tolerance: float = INTERVAL_SPAN_TOL,
 ) -> tuple[list[float], list[float]]:
-    """Vectorized CP and rCP summation across temperature intervals."""
-    return_lists = not isinstance(streams, StreamCollection)
+    """Vectorized CP and rCP summation across temperature intervals.
+
+    ``streams`` may also be a collection's numeric view."""
+    is_view = isinstance(streams, StreamCollectionNumericView)
+    return_lists = not is_view and not isinstance(streams, StreamCollection)
     temperatures = np.asarray(temperatures, dtype=float)
     if temperatures.size == 0:
         return [], []
-    if len(streams) == 0 or temperatures.size == 1:
+    count = streams.cp.size if is_view else len(streams)
+    if count == 0 or temperatures.size == 1:
         zeros = np.zeros(temperatures.size, dtype=float)
         return (zeros.tolist(), zeros.tolist()) if return_lists else (zeros, zeros)
 
     if return_lists:
         streams = StreamCollection(list(streams))
 
-    numeric = streams.segment_numeric_view(idx)
+    numeric = streams if is_view else streams.segment_numeric_view(idx)
     t_min = numeric.t_min_star if is_shifted else numeric.t_min
     t_max = numeric.t_max_star if is_shifted else numeric.t_max
     active_streams = numeric.active & np.isfinite(t_min) & np.isfinite(t_max)

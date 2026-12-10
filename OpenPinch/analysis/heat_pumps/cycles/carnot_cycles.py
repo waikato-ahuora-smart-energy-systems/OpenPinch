@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any, Tuple
 
 import numpy as np
-from scipy.optimize import minimize_scalar
 
 from ....domain.configuration import tol
 from ....domain.stream_collection import StreamCollection
@@ -19,6 +18,17 @@ from ..common.shared import (
 from ..common.streams import get_carnot_hpr_cycle_streams
 
 __all__ = ["CascadeCarnotCycle", "ParallelCarnotCycles"]
+
+
+def _entropic_means(T: np.ndarray, Q: np.ndarray) -> np.ndarray:
+    """``compute_entropic_mean_temperature`` of ``T`` (degC) for each row of
+    duties ``Q``, in K."""
+    if T.var() < tol:
+        return np.full(Q.shape[0], T[0] + 273.15)
+    S = (Q / (T + 273.15)).sum(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mean = Q.sum(axis=1) / S
+    return np.where(S > 0, mean, T.mean() + 273.15)
 
 
 class ParallelCarnotCycles:
@@ -377,21 +387,14 @@ class CascadeCarnotCycle:
         )
 
         if np.any(~is_hp):
-
-            def fun(x: float) -> float:
-                Qc_hpr, Qe_hpr = self._get_heat_pump_duty(
-                    is_on=is_hp,
-                    Qc_pool=Q_cond - self._Q_cond_he * x,
-                    Qe_pool=Q_evap - self._Q_evap_he * x,
-                    eta_ii_hpr_carnot=eta_ii_hpr_carnot,
-                )
-                w_he = (self._Q_evap_he.sum() - self._Q_cond_he.sum()) * x
-                w_hpr = Qc_hpr.sum() - Qe_hpr.sum()
-                return w_hpr - w_he
-
-            res = minimize_scalar(fun=fun, bounds=(0, 1), method="bounded")
-            self._Q_cond_he *= res.x
-            self._Q_evap_he *= res.x
+            share = self._least_work_share(
+                is_hp=is_hp,
+                Q_cond=Q_cond,
+                Q_evap=Q_evap,
+                eta_ii_hpr_carnot=eta_ii_hpr_carnot,
+            )
+            self._Q_cond_he *= share
+            self._Q_evap_he *= share
 
         Qc_hpr, Qe_hpr = self._get_heat_pump_duty(
             is_on=is_hp,
@@ -419,6 +422,20 @@ class CascadeCarnotCycle:
             self._T_cond, self._Q_cond, self._T_evap, self._Q_evap
         )
         return self.work
+
+    def move_idle_levels(self, *, T_cond: np.ndarray, T_evap: np.ndarray) -> None:
+        """Move the solved cycle's levels to ``T_cond`` and ``T_evap``, for
+        levels the cycle gives no duty wherever they are: every duty and the
+        work stand, and the stage lifts and second-law check follow the move.
+        """
+        self._T_cond, self._T_evap = T_cond, T_evap
+        self._penalty = self._stage_lift_violations(
+            float(getattr(self._args, "min_stage_lift", 0.0) or 0.0),
+            getattr(self._args, "max_carnot_lift", None),
+        )
+        self._solved = self._solved and satisfies_second_law(
+            self._T_cond, self._Q_cond, self._T_evap, self._Q_evap
+        )
 
     def _stage_lift_violations(
         self, min_lift: float, max_lift: float | None = None
@@ -452,6 +469,65 @@ class CascadeCarnotCycle:
             self._lift_excess = float(excess.sum())
             return carried * violation + excess
         return carried * violation
+
+    def _least_work_share(
+        self,
+        *,
+        is_hp: np.ndarray,
+        Q_cond: np.ndarray,
+        Q_evap: np.ndarray,
+        eta_ii_hpr_carnot: float,
+    ) -> float:
+        """The share of the heat-engine and recovery duty with the least net
+        work, the heat pumps taking what is left of the pools.
+
+        The work is scanned at 101 shares, then three more times at 101
+        shares between the best one's neighbours (to about 4e-6). It can have
+        a kink at its least, and is often flat; of equal least works the
+        largest share is taken.
+        """
+        low, high = 0.0, 1.0
+        for _ in range(4):
+            shares = np.linspace(low, high, 101)
+            work = self._net_work_at_shares(
+                shares,
+                is_hp=is_hp,
+                Q_cond=Q_cond,
+                Q_evap=Q_evap,
+                eta_ii_hpr_carnot=eta_ii_hpr_carnot,
+            )
+            tie = 1e-12 * max(1.0, float(np.abs(work).max()))
+            best = int(np.flatnonzero(work <= work.min() + tie)[-1])
+            low, high = shares[max(best - 1, 0)], shares[min(best + 1, 100)]
+        return float(shares[best])
+
+    def _net_work_at_shares(
+        self,
+        shares: np.ndarray,
+        *,
+        is_hp: np.ndarray,
+        Q_cond: np.ndarray,
+        Q_evap: np.ndarray,
+        eta_ii_hpr_carnot: float,
+    ) -> np.ndarray:
+        """``_get_heat_pump_duty``'s work less the heat engines' at each share."""
+        w_he = (self._Q_evap_he.sum() - self._Q_cond_he.sum()) * shares
+        w_hpr = np.zeros_like(shares)
+        if np.any(is_hp) and 0.0 < eta_ii_hpr_carnot <= 1.0:
+            i_c, i_e = self._get_unique_idx(is_hp)
+            Qc = Q_cond[i_c] - np.outer(shares, self._Q_cond_he[i_c])
+            Qe = Q_evap[i_e] - np.outer(shares, self._Q_evap_he[i_e])
+            Qc_sum, Qe_sum = Qc.sum(axis=1), Qe.sum(axis=1)
+            T_h = _entropic_means(self._T_cond[i_c], Qc)
+            T_l = _entropic_means(self._T_evap[i_e], Qe)
+            on = (Qc_sum * Qe_sum > tol) & (T_h > T_l)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                cop = np.asarray(
+                    calc_carnot_heat_pump_cop(T_h, T_l, eta_ii_hpr_carnot), float
+                )
+                Qe_used = np.minimum(Qe_sum, Qc_sum * (cop - 1.0) / cop)
+                w_hpr = np.where(on, Qe_used / (cop - 1.0), 0.0)
+        return w_hpr - w_he
 
     def _get_unique_idx(self, is_on: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         i_c, i_e = np.nonzero(is_on)

@@ -161,37 +161,6 @@ def test_cascade_carnot_cycle_returns_entropic_mean_cop():
     assert cycle.Q_evap.sum() == pytest.approx(cycle.Q_cond.sum() - cycle.w_hpr)
 
 
-def test_cascade_carnot_heat_engine_split_uses_bounded_scalar_minimiser(
-    monkeypatch,
-):
-    calls = {}
-
-    def fake_minimize_scalar(*, fun, bounds, method):
-        calls["bounds"] = bounds
-        calls["method"] = method
-        return SimpleNamespace(x=0.5)
-
-    monkeypatch.setattr(hp_carnot_cycles, "minimize_scalar", fake_minimize_scalar)
-    args, _, _ = _build_cascade_carnot_profiles(
-        T_cond=np.array([80.0]),
-        Q_cond=np.array([60.0]),
-        T_evap=np.array([120.0]),
-        Q_evap=np.array([80.0]),
-        eta_hp=0.5,
-        eta_he=0.5,
-    )
-
-    _solve_cascade_carnot_cycle(
-        T_cond=np.array([80.0]),
-        Q_cond=np.array([60.0]),
-        T_evap=np.array([120.0]),
-        Q_evap=np.array([80.0]),
-        args=args,
-    )
-
-    assert calls == {"bounds": (0, 1), "method": "bounded"}
-
-
 def test_cascade_carnot_cycle_positive_lift_scales_evaporator_side():
     T_cond = np.array([80.0])
     Q_cond = np.array([200.0])
