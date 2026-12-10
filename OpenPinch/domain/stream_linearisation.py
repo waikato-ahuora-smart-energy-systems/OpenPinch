@@ -179,7 +179,8 @@ def _crowded_breakpoints(owned: np.ndarray, temperatures: np.ndarray) -> list[in
     crowded: list[int] = []
     for start, end in zip(corners[:-1], corners[1:]):
         span = abs(temperatures[end] - temperatures[start])
-        if end - start > 1 and span < (end - start) * MIN_SEGMENT_SPAN:
+        # The same rounding allowance a segment's own span check gives.
+        if end - start > 1 and span < (end - start) * MIN_SEGMENT_SPAN * (1 - 1e-9):
             crowded.extend(range(start + 1, end))
     return crowded
 

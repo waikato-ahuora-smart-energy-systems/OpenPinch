@@ -997,6 +997,20 @@ def test_profile_alignment_drops_the_breakpoint_that_moves_its_profile_least():
     assert [60.0, 95.0] in second.tolist()
 
 
+def test_profile_alignment_keeps_a_breakpoint_a_piece_holds_to_rounding():
+    # 100 - 99.998 is 0.001999999999995 K: rounding, not a piece too narrow
+    # for two segments, so the second period keeps its kink.
+    first, second = align_temperature_heat_profiles(
+        [
+            [[0.0, 100.0], [100.0, 99.998]],
+            [[0.0, 110.0], [50.0, 105.0], [100.0, 80.0]],
+        ]
+    )
+
+    assert [50.0, 105.0] in second.tolist()
+    assert np.all(np.abs(np.diff(first[:, 1])) >= MIN_SEGMENT_SPAN * (1 - 1e-9))
+
+
 def test_profile_alignment_leaves_a_single_profile_unchanged():
     profile = np.asarray([[0.0, 200.0], [1.0 / 3.0, 175.0], [100.0, 100.0]])
 
