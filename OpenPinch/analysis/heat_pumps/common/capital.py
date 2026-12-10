@@ -16,6 +16,7 @@ ammonia heat pump, costs the IEA HPT Annex 68 level for 1 MW.
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -112,7 +113,9 @@ class MachineComponents:
     exchanger_areas: tuple[float, ...] = ()
 
 
+@functools.lru_cache(maxsize=None)
 def _family(fluid: str) -> str:
+    """The compressor family of a fluid spec, read once per spec."""
     try:
         names = build_coolprop_abstract_state(fluid).fluid_names()
     except ValueError:
