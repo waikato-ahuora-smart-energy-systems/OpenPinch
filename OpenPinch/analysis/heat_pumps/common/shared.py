@@ -400,7 +400,12 @@ def evaluate_carnot_hpr_result(
     The search cascades the machine's levels as arrays; only the final
     result builds them as streams, which took half of each evaluation.
     """
-    if artifact_mode is HPREvaluationMode.SEARCH:
+    # A level of no span is widened by the stream itself (see
+    # complete_core_state), so the search builds streams for it too.
+    if (
+        artifact_mode is HPREvaluationMode.SEARCH
+        and abs(float(getattr(args, "dt_phase_change", 1.0))) > 1e-12
+    ):
         hpr_streams = None
         condensers, evaporators = _streams.get_carnot_hpr_cycle_views(
             state.T_cond, Q_cond_total, state.T_evap, Q_evap_total, args

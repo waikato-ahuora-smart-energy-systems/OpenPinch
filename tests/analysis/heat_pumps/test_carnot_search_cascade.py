@@ -65,6 +65,45 @@ def _scored_candidates(monkeypatch, case: str, method: str, options: dict) -> li
     return calls
 
 
+def test_a_level_with_no_phase_change_span_scores_alike():
+    # THERMAL_DT_PHASE_CHANGE may be 0: a stream then widens itself to
+    # 0.01 K, so the search must not cascade a level of no span.
+    from OpenPinch.analysis.heat_pumps.common import shared
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
+
+    from .helpers import _base_args
+
+    kwargs = dict(
+        args=_base_args(dt_phase_change=0.0),
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    search = shared.evaluate_carnot_hpr_result(
+        **kwargs, artifact_mode=HPREvaluationMode.SEARCH
+    )
+    final = shared.evaluate_carnot_hpr_result(
+        **kwargs, artifact_mode=HPREvaluationMode.FINAL
+    )
+
+    for field in FIELDS:
+        np.testing.assert_allclose(
+            float(getattr(search, field)),
+            float(getattr(final, field)),
+            rtol=1e-9,
+            atol=1e-6,
+            err_msg=field,
+        )
+
+
 @pytest.mark.parametrize(("case", "method", "options"), CASES)
 def test_search_and_final_evaluations_agree(monkeypatch, case, method, options):
     calls = _scored_candidates(monkeypatch, case, method, options)
