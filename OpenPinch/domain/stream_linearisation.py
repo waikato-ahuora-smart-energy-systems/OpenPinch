@@ -93,7 +93,9 @@ def align_temperature_heat_profiles(profiles) -> tuple[np.ndarray, ...]:
     breakpoint that is not a period's own slides along that period's straight
     piece as far as needed for each segment to span at least
     ``MIN_SEGMENT_SPAN``, so periods breaking a hair apart do not leave a
-    segment a stream refuses.
+    segment a stream refuses. Where a piece is too narrow for the segments cut
+    into it, the breakpoint whose removal moves its own periods' profiles
+    least is dropped, until every piece holds its segments.
     """
     prepared: list[tuple[np.ndarray, np.ndarray]] = []
     breakpoints: list[np.ndarray] = []
@@ -128,16 +130,70 @@ def align_temperature_heat_profiles(profiles) -> tuple[np.ndarray, ...]:
             kept.append(fraction)
     kept[-1] = 1.0
     union = np.asarray(kept)
-    aligned = []
-    for points, fractions in prepared:
-        temperatures = np.interp(union, fractions, points[:, 1])
-        positions = _spread_free_breakpoints(
-            union, _owned_breakpoints(union, fractions), temperatures
+    owned = [_owned_breakpoints(union, fractions) for _points, fractions in prepared]
+    while True:
+        temperatures = [
+            _corner_interp(union, own, fractions, points[:, 1])
+            for (points, fractions), own in zip(prepared, owned)
+        ]
+        crowded = [
+            index
+            for own, period_temperatures in zip(owned, temperatures)
+            for index in _crowded_breakpoints(own, period_temperatures)
+        ]
+        if not crowded:
+            break
+        # A straight piece too narrow for the segments cut into it: drop the
+        # breakpoint whose removal moves its own periods' profiles least.
+        drop = min(
+            crowded,
+            key=lambda index: _drop_cost(index, union, owned, temperatures),
         )
+        union = np.delete(union, drop)
+        owned = [np.delete(own, drop) for own in owned]
+    aligned = []
+    for (points, fractions), own, period_temperatures in zip(
+        prepared, owned, temperatures
+    ):
+        positions = _spread_free_breakpoints(union, own, period_temperatures)
+        # Heat is linear in the duty fraction along the whole profile.
         heat = np.interp(positions, fractions, points[:, 0])
-        temperature = np.interp(positions, fractions, points[:, 1])
+        temperature = np.interp(positions, union[own], period_temperatures[own])
         aligned.append(np.column_stack((heat, temperature)))
     return tuple(aligned)
+
+
+def _corner_interp(
+    union: np.ndarray, owned: np.ndarray, fractions: np.ndarray, values: np.ndarray
+) -> np.ndarray:
+    """A profile's values at the union, straight between its kept own breakpoints."""
+    corners = union[owned]
+    return np.interp(union, corners, np.interp(corners, fractions, values))
+
+
+def _crowded_breakpoints(owned: np.ndarray, temperatures: np.ndarray) -> list[int]:
+    """Free breakpoints on a straight piece too narrow for its segments."""
+    from .configuration import MIN_SEGMENT_SPAN
+
+    corners = np.flatnonzero(owned)
+    crowded: list[int] = []
+    for start, end in zip(corners[:-1], corners[1:]):
+        span = abs(temperatures[end] - temperatures[start])
+        if end - start > 1 and span < (end - start) * MIN_SEGMENT_SPAN:
+            crowded.extend(range(start + 1, end))
+    return crowded
+
+
+def _drop_cost(index: int, union, owned, temperatures) -> float:
+    """How far dropping a breakpoint moves the profiles it belongs to, in K."""
+    cost = 0.0
+    for own, period_temperatures in zip(owned, temperatures):
+        if own[index]:
+            rest = own.copy()
+            rest[index] = False
+            chord = np.interp(union[index], union[rest], period_temperatures[rest])
+            cost = max(cost, abs(period_temperatures[index] - chord))
+    return cost
 
 
 def _owned_breakpoints(union: np.ndarray, fractions: np.ndarray) -> np.ndarray:
@@ -166,7 +222,7 @@ def _spread_free_breakpoints(
     for start, end in zip(corners[:-1], corners[1:]):
         pieces = end - start
         span = abs(temperatures[end] - temperatures[start])
-        if pieces == 1 or span == 0.0:
+        if pieces == 1:
             continue
         step = MIN_SEGMENT_SPAN / span
         width = union[end] - union[start]

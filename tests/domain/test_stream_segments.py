@@ -978,6 +978,25 @@ def test_profile_alignment_holds_every_segment_to_the_minimum_span():
         )
 
 
+def test_profile_alignment_drops_the_breakpoint_that_moves_its_profile_least():
+    # The first period's last piece spans 0.0025 K, too little for the three
+    # segments the other periods' breakpoints cut it into. Dropping the third
+    # period's breakpoint moves that profile 0.0005 K; dropping the second's
+    # would move it 7 K.
+    first, second, third = align_temperature_heat_profiles(
+        [
+            [[0.0, 100.0], [50.0, 90.0], [100.0, 89.9975]],
+            [[0.0, 100.0], [60.0, 95.0], [100.0, 80.0]],
+            [[0.0, 100.0], [80.0, 90.0005], [100.0, 87.5]],
+        ]
+    )
+
+    for points in (first, second, third):
+        assert len(points) == 4
+        assert np.all(np.abs(np.diff(points[:, 1])) >= MIN_SEGMENT_SPAN * (1 - 1e-9))
+    assert [60.0, 95.0] in second.tolist()
+
+
 def test_profile_alignment_leaves_a_single_profile_unchanged():
     profile = np.asarray([[0.0, 200.0], [1.0 / 3.0, 175.0], [100.0, 100.0]])
 
