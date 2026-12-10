@@ -18,7 +18,7 @@ from ....contracts.hpr import HPREvaluationMode
 from ....domain.configuration import tol as _tol
 from ....domain.enums import ProblemTableLabel
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
-from ....domain.stream_collection import StreamCollection
+from ....domain.stream_collection import StreamCollection, StreamCollectionNumericView
 from ....domain.value import Value
 from ..cycles.limits import CycleLimits
 from ..optimisation_adapter import (
@@ -344,15 +344,21 @@ def _cascade_air_duties(
     """Cascade the streams and let air, then any cooling water, cover what they can.
 
     On a utility background, the narrow steps of ``T_background`` are utility bands.
+    The streams are collections, or their numeric views (both sides views).
     """
-    if not len(hot_streams) and not len(cold_streams):
-        return CascadeWithAir(0.0, 0.0, 0.0, 0.0)
-    pt = _cascade.get_process_heat_cascade(
-        hot_streams=hot_streams,
-        cold_streams=cold_streams,
-        is_shifted=True,
-        period_idx=args.period_idx,
-    )
+    if isinstance(hot_streams, StreamCollectionNumericView):
+        if not hot_streams.cp.size and not cold_streams.cp.size:
+            return CascadeWithAir(0.0, 0.0, 0.0, 0.0)
+        pt = _cascade.get_process_heat_cascade_from_views(hot_streams, cold_streams)
+    else:
+        if not len(hot_streams) and not len(cold_streams):
+            return CascadeWithAir(0.0, 0.0, 0.0, 0.0)
+        pt = _cascade.get_process_heat_cascade(
+            hot_streams=hot_streams,
+            cold_streams=cold_streams,
+            is_shifted=True,
+            period_idx=args.period_idx,
+        )
     return cascade_with_air(
         np.asarray(pt[ProblemTableLabel.T], dtype=float),
         np.asarray(pt[ProblemTableLabel.H_NET], dtype=float),
@@ -389,28 +395,44 @@ def evaluate_carnot_hpr_result(
     debug: bool = False,
     artifact_mode: HPREvaluationMode = HPREvaluationMode.FINAL,
 ) -> HPRBackendResult:
-    """Shared Carnot-family accounting, plotting, and result assembly."""
-    hpr_streams = _streams.get_carnot_hpr_cycle_streams(
-        state.T_cond,
-        Q_cond_total,
-        state.T_evap,
-        Q_evap_total,
-        args,
-    )
+    """Shared Carnot-family accounting, plotting, and result assembly.
+
+    The search cascades the machine's levels as arrays; only the final
+    result builds them as streams, which took half of each evaluation.
+    """
+    if artifact_mode is HPREvaluationMode.SEARCH:
+        hpr_streams = None
+        condensers, evaporators = _streams.get_carnot_hpr_cycle_views(
+            state.T_cond, Q_cond_total, state.T_evap, Q_evap_total, args
+        )
+        background_cold = args.bckgrd_cold_streams.segment_numeric_view(args.period_idx)
+        background_hot = args.bckgrd_hot_streams.segment_numeric_view(args.period_idx)
+    else:
+        hpr_streams = _streams.get_carnot_hpr_cycle_streams(
+            state.T_cond,
+            Q_cond_total,
+            state.T_evap,
+            Q_evap_total,
+            args,
+        )
+        condensers = hpr_streams.get_hot_utility_streams()
+        evaporators = hpr_streams.get_cold_utility_streams()
+        background_cold = args.bckgrd_cold_streams
+        background_hot = args.bckgrd_hot_streams
     # Air beside the process (warming a cold process stream, cooling a hot
     # one) stands off it by its own contribution; air beside the machine
     # (taking condenser heat, feeding an evaporator) by both (review of #607).
     cond = _cascade_air_duties(
-        hpr_streams.get_hot_utility_streams(),
-        args.bckgrd_cold_streams,
+        condensers,
+        background_cold,
         args,
         _process_air_source_temperature(args),
         _ambient_sink_temperature(args),
         T_background=args.T_cold,
     )
     evap = _cascade_air_duties(
-        args.bckgrd_hot_streams,
-        hpr_streams.get_cold_utility_streams(),
+        background_hot,
+        evaporators,
         args,
         _ambient_source_temperature(args),
         _process_air_sink_temperature(args),
