@@ -3,16 +3,16 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import OpenPinch.analysis.heat_pumps.common._shared.plotting as hp_plotting
-import OpenPinch.analysis.heat_pumps.common._shared.streams as hp_streams
+import OpenPinch.analysis.heat_pumps.common.plotting as hp_plotting
+import OpenPinch.analysis.heat_pumps.common.streams as hp_streams
 import OpenPinch.analysis.heat_pumps.service as hp
 from OpenPinch.analysis.graphs.service import _create_graph_set
-from OpenPinch.analysis.heat_pumps.common.load_selection import (
-    resolve_hpr_target_load,
-)
-from OpenPinch.contracts.hpr import (
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     HPRBackendResult,
     HPRThermoArtifacts,
+)
+from OpenPinch.analysis.heat_pumps.common.load_selection import (
+    resolve_hpr_target_load,
 )
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import (
@@ -986,8 +986,12 @@ def test_hpr_residual_utility_summary_retargets_direct_utilities():
 
     assert summary["hot_utility_target"] == pytest.approx(25.0)
     assert summary["cold_utility_target"] == pytest.approx(20.0)
-    assert summary["heat_recovery_target"] == pytest.approx(20.0)
-    assert summary["degree_of_int"] == pytest.approx(0.4)
+    # The process's own heat recovery, which a machine on its utilities
+    # leaves as it is: the fall in cold utility counts the machine's work
+    # and air too, and took the degree of integration past 1 (review
+    # finding 75, G-HPT-7).
+    assert summary["heat_recovery_target"] == pytest.approx(10.0)
+    assert summary["degree_of_int"] == pytest.approx(0.2)
     assert summary["hot_pinch"] == pytest.approx(80.0)
     assert summary["cold_pinch"] == pytest.approx(60.0)
     assert float(summary["hot_utilities"][0].heat_flow[0]) == pytest.approx(25.0)
@@ -1028,7 +1032,8 @@ def test_hpr_residual_utility_summary_removes_direct_hpr_pockets():
 
     assert summary["hot_utility_target"] == pytest.approx(10.0)
     assert summary["cold_utility_target"] == pytest.approx(0.0)
-    assert summary["heat_recovery_target"] == pytest.approx(40.0)
+    # The process's own heat recovery (G-HPT-7), not the fall in utility.
+    assert summary["heat_recovery_target"] == pytest.approx(10.0)
     assert float(summary["hot_utilities"][0].heat_flow[0]) == pytest.approx(10.0)
 
 
@@ -1062,8 +1067,9 @@ def test_hpr_residual_utility_summary_retargets_indirect_utilities():
 
     assert summary["hot_utility_target"] == pytest.approx(25.0)
     assert summary["cold_utility_target"] == pytest.approx(20.0)
-    assert summary["heat_recovery_target"] == pytest.approx(25.0)
-    assert summary["degree_of_int"] == pytest.approx(0.5)
+    # The process's own heat recovery (G-HPT-7), not the fall in utility.
+    assert summary["heat_recovery_target"] == pytest.approx(10.0)
+    assert summary["degree_of_int"] == pytest.approx(0.2)
     assert summary["hot_pinch"] == pytest.approx(80.0)
     assert summary["cold_pinch"] == pytest.approx(60.0)
     assert float(summary["hot_utilities"][0].heat_flow[0]) == pytest.approx(25.0)

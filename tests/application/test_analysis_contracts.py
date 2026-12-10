@@ -130,13 +130,13 @@ def test_load_kinks_result_has_family_report_adapter():
 
 def test_catalog_workspace_period_adapters_and_docs_remain_consistent():
     from OpenPinch.application._problem.accessors.target import (
-        _AllPeriodsTargetAccessor,
+        AllPeriodsTargetAccessor,
     )
     from OpenPinch.application._problem.targeting.catalog import METHOD_CATALOG
     from OpenPinch.application.workspace import (
-        _CaseBatchAllPeriodsTargetAccessor,
-        _CaseBatchDesignAccessor,
-        _CaseBatchTargetAccessor,
+        CaseBatchAllPeriodsTargetAccessor,
+        CaseBatchDesignAccessor,
+        CaseBatchTargetAccessor,
     )
     from OpenPinch.domain.configuration_fields import USER_CONFIG_FIELD_SPECS
     from OpenPinch.presentation.reporting.adapters import RESULT_ADAPTERS
@@ -155,22 +155,25 @@ def test_catalog_workspace_period_adapters_and_docs_remain_consistent():
     designs = {
         name.split(".")[1] for name in METHOD_CATALOG if name.startswith("design.")
     }
-    # hpr_cycles describes the cycle registry, not a case or a period.
-    assert names(_CaseBatchTargetAccessor) == targets - {
+    # hpr_cycles describes the cycle registry, not a case or a period;
+    # cogeneration_models returns several targets, so it has no mirror.
+    assert names(CaseBatchTargetAccessor) == targets - {
+        "cogeneration_models",
         "hpr_cycles",
         "hpr_performance_map",
         "hpr_refrigerant_screen",
     }
-    assert names(_CaseBatchDesignAccessor) == designs
+    assert names(CaseBatchDesignAccessor) == designs
     period_names = targets - {
+        "cogeneration_models",
         "hpr_cycles",
         "hpr_performance_map",
         "hpr_refrigerant_screen",
         "brayton_heat_pump",
         "brayton_refrigeration",
     }
-    assert names(_AllPeriodsTargetAccessor) == period_names
-    assert names(_CaseBatchAllPeriodsTargetAccessor) == period_names
+    assert names(AllPeriodsTargetAccessor) == period_names
+    assert names(CaseBatchAllPeriodsTargetAccessor) == period_names
     adapter_families = {
         "thermal",
         "inverse_dt_min",

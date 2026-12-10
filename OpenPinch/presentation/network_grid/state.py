@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ...domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from ...domain.heat_exchanger import HeatExchanger
 from ...domain.heat_exchanger_network import HeatExchangerNetwork
+from ...domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 
 @dataclass(frozen=True)

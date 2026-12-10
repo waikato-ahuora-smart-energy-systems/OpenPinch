@@ -11,7 +11,7 @@ Builds grid diagrams of heat exchanger networks and the plain-data design view o
 - `build_grid_model`, `neighboring_x_positions` (`geometry.py`): normalised topology of a network in one period; nearest coordinates either side of a value.
 - `GridDiagramMatch`, `HeatExchangerNetworkGridModel` (`state.py`): frozen dataclasses for one match and for the whole topology.
 - `require_network_grid_diagram_dependency`, `MissingNetworkGridDiagramDependencyError`, `GRAPHING_EXTRA` (`dependencies.py`): import an optional module or raise an actionable `ImportError`.
-- Renderer internals: `_PlotlyGridRenderer` (`rendering.py`); label and tooltip helpers `add_label`, `add_duty_labels`, `configure_figure`, `exchanger_tooltip`, `short_stream_name` (`labels.py`); temperature helpers `stream_endpoint_temperatures`, `temperature_scale`, `x_from_temperature` and label functions (`temperatures.py`); `_PlotlyAxes`, `_PlotlyLine`, `_PlotlyText`, `_SplitGroup` (`plotly.py`); layout constants (`_constants.py`).
+- Renderer internals: `_PlotlyGridRenderer` (`rendering.py`); label and tooltip helpers `add_label`, `add_duty_labels`, `configure_figure`, `exchanger_tooltip`, `short_stream_name`, `row_names`, `duty_text` (`labels.py`); temperature helpers `stream_endpoint_temperatures`, `temperature_scale`, `x_from_temperature` and label functions (`temperatures.py`); `_PlotlyAxes`, `_PlotlyLine`, `_PlotlyText`, `_SplitGroup` (`plotly.py`); layout constants (`_constants.py`).
 - Subdirectories: none.
 
 ## Invariants
@@ -20,12 +20,12 @@ Builds grid diagrams of heat exchanger networks and the plain-data design view o
 - Exchangers with the same stream pair and stage are merged, adding duty and areas; the area is `None` if any part has none. [geometry.py:_add_or_accumulate] [geometry.py:_summed_area]
 - A merged match keeps its first exchanger's temperatures and the other exchangers' states in `merged_states`; a layout stream's supply and target come from all of them. [geometry.py:_add_or_accumulate] [layout.py:_stream]
 - Recovery exchangers without a stage add streams but are not drawn as matches. [geometry.py:build_grid_model]
-- Stages are `1..stage_count` when the network has a stage count, else the stages seen, else `(1,)`. [geometry.py:build_grid_model]
+- Stages are `1..n` when the network has a stage count, `n` being the larger of the stage count and the highest stage a recovery exchanger is in, so none is left off the diagram; else the stages seen, else `(1,)`. [geometry.py:build_grid_model]
 - Hot and cold streams keep first-seen order; recovery matches are sorted by stage, then hot, then cold index; hot-utility matches by cold-stream index and cold-utility matches by hot-stream index. [geometry.py:build_grid_model]
 - `branch_counts` hold only (stream, stage) pairs with more than one recovery match. [geometry.py:build_grid_model]
-- Temperatures are absolute kelvin and shown as degC by subtracting 273.15; duties are in kW and shown in MW. [temperatures.py:add_temperature_labels] [labels.py:add_duty_labels]
+- Temperatures are absolute kelvin and shown as degC by subtracting 273.15; duties are in kW and shown in kW below 1 MW (one decimal) and in MW from it (two decimals). [temperatures.py:add_temperature_labels] [labels.py:add_duty_labels, duty_text]
 - `build_grid_diagram` rejects a non-network, a non-sequence, an empty sequence, a non-network item (`TypeError`/`ValueError`) and an out-of-range `index` (`IndexError`). [service.py:build_grid_diagram]
-- Axis labels in the figure are `H1..`, `C1..` by position, not the stream names. [labels.py:configure_figure]
+- Each row is labelled with its stream's short name (the part after the last `.`, `/` or `:`), or its full key where two short names clash among the hot and cold rows together or the short name is empty (a key ending in a separator), cut to 16 characters with an ellipsis; two cut labels that would read alike keep their last 8 characters instead, and any still alike end in a number (their row's, or the next free one) that no other label has. The left margin is sized from these labels. [labels.py:configure_figure, row_names, _cut, _numbered, side_margins]
 - Layering: presentation may import only `adapters`, `analysis`, `contracts`, `domain` and `presentation`. [tests/architecture/test_dependency_rules.py:LAYER_ALLOWED_ROOTS]
 
 ## Side Effects

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from OpenPinch.application.case_derivation import (
+from OpenPinch.application.workflows.case_derivation import (
     _period_heat_pump_streams,
     _period_thermal_record,
 )

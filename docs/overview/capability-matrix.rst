@@ -87,6 +87,21 @@ Capability Matrix
      - named ``problem.design`` methods and design-result view
      - ranked networks, selected network, utilities, and grid
      - HEN solver
+   * - Heat pump network design
+     - ``problem.with_heat_pump_streams(...)``,
+       ``design.heat_exchanger_network(heat_pump=..., heat_pump_cost=...)``
+     - networks ranked with and without the heat pump, the machine freed on
+       its network
+     - HEN solver
+   * - Site network design
+     - ``design.total_site_heat_exchanger_network(levels="given" | "placed")``
+     - one network for a site, priced by the site utility balance
+     - HEN solver
+   * - Network retrofit
+     - ``design.retrofit(...)``, ``design.retrofit_heat_pumps(...)``
+     - the best design for each number of changes, with net annual benefit
+       and payback
+     - HEN solver
    * - Named scenarios and case batches
      - ``workspace.scenario()``, ``workspace.cases(...)``
      - ordered per-case results and comparisons
@@ -97,7 +112,7 @@ Capability Matrix
      - output-specific
    * - Packaged learning assets
      - ``OpenPinch.resources`` and ``openpinch notebook``
-     - sample cases and nineteen clean notebooks
+     - sample cases and twenty-two clean notebooks
      - base; optional profiles as declared
 
 All workflow classes and accessors in this matrix are supported package

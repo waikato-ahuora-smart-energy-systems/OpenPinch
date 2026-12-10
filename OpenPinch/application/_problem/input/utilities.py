@@ -12,11 +12,11 @@ import numpy as np
 from ....analysis.targeting.utilities import is_default_utility, mark_default_utility
 from ....contracts.input import UtilitySchema
 from ....contracts.units import standardise_input_value
-from ....domain._stream.value_state import resolve_period_weights
 from ....domain.configuration import Configuration
 from ....domain.enums import StreamLoc, StreamType
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
+from ....domain.stream_value_state import resolve_period_weights
 from ....domain.value import Value
 from ....domain.zone import Zone
 from .segments import _create_segmented_utility_stream
@@ -124,6 +124,39 @@ def _get_hot_and_cold_utilities(
     return prepared
 
 
+# The cold utilities that reject to ambient: those at or above it whose
+# supply is within this of the coldest one's target (cooling water and air,
+# not steam or hot water levels; decided 2026-12-03).
+_NEAR_AMBIENT = 10.0
+
+
+def _cheapest_rejector(above, supply, own, n: int, *, uncapped: bool = False):
+    """The cold utility whose price is the cooling price: the cheapest of
+    those near ambient (``_NEAR_AMBIENT``) with a price that is not a credit,
+    the coldest on a tie; the coldest when every one is a credit (review
+    finding 48). With ``uncapped``, the cheapest such one with no cap, or
+    ``None``: where heat beyond a capped rejector leaves."""
+    coldest = min(above, key=lambda u: supply[id(u)])
+    reach = _at(coldest.target_temperature, "degC", n) + _NEAR_AMBIENT
+    near = [u for u in above if supply[id(u)] <= reach and own[id(u)] >= 0.0]
+    if uncapped:
+        near = [u for u in near if not _capped(u, n)]
+        if not near:
+            return None
+    if not near:
+        return coldest
+    return min(near, key=lambda u: (own[id(u)], supply[id(u)]))
+
+
+def _at(value, unit: str, n: int) -> float:
+    if value is None:
+        return 0.0
+    converted = value.to(unit)
+    if getattr(converted, "num_periods", 1) > 1:
+        return float(converted[n].value)
+    return float(converted.value)
+
+
 def _price_rejection_at_ambient(
     cold_utilities: StreamCollection, config: Configuration
 ) -> None:
@@ -131,12 +164,17 @@ def _price_rejection_at_ambient(
 
     Only net heating and cooling are charged: every rejected heat ends at
     ambient. The coldest given cold utility whose supply is not below
-    ``ENV_TEMPERATURE`` rejects to ambient (with none, the warmest given one:
-    cooling water colder than the ambient given). Its price is the ambient
-    price, unless it is capped or there is none, when heat beyond it leaves
-    through the default CU and the default CU's price is the ambient price
-    at the margin; both keep their own price. Any other cold utility above
-    ambient, steam raising included, costs the ambient price. Refrigeration
+    ``ENV_TEMPERATURE`` and the others near it (``_NEAR_AMBIENT``) reject to
+    ambient, and the cheapest of them whose price is not a credit sets the
+    ambient price (with none above ambient, the warmest given one: cooling
+    water colder than the ambient given). Its price is the ambient price,
+    unless it is capped or there is none, when heat beyond it leaves
+    through the default CU (with none, the cheapest uncapped one near
+    ambient) and that one's price is the ambient price at the margin; both
+    keep their own price. Any other cold utility above
+    ambient, steam raising included, costs the ambient price, unless its
+    price is a credit (negative): steam raised for export earns it, as a
+    neighbour is taken to buy it (user, 2026-12-08; row 10.3). Refrigeration
     (a supply below ambient) costs its own price for the work, plus the
     ambient price on the heat it takes and that work, the work per unit of
     heat being its price over ``COSTING_HPR_ELE_PRICE``. Each period is
@@ -149,13 +187,7 @@ def _price_rejection_at_ambient(
     t_env = float(config.environment.temperature)
     electricity = float(config.costing.hpr_ele_price)
 
-    def at(value: Value | None, unit: str, n: int) -> float:
-        if value is None:
-            return 0.0
-        converted = value.to(unit)
-        if getattr(converted, "num_periods", 1) > 1:
-            return float(converted[n].value)
-        return float(converted.value)
+    at = _at
 
     priced: dict[int, list[float]] = {id(u): [] for u in utilities}
     notes: list[str] = []
@@ -169,13 +201,17 @@ def _price_rejection_at_ambient(
         # With none above ambient, the warmest given cold utility is taken
         # to reject to it (cooling water colder than the ambient given).
         rejector = (
-            min(above, key=lambda u: supply[id(u)])
+            _cheapest_rejector(above, supply, own, n)
             if above
             else max(given, key=lambda u: supply[id(u)], default=None)
         )
         # Heat beyond a capped rejector, or with none, leaves through the
         # default CU: its price is then the ambient price at the margin.
+        # With no default CU, it leaves through the cheapest uncapped one
+        # near ambient (raised by the review of #605).
         backup = next((u for u in utilities if is_default_utility(u)), None)
+        if backup is None and rejector is not None and above:
+            backup = _cheapest_rejector(above, supply, own, n, uncapped=True)
         marginal = (
             backup
             if backup is not None and (rejector is None or _capped(rejector, n))
@@ -199,7 +235,7 @@ def _price_rejection_at_ambient(
         if rejector is not None and marginal is not rejector:
             notes.append(
                 f"{rejector.name} rejects heat to ambient but is capped, so heat "
-                f"beyond its cap leaves through the default {marginal.name}, "
+                f"beyond its cap leaves through {marginal.name}, "
                 f"whose price ({ambient:g} $/MWh) is the cooling price at the "
                 "margin."
             )
@@ -210,15 +246,14 @@ def _price_rejection_at_ambient(
                 # Refrigeration: its work, then its heat and work rejected.
                 work = own[id(u)] / electricity if electricity > 0.0 else 0.0
                 priced[id(u)].append(own[id(u)] + ambient * (1.0 + work))
+            elif own[id(u)] < 0.0:
+                # An export: a neighbour pays its price for the steam raised
+                # (user, 2026-12-08). Alone at its level all of it is
+                # exported; the site balance credits only dumps of raised
+                # steam, net of the level's use.
+                priced[id(u)].append(own[id(u)])
             else:
                 priced[id(u)].append(ambient)
-                if own[id(u)] < 0.0:
-                    notes.append(
-                        f"{u.name}'s price of {own[id(u)]:g} $/MWh is a credit "
-                        "for the heat it takes; only net cooling is charged, so "
-                        f"it costs the cooling price ({ambient:g} $/MWh): steam "
-                        "raised is worth something only where it is used."
-                    )
     for note in dict.fromkeys(notes):
         warnings.warn(note, UserWarning, stacklevel=2)
     for u in utilities:
@@ -546,8 +581,50 @@ def _add_default_utilities(
                 dt_cont_multiplier=dt_cont_multiplier,
             )
         )
+    _warn_defaults_behind_given(utilities, defaults, config)
     utilities.extend(defaults)
     return utilities, defaults
+
+
+def _warn_defaults_behind_given(
+    utilities: List[UtilitySchema],
+    defaults: List[UtilitySchema],
+    config: Configuration,
+) -> None:
+    """Warn when a default utility is added although the case gives an active,
+    uncapped utility of that kind: it cannot reach the process, so the default
+    serves the rest at ``COSTING_UTILITY_PRICE`` (review finding 73). A capped
+    given utility needing a default for its shortfall is the intended case
+    and is not warned."""
+    for default in defaults:
+        kinds = (
+            [StreamType.Hot.value, StreamType.Both.value]
+            if default.type == StreamType.Hot.value
+            else [StreamType.Cold.value, StreamType.Both.value]
+        )
+        given = [
+            utility.name
+            for utility in utilities
+            if utility.type in kinds
+            and utility.active
+            and not _has_finite_heat_flow_cap(utility, config)
+        ]
+        if not given:
+            continue
+        side = "hot" if default.type == StreamType.Hot.value else "cold"
+        need = "heat to" if side == "hot" else "cool to"
+        supply = standardise_input_value(
+            default.t_supply, field_name="t_supply", config=config
+        )
+        warnings.warn(
+            f"No given {side} utility ({', '.join(given)}) can {need} the "
+            f"process's limit, so the default {side} utility {default.name} "
+            f"(supply {supply.value:.2f} {supply.unit}) is added at "
+            "COSTING_UTILITY_PRICE for the rest; give a utility that reaches "
+            "it, or set its price.",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _create_default_utility(

@@ -14,15 +14,8 @@ from scipy.optimize import minimize
 from scipy.stats import qmc
 
 from ...contracts.hpr import (
-    AIR_ON_BOTH_SIDES_REASON,
-    INFEASIBLE_HEAT_PUMP_REASON,
-    INFEASIBLE_REFRIGERATION_REASON,
-    ZERO_USEFUL_DUTY_REASON,
-    HeatPumpTargetInputs,
-    HeatPumpTargetOutputs,
     HPRActiveStage,
     HPRAlternativeDesign,
-    HPRBackendResult,
     HPREffectiveTopology,
     HPREvaluationMode,
     HPRFailureCategory,
@@ -34,7 +27,6 @@ from ...contracts.hpr import (
     HPRTargetingError,
     HprTargetSimulationRecord,
     HPRTopologyIdentifier,
-    MultiPeriodHPRTargetInputs,
 )
 from ...domain.enums import HeatPumpAndRefrigerationCycle
 from ...domain.progress import emit as emit_progress
@@ -50,8 +42,18 @@ from ...optimisation.models import (
     OptimisationResult,
 )
 from ...optimisation.service import run_multistart_minimisation
-from .common._shared.streams import get_ambient_air_stream
+from .common.bundles import (
+    AIR_ON_BOTH_SIDES_REASON,
+    INFEASIBLE_HEAT_PUMP_REASON,
+    INFEASIBLE_REFRIGERATION_REASON,
+    ZERO_USEFUL_DUTY_REASON,
+    HeatPumpTargetInputs,
+    HeatPumpTargetOutputs,
+    HPRBackendResult,
+    MultiPeriodHPRTargetInputs,
+)
 from .common.capital import installed_capital, installed_machine
+from .common.streams import get_ambient_air_stream
 from .cycles.registry import family_handlers
 
 HPRObjective = Callable[..., HPRBackendResult]
@@ -206,11 +208,21 @@ def normalise_hpr_penalty_terms(value: object) -> tuple[float, ...]:
 
 
 def initialise_hpr_seed(initialiser, args):
-    """An optional screening failure must not rule out a physical cycle search."""
+    """An optional screening failure must not rule out a physical cycle search.
+
+    The seed is a starting point, not a Carnot target, so it is searched
+    without ``max_carnot_lift``: refused for its lift, it would leave the
+    vapour compression search unseeded.
+    """
     if not args.initialise_simulated_cycle:
         return None
     try:
-        return initialiser(args)
+        seed_args = (
+            args.model_copy(update={"max_carnot_lift": None})
+            if hasattr(args, "model_copy")
+            else args
+        )
+        return initialiser(seed_args)
     except HPRTargetingError:
         return None
 
@@ -279,31 +291,45 @@ def solve_hpr_placement(
             result = result.with_updates(
                 alternatives=_alternative_designs(
                     f_obj, args, result, getattr(candidates, "designs", ())
-                )
+                ),
+                search_budget_exhausted=search_exhausted(candidates),
             )
-            return translate_hpr_result(result, ambient_args=args)
+            return translate_hpr_result(
+                reported_objective(result, args), ambient_args=args
+            )
         failures.append((len(failures), result))
         if result.failure_reason == ZERO_USEFUL_DUTY_REASON:
             # Candidates are ranked by objective: the best valid design is no
             # heat pump, so a worse heat pump further down is not a target.
             break
 
-    no_heat_pump = _is_no_beneficial_heat_pump(failures)
     raise_hpr_targeting_error(
         args=args,
-        message=(
-            "Heat pump and refrigeration targeting "
-            f"({args.hpr_type}) found no heat pump design that improves on the "
-            "baseline without one."
-            if no_heat_pump
-            else "Heat pump and refrigeration targeting "
-            f"({args.hpr_type}) failed to return an optimal result."
-        ),
+        message=no_design_message(args, failures),
         failures=failures,
         evaluated_count=len(candidates),
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),
         search_diagnostics=getattr(candidates, "diagnostics", None),
     )
+
+
+def reported_objective(
+    result: HPRBackendResult,
+    args: HPRTargetInputs,
+) -> HPRBackendResult:
+    """``result`` with its objective less its feasibility penalty.
+
+    The search minimises the objective with the penalty, which steers it to
+    a feasible design; the target reports its cost ratio. A Carnot design
+    keeps a penalty (vapour compression rejects a penalised design), and its
+    ``obj`` reported both (review finding 75: a cold room's 3.51 was 0.47 of
+    cost). The penalty itself stays in ``feasibility_penalty``.
+    """
+    penalty = float(getattr(result, "feasibility_penalty", 0.0) or 0.0)
+    duty = float(getattr(args, "Q_hpr_target", 0.0) or 0.0)
+    if penalty <= 0.0 or duty <= 0.0:
+        return result
+    return result.with_updates(obj=float(result.obj) - penalty / duty)
 
 
 def reject_penalised_design(
@@ -322,6 +348,8 @@ def reject_penalised_design(
     if _has_air_on_both_sides(result, args):
         return HPRBackendResult.failure(reason=AIR_ON_BOTH_SIDES_REASON)
     if "Carnot" in str(args.hpr_type):
+        if _lifts_past_the_maximum(result):
+            return HPRBackendResult.failure(reason=CARNOT_LIFT_REASON)
         return _reject_idle_carnot_design(result, args)
     allowed = PENALTY_TOLERANCE * abs(float(result.obj))
     if float(result.feasibility_penalty) <= allowed:
@@ -336,6 +364,22 @@ def reject_penalised_design(
             "heating duty it must meet."
         )
     return HPRBackendResult.failure(reason=reason)
+
+
+CARNOT_LIFT_REASON = (
+    "The Carnot design lifts more than HPR_MAX_CARNOT_LIFT in a stage: a "
+    "Carnot cycle has a COP at any lift, which no machine has."
+)
+
+
+def _lifts_past_the_maximum(result: HPRBackendResult) -> bool:
+    """Whether a Carnot design carries duty past the maximum lift.
+
+    A Carnot design keeps its penalty, so the lift limit is checked on its
+    own, held to the penalty's tolerance of the condenser duty.
+    """
+    duty = float(np.sum(np.abs(result.Q_cond))) if result.Q_cond is not None else 0.0
+    return float(result.carnot_lift_excess) > PENALTY_TOLERANCE * max(duty, 1.0)
 
 
 def _has_air_on_both_sides(
@@ -499,6 +543,60 @@ def _alternative_designs(
             )
         )
     return tuple(alternatives)
+
+
+def no_design_message(
+    args: HPRTargetInputs,
+    failures: Sequence[tuple[int, HPRBackendResult]],
+    *,
+    multiperiod: bool = False,
+) -> str:
+    """The failure message of a search that found no target.
+
+    When the best valid design runs no machine, it says so in heat pump or
+    refrigeration words as the target is, and, when every candidate with
+    duty failed to solve, names the fluids and one reason: a fluid that
+    cannot work on the lift (water below 0.5 bar suction, CO2 above 140 bar)
+    was reported as no design improving on the baseline (review finding 75).
+    """
+    scope = "Multi-period heat pump" if multiperiod else "Heat pump"
+    head = f"{scope} and refrigeration targeting ({args.hpr_type})"
+    stage = args.period_cases[0].args if multiperiod and args.period_cases else args
+    if not _is_no_beneficial_heat_pump(failures):
+        return f"{head} failed to return an optimal result." + _no_air_hint(stage)
+    kind = "heat pump" if getattr(stage, "is_heat_pumping", True) else "refrigeration"
+    message = (
+        f"{head} found no {kind} design that improves on the baseline without one."
+    )
+    unsolved = [result for _index, result in failures[:-1]]
+    if unsolved:
+        fluids = ", ".join(
+            str(fluid) for fluid in getattr(stage, "refrigerant_ls", ()) or ()
+        )
+        reason = _bounded_failure_summary(unsolved[0].failure_reason)
+        with_fluids = f" with {fluids}" if fluids else ""
+        message += (
+            f" {len(unsolved)} candidates with duty could not be solved{with_fluids}"
+            f" (for example: {reason}); the fluid may not suit this lift."
+        )
+    return message
+
+
+def _no_air_hint(stage) -> str:
+    """Why a refrigerator with ambient air off may find no design, or ``""``.
+
+    Its condenser can reject only to the process's heat sinks, which may
+    not take the heat its evaporators lift (review finding 75, E-HEN-14).
+    """
+    if getattr(stage, "is_heat_pumping", True) or getattr(
+        stage, "ambient_air_enabled", True
+    ):
+        return ""
+    return (
+        " With ambient air off (HPR_AMBIENT_AIR_ENABLED False) the condenser"
+        " can reject only to the process's heat sinks, which may not take the"
+        " heat; turn air on or lower the load."
+    )
 
 
 def _is_no_beneficial_heat_pump(
@@ -731,6 +829,15 @@ def run_hpr_candidate_search(
         diagnostics,
         sorted(cached_scalar.designs.items(), key=lambda item: item[1]),
     )
+
+
+def search_exhausted(candidates) -> bool:
+    """Whether the search that returned ``candidates`` stopped at its
+    evaluation budget (its diagnostics count a budget exhaustion)."""
+
+    diagnostics = getattr(candidates, "diagnostics", None)
+    counts = getattr(diagnostics, "category_counts", None) or {}
+    return HPRFailureCategory.BUDGET_EXHAUSTION in counts
 
 
 def _latin_hypercube_starts(
@@ -977,6 +1084,7 @@ def aggregate_hpr_period_results(
         "feasibility_penalty",
         "Q_amb_hot",
         "Q_amb_cold",
+        "Q_amb_cold_condenser",
         "w_hpr",
         "w_he",
         "heat_recovery",
@@ -999,6 +1107,10 @@ def aggregate_hpr_period_results(
         )
         if weighted is not None:
             updates[field] = weighted
+
+    annual_cop = _annual_cop(ordered, weights_array)
+    if annual_cop is not None:
+        updates["cop_h"] = annual_cop
 
     # Capacity is sized for the peak period, so capital takes the maximum.
     for field in (
@@ -1211,6 +1323,25 @@ def _merge_ranked_candidates(
         if existing is None or candidate.objective < existing.objective:
             unique[candidate.point] = candidate
     return tuple(sorted(unique.values()))
+
+
+def _annual_cop(results: list[HPRBackendResult], weights: np.ndarray) -> float | None:
+    """The year's heat delivered over its electricity, both in kWh: each
+    period's COP times its work, weighted, over its weighted work. An idle
+    period (no work) adds neither (review finding 75: the weighted mean
+    counted it as COP 1.0). ``None`` when no period does work."""
+    cops = [getattr(result, "cop_h", None) for result in results]
+    works = [getattr(result, "w_net", None) for result in results]
+    if any(value is None for value in cops + works):
+        return None
+    cops = np.asarray(cops, dtype=float)
+    works = np.asarray(works, dtype=float)
+    if cops.ndim != 1 or works.ndim != 1:
+        return None
+    electricity = float(np.sum(weights * works))
+    if electricity <= 0.0:
+        return None
+    return float(np.sum(weights * cops * works)) / electricity
 
 
 def _aggregate_result_field(

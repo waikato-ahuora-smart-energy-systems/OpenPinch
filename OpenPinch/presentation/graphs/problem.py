@@ -47,7 +47,7 @@ def _graph_record(value: Any) -> GraphRecord:
     return value.model_dump() if hasattr(value, "model_dump") else dict(value)
 
 
-class _PlotAccessor:
+class PlotAccessor:
     """Read-only graph inventory, selection, rendering, and export helpers."""
 
     def __init__(
@@ -282,7 +282,7 @@ class _PlotAccessor:
             raise TypeError("plot must be one of the bound problem.plot methods.")
         owner = getattr(plot, "__self__", None)
         name = getattr(plot, "__name__", "")
-        if not isinstance(owner, _PlotAccessor) or owner._problem is not self._problem:
+        if not isinstance(owner, PlotAccessor) or owner._problem is not self._problem:
             raise ValueError(
                 "plot must be a method bound to this problem.plot accessor."
             )

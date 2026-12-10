@@ -10,17 +10,18 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
+import OpenPinch.domain.stream_value_state as _stream_value_state
+
 from ._stream import profile as _stream_profile
 from ._stream import segments as _stream_segments
 from ._stream import thermodynamics as _stream_thermodynamics
-from ._stream import value_state as _stream_value_state
 from .configuration import tol
 from .enums import FluidPhase
 from .fluids import validate_coolprop_fluid_name
 from .value import Value
 
 if TYPE_CHECKING:
-    from ._stream.segment import StreamSegment as _StreamSegment
+    from .stream_segment import StreamSegment as _StreamSegment
 
 _TEMPERATURE_EQUAL_TOL = 1e-12
 MaybeVU = Any
@@ -28,7 +29,7 @@ MaybeVU = Any
 
 def _segment_type() -> type["_StreamSegment"]:
     """Return the segment class, which subclasses ``Stream`` and imports it here."""
-    from ._stream.segment import StreamSegment
+    from .stream_segment import StreamSegment
 
     return StreamSegment
 
@@ -74,6 +75,14 @@ class _ValueField(property):
 
     def _set(self, stream: Stream, value: MaybeVU) -> None:
         stream.set_value_attr(self.public_name, value)
+
+
+def _is_default_number(value, default: float) -> bool:
+    """Whether a constructor argument is not given: ``None`` or its plain
+    numeric default."""
+    return value is None or (
+        isinstance(value, (int, float)) and float(value) == default
+    )
 
 
 class Stream:
@@ -321,6 +330,18 @@ class Stream:
             self.replace_segments(segments)
             if price is not None:
                 self.price = price
+            # The parent's contribution and coefficient, when given, apply to
+            # every segment, as the price does; they were dropped, and the
+            # segments came out at 0 and 1 (review finding 20).
+            if not _is_default_number(delta_t_contribution, 0.0):
+                self.delta_t_contribution = delta_t_contribution
+            if not _is_default_number(heat_transfer_coefficient, 1.0):
+                self.update_segments(
+                    {
+                        index: {"heat_transfer_coefficient": heat_transfer_coefficient}
+                        for index in range(len(self._segments))
+                    }
+                )
 
     # === Core Properties ===
 

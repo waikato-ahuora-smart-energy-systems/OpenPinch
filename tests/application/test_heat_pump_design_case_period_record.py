@@ -15,12 +15,15 @@ import pytest
 
 import OpenPinch
 from OpenPinch import PinchProblem
-from OpenPinch.application.heat_pump_design import heat_pump_design_case
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
 
 MULTIPERIOD = (
     Path(OpenPinch.__file__).parent
     / "tutorials/sample_cases/crude_preheat_train_multiperiod.json"
 )
+
+
+pytestmark = pytest.mark.carnot_lift_unlimited
 
 
 def test_the_record_weighs_work_by_period_and_takes_the_peak_capacity():
@@ -34,6 +37,10 @@ def test_the_record_weighs_work_by_period_and_takes_the_peak_capacity():
         1.0,
         levels={"condensers": 1, "evaporators": 1},
         search={"restarts": 0, "evaluations": 1},
+        # A shared Carnot design is designed and operated (row 10.5): with a
+        # one-evaluation search it pays only with heat at the electricity
+        # price, and every period runs only without a turndown.
+        options={"COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0, "HPR_TURNDOWN_DUTY": 0.0},
         cost_per_kw=200.0,
     )
 

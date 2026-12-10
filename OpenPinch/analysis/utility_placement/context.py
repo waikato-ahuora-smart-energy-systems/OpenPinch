@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import field_validator, model_validator
 
 from OpenPinch.contracts.utility_placement import (
     CoordinateKey,
@@ -22,23 +22,14 @@ from OpenPinch.contracts.utility_placement import (
     UtilitySide,
 )
 
+from ...domain.frozen_model import StrictFrozenModel
+from ...domain.validation import require_finite
 from .errors import PlacementContextError
 from .normalization import convert_placement_value
 from .units import INTERNAL_TEMPERATURE_DIFFERENCE
 
 
-class _FrozenContext(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
-
-
-def _finite(value: float) -> float:
-    result = float(value)
-    if not math.isfinite(result):
-        raise ValueError("value must be finite")
-    return 0.0 if result == 0.0 else result
-
-
-class ProcessEntropySlice(_FrozenContext):
+class ProcessEntropySlice(StrictFrozenModel):
     """One real-temperature process contribution used by entropy accounting."""
 
     interval_index: int
@@ -71,7 +62,7 @@ class ProcessEntropySlice(_FrozenContext):
     )
     @classmethod
     def _validate_number(cls, value: Any) -> float:
-        return _finite(value)
+        return require_finite(value)
 
     @model_validator(mode="after")
     def _validate_physical_values(self) -> Self:
@@ -84,7 +75,7 @@ class ProcessEntropySlice(_FrozenContext):
         return self
 
 
-class PlacementTargetSnapshot(_FrozenContext):
+class PlacementTargetSnapshot(StrictFrozenModel):
     """Detached targeting arrays needed to replay one process period."""
 
     shifted_temperatures: tuple[float, ...]
@@ -108,7 +99,7 @@ class PlacementTargetSnapshot(_FrozenContext):
     )
     @classmethod
     def _validate_vector(cls, value: Any) -> tuple[float, ...]:
-        return tuple(_finite(item) for item in value)
+        return tuple(require_finite(item) for item in value)
 
     @field_validator("hot_pinch_index", "cold_pinch_index", mode="before")
     @classmethod
@@ -146,7 +137,7 @@ class PlacementTargetSnapshot(_FrozenContext):
         return self
 
 
-class PlacementPeriodInput(_FrozenContext):
+class PlacementPeriodInput(StrictFrozenModel):
     """Detached process and physical-bound input for one weighted period."""
 
     period_id: str
@@ -179,7 +170,7 @@ class PlacementPeriodInput(_FrozenContext):
     )
     @classmethod
     def _validate_scalar(cls, value: Any) -> float:
-        return _finite(value)
+        return require_finite(value)
 
     @model_validator(mode="after")
     def _validate_values(self) -> Self:
@@ -208,7 +199,7 @@ class PlacementPeriodInput(_FrozenContext):
         return self
 
 
-class UtilityPlacementContext(_FrozenContext):
+class UtilityPlacementContext(StrictFrozenModel):
     """Complete immutable numerical input to Unit 2 evaluation."""
 
     scope: UtilityPlacementBaseTarget

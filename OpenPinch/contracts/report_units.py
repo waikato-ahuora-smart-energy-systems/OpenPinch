@@ -8,39 +8,19 @@ from typing import Any, Optional
 import numpy as np
 
 from ..domain.value import Value
+from ..domain.value_resolution import get_period_value
 
 _ARRAY_PAYLOAD_KEYS = {"kind", "values", "unit"}
-_SCALAR_PAYLOAD_KEYS = {"value", "unit", "weights"}
-_PERIOD_PAYLOAD_KEYS = {"values", "period_ids", "weights", "unit"}
 
 __all__ = [
     "split_report_value",
 ]
 
 
-def _normalise_input_object(value: Any) -> Any:
-    if isinstance(value, Value):
-        return value
-    if hasattr(value, "model_dump") and not isinstance(value, Mapping):
-        return value.model_dump(mode="python")
-    return value
-
-
-def _is_bool_like(value: Any) -> bool:
-    return isinstance(value, (bool, np.bool_))
-
-
-def _is_numeric_scalar(value: Any) -> bool:
-    return isinstance(
-        value,
-        (int, float, np.integer, np.floating),
-    ) and not _is_bool_like(value)
-
-
 def _is_numeric_array_like(value: Any) -> bool:
     if value is None or isinstance(value, (str, bytes, Mapping)):
         return False
-    if _is_bool_like(value) or np.isscalar(value):
+    if isinstance(value, (bool, np.bool_)) or np.isscalar(value):
         return False
     try:
         np.asarray(value, dtype=float).reshape(-1)
@@ -58,22 +38,6 @@ def _is_array_value_data(value: Any) -> bool:
     )
 
 
-def _is_scalar_value_data(value: Any) -> bool:
-    return (
-        isinstance(value, Mapping)
-        and "value" in value
-        and set(value).issubset(_SCALAR_PAYLOAD_KEYS)
-    )
-
-
-def _is_period_value_data(value: Any) -> bool:
-    return (
-        isinstance(value, Mapping)
-        and "values" in value
-        and set(value).issubset(_PERIOD_PAYLOAD_KEYS)
-    )
-
-
 def _coerce_array_values(values: Any) -> list[float]:
     resolved = np.asarray(values, dtype=float).reshape(-1)
     if resolved.size == 0:
@@ -81,57 +45,9 @@ def _coerce_array_values(values: Any) -> list[float]:
     return [float(item) for item in resolved.tolist()]
 
 
-def _value_array_to_list(value: Value) -> list[float]:
-    return [float(item) for item in value.period_values.tolist()]
-
-
-def _coerce_optional_float(value: Any) -> float | None:
-    if value is None:
-        return None
-    scalar = float(value)
-    return None if np.isnan(scalar) else scalar
-
-
-def _resolve_period_values(
-    values: Any, *, period_idx: int | None = None
-) -> float | None:
-    resolved = np.asarray(values, dtype=float).reshape(-1)
-    if resolved.size == 0:
-        raise ValueError("Period-valued report values cannot be empty.")
-    if resolved.size == 1:
-        return _coerce_optional_float(resolved[0])
-
-    resolved_idx = 0 if period_idx is None else int(period_idx)
-    if resolved_idx < 0 or resolved_idx >= resolved.size:
-        raise ValueError(
-            f"period_idx {resolved_idx} is out of range for {resolved.size} period(s)."
-        )
-    return _coerce_optional_float(resolved[resolved_idx])
-
-
-def _resolve_scalar_value(value: Any, *, period_idx: int | None = None) -> float | None:
-    value = _normalise_input_object(value)
-    if value is None:
-        return None
-    if _is_bool_like(value):
-        raise TypeError("Boolean values are not supported.")
-    if isinstance(value, Value):
-        if value.num_periods == 1:
-            return _coerce_optional_float(value.value)
-        return _resolve_period_values(value.period_values, period_idx=period_idx)
-    if _is_numeric_scalar(value):
-        return float(value)
-    if _is_scalar_value_data(value):
-        return _coerce_optional_float(value.get("value"))
-    if _is_period_value_data(value):
-        return _resolve_period_values(value.get("values"), period_idx=period_idx)
-    if hasattr(value, "value") and hasattr(value, "unit"):
-        return _coerce_optional_float(getattr(value, "value"))
-    if hasattr(value, "values") and hasattr(value, "unit"):
-        return _resolve_period_values(getattr(value, "values"), period_idx=period_idx)
-    if isinstance(value, str):
-        return float(value)
-    raise TypeError(f"Unsupported scalar report value type: {type(value)!r}.")
+def _missing_as_none(value: float | None) -> float | None:
+    # A report shows a missing magnitude (NaN) as no value.
+    return None if value is None or np.isnan(value) else value
 
 
 def split_report_value(
@@ -139,8 +55,14 @@ def split_report_value(
     *,
     period_idx: int | None = None,
 ) -> tuple[Any, Optional[str]]:
-    """Return ``(value, unit)`` for scalar, multiperiod, or array report data."""
-    value = _normalise_input_object(value)
+    """Return ``(value, unit)`` for scalar, multiperiod, or array report data.
+
+    Scalar and period data resolve through
+    :func:`OpenPinch.domain.value_resolution.get_period_value`; data it
+    refuses (a boolean, period ids without values) reports no value.
+    """
+    if hasattr(value, "model_dump") and not isinstance(value, Mapping):
+        value = value.model_dump(mode="python")
     if value is None:
         return None, None
 
@@ -148,12 +70,10 @@ def split_report_value(
         return value, None
 
     if isinstance(value, Value):
-        if value.num_periods == 1:
-            return _coerce_optional_float(value.value), value.unit
-        if period_idx is None:
-            return _value_array_to_list(value), value.unit
-        return _resolve_period_values(
-            value.period_values, period_idx=period_idx
+        if value.num_periods > 1 and period_idx is None:
+            return [float(item) for item in value.period_values.tolist()], value.unit
+        return _missing_as_none(
+            get_period_value(value, period_idx=period_idx)
         ), value.unit
 
     if _is_array_value_data(value):
@@ -168,6 +88,6 @@ def split_report_value(
         return _coerce_array_values(value), unit
 
     try:
-        return _resolve_scalar_value(value, period_idx=period_idx), unit
+        return _missing_as_none(get_period_value(value, period_idx=period_idx)), unit
     except (KeyError, TypeError, ValueError):
         return None, unit

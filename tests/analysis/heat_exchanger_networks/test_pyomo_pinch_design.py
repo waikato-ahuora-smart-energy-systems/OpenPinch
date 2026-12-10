@@ -14,7 +14,7 @@ from OpenPinch.analysis.heat_exchanger_networks.models._base import (
     approach as base_approach,
 )
 from OpenPinch.analysis.heat_exchanger_networks.models._base import (
-    execution as base_execution,
+    values as base_values,
 )
 from OpenPinch.analysis.heat_exchanger_networks.models.pinch_decomposition import (
     PinchDecompModel,
@@ -163,8 +163,8 @@ def test_set_value_changes_pyomo_parameters_and_clamps_variables():
     selector = model.Param(value=1.0)
     duty = model.Var(value=1.0, lb=0.0, ub=10.0)
 
-    base_execution._set_value(None, selector, 0.0)
-    base_execution._set_value(None, duty, 12.0)
+    base_values._set_value(None, selector, 0.0)
+    base_values._set_value(None, duty, 12.0)
 
     assert selector.fixed
     assert selector.value == pytest.approx(0.0)
@@ -231,8 +231,8 @@ def test_solver_value_reads_pyomo_variables_and_parameters():
     pytest.importorskip("pyomo.environ")
     model = PyomoModel()
 
-    assert base_execution._solver_value(None, model.Var(value=4.0)) == 4.0
-    assert base_execution._solver_value(None, model.Param(value=2.5)) == 2.5
+    assert base_values._solver_value(None, model.Var(value=4.0)) == 4.0
+    assert base_values._solver_value(None, model.Param(value=2.5)) == 2.5
 
 
 @pytest.mark.synthesis
@@ -359,8 +359,8 @@ def test_assign_value_sets_pyomo_values_without_clamping():
     selector = model.Param(value=1.0)
     duty = model.Var(value=1.0, lb=0.0, ub=10.0)
 
-    base_execution._assign_value(selector, [0.0])
-    base_execution._assign_value(duty, 12.0)
+    base_values._assign_value(selector, [0.0])
+    base_values._assign_value(duty, 12.0)
 
     assert selector.fixed
     assert selector.value == pytest.approx(0.0)
@@ -412,7 +412,7 @@ def test_min_units_with_a_utility_cost_cap_minimises_units_alone():
 
 
 def _couenne_installed(monkeypatch, backend) -> None:
-    """Treat Couenne as installed, so the handoff goes to it, not to SCIP."""
+    """Treat Couenne as installed, so the handoff goes to it, not to MindtPy."""
 
     real = backend.require_solver_backend
     monkeypatch.setattr(

@@ -8,17 +8,22 @@ code or settings with heat pump and refrigeration targeting.
 
 from __future__ import annotations
 
+import warnings
 from copy import deepcopy
+from dataclasses import replace
 
 import numpy as np
 
 from ...domain.configuration import Configuration, tol
 from ...domain.enums import GraphType, ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
+from ...domain.stream_value_state import resolve_period_weights
 from ...domain.targets import DirectOrcTarget
+from ...domain.value_resolution import get_period_value
 from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor
 from ..numerics import get_period_index
+from ..targeting.direct import compute_direct_integration_targets
 from ..targeting.grand_composite import (
     get_GCC_without_pockets,
     get_seperated_gcc_heat_load_profiles,
@@ -31,6 +36,11 @@ from .carnot import OrcDesign
 from .inputs import OrcTargetInputs
 from .profile import orc_heat_source_from_gcc, share_at
 from .search import OrcSearchResult, OrcTargetingError, optimise_carnot_orc
+from .shared import (
+    SharedOrcPeriod,
+    optimise_shared_carnot_orc,
+    optimise_shared_simulated_orc,
+)
 from .simulated import optimise_simulated_orc
 
 __all__ = [
@@ -97,11 +107,35 @@ def compute_direct_orc_target(
         np.asarray(pt[ProblemTableLabel.H_NET_A], dtype=float),
         tol=tol,
     )
-    if source is None:
+    shared_over_periods = _shared_over_periods(zone)
+    if source is None and not shared_over_periods:
         return None
     inputs = orc_target_inputs(zone.config, args)
+    _warn_condenser_below_cold_utilities(
+        base_target.cold_utilities, inputs.T_cond, period_idx=idx
+    )
     model = str(zone.config.orc.model)
-    if model == "carnot":
+    if shared_over_periods:
+        periods = _shared_periods(zone, args)
+        if not periods:
+            return None
+        if model == "carnot":
+            shared = optimise_shared_carnot_orc(periods, inputs)
+        elif model == "simulated":
+            try:
+                carnot = optimise_shared_carnot_orc(periods, inputs)
+            except OrcTargetingError:
+                carnot = None
+            shared = optimise_shared_simulated_orc(periods, inputs, carnot=carnot)
+        else:
+            raise ValueError(f"Unknown ORC model {model!r}.")
+        selected = period_id if period_id is not None else _period_id_at(zone, idx)
+        # A period with no surplus runs the installed machine idle: it keeps
+        # its row, with the machine's capital and the year's cost (Codex
+        # review of #689).
+        design = shared.operation.get(selected) or _idle(shared.design)
+        result = OrcSearchResult(design=design, costs=shared.costs, x=shared.x)
+    elif model == "carnot":
         result = optimise_carnot_orc(source, inputs)
     elif model == "simulated":
         try:
@@ -116,6 +150,7 @@ def compute_direct_orc_target(
         base_target=base_target,
         design=result.design,
         dt_phase_change=inputs.dt_phase_change,
+        dt_cont=inputs.dt_cont,
         period_idx=idx,
     )
     return DirectOrcTarget.model_validate(
@@ -134,6 +169,73 @@ def compute_direct_orc_target(
             **_orc_summary(result, model=model),
         }
     )
+
+
+def _idle(installed: OrcDesign) -> OrcDesign:
+    """The installed machine taking no heat and making no power."""
+    zero = tuple(0.0 for _ in installed.Q_in)
+    return replace(installed, Q_in=zero, W_net=zero)
+
+
+def _shared_over_periods(zone: Zone) -> bool:
+    """Whether one ORC is designed for all of a multiperiod zone's periods."""
+    return bool(zone.config.orc.multiperiod_optimization_enabled) and (
+        len(zone.period_ids or {}) > 1
+    )
+
+
+def _period_id_at(zone: Zone, idx: int) -> str:
+    return next(str(pid) for pid, at in zone.period_ids.items() if int(at) == idx)
+
+
+def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...]:
+    """Each period's surplus below its own pinch and its share of the year.
+
+    Every period's direct integration target is computed for the purpose and
+    the zone keeps the targets it had. A period with no surplus takes no part
+    in the design but keeps its share, so the machine idles through it.
+    """
+    items = [(str(pid), int(at)) for pid, at in zone.period_ids.items()]
+    weights = resolve_period_weights([pid for pid, _ in items], zone.weights)
+    total = float(np.sum(weights))
+    saved = dict(zone.targets)
+    periods = []
+    try:
+        for pid, at in items:
+            period_args = {**(args or {}), "period_id": pid, "period_idx": at}
+            pt = compute_direct_integration_targets(zone, period_args).pt
+            source = orc_heat_source_from_gcc(
+                np.asarray(pt[ProblemTableLabel.T], dtype=float),
+                np.asarray(pt[ProblemTableLabel.H_NET_A], dtype=float),
+                tol=tol,
+            )
+            if source is not None:
+                periods.append(SharedOrcPeriod(pid, float(weights[at]) / total, source))
+    finally:
+        zone.targets.clear()
+        zone.targets.update(saved)
+    return tuple(periods)
+
+
+def _warn_condenser_below_cold_utilities(
+    cold_utilities, T_cond: float, *, period_idx: int
+) -> None:
+    """Warn when no cold utility starts below the ORC's condensing
+    temperature: nothing on the site could take its condenser's heat, yet the
+    target was the same as with cooling water (review finding 74)."""
+    # Each supply in the period targeted: a utility may vary by period.
+    supplies = [
+        get_period_value(utility.supply_temperature, period_idx=period_idx)
+        for utility in cold_utilities
+    ]
+    if supplies and min(supplies) >= T_cond:
+        warnings.warn(
+            f"The ORC condenses at {T_cond:g} degC (ORC_T_COND) but every cold "
+            f"utility starts at or above {min(supplies):g} degC, so none can "
+            "take its heat; raise ORC_T_COND or give a colder cold utility.",
+            UserWarning,
+            stacklevel=4,
+        )
 
 
 def _orc_summary(result: OrcSearchResult, *, model: str) -> dict:
@@ -217,6 +319,35 @@ def orc_residual_gcc(
     return grid, columns["H"] - taken
 
 
+def _with_condenser(
+    T_vals: np.ndarray,
+    H_net: np.ndarray,
+    design: OrcDesign,
+    *,
+    dt_cont: float,
+    dt_phase_change: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Add the condenser's reject to a cascade as a source at its temperature."""
+    T_shifted = float(design.T_cond) - float(dt_cont)
+    T_profile = (T_shifted, T_shifted - dt_phase_change)
+    T = np.asarray(T_vals, dtype=float)
+    H = np.asarray(H_net, dtype=float)
+    new_T = np.array(
+        sorted({t for t in T_profile if not np.any(np.abs(T - t) <= tol)}),
+        dtype=float,
+    )
+    grid = np.concatenate([T, new_T])
+    order = np.argsort(-grid, kind="stable")
+    ascending = np.argsort(T, kind="stable")
+    values = np.concatenate([H, np.interp(new_T, T[ascending], H[ascending])])
+    grid = grid[order]
+    # The cascade gains the reject at and below the condenser.
+    rejected = design.Q_out_total * share_at(
+        grid, np.asarray(T_profile), np.asarray((0.0, 1.0))
+    )
+    return grid, values[order] + rejected
+
+
 def orc_graphs(
     pt: ProblemTable,
     design: OrcDesign,
@@ -265,14 +396,24 @@ def _residual_utility_summary(
     base_target,
     design: OrcDesign,
     dt_phase_change: float,
+    dt_cont: float,
     period_idx: int,
 ) -> dict:
-    """Retarget the zone's utilities against the GCC with the ORC in place."""
+    """Retarget the zone's utilities against the GCC with the ORC in place.
+
+    The evaporators take their heat from the cascade, and the condenser puts
+    its reject back as a source at its shifted temperature (``T_cond`` less
+    the working fluid's contribution), so a cold utility takes it and only
+    the net power leaves the cooling.
+    """
     T_vals, residual = orc_residual_gcc(
         pt[ProblemTableLabel.T],
         pt[ProblemTableLabel.H_NET_A],
         design,
         dt_phase_change,
+    )
+    T_vals, residual = _with_condenser(
+        T_vals, residual, design, dt_cont=dt_cont, dt_phase_change=dt_phase_change
     )
     residual = residual - min(float(residual.min()), 0.0)
     residual[np.abs(residual) <= tol] = 0.0

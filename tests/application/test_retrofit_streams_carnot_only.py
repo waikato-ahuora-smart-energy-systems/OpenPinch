@@ -20,7 +20,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
 
 @pytest.mark.parametrize("cycle", ["carnot", "vapour_compression"])
 def test_a_heat_pump_retrofit_runs_the_stream_step(monkeypatch, cycle):
-    from OpenPinch.application import heat_pump_retrofit
+    from OpenPinch.application.workflows import heat_pump_retrofit
 
     calls = []
 

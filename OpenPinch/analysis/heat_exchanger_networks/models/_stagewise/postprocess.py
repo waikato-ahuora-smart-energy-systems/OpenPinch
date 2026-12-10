@@ -9,7 +9,7 @@ from .._base import alpha as _alpha
 from .._base import area as _area
 from .._base import piecewise as _piecewise
 from .._base.costing import set_period_totals_and_costs
-from .._base.execution import _value
+from .._base.values import _value
 from . import staged_utilities as _staged
 
 

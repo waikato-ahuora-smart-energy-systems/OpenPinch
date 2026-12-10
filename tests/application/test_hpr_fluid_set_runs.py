@@ -8,11 +8,20 @@ from types import SimpleNamespace
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
-from OpenPinch.contracts.hpr import HPRTopologyIdentifier
+from OpenPinch.application._problem.accessors.target import TargetAccessor
+from OpenPinch.contracts.hpr import (
+    HprLevels,
+    HprSearchLimits,
+    HPRTopologyIdentifier,
+)
 from OpenPinch.contracts.hpr_fluid_set_runs import HprFluidSetRunsResult
 from OpenPinch.contracts.hpr_refrigerant_screen import HprRefrigerantScreenResult
 from OpenPinch.domain.value import Value
+
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 T_CRIT = {"Ammonia": 132.4, "n-Butane": 152.0, "Isobutane": 134.7, "Water": 374.0}
 
@@ -118,7 +127,7 @@ def calls(monkeypatch):
             hpr_total_annualized_cost=Value(1000.0 - len(observed), "$/y"),
         )
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", fake_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
     return observed
 
 
@@ -178,7 +187,7 @@ def test_failed_runs_are_recorded_and_never_best(monkeypatch):
             ),
         )
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", fake_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
 
     runs = PinchProblem().target.vapour_compression_heat_pump(
         refrigerants=_screen(SINGLE_HOT, CASCADE)
@@ -198,7 +207,7 @@ def test_no_successful_run_leaves_no_best(monkeypatch):
     def fake_hpr(self, **kwargs):
         raise RuntimeError("solver failed")
 
-    monkeypatch.setattr(_TargetAccessor, "_hpr", fake_hpr)
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
 
     runs = PinchProblem().target.vapour_compression_heat_pump(
         refrigerants=_screen(SINGLE_HOT)
@@ -314,6 +323,21 @@ def test_a_sweep_keeps_the_other_arguments(calls):
     assert all(call["maximum_evaluations"] == 20 for call in calls)
 
 
+def test_a_sweep_takes_typed_load_levels_and_search(calls):
+    runs = PinchProblem().target.vapour_compression_heat_pump(
+        refrigerants=_screen(),
+        load={"fraction": 0.25},
+        levels=HprLevels(condensers=1, evaporators=1),
+        search=HprSearchLimits.screening(),
+    )
+
+    assert {run.method for run in runs.runs} == {
+        HPRTopologyIdentifier.SINGLE_STAGE_VAPOUR_COMPRESSION
+    }
+    assert all(call["load_fraction"] == 0.25 for call in calls)
+    assert all(call["maximum_evaluations"] == 50 for call in calls)
+
+
 def test_a_real_screen_runs_through_the_coolprop_target():
     pytest.importorskip("CoolProp")
     problem = PinchProblem("basic_pinch.json")
@@ -376,7 +400,7 @@ def _committing_hpr(succeeds):
 
 def test_an_unsuccessful_run_leaves_the_last_successful_one(monkeypatch):
     monkeypatch.setattr(
-        _TargetAccessor, "_hpr", _committing_hpr(lambda f: f == ["Ammonia"])
+        TargetAccessor, "_hpr", _committing_hpr(lambda f: f == ["Ammonia"])
     )
     problem = PinchProblem()
 
@@ -387,7 +411,7 @@ def test_an_unsuccessful_run_leaves_the_last_successful_one(monkeypatch):
 
 
 def test_no_successful_run_leaves_the_problem_as_it_was(monkeypatch):
-    monkeypatch.setattr(_TargetAccessor, "_hpr", _committing_hpr(lambda f: False))
+    monkeypatch.setattr(TargetAccessor, "_hpr", _committing_hpr(lambda f: False))
     problem = PinchProblem()
 
     problem.target.vapour_compression_heat_pump(refrigerants=_screen(SINGLE_HOT))

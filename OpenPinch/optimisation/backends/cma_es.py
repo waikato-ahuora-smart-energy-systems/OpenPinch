@@ -89,13 +89,16 @@ def _run_cma_single(
     ub = bounds[:, 1]
     n_dim = lb.size
 
-    if x0_ls is not None and np.shape(x0_ls)[0] > 0:
+    given_start = x0_ls is not None and np.shape(x0_ls)[0] > 0
+    if given_start:
         mean = np.array(x0_ls[run % np.shape(x0_ls)[0]], dtype=float)
     else:
         mean = rng.uniform(lb, ub)
     mean = np.clip(mean, lb, ub)
 
-    if np.allclose(ub, lb):
+    # Exactly equal only: np.allclose took a box 0.008 wide at 1000 as
+    # fixed (review finding 79).
+    if np.array_equal(ub, lb):
         f_fixed = _evaluate_scalar_objective(func, mean, args)
         return [mean], [f_fixed]
 
@@ -110,9 +113,12 @@ def _run_cma_single(
     step0 = _default_cma_sigma(bounds) if sigma0 is None else float(sigma0)
     sigma = max(step0, 1e-12)
 
-    C = np.eye(n_dim)
+    # The search starts shaped like the box: isotropic in the box's units, a
+    # box with widths 1, 1e3 and 1e6 stopped early (review finding 79). An
+    # equal-width box, the unit box among them, starts isotropic as before.
+    D = _box_shape(lb, ub)
+    C = np.diag(D * D)
     B = np.eye(n_dim)
-    D = np.ones(n_dim)
     pc = np.zeros(n_dim)
     ps = np.zeros(n_dim)
     chi_n = np.sqrt(n_dim) * (1.0 - 1.0 / (4.0 * n_dim) + 1.0 / (21.0 * n_dim * n_dim))
@@ -121,6 +127,13 @@ def _run_cma_single(
     run_minima_f = []
     best_f = np.inf
     eval_count = 0
+    if given_start:
+        # A given start is a candidate too: one at the optimum was never
+        # evaluated (review finding 79). It is outside the budget and the
+        # generations' improvement record, so the search itself runs as
+        # before.
+        start = mean.copy()
+        start_f = _evaluate_scalar_objective(func, start, args)
     stall_generations = max(20, 5 * n_dim)
     stall_counter = 0
 
@@ -212,6 +225,9 @@ def _run_cma_single(
     else:
         run_minima_x.append(np.array(run_minima_x[-1], dtype=float))
         run_minima_f.append(float(run_minima_f[-1]))
+    if given_start:
+        run_minima_x.insert(0, start)
+        run_minima_f.insert(0, start_f)
 
     return run_minima_x, run_minima_f
 
@@ -304,6 +320,17 @@ def _symmetric_eigh(matrix, max_sweeps: int = 50) -> tuple[np.ndarray, np.ndarra
     largest = np.abs(vectors).argmax(axis=0)
     vectors *= np.where(vectors[largest, range(n)] < 0.0, -1.0, 1.0)
     return values, vectors
+
+
+def _box_shape(lb: np.ndarray, ub: np.ndarray) -> np.ndarray:
+    """Each coordinate's width over the mean width, 1 for a fixed or
+    unbounded one: the initial covariance's square-root diagonal."""
+    widths = ub - lb
+    usable = np.isfinite(widths) & (widths > 0)
+    if not usable.any():
+        return np.ones(lb.size)
+    mean_width = float(np.mean(widths[usable]))
+    return np.where(usable, widths / mean_width, 1.0)
 
 
 def _default_cma_sigma(bounds: np.ndarray) -> float:

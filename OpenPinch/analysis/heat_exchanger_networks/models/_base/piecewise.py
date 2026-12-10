@@ -6,32 +6,16 @@ import numpy as np
 
 from ...solver import backend
 from . import approach as _approach
-from . import execution as _execution
+from . import values as _values
+from .utility_axis import (
+    _utility_count,
+    _utility_is_segmented,
+)
 
 
 def _register_piecewise_mapping(model, mapping) -> None:
     if mapping is not None:
         model._piecewise_active_mappings.append(mapping)
-
-
-def _utility_is_segmented(model, side: str, utility: int) -> bool:
-    if not hasattr(model, "solver_arrays"):
-        return False
-    values = model.solver_arrays.arrays.get(f"{side}_utility_parent_segmented")
-    return bool(values is not None and np.asarray(values, dtype=bool)[utility])
-
-
-def _any_utility_segmented(model, side: str) -> bool:
-    return any(
-        _utility_is_segmented(model, side, u)
-        for u in range(_utility_count(model, side))
-    )
-
-
-def _utility_count(model, side: str) -> int:
-    """Return the number of hot or cold utilities on the model's utility axis."""
-    temperatures = model.T_hu_in_period if side == "hot" else model.T_cu_in_period
-    return int(np.shape(temperatures)[1])
 
 
 def _utility_cost_expression(
@@ -94,11 +78,14 @@ def _utility_cost_value(
     *,
     utility: int,
 ) -> float:
-    """Return one utility's exact solved cost for reporting and verification."""
-    duty = max(float(heat_duty), 0.0)
+    """Return one utility's exact solved cost for reporting and verification
+    (``costing.utility_cost``)."""
+    from ...costing import utility_cost
+
     price_attr = "hu_cost_period" if side == "hot" else "cu_cost_period"
+    price = float(getattr(model, price_attr)[period_index][utility])
     if not _utility_is_segmented(model, side, utility):
-        return float(getattr(model, price_attr)[period_index][utility]) * duty
+        return utility_cost(heat_duty, price=price)
 
     from ...solver.piecewise import profile_from_solver_arrays
 
@@ -108,11 +95,14 @@ def _utility_cost_value(
         parent_index=utility,
         period_index=period_index,
     )
-    if duty > profile.total_duty + model.tol:
+    try:
+        return utility_cost(
+            heat_duty, price=price, profile=profile, tolerance=model.tol
+        )
+    except ValueError as exc:
         raise ValueError(
             f"Solved {side} utility duty exceeds its segmented profile capacity."
-        )
-    return profile.cost_at_heat(duty)
+        ) from exc
 
 
 def _update_piecewise_active_segments(model) -> bool:
@@ -129,7 +119,7 @@ def _update_piecewise_active_segments(model) -> bool:
     for mapping in model._piecewise_active_mappings:
         if mapping.get("held"):
             continue
-        coordinate = _execution._solver_value(model, mapping["heat_coordinate"])
+        coordinate = _values._solver_value(model, mapping["heat_coordinate"])
         segment_index_at_heat = mapping.get(
             "segment_index_at_heat",
             mapping["profile"].segment_index_at_heat,
@@ -148,18 +138,35 @@ def _update_piecewise_active_segments(model) -> bool:
                 held_segment = segment_index_at_heat(
                     float(heats[max(next_segment, active_segment)])
                 )
-            mapping["heat_coordinate"].setlb(float(heats[held_segment]))
-            mapping["heat_coordinate"].setub(float(heats[held_segment + 1]))
+            _hold_within(
+                mapping["heat_coordinate"],
+                float(heats[held_segment]),
+                float(heats[held_segment + 1]),
+            )
             mapping["held"] = True
             next_segment = held_segment
         left.add(active_segment)
         for index, selector in enumerate(mapping["selectors"]):
-            _execution._set_value(
-                model, selector, 1.0 if index == next_segment else 0.0
-            )
+            _values._set_value(model, selector, 1.0 if index == next_segment else 0.0)
         mapping["active_segment"] = next_segment
         changed = True
     return changed
+
+
+def _hold_within(coordinate, lower: float, upper: float) -> None:
+    """Bound ``coordinate`` to ``[lower, upper]`` within the bounds it has.
+
+    A segmented utility's temperature and contribution mappings share one
+    heat coordinate, and at a kink each rule may hold it on its own side:
+    the intersection, the kink, satisfies both, where the later hold alone
+    would undo the earlier (review finding 76, the P1 point on #512).
+    """
+    if coordinate.lb is not None:
+        lower = max(lower, float(coordinate.lb))
+    if coordinate.ub is not None:
+        upper = min(upper, float(coordinate.ub))
+    coordinate.setlb(lower)
+    coordinate.setub(upper)
 
 
 def _set_piecewise_stage_heat_coordinates(model) -> None:
@@ -186,6 +193,9 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
         add_piecewise_temperature_mapping,
         profile_from_solver_arrays,
     )
+
+    # Imported here: free_streams reads this module's helpers.
+    from .._stagewise import free_streams as _free
 
     integer_capable = model.solver in backend.INTEGER_SOLVERS
     model.Q_coordinate_h_by_period = [
@@ -223,21 +233,35 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                     )
                 )
                 model.Q_coordinate_h_by_period[n][i][k] = coordinate
+                # A free stream that shifts sits at its supply plus the shift
+                # at the inlet by definition: no mapping there.
+                if k == 0 and _free.shifts(model, "hot", i):
+                    continue
                 _register_piecewise_mapping(
                     model,
                     add_piecewise_temperature_mapping(
                         model.m,
                         coordinate,
-                        model.T_h_by_period[n][i][k],
+                        _free.unshifted(
+                            model, "hot", n, i, model.T_h_by_period[n][i][k]
+                        ),
                         profile,
                         integer_capable=integer_capable,
                         initial_segment=profile.segment_index_at_heat(initial_q),
                     ),
                 )
+            # A free stream's heat coordinates stay in its given profile's
+            # units; its scale turns them into the heat it exchanges.
             model.m.Equations(
                 [
-                    model.Q_coordinate_h_by_period[n][i][k + 1]
-                    - model.Q_coordinate_h_by_period[n][i][k]
+                    _free.scaled(
+                        model,
+                        "hot",
+                        n,
+                        i,
+                        model.Q_coordinate_h_by_period[n][i][k + 1]
+                        - model.Q_coordinate_h_by_period[n][i][k],
+                    )
                     - sum(model.Q_r_by_period[n][i][j][k] for j in range(model.J))
                     == 0.0
                     for k in range(model.S)
@@ -270,12 +294,16 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                     )
                 )
                 model.Q_coordinate_c_by_period[n][j][k] = coordinate
+                if k == model.S and _free.shifts(model, "cold", j):
+                    continue
                 _register_piecewise_mapping(
                     model,
                     add_piecewise_temperature_mapping(
                         model.m,
                         coordinate,
-                        model.T_c_by_period[n][j][k],
+                        _free.unshifted(
+                            model, "cold", n, j, model.T_c_by_period[n][j][k]
+                        ),
                         profile,
                         integer_capable=integer_capable,
                         initial_segment=profile.segment_index_at_heat(initial_q),
@@ -283,8 +311,14 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                 )
             model.m.Equations(
                 [
-                    model.Q_coordinate_c_by_period[n][j][k]
-                    - model.Q_coordinate_c_by_period[n][j][k + 1]
+                    _free.scaled(
+                        model,
+                        "cold",
+                        n,
+                        j,
+                        model.Q_coordinate_c_by_period[n][j][k]
+                        - model.Q_coordinate_c_by_period[n][j][k + 1],
+                    )
                     - sum(model.Q_r_by_period[n][i][j][k] for i in range(model.I))
                     == 0.0
                     for k in range(model.S)
@@ -486,10 +520,26 @@ def _recovery_heat_upper_bound(
     cold_total_duty: float,
     hot_cp: float,
     cold_cp: float,
+    hot_supply: float | None = None,
+    cold_supply: float | None = None,
 ) -> float:
+    """The most heat a match can carry: the span between its streams' supply
+    temperatures less the approach, times the smaller heat capacity
+    flowrate; on a segmented stream, the smaller total duty when that span
+    is positive. ``hot_supply`` and ``cold_supply`` stand in for the
+    streams' own (a free stream's box corner, ``_stagewise/free_streams.py``).
+    """
     temperature_span = max(
-        model.T_h_in_period[period_index][hot_index]
-        - model.T_c_in_period[period_index][cold_index]
+        (
+            model.T_h_in_period[period_index][hot_index]
+            if hot_supply is None
+            else hot_supply
+        )
+        - (
+            model.T_c_in_period[period_index][cold_index]
+            if cold_supply is None
+            else cold_supply
+        )
         - _approach._recovery_approach_temperature(
             model, hot_index, cold_index, period_index
         ),
@@ -516,6 +566,7 @@ def _set_piecewise_match_outlet_equations(model) -> None:
         add_piecewise_temperature_mapping,
         profile_from_solver_arrays,
     )
+    from .._stagewise import free_streams as _free
 
     integer_capable = model.solver in backend.INTEGER_SOLVERS
     model.Q_coordinate_h_out_x_by_period = [
@@ -568,14 +619,21 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                         model.Q_coordinate_h_out_x_by_period[n][i][j][k] = q_out
                         model.m.Equation(
                             model.Q_r_by_period[n][i][j][k]
-                            == model.X_by_period[n][i][j][k] * (q_out - q_in)
+                            == model.X_by_period[n][i][j][k]
+                            * _free.scaled(model, "hot", n, i, q_out - q_in)
                         )
                         _register_piecewise_mapping(
                             model,
                             add_piecewise_temperature_mapping(
                                 model.m,
                                 q_out,
-                                model.T_h_out_x_by_period[n][i][j][k],
+                                _free.unshifted(
+                                    model,
+                                    "hot",
+                                    n,
+                                    i,
+                                    model.T_h_out_x_by_period[n][i][j][k],
+                                ),
                                 hot_profile,
                                 integer_capable=integer_capable,
                                 initial_segment=hot_profile.segment_index_at_heat(
@@ -595,14 +653,21 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                         model.Q_coordinate_c_out_y_by_period[n][j][i][k] = q_out
                         model.m.Equation(
                             model.Q_r_by_period[n][i][j][k]
-                            == model.Y_by_period[n][j][i][k] * (q_out - q_in)
+                            == model.Y_by_period[n][j][i][k]
+                            * _free.scaled(model, "cold", n, j, q_out - q_in)
                         )
                         _register_piecewise_mapping(
                             model,
                             add_piecewise_temperature_mapping(
                                 model.m,
                                 q_out,
-                                model.T_c_out_y_by_period[n][j][i][k],
+                                _free.unshifted(
+                                    model,
+                                    "cold",
+                                    n,
+                                    j,
+                                    model.T_c_out_y_by_period[n][j][i][k],
+                                ),
                                 cold_profile,
                                 integer_capable=integer_capable,
                                 initial_segment=cold_profile.segment_index_at_heat(

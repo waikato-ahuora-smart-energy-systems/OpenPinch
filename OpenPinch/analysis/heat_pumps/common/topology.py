@@ -6,8 +6,9 @@ from typing import Any
 
 import numpy as np
 
-from ....contracts.hpr import HeatPumpTargetInputs, HPRActiveStage, HPREffectiveTopology
+from ....contracts.hpr import HPRActiveStage, HPREffectiveTopology
 from ..optimisation_adapter import NEGLIGIBLE_STAGE_WORK_FRACTION
+from .bundles import HeatPumpTargetInputs
 
 __all__ = ["effective_topology", "topology_from_stages"]
 

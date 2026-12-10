@@ -1,0 +1,197 @@
+"""Choose the tests a change can affect, from a per-test coverage map.
+
+The map comes from a unit run with ``--cov-context=test``: for each source file
+under ``OpenPinch/``, the test files that executed at least one of its lines.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import subprocess
+import sys
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from coverage import CoverageData
+
+EVERYTHING = ("tests",)
+# Files every test depends on without the coverage map seeing it.
+GLOBAL_FILES = {"pyproject.toml", "uv.lock", ".python-version"}
+
+
+@dataclass(frozen=True)
+class Selection:
+    """The test paths to run for a change, sorted.
+
+    ``everything_because`` names the first changed path that the map cannot
+    trace; the selection is then the whole suite.
+    """
+
+    tests: tuple[str, ...]
+    everything_because: str | None = None
+
+
+def _untraceable(path: str, test_map: Mapping[str, Sequence[str]]) -> bool:
+    """Whether a change to ``path`` can affect tests the map does not name."""
+    if path in GLOBAL_FILES:
+        return True
+    name = Path(path).name
+    if path.startswith("tests/"):
+        # Conftests, helpers, strategies and data are shared by many tests.
+        return not (name.startswith("test_") and name.endswith(".py"))
+    if path.startswith("OpenPinch/"):
+        # Package data, or a source file no test ran (new, renamed, or only
+        # run at import, which happens outside any test's context).
+        return not name.endswith(".md") and path not in test_map
+    return False
+
+
+def select_tests(
+    changed: Iterable[str],
+    test_map: Mapping[str, Sequence[str]],
+    test_files: Iterable[str],
+    test_importers: Mapping[str, Iterable[str]] | None = None,
+) -> Selection:
+    """Choose the test files a change to the given paths can affect.
+
+    ``test_importers`` maps a test file to the test files that import from it
+    (shared helpers): the map sees only package code, so a changed test file
+    also selects its importers, and theirs.
+    """
+    test_files = set(test_files)
+    test_importers = test_importers or {}
+    mapped = {test for tests in test_map.values() for test in tests}
+    chosen = test_files - mapped
+    walked: set[str] = set()
+    for path in changed:
+        if _untraceable(path, test_map):
+            return Selection(tests=EVERYTHING, everything_because=path)
+        if path in test_files:
+            todo = [path]
+            while todo:
+                test = todo.pop()
+                if test not in walked:
+                    walked.add(test)
+                    todo.extend(test_importers.get(test, ()))
+            chosen.update(walked & test_files)
+        # The map can name test files this branch deleted or renamed.
+        chosen.update(test_files.intersection(test_map.get(path, ())))
+    return Selection(tests=tuple(sorted(chosen)))
+
+
+def _imported_modules(path: str, tree: ast.Module) -> set[str]:
+    """Every module an import in ``tree`` names, at any depth, resolved."""
+    package = path.removesuffix(".py").replace("/", ".").rpartition(".")[0]
+    modules = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                anchor = package.rsplit(".", node.level - 1)[0]
+                base = f"{anchor}.{base}" if base else anchor
+            modules.add(base)
+            # `from tests.analysis import test_pinch` imports a module too.
+            modules.update(f"{base}.{alias.name}" for alias in node.names)
+    return modules
+
+
+def find_test_importers(root: Path, test_files: Iterable[str]) -> dict[str, list[str]]:
+    """Map each test file to the test files that import from it."""
+    test_files = sorted(test_files)
+    by_module = {
+        path.removesuffix(".py").replace("/", "."): path for path in test_files
+    }
+    importers: dict[str, set[str]] = defaultdict(set)
+    for path in test_files:
+        tree = ast.parse((root / path).read_text(), filename=path)
+        for module in _imported_modules(path, tree):
+            if module in by_module and by_module[module] != path:
+                importers[by_module[module]].add(path)
+    return {test: sorted(paths) for test, paths in sorted(importers.items())}
+
+
+def _git_lines(root: Path, *args: str) -> list[str]:
+    run = subprocess.run(
+        ["git", "-C", str(root), *args], check=True, capture_output=True, text=True
+    )
+    return run.stdout.splitlines()
+
+
+def changed_files(base: str, root: Path) -> list[str]:
+    """Paths changed since the merge base with ``base``, working tree included.
+
+    A rename counts as both paths: the tests of the old file and the new one.
+    """
+    (merge_base,) = _git_lines(root, "merge-base", base, "HEAD")
+    changed = _git_lines(root, "diff", "--name-only", "--no-renames", merge_base)
+    untracked = _git_lines(root, "ls-files", "--others", "--exclude-standard")
+    return sorted(set(changed) | set(untracked))
+
+
+def build_map(coverage_file: Path, root: Path) -> dict[str, list[str]]:
+    """Map each measured source file to the test files that ran it."""
+    data = CoverageData(basename=str(coverage_file))
+    data.read()
+    root = root.resolve()
+    tests_by_source: dict[str, set[str]] = defaultdict(set)
+    for measured in data.measured_files():
+        source = Path(measured).resolve().relative_to(root).as_posix()
+        for contexts in (data.contexts_by_lineno(measured) or {}).values():
+            for context in contexts:
+                # "" is code run outside any test (imports at collection).
+                if context:
+                    tests_by_source[source].add(context.split("::", 1)[0])
+    return {source: sorted(tests) for source, tests in sorted(tests_by_source.items())}
+
+
+def _test_files(root: Path) -> list[str]:
+    return [
+        path.relative_to(root).as_posix() for path in root.glob("tests/**/test_*.py")
+    ]
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    select = commands.add_parser("select", help="print the test files to run")
+    select.add_argument("--map", type=Path, required=True)
+    select.add_argument("--base", default="origin/develop")
+    select.add_argument("--root", type=Path, default=Path("."))
+    build = commands.add_parser("build", help="write the map from a coverage file")
+    build.add_argument("--coverage-file", type=Path, default=Path(".coverage"))
+    build.add_argument("--output", type=Path, required=True)
+    build.add_argument("--root", type=Path, default=Path("."))
+    args = parser.parse_args(argv)
+
+    root = args.root.resolve()
+    if args.command == "build":
+        test_map = build_map(args.coverage_file, root)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(test_map, indent=1, sort_keys=True) + "\n")
+        return 0
+    if not args.map.is_file():
+        print(f"Running every test: no test map at {args.map}", file=sys.stderr)
+        print("\n".join(EVERYTHING))
+        return 0
+    test_map = json.loads(args.map.read_text())
+    changed = changed_files(args.base, root)
+    test_files = _test_files(root)
+    importers = find_test_importers(root, test_files)
+    selection = select_tests(changed, test_map, test_files, importers)
+    if selection.everything_because:
+        print(
+            f"Running every test: the map cannot trace {selection.everything_because}",
+            file=sys.stderr,
+        )
+    print("\n".join(selection.tests))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

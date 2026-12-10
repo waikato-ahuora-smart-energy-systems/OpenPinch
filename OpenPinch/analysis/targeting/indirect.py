@@ -12,16 +12,16 @@ from typing import Tuple
 
 import numpy as np
 
-from ...domain._problem_table.types import ProblemTableUpdateKwargs
-from ...domain.enums import GraphType, ProblemTableLabel, TargetType
+from ...domain.enums import GraphType, ProblemTableLabel, TargetType, ZoneType
 from ...domain.problem_table import ProblemTable
+from ...domain.problem_table_types import ProblemTableUpdateKwargs
 from ...domain.stream_collection import StreamCollection
 from ...domain.targets import IndirectIntegrationTarget, SubzoneAggregateTarget
 from ...domain.zone import Zone
 from ..numerics import get_period_index
 from .cascade import get_process_heat_cascade
 from .direct import _create_net_hot_and_cold_stream_collections_for_site_analysis
-from .utilities import _apply_utility_duties
+from .utilities import _apply_utility_duties, compute_utility_cost, is_default_utility
 
 __all__ = [
     "compute_subzone_aggregate_target",
@@ -46,7 +46,9 @@ def compute_subzone_aggregate_target(
     hot_totals = [0.0] * len(zone.hot_utilities)
     cold_totals = [0.0] * len(zone.cold_utilities)
     for subzone in zone.subzones.values():
-        t = subzone.targets[TargetType.DI.value]
+        # A child Site takes part through its Total Site result (review
+        # finding 19); any other child through its Direct Integration.
+        t = _child_site_target(subzone) or subzone.targets[TargetType.DI.value]
         hot_utility_target += t.hot_utility_target
         cold_utility_target += t.cold_utility_target
         heat_recovery_target += t.heat_recovery_target
@@ -171,9 +173,8 @@ def compute_indirect_integration_targets(
             if s_tzt.heat_recovery_limit > 0
             else 1.0
         ),
-        "utility_cost": _compute_utility_cost(
-            hot_utilities + cold_utilities,
-            idx=idx,
+        "utility_cost": compute_utility_cost(
+            hot_utilities, cold_utilities, period_idx=idx
         ),
         "period_id": sid,
         "period_idx": idx,
@@ -210,6 +211,22 @@ def _reconstruct_subzone_direct_profiles(
     net_cold_streams = zone.subzone_net_cold_streams
 
     for subzone in zone.subzones.values():
+        site_target = _child_site_target(subzone)
+        if site_target is not None:
+            # A child Site takes part through its own Total Site result:
+            # its cold utilities give heat and its hot utilities take it
+            # (review finding 19).
+            child_hot_streams = site_target.cold_utilities.get_hot_streams(
+                invert_utility=True
+            )
+            child_cold_streams = site_target.hot_utilities.get_cold_streams(
+                invert_utility=True
+            )
+            for key, stream in child_hot_streams.items():
+                net_hot_streams.add(stream, key=f"{subzone.name}.{key}")
+            for key, stream in child_cold_streams.items():
+                net_cold_streams.add(stream, key=f"{subzone.name}.{key}")
+            continue
         direct_target = subzone.targets[TargetType.DI.value]
         target_period_idx = (
             direct_target.period_idx
@@ -231,6 +248,15 @@ def _reconstruct_subzone_direct_profiles(
             net_cold_streams.add(stream, key=f"{subzone.name}.{key}")
 
     return net_hot_streams, net_cold_streams
+
+
+def _child_site_target(subzone: Zone):
+    """A child zone's Total Site target when it has zones of its own and is
+    not a Process zone (a Site, Community or Region); else ``None``, and the
+    child takes part through its Direct Integration target."""
+    if not subzone.subzones or subzone.type == ZoneType.P.value:
+        return None
+    return subzone.targets.get(TargetType.II.value)
 
 
 def _target_site_utilities(
@@ -282,10 +308,149 @@ def _target_site_utilities(
             unmet[j] += demand
     for k, q in stack:
         surplus[k] += q
+    # A site honours each utility's cap, as a process does: use beyond a
+    # hot utility's cap passes to the next hotter one, and surplus beyond a
+    # cold utility's cap to the next colder one (review finding 18).
+    unmet = _pass_over_caps(hot_utilities, unmet, idx, hotter_first=False)
+    surplus = _pass_over_caps(cold_utilities, surplus, idx, hotter_first=True)
     return (
         _apply_utility_duties(hot_utilities, tuple(unmet), idx=idx),
         _apply_utility_duties(cold_utilities, tuple(surplus), idx=idx),
     )
+
+
+def _pass_over_caps(
+    utilities: StreamCollection,
+    duties: list[float],
+    idx: int | None,
+    *,
+    hotter_first: bool,
+) -> list[float]:
+    """Move each utility's duty beyond its ``maximum_heat_flow`` on to other
+    utilities that can take it.
+
+    A hot utility takes another's overflow only when it is no colder
+    anywhere than that one is at its hottest, so it can serve every
+    temperature the overflow was served at (a cold utility, when it is no
+    warmer than the other at its coldest); the nearest such goes first. A
+    generated backup (the default HU or CU) can serve any process
+    temperature, so it takes what is left, last whatever its level, as the
+    canonical allocator orders it. What no utility can take stays on the
+    capped one, and the unmet-utility warning reports it (review finding
+    18 and the review of #623).
+    """
+    duties = list(duties)
+    spans = [_span(utilities[i], idx) for i in range(len(duties))]
+    # Least valuable first, so overflow moves towards the more valuable
+    # levels, whose own overflow is handled after; backups last.
+    order = sorted(
+        range(len(duties)),
+        key=lambda i: (
+            is_default_utility(utilities[i]),
+            -spans[i][1] if hotter_first else spans[i][0],
+        ),
+    )
+    for i in order:
+        cap = _cap(utilities[i], idx)
+        if cap is None or duties[i] <= cap:
+            continue
+        excess = duties[i] - cap
+        for k in _receivers(i, spans, utilities, hotter_first, idx):
+            room = _cap(utilities[k], idx)
+            take = excess if room is None else min(excess, max(room - duties[k], 0.0))
+            duties[k] += take
+            excess -= take
+            if excess <= 0.0:
+                break
+        duties[i] = cap + excess
+    return duties
+
+
+def _receivers(i, spans, utilities, cold_side: bool, idx=None) -> list[int]:
+    """The utilities that can serve what utility ``i`` served: given ones
+    with its profile or that dominate it, nearest first, then generated
+    backups."""
+    low_i, high_i = spans[i]
+    given = [
+        k
+        for k in range(len(spans))
+        if k != i
+        and not is_default_utility(utilities[k])
+        and (
+            # The same profile replaces it exactly (raised by the review of
+            # #623); otherwise the receiver must lie wholly beyond it.
+            _same_profile(utilities[i], utilities[k], idx)
+            or (
+                spans[k][1] <= low_i + _LEVEL_TOL
+                if cold_side
+                else spans[k][0] >= high_i - _LEVEL_TOL
+            )
+        )
+    ]
+    given.sort(key=lambda k: -spans[k][1] if cold_side else spans[k][0])
+    backups = [
+        k for k in range(len(spans)) if k != i and is_default_utility(utilities[k])
+    ]
+    return given + backups
+
+
+def _same_profile(a, b, idx: int | None) -> bool:
+    """Whether two utilities carry their heat over the same temperatures in
+    the same shares: the same pieces at the same temperatures, each with the
+    same fraction of the duty. Matching ends alone do not make segmented
+    utilities interchangeable (raised by the review of #623)."""
+    pieces_a, pieces_b = _utility_spans(a, idx), _utility_spans(b, idx)
+    if len(pieces_a) != len(pieces_b):
+        return False
+    if len(pieces_a) == 1:
+        # One piece carries all the heat, whatever duty it has so far.
+        (ha, la, _qa), (hb, lb, _qb) = pieces_a[0], pieces_b[0]
+        return abs(ha - hb) <= _LEVEL_TOL and abs(la - lb) <= _LEVEL_TOL
+    shares_a, shares_b = _segment_shares(a, idx), _segment_shares(b, idx)
+    if shares_a is None or shares_b is None:
+        return False
+    return all(
+        abs(ha - hb) <= _LEVEL_TOL
+        and abs(la - lb) <= _LEVEL_TOL
+        and abs(qa - qb) <= 1e-9
+        for (ha, la, _a), (hb, lb, _b), qa, qb in zip(
+            pieces_a, pieces_b, shares_a, shares_b
+        )
+    )
+
+
+def _segment_shares(utility, idx: int | None) -> list[float] | None:
+    """Each segment's share of a utility's duty in the period: from its
+    duties, or, for an idle utility, the shares it keeps for when it runs
+    (raised by the review of #623); ``None`` when it has neither."""
+    pieces = _utility_spans(utility, idx)
+    total = sum(q for *_t, q in pieces)
+    if total > 0.0:
+        return [q / total for *_t, q in pieces]
+    period = 0 if idx is None else int(idx)
+    cached = getattr(utility, "_segment_targeting_fractions", {}).get(period)
+    if cached is None or len(cached) != len(pieces):
+        return None
+    return [float(share) for share in cached]
+
+
+# Two levels within this of each other count as one temperature.
+_LEVEL_TOL = 1e-6
+
+
+def _span(utility, idx: int | None) -> tuple[float, float]:
+    """A utility's lowest and highest temperature in the period."""
+    t_s = float(utility.supply_temperature[idx])
+    t_t = float(utility.target_temperature[idx])
+    return min(t_s, t_t), max(t_s, t_t)
+
+
+def _cap(utility, idx: int | None) -> float | None:
+    """A utility's finite ``maximum_heat_flow`` in the period, or ``None``."""
+    if utility.maximum_heat_flow is None:
+        return None
+    cap = StreamCollection._value_at_idx(utility._maximum_heat_flow, idx)
+    return float(cap) if np.isfinite(cap) else None
 
 
 def _utility_spans(utility, idx: int | None) -> list[tuple[float, float, float]]:
@@ -355,13 +520,6 @@ def _match_utility_gen_and_use_at_same_level(
                     idx=period_idx,
                 )
     return hot_utilities, cold_utilities
-
-
-def _compute_utility_cost(
-    utilities: StreamCollection,
-    idx: int | None = None,
-) -> np.float64:
-    return np.sum([u.utility_cost[idx] for u in utilities])
 
 
 def _shift_site_process_profiles(

@@ -5,54 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 from ...contracts.hpr import HPRTargetingError
-
-
-def _floats(values) -> list[float]:
-    return [] if values is None else [float(value) for value in values]
+from ...domain.targets import heat_pump_summary
 
 
 def hpr_summary(target: Any, label: str | None = None) -> dict[str, Any]:
     """Return the headline results of a solved HPR target as plain JSON values.
 
-    Args:
-        target: A solved heat pump or refrigeration target, such as the result
-            of ``problem.target.carnot_heat_pump(...)``.
-        label: Optional name stored under ``"name"``.
-
-    Returns:
-        A dict with the backend, cycle, selected and achieved load, objective,
-        period ids and weights, design vector, simulated loop count, the
-        effective topology's label and each alternative design's label and
-        objective gap.
+    As the target's own ``summary(label)``: the backend, cycle, selected
+    and achieved load, objective, period ids and weights, design vector,
+    simulated loop count, the effective topology's label and each
+    alternative design's label and objective gap.
     """
-    details = target.hpr_details
-    record = details.target_simulation_record
-    load = target.hpr_load
-    return {
-        "name": label,
-        "status": "feasible",
-        "backend": details.simulation_backend,
-        "cycle": target.hpr_cycle,
-        "selected_load": None if load is None else float(load.selected),
-        "achieved_load": None if load is None else float(load.achieved),
-        "objective": float(details.obj),
-        "period_ids": [] if details.period_ids is None else list(details.period_ids),
-        "period_weights": _floats(details.period_weights),
-        "design_vector": _floats(details.design_vector),
-        "loop_count": 0 if record is None else len(record.loops),
-        "effective_topology": (
-            None
-            if details.effective_topology is None
-            else details.effective_topology.label
-        ),
-        "alternatives": [
-            {
-                "design": alternative.topology.label,
-                "objective_gap": alternative.objective_gap,
-            }
-            for alternative in details.alternatives
-        ],
-    }
+    return heat_pump_summary(target, label)
 
 
 def hpr_failure_summary(error: HPRTargetingError) -> dict[str, Any]:
@@ -64,4 +28,27 @@ def hpr_failure_summary(error: HPRTargetingError) -> dict[str, Any]:
     }
 
 
-__all__ = ["hpr_failure_summary", "hpr_summary"]
+def screen_heat_pump(method, label: str | None = None, **arguments) -> dict[str, Any]:
+    """Run a heat pump target method in a screen: ``method(**arguments)``'s
+    ``summary(label)`` (``label`` the method's name by default), or
+    ``hpr_failure_summary`` of the ``HPRTargetingError`` it raises, so a
+    screen keeps going. A method that cannot run here gives its reason and
+    status ``"optional dependency unavailable"`` (``ImportError``) or
+    ``"method unavailable"`` (``NotImplementedError``, a cycle under
+    development)."""
+    label = method.__name__ if label is None else label
+    try:
+        return method(**arguments).summary(label)
+    except HPRTargetingError as error:
+        return hpr_failure_summary(error)
+    except ImportError as error:
+        return _unavailable(label, "optional dependency unavailable", error)
+    except NotImplementedError as error:
+        return _unavailable(label, "method unavailable", error)
+
+
+def _unavailable(label, status: str, error: Exception) -> dict[str, Any]:
+    return {"name": label, "status": status, "reason": str(error)}
+
+
+__all__ = ["hpr_failure_summary", "hpr_summary", "screen_heat_pump"]

@@ -1,0 +1,64 @@
+"""Helpers that several of the design accessor's mixins share.
+
+A leaf beside ``design.py``: the mixins and ``design.py`` import it, and it
+imports none of them.
+"""
+
+from __future__ import annotations
+
+# Design bases synthesised on a derived case, whose networks are then fitted
+# to every period.
+_FITTED_BASES = ("median", "period")
+
+
+def _with_released_levels(view, levels, *, held: bool):
+    """``view`` with its network recording ``levels`` when the fit released
+    them: ``holds_utility_levels`` then checks the levels the design held
+    against what the fit carries, rather than finding no targets to miss."""
+    network = getattr(view, "selected_network", None)
+    if levels and not held and network is not None:
+        network.source_metadata["utility_level_targets"] = {
+            name: list(duties) for name, duties in levels.items()
+        }
+    return view
+
+
+def _refuse_site_network(network, tool: str) -> None:
+    """Raise ``ValueError`` for a total site network.
+
+    A site network carries the site utility balance or site cost (the
+    designed network) or ``site_processes`` (a site seed). The fixed-structure
+    tools neither hold each process's utility levels nor keep the site
+    utility balance, so they would re-price it unit by unit.
+    """
+    metadata = network.source_metadata or {}
+    if (
+        "site_processes" in metadata
+        or "site_utility_balance" in metadata
+        or "site_total_annual_cost" in (network.summary_metrics or {})
+    ):
+        raise ValueError(
+            f"{tool} does not take a site network: the fixed-structure model "
+            "neither holds each process's utility levels nor keeps the site "
+            "utility balance. Use each process's own network."
+        )
+
+
+# The area tolerance a network that records no design rule (written by
+# hand, its areas rounded from elsewhere) is rated and retrofitted with; a
+# designed network's areas are exact (review finding 76).
+_HAND_WRITTEN_AREA_TOLERANCE = 0.02
+
+
+def _records_no_rule(network) -> bool:
+    """Whether ``network`` records no design rule: no method, no approach it
+    was solved at and no dt_cont multiplier (a network written by hand)."""
+
+    metrics = network.summary_metrics or {}
+    metadata = network.source_metadata or {}
+    return (
+        network.method is None
+        and metrics.get("approach_temperature") is None
+        and metrics.get("dt_cont_multiplier") is None
+        and metadata.get("dt_cont_multiplier") is None
+    )

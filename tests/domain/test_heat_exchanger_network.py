@@ -9,7 +9,6 @@ from pydantic import ValidationError
 
 import OpenPinch.analysis.heat_exchanger_networks.controllability as controllability
 import OpenPinch.presentation.network_grid.service as grid_diagram
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import (
     HeatExchangerKind,
     StreamID,
@@ -19,6 +18,7 @@ from OpenPinch.domain.enums import (
 )
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 
 def _recovery_exchanger(
@@ -290,45 +290,23 @@ def test_a_network_capital_cost_stays_non_negative():
         HeatExchangerNetwork(utility_cost=float("nan"))
 
 
-def test_network_services_accept_domain_network(monkeypatch):
+def test_network_services_accept_domain_network():
+    # It replaced both services with fakes and asserted on the fakes' own
+    # returns, so the real services were never called (review finding 81,
+    # G-CI-8).
     network = HeatExchangerNetwork(exchangers=(_recovery_exchanger(),))
-    calls = {}
 
-    def fake_build_grid_diagram(target_network, **kwargs):
-        calls["grid_network"] = target_network
-        calls["grid_kwargs"] = kwargs
-        return {"grid": "ok"}
-
-    def fake_quantify(target_network, **kwargs):
-        calls["controllability_network"] = target_network
-        calls["controllability_kwargs"] = kwargs
-        return {"rank": 1}
-
-    monkeypatch.setattr(grid_diagram, "build_grid_diagram", fake_build_grid_diagram)
-    monkeypatch.setattr(
-        controllability,
-        "quantify_heat_exchanger_network_controllability",
-        fake_quantify,
+    diagram = grid_diagram.build_grid_diagram(
+        network, period_id=network.resolve_period_id()
+    )
+    assessment = controllability.quantify_heat_exchanger_network_controllability(
+        network, period_id=network.resolve_period_id()
     )
 
-    assert grid_diagram.build_grid_diagram(
-        network,
-        period_id=network.resolve_period_id(),
-    ) == {"grid": "ok"}
-    assert controllability.quantify_heat_exchanger_network_controllability(
-        network,
-        period_id=network.resolve_period_id(),
-        mode="steady",
-    ) == {"rank": 1}
-    assert calls["grid_network"] is network
-    assert calls["grid_kwargs"] == {
-        "period_id": "base",
-    }
-    assert calls["controllability_network"] is network
-    assert calls["controllability_kwargs"] == {
-        "mode": "steady",
-        "period_id": "base",
-    }
+    assert diagram.grid_model.hot_streams == ("H1",)
+    assert diagram.grid_model.cold_streams == ("C1",)
+    assert [output.stream_id for output in assessment.outputs] == ["H1", "C1"]
+    assert 0.0 <= assessment.score <= 1.0
 
 
 def test_heat_exchanger_network_labelled_access_and_totals():
@@ -463,6 +441,13 @@ def test_multiperiod_queries_require_explicit_period_identity():
         exchanger.state()
     with pytest.raises(ValueError, match="period_id is required"):
         network.total_duty()
+    # Area has no period: it totals without one (review finding 76).
+    assert network.total_area(active_only=False) == network.total_area(
+        period_id="peak", active_only=False
+    )
+    assert network.total("recovery_area") == network.total(
+        "recovery_area", period_id="peak"
+    )
     with pytest.raises(ValueError, match="period_id is required"):
         grid_diagram.build_grid_diagram(network)
     with pytest.raises(ValueError, match="period_id is required"):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .._base.execution import _assign_value
+from .._base.values import _assign_value
 from .._stagewise.verification import _value
 from ..stagewise import StageWiseModel
 

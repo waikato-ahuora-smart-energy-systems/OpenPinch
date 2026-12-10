@@ -11,6 +11,7 @@ the package is installed.
 CI and release
 - `ci_local.sh` (`ci_local.sh`): bash. Runs CI lanes locally (`lint unit docs tespy performance
   solver notebooks build`, plus `quick` and `all`; `--linux` reruns inside a Docker container).
+  Its performance lane runs with `OPENPINCH_TEST_REAL_POOLS=1`, as CI's does.
   Called by `.githooks/pre-push`; documented in `README.md` and `AGENTS.md`.
 - `check_lockfile_version.py` (`check_lockfile_version.py`): exits 1 when the editable `openpinch`
   entry in `uv.lock` is missing or differs from `pyproject.toml`. Used by `ci.yml` and `bump-version.yml`, and by
@@ -19,7 +20,11 @@ CI and release
   `validate_version_advance`; prints a strict `X.Y.Z` version, optionally requiring it to exceed
   `--base-pyproject`. Used by `ci.yml`, `release.yml`, `bump-version.yml`.
 - `release_plan.py` (`release_plan.py`): `decide`, `parse`, `expected_files`, `UnsafeRelease`;
-  prints `publish=true|false` from tag and release listings. Used by `release.yml`.
+  prints `publish=true|false` from tag and release listings and whether PyPI holds the version.
+  Used by `release.yml`.
+- `pypi_version_state.py` (`pypi_version_state.py`): `version_state`, `LookupFailed`; prints `present`
+  (HTTP 200) or `absent` (404) for an OpenPinch version on PyPI and exits 1 on any other answer.
+  Used by `release.yml` and the Version bump check in `ci.yml`.
 - `build_dist.py` (`build_dist.py`): builds sdist and wheel into `dist/` (or `--output-dir`).
 - `build_docs.py` (`build_docs.py`): builds the Sphinx HTML tree with `--fail-on-warning`
   into `docs/_build/html` (or `--output-dir`).
@@ -32,6 +37,14 @@ Developer tooling
 - `update_toolchain.py` (`update_toolchain.py`): runs `uv python install`, `uv python pin`,
   `uv lock --upgrade` and `uv sync` for the version in `.python-version`.
 - `format_repo.py` (`format_repo.py`): runs `uv run --group dev ruff format .`.
+- `select_tests.py` (`select_tests.py`): `build_map`, `select_tests`, `changed_files`, `find_test_importers`,
+  `Selection`.
+  `build --output <map.json> [--coverage-file .coverage]` turns a unit run with
+  `--cov-context=test` into a JSON map from each `OpenPinch/` source file to the test files that
+  ran it; `select --map <map.json> [--base origin/develop]` prints the test files a branch's
+  changes can affect, one per line, or `tests` for the whole suite. Used by the unit lane of
+  `ci.yml`: main-bound runs build the map and publish it as the `test-map` artifact, and pull
+  requests into `develop` select from the latest release run's map.
 
 Generators
 - `generate_analysis_catalog.py` (`generate_analysis_catalog.py`): `render_catalog`, `DESTINATION`;
@@ -39,7 +52,9 @@ Generators
 - `generate_configuration_reference.py` (`generate_configuration_reference.py`): `render_reference`,
   `DESTINATION`; writes `docs/_data/configuration-options.inc` from `configuration_options()`.
 - `generate_tutorial_coverage.py` (`generate_tutorial_coverage.py`): writes
-  `docs/_data/tutorial-coverage.csv` by introspecting the public accessors and notebook metadata.
+  `docs/_data/tutorial-coverage.csv` by introspecting the public accessors and notebook metadata (`render_manifest`),
+  and `docs/_data/tutorial-option-coverage.csv` from `KEY_OPTIONS` (`render_option_manifest`): each key option of a
+  mapped operation with the source text that shows it and the notebook that demonstrates it, or "not yet demonstrated".
 - `generate_hpr_performance_map_contract.py` (`generate_hpr_performance_map_contract.py`):
   `render_contract_resources`, `check_contract_resources`, `write_contract_resources`
   (`--check` or `--write`); owns `OpenPinch/contracts/resources/hpr_performance_map`.
@@ -62,14 +77,24 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   nine-stream OpenHENS run with eight workers, checked against the expected values. Can take
   hours, no CI use.
 
-- Subdirectories: [pyodide](./pyodide/README.md): Node runner for the suite under Pyodide.
+- Subdirectories: none.
 
 ## Invariants
 - Release versions must match `X.Y.Z` exactly and, with a base file, be no lower than it; an equal
   version re-releases one merged into main but never published, and the CI job refuses it once
   its tag exists [check_release_version.py:validate_version_advance].
+- `select_tests.py` selects test files, never single tests. A changed test file also selects the
+  test files that import from it, transitively, since the map sees only package code; mapped
+  test files the branch deleted are dropped [select_tests.py:select_tests, find_test_importers].
+  It always adds the test files the map never saw (they run no package code: READMEs, architecture and packaging checks), and selects
+  the whole suite when a change cannot be traced: `pyproject.toml`, `uv.lock`, `.python-version`,
+  any file under `tests/` other than a `test_*.py`, package data under `OpenPinch/`, or a source
+  file missing from the map (new, renamed, or only run at import)
+  [select_tests.py:select_tests, _untraceable]. A stale map can miss a test; the full suite stays the
+  backstop.
 - A release is skipped only when its GitHub release has both the wheel and sdist attached; when the version is not already released, a lower
-  version than any existing tag, or a tag on another commit, is an error (exit 1)
+  version than any existing tag, a tag on another commit, or a version on PyPI (`--on-pypi`,
+  which `release.yml` passes when PyPI holds it) with no tag or release, is an error (exit 1)
   [release_plan.py:decide].
 - The CSV generators write a fixed column order. `generate_tutorial_coverage.py` and `generate_hpr_performance_map_contract.py` write LF line endings on every platform, but `generate_analysis_catalog.py` calls `write_text` without `newline=""`, so it writes CRLF on Windows; HPR resources are
   sorted-key JSON, and the fixture version is pinned so golden files do not change with the
@@ -105,7 +130,7 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   the `solver` lane may download IDAES extensions.
 - `update_toolchain.py` changes the pinned Python, `uv.lock` and the synced environment
   [update_toolchain.py:main].
-- Writes repository files: `generate_analysis_catalog.py`, `generate_tutorial_coverage.py`,
+- Writes repository files: `generate_analysis_catalog.py`, `generate_configuration_reference.py`, `generate_tutorial_coverage.py`,
   `generate_hpr_performance_map_contract.py --write`, `convert_openhens_fixtures.py --write`
   (fixtures under `tests/fixtures/openhens`, packaged sample cases and adapter snapshots).
 - `compare_openhens_openpinch_top5.py` writes into `--output-dir` (default `docs/developer/openhens-openpinch-top5-comparison`), temporarily edits `sys.path` and
@@ -117,13 +142,15 @@ OpenHENS migration and benchmarks (manual, not run in CI)
 - `benchmark_nine_stream.py` runs the full OpenHENS workflow with the local solvers and imports the
   helpers in `tests/analysis/heat_exchanger_networks/test_solver_regressions.py` when run.
 - `release_plan.py` reads the tag and release files named on its command line.
+- `select_tests.py select` runs `git merge-base`, `git diff` and `git ls-files`; `build` writes the
+  map file named by `--output`, creating its folder.
 
 ## Verification
-- Run: `uv run --no-sync pytest tests/packaging` (covers the build, release, entrypoint, workflow and
-  Pyodide scripts; the generators and OpenHENS tools are covered by
+- Run: `uv run --no-sync pytest tests/packaging` (covers the build, release, entrypoint and workflow
+  scripts; the generators and OpenHENS tools are covered by
   `tests/application/test_analysis_contracts.py`, `tests/contracts/test_hpr_performance_map.py`,
   `tests/analysis/heat_exchanger_networks/test_benchmark_performance.py` and
   `tests/analysis/heat_exchanger_networks/test_heat_exchanger_network_array_adapter.py`).
-- `generate_tutorial_coverage.py`: `tests/packaging/test_tutorial_coverage.py` compares `render_manifest` with the committed CSV.
+- `generate_tutorial_coverage.py`: `tests/packaging/test_tutorial_coverage.py` compares `render_manifest` and `render_option_manifest` with the committed CSVs, and checks that a demonstrated option's source text is in its notebook's code cells.
 - `format_repo.py` and `update_toolchain.py` have no direct test of their own beyond
   `tests/packaging/test_packaging_metadata.py` for the latter.

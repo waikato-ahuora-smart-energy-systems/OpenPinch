@@ -4,20 +4,21 @@ import CoolProp.CoolProp as coolprop
 import numpy as np
 import pytest
 
-import OpenPinch.analysis.heat_pumps.common._shared.plotting as hp_plotting
+import OpenPinch.analysis.heat_pumps.common.plotting as hp_plotting
 import OpenPinch.analysis.heat_pumps.common.shared as hp_shared
 import OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression as hp_cascade
 import OpenPinch.analysis.targeting.cascade as target_cascade
 from OpenPinch import PinchProblem
-from OpenPinch.analysis.heat_pumps.common._shared.streams import (
-    get_carnot_hpr_cycle_streams,
-    get_Q_vals_at_T_hpr_from_bckgrd_profile,
-)
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
 from OpenPinch.analysis.heat_pumps.common.encoding import (
     decode_available_fractions,
     limit_available_duty,
 )
-from OpenPinch.contracts.hpr import HPRParsedState, HPRTopologyIdentifier
+from OpenPinch.analysis.heat_pumps.common.streams import (
+    get_carnot_hpr_cycle_streams,
+    get_Q_vals_at_T_hpr_from_bckgrd_profile,
+)
+from OpenPinch.contracts.hpr import HPRTopologyIdentifier
 
 from .helpers import (
     _base_args,

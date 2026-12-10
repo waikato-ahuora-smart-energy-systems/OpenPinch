@@ -13,11 +13,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from OpenPinch.application._problem.accessors.design import (
+from OpenPinch.application._problem.output.design_view import (
     HeatExchangerNetworkDesignView,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 # exchanger id -> duty (kW) in the base and peak periods
 _DUTIES = {
@@ -106,3 +106,62 @@ def test_a_designs_view_takes_the_problems_period_weights():
         for weight, period in zip((0.2, 0.6, 0.2), network.period_ids)
     )
     assert view.total_hot_utility == pytest.approx(weighted)
+
+
+def test_a_site_networks_utility_totals_are_its_net_import_and_dump():
+    # The heaters take 100 and 400 kW, but the site imports 0 and 248 kW:
+    # the rest is steam the site raises itself (review finding 77, G-SITE-15).
+    from OpenPinch.contracts.synthesis.site import UtilitySystemBalance
+
+    balance = UtilitySystemBalance(
+        balances=(),
+        period_costs=(0.0, 0.0),
+        operating_cost=0.0,
+        hot_utility=(0.0, 248.0),
+        cold_utility=(80.0, 0.0),
+    )
+    network = _two_period_network()
+    network = network.model_copy(
+        update={
+            "source_metadata": network.source_metadata
+            | {"site_utility_balance": balance}
+        }
+    )
+    view = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=network),
+        period_weights={"base": 0.75, "peak": 0.25},
+    )
+
+    assert view.total_hot_utility == pytest.approx(0.25 * 248.0)
+    assert view.total_cold_utility == pytest.approx(0.75 * 80.0)
+    assert view.gross_hot_utility == pytest.approx(0.75 * 100.0 + 0.25 * 400.0)
+    assert view.gross_cold_utility == pytest.approx(0.75 * 200.0)
+
+
+def test_a_reloaded_site_networks_utility_totals_read_its_balance():
+    # Reloaded from JSON the balance is a dict in source_metadata, so the
+    # totals raised AttributeError (Codex review of #698).
+    from OpenPinch.contracts.synthesis.site import UtilitySystemBalance
+
+    balance = UtilitySystemBalance(
+        balances=(),
+        period_costs=(0.0, 0.0),
+        operating_cost=0.0,
+        hot_utility=(0.0, 248.0),
+        cold_utility=(80.0, 0.0),
+    )
+    network = _two_period_network()
+    network = network.model_copy(
+        update={
+            "source_metadata": network.source_metadata
+            | {"site_utility_balance": balance}
+        }
+    )
+    reloaded = HeatExchangerNetwork.model_validate_json(network.model_dump_json())
+    view = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=reloaded),
+        period_weights={"base": 0.75, "peak": 0.25},
+    )
+
+    assert view.total_hot_utility == pytest.approx(0.25 * 248.0)
+    assert view.total_cold_utility == pytest.approx(0.75 * 80.0)

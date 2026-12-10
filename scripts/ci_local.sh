@@ -8,8 +8,7 @@
 #   scripts/ci_local.sh --linux all  # same, inside a Linux container like CI (needs Docker)
 #
 # Lanes: lint unit docs tespy performance solver notebooks build
-# Not covered here: the Pyodide lane (see scripts/pyodide/run_tests.mjs), the
-# floors and py312/py313 unit lanes, the non-core and Windows/macOS smoke
+# Not covered here: the floors and py312/py313 unit lanes, the non-core and Windows/macOS smoke
 # tests, and the dependency audit. CI runs those.
 # Needs uv. The solver lane downloads the IDAES solver binaries on first use.
 set -euo pipefail
@@ -82,7 +81,8 @@ lane_docs() { pytest_lane docs "docs"; }
 lane_tespy() { pytest_lane tespy "tespy and not tutorial_profile"; }
 # Base and interactive notebooks already run in the unit lane.
 lane_notebooks() { pytest_lane notebooks "tutorial_profile and (tespy or solver)"; }
-lane_performance() { pytest_lane performance "performance"; }
+# CI runs the performance lane with real worker pools (ci.yml).
+lane_performance() { OPENPINCH_TEST_REAL_POOLS=1 pytest_lane performance "performance"; }
 lane_solver() {
   uv run --no-sync python -c "
 from pyomo.environ import SolverFactory

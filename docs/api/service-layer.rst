@@ -35,12 +35,12 @@ Main Service Surface
 --------------------
 
 ``OpenPinch.application.targeting`` holds the service functions; its members
-are documented in :doc:`../reference/api-analysis`.
+are documented in :doc:`api-analysis`.
 
 Inverse Heat-Recovery ``dt_min`` Service
 ----------------------------------------
 
-``OpenPinch.application.heat_recovery_dt_min`` orchestrates the non-mutating
+``OpenPinch.application.workflows.heat_recovery_dt_min`` orchestrates the non-mutating
 inverse target. It resolves direct-targeting zones and canonical periods,
 normalizes requested heat flow, delegates deterministic bisection to
 ``OpenPinch.analysis.targeting.heat_recovery_dt_min``, and converts the result
@@ -68,10 +68,10 @@ uses strict scalar and period-index validation at contributor boundaries, and
 re-verifies both sides of the final bisection bracket before returning.
 Ordinary targeting continues to use its established cascade grid.
 
-.. autofunction:: OpenPinch.application.heat_recovery_dt_min.calculate_heat_recovery_dt_min
+.. autofunction:: OpenPinch.application.workflows.heat_recovery_dt_min.calculate_heat_recovery_dt_min
    :no-index:
 
-.. autofunction:: OpenPinch.application.heat_recovery_dt_min.calculate_all_period_heat_recovery_dt_min
+.. autofunction:: OpenPinch.application.workflows.heat_recovery_dt_min.calculate_all_period_heat_recovery_dt_min
    :no-index:
 
 Process-engineer examples and the full behavioral contract are in
@@ -80,17 +80,17 @@ Process-engineer examples and the full behavioral contract are in
 HPR Load Kinks Service
 ----------------------
 
-``OpenPinch.application.hpr_load_kinks`` runs direct heat integration on an
+``OpenPinch.application.workflows.hpr_load_kinks`` runs direct heat integration on an
 isolated copy of the problem, classifies the vertices of the sink or source net
 load profile with ``OpenPinch.analysis.heat_pumps.common.load_kinks``, and
 converts the result to configured output units. Application code should
 normally call ``problem.target.hpr_load_kinks(...)`` or its ``all_periods``
 mirror.
 
-.. autofunction:: OpenPinch.application.hpr_load_kinks.calculate_hpr_load_kinks
+.. autofunction:: OpenPinch.application.workflows.hpr_load_kinks.calculate_hpr_load_kinks
    :no-index:
 
-.. autofunction:: OpenPinch.application.hpr_load_kinks.calculate_all_period_hpr_load_kinks
+.. autofunction:: OpenPinch.application.workflows.hpr_load_kinks.calculate_all_period_hpr_load_kinks
    :no-index:
 
 Preparation Entry Point

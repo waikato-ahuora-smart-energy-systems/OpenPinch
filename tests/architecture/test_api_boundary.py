@@ -10,7 +10,10 @@ from pathlib import Path
 import OpenPinch
 import OpenPinch.domain.heat_exchanger as heat_exchanger
 import OpenPinch.domain.stream as stream
-from OpenPinch.contracts.hpr import HPRBackendResult, HPRParsedState
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRParsedState,
+)
 from OpenPinch.contracts.input import (
     HeatExchangerAreaSliceSchema,
     HeatExchangerNetworkSchema,

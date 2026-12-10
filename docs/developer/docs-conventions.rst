@@ -68,6 +68,21 @@ Docs Maintenance Expectations
   refreshed with
   ``uv run --no-sync python scripts/generate_configuration_reference.py``;
   ``tests/packaging/test_configuration_reference.py`` fails until it is.
+  The analysis catalogue (``scripts/generate_analysis_catalog.py``, written to
+  ``docs/_data/analysis-methods.csv`` from ``METHOD_CATALOG``) and the tutorial
+  coverage manifests (``scripts/generate_tutorial_coverage.py``, written to
+  ``docs/_data/tutorial-coverage.csv`` from the public accessors and
+  ``docs/_data/tutorial-option-coverage.csv`` from its ``KEY_OPTIONS``) are
+  generated the same way, each checked by its own test. A new public method
+  needs a tutorial mapping in the coverage generator and its name in the
+  owning notebook's code; a new key option, a ``KEY_OPTIONS`` row.
+- The docs build runs in nitpicky mode with warnings as errors: every
+  explicit cross-reference (``:func:``, ``:meth:``, ``:mod:``, ``:doc:``) must
+  resolve. Write a module or object that no page documents as a literal.
+  ``docs/conf.py`` lists the type-hint class names it leaves out, and why.
+- The tutorials are also pages of the site: ``docs/conf.py`` copies them into
+  ``docs/examples/notebooks/`` (git-ignored) and myst-nb renders them without
+  running them.
 - New packaged notebooks or sample cases should be added to the examples pages.
 - New packaged notebooks or sample cases should update docs consistency tests
   that compare examples docs with ``OpenPinch.resources``.

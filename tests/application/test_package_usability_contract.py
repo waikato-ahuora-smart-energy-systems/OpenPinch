@@ -22,6 +22,7 @@ EXPECTED_TARGET_METHODS = {
     "carnot_orc",
     "carnot_refrigeration",
     "cogeneration",
+    "cogeneration_models",
     "direct_heat_integration",
     "energy_transfer",
     "exergy",
@@ -188,14 +189,23 @@ def test_utility_placement_signature_uses_short_level_names() -> None:
     assert parameters["base_target"].default is None
 
 
-def test_root_only_quickstart_import_compiles():
-    compile(
-        "from OpenPinch import PinchProblem, PinchWorkspace\n"
-        "problem = PinchProblem()\n"
-        "workspace = PinchWorkspace()\n",
-        "<openpinch-quickstart>",
-        "exec",
+def test_root_only_quickstart_import_runs():
+    # It only compiled the snippet, so nothing was imported or built
+    # (review finding 81, G-CI-8).
+    namespace: dict = {}
+    exec(
+        compile(
+            "from OpenPinch import PinchProblem, PinchWorkspace\n"
+            "problem = PinchProblem()\n"
+            "workspace = PinchWorkspace()\n",
+            "<openpinch-quickstart>",
+            "exec",
+        ),
+        namespace,
     )
+
+    assert type(namespace["problem"]).__name__ == "PinchProblem"
+    assert type(namespace["workspace"]).__name__ == "PinchWorkspace"
 
 
 def test_hpr_signatures_use_named_engineering_arguments():

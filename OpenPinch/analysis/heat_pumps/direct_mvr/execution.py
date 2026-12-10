@@ -5,10 +5,13 @@ from __future__ import annotations
 import numpy as np
 from CoolProp.CoolProp import PropsSI
 
-from ....domain._stream.linearisation import get_piecewise_data_points
 from ....domain.configuration import tol
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
+from ....domain.stream_linearisation import (
+    build_segmented_stream_from_profile,
+    get_piecewise_data_points,
+)
 from ....domain.value import Value
 from .models import (
     PHASE_LIQUID_STAGE_INLET,
@@ -186,6 +189,9 @@ def solve_direct_gas_mvr_stream(
                 liquid_injection=liquid_injection,
                 dt_diff_max=settings.dt_diff_max,
                 output_units=output_units,
+                # A vapour's lift raises its condensing temperature; a gas has
+                # none, so its lift raises its discharge (review finding 35).
+                saturation_lift=_is_vapour(stream),
             )
             if not source_condenses:
                 _reject_stage_below_saturation(
@@ -304,6 +310,27 @@ def _reject_stage_below_saturation(
         )
 
 
+def _is_vapour(stream) -> bool:
+    """Whether ``stream`` is a condensable vapour, not a gas."""
+    phase = getattr(stream, "fluid_phase", None)
+    return getattr(phase, "value", phase) == "vapour"
+
+
+def _saturation_lift_target(fluid: str, p_in: float, lift: float) -> tuple[str, float]:
+    """The pressure ratio that condenses a vapour ``lift`` above its inlet's
+    saturation temperature. A vapour above its critical pressure or at or
+    below its triple-point pressure, or one the lift takes past its critical
+    temperature, has no condensing temperature to raise: it keeps a rise of
+    its discharge temperature, as a gas does (raised by the review of
+    #606)."""
+    if not PropsSI("ptriple", fluid) < p_in < PropsSI("Pcrit", fluid):
+        return "stage_t_lift", lift
+    t_sat_in = PropsSI("T", "P", p_in, "Q", 1.0, fluid)
+    if t_sat_in + lift >= PropsSI("Tcrit", fluid):
+        return "stage_t_lift", lift
+    return "pressure_ratio", PropsSI("P", "T", t_sat_in + lift, "Q", 1.0, fluid) / p_in
+
+
 def _solve_compression_stage(
     *,
     fluid: str,
@@ -320,6 +347,7 @@ def _solve_compression_stage(
     liquid_injection: bool,
     dt_diff_max: float,
     output_units: _DirectGasMVROutputUnits,
+    saturation_lift: bool = False,
 ) -> _DirectGasMVRStageResult:
     _validate_efficiencies(eta_comp, eta_motor)
 
@@ -340,6 +368,8 @@ def _solve_compression_stage(
     )
 
     target_type, target_value = compression_target
+    if target_type == "stage_t_lift" and saturation_lift:
+        target_type, target_value = _saturation_lift_target(fluid, p_in, target_value)
     if target_type == "pressure_ratio":
         p_out = p_in * target_value
         h_out, t_discharge_k = _actual_outlet_at_pressure(
@@ -488,7 +518,6 @@ def _stage_to_stream(
     *,
     idx: int,
 ) -> Stream:
-    from ....domain._stream.linearisation import build_segmented_stream_from_profile
 
     return build_segmented_stream_from_profile(
         name=f"{source.name}_direct_MVR_H{stage.stage_index}",

@@ -42,9 +42,15 @@ zone address, or owned ``Zone`` object to select another node. There is no
 public target-type string to coordinate separately.
 
 If both counts are omitted, OpenPinch infers templates from the existing utilities.
-A missing or near-equal target temperature is isothermal; a larger
-span, segmented utility, or multi-point profile is sensible. ``Both`` utilities
-form paired hot and cold templates. Supplying ``isothermal`` replaces the
+A missing target temperature, or one within 1 K of the supply, is isothermal
+(steam is often given a 0.1 or 1 K span); a larger span, segmented utility, or
+multi-point profile is sensible. ``Both`` utilities form paired hot and cold
+templates. The templates keep the existing utilities' temperature order (hot
+from the hottest, cold from the coldest), so each placed level keeps the name
+and price of the utility at its rank; levels added to even up the sides come
+last. Their supply temperatures are bounded by the process profile: at a Site,
+Community or Region the residual profile shows only where the existing
+utilities sat, so it would hold each level next to one of them. Supplying ``isothermal`` replaces the
 existing templates with generated levels; ``sensible`` is optional with it, and
 supplying ``sensible`` without ``isothermal`` is rejected. ``HU`` and ``CU`` are reserved
 balancing fallbacks and are never inferred as placement options.
@@ -60,7 +66,9 @@ Runnable Workflow
 Run Process-level placement against the ``Almond`` direct GCC with four
 isothermal and zero sensible levels on each side. The small search budget in
 ``search_options`` keeps each call to about a second, as in notebook 19; the
-defaults (500 iterations, 5000 evaluations) take about a minute per call.
+defaults (500 iterations, 5000 evaluations) take about a minute per call
+(``utility_placement(isothermal=2)`` on ``basic_pinch.json`` took 12 s on an
+Apple M3 Max, macOS, Python 3.14, on 2026-12-08).
 With one run and one candidate this example has a single task, so it always
 runs serially. When a larger budget gives several tasks, worker processes are
 used. Under the ``spawn`` and ``forkserver`` start methods (the defaults on
@@ -214,6 +222,19 @@ remains available at ``process_case.utility_placement_result`` or
 the selected periods, termination evidence, alternatives, diagnostics, entropy
 generation, and exergy destruction, but normal use does not require traversing
 that specialist structure.
+
+The search runs three times by default (``run_count``), from different seeds,
+splitting the evaluation limit between the runs. One run can stop at a local
+optimum: on ``basic_pinch`` with three isothermal levels a single run did so
+for three seeds in eight, at 0.288 kW/K against 0.202. The termination
+``status`` is ``"evaluation_limit_reached"`` when the whole budget was spent,
+``"runs_disagree"`` when the runs ended at different objectives (the message
+says how far apart), and ``"complete"`` otherwise. Under ``"runs_disagree"``
+the best placement may still be a local optimum; raise ``run_count`` or
+``evaluation_limit`` and compare.
+The termination's ``evaluations`` counts the search's evaluations and the
+canonical replay of each candidate it found, which the limit does not cover,
+so it can exceed ``evaluation_limit``.
 
 Interpretation
 --------------

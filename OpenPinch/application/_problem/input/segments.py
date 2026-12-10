@@ -8,10 +8,10 @@ import numpy as np
 
 from ....contracts.input import StreamSchema, UtilitySchema
 from ....contracts.units import standardise_input_value
-from ....domain._stream.segment import StreamSegment
 from ....domain.configuration import tol
 from ....domain.enums import StreamType
 from ....domain.stream import Stream
+from ....domain.stream_segment import StreamSegment
 from ....domain.value import Value
 from ....domain.zone import Zone
 
@@ -100,7 +100,7 @@ def _create_segmented_process_stream(stream: StreamSchema, zone: Zone) -> Stream
     else:
         segments = _segments_from_profile(stream, zone.config, common)
 
-    parent = Stream(name=stream.name, segments=segments, **common)
+    parent = Stream(name=stream.name, segments=segments, **_parent_kwargs(common))
     parent.is_active = stream.active
     _validate_supplied_parent_aggregates(stream, parent, zone)
     return parent
@@ -111,7 +111,7 @@ def _segments_from_profile(
     config,
     common: dict[str, Any],
 ) -> list[StreamSegment]:
-    from ....domain._stream.linearisation import (
+    from ....domain.stream_linearisation import (
         align_temperature_heat_profiles,
         get_piecewise_data_points,
         normalise_temperature_heat_profile,
@@ -341,7 +341,7 @@ def _create_segmented_utility_stream(
         segments=segments,
         price=None,
         maximum_heat_flow=maximum_heat_flow,
-        **common,
+        **_parent_kwargs(common),
     )
     parent.is_active = utility.active
     _validate_supplied_parent_aggregates(utility, parent, config)
@@ -433,3 +433,14 @@ def _validate_nested_record_semantics(
 
 
 __all__: list[str] = []
+
+
+def _parent_kwargs(common: dict[str, Any]) -> dict[str, Any]:
+    """The parent's own arguments: its segments already carry each one's
+    contribution and coefficient (the segment's own, else the stream's), and
+    ``Stream`` applies a given one to every segment (review finding 20)."""
+    return {
+        key: value
+        for key, value in common.items()
+        if key not in ("delta_t_contribution", "heat_transfer_coefficient")
+    }

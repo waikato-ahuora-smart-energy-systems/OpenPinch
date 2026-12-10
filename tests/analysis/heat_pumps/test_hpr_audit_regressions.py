@@ -9,6 +9,10 @@ import pytest
 from hypothesis import given, seed
 from hypothesis import strategies as st
 
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRParsedState,
+)
 from OpenPinch.analysis.heat_pumps.direct_mvr.models import DirectGasMVRStageError
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
     normalise_hpr_penalty_terms,
@@ -21,9 +25,7 @@ from OpenPinch.analysis.heat_pumps.performance_maps.target_records import (
     build_coolprop_target_simulation_record,
 )
 from OpenPinch.contracts.hpr import (
-    HPRBackendResult,
     HPRFailureCategory,
-    HPRParsedState,
     HPRSearchBudget,
     HPRTargetingError,
     HPRTopologyIdentifier,
@@ -399,8 +401,8 @@ def test_cache_command_sequences_match_bounded_reference_model(points, budget):
 
 @pytest.mark.parametrize("field", ["weighted_output", "hpr_operating_cost"])
 def test_copyable_arbitrary_objects_cannot_cross_public_boundary(field):
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRThermoArtifacts
     from OpenPinch.analysis.heat_pumps.optimisation_adapter import translate_hpr_output
-    from OpenPinch.contracts.hpr import HPRThermoArtifacts
     from OpenPinch.domain.stream_collection import StreamCollection
 
     result = success(1.0).with_updates(

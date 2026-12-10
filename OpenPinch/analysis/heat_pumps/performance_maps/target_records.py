@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
+import dataclasses
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 import numpy as np
 
 from ....contracts.hpr import (
-    HeatPumpTargetInputs,
-    HPRParsedState,
     HPRSimulationLoopRecord,
     HPRSimulationStageRecord,
     HprTargetSimulationRecord,
     HPRTopologyIdentifier,
 )
+from ..common.bundles import HeatPumpTargetInputs, HPRParsedState
+from ..common.shared import cycle_limits
 from .targeting_models import (
     HprFrozenJson,
     HprTargetEvaluatorMetadata,
@@ -114,6 +115,8 @@ def build_coolprop_target_simulation_record(
             "saturation_anchor": "evaporation_dew_condensation_bubble",
             "candidate_solve_mode": "steady_state",
             "modeled_auxiliaries": [],
+            "motor_efficiency": float(getattr(args, "eta_motor", 1.0)),
+            "cycle_limits": dataclasses.asdict(cycle_limits(args)),
             **_compressor_model_assumption(args),
         },
         loops=loops,

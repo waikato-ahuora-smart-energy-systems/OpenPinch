@@ -7,19 +7,17 @@ from collections.abc import Sequence
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import pandas as pd
+from pydantic import Field, model_validator
 
-from ..domain._validation import non_empty_str
 from ..domain.analysis import AnalysisProvenance
+from ..domain.frozen_model import StrictFrozenModel
+from ..domain.validation import non_empty_str
+from ..domain.value import Value
+from .common import FiniteQuantity
 from .hpr import HPRTopologyIdentifier
 
 _Text = Annotated[str, non_empty_str("value must not be empty")]
-
-
-class _FrozenContract(BaseModel):
-    """Strict immutable base for refrigerant screening values."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class RefrigerantScreenVerdict(StrEnum):
@@ -80,14 +78,11 @@ def ordered_fluid_sets(columns: FluidColumns) -> tuple[tuple[str, ...], ...]:
     return tuple(extend(0, math.inf, ()))
 
 
-class RefrigerantScreenQuantity(_FrozenContract):
+class RefrigerantScreenQuantity(FiniteQuantity):
     """One finite magnitude with explicit unit metadata."""
 
-    value: float
-    unit: _Text
 
-
-class RefrigerantScreenTolerance(_FrozenContract):
+class RefrigerantScreenTolerance(StrictFrozenModel):
     """Where a fluid that fails at a stage's levels passes within the tolerance.
 
     Each level is within the screen's ``level_tolerance`` of the stage's,
@@ -110,7 +105,7 @@ class RefrigerantScreenTolerance(_FrozenContract):
         return self
 
 
-class RefrigerantScreenRow(_FrozenContract):
+class RefrigerantScreenRow(StrictFrozenModel):
     """One fluid screened on one stage.
 
     Saturation pressures, the pressure ratio and the suction volumetric
@@ -153,7 +148,7 @@ class RefrigerantScreenRow(_FrozenContract):
         return self
 
 
-class RefrigerantScreenStage(_FrozenContract):
+class RefrigerantScreenStage(StrictFrozenModel):
     """One compression stage of a layout, with every candidate screened.
 
     The feasible rows come first, ranked from 1; an MVR stage screens water
@@ -181,7 +176,7 @@ class RefrigerantScreenStage(_FrozenContract):
         return self
 
 
-class RefrigerantScreenLayout(_FrozenContract):
+class RefrigerantScreenLayout(StrictFrozenModel):
     """One targeting method on one choice of Carnot levels, hottest first.
 
     ``n_fluid_sets`` counts the fluid sets that can run every stage with
@@ -232,7 +227,7 @@ class RefrigerantScreenLayout(_FrozenContract):
         return ordered_fluid_sets(self._columns()) if self._mvr_runs() else ()
 
 
-class HprRefrigerantScreenResult(_FrozenContract):
+class HprRefrigerantScreenResult(StrictFrozenModel):
     """Every layout a parallel or cascade Carnot target's levels allow.
 
     A row passing within the tolerance does so within ``level_tolerance``
@@ -280,6 +275,54 @@ class HprRefrigerantScreenResult(_FrozenContract):
     def feasible_layouts(self) -> tuple[RefrigerantScreenLayout, ...]:
         """The layouts with at least one fluid set, in screening order."""
         return tuple(layout for layout in self.layouts if layout.n_fluid_sets)
+
+    def frame(self) -> pd.DataFrame:
+        """One row per fluid screened on each stage of each layout: the
+        layout's method, the stage (from 0, hottest first) and its kind, the
+        fluid, the stage's levels (degC), its pressure ratio and suction
+        volumetric heating capacity (kJ/m3; none for a fluid with no
+        saturation properties there), its verdict and its rank."""
+        columns = [
+            "method",
+            "stage",
+            "kind",
+            "fluid",
+            "T_evap_degC",
+            "T_cond_degC",
+            "pressure_ratio",
+            "suction_vhc_kJ_per_m3",
+            "verdict",
+            "rank",
+        ]
+        return pd.DataFrame(
+            [
+                {
+                    "method": layout.method.value,
+                    "stage": index,
+                    "kind": stage.kind,
+                    "fluid": row.fluid,
+                    "T_evap_degC": _in(stage.T_evap, "degC"),
+                    "T_cond_degC": _in(stage.T_cond, "degC"),
+                    "pressure_ratio": row.pressure_ratio,
+                    "suction_vhc_kJ_per_m3": (
+                        None
+                        if row.suction_vhc is None
+                        else _in(row.suction_vhc, "kJ/m^3")
+                    ),
+                    "verdict": row.verdict.value,
+                    "rank": row.rank,
+                }
+                for layout in self.layouts
+                for index, stage in enumerate(layout.stages)
+                for row in stage.rows
+            ],
+            columns=columns,
+        )
+
+
+def _in(quantity: RefrigerantScreenQuantity, unit: str) -> float:
+    """``quantity`` in ``unit``."""
+    return float(Value(quantity.value, unit=quantity.unit).to(unit))
 
 
 __all__ = [

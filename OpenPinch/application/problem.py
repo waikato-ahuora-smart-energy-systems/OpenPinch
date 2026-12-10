@@ -6,7 +6,7 @@ import math
 import warnings
 from copy import deepcopy
 from types import MappingProxyType
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Mapping, Optional
 
 import pandas as pd
 from pydantic import ValidationError
@@ -14,16 +14,20 @@ from pydantic import ValidationError
 from ..contracts.input import ProcessComponentSchema, TargetInput
 from ..contracts.output import TargetOutput
 from ..contracts.reporting import ProblemReport, ReportMetric
+from ..contracts.utility_placement import UtilityPlacementResult
 from ..contracts.workspace import ValidationReport
+from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
 from ..domain.stream_collection import StreamCollection
 from ..domain.targets import BaseTargetModel
 from ..domain.zone import Zone
+from ..presentation.reporting import workbook
 from ._problem.accessors.component import _ComponentAccessorDescriptor
 from ._problem.accessors.design import _DesignAccessorDescriptor
 from ._problem.accessors.plot import _PlotAccessorDescriptor
 from ._problem.accessors.target import _TargetAccessorDescriptor
 from ._problem.input import loading as _input_loading
 from ._problem.input.canonicalization import (
+    _zone_label,
     canonical_problem_inputs,
     rename_canonical_root,
 )
@@ -56,6 +60,7 @@ from ._problem.periods import aggregation as _period_aggregation
 from ._problem.periods.aggregation import _TargetRunSpec
 from ._problem.targeting import execution as _target_execution
 from ._problem.targeting.dispatch import run_targeting_for_zone_and_subzones
+from ._problem.targeting.state import invalidate_analysis
 from .targeting import data_preprocessing_service
 
 ZoneService = Callable[["Zone", Optional[dict[str, Any]]], "Zone"]
@@ -107,7 +112,7 @@ class PinchProblem:
         *,
         project_name: Optional[str] = "Site",
     ) -> None:
-        self._project_name = project_name
+        self._project_name = _checked_project_name(project_name)
         self._input_source_kind = "unknown"
         self._validation_context = None
         self._problem_filepath = None
@@ -117,6 +122,7 @@ class PinchProblem:
         self._master_zone = None
         self._process_components = {}
         self._retained_hpr_targets = {}
+        self._retained_base_targets = {}
         self._last_target_run_spec = None
         self._suspend_target_run_recording = False
         self._period_results = {}
@@ -259,9 +265,8 @@ class PinchProblem:
         return dict(master_zone.period_ids)
 
     @property
-    def config(self):
+    def config(self) -> MappingProxyType[str, Any]:
         """Read-only snapshot of stored flat numerical configuration values."""
-        from ..domain.configuration_fields import USER_CONFIG_FIELD_SPECS
 
         config = self._require_prepared_root_zone().config
         return MappingProxyType(
@@ -269,12 +274,12 @@ class PinchProblem:
         )
 
     @property
-    def period_results(self):
+    def period_results(self) -> MappingProxyType[str, TargetOutput]:
         """Ordered detached outputs from the latest all-period target workflow."""
         return MappingProxyType(deepcopy(self._period_results))
 
     @property
-    def utility_placement_result(self):
+    def utility_placement_result(self) -> UtilityPlacementResult | None:
         """Return the last detached placement result without running analysis."""
         return deepcopy(self._utility_placement_result)
 
@@ -395,6 +400,25 @@ class PinchProblem:
             return load_failure_report(error)
         return report
 
+    def _reporting_period_mode(
+        self, *, include_periods: bool, include_weighted_average: bool
+    ) -> str:
+        """The period mode of a summary, metrics or report: after an
+        all-periods run alone, that run period by period rather than an
+        error (review finding 61). A comparison asks for the selected
+        results and keeps refusing (review of #614)."""
+        if (
+            self._results is None
+            and self._period_results
+            and not include_periods
+            and not include_weighted_average
+        ):
+            return "all"
+        return _period_mode(
+            include_periods=include_periods,
+            include_weighted_average=include_weighted_average,
+        )
+
     def summary_frame(
         self,
         *,
@@ -404,7 +428,7 @@ class PinchProblem:
     ) -> pd.DataFrame:
         """Return the solved target summary as a pandas DataFrame."""
         results = self._summary_results(
-            periods=_period_mode(
+            periods=self._reporting_period_mode(
                 include_periods=include_periods,
                 include_weighted_average=include_weighted_average,
             )
@@ -419,7 +443,7 @@ class PinchProblem:
     ) -> list[ReportMetric]:
         """Return typed summary metrics for the current solved result."""
         results = self._summary_results(
-            periods=_period_mode(
+            periods=self._reporting_period_mode(
                 include_periods=include_periods,
                 include_weighted_average=include_weighted_average,
             )
@@ -434,7 +458,7 @@ class PinchProblem:
     ) -> ProblemReport:
         """Return a typed report without writing any files."""
         results = self._summary_results(
-            periods=_period_mode(
+            periods=self._reporting_period_mode(
                 include_periods=include_periods,
                 include_weighted_average=include_weighted_average,
             )
@@ -469,9 +493,6 @@ class PinchProblem:
             and include_weighted_average is False
         ):
             include_periods = include_weighted_average = True
-        from ..presentation.reporting.workbook import (
-            export_target_summary_to_excel_with_units,
-        )
 
         results = self._summary_results(
             periods=_period_mode(
@@ -487,9 +508,21 @@ class PinchProblem:
             if include_periods and self._period_result_states
             else None
         )
-        return export_target_summary_to_excel_with_units(
+        master_zone = self._master_zone
+        if (
+            include_weighted_average
+            and not include_periods
+            and self._results is not None
+            and self._results.period_id is not None
+            and len(self.period_ids) > 1
+        ):
+            # A weighted Summary beside one period's tables: they carry
+            # that period's id, as period sheets do (review finding 79).
+            period_zones = {str(self._results.period_id): master_zone}
+            master_zone = None
+        return workbook.export_target_summary_to_excel_with_units(
             target_response=results,
-            master_zone=self._master_zone,
+            master_zone=master_zone,
             out_dir=destination,
             period_zones=period_zones,
         )
@@ -593,11 +626,14 @@ class PinchProblem:
     @project_name.setter
     def project_name(self, value: str):
         """Update the root project label and mirror it onto the loaded root zone."""
+        value = _checked_project_name(value)
         changed = self._project_name != value
         self._project_name = value
         if isinstance(self._master_zone, Zone):
-            changed = changed or self._master_zone.name != value
-            self._master_zone.name = value
+            # The name a rebuild gives the root: dots written as dashes.
+            label = _zone_label(value)
+            changed = changed or self._master_zone.name != label
+            self._master_zone.name = label
             if changed:
                 self._invalidate_analysis()
 
@@ -607,11 +643,43 @@ class PinchProblem:
             raise RuntimeError("No problem data is available. Call load(...) first.")
         return self._canonical_problem_inputs()
 
+    @staticmethod
+    def compare(results: Mapping[str, Any]) -> "pd.DataFrame":
+        """Labelled results (``{"label": target_or_design, ...}``) as one
+        table, one row per label: a heat integration target's hot and cold
+        utility, recovery and utility cost; a heat pump target's as well,
+        with its ``summary()`` values; a design's costs, units and utility.
+        """
+        from ._problem.output.comparison import compare_results
+
+        return compare_results(results)
+
+    def copy(self) -> "PinchProblem":
+        """A fresh, unsolved problem from the same inputs and project name."""
+        return type(self)(self.to_problem_json(), project_name=self.project_name)
+
+    def with_periods(
+        self,
+        scales: Mapping[str, float],
+        *,
+        weights: Mapping[str, float] | None = None,
+        project_name: str | None = None,
+    ) -> "PinchProblem":
+        """A fresh, unsolved problem of several periods from a one-period one.
+
+        ``scales`` maps each period id, in order, to the factor its process
+        streams' heat flows take (``{"base": 1.0, "turndown": 0.8}``);
+        ``weights`` maps each to its share of the year.
+        """
+        from .workflows.case_derivation import with_periods
+
+        return with_periods(self, scales, weights=weights, project_name=project_name)
+
     def residual_utility(
         self, *, base_target: BaseTargetModel, project_name: str | None = None
     ) -> "PinchProblem":
         """Derive an unsolved utility case retaining a scalar HPR residual."""
-        from .residual_utility import create_hpr_residual_case
+        from .workflows.residual_utility import create_hpr_residual_case
 
         return create_hpr_residual_case(
             self, base_target=base_target, project_name=project_name
@@ -625,7 +693,7 @@ class PinchProblem:
         Period sets must match; arrays are aligned by period identity. Receiver
         streams and components survive; donor residuals and results are not copied.
         """
-        from .case_derivation import with_utilities_from
+        from .workflows.case_derivation import with_utilities_from
 
         return with_utilities_from(self, other_problem, project_name=project_name)
 
@@ -646,7 +714,7 @@ class PinchProblem:
         ``"<machine> condenser"`` and ``"<machine> evaporator"``; ``zone``
         does not apply to it.
         """
-        from .case_derivation import with_heat_pump_streams
+        from .workflows.case_derivation import with_heat_pump_streams
 
         return with_heat_pump_streams(
             self, target, zone=zone, machine=machine, project_name=project_name
@@ -733,8 +801,13 @@ class PinchProblem:
         graph_data: Optional[Dict[str, Any]] = None,
         page_title: Optional[str] = "OpenPinch Dashboard",
         value_rounding: int = 2,
+        key: Optional[str] = None,
     ) -> None:
-        """Launch the Streamlit dashboard for the analysed problem."""
+        """Launch the Streamlit dashboard for the analysed problem.
+
+        ``key`` tells apart two dashboards on one page whose zones share an
+        address; widget keys otherwise come from the zone's address alone.
+        """
         if self._results is None:
             raise RuntimeError(
                 "No target analysis is available. Run a problem.target.<method>() "
@@ -753,6 +826,7 @@ class PinchProblem:
             graph_data=dashboard_graph_data,
             page_title=page_title,
             value_rounding=value_rounding,
+            key=key,
         )
 
     def _refresh_results_from_master_zone(self) -> TargetOutput:
@@ -770,7 +844,6 @@ class PinchProblem:
         return self._master_zone
 
     def _invalidate_analysis(self) -> None:
-        from ._problem.targeting.state import invalidate_analysis
 
         invalidate_analysis(self)
 
@@ -798,3 +871,14 @@ def _root_zone_name(problem: "PinchProblem") -> str | None:
     # An explicit zone_tree names the root itself, whatever the project name.
     zone = problem._master_zone
     return str(zone.name) if zone is not None else problem.project_name
+
+
+def _checked_project_name(value) -> str:
+    """``value`` as a project name: a string with something in it.
+
+    None gave "No validated data load" and an empty name built a problem
+    that failed only at targeting (review finding 78).
+    """
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"project_name must be a non-empty string; got {value!r}.")
+    return value

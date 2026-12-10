@@ -19,7 +19,7 @@ class HprFluidSetRun(BaseModel):
     ``total_annualized_cost`` is in $/y.
     """
 
-    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     method: HPRTopologyIdentifier
     condensers: int = Field(ge=1)
@@ -36,7 +36,7 @@ class HprFluidSetRun(BaseModel):
 class HprFluidSetRunsResult(BaseModel):
     """Every fluid set run, in screening order, and the cheapest success."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     runs: tuple[HprFluidSetRun, ...]
 

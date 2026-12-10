@@ -60,7 +60,7 @@ Environment
    :header: "Option", "Type", "Default", "Unit", "Limits", "Description"
    :widths: 22, 8, 12, 8, 10, 40
 
-   "``ENV_TEMPERATURE``","number","``15.0``","degC","","Dead-state temperature for exergy, the ambient air level for heat pumps, and the sink for below-pinch turbines."
+   "``ENV_TEMPERATURE``","number","``15.0``","degC",">= -273.15","Dead-state temperature for exergy, the ambient air level for heat pumps, and the sink for below-pinch turbines."
    "``ENV_PRESSURE``","number","``101.0``","kPa",">= 0","Dead-state pressure. No current calculation reads this setting."
 
 Thermal
@@ -94,14 +94,14 @@ Costing
    :widths: 22, 8, 12, 8, 10, 40
 
    "``COSTING_UTILITY_PRICE``","number","``100.0``","$/MWh",">= 0","Price of the default utilities and of any utility that does not give its own price."
-   "``COSTING_ANNUAL_OP_TIME``","number","``8300.0``","h/y","> 0","Operating hours per year, used to turn duties and prices into annual costs."
+   "``COSTING_ANNUAL_OP_TIME``","number","``8300.0``","h/y","> 0 to 8784","Operating hours per year, used to turn duties and prices into annual costs."
    "``COSTING_HX_UNIT_COST``","number","``0.0``","$",">= 0","Fixed installed cost per heat exchanger in area-based capital costs."
    "``COSTING_HX_AREA_COEFF``","number","``10000.0``","$",">= 0","Multiplies (area per exchanger in m^2) raised to the area exponent, per exchanger, in capital costs."
    "``COSTING_HX_AREA_EXP``","number","``0.6``","",">= 0","Exponent on the area per exchanger in heat exchanger capital costs."
    "``COSTING_DISCOUNT_RATE``","number","``0.07``","",">= 0","Annual discount rate as a fraction (0.07 is 7 %), used with the service life to annualise capital."
    "``COSTING_SERVICE_LIFE``","number","``20.0``","year",">= 1","Equipment life in years, used with the discount rate to annualise capital."
    "``COSTING_HPR_ELE_PRICE``","number","``100.0``","$/MWh",">= 0","Electricity price for heat pump and refrigeration costing. HPR heating and cooling prices are set relative to it."
-   "``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``","number","``1.0``","",">= 0","Price of external heating in HPR costing, as a multiple of the HPR electricity price."
+   "``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``","number","``None``","",">= 0","Price of external heating in HPR costing, as a multiple of the HPR electricity price. Unset (the default), it is the price of the hot utility the zone's direct integration target draws, over the electricity price; set, it overrides that."
    "``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``","number","``0.025``","",">= 0","Price of cooling water in HPR costing, as a multiple of the HPR electricity price."
    "``COSTING_HPR_COOLING_WATER_TEMPERATURE``","number","``25.0``","degC","","Supply temperature of the default cooling water in HPR costing."
    "``COSTING_HPR_COOLING_WATER_DT_MIN``","number","``5.0``","delta_degC",">= 0","Minimum approach to the cooling water; heat is rejected at its temperature plus this difference."
@@ -143,18 +143,24 @@ Heat Exchanger Network Synthesis
    "``HENS_HEURISTIC_PDM_NETWORKS``","number","``None``","",">= 0","Networks per dt_cont multiplier from the heuristic (Linnhoff rules) pinch design method; from depth 1 the cheapest seed network evolution (HENS_HEURISTIC_PDM_EVOLUTION_SEEDS). Where it realises none, the MILP pinch design method runs instead. 0 runs only the MILP; unset, the search depth sets it."
    "``HENS_HEURISTIC_PDM_EVOLUTION_SEEDS``","number","``None``","",">= 0","Heuristic pinch design networks per dt_cont multiplier that seed network evolution, cheapest first; the rest stay final candidates. 0 evolves none; unset, the search depth sets it."
    "``HENS_PDM_MILP``","boolean","``None``","","","Run the MILP pinch design method (fewest units at minimum utility cost) at every multiplier as well as the heuristic. From depth 2 its networks go through the thermal derivative method; below that they seed evolution directly. Unset, the search depth sets it (on from depth 2)."
-   "``HENS_UTILITY_PLACEMENT``","string","``auto``","","","How synthesis shares duty between utility levels when there is more than one hot or cold utility. ""temperature"" holds each level at the duty targeting gives it, the least valuable (lowest exergy) level first, as the grand composite curve places them, as a site design does. ""price"" lets the pinch design choose the levels by utility cost, as an isolated process does. ""auto"" (the default) is ""price"" for a design covering one process zone and ""temperature"" for one covering more."
+   "``HENS_UTILITY_PLACEMENT``","string","``auto``","","","How synthesis shares duty between utility levels when there is more than one hot or cold utility. ""temperature"" holds each level at the duty targeting gives it, the least valuable (lowest exergy) level first, as the grand composite curve places them, as a site design does. ""price"" lets the pinch design choose the levels by utility cost, as an isolated process does, with utilities in series on a stream where that is cheaper. ""auto"" (the default) is ""price"" for a design covering one process zone and ""temperature"" for one covering more."
    "``HENS_UTILITY_SLICES``","boolean","``True``","","","With more than one hot or cold utility, the pinch design holds each utility level at its target and runs a utility whose temperature slides (hot water, say) through slices in series, so one utility flow can heat or cool several process streams in turn. False keeps each heater and cooler on the utility's whole range."
    "``HENS_FORBIDDEN_MATCHES``","string_list","``[]``","","","Matches a design may not use, as pairs of names: the hot side then the cold side. Either may be a process stream or a utility, so [""H1"", ""C2""] forbids that recovery match and [""HPS"", ""C1""] forbids heating C1 with HPS."
    "``HENS_HEAT_PUMP_STREAM_EXCHANGERS``","number","``2``","",">= 1","The most exchangers one heat pump stream (a condenser or an evaporator) may have in a network designed with a heat pump. A network over it is left out of the ranking, and the design says how many were."
+   "``HENS_HEAT_PUMP_FREE``","boolean","``True``","","","Let network evolution move a designed heat pump's condensing and evaporating temperatures and its size. Each step is checked on the actual cycle and kept only when the network then costs less."
+   "``HENS_HEAT_PUMP_TEMPERATURE_RANGE``","number","``10.0``","delta_degC",">= 0","How far one step of the free heat pump may move each of its temperatures. A step that costs more halves the range."
+   "``HENS_HEAT_PUMP_SIZE_RANGE``","number","``0.25``","","","How far one step of the free heat pump may change its condenser duty, as a fraction of it. A step that costs more halves the range."
+   "``HENS_HEAT_PUMP_PASSES``","number","``15``","",">= 1","The most steps the free heat pump takes from one network."
+   "``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE``","number","``0.1``","delta_degC","","The free heat pump stops when a step moves each temperature less than this and the size less than its size tolerance."
+   "``HENS_HEAT_PUMP_TOLERANCE_SIZE``","number","``0.001``","","","The free heat pump stops when a step changes its condenser duty by less than this fraction and each temperature by less than its temperature tolerance."
    "``HENS_SITE_LEVELS``","string","``given``","","","Utility levels a total site network design uses: given uses the case's own utilities; placed places them by utility placement once per count in HENS_SITE_LEVEL_COUNTS, designs the site with each set and keeps the cheapest design."
    "``HENS_SITE_LEVEL_COUNTS``","number_list","``[2, 3, 4, 5]``","","","Numbers of utility levels a placed total site design sweeps, each at least 2. Each level serves heating and cooling, as a steam main does; the case's sensible utilities (hot water, say) stay sensible while two isothermal levels remain."
    "``HENS_SITE_LEVEL_EARLY_STOP``","boolean","``False``","","","End the level count sweep once two designed counts in a row cost more than the cheapest before them."
    "``HENS_SITE_LEVEL_STEP``","number","``5.0``","delta_degC",">= 0","First step (K) by which a placed total site design moves each placed level's temperature to lower the site total annual cost; it halves when no move improves, down to HENS_SITE_LEVEL_STEP_MIN. 0 moves no level."
    "``HENS_SITE_LEVEL_STEP_MIN``","number","``1.0``","delta_degC",">= 0","Smallest level-temperature step (K) a placed total site design tries."
-   "``HENS_SITE_TIME_LIMIT``","number","``None``","s","","Wall-clock budget (s) for a placed total site design. Once it runs out, no further level count or level move is started and the best design so far is returned; a design already running finishes. At least one level count is always designed. None sets no limit."
+   "``HENS_SITE_TIME_LIMIT``","number","``None``","s","","Wall-clock budget (s) for a total site design. Once it runs out, no further level count, level move or given-levels design is started, each network evolution keeps the best network it has found, and the best design so far is returned. At least one level count is always designed. None sets no limit."
    "``HENS_SITE_LETDOWN_PRICE``","number","``0.0``","$/MWh",">= 0","Price of heat the site utility balance of a total site network design lets down from a utility level to a colder one, as a utility price is given; 0 lets heat down for free."
-   "``HENS_SITE_LEVEL_HOLDS``","string","``fixed``","","","How network evolution of a total site network design holds each process's utility levels: fixed holds each at its targeted duty; at_least holds each at or above it, so a process may take more of a level when the site utility balance makes that cheaper."
+   "``HENS_SITE_LEVEL_HOLDS``","string","``relaxed``","","","How network evolution of a total site network design holds each process's utility levels: relaxed holds none, so the site utility balance prices what each process takes; fixed holds each at its targeted duty; at_least holds each at or above it, so a process may take more of a level when the site utility balance makes that cheaper."
    "``HENS_EVOLUTION_LEVEL_HOLDS``","string","``none``","","","Whether the thermal derivative and network evolution steps of a single process keep the utility levels its pinch design held (utility placement by temperature): none lets them trade utility for area by price; fixed holds each level at its targeted duty."
    "``HENS_RETROFIT_LOOPS``","boolean","``True``","","","Let a retrofit of a network that spans several process zones propose a new heat recovery loop: an intermediate fluid that a hot stream of one process heats and that gives the same heat to a cold stream of another, the only link between processes it proposes. Off proposes new matches within each process only."
    "``HENS_TDM_PARENT_LIMIT``","number","``None``","",">= 1","The most MILP pinch design networks the thermal derivative step refines, cheapest first. Below depth 3 the rest are not evolved either; from depth 3 every MILP network seeds evolution anyway. Unset refines every one."
@@ -192,6 +198,7 @@ Heat Pump and Refrigeration
    "``HPR_ENFORCE_HEATING_DUTY``","boolean","``False``","","","Require a vapour compression heat pump to serve its whole targeted heating duty regardless of economics, as a refrigerator must serve its cooling: heating it leaves unserved is penalised, and a final design still short of it is not a target."
    "``HPR_TURNDOWN_DUTY``","number","``0.25``","","0 to 1","On a heat pump installed for several periods, a running compressor moves at least this share of its installed suction volume flow; below it the compressor is off."
    "``HPR_TURNDOWN_PRESSURE_RATIO``","number","``0.25``","","0 to 1","On a heat pump installed for several periods, a running compressor keeps at least this share of its design pressure ratio (its highest in any period)."
+   "``HPR_SIZE_SEARCH_EVALUATIONS``","number","``24``","",">= 0","On a heat pump installed for several periods, how many resized machines the search tries after installing each size at its peak: each trial operates every period on the resized machine, and the machine kept is never dearer over the year than the peak one. 0 keeps the peak machine."
    "``HPR_U_TWO_PHASE``","number","``2000.0``","W/m2K","> 0","Overall heat transfer coefficient for heat pump exchanger sections where the working fluid condenses or evaporates, and for cascade exchangers, in capital costing."
    "``HPR_U_LIQUID``","number","``1000.0``","W/m2K","> 0","Overall heat transfer coefficient for subcooling sections in capital costing."
    "``HPR_U_GAS``","number","``400.0``","W/m2K","> 0","Overall heat transfer coefficient for desuperheating sections and internal heat exchangers in capital costing."
@@ -222,6 +229,7 @@ Heat Pump and Refrigeration
    "``HPR_MAX_DISCHARGE_PRESSURE``","number","``60.0``","bar","> 0","Vapour compression stages discharging above this pressure are penalised by their condenser duty times the relative excess."
    "``HPR_MAX_DISCHARGE_PRESSURE_CO2``","number","``140.0``","bar","> 0","HPR_MAX_DISCHARGE_PRESSURE for carbon dioxide stages."
    "``HPR_MIN_STAGE_LIFT``","number","``10.0``","delta_degC",">= 0","Vapour compression stages that carry flow and lift less than this from evaporating to condensing are penalised, as are cascade Carnot stages, from one level to the next, that carry heat and lift less."
+   "``HPR_MAX_CARNOT_LIFT``","number","``140.0``","delta_degC","> 0","The most a Carnot heat pump stage lifts from evaporating to condensing: a cascade stage from one level to the next, a parallel heat pump from its evaporator to its condenser. A stage that lifts more is penalised and a final design that still does is refused, as no machine has a Carnot COP at any lift. None sets no limit."
    "``HPR_SCREEN_MIN_SUCTION_PRESSURE``","number","``0.5``","bar",">= 0","Refrigerant screening flags a fluid whose evaporating saturation pressure is below this as deep vacuum suction, and targeting penalises a closed vapour-compression stage whose suction is below it."
    "``HPR_SCREEN_CRITICAL_MARGIN``","number","``5.0``","delta_degC",">= 0","Refrigerant screening flags a fluid that condenses within this of its critical temperature as near critical."
    "``HPR_SCREEN_MAX_STAGE_LIFT``","number","``70.0``","delta_degC",">= 0","Refrigerant screening also screens a cascade for a single-stage or cascade layout with a stage lifting more than this, splitting the stage into equal lifts within it. Must exceed HPR_DT_CASCADE_HX."
@@ -254,6 +262,7 @@ Organic Rankine Cycle
    "``ORC_MAX_SUPERHEAT``","number","``20.0``","delta_degC",">= 0","Largest superheat the simulated ORC search may use."
    "``ORC_RECUPERATOR_ENABLED``","boolean","``False``","","","Add a recuperator to the simulated ORC."
    "``ORC_DT_RECUPERATOR``","number","``10.0``","delta_degC",">= 0","Minimum approach temperature of the ORC recuperator, when it is enabled."
+   "``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED``","boolean","``False``","","","Design one ORC (Carnot or simulated) for every period of a multiperiod problem: each unit at one evaporating temperature (and, simulated, one fluid and superheat), sized to its peak duty, its capital paid once and the year's power and cooling weighted by the period weights. Off, each period is a machine of its own."
 
 Process MVR
 ~~~~~~~~~~~
@@ -274,9 +283,9 @@ Power and Cogeneration
 
    "``POWER_TURBINE_WORK_ENABLED``","boolean","``False``","","","When on, a turbine inlet pressure above 220 bar is reset to 200 bar on loading. No other code reads it."
    "``POWER_TURB_T_IN``","number","``450.0``","degC","","Steam temperature at the turbine inlet for above-pinch cogeneration."
-   "``POWER_TURB_P_IN``","number","``90.0``","bar",">= 0","Steam pressure at the turbine inlet for above-pinch cogeneration."
-   "``POWER_MIN_EFF``","number","``0.1``","",">= 0","Lowest isentropic efficiency a turbine stage is given when its model predicts less."
-   "``POWER_LOAD_FRACTION``","number","``1.0``","",">= 0","Operating flow as a fraction of turbine capacity, used by the efficiency models for part load."
-   "``POWER_ETA_MECH``","number","``1.0``","","> 0","Mechanical efficiency applied to turbine work."
+   "``POWER_TURB_P_IN``","number","``90.0``","bar","> 0","Steam pressure at the turbine inlet for above-pinch cogeneration."
+   "``POWER_MIN_EFF``","number","``0.1``","","> 0","Lowest isentropic efficiency a turbine stage is given when its model predicts less. A fraction above 0: a value above 1 (a percentage) is taken as 1 with a warning."
+   "``POWER_LOAD_FRACTION``","number","``1.0``","",">= 0","Operating flow as a fraction of turbine capacity. Only the Sun and Smith model reads it; the Medina-Flores, Varbanov and fixed-efficiency models ignore it. A fraction from 0 to 1: a larger value is taken as 1 with a warning."
+   "``POWER_ETA_MECH``","number","``1.0``","","> 0","Mechanical efficiency applied to turbine work. A fraction: a value above 1 is taken as 1 with a warning."
    "``POWER_HIGH_P_COND_FLASH_ENABLED``","boolean","``False``","","","Let condensate from higher-pressure steam levels flash at lower levels, reducing the steam they need."
 

@@ -12,13 +12,13 @@ import numpy as np
 from ._problem_table.equality import (
     problem_tables_equal,
 )
-from ._problem_table.intervals import (
+from .configuration import tol
+from .enums import ProblemTableLabel
+from .problem_table_intervals import (
     insert_temperature_intervals,
     temperature_grids_match,
 )
-from ._problem_table.types import ProblemTableColumnUpdates
-from .configuration import tol
-from .enums import ProblemTableLabel
+from .problem_table_types import ProblemTableColumnUpdates
 
 
 class ProblemTable:
@@ -406,14 +406,6 @@ class ProblemTable:
         """Insert any missing temperature intervals and return count inserted."""
         return insert_temperature_intervals(self, T_ls)
 
-    def insert(self, row_dict: dict, index: int):
-        """Insert a single row (dict of column: value) at the specified index."""
-        new_row = np.full(self.data.shape[1], np.nan)
-        for key, value in row_dict.items():
-            col_name = self._validate_column_name(key)
-            new_row[self.col_index[col_name]] = value
-        self.data = np.insert(self.data, index, new_row, axis=0)
-
     def update_row(self, index: int, row_dict: dict):
         """Update selected columns for one row using values from ``row_dict``."""
         for key, value in row_dict.items():
@@ -498,18 +490,3 @@ class ProblemTable:
             self[col_name] = values
 
         return self
-
-    def delete_row(self, index: int):
-        """Remove a row at ``index`` from the buffer."""
-        self.data = np.delete(self.data, index, axis=0)
-
-    def sort_by_column(self, column: str | ProblemTableLabel, ascending: bool = True):
-        """Sort rows in-place by the given column."""
-        column = self._validate_column_name(column)
-        if column not in self.col_index:
-            raise KeyError(f"Column {column} not found")
-        col_data = self.data[:, self.col_index[column]]
-        order = np.argsort(col_data)
-        if not ascending:
-            order = order[::-1]
-        self.data = self.data[order]

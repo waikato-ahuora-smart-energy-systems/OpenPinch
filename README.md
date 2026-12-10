@@ -31,7 +31,7 @@ Install optional extras only for the workflows that need them:
 ```bash
 python -m pip install "openpinch[notebook]"      # Jupyter kernel, Plotly graphs, Excel I/O
 python -m pip install "openpinch[dashboard]"     # Streamlit dashboard
-python -m pip install "openpinch[synthesis]"     # HEN synthesis, then run: idaes get-extensions
+python -m pip install "openpinch[synthesis]"     # HEN synthesis: Pyomo, HiGHS and Ipopt
 python -m pip install "openpinch[brayton_cycle]" # alias of the tespy extra; Brayton targeting is unavailable
 python -m pip install "openpinch[tespy]"          # TESPy HPR targeting and performance maps
 python -m pip install "openpinch[full]"          # all optional surfaces, including synthesis
@@ -40,10 +40,14 @@ python -m pip install "openpinch[full]"          # all optional surfaces, includ
 OpenPinch supports Python 3.12, 3.13 and 3.14 (`>=3.12`); development uses
 the version in `.python-version`.
 
-Both `synthesis` and `full` install the IDAES/Pyomo synthesis stack. Complete
-the IDAES installation before running solver-backed workflows:
+The `synthesis` extra installs Pyomo, HiGHS and Ipopt, which pinch design and
+network evolution need. The thermal derivative's default solver, Couenne,
+comes with the `couenne` extra (and with `full`) through the IDAES solver
+download; without it that step runs on MindtPy (HiGHS and Ipopt), with a
+warning. To add Couenne:
 
 ```bash
+python -m pip install "openpinch[synthesis,couenne]"
 idaes get-extensions
 ```
 
@@ -116,8 +120,9 @@ Notebooks and sample cases live in `OpenPinch/tutorials/notebooks` and
 `OpenPinch/tutorials/sample_cases`, with discovery and copying available through
 `OpenPinch.resources`.
 
-The nineteen-notebook series progresses from first solve through multiperiod
-HPR, cogeneration, HEN synthesis, and publication workflows.
+The twenty-two-notebook series progresses from first solve through multiperiod
+HPR, cogeneration, HEN synthesis, heat pump network design, ORC, site and
+retrofit design, and publication workflows.
 
 The CLI copies notebooks (`openpinch notebook`) and writes the contract JSON
 Schemas (`openpinch schema -o DIR`). Solves, validation, graph export, Excel
@@ -149,6 +154,18 @@ on Apple silicon it runs under emulation and is slower.
 It syncs the locked environment with `uv` first and prints a pass/fail summary per lane.
 The solver lane downloads the IDAES solver binaries on first use.
 
+CI does this on pull requests into `develop`, with the map from the latest release
+run. To run only the unit tests a branch can affect locally, build a map of which
+test files run which source files once, then select from it. Rebuild the map after large changes; a
+change the map cannot trace (dependencies, conftests, test helpers, package data, a new
+source file) selects the whole suite.
+
+```bash
+uv run --no-sync pytest -n auto --cov=OpenPinch --cov-context=test --cov-report= -m "not solver and not tespy and not performance and not docs" --hypothesis-seed=20260715
+uv run --no-sync python scripts/select_tests.py build --output reports/test-map.json
+uv run --no-sync pytest $(uv run --no-sync python scripts/select_tests.py select --map reports/test-map.json) -m "not solver and not tespy and not performance and not docs" --hypothesis-seed=20260715
+```
+
 To have this run automatically before every `git push`, enable the repository's
 hooks once per clone (skip a run with `git push --no-verify`):
 
@@ -161,19 +178,13 @@ TESPy, performance, solver and notebook lanes. CI runs the solver lane on every
 pull request, without the packaged notebook runs except for pull requests into
 `main`; it runs the performance lane only for pull requests into `main`.
 
-The script does not run every CI lane. CI also runs the Pyodide lane (the test suite
-inside WebAssembly against the built wheel), the lowest-allowed-versions `floors` lane
+The script does not run every CI lane. CI also runs the lowest-allowed-versions `floors` lane
 and the Python 3.12 and 3.13 unit lanes (both for pull requests into `main` only), the wheel smoke tests of the optional surfaces
-and other operating systems, and the dependency audit. To run a Pyodide shard, build
-the wheel and run it under Node 22 (the shard paths and deselections are in
-`.github/workflows/ci.yml`):
+and other operating systems, and the dependency audit.
 
-```bash
-nvm use 22 && (cd scripts/pyodide && npm ci) && uv build --out-dir dist && node scripts/pyodide/run_tests.mjs dist/*.whl -q tests/domain
-```
-
-Ubuntu runs the complete CI suite. Windows and macOS install the generated
-wheel and verify the core import, CLI, and packaged resources. Tests marked
+Ubuntu runs the complete CI suite. For pull requests into `main` and releases,
+Windows and macOS also install the generated wheel and verify the core import,
+CLI, and packaged resources. Tests marked
 `solver` require external solver binaries; CI installs the IDAES extensions
 and runs them on every pull request and release (the packaged notebook runs
 only for pull requests into `main` and releases).

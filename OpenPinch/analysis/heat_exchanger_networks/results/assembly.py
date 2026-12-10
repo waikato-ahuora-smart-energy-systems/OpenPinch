@@ -53,6 +53,8 @@ def build_synthesis_result(
 
     _warn_skipped_evolutions(outcomes)
     _warn_dropped_levels(outcomes)
+    _warn_unconverged_seeds(outcomes)
+    _warn_stopped_at_deadline(outcomes)
     outcomes = demote_infeasible_outcomes(outcomes)
     ranked = run_record(outcomes).outcomes()
     if not ranked:
@@ -153,6 +155,76 @@ def _warn_skipped_evolutions(
         )
 
 
+def _warn_unconverged_seeds(
+    outcomes: Sequence[HeatExchangerNetworkSynthesisTaskOutcome],
+) -> None:
+    """Warn for each seeded task whose solve stopped before converging:
+    demotion drops its network, so the result holds nothing evolved from
+    that seed. A fixed-structure solve is kept, and its service warns."""
+
+    # The registry is this call's own, and each message names its task, so
+    # every dropped seed is shown on every run (as _warn_dropped_levels).
+    shown: dict = {}
+    for outcome in outcomes:
+        termination = outcome.diagnostics.get("unconverged_termination")
+        seed = outcome.task.seed_network_index
+        # Read from the diagnostic, which demotion keeps: callers demote
+        # before the result is built, so the outcome is a failure by now.
+        if (
+            termination is None
+            or seed is None
+            or (outcome.task.settings or {}).get("fixed_structure")
+        ):
+            continue
+        derivative = (
+            outcome.task.method == HeatExchangerNetworkDesignMethod.ThermalDerivative
+        )
+        made, key = (
+            ("derived", "HENS_SOLVER_OPTIONS_TDM")
+            if derivative
+            else ("evolved", "HENS_SOLVER_OPTIONS_EVM")
+        )
+        warnings.warn_explicit(
+            f"{_task_label(outcome.task)} (task {outcome.task.task_id}): its "
+            "solve stopped before converging "
+            f"({termination}), so the network {made} from seed {seed} was "
+            f"dropped and the result holds nothing {made} from it."
+            + (
+                " Raise the limit (time_limit for HiGHS, max_iter or "
+                f"max_cpu_time for Ipopt) in {key}."
+                if termination in LIMIT_TERMINATION_CONDITIONS
+                else ""
+            ),
+            UserWarning,
+            filename=__file__,
+            lineno=_warn_unconverged_seeds.__code__.co_firstlineno,
+            module=__name__,
+            registry=shown,
+        )
+
+
+def _warn_stopped_at_deadline(
+    outcomes: Sequence[HeatExchangerNetworkSynthesisTaskOutcome],
+) -> None:
+    """Warn once when any evolution stopped at the call's time limit
+    (``diagnostics["evolution_stopped_at_deadline"]``)."""
+
+    stopped = [
+        outcome
+        for outcome in outcomes
+        if outcome.diagnostics.get("evolution_stopped_at_deadline")
+    ]
+    if stopped:
+        warnings.warn(
+            f"{len(stopped)} network evolution task"
+            f"{'s' if len(stopped) > 1 else ''} stopped at the time limit "
+            "(HENS_SITE_TIME_LIMIT) and returned the best network found so "
+            "far; a longer limit may find cheaper networks.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 def _warn_dropped_levels(
     outcomes: Sequence[HeatExchangerNetworkSynthesisTaskOutcome],
 ) -> None:
@@ -230,7 +302,8 @@ def _accepted_outcome(
     ):
         message = (
             f"{message} A solve stopped at a solver limit before converging: "
-            "raise the limit (time_limit for HiGHS, max_iter for Ipopt) in "
+            "raise the limit (time_limit for HiGHS, max_iter or max_cpu_time "
+            "for Ipopt) in "
             "HENS_SOLVER_OPTIONS_PDM, HENS_SOLVER_OPTIONS_TDM or "
             "HENS_SOLVER_OPTIONS_EVM."
         )

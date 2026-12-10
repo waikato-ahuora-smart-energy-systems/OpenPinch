@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from .._value.coercion import coerce_period_index
+from ..value_coercion import coerce_period_index
 
 _WIRE_TO_RUNTIME = {
     "t_supply": "supply_temperature",
@@ -227,7 +227,7 @@ def detached(segment, *, segment_type: type):
 
 def validate(parent, segments: tuple) -> None:
     """Validate child ordering, continuity, direction, and period shape."""
-    from ...domain.configuration import tol
+    from ...domain.configuration import MIN_SEGMENT_SPAN, tol
     from .profile import validate_segments
 
     validate_segments(
@@ -235,6 +235,7 @@ def validate(parent, segments: tuple) -> None:
         parent_num_periods=parent._num_periods,
         tolerance=tol,
         allow_targeting_duties=parent._allow_targeting_segment_duties,
+        minimum_span=MIN_SEGMENT_SPAN,
     )
 
 

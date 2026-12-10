@@ -41,11 +41,11 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.pinch_design_decompositio
     build_pinch_design_decomposition,
 )
 from OpenPinch.application.problem import PinchProblem
-from OpenPinch.domain._stream.segment import StreamSegment
 from OpenPinch.domain.configuration import tol
 from OpenPinch.domain.enums import StreamType
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
+from OpenPinch.domain.stream_segment import StreamSegment
 from OpenPinch.domain.zone import Zone
 from tests.strategies.stream_segments import segmented_streams
 

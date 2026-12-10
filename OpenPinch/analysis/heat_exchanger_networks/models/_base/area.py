@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import numpy as np
 
-from OpenPinch.analysis.heat_transfer import compute_LMTD_from_dts
+from OpenPinch.analysis.heat_transfer import log_mean_temperature_difference
 
-from . import execution as _execution
 from . import piecewise as _piecewise
+from . import utility_axis as _utility_axis
+from . import values as _values
+from .values import _value
 
 
 def _post_process_lmtd(
@@ -33,9 +35,11 @@ def _post_process_lmtd(
     if active <= tolerance:
         return 0.0
     if delta_1 > tolerance and delta_2 > tolerance:
-        if abs(delta_1 - delta_2) <= tolerance:
-            return active * 0.5 * (delta_1 + delta_2)
-        return active * float(compute_LMTD_from_dts(delta_1, delta_2))
+        # Ends within the model's tolerance, or as close as numpy's isclose
+        # (1e-5 relative) took them, give their arithmetic mean.
+        return active * log_mean_temperature_difference(
+            delta_1, delta_2, rel_tol=1e-5, abs_tol=max(tolerance, 1e-6)
+        )
     return 0.0
 
 
@@ -56,8 +60,11 @@ def _apply_segment_recovery_areas(model, q_r) -> None:
         branch_fractions,
         branch_profile,
         duty_aligned_area_contributions,
-        profile_from_solver_arrays,
     )
+
+    # Imported here: free_streams reaches this module through the staged
+    # utilities.
+    from .._stagewise import free_streams as _free
 
     contribution_grid = [
         [
@@ -76,19 +83,10 @@ def _apply_segment_recovery_areas(model, q_r) -> None:
     for n in range(model.N_periods):
         period = str(model.period_ids[n])
         for i in range(model.I):
-            hot_profile = profile_from_solver_arrays(
-                model.solver_arrays,
-                side="hot",
-                parent_index=i,
-                period_index=n,
-            )
+            # A free stream's profile where the solution moved it.
+            hot_profile = _free.profile(model, "hot", n, i)
             for j in range(model.J):
-                cold_profile = profile_from_solver_arrays(
-                    model.solver_arrays,
-                    side="cold",
-                    parent_index=j,
-                    period_index=n,
-                )
+                cold_profile = _free.profile(model, "cold", n, j)
                 if len(hot_profile.duties) == len(cold_profile.duties) == 1:
                     for k in range(model.S):
                         area_grid[n][i][j][k] = model.area_r_by_period[n][i][j][k]
@@ -136,8 +134,6 @@ def split_shares(model, q_r, n: int, i: int, j: int, k: int, fractions):
     ``k`` and period ``n``: a non-isothermal model's solved splits (``X``,
     ``Y``), else the duty shares ``fractions`` (``branch_fractions``) gives
     for isothermal mixing."""
-    from .execution import _value
-
     if getattr(model, "non_isothermal_model", False) and hasattr(model, "X_by_period"):
         hot = _value(model.X_by_period[n][i][j][k])
         cold = _value(model.Y_by_period[n][j][i][k])
@@ -206,8 +202,6 @@ def recovered_value(model, i: int, j: int, k: int) -> float:
     and averaged by the period weights, as the operating cost is; without
     per-period duties and weights, period 0's duty and price.
     """
-    from .execution import _value
-
     by_period = getattr(model, "Q_r_by_period", None)
     weights = getattr(model, "period_weights", None)
     if by_period is None or weights is None:
@@ -234,7 +228,7 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
                 _post_process_lmtd(
                     model,
                     *_heater_terminal_differences(model, n, j, u, q_h[n][j][u]),
-                    _execution._value(model.z_hu[j][u]),
+                    _values._value(model.z_hu[j][u]),
                     formula_allowed=False,
                 )
                 for u in range(model.NHU)
@@ -259,7 +253,7 @@ def set_utility_lmtd_and_areas(model, q_h, q_c) -> None:
                 _post_process_lmtd(
                     model,
                     *_cooler_terminal_differences(model, n, i, u, q_c[n][i][u]),
-                    _execution._value(model.z_cu[i][u]),
+                    _values._value(model.z_cu[i][u]),
                     formula_allowed=False,
                 )
                 for u in range(model.NCU)
@@ -332,8 +326,8 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
             _piecewise._solver_parent_is_segmented(model, "cold", j)
             for j in range(model.J)
         )
-        or _piecewise._any_utility_segmented(model, "hot")
-        or _piecewise._any_utility_segmented(model, "cold")
+        or _utility_axis._any_utility_segmented(model, "hot")
+        or _utility_axis._any_utility_segmented(model, "cold")
     ):
         return
     from ...solver.piecewise import (
@@ -356,7 +350,7 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
         for j in range(model.J):
             for u in range(model.NHU):
                 duty = float(q_h[n][j][u])
-                segmented_utility = _piecewise._utility_is_segmented(model, "hot", u)
+                segmented_utility = _utility_axis._utility_is_segmented(model, "hot", u)
                 if duty <= model.tol or not (
                     _piecewise._solver_parent_is_segmented(model, "cold", j)
                     or segmented_utility
@@ -402,7 +396,9 @@ def _apply_segment_utility_areas(model, q_h, q_c) -> None:
         for i in range(model.I):
             for u in range(model.NCU):
                 duty = float(q_c[n][i][u])
-                segmented_utility = _piecewise._utility_is_segmented(model, "cold", u)
+                segmented_utility = _utility_axis._utility_is_segmented(
+                    model, "cold", u
+                )
                 if duty <= model.tol or not (
                     _piecewise._solver_parent_is_segmented(model, "hot", i)
                     or segmented_utility
@@ -472,26 +468,14 @@ def _segment_exact_dqda(
     from ...solver.piecewise import (
         branch_profile,
         duty_aligned_area_contributions,
-        profile_from_solver_arrays,
     )
+    from .._stagewise import free_streams as _free
 
     hot_profile = branch_profile(
-        profile_from_solver_arrays(
-            model.solver_arrays,
-            side="hot",
-            parent_index=hot_parent_index,
-            period_index=period_index,
-        ),
-        hot_share,
+        _free.profile(model, "hot", period_index, hot_parent_index), hot_share
     )
     cold_profile = branch_profile(
-        profile_from_solver_arrays(
-            model.solver_arrays,
-            side="cold",
-            parent_index=cold_parent_index,
-            period_index=period_index,
-        ),
-        cold_share,
+        _free.profile(model, "cold", period_index, cold_parent_index), cold_share
     )
     hot_start = hot_profile.heat_at_temperature(hot_inlet_temperature)
     cold_start = cold_profile.heat_at_temperature(cold_inlet_temperature)

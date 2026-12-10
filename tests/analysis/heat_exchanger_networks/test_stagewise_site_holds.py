@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from OpenPinch.analysis.heat_exchanger_networks.models._base.execution import _value
+from OpenPinch.analysis.heat_exchanger_networks.models._base.values import _value
 from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
     evolution as stagewise_evolution,
 )
@@ -407,6 +407,45 @@ def test_a_site_problem_holds_its_levels_at_least_when_asked():
     }
 
 
+def test_a_relaxed_site_problem_holds_no_level_and_matches_within_each_process():
+    # "relaxed" (review finding 50, answer 3): no level is held and the site
+    # utility balance prices what each process takes; streams still match
+    # only within their process.
+    from OpenPinch.analysis.heat_exchanger_networks.models.problem import (
+        InternalHeatExchangerNetworkProblem,
+    )
+
+    problem = _two_heated_plants()
+    arrays = problem_to_solver_arrays(problem, D_TMIN)
+    a, b = sorted(
+        {
+            name.rsplit(".", 1)[0]
+            for name in arrays.stream_identities["cold_process_streams"]
+        }
+    )
+    internal = InternalHeatExchangerNetworkProblem(
+        solver_arrays=arrays,
+        name="site",
+        framework="ESM",
+        solver="highs",
+        dTmin=D_TMIN,
+        stages=2,
+        minimisation_goal="utility costs",
+        integers=True,
+        tol=1e-6,
+        staged_utilities=True,
+        site_processes={
+            a: {"Hot Utility.LPS": [30.0]},
+            b: {"Hot Utility.HPS": [30.0]},
+        },
+        site_level_holds="relaxed",
+    )
+    internal.load_model()
+
+    assert tuple(internal.case.level_targets) == ()
+    assert set(internal.args["stream_groups"][1]) == {a, b}
+
+
 def test_a_site_seed_carries_its_process_targets_into_the_evolution_task():
     from OpenPinch.analysis.heat_exchanger_networks.execution.executor import (
         LocalSynthesisExecutor,
@@ -452,7 +491,8 @@ def test_a_site_seed_carries_its_process_targets_into_the_evolution_task():
     assert task.settings["site_processes"] == processes
     assert built.site_processes == processes
     assert built.staged_utilities
-    assert built.site_level_holds == "fixed"
+    # The default holds no level (review finding 50, answer 3).
+    assert built.site_level_holds == "relaxed"
 
 
 def test_a_site_evolution_task_takes_its_level_holds_from_the_configuration():

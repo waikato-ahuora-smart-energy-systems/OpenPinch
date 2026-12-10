@@ -26,16 +26,18 @@ from OpenPinch.analysis.utility_placement.evaluation import PlacementEvaluationS
 from OpenPinch.analysis.utility_placement.thermodynamics import (
     evaluate_thermodynamic_cost,
 )
-from OpenPinch.application import utility_placement as placement_application
-from OpenPinch.application.utility_placement import build_problem_placement_context
+from OpenPinch.application.workflows import utility_placement as placement_application
+from OpenPinch.application.workflows.utility_placement import (
+    build_problem_placement_context,
+)
 from OpenPinch.contracts.utility_placement import (
     UtilityLevelKind,
     UtilityPlacementBaseTarget,
     UtilityPlacementOptimisationMethod,
     UtilityPlacementRequest,
 )
-from OpenPinch.domain._value.resolution import get_scalar_value
 from OpenPinch.domain.enums import GraphType, ProblemTableLabel, ZoneType
+from OpenPinch.domain.value_resolution import get_scalar_value
 from OpenPinch.domain.zone import Zone
 from tests.strategies.utility_placement import residual_profile_envelopes
 
@@ -71,12 +73,18 @@ def test_application_context_uses_isolated_target_and_complete_coordinates(
     )
     assert context.periods[0].snapshot.entropy_slices
     period = context.periods[0]
+    # 50 K beyond the process streams' own extremes (review finding 74).
+    process = [
+        temperature - 273.15
+        for item in period.snapshot.entropy_slices
+        for temperature in (item.temperature_in_kelvin, item.temperature_out_kelvin)
+    ]
     assert (
         period.fallback_hot_target_temperature + period.fallback_temperature_span
-    ) == pytest.approx(max(period.snapshot.real_temperatures) + 50.0)
+    ) == pytest.approx(max(process) + 50.0)
     assert (
         period.fallback_cold_target_temperature - period.fallback_temperature_span
-    ) == pytest.approx(min(period.snapshot.real_temperatures) - 50.0)
+    ) == pytest.approx(min(process) - 50.0)
     assert context.periods[0].residual_hot_duty >= 0.0
     assert context.periods[0].residual_cold_duty >= 0.0
     assert len(context.periods[0].coordinate_bounds) == len(blueprints.all)
@@ -122,13 +130,18 @@ def test_exact_replay_input_places_fallback_supplies_fifty_kelvin_beyond_process
         period,
     )
     by_name = {utility["name"]: utility for utility in utilities}
+    # Beyond the process streams' own extremes, not the case's utilities
+    # (review finding 74, G-UTIL-13: on the Almond zone the fallback HU sat at
+    # 230 C, HPS 180 + 50, where the process tops out at 160 C).
+    kelvin = [
+        temperature - 273.15
+        for item in period.snapshot.entropy_slices
+        for temperature in (item.temperature_in_kelvin, item.temperature_out_kelvin)
+    ]
 
-    assert by_name["HU"]["t_supply"]["value"] == pytest.approx(
-        max(period.snapshot.real_temperatures) + 50.0
-    )
-    assert by_name["CU"]["t_supply"]["value"] == pytest.approx(
-        min(period.snapshot.real_temperatures) - 50.0
-    )
+    assert by_name["HU"]["t_supply"]["value"] == pytest.approx(max(kelvin) + 50.0)
+    assert by_name["CU"]["t_supply"]["value"] == pytest.approx(min(kelvin) - 50.0)
+    assert max(kelvin) < max(period.snapshot.real_temperatures)
 
 
 @pytest.mark.parametrize("zone_name", ["Almond", None])
@@ -178,6 +191,7 @@ def test_exact_replay_prepares_problem_once_and_matches_fresh_target(
             source=source,
             project_name=problem.project_name,
             request=request,
+            problem_type=PinchProblem,
         )
         assert init_count == 1
 
@@ -322,6 +336,7 @@ def test_total_site_candidate_allocation_bypasses_problem_tree_and_indirect_targ
         source=problem.to_problem_json(),
         project_name=problem.project_name,
         request=request,
+        problem_type=PinchProblem,
     )
 
     def unexpected_call(*_args, **_kwargs):
@@ -357,7 +372,7 @@ def test_total_site_completed_process_profiles_are_prepared_once(monkeypatch) ->
     model = build_utility_placement_model(request, blueprints, context.envelope)
     placement = decode_placement(model, model.initial_points[0])
     calls = []
-    original = placement_application._prepare_utility_load_profile
+    original = placement_application.prepare_utility_load_profile
 
     def counted(*args, **kwargs):
         calls.append(args[0].address)
@@ -365,13 +380,14 @@ def test_total_site_completed_process_profiles_are_prepared_once(monkeypatch) ->
 
     monkeypatch.setattr(
         placement_application,
-        "_prepare_utility_load_profile",
+        "prepare_utility_load_profile",
         counted,
     )
     adapter = placement_application._ExactTargetReplayAdapter(
         source=problem.to_problem_json(),
         project_name=problem.project_name,
         request=request,
+        problem_type=PinchProblem,
     )
     expected = tuple(
         zone.address
@@ -408,6 +424,7 @@ def test_total_site_cached_allocation_matches_exact_replay_for_structured_starts
         source=problem.to_problem_json(),
         project_name=problem.project_name,
         request=request,
+        problem_type=PinchProblem,
     )
     period = context.periods[0]
 
@@ -500,17 +517,17 @@ def test_profile_extraction_recovers_from_non_finite_separated_columns(
         separated,
     )
 
-    assert placement_profiles._load_profiles(table) == (
+    assert placement_profiles.load_profiles(table) == (
         (3.0, 0.0),
         (0.0, 4.0),
     )
 
 
 def test_profile_calibration_handles_empty_and_unrepresentable_profiles() -> None:
-    assert placement_application._calibrate_profile((), residual_duty=0.0) == ()
+    assert placement_profiles.calibrate_profile((), residual_duty=0.0) == ()
 
     with pytest.raises(Exception, match="cannot represent"):
-        placement_application._calibrate_profile((), residual_duty=1.0)
+        placement_profiles.calibrate_profile((), residual_duty=1.0)
 
 
 def test_process_entropy_extraction_skips_inactive_and_zero_duty_streams() -> None:
@@ -528,7 +545,7 @@ def test_process_entropy_extraction_skips_inactive_and_zero_duty_streams() -> No
         cold_streams=(),
     )
 
-    assert placement_application._process_entropy_slices(zone, 0) == ()
+    assert placement_profiles.process_entropy_slices(zone, 0) == ()
 
 
 def test_process_entropy_extraction_rejects_missing_physical_input() -> None:
@@ -543,7 +560,7 @@ def test_process_entropy_extraction_rejects_missing_physical_input() -> None:
     zone = SimpleNamespace(hot_streams=(incomplete,), cold_streams=())
 
     with pytest.raises(Exception, match="requires temperatures and duty"):
-        placement_application._process_entropy_slices(zone, 0)
+        placement_profiles.process_entropy_slices(zone, 0)
 
 
 def test_coordinate_bounds_include_sensible_temperature_span() -> None:
@@ -553,7 +570,7 @@ def test_coordinate_bounds_include_sensible_temperature_span() -> None:
     )
     blueprints = placement_application.prepare_template_blueprints(request)
 
-    bounds = placement_application._coordinate_bounds(
+    bounds = placement_profiles.coordinate_bounds(
         request,
         blueprints,
         (50.0, 100.0),
@@ -579,7 +596,7 @@ def test_coordinate_bounds_cover_the_process_temperature_envelope() -> None:
     blueprints = placement_application.prepare_template_blueprints(request)
     temperatures = (180.0, 100.0, 20.0)
 
-    bounds = placement_application._coordinate_bounds(
+    bounds = placement_profiles.coordinate_bounds(
         request,
         blueprints,
         temperatures,
@@ -615,7 +632,7 @@ def test_coordinate_bounds_cover_generated_residual_profile_support(envelope) ->
     )
     blueprints = placement_application.prepare_template_blueprints(request)
 
-    bounds = placement_application._coordinate_bounds(
+    bounds = placement_profiles.coordinate_bounds(
         request,
         blueprints,
         temperatures,
@@ -1138,6 +1155,7 @@ def test_process_isothermal_level_can_approach_sensible_supply_to_reduce_entropy
             source=problem.to_problem_json(),
             project_name=problem.project_name,
             request=request,
+            problem_type=PinchProblem,
         ),
     )
     sensible_supply = 172.50

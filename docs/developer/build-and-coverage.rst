@@ -19,7 +19,7 @@ The generated site is written to ``docs/_build/html``.
 The helper runs Sphinx with ``--fail-on-warning --keep-going`` so stale
 ``automodule`` paths, broken cross references, and other warning-level Read the
 Docs problems fail before publication. This is the command to run before
-pushing a documentation change; the docs lane in CI runs the same build.
+pushing a documentation change; CI's **Lint, docs and audit** job runs the same build.
 
 Release Build
 -------------
@@ -41,12 +41,19 @@ CI Lanes
 
 ``ci.yml`` owns lint, branch coverage, docs, the HPR tutorial notebooks
 (``notebooks-hpr``), TESPy, optional-install and cross-platform wheel smoke
-tests, and the Pyodide lane, which is required for ``CI OK``. A dependency
+tests. A dependency
 audit (pip-audit) runs on every change but is informational and not required
-by ``CI OK``. Pull requests into ``main`` and every push to ``main`` also run the
-solver tests, the performance lane, the py312 and py313 unit lanes and the
+by ``CI OK``: a failed audit is reported as a warning on the run and never
+fails it, so it cannot block a release. The solver tests run on every pull
+request. Pull requests into ``main`` and every push to ``main`` also run the
+Windows and macOS wheel smoke tests, the performance lane, the py312 and py313 unit lanes and the
 ``floors`` lane (runtime dependencies installed at the lowest versions
 ``pyproject.toml`` allows). Branch coverage must stay at or above 95 percent.
+A pull request into ``develop`` runs only the unit test files its changes can
+affect, chosen by ``scripts/select_tests.py`` from the test map the latest
+release run published; with no map, or a change the map cannot trace, it runs
+them all. The coverage floor applies whenever the whole unit suite runs, so a
+selected subset skips it and the pull request into ``main`` enforces it.
 The unit lane runs on parallel test workers, and tests run optimisation tasks
 serially unless marked ``process_pools``. The main-only compat lanes (unit-py312,
 unit-py313, floors and performance) set ``OPENPINCH_TEST_REAL_POOLS=1`` so
@@ -93,8 +100,9 @@ Coverage Expectations
 
 The target state for docs coverage is:
 
-- the sole main-service contract documented in the curated API pages
-- internal ``PinchProblem`` workflows explicitly labelled unsupported
+- the public ``PinchProblem`` and ``PinchWorkspace`` surface documented in
+  the API pages
+- contributor-level modules labelled as such where the docs name them
 - every packaged sample case and notebook represented in the examples section
 - support status called out explicitly for partial or expert-only subsystems
 
@@ -103,10 +111,12 @@ Current Quality Gates
 
 - CI runs Ruff, a warning-free docs build, and the unit suite (everything except
   solver, TESPy, performance, and docs tests) with a 95% branch-aware coverage
-  floor.
+  floor; pull requests into ``develop`` run the unit test files their changes
+  can affect.
 - Every published optional extra, including ``synthesis`` and the aggregate
   ``full``, has an isolated installation smoke check.
-- Generated wheels are installed and smoke-tested on Ubuntu, Windows, and macOS.
+- Generated wheels are installed and smoke-tested on Ubuntu for every change,
+  and on Windows and macOS for pull requests into ``main`` and releases.
 - Docs consistency checks run under pytest as part of the normal suite.
 - The docs build helper fails on Sphinx warnings by default.
 

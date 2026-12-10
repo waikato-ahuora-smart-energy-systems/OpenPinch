@@ -4,8 +4,10 @@ Reads the tags and published GitHub releases gathered by ``release.yml`` and
 prints ``publish=true|false`` for ``$GITHUB_OUTPUT``. It fails (exit 1) when
 publishing would be unsafe:
 
-- the version is not higher than every existing ``vX.Y.Z`` tag, or
-- ``v<version>`` already exists on a different commit.
+- the version is not higher than every existing ``vX.Y.Z`` tag,
+- ``v<version>`` already exists on a different commit, or
+- the version is on PyPI with no tag or release: a release half finished,
+  whose files a new commit must not be tagged over.
 
 A version counts as released only when its GitHub release is published and
 has both distribution files attached; anything less is resumed, not skipped.
@@ -42,6 +44,7 @@ def decide(
     releases: list[dict],
     tag_sha: str,
     head_sha: str,
+    on_pypi: bool = False,
 ) -> tuple[bool, str]:
     """Return ``(publish, reason)`` or raise :class:`UnsafeRelease`."""
     tag = f"v{version}"
@@ -58,6 +61,14 @@ def decide(
         raise UnsafeRelease(
             f"{tag} is lower than the existing tag {newer[-1]}. "
             "Bump the version above it before releasing."
+        )
+    if on_pypi and not published and not tag_sha:
+        # skip-existing would keep the earlier commit's files on PyPI while
+        # the tag and GitHub release took this commit's (review finding 81).
+        raise UnsafeRelease(
+            f"{version} is on PyPI but {tag} has no tag or release: an earlier "
+            "release stopped after PyPI. Re-run that release run's failed "
+            "jobs, or bump the version to release this commit."
         )
     if tag_sha and tag_sha != head_sha:
         raise UnsafeRelease(
@@ -76,6 +87,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--releases-file", type=Path, required=True)
     parser.add_argument("--tag-sha", default="")
     parser.add_argument("--head-sha", required=True)
+    parser.add_argument(
+        "--on-pypi",
+        action="store_true",
+        help="the version's files are already on PyPI",
+    )
     args = parser.parse_args(argv)
 
     tags = [
@@ -95,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
             releases=releases,
             tag_sha=args.tag_sha,
             head_sha=args.head_sha,
+            on_pypi=args.on_pypi,
         )
     except UnsafeRelease as exc:
         print(f"::error title=Release blocked::{exc}", file=sys.stderr)

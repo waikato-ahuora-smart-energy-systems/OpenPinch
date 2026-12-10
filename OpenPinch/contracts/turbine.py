@@ -20,6 +20,8 @@ class TurbineStageResult(BaseModel):
     target, ``source_index`` is the stage's position in ``hot_utilities``.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     stage: int
     source_index: int
     stage_type: str

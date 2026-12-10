@@ -8,8 +8,9 @@ import OpenPinch.analysis.heat_pumps.cycles.vapour_compression_mvr_cascade as vc
 import OpenPinch.analysis.heat_pumps.service as hp
 import OpenPinch.analysis.heat_pumps.targeting.vapour_compression_mvr as hp_vc_mvr
 import OpenPinch.analysis.targeting.cascade as target_cascade
-from OpenPinch.analysis.heat_pumps.common._shared.streams import (
-    get_carnot_hpr_cycle_streams,
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRThermoArtifacts,
 )
 from OpenPinch.analysis.heat_pumps.common.encoding import (
     DutyAllocationRequest,
@@ -19,6 +20,9 @@ from OpenPinch.analysis.heat_pumps.common.encoding import (
 from OpenPinch.analysis.heat_pumps.common.preprocessing import (
     construct_HPRTargetInputs,
 )
+from OpenPinch.analysis.heat_pumps.common.streams import (
+    get_carnot_hpr_cycle_streams,
+)
 from OpenPinch.analysis.heat_pumps.cycles.mechanical_vapour_recompression_cycle import (
     MechanicalVapourRecompressionCycle,
 )
@@ -26,11 +30,7 @@ from OpenPinch.analysis.heat_pumps.cycles.vapour_compression_mvr_cascade import 
     VapourCompressionMvrCascade,
 )
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import evaluate_hpr_candidate
-from OpenPinch.contracts.hpr import (
-    HPRBackendResult,
-    HPREvaluationMode,
-    HPRThermoArtifacts,
-)
+from OpenPinch.contracts.hpr import HPREvaluationMode
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 
@@ -413,8 +413,12 @@ def test_mvr_open_stage_source_heat_and_heat_components_balance():
     assert components["latent"] == pytest.approx(
         mvr.source_m_dot * 0.35 * mvr.q_latent_condense
     )
+    # Only the net condensate is subcooled: the stage condenses 0.35 of its
+    # discharge, 0.35 * (1 + r) per kg of source vapour, and draws r of it as
+    # injection water (review finding 75, G-HPC-10).
+    r = mvr.liquid_injection_ratio
     assert components["subcool"] == pytest.approx(
-        mvr.source_m_dot * 0.35 * mvr.q_subcool_process
+        mvr.source_m_dot * (0.35 * (1.0 + r) - r) * mvr.q_subcool_process
     )
     assert components["total"] == pytest.approx(
         components["desuperheat"] + components["latent"] + components["subcool"]
@@ -696,9 +700,11 @@ def test_mvr_stream_collection_splits_condenser_and_evaporator_profiles():
     assert cond_streams.sum_stream_attribute("heat_flow") == pytest.approx(
         mvr.process_heat,
     )
+    # The streams carry the evaporator duty itself, so they agree to round-off
+    # (1000.000000 kW both); 2 % had no reason (review finding 81, G-CI-10).
     assert evap_streams.sum_stream_attribute("heat_flow") == pytest.approx(
         mvr.Q_evap,
-        rel=2e-2,
+        rel=1e-9,
     )
 
 
@@ -735,9 +741,11 @@ def test_mvr_open_stage_stream_collection_uses_source_profile():
 
     evap_streams = mvr.build_stream_collection(include_cond=False, include_evap=True)
 
+    # The streams carry the evaporator duty itself, so they agree to round-off
+    # (1000.000000 kW both); 2 % had no reason (review finding 81, G-CI-10).
     assert evap_streams.sum_stream_attribute("heat_flow") == pytest.approx(
         mvr.Q_evap,
-        rel=2e-2,
+        rel=1e-9,
     )
 
 
@@ -1095,6 +1103,12 @@ def test_vc_mvr_cascade_negative_total_work_returns_penalty(monkeypatch):
                 "subcool": 3.0,
                 "total": 6.0,
             }
+
+        def draw_injection_for_upstream(self, amount):
+            return 0.0
+
+        def injection_shortfall(self):
+            return 0.0
 
     monkeypatch.setattr(vcmvr_cascade_mod, "VapourCompressionCycle", _SolvedVcCycle)
     monkeypatch.setattr(
@@ -1703,3 +1717,76 @@ def test_a_vc_mvr_machine_off_is_its_design_with_no_heat():
     assert not search(np.zeros_like(x)).success
     assert off.success
     assert off.w_net == 0.0
+
+
+@pytest.mark.parametrize("split", [0.0, 0.3, 0.7])
+def test_serial_mvr_subcools_only_the_net_condensate(split):
+    # Review finding 75 (G-HPC-10): with 10 K subcooling a two-stage serial
+    # MVR credited 0.94 kW (split 0) more process heat than the water
+    # balance allows: each stage subcooled its split of the stage inflow,
+    # not the condensate left after its injection water is drawn.
+    import CoolProp.CoolProp as CP
+
+    from OpenPinch.analysis.heat_pumps.cycles.vapour_compression_mvr_cascade import (
+        VapourCompressionMvrCascade,
+    )
+
+    sub = 10.0
+    cascade = VapourCompressionMvrCascade()
+    cascade.solve(
+        T_evap_vc=np.array([40.0]),
+        T_cond_vc=np.array([90.0]),
+        dT_lift_mvr=np.array([15.0, 15.0]),
+        Q_heat_vc=np.array([1000.0]),
+        mvr_source_split=1.0,
+        mvr_process_split=np.array([split]),
+        dT_subcool_mvr=sub,
+        eta_comp=0.7,
+        eta_mvr_comp=0.7,
+        eta_motor=1.0,
+        eta_vc_motor=1.0,
+        refrigerant=["Ammonia"],
+        dt_cascade_hx=5.0,
+        dtcont=0.0,
+        dT_ihx_gas_side_vc=0.0,
+    )
+    first, second = cascade.mvr_cycles
+
+    def saturated(T, quality):
+        return CP.PropsSI("H", "T", T + 273.15, "Q", quality, "Water")
+
+    def pressure(T):
+        return CP.PropsSI("P", "T", T + 273.15, "Q", 1, "Water")
+
+    # Independent water balance: vapour at T0 is compressed to T1 and T2,
+    # with liquid injected to saturation after each compressor.
+    T0, T1, T2 = first.T_evap, first.T_cond, second.T_cond
+    hv0, hl0 = saturated(T0, 1), saturated(T0, 0)
+    hv1, hl1 = saturated(T1, 1), saturated(T1, 0)
+    hv2, hl2 = saturated(T2, 1), saturated(T2, 0)
+    s0 = CP.PropsSI("S", "T", T0 + 273.15, "Q", 1, "Water")
+    s1 = CP.PropsSI("S", "T", T1 + 273.15, "Q", 1, "Water")
+    m = 1000.0 / (hv0 - hl0)
+    h1 = hv0 + (CP.PropsSI("H", "P", pressure(T1), "S", s0, "Water") - hv0) / 0.7
+    r1 = (h1 - hv1) / (hv1 - hl1)
+    to_next = m * (1 + r1) * (1 - split)
+    h2 = hv1 + (CP.PropsSI("H", "P", pressure(T2), "S", s1, "Water") - hv1) / 0.7
+    r2 = (h2 - hv2) / (hv2 - hl2)
+    net1 = m * (1 + r1) * split - m * r1
+    net2 = to_next * (1 + r2) - to_next * r2
+    hsub1 = CP.PropsSI("H", "T", T1 + 273.15 - sub, "P", pressure(T1), "Water")
+    hsub2 = CP.PropsSI("H", "T", T2 + 273.15 - sub, "P", pressure(T2), "Water")
+    expected = (
+        m * (1 + r1) * split * (hv1 - hl1)
+        + net1 * (hl1 - hsub1)
+        + to_next * (1 + r2) * (hv2 - hl2)
+        + net2 * (hl2 - hsub2)
+    )
+
+    # At split 0 stage 1 condenses nothing, so its injection water comes from
+    # stage 2's condensate; the hand balance takes it at stage 1's saturation,
+    # 0.004 kW (4e-6) apart. The fixed error was 0.94 kW (9e-4).
+    tolerance = 1e-5 if split == 0.0 else 1e-6
+    assert float(np.sum(cascade._mvr_stage_heat)) == pytest.approx(
+        expected, rel=tolerance
+    )

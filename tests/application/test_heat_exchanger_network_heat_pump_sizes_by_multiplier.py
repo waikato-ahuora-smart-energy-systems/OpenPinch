@@ -29,6 +29,7 @@ def _highs_available() -> bool:
 
 
 pytestmark = [
+    pytest.mark.carnot_lift_unlimited,
     pytest.mark.synthesis,
     pytest.mark.skipif(not _highs_available(), reason="needs highspy"),
 ]
@@ -49,7 +50,7 @@ def test_only_the_kinks_of_the_scaled_profile_are_designed():
     )
 
     sizes = {
-        round(outcome.network.heat_pumps[0].load_fraction, 6)
+        round(outcome.network.heat_pumps[0].asked_load_fraction, 6)
         for outcome in design.top(1000)
         if outcome.network.heat_pumps
     }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import Sequence
 
 from ....contracts.synthesis.task import (
@@ -10,6 +11,7 @@ from ....contracts.synthesis.task import (
 )
 from ....domain.enums import HeatExchangerNetworkDesignMethod
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
+from ..costing import priced_network
 from ..execution.executor import LocalSynthesisExecutor, SynthesisExecutor
 from ..execution.settings import SynthesisWorkflowSettings
 from ..execution.task_builders import (
@@ -19,7 +21,9 @@ from ..execution.task_builders import (
     is_utility_only_outcome,
     required_topology_restrictions_from_outcome,
 )
+from ..reporting.ranking import SITE_TOTAL_ANNUAL_COST
 from ..results.assembly import SynthesisWorkflowResult
+from ..solver.arrays import nominal_approach_temperature, problem_to_solver_arrays
 from ._stage import build_seeded_quality_tasks, run_single_method_workflow, run_stage
 
 
@@ -72,10 +76,9 @@ def execute_seeded_thermal_derivative_method_stage(
     """Build and execute one standalone seeded TDM stage.
 
     The step minimises hot utility, not total annual cost, so each seed is
-    ranked alongside its networks: under the usual ranking (networks that
-    hold their recorded utility levels first, then the cheapest) what the
-    step returns is never dearer than what it started from (review finding
-    29).
+    ranked alongside its networks: under the usual ranking (cheapest first)
+    what the step returns is never dearer than what it started from (review
+    finding 29).
     """
     tasks, outcomes = run_stage(
         build_seeded_thermal_derivative_method_tasks(settings, seed_networks),
@@ -84,27 +87,50 @@ def execute_seeded_thermal_derivative_method_stage(
         executor=executor,
         default_executor=LocalSynthesisExecutor,
     )
-    return tasks, (*outcomes, *_seed_outcomes(tasks, seed_networks))
+    return tasks, (*outcomes, *_seed_outcomes(tasks, seed_networks, problem))
 
 
 def _seed_outcomes(
     tasks: Sequence[HeatExchangerNetworkSynthesisTask],
     seed_networks: Sequence[HeatExchangerNetwork],
+    problem,
 ) -> tuple[HeatExchangerNetworkSynthesisTaskOutcome, ...]:
-    """Each priced seed as an outcome of the task run for it.
+    """Each priced seed as an outcome of the task run for it, at the call's
+    costing.
 
-    A seed whose task was dropped as a duplicate of an earlier seed's takes
-    the first task run. The seed takes its task's run and task ids, as a
-    result's networks do; its method stays its own.
+    A seed is priced by the network costing law at this call's prices,
+    operating time and capital costs, as its rivals are: it was ranked at
+    the cost it was designed at, so a 1,000 h/y seed won a 4,000 h/y call
+    (review finding 41). A site seed, ranked by its site utility
+    accounting, keeps its recorded cost with a warning. A seed whose task
+    was dropped as a duplicate of an earlier seed's takes the first task
+    run. The seed takes its task's run and task ids, as a result's networks
+    do; its method stays its own.
     """
     if not tasks:
         return ()
     run_for = {task.seed_network_index: task for task in reversed(tasks)}
+    arrays = None
     outcomes = []
     for index, network in enumerate(seed_networks):
-        cost = network.total_annual_cost
-        if cost is None:
+        if network.total_annual_cost is None:
             continue
+        if SITE_TOTAL_ANNUAL_COST in network.summary_metrics:
+            warnings.warn(
+                "a site network seeds this thermal derivative at the site cost "
+                "it was designed at: its site utility accounting is not priced "
+                "again at this call's costing.",
+                UserWarning,
+                stacklevel=2,
+            )
+        else:
+            config = problem.master_zone.config
+            if arrays is None:
+                arrays = problem_to_solver_arrays(
+                    problem, nominal_approach_temperature(config, 1.0)
+                )
+            network = priced_network(network, arrays, config.costing)
+        cost = network.total_annual_cost
         task = run_for.get(index, tasks[0])
         outcomes.append(
             HeatExchangerNetworkSynthesisTaskOutcome(

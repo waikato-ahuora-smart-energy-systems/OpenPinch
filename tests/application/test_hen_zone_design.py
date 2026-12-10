@@ -181,7 +181,7 @@ def _utility_temperatures(problem: PinchProblem) -> dict[str, tuple[str, str]]:
 def test_a_zone_case_keeps_the_sites_default_utilities():
     """Defaults are placed from the whole site's temperatures, not the zone's."""
     from OpenPinch.analysis.targeting.utilities import is_default_utility
-    from OpenPinch.application.case_derivation import _zone_case
+    from OpenPinch.application.workflows.case_derivation import _zone_case
 
     site = PinchProblem(source=_two_zone_source("Site"))
 
@@ -198,7 +198,7 @@ def test_a_zone_case_keeps_the_sites_default_utilities():
 
 
 def test_a_zone_case_keeps_a_root_name_with_a_slash():
-    from OpenPinch.application.case_derivation import _zone_case
+    from OpenPinch.application.workflows.case_derivation import _zone_case
 
     site = PinchProblem(source=_two_zone_source("Site A/2026"))
 

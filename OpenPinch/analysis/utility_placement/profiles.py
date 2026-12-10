@@ -20,14 +20,15 @@ from OpenPinch.contracts.utility_placement import (
     QuantityInterval,
     TemplateBlueprintSet,
     UtilityLevelKind,
+    UtilityPlacementBaseTarget,
     UtilityPlacementRequest,
     UtilitySide,
 )
-from OpenPinch.domain._value.resolution import get_scalar_value
 from OpenPinch.domain.configuration import C_to_K
 from OpenPinch.domain.enums import ProblemTableLabel
+from OpenPinch.domain.value_resolution import get_scalar_value
 
-from .context import ProcessEntropySlice
+from .context import PlacementTargetSnapshot, ProcessEntropySlice
 from .errors import PlacementContextError
 from .units import (
     INTERNAL_TEMPERATURE,
@@ -38,11 +39,11 @@ from .units import (
 _CALIBRATION_TOLERANCE = 1e-9
 
 
-def _finite_tuple(values) -> tuple[float, ...]:
+def finite_tuple(values) -> tuple[float, ...]:
     return tuple(float(value) for value in values)
 
 
-def _load_profiles(
+def load_profiles(
     problem_table,
     *,
     net_label: ProblemTableLabel | None = None,
@@ -50,11 +51,11 @@ def _load_profiles(
     if net_label is None:
         hot = tuple(
             abs(value)
-            for value in _finite_tuple(problem_table[ProblemTableLabel.H_NET_COLD])
+            for value in finite_tuple(problem_table[ProblemTableLabel.H_NET_COLD])
         )
         cold = tuple(
             abs(value)
-            for value in _finite_tuple(problem_table[ProblemTableLabel.H_NET_HOT])
+            for value in finite_tuple(problem_table[ProblemTableLabel.H_NET_HOT])
         )
         if all(math.isfinite(value) for value in hot + cold):
             return hot, cold
@@ -69,15 +70,15 @@ def _load_profiles(
     )["updates"]
     return (
         tuple(
-            abs(value) for value in _finite_tuple(updates[ProblemTableLabel.H_NET_COLD])
+            abs(value) for value in finite_tuple(updates[ProblemTableLabel.H_NET_COLD])
         ),
         tuple(
-            abs(value) for value in _finite_tuple(updates[ProblemTableLabel.H_NET_HOT])
+            abs(value) for value in finite_tuple(updates[ProblemTableLabel.H_NET_HOT])
         ),
     )
 
 
-def _calibrate_profile(
+def calibrate_profile(
     profile: tuple[float, ...],
     *,
     residual_duty: float,
@@ -99,7 +100,60 @@ def _calibrate_profile(
     return tuple(value * factor for value in profile)
 
 
-def _process_entropy_slices(zone, period_idx: int) -> tuple[ProcessEntropySlice, ...]:
+def target_snapshot(
+    target,
+    *,
+    scope: UtilityPlacementBaseTarget,
+    zone,
+    period_idx: int,
+) -> tuple[PlacementTargetSnapshot, float, float]:
+    """The placement snapshot of a solved target, and its residual duties.
+
+    ``target`` carries the shifted problem table (``pt``), optionally the real
+    one (``pt_real``), and the hot and cold utility targets; ``zone`` gives the
+    physical process streams for the entropy slices. Load profiles are scaled
+    to the exact residual duties, so problem-table rounding cannot leave the
+    target short.
+    """
+    shifted = target.pt
+    real = getattr(target, "pt_real", None) or shifted
+    pinch_label = ProblemTableLabel.H_NET_A
+    if not all(
+        math.isfinite(float(value)) for value in shifted[ProblemTableLabel.H_NET_A]
+    ):
+        pinch_label = ProblemTableLabel.H_NET
+    if scope is not UtilityPlacementBaseTarget.DIRECT:
+        pinch_label = ProblemTableLabel.H_NET_UT
+    hot_pinch, cold_pinch, *_ = shifted.pinch_idx(pinch_label)
+    residual_hot_duty = float(get_scalar_value(target.hot_utility_target))
+    residual_cold_duty = float(get_scalar_value(target.cold_utility_target))
+    hot_profile, cold_profile = load_profiles(
+        shifted,
+        net_label=(
+            ProblemTableLabel.H_NET_UT
+            if scope is not UtilityPlacementBaseTarget.DIRECT
+            else None
+        ),
+    )
+    snapshot = PlacementTargetSnapshot(
+        shifted_temperatures=finite_tuple(shifted[ProblemTableLabel.T]),
+        real_temperatures=finite_tuple(real[ProblemTableLabel.T]),
+        hot_load_profile=calibrate_profile(
+            hot_profile, residual_duty=residual_hot_duty
+        ),
+        cold_load_profile=calibrate_profile(
+            cold_profile, residual_duty=residual_cold_duty
+        ),
+        real_hot_composite=finite_tuple(real[ProblemTableLabel.H_HOT]),
+        real_cold_composite=finite_tuple(real[ProblemTableLabel.H_COLD]),
+        hot_pinch_index=int(hot_pinch),
+        cold_pinch_index=int(cold_pinch),
+        entropy_slices=process_entropy_slices(zone, period_idx),
+    )
+    return snapshot, residual_hot_duty, residual_cold_duty
+
+
+def process_entropy_slices(zone, period_idx: int) -> tuple[ProcessEntropySlice, ...]:
     """Extract real-temperature entropy inputs from physical process streams."""
     slices: list[ProcessEntropySlice] = []
     for side, streams in (
@@ -148,7 +202,7 @@ def _process_entropy_slices(zone, period_idx: int) -> tuple[ProcessEntropySlice,
     return tuple(slices)
 
 
-def _coordinate_bounds(
+def coordinate_bounds(
     request: UtilityPlacementRequest,
     blueprints: TemplateBlueprintSet,
     temperatures: tuple[float, ...],

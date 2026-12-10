@@ -11,11 +11,11 @@ from typing import List
 
 import numpy as np
 
-from ...domain._problem_table.intervals import canonical_temperature_values
-from ...domain._problem_table.types import ProblemTableUpdateKwargs
-from ...domain.configuration import tol
+from ...domain.configuration import INTERVAL_SPAN_TOL, tol
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
+from ...domain.problem_table_intervals import canonical_temperature_values
+from ...domain.problem_table_types import ProblemTableUpdateKwargs
 from ...domain.stream_collection import StreamCollection
 from ..numerics import (
     linear_interpolation,
@@ -228,7 +228,7 @@ def problem_table_algorithm(
         cold_streams=cold_streams,
         is_shifted=is_shifted,
         idx=idx,
-        interval_tolerance=tol * 10,
+        interval_tolerance=INTERVAL_SPAN_TOL,
         delta_tolerance=tol,
     )
 
@@ -382,7 +382,7 @@ def _sum_mcp_between_temperature_boundaries(
     is_shifted: bool = True,
     idx: int | None = None,
     *,
-    interval_tolerance: float = tol * 10,
+    interval_tolerance: float = INTERVAL_SPAN_TOL,
 ) -> tuple[list[float], list[float]]:
     """Vectorized CP and rCP summation across temperature intervals."""
     return_lists = not isinstance(streams, StreamCollection)
@@ -414,6 +414,20 @@ def _sum_mcp_between_temperature_boundaries(
     active = (
         t_max[np.newaxis, :] > lower_bounds[:, np.newaxis] + interval_tolerance
     ) & (t_min[np.newaxis, :] < upper_bounds[:, np.newaxis] - interval_tolerance)
+    # The tolerance keeps out a stream that only touches an interval; one
+    # that covers the whole of it is in it however narrow it is. A segment
+    # split by another stream's end into intervals narrower than the
+    # tolerance was in none of them (raised by the review of #622).
+    # The allowance follows the grid: the ordinary grid rounds temperatures
+    # to six decimals, the precise one not at all, and strict overlap holds
+    # there (raised again by the review of #622).
+    cover_tolerance = interval_tolerance / 10.0
+    covers = (
+        (t_max[np.newaxis, :] >= upper_bounds[:, np.newaxis] - cover_tolerance)
+        & (t_min[np.newaxis, :] <= lower_bounds[:, np.newaxis] + cover_tolerance)
+        & (upper_bounds > lower_bounds)[:, np.newaxis]
+    )
+    active |= covers
 
     cp_array = np.empty(temperatures.size, dtype=float)
     rcp_array = np.empty(temperatures.size, dtype=float)

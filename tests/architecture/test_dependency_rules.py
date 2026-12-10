@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import OpenPinch
@@ -135,6 +136,79 @@ def test_utility_placement_pure_model_has_no_application_dependency() -> None:
     assert utility_placement_dir.is_dir()
     for path in (contract_path, *sorted(utility_placement_dir.glob("*.py"))):
         assert "application" not in _openpinch_import_roots(path)
+
+
+def test_base_targeting_does_not_depend_on_heat_pump_analysis() -> None:
+    # Heat pump targeting builds on base targeting, so base targeting must
+    # not import it back: utility cost and residual retargeting live in
+    # analysis/targeting/utilities.py.
+    importers = sorted(
+        str(path.relative_to(PACKAGE_DIR))
+        for path in (PACKAGE_DIR / "analysis" / "targeting").rglob("*.py")
+        if any(
+            target.startswith("OpenPinch.analysis.heat_pumps")
+            for target in _import_targets(path)
+        )
+    )
+
+    assert importers == []
+
+
+def _runtime_import_targets(path: Path) -> set[str]:
+    """Import targets in ``path``, leaving out ``if TYPE_CHECKING:`` blocks."""
+    targets: set[str] = set()
+
+    def visit(nodes: list[ast.AST]) -> None:
+        for node in nodes:
+            if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.unparse(node.test):
+                visit(node.orelse)
+                continue
+            if isinstance(node, ast.ImportFrom):
+                target = _import_target(path, node)
+                targets.add(target)
+                targets.update(f"{target}.{alias.name}" for alias in node.names)
+            elif isinstance(node, ast.Import):
+                targets.update(alias.name for alias in node.names)
+            visit(list(ast.iter_child_nodes(node)))
+
+    visit(ast.parse(path.read_text(encoding="utf-8")).body)
+    return targets
+
+
+APPLICATION_WORKFLOWS = (
+    "case_derivation",
+    "heat_pump_design",
+    "heat_pump_free",
+    "heat_pump_retrofit",
+    "heat_recovery_dt_min",
+    "hpr_fluid_set_runs",
+    "hpr_load_kinks",
+    "hpr_refrigerant_screen",
+    "hpr_selection",
+    "residual_utility",
+    "site_level_moves",
+    "site_levels",
+    "utility_placement",
+)
+
+
+def test_application_workflows_do_not_import_pinch_problem_back() -> None:
+    # PinchProblem's accessors call these workflows, so a workflow that
+    # imports PinchProblem at run time closes a cycle; they build a derived
+    # case with type(problem)(...) instead. site_levels sits below
+    # site_level_moves.
+    workflows = PACKAGE_DIR / "application" / "workflows"
+    back_imports = {
+        name: sorted(
+            target
+            for target in _runtime_import_targets(workflows / f"{name}.py")
+            if target == "OpenPinch.application.problem"
+            or (name == "site_levels" and "site_level_moves" in target)
+        )
+        for name in APPLICATION_WORKFLOWS
+    }
+
+    assert back_imports == dict.fromkeys(APPLICATION_WORKFLOWS, [])
 
 
 def test_source_imports_concrete_modules_instead_of_parent_barrels() -> None:
@@ -403,6 +477,127 @@ def test_application_use_cases_have_concrete_application_owners() -> None:
     assert not (PACKAGE_DIR / "classes" / "pinch_workspace.py").exists()
     assert not (PACKAGE_DIR / "classes" / "_pinch_problem").exists()
     assert not (PACKAGE_DIR / "classes" / "_pinch_workspace").exists()
+
+
+def test_application_workflows_have_their_own_package() -> None:
+    # Package review step 10: the use cases PinchProblem's accessors call sit
+    # in application/workflows/, apart from PinchProblem and PinchWorkspace.
+    application = PACKAGE_DIR / "application"
+
+    assert sorted(
+        path.stem
+        for path in (application / "workflows").glob("*.py")
+        if path.name != "__init__.py"
+    ) == sorted(APPLICATION_WORKFLOWS)
+    assert not [
+        name for name in APPLICATION_WORKFLOWS if (application / f"{name}.py").exists()
+    ]
+
+
+# Package review step 12: DesignAccessor is assembled from one mixin module
+# per responsibility, so design.py keeps only the synthesis entry points.
+DESIGN_ACCESSOR_MIXINS = {
+    "_design_site": (
+        "total_site_heat_exchanger_network",
+        "_site_design",
+        "_with_joined_networks",
+        "_joined_outcomes",
+        "_joined_process_design",
+        "_process_zones",
+    ),
+    "_design_basis": (
+        "design_basis",
+        "_design_basis",
+        "_median_basis",
+        "_with_prepared_heat_flows",
+        "_design_on_median_basis",
+        "_design_on_basis_period",
+        "_design_on_derived_basis",
+        "_refuse_period_scope",
+    ),
+    "_design_duties": (
+        "optimise_duties",
+        "_optimise_duties",
+        "_fit_to_all_periods",
+        "_period_level_targets",
+    ),
+    "_design_retrofit": (
+        "retrofit",
+        "retrofit_heat_pumps",
+        "_network_from_structure",
+        "_network_argument",
+        "_only_utility",
+    ),
+    "_design_finalise": (
+        "_design_approach",
+        "_effective_hens",
+        "_design_finalised",
+        "_finalise_network",
+        "_finalised_provenance",
+        "_overdesign_margin",
+        "_apply_overdesign",
+        "_overdesigned",
+    ),
+}
+
+
+def test_design_accessor_methods_live_in_their_mixin_modules() -> None:
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+
+    placed = {
+        name: getattr(DesignAccessor, name).__module__.rsplit(".", 1)[-1]
+        for names in DESIGN_ACCESSOR_MIXINS.values()
+        for name in names
+    }
+
+    assert placed == {
+        name: module
+        for module, names in DESIGN_ACCESSOR_MIXINS.items()
+        for name in names
+    }
+
+
+def test_fixed_structure_model_is_assembled_from_its_package() -> None:
+    # Package review step 14: the fixed-structure model's 2,500 lines split
+    # by stage, as _stagewise/ and _pinch_design/ are; fixed_structure.py
+    # keeps the model class.
+    models = PACKAGE_DIR / "analysis" / "heat_exchanger_networks" / "models"
+    fixed_structure = importlib.import_module(
+        "OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure"
+    )
+    defined = sorted(
+        name
+        for name, value in vars(fixed_structure).items()
+        if isinstance(value, type | types.FunctionType)
+        and value.__module__ == fixed_structure.__name__
+    )
+
+    assert defined == ["FixedStructureModel"]
+    assert sorted(
+        path.stem
+        for path in (models / "_fixed_structure").glob("*.py")
+        if path.name != "__init__.py"
+    ) == [
+        "areas",
+        "common",
+        "equations",
+        "objective",
+        "postprocess",
+        "preprocessing",
+        "slices",
+        "spec",
+        "start",
+    ]
+
+
+def test_the_design_view_lives_beside_the_problem_outputs() -> None:
+    # Package review step 11: the result view leaves the 3,000-line design
+    # accessor for the problem's output package.
+    view = importlib.import_module(
+        "OpenPinch.application._problem.output.design_view"
+    ).HeatExchangerNetworkDesignView
+
+    assert view.__module__ == "OpenPinch.application._problem.output.design_view"
 
 
 def test_presentation_helpers_have_concrete_owners() -> None:

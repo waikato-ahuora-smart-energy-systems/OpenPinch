@@ -14,22 +14,24 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch.application._problem.accessors import target as target_accessor
-from OpenPinch.application.heat_pump_design import heat_pump_design_case
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_design_case
 from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
     levels_problem,
 )
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 
 def _options_asked(monkeypatch, problem, **case):
     asked = {}
-    original = target_accessor._TargetAccessor.heat_pump_and_refrigeration
+    original = target_accessor.TargetAccessor.heat_pump_and_refrigeration
 
     def recording(self, *args, **kwargs):
         asked.update(kwargs.get("options") or {})
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(
-        target_accessor._TargetAccessor, "heat_pump_and_refrigeration", recording
+        target_accessor.TargetAccessor, "heat_pump_and_refrigeration", recording
     )
     heat_pump_design_case(
         problem,
@@ -72,7 +74,7 @@ def test_a_utilitys_price_is_weighted_by_the_duty_drawn_in_each_period():
     # Every MWh drawn costs 10; averaging the price apart gave 55.
     from types import SimpleNamespace
 
-    from OpenPinch.application.heat_pump_design import _drawn_price
+    from OpenPinch.application.workflows.heat_pump_design import _drawn_price
     from OpenPinch.domain.value import Value
 
     steam = SimpleNamespace(
@@ -80,6 +82,33 @@ def test_a_utilitys_price_is_weighted_by_the_duty_drawn_in_each_period():
     )
 
     assert _drawn_price([steam], weights=(0.5, 0.5)) == pytest.approx(10.0)
+
+
+def test_the_drawn_price_weights_the_duty_drawn_in_every_period():
+    # Steam at 10 $/MWh in one period and 100 in the other, weighted
+    # equally, and the same 750 kW drawn in each: 55 $/MWh. Targeting the
+    # first period alone drew nothing in the second and priced heat at 10.
+    from OpenPinch import PinchProblem
+    from OpenPinch.application.workflows.heat_pump_design import (
+        _at_drawn_utility_prices,
+        _scaled,
+    )
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {
+        "PROBLEM_PERIOD_IDS": ["a", "b"],
+        "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+    }
+    for utility in source["utilities"]:
+        if utility["name"] == "HU":
+            utility["price"] = {"values": [10.0, 100.0], "unit": "$/MWh"}
+    problem = PinchProblem(source=source, project_name="periods")
+
+    options = _at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
+
+    # Electricity at its default 100 $/MWh.
+    assert options["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == pytest.approx(0.55)
 
 
 def test_a_utility_credit_is_a_ratio_of_nothing(monkeypatch):

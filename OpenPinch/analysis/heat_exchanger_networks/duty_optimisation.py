@@ -44,7 +44,6 @@ from ...contracts.synthesis.task import (
     HeatExchangerNetworkSynthesisTaskOutcome,
 )
 from ...contracts.synthesis.topology import HeatExchangerNetworkTopologyRestriction
-from ...domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from ...domain.enums import (
     HeatExchangerKind,
     HeatExchangerNetworkDesignMethod,
@@ -52,6 +51,7 @@ from ...domain.enums import (
 )
 from ...domain.heat_exchanger import HeatExchanger
 from ...domain.heat_exchanger_network import HeatExchangerNetwork
+from ...domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from .context import finalise_design_result, prepare_service_context
 from .execution.executor import SynthesisExecutor, _failed_task_outcome
 from .execution.search import reference_dt_cont_multiplier
@@ -78,6 +78,11 @@ from .solver.utility_slices import (
     with_named_slices,
 )
 from .targeting._stage import run_single_method_workflow, run_stage
+from .utility_only import (
+    checked_given_network,
+    is_one_sided,
+    utility_only_workflow,
+)
 
 DutyObjective = Literal["utility", "area", "cost", "rating"]
 
@@ -87,8 +92,11 @@ DUTY_OBJECTIVE_GOALS: dict[str, str] = {
     "cost": "total cost",
     "rating": "rating",
 }
-DEFAULT_FEASIBILITY_APPROACH = 1.0
-"""Minimum approach (K) imposed by the ``"cost"`` objective when none is given."""
+DEFAULT_FEASIBILITY_APPROACH = 0.1
+"""The guard (K): the minimum approach of the ``"cost"`` and ``"rating"``
+objectives when none is given, of a network that records no design rule, and
+of a fit that cannot hold the design approach. Areas, not an approach rule,
+then limit the network (decided 2026-12-01, review finding 43)."""
 
 _METHOD = HeatExchangerNetworkDesignMethod.NetworkEvolution
 
@@ -109,6 +117,8 @@ class DutyOptimisationRequest:
     # The dt_cont multiplier the contributions are scaled by (the network's
     # own); None is the reference multiplier.
     dt_cont_multiplier: float | None = None
+    # "rating" only: the share each installed area is widened by.
+    area_tolerance: float = 0.0
 
     @property
     def minimisation_goal(self) -> str:
@@ -125,6 +135,7 @@ class DutyOptimisationRequest:
             ),
             "max_hot_utility": self.max_hot_utility,
             "max_cold_utility": self.max_cold_utility,
+            "area_tolerance": self.area_tolerance,
         }
 
 
@@ -139,6 +150,7 @@ def build_duty_optimisation_request(
     problem_approach: bool = False,
     level_targets: Mapping[str, Sequence[float]] | None = None,
     dt_cont_multiplier: float | None = None,
+    area_tolerance: float | None = None,
 ) -> DutyOptimisationRequest:
     """Validate public arguments without touching the problem or a solver.
 
@@ -160,6 +172,11 @@ def build_duty_optimisation_request(
     per_exchanger = _exchanger_approaches(network, exchanger_approach_temperatures)
     hot_cap = _optional_non_negative(max_hot_utility, "max_hot_utility")
     cold_cap = _optional_non_negative(max_cold_utility, "max_cold_utility")
+    tolerance = _optional_non_negative(area_tolerance, "area_tolerance")
+    if tolerance and objective != "rating":
+        raise ValueError(
+            "area_tolerance widens the installed areas of the 'rating' objective only."
+        )
 
     if objective == "area" and hot_cap is None and cold_cap is None:
         raise ValueError(
@@ -214,6 +231,7 @@ def build_duty_optimisation_request(
             }
         ),
         dt_cont_multiplier=dt_cont_multiplier,
+        area_tolerance=float(tolerance or 0.0),
     )
 
 
@@ -392,6 +410,7 @@ def fixed_network_structure(
             recovery_idle=recovery_idle,
             utility_design_points=utility_points,
             level_holds=level_holds,
+            area_tolerance=float(request.area_tolerance),
         ),
         positions=tuple(positions),
         slots=tuple(slots),
@@ -700,6 +719,14 @@ class FixedStructureDutyExecutor:
                 task_id=task.task_id,
                 removed=removed,
             )
+            if request.min_approach_temperature is None:
+                # What the model held, for a later rating, fit or retrofit
+                # to read: every pair's contributions at the task's
+                # multiplier, whole (an approach share of 1).
+                network.summary_metrics["dt_cont_multiplier"] = float(
+                    task.dt_cont_multiplier
+                )
+                network.summary_metrics["min_exchanger_approach_share"] = 1.0
             if structure.spec.recovery_idle:
                 network.summary_metrics["idle_periods_held"] = sum(
                     len(periods) for periods in structure.spec.recovery_idle.values()
@@ -737,7 +764,7 @@ class FixedStructureDutyExecutor:
             if termination in LIMIT_TERMINATION_CONDITIONS:
                 error += (
                     f" (the solver stopped at a limit ({termination}) before "
-                    "converging: raise max_iter or max_wall_time in "
+                    "converging: raise max_iter or max_cpu_time in "
                     "HENS_SOLVER_OPTIONS_EVM)"
                 )
             elif termination is not None:
@@ -868,6 +895,7 @@ def heat_exchanger_network_duty_optimisation_service(
     problem_approach: bool = False,
     level_targets: Mapping[str, Sequence[float]] | None = None,
     dt_cont_multiplier: float | None = None,
+    area_tolerance: float | None = None,
 ) -> HeatExchangerNetworkSynthesisResult:
     """Optimise exchanger duties on a fixed, user-defined network structure."""
 
@@ -881,6 +909,7 @@ def heat_exchanger_network_duty_optimisation_service(
         problem_approach=problem_approach,
         level_targets=level_targets,
         dt_cont_multiplier=dt_cont_multiplier,
+        area_tolerance=area_tolerance,
     )
     target_output, settings = prepare_service_context(
         problem,
@@ -897,7 +926,25 @@ def heat_exchanger_network_duty_optimisation_service(
             default_executor=lambda: FixedStructureDutyExecutor(request),
         )
 
-    workflow_result = run_single_method_workflow(settings, _METHOD, run_method_stage)
+    if is_one_sided(problem.master_zone):
+        # Nothing to recover: the network's duties are its streams', and it
+        # is checked as it stands (review finding 76).
+        checked, failures = checked_given_network(
+            problem,
+            network,
+            area_tolerance=request.area_tolerance,
+            max_hot_utility=request.max_hot_utility,
+            max_cold_utility=request.max_cold_utility,
+            min_approach_temperature=request.min_approach_temperature,
+            exchanger_approach_temperatures=request.exchanger_approach_temperatures,
+        )
+        workflow_result = utility_only_workflow(
+            problem, settings, network=checked, failures=failures
+        )
+    else:
+        workflow_result = run_single_method_workflow(
+            settings, _METHOD, run_method_stage
+        )
     _warn_if_unconverged(workflow_result.outcomes)
     return finalise_design_result(problem, target_output, workflow_result)
 
@@ -915,7 +962,7 @@ def _warn_if_unconverged(
         if outcome.status != "success" or termination is None:
             continue
         advice = (
-            " Raise the limit (max_iter or max_wall_time for Ipopt) in "
+            " Raise the limit (max_iter or max_cpu_time for Ipopt) in "
             "HENS_SOLVER_OPTIONS_EVM."
             if termination in LIMIT_TERMINATION_CONDITIONS
             else ""
@@ -935,8 +982,12 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
     ``(duty, theta_1, theta_2, required area or None)``: the end approaches
     are the recorded ones, else follow from the inlet and outlet temperatures
     (counter-current); the required area is the period's segment slice area
-    when the exchanger has slices. Periods the solver arrays lack are left
-    out, as are periods with no approaches.
+    when the exchanger has slices, and the point then adds the source and
+    sink inlet and outlet temperatures (the slices' extremes when the state
+    records none; the source is the hot side) and split fractions, from which
+    the model rebuilds its own slices there to calibrate its slice cap.
+    Periods the solver arrays lack are left out, as are periods with no
+    approaches.
     """
     slice_areas = exchanger.segment_area_by_period
     points: dict[int, tuple] = {}
@@ -953,17 +1004,46 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             state.sink_inlet_temperature,
             state.sink_outlet_temperature,
         )
-        if len(thetas) < 2 and None not in temperatures:
-            source_in, source_out, sink_in, sink_out = temperatures
+        pieces = [
+            piece
+            for piece in exchanger.segment_area_contributions
+            if str(piece.period) == str(state.period_id)
+        ]
+        # A missing endpoint comes from the slices, which span the exchanger
+        # (its source is the hot side); they are cut on the exact profiles,
+        # so the point flags it for the model to map back to its rounded
+        # curve.
+        filled = temperatures
+        if pieces:
+            spans = (
+                max(piece.hot_inlet_temperature for piece in pieces),
+                min(piece.hot_outlet_temperature for piece in pieces),
+                min(piece.cold_inlet_temperature for piece in pieces),
+                max(piece.cold_outlet_temperature for piece in pieces),
+            )
+            filled = tuple(
+                span if recorded is None else recorded
+                for recorded, span in zip(temperatures, spans)
+            )
+        if len(thetas) < 2 and None not in filled:
+            source_in, source_out, sink_in, sink_out = filled
             thetas = (source_in - sink_out, source_out - sink_in)
         if len(thetas) < 2:
             continue
-        points[int(index)] = (
+        point = (
             float(state.duty),
             float(thetas[0]),
             float(thetas[1]),
             slice_areas.get(str(state.period_id)),
         )
+        if pieces:
+            point += (
+                *(float(t) for t in filled),
+                state.source_split_fraction,
+                state.sink_split_fraction,
+                tuple(recorded is None for recorded in temperatures),
+            )
+        points[int(index)] = point
     return points
 
 

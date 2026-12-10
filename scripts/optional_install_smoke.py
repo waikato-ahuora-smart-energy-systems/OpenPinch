@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import tempfile
 from pathlib import Path
 
@@ -37,7 +38,6 @@ def _exercise_cli_help() -> None:
 
 
 def _check_core_surface() -> None:
-    import OpenPinch
     from OpenPinch import PinchProblem
     from OpenPinch.analysis.heat_pumps.cycles.brayton_heat_pump import (
         SimpleBraytonHeatPumpCycle,
@@ -52,7 +52,9 @@ def _check_core_surface() -> None:
     from OpenPinch.presentation.dashboard import dependencies as dashboard_dependencies
     from OpenPinch.presentation.graphs.simple import graph_simple_cc_plot
 
-    assert OpenPinch.__version__ if hasattr(OpenPinch, "__version__") else True
+    # The package has no __version__; its installed metadata names the
+    # version (the assertion here was always true, review finding 81).
+    assert importlib.metadata.version("openpinch")
     assert PinchProblem is not None
     assert HprTargetMapBasis is not None
     assert get_hpr_point_simulator("coolprop") is not None

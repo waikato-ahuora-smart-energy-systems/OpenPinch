@@ -16,6 +16,7 @@ from ....domain.targets import (
     IndirectRefrigerationTarget,
     SubzoneAggregateTarget,
 )
+from ..cycles.limits import CycleLimits
 from .models import HprTargetMapBasis
 
 
@@ -106,6 +107,8 @@ def build_hpr_target_map_basis(target: object) -> HprTargetMapBasis:
         subcooling=record.subcooling,
         internal_hx_gas_temperature_change=(record.internal_hx_gas_temperature_change),
         internal_hx_approach_temperature=record.internal_hx_approach_temperature,
+        motor_efficiency=float(record.assumptions.get("motor_efficiency", 1.0)),
+        cycle_limits=_cycle_limits(record.assumptions.get("cycle_limits")),
         source_provenance={
             "engine_version": record.engine_version,
             "power_boundary": record.power_boundary,
@@ -115,6 +118,14 @@ def build_hpr_target_map_basis(target: object) -> HprTargetMapBasis:
             "assumptions": deepcopy(record.assumptions),
         },
     )
+
+
+def _cycle_limits(recorded: Any) -> CycleLimits | None:
+    """The cycle limits a target's record carries, or ``None`` for a record
+    written before they were recorded."""
+    if not isinstance(recorded, dict):
+        return None
+    return CycleLimits(**recorded)
 
 
 def _target_mode(target: HeatPumpTargetBase) -> str:

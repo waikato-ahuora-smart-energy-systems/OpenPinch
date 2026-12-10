@@ -19,6 +19,10 @@ from OpenPinch.domain.configuration_fields import CONFIG_FIELD_SPECS
 
 from .helpers import _base_args
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 def _ratio(fluid: str, t_cond: float, t_evap: float) -> float:
     p_hi = CoolProp.PropsSI("P", "T", t_cond + 273.15, "Q", 0, fluid)

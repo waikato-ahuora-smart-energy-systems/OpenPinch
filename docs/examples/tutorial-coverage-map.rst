@@ -4,12 +4,12 @@ Tutorial Coverage Map
 Coverage Result
 ---------------
 
-The released public denominator contains **238 operations** across
+The released public denominator contains **245 operations** across
 ``PinchProblem``, ``PinchWorkspace``, targeting, all-period targeting,
 components and returned component results, ordered case batches, HEN
 design/result views, and plotting. The canonical manifest maps every operation
 except those still under development to an executable tutorial code cell:
-**223/238 operations are mapped**. Routine fake and guarded
+**241/245 operations are mapped**. Routine fake and guarded
 real-engine pytest profiles provide
 additional evidence for the specialist target-owned HPR map operation.
 
@@ -22,12 +22,20 @@ execution, main-bound solver execution, and batch-delegation contracts.
 
 The two Brayton callables, and their batch mirrors, are marked
 ``unmapped; under development``. They remain public but raise while the Brayton
-solver is under development, so no tutorial demonstrates them. The ORC
-operations (``carnot_orc``, ``organic_rankine_cycle``, their all-period and
-batch mirrors, and two ORC plots) are also unmapped while ORC is under
-development; they run, but no tutorial owns them.
-``PinchProblem.with_heat_pump_streams`` is unmapped too: it runs, and is one
-step of heat pump network design, which no tutorial owns yet.
+solver is under development, so no tutorial demonstrates them.
+
+Key Options
+-----------
+
+An operation counts as covered when any notebook calls it, whatever its
+arguments, so the operation manifest cannot see an option no notebook uses.
+``docs/_data/tutorial-option-coverage.csv``, written by the same generator,
+lists the key options of mapped operations, each with the source text that
+shows it and the notebook that demonstrates it. A demonstrated option's text
+must appear in that notebook's code cells
+(``test_a_demonstrated_option_is_in_its_notebooks_code``):
+**7/9 key options are demonstrated**. The others
+are the gaps the remaining tutorials close.
 
 Counting Rules
 --------------
@@ -77,9 +85,9 @@ Release Verification Snapshot
 For this release candidate, all declared profiles were executed from clean
 temporary directories:
 
-- ``base``: 11 notebooks, passed in the routine non-solver suite;
+- ``base``: 12 notebooks, passed in the routine non-solver suite;
 - ``slow-hpr``: 4 notebooks, passed;
-- ``solver``: 3 HEN notebooks, passed with the synthesis environment; and
+- ``solver``: 5 HEN notebooks, passed with the synthesis environment; and
 - ``interactive``: 1 notebook, passed with dashboard launch guarded while real
   plot and workbook exports executed.
 
@@ -93,6 +101,10 @@ Canonical Manifest
    :file: ../_data/tutorial-coverage.csv
    :header-rows: 1
    :class: longtable
+
+.. csv-table:: Key options and the tutorials that demonstrate them
+   :file: ../_data/tutorial-option-coverage.csv
+   :header-rows: 1
 
 API owners are documented in :doc:`../api/pinchproblem` and
 :doc:`../api/pinchworkspace`. Tutorial owners are described in

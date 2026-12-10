@@ -135,14 +135,16 @@ def test_valid_options_are_written_to_the_option_file(monkeypatch, tmp_path):
     )
 
 
-def test_scip_and_mindtpy_option_names_are_allowed():
+def test_mindtpy_option_names_are_allowed():
     from OpenPinch.domain.solver_options import validate_solver_options
 
-    options = {
-        "limits/time": 60,
-        "limits/gap": 1e-4,
-        "strategy": "OA",
-        "iteration_limit": 20,
-    }
+    options = {"strategy": "OA", "iteration_limit": 20}
 
     assert validate_solver_options(options) == options
+
+
+def test_scip_option_names_are_refused():
+    from OpenPinch.domain.solver_options import validate_solver_options
+
+    with pytest.raises(ValueError, match="limits/time"):
+        validate_solver_options({"limits/time": 60})

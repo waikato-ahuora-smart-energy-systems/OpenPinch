@@ -2,29 +2,21 @@
 
 from __future__ import annotations
 
-import math
-from decimal import Decimal
 from enum import StrEnum
-from numbers import Real
 from typing import Annotated
 
-import numpy as np
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import field_validator, model_validator
 
-from ..domain._validation import non_empty_str
 from ..domain.analysis import AnalysisProvenance
+from ..domain.frozen_model import StrictFrozenModel
+from ..domain.validation import non_empty_str
 from ..domain.value import Value
+from .common import FiniteQuantity
 
 _RECOVERY_ABSOLUTE_TOLERANCE = 1e-6
 _RECOVERY_RELATIVE_TOLERANCE = 1e-9
 
 _NonEmptyText = Annotated[str, non_empty_str("value must not be empty")]
-
-
-class _FrozenContract(BaseModel):
-    """Strict immutable base for specialist heat-recovery values."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class HeatRecoveryDtMinStatus(StrEnum):
@@ -39,37 +31,11 @@ class HeatRecoveryDtMinStatus(StrEnum):
     ZERO_RECOVERY_BOUNDARY = "zero_recovery_boundary"
 
 
-class HeatRecoveryQuantity(_FrozenContract):
+class HeatRecoveryQuantity(FiniteQuantity):
     """One finite thermal quantity with explicit unit metadata."""
 
-    value: float
-    unit: str
 
-    @field_validator("value", mode="before")
-    @classmethod
-    def _validate_value(cls, value: object) -> float:
-        if isinstance(value, (bool, np.bool_)) or not isinstance(
-            value,
-            (Real, Decimal, np.integer, np.floating),
-        ):
-            raise ValueError("value must be a finite number")
-        result = float(value)
-        if not math.isfinite(result):
-            raise ValueError("value must be finite")
-        return 0.0 if result == 0.0 else result
-
-    @field_validator("unit", mode="before")
-    @classmethod
-    def _validate_unit(cls, value: object) -> str:
-        if not isinstance(value, str):
-            raise ValueError("unit must be text")
-        unit = value.strip()
-        if not unit:
-            raise ValueError("unit must not be empty")
-        return unit
-
-
-class HeatRecoveryDtMinResult(_FrozenContract):
+class HeatRecoveryDtMinResult(StrictFrozenModel):
     """Diagnostic result from process-level global dt_min inversion."""
 
     provenance: AnalysisProvenance | None = None

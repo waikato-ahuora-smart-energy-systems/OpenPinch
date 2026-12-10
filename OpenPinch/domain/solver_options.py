@@ -87,18 +87,7 @@ _HIGHS_OPTIONS = frozenset(
     }
 )
 
-# SCIP parameters and MindtPy settings.
-_SCIP_OPTIONS = frozenset(
-    {
-        "display/verblevel",
-        "limits/time",
-        "limits/gap",
-        "limits/absgap",
-        "limits/nodes",
-        "limits/solutions",
-        "numerics/feastol",
-    }
-)
+# MindtPy settings.
 _MINDTPY_OPTIONS = frozenset(
     {
         "strategy",
@@ -111,11 +100,7 @@ _MINDTPY_OPTIONS = frozenset(
 )
 
 ALLOWED_SOLVER_OPTION_NAMES = (
-    _IPOPT_OPTIONS
-    | _COUENNE_OPTIONS
-    | _HIGHS_OPTIONS
-    | _SCIP_OPTIONS
-    | _MINDTPY_OPTIONS
+    _IPOPT_OPTIONS | _COUENNE_OPTIONS | _HIGHS_OPTIONS | _MINDTPY_OPTIONS
 )
 
 # Integers as large as a solver's 64-bit settings, and short value text.

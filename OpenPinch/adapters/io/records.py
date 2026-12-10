@@ -54,6 +54,7 @@ def validate_stream_data(sd: pd.DataFrame):
         previous_zone = None
         used_names = set()
         original_names: dict[tuple, str] = {}
+        original_zones: dict[str, str] = {}
         next_default_name_idx = 1
 
         for record in records:
@@ -69,6 +70,15 @@ def validate_stream_data(sd: pd.DataFrame):
             else:
                 zone = zone.strip() if isinstance(zone, str) else zone
                 record["zone"] = _normalize_label(zone, "Z")
+                # Two zones whose names clean to one were merged, halving
+                # the site's utility row (review finding 56).
+                original = _label_text(zone)
+                earlier = original_zones.setdefault(record["zone"], original)
+                if earlier != original:
+                    raise ValueError(
+                        f"Zone names {earlier!r} and {original!r} both become "
+                        f"{record['zone']!r}; rename one of them."
+                    )
             previous_zone = record["zone"]
 
             name = record.get("name")

@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-import math
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+import pandas as pd
+from pydantic import Field, field_validator, model_validator
 
-from ..domain._validation import finite_float, non_empty_str
 from ..domain.analysis import AnalysisProvenance
-
-
-class _FrozenContract(BaseModel):
-    """Base configuration shared by specialist public values."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+from ..domain.frozen_model import StrictFrozenModel
+from ..domain.validation import finite_float, non_empty_str, require_finite
+from ..domain.value import Value
+from .common import FiniteQuantity
 
 
 class UtilityPlacementOptimisationMethod(StrEnum):
@@ -70,13 +67,6 @@ class DecisionField(StrEnum):
     TEMPERATURE_SPAN = "temperature_span"
 
 
-def _finite_float(value: float) -> float:
-    result = float(value)
-    if not math.isfinite(result):
-        raise ValueError("value must be finite")
-    return 0.0 if result == 0.0 else result
-
-
 def _strict_int(value: object) -> object:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError("value must be an integer")
@@ -101,14 +91,11 @@ _Tolerance = Annotated[
 ]
 
 
-class QuantityValue(_FrozenContract):
+class QuantityValue(FiniteQuantity):
     """One finite magnitude with explicit unit metadata."""
 
-    value: _FiniteInput
-    unit: _Unit
 
-
-class QuantityInterval(_FrozenContract):
+class QuantityInterval(StrictFrozenModel):
     """Finite inclusive bounds in one explicit unit."""
 
     lower: _FiniteInput
@@ -122,7 +109,7 @@ class QuantityInterval(_FrozenContract):
         return self
 
 
-class PlacementTolerances(_FrozenContract):
+class PlacementTolerances(StrictFrozenModel):
     """Named numerical tolerances shared by all placement components."""
 
     absolute: _Tolerance = 1e-6
@@ -132,7 +119,7 @@ class PlacementTolerances(_FrozenContract):
     ordering: _Tolerance = 1e-6
 
 
-class PlacementUnitSystem(_FrozenContract):
+class PlacementUnitSystem(StrictFrozenModel):
     """Units of a placement request's inputs and results.
 
     The analysis itself runs in degC and delta_degC; temperatures are converted
@@ -159,8 +146,6 @@ class PlacementUnitSystem(_FrozenContract):
 
 
 def _require_convertible(unit: str, reference: str, field: str) -> None:
-    from ..domain.value import Value
-
     try:
         Value(1.0, unit).to(reference)
     except Exception as exc:
@@ -170,7 +155,7 @@ def _require_convertible(unit: str, reference: str, field: str) -> None:
         ) from exc
 
 
-class UtilityPlacementOptions(_FrozenContract):
+class UtilityPlacementOptions(StrictFrozenModel):
     """Bounded optimizer-independent request options."""
 
     candidate_limit: int = 5
@@ -180,7 +165,7 @@ class UtilityPlacementOptions(_FrozenContract):
     method: UtilityPlacementOptimisationMethod = (
         UtilityPlacementOptimisationMethod.CMA_ES
     )
-    run_count: int = 1
+    run_count: int = 3
     cluster_tolerance: Annotated[
         float,
         finite_float(
@@ -241,7 +226,7 @@ class UtilityPlacementOptions(_FrozenContract):
                 raise ValueError("backend option names must be unique")
             names.add(name)
             if isinstance(raw_value, float):
-                raw_value = _finite_float(raw_value)
+                raw_value = require_finite(raw_value)
             elif raw_value is not None and not isinstance(raw_value, str | int | bool):
                 raise ValueError("backend option values must be JSON-safe scalars")
             normalized.append((name, raw_value))
@@ -261,7 +246,7 @@ class UtilityPlacementOptions(_FrozenContract):
         return value
 
 
-class UtilityLevelTemplate(_FrozenContract):
+class UtilityLevelTemplate(StrictFrozenModel):
     """Caller-declared or generated utility-level specification."""
 
     name: _Name
@@ -286,14 +271,14 @@ class UtilityLevelTemplate(_FrozenContract):
         return value
 
 
-class TemplateKey(_FrozenContract):
+class TemplateKey(StrictFrozenModel):
     """Stable side/name identity for one utility template."""
 
     side: UtilitySide
     name: _Name
 
 
-class UtilityDutyLimit(_FrozenContract):
+class UtilityDutyLimit(StrictFrozenModel):
     """Canonical period-aware upper bounds for one named utility level."""
 
     name: _Name
@@ -329,7 +314,7 @@ class UtilityDutyLimit(_FrozenContract):
         return self.values[index]
 
 
-class UtilityTemplateBlueprint(_FrozenContract):
+class UtilityTemplateBlueprint(StrictFrozenModel):
     """Canonical, identity-stable template before physical bounds exist."""
 
     key: TemplateKey
@@ -354,7 +339,7 @@ class UtilityTemplateBlueprint(_FrozenContract):
         )
 
 
-class TemplateBlueprintSet(_FrozenContract):
+class TemplateBlueprintSet(StrictFrozenModel):
     """Complete ordered hot/cold template blueprints."""
 
     hot: tuple[UtilityTemplateBlueprint, ...]
@@ -366,14 +351,14 @@ class TemplateBlueprintSet(_FrozenContract):
         return self.hot + self.cold
 
 
-class CoordinateKey(_FrozenContract):
+class CoordinateKey(StrictFrozenModel):
     """Stable identity of one scalar decision coordinate."""
 
     template_key: TemplateKey
     field: DecisionField
 
 
-class PhysicalCoordinateBound(_FrozenContract):
+class PhysicalCoordinateBound(StrictFrozenModel):
     """One period's physical interval and diagnostic provenance."""
 
     coordinate: CoordinateKey
@@ -381,7 +366,7 @@ class PhysicalCoordinateBound(_FrozenContract):
     reason: Annotated[str, non_empty_str("reason must not be empty")]
 
 
-class PlacementPeriodEnvelope(_FrozenContract):
+class PlacementPeriodEnvelope(StrictFrozenModel):
     """Complete coordinate bounds for one weighted period."""
 
     period_id: _PeriodId
@@ -391,7 +376,7 @@ class PlacementPeriodEnvelope(_FrozenContract):
     residual_cold_duty: _EnvelopePeriodValue = 0.0
 
 
-class PlacementFeasibilityEnvelope(_FrozenContract):
+class PlacementFeasibilityEnvelope(StrictFrozenModel):
     """Detached all-period physical feasibility supplied by Unit 2."""
 
     periods: tuple[PlacementPeriodEnvelope, ...]
@@ -415,7 +400,7 @@ class PlacementFeasibilityEnvelope(_FrozenContract):
         return self
 
 
-class EffectiveUtilityTemplate(_FrozenContract):
+class EffectiveUtilityTemplate(StrictFrozenModel):
     """Canonical template with intersected and ordered effective bounds."""
 
     key: TemplateKey
@@ -431,7 +416,7 @@ class EffectiveUtilityTemplate(_FrozenContract):
     caller_span_bounds: QuantityInterval | None = None
 
 
-class UtilityTemplateSet(_FrozenContract):
+class UtilityTemplateSet(StrictFrozenModel):
     """Complete effective hot and cold template families."""
 
     hot: tuple[EffectiveUtilityTemplate, ...]
@@ -443,7 +428,7 @@ class UtilityTemplateSet(_FrozenContract):
         return self.hot + self.cold
 
 
-class DecisionCoordinate(_FrozenContract):
+class DecisionCoordinate(StrictFrozenModel):
     """One ordered scalar coordinate in the optimizer-facing vector schema."""
 
     index: int
@@ -451,7 +436,7 @@ class DecisionCoordinate(_FrozenContract):
     bounds: QuantityInterval
 
 
-class DecodedUtilityLevel(_FrozenContract):
+class DecodedUtilityLevel(StrictFrozenModel):
     """One decoded utility level with canonical temperatures."""
 
     template_key: TemplateKey
@@ -462,7 +447,7 @@ class DecodedUtilityLevel(_FrozenContract):
     temperature_span: QuantityValue
 
 
-class DecodedPlacement(_FrozenContract):
+class DecodedPlacement(StrictFrozenModel):
     """Decoded hot/cold levels plus the exact source coordinate tuple."""
 
     hot: tuple[DecodedUtilityLevel, ...]
@@ -472,10 +457,10 @@ class DecodedPlacement(_FrozenContract):
     @field_validator("coordinates")
     @classmethod
     def _validate_coordinates(cls, value: tuple[float, ...]) -> tuple[float, ...]:
-        return tuple(_finite_float(item) for item in value)
+        return tuple(require_finite(item) for item in value)
 
 
-class CandidateDiagnostic(_FrozenContract):
+class CandidateDiagnostic(StrictFrozenModel):
     """Machine-readable ordinary candidate constraint failure."""
 
     code: _DiagnosticText
@@ -489,7 +474,7 @@ class CandidateDiagnostic(_FrozenContract):
     details: tuple[tuple[str, str | int | float | bool | None], ...] = ()
 
 
-class CandidateVerification(_FrozenContract):
+class CandidateVerification(StrictFrozenModel):
     """Independent feasibility result for an ordinary candidate."""
 
     feasible: bool
@@ -502,7 +487,7 @@ class CandidateVerification(_FrozenContract):
         return self
 
 
-class UtilityPlacementModel(_FrozenContract):
+class UtilityPlacementModel(StrictFrozenModel):
     """Complete immutable pure model consumed by the Unit 2 optimizer."""
 
     request: UtilityPlacementRequest
@@ -540,7 +525,7 @@ class UtilityPlacementModel(_FrozenContract):
         return self
 
 
-class UtilityLevelPeriodResult(_FrozenContract):
+class UtilityLevelPeriodResult(StrictFrozenModel):
     """Solved level allocation for one period."""
 
     template_key: TemplateKey
@@ -555,7 +540,7 @@ class UtilityLevelPeriodResult(_FrozenContract):
     diagnostics: tuple[CandidateDiagnostic, ...] = ()
 
 
-class UtilityPlacementRetargetRow(_FrozenContract):
+class UtilityPlacementRetargetRow(StrictFrozenModel):
     """One placed utility level beside its duty when the placed case retargets."""
 
     period_id: _PeriodId
@@ -570,7 +555,7 @@ class UtilityPlacementRetargetRow(_FrozenContract):
     is_fallback: bool = False
 
 
-class ThermodynamicCostBreakdown(_FrozenContract):
+class ThermodynamicCostBreakdown(StrictFrozenModel):
     """Entropy and exergy terms for one result scope."""
 
     utility_entropy: QuantityValue
@@ -580,7 +565,7 @@ class ThermodynamicCostBreakdown(_FrozenContract):
     exergy_destruction: QuantityValue
 
 
-class PlacementPeriodResult(_FrozenContract):
+class PlacementPeriodResult(StrictFrozenModel):
     """Complete utility placement and objective breakdown for one period."""
 
     period_id: _PeriodId
@@ -606,7 +591,7 @@ class PlacementPeriodResult(_FrozenContract):
     diagnostics: tuple[CandidateDiagnostic, ...] = ()
 
 
-class UtilityPlacementCandidate(_FrozenContract):
+class UtilityPlacementCandidate(StrictFrozenModel):
     """One feasible ranked candidate with nested period results."""
 
     coordinates: tuple[float, ...]
@@ -624,10 +609,10 @@ class UtilityPlacementCandidate(_FrozenContract):
     @field_validator("coordinates")
     @classmethod
     def _validate_coordinates(cls, value: tuple[float, ...]) -> tuple[float, ...]:
-        return tuple(_finite_float(item) for item in value)
+        return tuple(require_finite(item) for item in value)
 
 
-class PlacementTermination(_FrozenContract):
+class PlacementTermination(StrictFrozenModel):
     """Backend-independent termination metadata."""
 
     method: _TerminationText
@@ -678,7 +663,7 @@ class PlacementTermination(_FrozenContract):
         return value
 
 
-class UtilityPlacementResult(_FrozenContract):
+class UtilityPlacementResult(StrictFrozenModel):
     """Complete detached result exposed by the later service and presentation."""
 
     provenance: AnalysisProvenance | None = None
@@ -708,7 +693,7 @@ class UtilityPlacementResult(_FrozenContract):
     @field_validator("period_weights")
     @classmethod
     def _validate_weights(cls, value: tuple[float, ...]) -> tuple[float, ...]:
-        normalized = tuple(_finite_float(weight) for weight in value)
+        normalized = tuple(require_finite(weight) for weight in value)
         if any(weight < 0.0 for weight in normalized):
             raise ValueError("period weights must be non-negative")
         if not any(weight > 0.0 for weight in normalized):
@@ -723,8 +708,52 @@ class UtilityPlacementResult(_FrozenContract):
             raise ValueError("period identifiers and weights must align")
         return self
 
+    def retarget_frame(self) -> pd.DataFrame:
+        """One row per placed level of each winning period: its side, name,
+        kind and rank, its temperatures (degC), its duty from the optimiser
+        and when the placed case is targeted again (kW), their difference
+        (retargeted less optimiser), and whether it is a fallback."""
+        columns = [
+            "period_id",
+            "side",
+            "utility",
+            "kind",
+            "placement_rank",
+            "supply_degC",
+            "target_degC",
+            "optimizer_duty_kW",
+            "retargeted_duty_kW",
+            "difference_kW",
+            "fallback",
+        ]
+        rows = []
+        for row in self.retarget_comparison:
+            optimizer = _in(row.optimizer_duty, "kW")
+            retargeted = _in(row.retargeted_duty, "kW")
+            rows.append(
+                {
+                    "period_id": row.period_id,
+                    "side": str(row.side),
+                    "utility": row.utility,
+                    "kind": str(row.kind),
+                    "placement_rank": row.placement_rank,
+                    "supply_degC": _in(row.supply_temperature, "degC"),
+                    "target_degC": _in(row.target_temperature, "degC"),
+                    "optimizer_duty_kW": optimizer,
+                    "retargeted_duty_kW": retargeted,
+                    "difference_kW": retargeted - optimizer,
+                    "fallback": row.is_fallback,
+                }
+            )
+        return pd.DataFrame(rows, columns=columns)
 
-class UtilityPlacementRequest(_FrozenContract):
+
+def _in(quantity: QuantityValue, unit: str) -> float:
+    """``quantity`` in ``unit``."""
+    return float(Value(quantity.value, unit=quantity.unit).to(unit))
+
+
+class UtilityPlacementRequest(StrictFrozenModel):
     """Detached normalized request for utility-placement analysis."""
 
     isothermal_level_count: int

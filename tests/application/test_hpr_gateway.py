@@ -22,6 +22,11 @@ from OpenPinch.contracts.hpr import (
     VapourCompressionCycleOptions,
 )
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
+
 LEGACY_CALLS = {
     "carnot_heat_pump": dict(
         is_utility_heat_pump=True,
@@ -163,7 +168,7 @@ def _captured(monkeypatch, call):
         seen.update(kwargs)
         raise Stop
 
-    monkeypatch.setattr(target_module._TargetAccessor, "_execute", record)
+    monkeypatch.setattr(target_module.TargetAccessor, "_execute", record)
     with pytest.raises(Stop):
         call(PinchProblem("basic_pinch.json"))
 
@@ -332,3 +337,70 @@ def test_the_named_methods_still_accept_their_zero_values(
     )
 
     assert call["configuration"][key] == value
+
+
+_TYPED = {
+    "load": {
+        "load_fraction": "fraction",
+        "load_duty": "duty",
+        "period_loads": "period_loads",
+    },
+    "levels": {
+        "condensers": "condensers",
+        "evaporators": "evaporators",
+        "minimum_approach_temperature": "minimum_approach_temperature",
+    },
+    "search": {
+        "maximum_restarts": "restarts",
+        "maximum_iterations": "iterations",
+        "maximum_evaluations": "evaluations",
+    },
+}
+
+
+def _typed(arguments: dict) -> dict:
+    """A named method's flat load, level and search arguments as mappings."""
+    typed = {
+        key: value
+        for key, value in arguments.items()
+        if not any(key in flat for flat in _TYPED.values())
+    }
+    for name, flat in _TYPED.items():
+        fields = {flat[key]: arguments[key] for key in flat if key in arguments}
+        if fields:
+            typed[name] = fields
+    return typed
+
+
+@pytest.mark.parametrize("method", list(LEGACY_CALLS))
+def test_each_named_method_takes_load_levels_and_search_typed(monkeypatch, method):
+    call = _captured(
+        monkeypatch,
+        lambda problem: getattr(problem.target, method)(**_typed(LEGACY_CALLS[method])),
+    )
+
+    assert call == GOLDEN[method]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"load": {"fraction": 0.5}, "load_duty": 10.0}, "load, or load_duty"),
+        (
+            {"levels": HprLevels(condensers=1), "evaporators": 1},
+            "levels, or evaporators",
+        ),
+        (
+            {"search": HprSearchLimits.screening(), "maximum_restarts": 0},
+            "search, or maximum_restarts",
+        ),
+    ],
+)
+def test_a_typed_argument_with_its_flat_ones_is_refused(
+    monkeypatch, arguments, message
+):
+    with pytest.raises(ValueError, match=message):
+        _captured(
+            monkeypatch,
+            lambda problem: problem.target.carnot_heat_pump(**arguments),
+        )

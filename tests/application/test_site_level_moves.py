@@ -15,8 +15,8 @@ from types import SimpleNamespace
 import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
-from OpenPinch.application import site_level_moves as moves
 from OpenPinch.application.problem import PinchProblem
+from OpenPinch.application.workflows import site_level_moves as moves
 from OpenPinch.domain.enums import HeatExchangerKind
 from tests.application.test_site_heat_exchanger_network import (
     _site,
@@ -24,6 +24,7 @@ from tests.application.test_site_heat_exchanger_network import (
     _utility,
 )
 from tests.application.test_site_level_sweep import SHORT_PLACEMENT
+from tests.support.search import GREEDY_EVOLUTION
 
 
 def _main(name, temperature, price, *, periods=1):
@@ -273,7 +274,7 @@ def test_no_moves_run_with_a_zero_step():
 
 
 def test_the_sweep_refines_the_cheapest_counts_design(monkeypatch):
-    from OpenPinch.application import site_levels
+    from OpenPinch.application.workflows import site_levels
 
     refined = []
 
@@ -304,6 +305,21 @@ def test_the_sweep_refines_the_cheapest_counts_design(monkeypatch):
     }
 
 
+def test_no_designed_count_leaves_the_runs_for_the_given_levels():
+    from OpenPinch.application.workflows import site_levels
+
+    # No placed count designed: nothing to refine, and the given levels,
+    # tried next, may still give a design.
+    runs = (
+        site_levels.LevelCountRun(2, 2, 0, "failed", message="infeasible"),
+        site_levels.LevelCountRun(3, 3, 0, "not run", message="time limit"),
+    )
+
+    assert moves.refine_selected(
+        runs, evaluate=pytest.fail, step=5.0, step_min=1.0
+    ) == (runs, ())
+
+
 def test_level_steps_are_configuration_keys():
     from OpenPinch.domain.configuration_fields import USER_CONFIG_FIELD_SPECS
 
@@ -328,7 +344,7 @@ def _recovery(network):
 @pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt")
 def test_level_moves_never_raise_the_placed_designs_cost():
     problem = _site()
-    options = {"HENS_EVM_N_AD_BRANCHES": 1}
+    options = GREEDY_EVOLUTION
     arguments = dict(
         levels="placed",
         level_counts=[2],

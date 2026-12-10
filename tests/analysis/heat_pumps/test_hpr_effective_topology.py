@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
 from OpenPinch.analysis.heat_pumps.common.topology import effective_topology
 from OpenPinch.analysis.heat_pumps.cycles.cascade_vapour_compression_cycle import (
     CascadeVapourCompressionCycle,
@@ -16,15 +17,15 @@ from OpenPinch.analysis.heat_pumps.cycles.parallel_vapour_compression_cycles imp
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
     aggregate_hpr_period_results,
 )
-from OpenPinch.contracts.hpr import (
-    HPRActiveStage,
-    HPRBackendResult,
-    HPREffectiveTopology,
-)
+from OpenPinch.contracts.hpr import HPRActiveStage, HPREffectiveTopology
 from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 from OpenPinch.presentation.reporting.hpr import hpr_summary
 
 from .helpers import _base_args
+
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
 
 
 def _parallel_with_one_idle_machine():

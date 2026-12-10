@@ -9,7 +9,6 @@ from typing import Any, Union, get_args, get_origin, get_type_hints
 
 import numpy as np
 
-from ._value.coercion import coerce_period_index
 from .configuration_fields import (
     CONFIG_FIELD_SPECS,
     input_unit_options_to_map,
@@ -17,6 +16,7 @@ from .configuration_fields import (
     validate_configuration_options,
 )
 from .fluids import coolprop_fluid_spelling
+from .value_coercion import coerce_period_index
 
 C_to_K: float = 273.15  # degrees
 tol: float = 1e-6
@@ -24,6 +24,14 @@ tol: float = 1e-6
 # zero and balance tests on heat flows use this tolerance relative to the
 # problem's largest heat flow.
 DUTY_RTOL: float = 1e-6
+# The least temperature span the cascade counts a stream over in an interval
+# it does not cover end to end (review finding 17).
+INTERVAL_SPAN_TOL: float = 10 * tol
+# The least span of a stream segment. The canonical grid rounds temperatures
+# to six decimals, so a narrower segment's grid span can differ from its own
+# by more than 0.1 % of its duty; below 1e-5 K its duty vanished (review
+# finding 17 and the review of #622).
+MIN_SEGMENT_SPAN: float = 1e-3
 T_CRIT: float = 373.9  # C
 ACTIVATE_TIMING = False
 LOG_TIMING = False
@@ -161,7 +169,7 @@ class CostingConfig:
     discount_rate: float
     service_life: float
     hpr_ele_price: float
-    hpr_price_ratio_heat_to_ele: float
+    hpr_price_ratio_heat_to_ele: float | None
     hpr_price_ratio_cooling_water_to_ele: float
     hpr_cooling_water_temperature: float
     hpr_cooling_water_dt_min: float
@@ -205,6 +213,12 @@ class HensConfig:
     utility_slices: bool
     forbidden_matches: list[list[str]]
     heat_pump_stream_exchangers: int
+    heat_pump_free: bool
+    heat_pump_temperature_range: float
+    heat_pump_size_range: float
+    heat_pump_passes: int
+    heat_pump_tolerance_temperature: float
+    heat_pump_tolerance_size: float
     site_levels: str
     site_level_counts: list[int]
     site_level_early_stop: bool
@@ -249,6 +263,7 @@ class HprConfig:
     enforce_heating_duty: bool
     turndown_duty: float
     turndown_pressure_ratio: float
+    size_search_evaluations: int
     u_two_phase: float
     u_liquid: float
     u_gas: float
@@ -279,6 +294,7 @@ class HprConfig:
     max_discharge_pressure: float
     max_discharge_pressure_co2: float
     min_stage_lift: float
+    max_carnot_lift: float | None
     screen_min_suction_pressure: float
     screen_critical_margin: float
     screen_max_stage_lift: float
@@ -335,6 +351,7 @@ class OrcConfig:
     max_superheat: float
     recuperator_enabled: bool
     dt_recuperator: float
+    multiperiod_optimization_enabled: bool
 
 
 @_frozen_group

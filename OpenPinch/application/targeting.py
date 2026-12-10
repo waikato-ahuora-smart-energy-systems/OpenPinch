@@ -28,7 +28,7 @@ from ..analysis.targeting.indirect import (
     compute_subzone_aggregate_target,
 )
 from ..contracts.input import TargetInput
-from ..domain.enums import TargetType
+from ..domain.enums import TargetType, ZoneType
 from ..domain.zone import Zone
 from ._problem.input.construction import prepare_problem
 
@@ -54,7 +54,7 @@ def data_preprocessing_service(
 ) -> Zone:
     """Validate raw input data and construct the in-memory zone tree."""
     if input_data.residual_basis is not None:
-        from .residual_utility import prepare_residual_problem
+        from .workflows.residual_utility import prepare_residual_problem
 
         return prepare_residual_problem(input_data, project_name)
     return prepare_problem(
@@ -91,7 +91,23 @@ def direct_heat_integration_service(zone: Zone, args: dict | None = None) -> Zon
 
 
 def indirect_heat_integration_service(zone: Zone, args: dict | None = None) -> Zone:
-    """Run indirect heat integration targeting for a prepared zone."""
+    """Run indirect heat integration targeting for a prepared zone.
+
+    A zone with no child zones (a leaf process zone or unit operation) has
+    nothing to integrate through utilities, so this service adds no Total
+    Site target to it (its row read 0 kW), whether the traversal or
+    ``include_subzones=False`` reaches it.
+    Utility heat pump and refrigeration services still build their base on
+    it (``_indirect_heat_integration``), and that base row stays: the leaf is
+    returned as it is, not cleared.
+    """
+    if not zone.subzones:
+        return zone
+    return _indirect_heat_integration(zone, args)
+
+
+def _indirect_heat_integration(zone: Zone, args: dict | None = None) -> Zone:
+    """The zone's Total Site (indirect) targets, on any zone."""
     apply_zone_config_overrides(zone, args)
     if not target_matches_requested_period(
         zone.targets.get(TargetType.DI.value),
@@ -108,6 +124,19 @@ def indirect_heat_integration_service(zone: Zone, args: dict | None = None) -> Z
             config=subzone.config,
         ):
             direct_heat_integration_service(subzone, args)
+        # A child Site, Community or Region takes part through its own Total
+        # Site result, built for this period (raised by the review of #608).
+        if (
+            subzone.subzones
+            and subzone.type != ZoneType.P.value
+            and not target_matches_requested_period(
+                subzone.targets.get(TargetType.II.value),
+                args=args,
+                period_ids=subzone.period_ids,
+                config=subzone.config,
+            )
+        ):
+            _indirect_heat_integration(subzone, args)
     record_selected_period(zone, args)
     zone.add_target(compute_subzone_aggregate_target(zone, args))
     target = compute_indirect_integration_targets(zone, args)
@@ -149,7 +178,7 @@ def indirect_heat_pump_service(zone: Zone, args: dict | None = None) -> Zone:
         period_ids=zone.period_ids,
         config=zone.config,
     ):
-        indirect_heat_integration_service(zone, args)
+        _indirect_heat_integration(zone, args)
     target = compute_indirect_heat_pump_or_refrigeration_target(
         zone,
         is_heat_pumping=True,
@@ -195,7 +224,7 @@ def indirect_refrigeration_service(zone: Zone, args: dict | None = None) -> Zone
         period_ids=zone.period_ids,
         config=zone.config,
     ):
-        indirect_heat_integration_service(zone, args)
+        _indirect_heat_integration(zone, args)
     target = compute_indirect_heat_pump_or_refrigeration_target(
         zone,
         is_heat_pumping=False,

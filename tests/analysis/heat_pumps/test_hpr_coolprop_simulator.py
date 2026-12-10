@@ -260,3 +260,24 @@ def test_a_map_point_keeps_the_internal_heat_exchanger_approach():
         Q_heat=point.requested_useful_duty * 1_000.0,
     )
     assert result.compressor_power == pytest.approx(expected.work / 1_000.0, rel=1e-10)
+
+
+def test_a_map_point_outside_the_targets_cycle_limits_is_refused():
+    # Review finding 75 (G-HPC-14): a water point at a pressure ratio of
+    # about 300 came back as a normal map point; the target it came from was
+    # held to HPR_MAX_PRESSURE_RATIO, and the cycle's own penalty was ignored.
+    from OpenPinch.analysis.heat_pumps.cycles.limits import CycleLimits
+
+    context = build_hpr_map_generation_context(
+        _basis(
+            refrigerant_spec="R134a", cycle_limits=CycleLimits(max_pressure_ratio=5.0)
+        ),
+        _request(source_temperatures=[-10.0], sink_temperatures=[70.0]),
+    )
+    point = next(iter_hpr_operating_points(context))
+    simulator = CoolPropHprPointSimulator()
+    simulator.prepare(context)
+
+    with pytest.raises(HprSimulatorFailure, match="cycle limit") as caught:
+        simulator.simulate(point)
+    assert caught.value.code == "cycle_limit"

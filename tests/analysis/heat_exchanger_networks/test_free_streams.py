@@ -1,0 +1,326 @@
+"""Free streams in the stage-wise model.
+
+The free heat pump in evolution (row 10.10, the 2026-11-25 plan's row 6.3)
+lets a heat pump's stream move inside a box: its temperatures shift and its
+duty scales by model variables. The model's bounds, big-M values and
+feasibility flags are taken over the box, so a box of zero width is the
+model of today.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+    FreeStream,
+)
+from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
+    StageWiseModel,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+    problem_to_solver_arrays,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
+    MissingSynthesisDependencyError,
+    MissingSynthesisSolverError,
+)
+from tests.analysis.heat_exchanger_networks.test_heat_pump_case_pinch_split import (
+    _half_load_case,
+)
+
+D_TMIN = 7.5
+CONDENSER = "Plant.HP_H1"
+
+
+def _moved_case(shift: float = 0.0, scale: float = 1.0) -> dict:
+    """The half-load case with its condenser moved by ``shift`` K and its
+    duty times ``scale``."""
+    source = _half_load_case()
+    (condenser,) = [s for s in source["streams"] if s["name"] == "HP_H1"]
+    for end in ("t_supply", "t_target"):
+        condenser[end]["value"] += shift
+    condenser["heat_flow"]["value"] *= scale
+    return source
+
+
+def _model(
+    free_streams=None, source=None, stages=2, staged_utilities=False
+) -> StageWiseModel:
+    return StageWiseModel(
+        name="free",
+        framework="ESM",
+        solver="ipopt-pyomo",
+        solver_arrays=problem_to_solver_arrays(
+            PinchProblem(source=source or _half_load_case(), project_name="half"),
+            D_TMIN,
+        ),
+        stages=stages,
+        dTmin=D_TMIN,
+        z_restriction=None,
+        min_dqda=0.0,
+        minimisation_goal="total cost",
+        non_isothermal_model=True,
+        integers=False,
+        tol=1e-6,
+        staged_utilities=staged_utilities,
+        **({} if free_streams is None else {"free_streams": free_streams}),
+    )
+
+
+def _nl(model: StageWiseModel, path) -> bytes:
+    model.m.model.write(str(path), format="nl")
+    return path.read_bytes()
+
+
+def test_a_box_of_zero_width_builds_the_model_of_today(tmp_path):
+    today = _nl(_model(), tmp_path / "today.nl")
+
+    boxed = _nl(_model({CONDENSER: FreeStream()}), tmp_path / "boxed.nl")
+
+    assert boxed == today
+
+
+def test_duty_bounds_big_m_and_feasibility_flags_hold_over_the_box():
+    # Each is the larger of today's values with the condenser at either
+    # corner of its box: 5 K colder at half its duty, or 5 K hotter at one
+    # and a half times it.
+    corners = [
+        _model(source=_moved_case(-5.0, 0.5)),
+        _model(source=_moved_case(5.0, 1.5)),
+    ]
+
+    boxed = _model({CONDENSER: FreeStream(shift=5.0, scale=(0.5, 1.5))})
+
+    largest = np.maximum(*(np.asarray(m.Q_max_period) for m in corners))
+    assert np.asarray(boxed.Q_max_period) == pytest.approx(largest)
+    largest = np.maximum(*(np.asarray(m.M_ij_period) for m in corners))
+    assert np.asarray(boxed.M_ij_period) == pytest.approx(largest)
+    assert (
+        boxed.z_feasible
+        == np.maximum(*(np.asarray(m.z_feasible) for m in corners)).tolist()
+    )
+
+
+def _upper_bounds(grid) -> list:
+    return [
+        theta.ub
+        for by_hot in grid
+        for by_cold in by_hot
+        for by_stage in by_cold
+        for theta in by_stage
+        if hasattr(theta, "ub")
+    ]
+
+
+def test_each_matchs_approach_ranges_over_the_box():
+    corners = [
+        _model(source=_moved_case(-5.0, 0.5)),
+        _model(source=_moved_case(5.0, 1.5)),
+    ]
+
+    boxed = _model({CONDENSER: FreeStream(shift=5.0, scale=(0.5, 1.5))})
+
+    for grid in ("theta_1_by_period", "theta_2_by_period"):
+        largest = np.maximum(
+            *(np.asarray(_upper_bounds(getattr(m, grid))) for m in corners)
+        )
+        assert _upper_bounds(getattr(boxed, grid)) == pytest.approx(largest)
+
+
+def _degc(value: float) -> dict:
+    return {"value": value, "unit": "degC"}
+
+
+def _one_condenser_case() -> dict:
+    # A condenser at 150 degC heats one cold stream from 100 degC. It has
+    # duty to spare for the stream at any point of a 10 K box, so moving it
+    # only changes the match's driving force.
+    contribution = {"value": 5.0, "unit": "delta_degC"}
+    return {
+        "streams": [
+            {
+                "zone": "Plant",
+                "name": "C",
+                "t_supply": _degc(100.0),
+                "t_target": _degc(180.0),
+                "heat_flow": {"value": 1000.0, "unit": "kW"},
+                "dt_cont": contribution,
+            },
+            {
+                "zone": "Plant",
+                "name": "HP_H1",
+                "t_supply": _degc(150.01),
+                "t_target": _degc(150.0),
+                "heat_flow": {"value": 300.0, "unit": "kW"},
+                "dt_cont": contribution,
+                "heat_pump": {"machine": "HP", "role": "condenser"},
+            },
+        ],
+        "utilities": [
+            {
+                "name": "HU",
+                "type": "Hot",
+                "t_supply": _degc(250.0),
+                "t_target": _degc(249.0),
+                "dt_cont": contribution,
+                "price": {"value": 50.0, "unit": "$/MWh"},
+                "heat_flow": None,
+            },
+            {
+                "name": "CU",
+                "type": "Cold",
+                "t_supply": _degc(20.0),
+                "t_target": _degc(25.0),
+                "dt_cont": contribution,
+                "price": {"value": 5.0, "unit": "$/MWh"},
+                "heat_flow": None,
+            },
+        ],
+        "options": {"THERMAL_DT_CONT": 5.0},
+    }
+
+
+def test_a_stream_a_utility_may_meet_is_not_free_yet():
+    # A heater's approach and area hold the cold stream's fixed target, so
+    # only a stream that meets no utility, as a heat pump's condenser and
+    # evaporator do, may move.
+    with pytest.raises(ValueError, match="Plant.C may meet a utility"):
+        _model(
+            {"Plant.C": FreeStream(shift=5.0)},
+            source=_one_condenser_case(),
+            stages=1,
+        )
+
+
+def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
+    # The hot utility enters at 170 degC, below the cold stream's 180 degC
+    # target, so no heater can sit at the stream's end; a staged heater
+    # between stages still can, and it holds the stream's fixed flowrate
+    # and temperatures (Codex review of #717).
+    source = _one_condenser_case()
+    (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
+    utility["t_supply"] = _degc(170.0)
+    utility["t_target"] = _degc(169.0)
+
+    with pytest.raises(ValueError, match="Plant.C may meet a utility"):
+        _model(
+            {"Plant.C": FreeStream(shift=5.0)},
+            source=source,
+            stages=2,
+            staged_utilities=True,
+        )
+
+
+def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
+    # A match with a segmented stream is sliced on both streams' given
+    # profiles, which a moved stream leaves (Codex review of #717).
+    source = _one_condenser_case()
+    (cold,) = [s for s in source["streams"] if s["name"] == "C"]
+    for end in ("t_supply", "t_target", "heat_flow"):
+        del cold[end]
+    cold["segments"] = [
+        {"t_supply": 100.0, "t_target": 140.0, "heat_flow": 400.0},
+        {"t_supply": 140.0, "t_target": 180.0, "heat_flow": 600.0},
+    ]
+
+    with pytest.raises(ValueError, match="Plant.HP_H1 may match segmented"):
+        _model({"Plant.HP_H1": FreeStream(shift=5.0)}, source=source, stages=1)
+
+
+def test_a_model_with_free_streams_is_not_verified():
+    # Verification and extraction read each stream's given values; a free
+    # model's network is solved again with its streams fixed at the solved
+    # point (row 6.6), and that network is the one verified (Codex review
+    # of #717).
+    boxed = _model({CONDENSER: FreeStream(shift=5.0)})
+
+    with pytest.raises(ValueError, match="fixed at the solved point"):
+        boxed.verify()
+
+
+def test_a_box_for_no_process_stream_is_refused():
+    with pytest.raises(ValueError, match="Plant.HP_H2 names no process stream"):
+        _model({"Plant.HP_H2": FreeStream(shift=5.0)})
+
+
+def _ipopt_available() -> bool:
+    try:
+        backend.require_solver_backend("ipopt-pyomo")
+    except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
+        return False
+    return True
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_condenser_free_to_move_lowers_the_cost():
+    # Nothing prices the heat pump's lift yet (row 6.4), so the condenser
+    # moves to the hot end of its box, where the match needs least area.
+    fixed = _model(source=_one_condenser_case(), stages=1)
+    boxed = _model(
+        {"Plant.HP_H1": FreeStream(shift=10.0)},
+        source=_one_condenser_case(),
+        stages=1,
+    )
+
+    fixed.optimise(False)
+    boxed.optimise(False)
+
+    assert fixed.mSuccess == boxed.mSuccess == 1
+    assert boxed.solver_run.objective_value < fixed.solver_run.objective_value
+    condenser = boxed.solver_arrays.axis_maps["hot_process_streams"]["Plant.HP_H1"]
+    assert boxed.T_h_by_period[0][condenser][0].value == pytest.approx(
+        fixed.T_h_in_period[0][condenser] + 10.0, abs=1e-4
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_solved_model_reports_where_its_free_streams_moved():
+    # Each free stream's shift (K) and scale per period: the point its
+    # streams are fixed at for the network that is verified.
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        solved_point,
+    )
+
+    boxed = _model(
+        {"Plant.HP_H1": FreeStream(shift=10.0)},
+        source=_one_condenser_case(),
+        stages=1,
+    )
+
+    boxed.optimise(False)
+
+    ((shift, scale),) = solved_point(boxed)["Plant.HP_H1"]
+    assert shift == pytest.approx(10.0, abs=1e-4)
+    assert scale == 1.0
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_condenser_free_to_grow_serves_more_of_the_cold_stream():
+    # Nothing prices the heat pump's work yet (row 6.4), so a larger
+    # condenser only saves hot utility: it grows until its approach to the
+    # cold stream limits it, at 7.5 K below 150 degC, about 531 kW.
+    fixed = _model(source=_one_condenser_case(), stages=1)
+    boxed = _model(
+        {"Plant.HP_H1": FreeStream(scale=(0.5, 2.0))},
+        source=_one_condenser_case(),
+        stages=1,
+    )
+
+    fixed.optimise(False)
+    boxed.optimise(False)
+
+    assert fixed.mSuccess == boxed.mSuccess == 1
+    assert boxed.solver_run.objective_value < fixed.solver_run.objective_value
+    condenser = boxed.solver_arrays.axis_maps["hot_process_streams"]["Plant.HP_H1"]
+    recovered = sum(
+        float(duty.value)
+        for by_cold in boxed.Q_r_by_period[0][condenser]
+        for duty in by_cold
+    )
+    assert 400.0 < recovered < 531.5

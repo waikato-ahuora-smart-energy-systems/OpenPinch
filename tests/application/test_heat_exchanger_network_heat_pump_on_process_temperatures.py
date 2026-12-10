@@ -29,7 +29,10 @@ def _available(solver: str) -> bool:
     return True
 
 
+# Heat pump network designs whose Carnot targets lift further than
+# HPR_MAX_CARNOT_LIFT (140 K): these check the design, not the lift.
 pytestmark = [
+    pytest.mark.carnot_lift_unlimited,
     pytest.mark.synthesis,
     pytest.mark.solver,
     pytest.mark.skipif(

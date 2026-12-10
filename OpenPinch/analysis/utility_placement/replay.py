@@ -18,15 +18,15 @@ from ...contracts.utility_placement import (
     DecodedPlacement,
     UtilitySide,
 )
-from ...domain._value.resolution import get_scalar_value
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
 from ...domain.stream import Stream
 from ...domain.stream_collection import StreamCollection
+from ...domain.value_resolution import get_scalar_value
 from ..targeting.cascade import get_process_heat_cascade
 from ..targeting.direct import (
+    PreparedUtilityLoadProfile,
     _create_net_hot_and_cold_stream_collections_for_site_analysis,
-    _PreparedUtilityLoadProfile,
     _target_prepared_utility_load_profile_duties,
 )
 from ..targeting.indirect import (
@@ -37,7 +37,7 @@ from ..targeting.indirect import (
 from .allocation import AllocationAdapterResult, _build_stream, _fallback_stream
 from .context import PlacementPeriodInput, PlacementTargetSnapshot
 from .errors import PlacementContextError
-from .profiles import _calibrate_profile, _finite_tuple, _load_profiles
+from .profiles import calibrate_profile, finite_tuple, load_profiles
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,7 @@ class PreparedAggregateComposite:
 
 
 def build_aggregate_composite(
-    profiles: Iterable[tuple[str, _PreparedUtilityLoadProfile]],
+    profiles: Iterable[tuple[str, PreparedUtilityLoadProfile]],
 ) -> PreparedAggregateComposite:
     """Build the shifted Total Site process composite from child-zone profiles."""
     net_hot_streams = StreamCollection()
@@ -116,9 +116,9 @@ def build_aggregate_composite(
         )
     )
     return PreparedAggregateComposite(
-        temperatures=_finite_tuple(pt[ProblemTableLabel.T]),
-        hot_composite=_finite_tuple(pt[ProblemTableLabel.H_HOT]),
-        cold_composite=_finite_tuple(pt[ProblemTableLabel.H_COLD]),
+        temperatures=finite_tuple(pt[ProblemTableLabel.T]),
+        hot_composite=finite_tuple(pt[ProblemTableLabel.H_HOT]),
+        cold_composite=finite_tuple(pt[ProblemTableLabel.H_COLD]),
     )
 
 
@@ -236,7 +236,7 @@ def allocation_result(
 def allocate_from_aggregate_profiles(
     period: PlacementPeriodInput,
     placement: DecodedPlacement,
-    profiles: Iterable[_PreparedUtilityLoadProfile],
+    profiles: Iterable[PreparedUtilityLoadProfile],
     composite: PreparedAggregateComposite,
 ) -> AllocationAdapterResult:
     """Allocate a placement against cached child-zone utility load profiles."""
@@ -308,15 +308,15 @@ def allocate_from_aggregate_profiles(
         )
         required_hot = float(net_utility[0])
         required_cold = float(net_utility[-1])
-        hot_profile, cold_profile = _load_profiles(
+        hot_profile, cold_profile = load_profiles(
             sugcc,
             net_label=ProblemTableLabel.H_NET_UT,
         )
-        hot_profile = _calibrate_profile(
+        hot_profile = calibrate_profile(
             hot_profile,
             residual_duty=required_hot,
         )
-        cold_profile = _calibrate_profile(
+        cold_profile = calibrate_profile(
             cold_profile,
             residual_duty=required_cold,
         )

@@ -7,6 +7,15 @@ import pytest
 from OpenPinch import PinchProblem
 from tests.application.test_hpr_residual_workflow import solved_hpr as _solved_hpr
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = [
+    pytest.mark.heat_at_electricity_price,
+    # Carnot designs that lift further than HPR_MAX_CARNOT_LIFT (140 K).
+    pytest.mark.carnot_lift_unlimited,
+]
+
+
 solved_hpr = _solved_hpr
 
 

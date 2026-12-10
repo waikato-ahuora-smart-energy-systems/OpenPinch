@@ -10,6 +10,25 @@ from ...domain.problem_table import ProblemTable
 from .excel_text import write_text_as_plain_strings
 
 
+def problem_table_unit(column: str) -> str | None:
+    """The unit a problem table column holds, by its name's family."""
+    if column == "T":
+        return "degC"
+    if column == "ΔT":
+        return "K"
+    if column.lower().startswith("rcp"):
+        # CP over film coefficient.
+        return "m^2"
+    if column.startswith("HTC"):
+        # (rCP * dT) / dH: a film resistance, despite the name.
+        return "m^2*K/kW"
+    if column.startswith(("ΣCP", "CP")):
+        return "kW/K"
+    if column.startswith(("ΔH", "H(", "X(")):
+        return "kW"
+    return None
+
+
 def problem_table_frame(
     table: ProblemTable | None,
     *,

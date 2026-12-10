@@ -37,7 +37,7 @@ SYNTHESIS_DEPENDENCIES: tuple[SynthesisDependency, ...] = (
     SynthesisDependency("kaleido", "kaleido", "static plot export"),
     SynthesisDependency("openpyxl", "openpyxl", "workbook export"),
     SynthesisDependency("wakepy", "wakepy", "long local solver runs"),
-    SynthesisDependency("pyscipopt", "pyscipopt", "SCIP MINLP solves"),
+    SynthesisDependency("highspy", "highspy", "HiGHS MILP and MindtPy solves"),
     SynthesisDependency("openpinch-solvers", "openpinch_solvers", "Ipopt executable"),
 )
 

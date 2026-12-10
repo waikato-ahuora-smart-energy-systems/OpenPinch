@@ -67,16 +67,16 @@ def test_an_overdesign_record_holds_every_network_rated_at_the_margin():
 
 def _finalised_networks(monkeypatch):
     """The networks each fit-and-rate call receives, spied on."""
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
 
     received = []
-    finalise = _DesignAccessor._finalise_network
+    finalise = DesignAccessor._finalise_network
 
     def spy(self, network, **arguments):
         received.append(network)
         return finalise(self, network, **arguments)
 
-    monkeypatch.setattr(_DesignAccessor, "_finalise_network", spy)
+    monkeypatch.setattr(DesignAccessor, "_finalise_network", spy)
     return received
 
 
@@ -143,7 +143,7 @@ def test_networks_on_different_slices_of_a_utility_do_not_share_a_fit():
     """A heater's id names the slice of its utility it draws on, and the fit
     holds that slice's temperatures, so two networks alike but for the slice
     are fitted separately."""
-    from OpenPinch.application._problem.accessors.design import _fit_key
+    from OpenPinch.application._problem.accessors._design_finalise import _fit_key
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     def network(heater_id):
@@ -175,7 +175,7 @@ def test_networks_holding_levels_at_different_multipliers_do_not_share_a_fit():
     """The fit may target a level-holding network's levels again at the
     network's own dt_cont multiplier, so that multiplier is part of what the
     fit depends on."""
-    from OpenPinch.application._problem.accessors.design import _fit_key
+    from OpenPinch.application._problem.accessors._design_finalise import _fit_key
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     def holding_levels(multiplier):

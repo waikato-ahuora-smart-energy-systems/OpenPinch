@@ -49,7 +49,24 @@ def _display(value, *, canonical: str, unit: str, fmt: str) -> str:
         magnitude = float(Value(float(value), canonical).to(unit).value)
     except Exception:
         magnitude, unit = float(value), canonical
-    return f"{magnitude:{fmt}}&nbsp;{html.escape(str(unit))}"
+    text = _significant(magnitude) if fmt == "significant" else f"{magnitude:{fmt}}"
+    return f"{text}&nbsp;{html.escape(str(unit))}"
+
+
+def _significant(magnitude: float) -> str:
+    """Whole numbers from 100 up; three significant figures below, so a
+    heat flow in MW keeps its value (0.75 MW, not "1 MW")."""
+    if abs(magnitude) >= 100.0:
+        return f"{magnitude:,.0f}"
+    return f"{magnitude:.3g}"
+
+
+def _in_period(value, target):
+    """``value`` in the target's period: a utility's heat flow is a value per
+    period on a multiperiod case, and the target is one period's."""
+    if isinstance(value, Value) and value.num_periods > 1:
+        return value[getattr(target, "period_idx", None) or 0]
+    return value
 
 
 def render_streamlit_dashboard(
@@ -58,8 +75,10 @@ def render_streamlit_dashboard(
     graph_data: Mapping[str, Mapping[str, object]] | None = None,
     page_title: str | None = None,
     value_rounding: int = 2,
+    key: str | None = None,
 ) -> None:
-    """Render a basic Streamlit dashboard for ``zone``."""
+    """Render a basic Streamlit dashboard for ``zone``; ``key`` tells apart
+    two on one page whose zones share an address."""
     st = _require_streamlit()
 
     st.set_page_config(
@@ -98,7 +117,9 @@ def render_streamlit_dashboard(
         for name, graph_set_data in graph_data.items()
     }
 
-    base_key = f"{zone.name}_{id(zone)}"
+    # The zone's address, not its identity: Streamlit reruns the app script
+    # on every interaction, which builds the zone again (review finding 11).
+    base_key = zone.address if key is None else f"{key}:{zone.address}"
 
     target_names = sorted(targets.keys())
     selected_target_name = st.sidebar.selectbox(
@@ -117,9 +138,9 @@ def render_streamlit_dashboard(
         for attr, canon, unit, fmt in (
             ("cold_pinch", "degC", temperature_unit, ".1f"),
             ("hot_pinch", "degC", temperature_unit, ".1f"),
-            ("hot_utility_target", "kW", heat_flow_unit, ",.0f"),
-            ("cold_utility_target", "kW", heat_flow_unit, ",.0f"),
-            ("heat_recovery_target", "kW", heat_flow_unit, ",.0f"),
+            ("hot_utility_target", "kW", heat_flow_unit, "significant"),
+            ("cold_utility_target", "kW", heat_flow_unit, "significant"),
+            ("heat_recovery_target", "kW", heat_flow_unit, "significant"),
         )
     }
     degree_text = "n/a" if degree_of_int is None else f"{degree_of_int:.0%}"
@@ -176,6 +197,15 @@ def render_streamlit_dashboard(
         "Hot utilities": target.hot_utilities,
         "Cold utilities": target.cold_utilities,
     }
+
+    def heat_flow(utility) -> str:
+        return _display(
+            _in_period(utility.heat_flow, target),
+            canonical="kW",
+            unit=heat_flow_unit,
+            fmt="significant",
+        )
+
     for entry, utilities in ut_dict.items():
         st.sidebar.divider()
         st.sidebar.markdown(
@@ -186,7 +216,7 @@ def render_streamlit_dashboard(
             cards = "".join(
                 f'<div class="op-utility-card">'
                 f'<div class="op-utility-name">{html.escape(str(u.name))}</div>'
-                f'<div class="op-utility-value">{u.heat_flow:,.0f}&nbsp;kW</div>'
+                f'<div class="op-utility-value">{heat_flow(u)}</div>'
                 f"</div>"
                 for u in utilities
             )
@@ -233,6 +263,7 @@ def render_streamlit_dashboard(
                         figure,
                         use_container_width=True,
                         config={"displaylogo": False},
+                        key=f"graph_{base_key}_{selected_target_name}_{idx}",
                     )
 
     with tabs[1]:
@@ -245,7 +276,9 @@ def render_streamlit_dashboard(
                 "Note: interval delta values are shown with zeros at the top "
                 "of the columns."
             )
-            st.dataframe(pt_df, width="stretch")
+            st.dataframe(
+                pt_df, width="stretch", key=f"shifted_{base_key}_{selected_target_name}"
+            )
             default_loc = (
                 f"results/{selected_target_name.replace('/', '-')}_shifted.xlsx"
             )
@@ -272,7 +305,11 @@ def render_streamlit_dashboard(
                 "Note: interval delta values are shown with zeros at the top "
                 "of the columns."
             )
-            st.dataframe(pt_real_df, width="stretch")
+            st.dataframe(
+                pt_real_df,
+                width="stretch",
+                key=f"real_{base_key}_{selected_target_name}",
+            )
             default_loc = f"results/{selected_target_name.replace('/', '-')}_real.xlsx"
 
             render_table_export(

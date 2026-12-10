@@ -280,8 +280,8 @@ def test_compute_indirect_integration_targets_auto_aligns_utility_profile_grids(
     monkeypatch.setattr(indirect, "_save_graph_data", lambda pt: {})
     monkeypatch.setattr(
         indirect,
-        "_compute_utility_cost",
-        lambda utilities, idx=None: 0.0,
+        "compute_utility_cost",
+        lambda *utilities, period_idx: 0.0,
     )
 
     target = indirect.compute_indirect_integration_targets(zone)
@@ -376,7 +376,7 @@ def test_indirect_helpers_compute_cost_shift_profiles_and_graph_slices():
     utilities = _utility_collection([fixture["hot"], fixture["cold"]])
 
     expected_cost = sum(utility.utility_cost[0] for utility in utilities)
-    assert indirect._compute_utility_cost(utilities, idx=0) == pytest.approx(
+    assert indirect.compute_utility_cost(utilities, period_idx=0) == pytest.approx(
         expected_cost
     )
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from ...costing import area_cost, weighted_mean
+
 
 def set_period_totals_and_costs(owner, q_h, q_c, q_r) -> None:
     """Set per-period duty totals and the operating, capital and area costs."""
@@ -46,13 +48,7 @@ def set_period_totals_and_costs(owner, q_h, q_c, q_r) -> None:
     )
     owner.capital_cost_value = (
         owner.unit_cost[0] * owner.n_units
-        + owner.A_coeff[0]
-        * sum(
-            owner.area_r[i][j][k] ** owner.A_exp[0]
-            for k in range(owner.S)
-            for j in range(owner.J)
-            for i in range(owner.I)
-        )
+        + _recovery_area_cost(owner)
         + _utility_area_cost(owner, "hot")
         + _utility_area_cost(owner, "cold")
     )
@@ -70,14 +66,23 @@ def set_period_totals_and_costs(owner, q_h, q_c, q_r) -> None:
             for n in range(owner.N_periods)
         ],
     )
-    owner.recovery_area_cost_total = owner.A_coeff[0] * sum(
-        owner.area_r[i][j][k] ** owner.A_exp[0]
-        for k in range(owner.S)
-        for j in range(owner.J)
-        for i in range(owner.I)
-    )
+    owner.recovery_area_cost_total = _recovery_area_cost(owner)
     owner.hu_area_cost_total = _utility_area_cost(owner, "hot")
     owner.cu_area_cost_total = _utility_area_cost(owner, "cold")
+
+
+def _recovery_area_cost(owner) -> float:
+    """Return the area cost of every recovery exchanger (``costing.area_cost``)."""
+    return area_cost(
+        owner.A_coeff[0],
+        owner.A_exp[0],
+        (
+            owner.area_r[i][j][k]
+            for k in range(owner.S)
+            for j in range(owner.J)
+            for i in range(owner.I)
+        ),
+    )
 
 
 def _utility_area_cost(owner, side: str) -> float:
@@ -92,17 +97,17 @@ def _utility_area_cost(owner, side: str) -> float:
     else:
         coefficient, exponent, areas = owner.cu_coeff[0], owner.cu_exp[0], owner.area_cu
         staged = getattr(owner, "area_cs", [])
-    return coefficient * (
-        sum(area**exponent for row in areas for area in row)
-        + sum(area**exponent for row in staged for by_k in row for area in by_k)
+    return area_cost(
+        coefficient,
+        exponent,
+        (area for row in areas for area in row),
+        (area for row in staged for by_k in row for area in by_k),
     )
 
 
 def _weighted_numeric_average(owner, values: Sequence[float]) -> float:
-    return float(
-        sum(
-            float(owner.period_weights[n]) * float(values[n])
-            for n in range(owner.N_periods)
-        )
-        / owner.period_weight_sum
+    return weighted_mean(
+        [owner.period_weights[n] for n in range(owner.N_periods)],
+        [values[n] for n in range(owner.N_periods)],
+        total=owner.period_weight_sum,
     )

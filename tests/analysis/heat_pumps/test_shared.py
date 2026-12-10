@@ -3,14 +3,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import OpenPinch.analysis.heat_pumps.common._shared.plotting as hp_plotting
-import OpenPinch.analysis.heat_pumps.common._shared.streams as hp_streams
+import OpenPinch.analysis.heat_pumps.common.plotting as hp_plotting
 import OpenPinch.analysis.heat_pumps.common.preprocessing as hp_preprocessing
 import OpenPinch.analysis.heat_pumps.common.shared as hp_shared
-from OpenPinch.analysis.heat_pumps.common.postprocessing import (
-    _compute_utility_cost,
-)
-from OpenPinch.contracts.hpr import (
+import OpenPinch.analysis.heat_pumps.common.streams as hp_streams
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     HPRBackendResult,
     HPRParsedState,
     HPRThermoArtifacts,
@@ -189,21 +186,6 @@ def test_misc_heat_pump_helpers_and_stream_builders():
     assert len(amb0) == 0
     assert len(amb_pos) == 1
     assert len(amb_neg) == 1
-
-
-def test_compute_utility_cost_skips_utilities_without_cost_data():
-    no_cost = _stream("free", 120.0, 80.0, 10.0, is_process_stream=False)
-    priced = _stream("priced", 120.0, 80.0, 10.0, is_process_stream=False)
-    priced.set_value_attr("utility_cost", [3.5], update_derived=False)
-
-    assert _compute_utility_cost(
-        _sc(no_cost), _sc(priced), period_idx=0
-    ) == pytest.approx(3.5)
-    assert _compute_utility_cost(_sc(no_cost), _sc(), period_idx=0) == 0.0
-    assert (
-        _compute_utility_cost([SimpleNamespace(utility_cost=None)], [], period_idx=0)
-        == 0.0
-    )
 
 
 def test_simulated_hpr_annualized_costs_price_utilities_and_installed_capital():

@@ -15,7 +15,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from OpenPinch import PinchProblem
-from OpenPinch.application.case_derivation import _case_with_heat_pump_streams
+from OpenPinch.application.workflows.case_derivation import _case_with_heat_pump_streams
 
 EXISTING = {
     "recovery": [{"hot": "H1", "cold": "C1", "stage": 1, "area": 37.5, "id": "E1"}],
@@ -69,6 +69,15 @@ def levels_problem() -> PinchProblem:
             },
         }
     )
+
+
+def designed_existing(problem: PinchProblem):
+    """``EXISTING`` as a network designed to its streams' contributions (a
+    dt_cont multiplier of 1 recorded), so a retrofit holds each pair's
+    contributions. Written by hand with no rule recorded, it would be
+    retrofitted by area alone, with the 0.1 K guard (review finding 43)."""
+    network = problem.design._network_argument(EXISTING)
+    return network.model_copy(update={"summary_metrics": {"dt_cont_multiplier": 1.0}})
 
 
 def solvers_available() -> bool:

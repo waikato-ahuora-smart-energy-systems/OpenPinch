@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from OpenPinch.application.heat_pump_design import heat_pump_request
+from OpenPinch.application.workflows.heat_pump_design import heat_pump_request
 
 
 def test_a_cycle_name_and_a_mapping_both_name_the_cycle():
@@ -17,7 +17,7 @@ def test_a_cycle_name_and_a_mapping_both_name_the_cycle():
 
 
 def test_an_argument_the_target_does_not_take_is_refused_by_name():
-    with pytest.raises(ValueError, match="'condensers'.*cycle, load, levels"):
+    with pytest.raises(ValueError, match="'condensers'.*cycle, duty, load, levels"):
         heat_pump_request({"cycle": "carnot", "condensers": 2})
 
 

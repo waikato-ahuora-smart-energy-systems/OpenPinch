@@ -50,13 +50,14 @@ Included Cases
 ``Five-stream-Ciric-and-Floudas-1989.json``
    Five-stream heat exchanger network retrofit example after Ciric and
    Floudas (1989), as tabulated by Hallberg and Scribner (2009), with the
-   report's utility prices and cost law; notebook 16 retrofits its existing
+   report's utility prices and cost law; notebook 22 retrofits its existing
    network.
 
 How To Copy Them
 ----------------
 
-Browse or copy packaged cases through :mod:`OpenPinch.resources` when an
+Browse or copy packaged cases through ``OpenPinch.resources``
+(:doc:`../api/cli-and-resources`) when an
 editable local copy is useful:
 
 .. code-block:: python
@@ -100,4 +101,4 @@ Choosing The Right Case
 - Use ``Four-stream-Yee-and-Grossmann-1990-1.json`` when you want the converted
   OpenHENS four-stream synthesis studies in notebooks 15 through 17.
 - Use ``Five-stream-Ciric-and-Floudas-1989.json`` for the heat exchanger
-  network retrofit workflow in notebook 16.
+  network retrofit workflow in notebook 22.

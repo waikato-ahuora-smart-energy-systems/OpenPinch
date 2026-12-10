@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from hypothesis import strategies as st
 
-from OpenPinch.domain._stream.segment import StreamSegment
 from OpenPinch.domain.stream import Stream
+from OpenPinch.domain.stream_segment import StreamSegment
 
 
 @st.composite

@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
-    EXISTING,
+    designed_existing,
     levels_problem,
     solvers_available,
 )
@@ -24,8 +24,8 @@ def test_a_second_retrofit_takes_the_network_of_a_heat_pump_step():
     """It was refused: the problem has no stream of a condenser's name."""
     # The case and prices of the test that selects the as-piped heat pump.
     options = {"COSTING_HX_AREA_COEFF": 2500.0}
-    first = levels_problem().design.retrofit(
-        EXISTING,
+    first = (problem := levels_problem()).design.retrofit(
+        designed_existing(problem),
         max_modifications=1,
         new_unit_cost=0.0,
         heat_pump_cycle="carnot",
@@ -53,8 +53,8 @@ def test_a_second_retrofit_reports_the_existing_heat_pumps_electricity():
     electricity, so the second retrofit reports for the existing network
     what the first reported for it. It reported the utilities alone."""
     options = {"COSTING_HX_AREA_COEFF": 2500.0}
-    first = levels_problem().design.retrofit(
-        EXISTING,
+    first = (problem := levels_problem()).design.retrofit(
+        designed_existing(problem),
         max_modifications=1,
         new_unit_cost=0.0,
         heat_pump_cycle="carnot",

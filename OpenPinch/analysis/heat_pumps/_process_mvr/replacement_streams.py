@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from ....domain._stream.linearisation import (
+from ....domain.configuration import tol
+from ....domain.stream import Stream
+from ....domain.stream_linearisation import (
     align_temperature_heat_profiles,
     normalise_temperature_heat_profile,
 )
-from ....domain._stream.segment import StreamSegment
-from ....domain.configuration import tol
-from ....domain.stream import Stream
+from ....domain.stream_segment import StreamSegment
 from ....domain.value import Value
 from ..direct_mvr.execution import solve_direct_gas_mvr_stream
 from ..direct_mvr.models import (

@@ -14,10 +14,12 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
 from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
     verify_network_feasibility,
+    verify_synthesis_result,
 )
 from OpenPinch.application._problem.accessors import design
 from OpenPinch.domain.enums import HeatExchangerKind
 from tests.application import test_site_heat_exchanger_network as site
+from tests.support.search import GREEDY_EVOLUTION
 
 pytestmark = [
     pytest.mark.synthesis,
@@ -34,10 +36,59 @@ def _failing_evolution(self, seeds, **arguments):
     )
 
 
+def _ten_times_dearer(outcome):
+    network = outcome.network
+    metrics = dict(network.summary_metrics or {})
+    if "site_total_annual_cost" in metrics:
+        metrics["site_total_annual_cost"] *= 10.0
+    return outcome.model_copy(
+        update={
+            "network": network.model_copy(
+                update={
+                    "total_annual_cost": 10.0 * network.total_annual_cost,
+                    "summary_metrics": metrics,
+                }
+            ),
+            "objective_value": 10.0 * outcome.objective_value,
+        }
+    )
+
+
+def test_a_site_design_selects_its_joined_process_networks_over_a_dearer_evolution(
+    monkeypatch,
+):
+    # The joined process networks were returned only when every evolution
+    # task failed; an evolution that ended dearer than them won (review
+    # finding 51, answer 6: they start as the best networks).
+    from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
+        select_network,
+    )
+
+    evolve = design.DesignAccessor.network_evolution
+
+    def dearer_evolution(self, seeds, **arguments):
+        view = evolve(self, seeds, **arguments)
+        view.result.ranked_networks = tuple(
+            _ten_times_dearer(outcome) for outcome in view.result.ranked_networks
+        )
+        select_network(view.result)
+        return view
+
+    monkeypatch.setattr(design.DesignAccessor, "network_evolution", dearer_evolution)
+
+    view = site._site().design.total_site_heat_exchanger_network(
+        width=0, depth=1, options=GREEDY_EVOLUTION
+    )
+
+    assert view.selected_network.method == "site_pinch_design"
+    # Its run and task are the result's (raised by the review of #596).
+    assert verify_synthesis_result(view.result) == ()
+
+
 def test_a_site_design_whose_evolution_fails_returns_the_joined_process_networks(
     monkeypatch,
 ):
-    monkeypatch.setattr(design._DesignAccessor, "network_evolution", _failing_evolution)
+    monkeypatch.setattr(design.DesignAccessor, "network_evolution", _failing_evolution)
 
     with pytest.warns(UserWarning, match="site evolution failed"):
         view = site._site().design.total_site_heat_exchanger_network(width=0, depth=1)
@@ -65,3 +116,21 @@ def test_a_site_design_whose_evolution_fails_returns_the_joined_process_networks
     assert network.summary_metrics["site_total_annual_cost"] == pytest.approx(
         network.total_annual_cost
     )
+
+
+def test_a_joined_network_the_site_balance_cannot_close_is_left_out(monkeypatch):
+    # A joined network beyond a level's import capacity raises when it is
+    # priced; ranked beside a successful evolution, it aborted the design
+    # (raised by the review of #596).
+    from OpenPinch.analysis.heat_exchanger_networks.site import levels
+
+    def unbalanced(network, system):
+        raise ValueError("period 0 cannot be balanced")
+
+    monkeypatch.setattr(levels, "priced_by_site_balance", unbalanced)
+
+    view = site._site().design.total_site_heat_exchanger_network(
+        width=0, depth=1, options=GREEDY_EVOLUTION
+    )
+
+    assert view.selected_network.method != "site_pinch_design"

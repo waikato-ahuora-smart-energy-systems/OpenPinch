@@ -61,7 +61,9 @@ def run_surrogate_loop(
     ub = bounds[:, 1]
     n_dim = lb.size
 
-    if np.allclose(ub, lb):
+    # Exactly equal only: np.allclose took a box 0.008 wide at 1000 as
+    # fixed (review finding 79).
+    if np.array_equal(ub, lb):
         x_fixed = np.array(lb, dtype=float)
         f_fixed = evaluate(func, x_fixed, args)
         return [x_fixed], [f_fixed]

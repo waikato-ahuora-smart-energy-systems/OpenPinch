@@ -5,6 +5,12 @@ This page documents the internal architecture used to implement
 :class:`OpenPinch.PinchProblem` and :class:`OpenPinch.PinchWorkspace`. Module
 ownership and dependency direction are enforced by
 ``tests/architecture/test_dependency_rules.py``.
+``tests/architecture/test_import_ratchets.py`` keeps the remaining import
+debt (private names and private modules used across packages, and module-level
+import cycles) from growing: each kind must equal its allowlist, and an entry
+is deleted when it is fixed. It also refuses a lazy (function-level) import of
+a module that the file's top-level imports already load; deferring an import
+is for a module that would otherwise load later or not at all.
 
 Owner Responsibilities
 ----------------------
@@ -73,8 +79,8 @@ The supported request follows this sequence:
 5. ``PinchProblem`` caches the validated output contract for observation.
 
 ``application.commands`` (``run_command`` and ``run_command_json``) exposes the
-same accessors as JSON-in, JSON-out commands for browser and backend engines,
-including the Pyodide build. It never reads host files.
+same accessors as JSON-in, JSON-out commands for browser and backend engines.
+It never reads host files.
 
 Optimisation Boundary
 ---------------------

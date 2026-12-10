@@ -18,9 +18,8 @@ include = [
   "/pyproject.toml",
   "/OpenPinch",
 ]
-exclude = [
-  "/.gitignore",
-]
+# Hatchling always ships the project's .gitignore in an sdist; an exclude
+# for it had no effect.
 
 [tool.hatch.build.targets.wheel]
 packages = ["OpenPinch"]
@@ -31,13 +30,13 @@ name = "OpenPinch"
 # suite; CI's "floors" lane installs exactly these.
 dependencies=[
   "numpy>=2.3.2,<3",
-  "pint>=0.24.4,<1",
+  "pint>=0.26,<1",
   "pandas>=2.3.3,<4",
   "CoolProp>=8,<9",
-  "pydantic>=2.12,<3",
+  "pydantic>=2.12.2,<3",
   "scipy>=1.16.1,<2",
 ]
-version = "0.10.2"
+version = "0.11.0"
 authors = [
   { name="Tim Walmsley", email="tim.walmsley@waikato.ac.nz" },
 ]
@@ -80,14 +79,16 @@ synthesis = [
   "kaleido>=1.3.0",
   "openpyxl>=3.1.5",
   "wakepy>=1.0.0",
-  "pyscipopt>=5.5.0",
+  # HiGHS for pinch design, and with Ipopt for MindtPy, the stand-in for a
+  # missing Couenne.
+  "highspy>=1.11.0",
   # Ipopt (with MUMPS) as platform wheels, for network evolution and duty
   # optimisation.
   "openpinch-solvers>=0.1.0",
 ]
-# Faster solvers on top of the synthesis extra: HiGHS for pinch design, and
-# Couenne (with Ipopt) through the IDAES solver download. A stage left on its
-# default solver falls back to SCIP without them.
+# HiGHS now comes with the synthesis extra; its extra is kept for installs
+# that name it. Couenne (with Ipopt) comes through the IDAES solver download;
+# a stage left on it falls back to MindtPy without it.
 highs = [
   "highspy>=1.11.0",
 ]
@@ -114,13 +115,13 @@ full = [
   "wakepy>=1.0.0",
   "idaes-pse>=2.11.0",
   "highspy>=1.11.0",
-  "pyscipopt>=5.5.0",
   "openpinch-solvers>=0.1.0",
 ]
 
 [dependency-groups]
 # Read the Docs installs only this group (plus the package) from uv.lock.
 docs = [
+    "myst-nb>=1.4.0",
     "sphinx>=9.1.0",
     "sphinx-rtd-theme>=3.1.0",
 ]
@@ -153,7 +154,7 @@ dev = [
     "pytest-xdist>=3.8.0",
     "pytest-cov>=7.0.0",
     "highspy>=1.11.0",
-    "pyscipopt>=5.5.0",
+    "myst-nb>=1.4.0",
 ]
 
 [tool.black]

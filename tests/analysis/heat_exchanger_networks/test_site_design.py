@@ -13,10 +13,10 @@ from OpenPinch.analysis.heat_exchanger_networks.site import (
     process_level_duties,
     site_seeds,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import HeatExchangerKind, StreamID
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 
 def _state(duty: float) -> HeatExchangerPeriodState:
@@ -381,6 +381,40 @@ def test_joined_process_networks_keep_every_exchanger_and_add_up_the_capital():
     }
 
 
+def test_a_joined_network_adds_up_its_processes_units_and_utility_loads():
+    # A joined network can be the selected site network, and it reported no
+    # units and no utility load: the summary read "units None, HU 0.0".
+    from OpenPinch.analysis.heat_exchanger_networks.site import (
+        joined_process_networks,
+    )
+
+    def process(name, units, recovery, hot, cold):
+        network = _network(
+            [_recovery(f"{name}.H1", f"{name}.C1", 1), _heater(LPS, f"{name}.C1", hot)]
+        )
+        return network.model_copy(
+            update={
+                "summary_metrics": {
+                    **network.summary_metrics,
+                    "total_units": units,
+                    "recovery_units": recovery,
+                    "hot_utility_load": hot,
+                    "cold_utility_load": cold,
+                }
+            }
+        )
+
+    (joined,) = joined_process_networks(
+        {"A": (process("A", 3, 1, 10.0, 4.0),), "B": (process("B", 2, 1, 3.0, 0.0),)}
+    )
+
+    metrics = joined.summary_metrics
+    assert metrics["total_units"] == 5
+    assert metrics["recovery_units"] == 2
+    assert metrics["hot_utility_load"] == 13.0
+    assert metrics["cold_utility_load"] == 4.0
+
+
 def test_joined_process_networks_keep_networks_that_differ_only_in_cost():
     """Two multipliers can give a process the same matches and utility
     duties with different areas. As seeds they are one starting point; as
@@ -432,3 +466,105 @@ def test_a_site_task_keeps_a_stage_boundary_for_each_staged_unit():
     assert set(stages) == {"A.C1", "A.C2"}
     assert stages["A.C2"] - stages["A.C1"] >= 2
     assert task.stage_count > stages["A.C2"]
+
+
+def test_a_joined_network_carries_its_processes_stream_data():
+    # Review finding 76 (E-HEN-17): the joined networks carried no stream
+    # data, so verification checked no balance, approach or area on them.
+    # Each process's stream data joins, stream by stream, under one axis.
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
+        verify_network_feasibility,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.site import (
+        joined_process_networks,
+    )
+
+    def process(name, heat):
+        network = _network(
+            [_recovery(f"{name}.H1", f"{name}.C1", 1, duty=5.0)], stages=1
+        )
+        return network.model_copy(
+            update={
+                "source_metadata": {
+                    "hot_stream_total_duties": [5.0],
+                    "cold_stream_total_duties": [heat],
+                },
+                "solver_axis_metadata": {
+                    "axis_maps": {
+                        "hot_process_streams": {f"{name}.H1": 0},
+                        "cold_process_streams": {f"{name}.C1": 0},
+                    }
+                },
+            }
+        )
+
+    (joined,) = joined_process_networks(
+        {"A": (process("A", 5.0),), "B": (process("B", 7.0),)}
+    )
+
+    failures = verify_network_feasibility(joined, warn_without_stream_data=False)
+    assert joined.source_metadata["cold_stream_total_duties"] == [5.0, 7.0]
+    assert any("cold stream B.C1 heat added" in failure for failure in failures)
+    assert not any("stream A.C1" in failure for failure in failures)
+
+
+def test_one_network_reached_both_ways_is_joined_once():
+    # Review finding 76 (E-HEN-17): on S2_1p the two "cost-distinct" joined
+    # networks were one network, its units and cost alike. The process's
+    # level-held network records its targets (an idle HPS level among them)
+    # and its lowest-cost copy its own duties, so the seeds' level duties
+    # differ; the joined networks, all of each process's exchangers, do not.
+    from OpenPinch.analysis.heat_exchanger_networks.site import (
+        joined_process_networks,
+    )
+
+    exchangers = [
+        _recovery("A.H1", "A.C1", 1),
+        _heater(LPS, "A.C1", 10.0),
+        _cooler("A.H1", CW, 4.0),
+    ]
+    cheapest = _network(exchangers, stages=1)
+    held = _network(exchangers, stages=1, targets={LPS: [10.0], HPS: [0.0], CW: [4.0]})
+
+    joined = joined_process_networks({"A": (cheapest,)}, level_held={"A": (held,)})
+
+    assert len(joined) == 1
+
+
+def test_a_joined_network_keeps_isothermal_stage_boundaries_semantics():
+    # Codex on #695: a pinch design network's stage-boundary temperatures
+    # are not each match's outlets, and its metadata says so; the joined
+    # network copied the heat capacities without the flags, so verification
+    # checked Cp x dT on mixed-stage matches and could reject a valid one.
+    from OpenPinch.analysis.heat_exchanger_networks.site import (
+        joined_process_networks,
+    )
+
+    def process(name, isothermal):
+        network = _network([_recovery(f"{name}.H1", f"{name}.C1", 1)], stages=1)
+        flags = (
+            {"solver_framework": "PDM", "solver_non_isothermal_model": False}
+            if isothermal
+            else {"solver_non_isothermal_model": True}
+        )
+        return network.model_copy(
+            update={
+                "source_metadata": {
+                    "hot_stream_heat_capacity_flowrates": [1.0],
+                    **flags,
+                },
+                "solver_axis_metadata": {
+                    "axis_maps": {
+                        "hot_process_streams": {f"{name}.H1": 0},
+                        "cold_process_streams": {f"{name}.C1": 0},
+                    }
+                },
+            }
+        )
+
+    (joined,) = joined_process_networks(
+        {"A": (process("A", True),), "B": (process("B", False),)}
+    )
+
+    assert joined.source_metadata["solver_framework"] == "PDM"
+    assert joined.source_metadata["solver_non_isothermal_model"] is False

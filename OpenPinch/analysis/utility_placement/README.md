@@ -1,7 +1,7 @@
 # Utility Placement
 
 ## Overview
-A pure model for choosing the supply temperatures and spans of utility levels so that total entropy generation is minimised across weighted periods. A request and template blueprints are normalised, combined with a detached numerical context into a bounded decision vector, searched through `OpenPinch/optimisation`, and the best candidates are replayed canonically. Request and result types live in `OpenPinch/contracts/utility_placement.py`; `OpenPinch/application/utility_placement.py` builds the context from a live problem and imports `profiles.py` and `replay.py` from here.
+A pure model for choosing the supply temperatures and spans of utility levels so that total entropy generation is minimised across weighted periods. A request and template blueprints are normalised, combined with a detached numerical context into a bounded decision vector, searched through `OpenPinch/optimisation`, and the best candidates are replayed canonically. Request and result types live in `OpenPinch/contracts/utility_placement.py`; `OpenPinch/application/workflows/utility_placement.py` targets isolated copies of a live problem and builds the context from them with `profiles.py` and `replay.py` from here.
 
 ## Interface
 - `optimise_utility_placement` (`service.py`): build the model, optimise, replay and assemble a `UtilityPlacementResult`, converting temperatures back to the request's units.
@@ -18,12 +18,13 @@ A pure model for choosing the supply temperatures and spans of utility levels so
 - `build_aggregate_composite`, `placement_utility_collections`, `allocation_result`, `allocate_from_aggregate_profiles`, `PreparedAggregateComposite` (`replay.py`): replay against prepared Total Site profiles.
 - `INTERNAL_TEMPERATURE`, `INTERNAL_TEMPERATURE_DIFFERENCE`, `convert_to_request_units` (`units.py`): internal units and result conversion.
 - `UtilityPlacementError` and its subclasses (`errors.py`): typed failures carrying a code and JSON-safe context.
-- `profiles.py` has only underscore-prefixed helpers (`_load_profiles`, `_calibrate_profile`, `_process_entropy_slices`, `_coordinate_bounds`, `_finite_tuple`), which `replay.py` and the application layer import.
+- `target_snapshot` (`profiles.py`): a solved target's `PlacementTargetSnapshot` (shifted and real temperatures and composites, load profiles scaled to the exact residual duties, pinch indices, the zone's entropy slices) and its residual hot and cold duties; the application layer builds each period's context with it. `load_profiles`, `calibrate_profile`, `process_entropy_slices`, `coordinate_bounds`, `finite_tuple` (`profiles.py`): the helpers behind it, which `replay.py` and the application layer also use.
 - Subdirectories: none.
 
 ## Invariants
+- Entropy generation is on the process streams at every scope: the process share is each process stream's own entropy change (`entropy_slices`) and the total adds the placed utilities' own. The balanced composite (the stored curves plus the utilities) only checks the second law. At Total Site scope the stored curves are the pocket-free net load at shifted temperatures, which put one plant at 0.288 kW/K against 0.823 kW/K placed directly. [thermodynamics.py:evaluate_thermodynamic_cost, _process_entropy]
 - The analysis works internally in degC and delta_degC; `optimise_utility_placement` converts the temperatures of each returned candidate (`best` and `alternatives`) back to the request's units, while result-level `diagnostics` stay in degC and delta_degC [units.py:INTERNAL_TEMPERATURE] [service.py:optimise_utility_placement].
-- Context and allocation models are frozen and reject extra fields and non-finite numbers; `PlacementTaskReport` and `PlacementOptimisationOutcome` are frozen and reject extra fields only [context.py:_FrozenContext] [allocation.py:_FrozenAllocation] [evaluation.py:PlacementTaskReport] [optimisation.py:PlacementOptimisationOutcome].
+- Context and allocation models are frozen and reject extra fields and non-finite numbers; `PlacementTaskReport` and `PlacementOptimisationOutcome` are frozen and reject extra fields only [../../domain/frozen_model.py:StrictFrozenModel] [evaluation.py:PlacementTaskReport] [optimisation.py:PlacementOptimisationOutcome].
 - Every period must supply each placement coordinate exactly once, period ids are unique, and at least one weight is positive [context.py:build_utility_placement_context] [bounds.py:_period_index].
 - Caller bounds may narrow but never expand the physical bounds (expanding raises `UtilityTemplateValidationError`); an empty intersection raises `EmptyPlacementFeasibleRegionError` [bounds.py:_intersection].
 - Without generated pairs, hot supplies descend and cold supplies ascend in declaration order by at least the minimum separation; with generated pairs, hot supplies descend within each level kind and across kinds only the physical spacing is enforced; all checks allow `tolerances.ordering` slack [bounds.py:_propagate_order] [codec.py:verify_candidate].
@@ -35,6 +36,7 @@ A pure model for choosing the supply temperatures and spans of utility levels so
 - Memoisation is keyed on exact coordinates with negative zero normalised [evaluation.py:PlacementEvaluationSession.evaluate].
 - The evaluation budget is split evenly across tasks, earlier tasks taking the remainder; a search batch from the top-level session leaves a polish reserve [evaluation.py:PlacementEvaluationSession.task_session].
 - Only the error codes `invalid_balanced_composite`, `negative_entropy_generation`, `zero_utility_temperature_span` and `nonpositive_kelvin` reject one candidate; any other raises [evaluation.py:PlacementEvaluationSession.evaluate].
+- The termination status is `"evaluation_limit_reached"` when the whole budget is spent, else `"runs_disagree"` when the search runs disagree: their best evaluations' physical objectives or fallback penalties differ by more than `RUN_AGREEMENT_RTOL` of the larger, or only some runs found a feasible placement, else `"complete"` [optimisation.py:coordinate_optimisation] [optimisation.py:_run_disagreement].
 - The model's initial points and the optimiser's candidates are de-duplicated and re-evaluated in a fresh session, with the evaluation limit raised to cover them, before ranking [optimisation.py:coordinate_optimisation].
 - Allocation adapter exceptions other than `PlacementTargetingError` are wrapped in one [allocation.py:allocate_placement_period].
 

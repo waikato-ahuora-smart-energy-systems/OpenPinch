@@ -95,7 +95,7 @@ def _prepared_profile_source(
 def _direct_target_with_prepared_profile(source: dict):
     problem = PinchProblem(source, project_name="Site")
     zone = problem.master_zone.get_subzone("Area")
-    profile = direct._prepare_direct_integration_profile(zone, {"period_id": "0"})
+    profile = direct.prepare_direct_integration_profile(zone, {"period_id": "0"})
     fresh = direct.compute_direct_integration_targets(
         deepcopy(zone),
         {"period_id": "0"},
@@ -111,11 +111,11 @@ def _direct_target_with_prepared_profile(source: dict):
 def _cached_utility_duties(source: dict):
     problem = PinchProblem(source, project_name="Site")
     zone = problem.master_zone.get_subzone("Area")
-    raw_profile = direct._prepare_direct_integration_profile(
+    raw_profile = direct.prepare_direct_integration_profile(
         zone,
         {"period_id": "0"},
     )
-    load_profile = direct._prepare_utility_load_profile(
+    load_profile = direct.prepare_utility_load_profile(
         zone,
         raw_profile,
     )
@@ -656,14 +656,19 @@ def test_add_net_segment_period_skips_depleted_current_utility():
 
 
 def test_direct_target_reports_utility_cost_of_its_utilities() -> None:
-    """basic_pinch needs 750 kW HU and 1000 kW CU, both at 10 $/MWh."""
+    """basic_pinch needs 750 kW HU at 30 $/MWh and 1000 kW CU at 10 $/MWh.
+
+    Its steam was 10 $/MWh until row 5.1 of the 2026-12-01 review priced a
+    heat pump's heat at the case's own steam: at 10 against electricity at
+    100 no heat pump paid (decided 2026-12-03). 17.5 before.
+    """
     problem = PinchProblem(
         "OpenPinch/tutorials/sample_cases/basic_pinch.json", project_name="x"
     )
 
     target = problem.target.direct_heat_integration()
 
-    assert target.utility_cost == pytest.approx(17.5, rel=1e-6)
+    assert target.utility_cost == pytest.approx(32.5, rel=1e-6)
 
 
 def test_area_target_total_cost_adds_annual_utility_cost_to_capital() -> None:

@@ -14,14 +14,7 @@ from ....analysis.economics import (
     compute_annual_capital_cost,
     compute_annual_energy_cost,
 )
-from ....contracts.hpr import (
-    HeatPumpTargetInputs,
-    HPRBackendResult,
-    HPREvaluationMode,
-    HPRParsedState,
-    HPRThermoArtifacts,
-    SimulatedHPRAnnualizedCostAccounting,
-)
+from ....contracts.hpr import HPREvaluationMode
 from ....domain.configuration import tol as _tol
 from ....domain.enums import ProblemTableLabel
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
@@ -37,23 +30,36 @@ from ..optimisation_adapter import (
 from ..optimisation_adapter import (
     relative_feasibility_penalty as _relative_feasibility_penalty,
 )
-from ._shared import plotting as _plotting
-from ._shared import streams as _streams
-from ._shared.air import (
+from . import plotting as _plotting
+from . import streams as _streams
+from .air import (
     CascadeWithAir,
     cascade_with_air,
 )
-from ._shared.air import (
+from .air import (
     ambient_sink_temperature as _ambient_sink_temperature,
 )
-from ._shared.air import (
+from .air import (
     ambient_source_temperature as _ambient_source_temperature,
 )
-from ._shared.air import (
+from .air import (
     cooling_water_sink_temperature as _cooling_water_sink_temperature,
 )
-from ._shared.air import (
+from .air import (
+    process_air_sink_temperature as _process_air_sink_temperature,
+)
+from .air import (
+    process_air_source_temperature as _process_air_source_temperature,
+)
+from .air import (
     utility_bands as _utility_bands,
+)
+from .bundles import (
+    HeatPumpTargetInputs,
+    HPRBackendResult,
+    HPRParsedState,
+    HPRThermoArtifacts,
+    SimulatedHPRAnnualizedCostAccounting,
 )
 from .capital import installed_capital
 from .machine_capital import machine_components, process_side_areas
@@ -67,7 +73,7 @@ __all__ = [
     "condensing_temperature_search_range",
     "cycle_limits",
     "floor_stage_evaporating_temperatures",
-    "limit_cascade_pressure_ratios",
+    "fit_cascade_stage_limits",
     "limit_parallel_pressure_ratios",
     "calc_simulated_hpr_annualized_costs",
     "hpr_penalty_cost_scale",
@@ -174,6 +180,9 @@ def calc_simulated_hpr_annualized_costs(
     cw_price = ele_price * max(float(args.cooling_water_to_power_ratio), 0.0)
     ref_price = ele_price * max(float(args.refrigeration_to_power_ratio), 0.0)
 
+    # The heating outside a heat pump's target is served by hot utility in
+    # every design, so the costs cover the whole process's heating.
+    Q_ext_heat = float(Q_ext_heat) + float(getattr(args, "untargeted_heating", 0.0))
     operating_cost = (
         compute_annual_energy_cost(work, ele_price, annual_hours)
         + compute_annual_energy_cost(Q_ext_heat, heat_price, annual_hours)
@@ -269,8 +278,8 @@ def refrigeration_allowance(args: HeatPumpTargetInputs) -> float:
         args.bckgrd_hot_streams,
         StreamCollection(),
         args,
-        _ambient_source_temperature(args),
-        _ambient_sink_temperature(args),
+        _process_air_source_temperature(args),
+        _process_air_sink_temperature(args),
         _cooling_water_sink_temperature(args),
         T_background=args.T_hot,
     ).Q_ext_bottom
@@ -298,8 +307,8 @@ def heating_allowance(args: HeatPumpTargetInputs) -> float:
         StreamCollection(),
         args.bckgrd_cold_streams,
         args,
-        _ambient_source_temperature(args),
-        _ambient_sink_temperature(args),
+        _process_air_source_temperature(args),
+        _process_air_sink_temperature(args),
         T_background=args.T_cold,
     ).Q_ext_top
     allowance = max(float(full_need) - float(args.Q_hpr_target), 0.0)
@@ -388,22 +397,23 @@ def evaluate_carnot_hpr_result(
         Q_evap_total,
         args,
     )
-    T_air_source = _ambient_source_temperature(args)
-    T_air_sink = _ambient_sink_temperature(args)
+    # Air beside the process (warming a cold process stream, cooling a hot
+    # one) stands off it by its own contribution; air beside the machine
+    # (taking condenser heat, feeding an evaporator) by both (review of #607).
     cond = _cascade_air_duties(
         hpr_streams.get_hot_utility_streams(),
         args.bckgrd_cold_streams,
         args,
-        T_air_source,
-        T_air_sink,
+        _process_air_source_temperature(args),
+        _ambient_sink_temperature(args),
         T_background=args.T_cold,
     )
     evap = _cascade_air_duties(
         args.bckgrd_hot_streams,
         hpr_streams.get_cold_utility_streams(),
         args,
-        T_air_source,
-        T_air_sink,
+        _ambient_source_temperature(args),
+        _process_air_sink_temperature(args),
         _cooling_water_sink_temperature(args),
         T_background=args.T_hot,
     )
@@ -455,6 +465,7 @@ def evaluate_carnot_hpr_result(
         Q_refrigeration=Q_ext_cold,
         Q_amb_hot=cond.Q_air_source + evap.Q_air_source,
         Q_amb_cold=cond.Q_air_sink + evap.Q_air_sink,
+        Q_amb_cold_condenser=cond.Q_air_sink,
         Q_air_to_air=_air_to_air(cond, evap),
         cop_h=cop_h,
         eta_he=eta_he,
@@ -496,20 +507,20 @@ def evaluate_vapour_hpr_result(
     default all the stages of ``model`` are one machine, and with no model
     there is no machine to cost.
     """
-    # Ambient air is a free utility in each cascade: it supplies heat below its
-    # source temperature and takes heat above its sink temperature, only as
-    # far as the cascade needs it.
-    T_air_source = _ambient_source_temperature(args)
-    T_air_sink = _ambient_sink_temperature(args)
-
+    # Ambient air is a utility in each cascade: it supplies heat for free below
+    # its source temperature and takes heat, at the cooling water price, above
+    # its sink temperature, only as far as the cascade needs it.
+    # Air beside the process (warming a cold process stream, cooling a hot
+    # one) stands off it by its own contribution; air beside the machine
+    # (taking condenser heat, feeding an evaporator) by both (review of #607).
     cond_hot_streams = hpr_streams.get_hot_utility_streams()
     cond_cold_streams = args.bckgrd_cold_streams
     cond = _cascade_air_duties(
         cond_hot_streams,
         cond_cold_streams,
         args,
-        T_air_source,
-        T_air_sink,
+        _process_air_source_temperature(args),
+        _ambient_sink_temperature(args),
         T_background=args.T_cold,
     )
     Q_ext_heat = cond.Q_ext_top
@@ -521,8 +532,8 @@ def evaluate_vapour_hpr_result(
         evap_hot_streams,
         evap_cold_streams,
         args,
-        T_air_source,
-        T_air_sink,
+        _ambient_source_temperature(args),
+        _process_air_sink_temperature(args),
         _cooling_water_sink_temperature(args),
         T_background=args.T_hot,
     )
@@ -552,7 +563,7 @@ def evaluate_vapour_hpr_result(
     ]
     if getattr(args, "is_heat_pumping", True):
         # Heat a heat pump's condensers reject to air is heat the process could
-        # not use: wrong-side heat, though air takes it for free. A refrigerator
+        # not use: wrong-side heat, whatever air charges for it. A refrigerator
         # rejecting to air is an ordinary air-cooled condenser.
         all_penalty_terms.append(cond.Q_air_sink)
         if getattr(args, "enforce_heating_duty", False):
@@ -561,9 +572,9 @@ def evaluate_vapour_hpr_result(
             all_penalty_terms.append(max(Q_ext_heat - heating_allowance(args), 0.0))
     else:
         # A refrigerator must serve the targeted coldest cooling. Cooling water
-        # and air take the warmer rest for free; only default refrigeration
-        # beyond what that rest needs on its own is unserved, so a zero-duty
-        # refrigerator is never a valid design.
+        # and air take the warmer rest at the cooling water price; only default
+        # refrigeration beyond what that rest needs on its own is unserved, so
+        # a zero-duty refrigerator is never a valid design.
         all_penalty_terms.append(
             max(Q_refrigeration - refrigeration_allowance(args), 0.0)
         )
@@ -643,12 +654,17 @@ def evaluate_vapour_hpr_result(
         feasibility_penalty=penalty,
         Q_amb_hot=Q_amb_hot,
         Q_amb_cold=Q_amb_cold,
+        Q_amb_cold_condenser=cond.Q_air_sink,
         Q_air_to_air=_air_to_air(cond, evap),
         cop_h=float(cop_h),
         T_cond=state.T_cond,
         T_evap=state.T_evap,
         dT_subcool=dT_subcool,
         dT_superheat=dT_superheat,
+        dT_ihx_gas_side=state.dT_ihx_gas_side,
+        refrigerants=tuple(args.refrigerant_ls),
+        mvr_source_split=state.x_mvr_source_split,
+        mvr_process_split=state.x_mvr_process_split,
         Q_heat=Q_heat,
         Q_cool=Q_cool,
         artifacts=(
@@ -976,37 +992,157 @@ def limit_parallel_pressure_ratios(
     return limited
 
 
-def limit_cascade_pressure_ratios(
+# Keeps a warm start's stage strictly inside a pressure ceiling or the ratio
+# limit through the degC to K round trip and the cycle's own state solves.
+STAGE_LIMIT_MARGIN_K = 1e-3
+
+
+def _saturation_temperature(refrigerant: str, pressure: float, quality: float) -> float:
+    """Return the saturation temperature (degC) at ``pressure``, NaN where none."""
+    state = build_coolprop_abstract_state(refrigerant)
+    try:
+        if pressure >= critical_point(refrigerant)[1]:
+            return np.nan
+        state.update(_coolprop.PQ_INPUTS, pressure, quality)
+    except ValueError:
+        return np.nan
+    return float(state.T()) - 273.15
+
+
+def _saturation_pressure(refrigerant: str, T: float, quality: float) -> float:
+    """Return the saturation pressure (Pa) at ``T`` (degC), NaN where none."""
+    state = build_coolprop_abstract_state(refrigerant)
+    try:
+        state.update(_coolprop.QT_INPUTS, quality, T + 273.15)
+    except ValueError:
+        return np.nan
+    return float(state.p())
+
+
+def _discharge_ceiling(refrigerant: str, args: HeatPumpTargetInputs) -> float:
+    """Return the hottest condensing temperature within the discharge limit.
+
+    ``inf`` when there is no limit, or when it is at or above the critical
+    pressure (the stage runs transcritical, capped elsewhere).
+    """
+    limits = cycle_limits(args)
+    is_co2 = build_coolprop_abstract_state(refrigerant).fluid_names() == [
+        "CarbonDioxide"
+    ]
+    limit = (
+        limits.max_discharge_pressure_co2
+        if is_co2 and limits.max_discharge_pressure_co2 is not None
+        else limits.max_discharge_pressure
+    )
+    if limit is None:
+        return np.inf
+    ceiling = _saturation_temperature(refrigerant, float(limit), 0.0)
+    return ceiling - STAGE_LIMIT_MARGIN_K if np.isfinite(ceiling) else np.inf
+
+
+def _suction_floor(refrigerant: str, args: HeatPumpTargetInputs) -> float:
+    """Return the coldest evaporating temperature within the suction limit."""
+    limit = cycle_limits(args).min_suction_pressure
+    if limit is None:
+        return -np.inf
+    floor = _saturation_temperature(refrigerant, float(limit), 1.0)
+    return floor + STAGE_LIMIT_MARGIN_K if np.isfinite(floor) else -np.inf
+
+
+def _hottest_condenser_within_pressure_ratio(
+    refrigerant: str,
+    T_evap: float,
+    max_ratio: float | None,
+) -> float:
+    """Return the condensing temperature (degC) ``max_ratio`` above ``T_evap``.
+
+    ``inf`` with no limit, no evaporating state, or a high pressure at or
+    above the critical point (the critical cap holds the stage there).
+    """
+    if max_ratio is None or not np.isfinite(T_evap):
+        return np.inf
+    p_lo = _saturation_pressure(refrigerant, T_evap, 1.0)
+    if not np.isfinite(p_lo):
+        return np.inf
+    T_cond = _saturation_temperature(refrigerant, p_lo * max_ratio, 0.0)
+    return T_cond - STAGE_LIMIT_MARGIN_K if np.isfinite(T_cond) else np.inf
+
+
+def fit_cascade_stage_limits(
     T_cond: np.ndarray,
     T_evap: np.ndarray,
     args: HeatPumpTargetInputs,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Raise a cascade's lower levels until every stage is within the limit.
+    """Move a cascade's levels until every stage is inside its fluid's limits.
 
     The levels run hottest first through ``T_cond`` then ``T_evap``, and stage
     ``i`` with ``args.refrigerant_ls[i]`` lifts from level ``i + 1`` to level
-    ``i``. Working from the top lets each raised level set the stage below it.
-    Used to place the warm start within the limit, which the search penalises.
+    ``i``. A stage condensing at an evaporator level sits ``dt_cascade_hx``
+    above it; one evaporating below a condenser level sits that far below it.
+    The limits are those the cycle penalises: the discharge pressure, the
+    suction pressure, the pressure ratio and the minimum lift.
+
+    From the bottom up, each level is capped at the hottest its stage can
+    condense at, within the discharge limit and within the pressure ratio of
+    the hottest level below it; from the top down, each lower level is then
+    lowered to keep the minimum lift and raised to meet the pressure ratio and
+    the suction limit. Used to place the warm start inside the limits: a
+    stage over one is penalised by its condenser duty, so a start with every
+    loaded stage over one leaves the search nowhere to start (review
+    finding 7, where the warm start of ``basic_pinch`` put two ammonia stages
+    at 130 degC, over the 60 bar discharge limit).
     """
     T_cond = np.asarray(T_cond, dtype=float)
     T_evap = np.asarray(T_evap, dtype=float)
-    max_ratio = _pressure_ratio_limit(args)
-    if max_ratio is None:
+    if getattr(args, "simulation_backend", "coolprop") == "tespy":
         return T_cond, T_evap
-    refrigerants = args.refrigerant_ls
+    refrigerants = list(getattr(args, "refrigerant_ls", None) or [])
+    if not refrigerants:
+        return T_cond, T_evap
+    max_ratio = _pressure_ratio_limit(args)
+    min_lift = cycle_limits(args).min_lift
     dt_hx = float(getattr(args, "dt_cascade_hx", 0.0))
     n_cond = T_cond.size
     levels = np.concatenate([T_cond, T_evap])
-    for stage in range(levels.size - 1):
-        # A cascade exchanger's temperature difference sits between the stages.
-        stage_T_cond = levels[stage] + (dt_hx if stage >= n_cond else 0.0)
-        floor = _coldest_evaporator_within_pressure_ratio(
-            refrigerants[min(stage, len(refrigerants) - 1)],
-            float(stage_T_cond),
-            max_ratio,
+    n_stages = levels.size - 1
+
+    def fluid(stage: int) -> str:
+        return refrigerants[min(stage, len(refrigerants) - 1)]
+
+    def above(stage: int) -> float:
+        # A stage's condensing temperature over its upper level.
+        return dt_hx if stage >= n_cond else 0.0
+
+    def below(stage: int) -> float:
+        # A stage's evaporating temperature under its lower level.
+        return dt_hx if stage + 1 < n_cond else 0.0
+
+    ceilings = np.full(levels.shape, np.inf)
+    for stage in range(n_stages - 1, -1, -1):
+        hottest = min(
+            _discharge_ceiling(fluid(stage), args),
+            _hottest_condenser_within_pressure_ratio(
+                fluid(stage), ceilings[stage + 1] - below(stage), max_ratio
+            ),
         )
+        ceilings[stage] = hottest - above(stage)
+    levels = np.minimum(levels, ceilings)
+    for index in range(1, levels.size):
+        levels[index] = min(levels[index], levels[index - 1])
+
+    for stage in range(n_stages):
+        stage_T_cond = levels[stage] + above(stage)
         lower = stage + 1
-        levels[lower] = max(levels[lower], floor + (dt_hx if lower < n_cond else 0.0))
+        levels[lower] = min(levels[lower], stage_T_cond - min_lift + below(stage))
+        floor = _suction_floor(fluid(stage), args)
+        if max_ratio is not None:
+            floor = max(
+                floor,
+                _coldest_evaporator_within_pressure_ratio(
+                    fluid(stage), float(stage_T_cond), max_ratio
+                ),
+            )
+        levels[lower] = max(levels[lower], floor + below(stage))
     return levels[:n_cond], levels[n_cond:]
 
 

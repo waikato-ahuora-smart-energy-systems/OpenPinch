@@ -3,10 +3,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-import OpenPinch.analysis.heat_pumps.common._shared.plotting as hp_plotting
+import OpenPinch.analysis.heat_pumps.common.plotting as hp_plotting
 import OpenPinch.analysis.heat_pumps.cycles.carnot_cycles as hp_carnot_cycles
 import OpenPinch.analysis.heat_pumps.optimisation_adapter as hp_adapter
 import OpenPinch.analysis.heat_pumps.targeting.cascade_carnot as hp_cascade_carnot
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
 from OpenPinch.analysis.heat_pumps.common.encoding import (
     DutyAllocationRequest,
     StageDutyRequest,
@@ -19,7 +20,6 @@ from OpenPinch.analysis.heat_pumps.cycles.carnot_cycles import CascadeCarnotCycl
 from OpenPinch.analysis.heat_pumps.targeting.cascade_carnot import (
     _parse_cascade_carnot_cycle_state_variables,
 )
-from OpenPinch.contracts.hpr import HPRBackendResult
 from OpenPinch.domain.stream_collection import StreamCollection
 from OpenPinch.optimisation.models import OptimisationCandidate
 

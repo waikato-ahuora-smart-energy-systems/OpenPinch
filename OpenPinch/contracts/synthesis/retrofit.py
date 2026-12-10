@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...domain.heat_exchanger_network import HeatExchangerNetwork
@@ -136,6 +137,57 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
         )
         return self.frontier[best]
 
+    def frame(self) -> pd.DataFrame:
+        """One row per frontier step (0 is the existing network): its
+        structural changes (modifications other than area additions and
+        enhancements), its modifications as "kind exchanger" in order,
+        utilities (kW), utility cost, savings, capital, annualised capital
+        and net annual benefit ($/y; capital in $), payback (years) and
+        whether it is dominated."""
+        columns = [
+            "steps",
+            "structural_changes",
+            "modifications",
+            "hot_utility_kW",
+            "cold_utility_kW",
+            "utility_cost",
+            "annual_savings",
+            "capital_cost",
+            "annualised_capital_cost",
+            "net_annual_benefit",
+            "payback_years",
+            "dominated",
+        ]
+        return pd.DataFrame(
+            [
+                {
+                    "steps": n,
+                    "structural_changes": sum(
+                        m.kind not in _NOT_STRUCTURAL for m in design.modifications
+                    ),
+                    "modifications": "; ".join(
+                        f"{m.kind} {m.exchanger_id}" for m in design.modifications
+                    ),
+                    "hot_utility_kW": design.hot_utility,
+                    "cold_utility_kW": design.cold_utility,
+                    "utility_cost": design.utility_cost,
+                    "annual_savings": design.annual_savings,
+                    "capital_cost": design.capital_cost,
+                    "annualised_capital_cost": design.annualised_capital_cost,
+                    "net_annual_benefit": design.net_annual_benefit,
+                    "payback_years": design.payback_years,
+                    "dominated": design.dominated,
+                }
+                for n, design in enumerate(self.frontier)
+            ],
+            columns=columns,
+        )
+
+
+# Modifications that change no structure: more area on an existing unit, or
+# an enhanced one.
+_NOT_STRUCTURAL = frozenset({"area_addition", "enhancement"})
+
 
 class RetrofitHeatPumpTarget(BaseModel):
     """One HPR service heat pump target, against the utility it relieves.
@@ -246,3 +298,27 @@ class RetrofitHeatPumpTargets(BaseModel):
             return target.operating_cost_before - target.operating_cost_after
 
         return saving(self.ideal) - saving(self.as_piped)
+
+    def frame(self) -> pd.DataFrame:
+        """A row for the ideal and one for the as-piped target: utilities
+        before and after, heat delivered, process and ambient heat absorbed,
+        work (kW), COP, and operating cost before and after ($/y)."""
+        return pd.DataFrame(
+            [
+                {
+                    "target": name,
+                    "hot_utility_before_kW": target.hot_utility_before,
+                    "hot_utility_after_kW": target.hot_utility_after,
+                    "cold_utility_before_kW": target.cold_utility_before,
+                    "cold_utility_after_kW": target.cold_utility_after,
+                    "heat_delivered_kW": target.heat_delivered,
+                    "process_heat_absorbed_kW": target.process_heat_absorbed,
+                    "ambient_heat_kW": target.ambient_heat,
+                    "work_kW": target.work,
+                    "cop": target.cop,
+                    "operating_cost_before": target.operating_cost_before,
+                    "operating_cost_after": target.operating_cost_after,
+                }
+                for name, target in (("ideal", self.ideal), ("as_piped", self.as_piped))
+            ]
+        )

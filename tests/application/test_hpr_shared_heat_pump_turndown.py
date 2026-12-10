@@ -18,6 +18,10 @@ import pytest
 from OpenPinch import PinchProblem
 from OpenPinch.contracts.hpr import HPRTargetingError
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 def _work(output) -> float:
     return float(output["w_net"] if isinstance(output, dict) else output.w_net)
@@ -54,9 +58,11 @@ def test_a_shared_heat_pump_target_is_off_where_it_cannot_turn_down():
 
 
 def test_a_shared_heat_pump_no_period_can_run_is_no_target():
-    # At six evaluations and the default pressure-ratio turndown no period
+    # At four evaluations and the default pressure-ratio turndown no period
     # can run the installed machine; the target returned it anyway, all
-    # three periods idle and its capital charged.
+    # three periods idle and its capital charged. (Six, before the search
+    # started from every period's warm starts, review finding 8: at six it
+    # now finds the peak period's operation.)
     problem = PinchProblem("crude_preheat_train_multiperiod.json", project_name="x")
 
     with pytest.raises(HPRTargetingError, match="no heat pump design"):
@@ -71,5 +77,5 @@ def test_a_shared_heat_pump_no_period_can_run_is_no_target():
             condensers=1,
             evaporators=1,
             maximum_restarts=0,
-            maximum_evaluations=6,
+            maximum_evaluations=4,
         )

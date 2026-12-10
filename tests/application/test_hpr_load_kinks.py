@@ -140,9 +140,13 @@ def test_refrigeration_walks_the_source_and_spans_the_utility_targets() -> None:
         float(direct.cold_utility_target), rel=1e-9
     )
     assert refrigeration.is_refrigeration is True
+    # Refrigeration takes the coldest share, so its loads count from the cold
+    # end up: the end of the steep cold tail (0.1 % of the cooling) is the
+    # logical load, where the profile flattens walking up (review finding 31).
     temperatures = [vertex.temperature.value for vertex in refrigeration.vertices]
-    assert temperatures == sorted(temperatures, reverse=True)
-    assert [round(f, 3) for f in refrigeration.logical_load_fractions] == [0.999, 1.0]
+    assert temperatures == sorted(temperatures)
+    assert refrigeration.vertices[0].kind is HprLoadKinkKind.FLATTENS
+    assert [round(f, 3) for f in refrigeration.logical_load_fractions] == [0.001, 1.0]
 
 
 @pytest.mark.parametrize(

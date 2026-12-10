@@ -8,7 +8,10 @@ import numpy as np
 import pytest
 
 import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
-from OpenPinch.contracts.hpr import HPRBackendResult, HPRThermoArtifacts
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HPRBackendResult,
+    HPRThermoArtifacts,
+)
 from OpenPinch.domain.stream_collection import StreamCollection
 from OpenPinch.domain.value import Value
 from OpenPinch.optimisation.models import OptimisationCandidate

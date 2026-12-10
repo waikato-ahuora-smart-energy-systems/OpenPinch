@@ -82,8 +82,10 @@ pump serves as much of its target as pays, unless ``HPR_ENFORCE_HEATING_DUTY``
 is set: then heating it leaves unserved is penalised as a refrigerator's
 unserved cooling is.
 
-Ambient air is a free heat source for heat pumps and a free heat sink for
-refrigeration unless ``HPR_AMBIENT_AIR_ENABLED`` is ``False``. Heat a heat
+Ambient air supplies heat for free to heat pumps and takes heat from
+refrigeration at the cooling water price (heat rejected to air ends at
+ambient, so it is charged as cooling water is), unless
+``HPR_AMBIENT_AIR_ENABLED`` is ``False``. Heat a heat
 pump's condensers reject to air is heat the process could not use, so a
 vapour-compression heat pump is penalised for it.
 
@@ -205,7 +207,9 @@ heating capacity: the evaporating latent heat times the saturated vapour
 density, in kJ/m3. The verdict is the first of these that applies:
 
 1. ``above critical``: the condensing level is within ``HPR_DT_CONT`` of the
-   critical temperature. The vapour-compression model is subcritical only.
+   critical temperature. A CoolProp stage may still run transcritical when
+   the search sets it there (see above); the screen keeps to fluids that
+   condense below their critical point.
 2. ``below triple point``: the evaporating level is below the fluid's minimum
    temperature in CoolProp.
 3. ``over ratio limit``: the pressure ratio is above
@@ -312,9 +316,15 @@ the Grand Composite Curve and net-load profiles.
 Simulated-cycle integration accounting ranks targets by annualized cost:
 electricity, external heating, cooling water and default refrigeration, the
 heat pump's installed capital, and the installed capital of the default
-utilities the design still needs. Heat-pump capital scales with heating capacity to the power 0.7, with
-the number of compression stages and with the delivery temperature above
-75 °C; its defaults are fitted to the IEA HPT Project 68 cost data. Heat pumps
+utilities the design still needs. The costs cover the whole process at every
+load fraction: a heat pump targets the coldest share of the heating, and the
+heating outside it is priced as hot utility, so a target's costs compare
+across load fractions and tend to the plain target's as the load falls. A
+target's ``utility_cost`` ($/h) includes the machine's electricity at the HPR
+electricity price, as a network's does. Heat-pump capital is priced
+from the machine's components: compressors on suction volume flow, their
+motors on shaft power and plate exchangers on area, after Ommen et al. (2015),
+installed at 4.16 times the purchased cost. Heat pumps
 do not always pay, particularly at high lift. Multiperiod summaries weight
 operating quantities and size shared equipment, and the default-utility
 capacity, against the governing period rather than averaging away the peak

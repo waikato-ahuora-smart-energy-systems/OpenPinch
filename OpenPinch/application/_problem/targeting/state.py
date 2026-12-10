@@ -12,7 +12,13 @@ from ....domain.zone import Zone
 from ..arguments import split_runtime_and_configuration_options
 from .catalog import require_available
 from .execution import resolve_runtime_period_options, walk_zone_tree
-from .provenance import resolve_target_selection, stamp_targets
+from .provenance import (
+    BUILDS_ON_BASE_TARGET,
+    resolve_target_selection,
+    restore_base_target,
+    retain_base_target,
+    stamp_targets,
+)
 
 
 @dataclass(frozen=True)
@@ -121,6 +127,7 @@ def invalidate_analysis(problem) -> None:
     problem._last_target_run_spec = None
     problem._utility_placement_result = None
     problem._retained_hpr_targets = {}
+    problem._retained_base_targets = {}
 
 
 def target_transaction(method):
@@ -155,6 +162,14 @@ def target_transaction(method):
         require_available("target." + surface)
         context = AnalysisExecutionContext.prepare(problem, kwargs)
         isolated = context.problem
+        if kwargs.get("base_target") is not None and surface in BUILDS_ON_BASE_TARGET:
+            restore_base_target(
+                isolated,
+                kwargs["base_target"],
+                zone=kwargs.get("zone"),
+                period_id=kwargs.get("period_id"),
+                options=kwargs.get("options"),
+            )
         previous = {
             id(target): target
             for zone in (
@@ -216,9 +231,10 @@ def target_transaction(method):
             problem._period_states[context.period_id] = retained
         # The last all-periods results stay published beside this run; only an
         # input change (invalidate_analysis) discards them.
-        from ...hpr_selection import retain_hpr_target
+        from ...workflows.hpr_selection import retain_hpr_target
 
         retain_hpr_target(problem, detached)
+        retain_base_target(problem, result)
         return detached
 
     return execute

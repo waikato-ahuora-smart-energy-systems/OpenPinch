@@ -306,9 +306,15 @@ def test_value_mapping_and_dimensionless_fallback_paths():
     assert dimensionless.unit == "kW"
     assert dimensionless.value == pytest.approx(5.0)
 
-    same_dimensionality = Value(Value(5.0, "delta_degC"), unit="degC")
-    assert same_dimensionality.unit == "degC"
-    assert same_dimensionality.value == pytest.approx(5.0)
+    # A temperature difference is not a temperature: 5 K of difference is
+    # not 5 degC (review finding 73, G-CORE-9; it gave 100 degC for
+    # 100 delta_degC and 117.78 degC for 212 delta_degF). The reverse, an
+    # offset temperature taken as a difference, still converts.
+    with pytest.raises(Exception, match="Cannot convert"):
+        Value(Value(5.0, "delta_degC"), unit="degC")
+    with pytest.raises(Exception, match="Cannot convert"):
+        Value({"value": 212.0, "unit": "delta_degF"}, "degC")
+    assert Value(Value(5.0, "degC"), unit="delta_degC").value == pytest.approx(5.0)
 
     with pytest.raises(Exception):
         Value(Value(5.0, "kW"), unit="degC")
@@ -493,3 +499,16 @@ def test_unit_text_is_formatted_once_per_unit():
         side_effect=AssertionError("unit text formatted again"),
     ):
         assert second.unit == "kW/m^2"
+
+
+def test_a_missing_period_value_serialises_as_null():
+    # Review finding 73 (G-CORE-11): a scalar NaN wrote null but a period
+    # one wrote a bare NaN, which strict JSON refuses.
+    import json
+
+    value = Value({"values": [1.0, float("nan")], "unit": "kW"})
+
+    text = json.dumps(value.to_dict(), allow_nan=False)
+    assert json.loads(text)["values"] == [1.0, None]
+    restored = Value.from_dict(json.loads(text)).period_values
+    assert restored[0] == pytest.approx(1.0) and np.isnan(restored[1])

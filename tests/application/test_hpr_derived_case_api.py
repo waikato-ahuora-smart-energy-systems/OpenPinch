@@ -7,6 +7,15 @@ from hypothesis import strategies as st
 from OpenPinch import PinchProblem
 from tests.application.test_hpr_residual_workflow import solved_hpr as _solved_hpr
 
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = [
+    pytest.mark.heat_at_electricity_price,
+    # Carnot designs that lift further than HPR_MAX_CARNOT_LIFT (140 K).
+    pytest.mark.carnot_lift_unlimited,
+]
+
+
 solved_hpr = _solved_hpr
 
 
@@ -191,7 +200,7 @@ def test_ordinary_placement_finalizes_exact_period_and_scope(zone):
 
 
 def test_finalization_failure_is_atomic(solved_hpr, monkeypatch):
-    from OpenPinch.application import utility_placement
+    from OpenPinch.application.workflows import utility_placement
 
     problem, hp, _ = solved_hpr
     before = problem.results.model_dump_json()
@@ -317,8 +326,8 @@ def test_residual_shortcut_never_retargets_process_or_hpr(solved_hpr, monkeypatc
         isothermal=2,
         options={"iteration_limit": 1, "evaluation_limit": 25},
     )
-    monkeypatch.setattr(accessor._TargetAccessor, "direct_heat_integration", unexpected)
-    monkeypatch.setattr(accessor._TargetAccessor, "utility_placement", unexpected)
+    monkeypatch.setattr(accessor.TargetAccessor, "direct_heat_integration", unexpected)
+    monkeypatch.setattr(accessor.TargetAccessor, "utility_placement", unexpected)
     assert not optimized.summary_frame().empty
     assert optimized.plot.grand_composite_curve().data
     assert optimized.period_results

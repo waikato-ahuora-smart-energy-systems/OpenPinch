@@ -332,3 +332,31 @@ def test_get_problem_from_csv_reads_heat_capacity_flowrate_column(tmp_path: Path
     stream = out["streams"][0]
     assert stream["heat_capacity_flowrate"] == {"value": 2.0, "unit": "kW/K"}
     assert "heat_flow" not in stream
+
+
+def test_a_csv_units_row_may_carry_text_under_its_text_columns(tmp_path: Path):
+    # A "-" under zone, name or type in the units row was refused, with a
+    # message that blamed the first data row; the same table as a workbook
+    # loads (review finding 59, G-APP/s15_more_input.py).
+    streams_csv = tmp_path / "streams.csv"
+    utilities_csv = tmp_path / "utilities.csv"
+    pd.DataFrame(
+        [
+            ["zone", "name", "t_supply", "t_target", "heat_flow", "dt_cont", "htc"],
+            ["-", "-", "degC", "degC", "kW", "delta_degC", "kW/m^2/delta_degC"],
+            ["Plant", "H1", 250, 40, 315, 5, 1],
+            ["Plant", "C1", 20, 180, 320, 5, 1],
+        ]
+    ).to_csv(streams_csv, header=False, index=False)
+    pd.DataFrame(
+        [
+            ["name", "type", "t_supply", "t_target", "dt_cont", "price", "htc"],
+            ["-", "-", "degC", "degC", "delta_degC", "$/MWh", "kW/m^2/delta_degC"],
+            ["Steam", "Hot", 260, 259, 5, 30, 5],
+        ]
+    ).to_csv(utilities_csv, header=False, index=False)
+
+    out = get_problem_from_csv(streams_csv, utilities_csv, output_json=None)
+
+    assert [s["name"] for s in out["streams"]] == ["H1", "C1"]
+    assert [u["name"] for u in out["utilities"]] == ["Steam"]

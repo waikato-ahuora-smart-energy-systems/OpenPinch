@@ -7,8 +7,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from ....analysis.heat_transfer import compute_LMTD_from_dts
-from ....domain._heat_exchanger.area import HeatExchangerAreaSlice
 from ....domain.configuration import DUTY_RTOL, tol
+from ....domain.heat_exchanger_area import HeatExchangerAreaSlice
 from .arrays import PreparedSolverArrays
 
 
@@ -229,6 +229,27 @@ def branch_profile(
         duties=np.asarray(profile.duties, dtype=float) * fraction,
         heat_capacity_flowrates=np.asarray(profile.heat_capacity_flowrates, dtype=float)
         * fraction,
+        heat_transfer_coefficients=profile.heat_transfer_coefficients,
+        prices=profile.prices,
+        temperature_contributions=profile.temperature_contributions,
+    )
+
+
+def moved_profile(
+    profile: PiecewiseThermalProfile, shift: float, scale: float
+) -> PiecewiseThermalProfile:
+    """``profile`` moved as a whole: its temperatures ``shift`` K higher and
+    its duties and heat capacity flowrates times ``scale``, its shape kept
+    (a free stream, ``models/_stagewise/free_streams.py``)."""
+    if shift == 0.0 and scale == 1.0:
+        return profile
+    return PiecewiseThermalProfile(
+        identities=profile.identities,
+        temperatures_in=np.asarray(profile.temperatures_in, dtype=float) + shift,
+        temperatures_out=np.asarray(profile.temperatures_out, dtype=float) + shift,
+        duties=np.asarray(profile.duties, dtype=float) * scale,
+        heat_capacity_flowrates=np.asarray(profile.heat_capacity_flowrates, dtype=float)
+        * scale,
         heat_transfer_coefficients=profile.heat_transfer_coefficients,
         prices=profile.prices,
         temperature_contributions=profile.temperature_contributions,

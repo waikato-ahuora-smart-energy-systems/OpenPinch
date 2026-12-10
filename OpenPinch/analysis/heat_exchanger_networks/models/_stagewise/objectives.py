@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from ....heat_transfer import chen_lmtd
 from ...indexing import build_index_grid
 from .._base import approach as _approach
 from .._base import piecewise as _piecewise
+from . import heat_pump_block as _heat_pumps
 from . import site_utilities as _site
 from . import staged_utilities as _staged
 
@@ -227,9 +229,7 @@ def _chen_mean(delta_1, delta_2):
     measurable. Smoothing the base instead squares values of up to about
     1e12 K^6, beyond what Couenne's bound tightening resolves.
     """
-    delta_1 = _smooth_positive(delta_1)
-    delta_2 = _smooth_positive(delta_2)
-    return (delta_1 * delta_2 * (delta_1 + delta_2) / 2 + 1e-3) ** (1 / 3)
+    return chen_lmtd(_smooth_positive(delta_1), _smooth_positive(delta_2))
 
 
 def _smooth_positive(delta):
@@ -371,6 +371,7 @@ def _set_source_total_cost_objective(owner) -> None:
         owner.m.Minimize(
             owner.hu_cost_total
             + owner.cu_cost_total
+            + _heat_pumps.annual_cost(owner)
             + owner.utility_unit_cost_total
             + sum(
                 owner.recovery_unit_cost[k][j]
@@ -389,6 +390,7 @@ def _set_source_total_cost_objective(owner) -> None:
         owner.m.Minimize(
             owner.hu_cost_total
             + owner.cu_cost_total
+            + _heat_pumps.annual_cost(owner)
             + sum(
                 owner.recovery_area_cost_filtered[k][j]
                 for k in range(owner.S)
@@ -591,7 +593,11 @@ def _set_multiperiod_total_cost_objective(owner) -> None:
         + owner.hu_area_cost_total
         + owner.cu_area_cost_total,
     )
-    owner.m.Minimize(owner.capital_cost_total + owner.weighted_operating_cost)
+    owner.m.Minimize(
+        owner.capital_cost_total
+        + owner.weighted_operating_cost
+        + _heat_pumps.annual_cost(owner)
+    )
 
 
 def _staged_unit_cost(owner):

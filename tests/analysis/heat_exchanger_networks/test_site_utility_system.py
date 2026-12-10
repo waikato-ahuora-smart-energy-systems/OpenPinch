@@ -142,12 +142,10 @@ def test_a_network_is_priced_by_the_site_balance_of_its_own_duties():
         SiteUtilitySystem,
         priced_by_site_balance,
     )
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
     from OpenPinch.domain.enums import HeatExchangerKind, StreamID
     from OpenPinch.domain.heat_exchanger import HeatExchanger
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def unit(kind, source, sink, duty):
         heater = kind is HeatExchangerKind.HOT_UTILITY

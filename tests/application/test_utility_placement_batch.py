@@ -9,7 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from OpenPinch import PinchWorkspace
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 
 
 def test_workspace_batch_mirrors_placement_and_preserves_active_case(
@@ -28,7 +28,7 @@ def test_workspace_batch_mirrors_placement_and_preserves_active_case(
             raise RuntimeError("case failure")
         return self._problem.project_name
 
-    monkeypatch.setattr(_TargetAccessor, "utility_placement", fake)
+    monkeypatch.setattr(TargetAccessor, "utility_placement", fake)
     batch = workspace.cases(("baseline", "scenario")).target.utility_placement(
         isothermal=2
     )
@@ -46,7 +46,7 @@ def test_workspace_batch_all_periods_uses_shared_placement_surface(monkeypatch) 
         seen.append(kwargs)
         return tuple(self._problem.period_ids)
 
-    monkeypatch.setattr(_TargetAccessor, "utility_placement", fake)
+    monkeypatch.setattr(TargetAccessor, "utility_placement", fake)
     batch = workspace.cases(("baseline",)).target.all_periods.utility_placement(
         isothermal=2
     )
@@ -69,7 +69,7 @@ def test_workspace_batch_forwards_maximum_duties_unchanged(monkeypatch) -> None:
         seen.append(kwargs)
         return self._problem.project_name
 
-    monkeypatch.setattr(_TargetAccessor, "utility_placement", fake)
+    monkeypatch.setattr(TargetAccessor, "utility_placement", fake)
     batch = workspace.cases(("baseline",)).target.all_periods.utility_placement(
         isothermal=2,
         maximum_duties=maximum_duties,
@@ -97,7 +97,7 @@ def test_workspace_batch_preserves_generated_case_order(order) -> None:
     }
 
     with patch.object(
-        _TargetAccessor,
+        TargetAccessor,
         "utility_placement",
         lambda self, **_kwargs: self._problem.project_name,
     ):
@@ -115,14 +115,14 @@ def test_all_period_placement_preserves_canonical_period_order(period_ids) -> No
     problem = SimpleNamespace(
         period_ids={period_id: index for index, period_id in enumerate(period_ids)}
     )
-    target = _TargetAccessor(problem)
+    target = TargetAccessor(problem)
     seen = {}
 
     def fake(self, **kwargs):
         seen.update(kwargs)
         return kwargs["period_ids"]
 
-    with patch.object(_TargetAccessor, "utility_placement", fake):
+    with patch.object(TargetAccessor, "utility_placement", fake):
         result = target.all_periods.utility_placement(isothermal=2)
 
     assert result == tuple(period_ids)

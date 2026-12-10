@@ -6,7 +6,7 @@ import warnings
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, overload
 
 from pydantic import ValidationError
 
@@ -55,11 +55,6 @@ from ....domain.enums import (
 )
 from ....domain.progress import scope as progress_scope
 from ....domain.targets import BaseTargetModel
-from ...hpr_fluid_set_runs import (
-    is_screened,
-    plan_fluid_set_runs,
-    run_fluid_sets,
-)
 from ...targeting import (
     area_cost_targeting_service,
     direct_heat_integration_service,
@@ -73,12 +68,18 @@ from ...targeting import (
     indirect_refrigeration_service,
     power_cogeneration_service,
 )
+from ...workflows.hpr_fluid_set_runs import (
+    is_screened,
+    plan_fluid_set_runs,
+    run_fluid_sets,
+)
 from ..arguments import (
     split_runtime_and_configuration_options,
     temporary_zone_configuration,
 )
 from ..targeting.catalog import install_catalog_forwarders, require_available
 from ..targeting.provenance import (
+    canonical_json,
     resolve_hpr_residual_case,
     resolve_target_selection,
     validate_base_target,
@@ -92,6 +93,7 @@ from ..targeting.state import (
 
 if TYPE_CHECKING:
     from ....contracts.heat_recovery_dt_min import HeatRecoveryDtMinResult
+    from ....contracts.hpr_fluid_set_runs import HprFluidSetRunsResult
     from ....contracts.hpr_load_kinks import HprLoadKinksResult
     from ....contracts.hpr_refrigerant_screen import HprRefrigerantScreenResult
     from ....domain.zone import Zone
@@ -196,6 +198,56 @@ def _warn_of_idle_levels(target) -> None:
         )
 
 
+def _warn_of_exhausted_budget(target, evaluations) -> None:
+    """Warn when the search stopped at its evaluation budget: the design may
+    be well short of the best in the search space (review finding 27)."""
+    details = getattr(target, "hpr_details", None)
+    if not getattr(details, "search_budget_exhausted", False):
+        return
+    budget = "its" if evaluations is None else f"its {int(evaluations)}"
+    warnings.warn(
+        f"the heat pump search stopped at {budget} evaluation budget, so its "
+        "design may be short of the best in the search space; raise "
+        "maximum_evaluations to search further.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
+def _warn_of_reject_below_ambient(target) -> None:
+    """Warn when a refrigerator's reject to ambient lands on a utility below
+    ambient (review finding 75, G-HPT-12).
+
+    The heat a refrigeration target's condensers cannot give the process is
+    left to the cold utilities as rejection to ambient. With no cold
+    utility at ambient (one starting within ``HPR_DT_ENV_CONT`` of the
+    ambient temperature or above it), it lands on the utilities below
+    ambient the machine was meant to relieve.
+    """
+    load = getattr(target, "hpr_load", None)
+    if load is None or getattr(load, "mode", None) != "refrigeration":
+        return
+    reject = float(getattr(target, "hpr_ambient_cold", 0.0) or 0.0)
+    if reject <= 1e-6 * max(1.0, float(load.cycle_heating)):
+        return
+    config = target.config
+    ambient = float(config.environment.temperature) - float(config.hpr.dt_env_cont)
+    idx = int(getattr(target, "period_idx", None) or 0)
+    utilities = list(target.cold_utilities)
+    if any(float(u.supply_temperature[idx]) >= ambient for u in utilities):
+        return
+    names = ", ".join(u.name for u in utilities if float(u.heat_flow[idx]) > 0.0)
+    warnings.warn(
+        f"the refrigeration target rejects {reject:.4g} {load.heat_flow_unit} "
+        "to ambient, but the case has no cold utility at ambient: it lands on "
+        f"{names or 'the cold utilities'}, below ambient, which the machine "
+        "was meant to relieve. Add an ambient cold utility (cooling water or "
+        "air).",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
 def _warn_of_unserved_cooling(target) -> None:
     """Warn when a Carnot refrigeration target serves part of its duty.
 
@@ -230,6 +282,79 @@ def _legacy_load(load_fraction, load_duty, period_loads):
     return HprLoad(fraction=load_fraction, duty=load_duty, period_loads=period_loads)
 
 
+# Each flat heat pump argument: the typed argument and field that hold it.
+_FLAT_HPR_FIELDS = {
+    "load_fraction": ("load", "fraction"),
+    "load_duty": ("load", "duty"),
+    "period_loads": ("load", "period_loads"),
+    "condensers": ("levels", "condensers"),
+    "evaporators": ("levels", "evaporators"),
+    "minimum_approach_temperature": ("levels", "minimum_approach_temperature"),
+    "maximum_restarts": ("search", "restarts"),
+    "maximum_iterations": ("search", "iterations"),
+    "maximum_evaluations": ("search", "evaluations"),
+}
+
+
+def _hpr_models(
+    load,
+    levels,
+    search,
+    *,
+    load_fraction,
+    load_duty,
+    period_loads,
+    condensers,
+    evaporators,
+    minimum_approach_temperature,
+    maximum_restarts,
+    maximum_iterations,
+    maximum_evaluations,
+):
+    """A named method's load, levels and search: each typed one (a model or a
+    mapping of its fields) as given, else built from its flat arguments.
+    A typed argument given with any of its flat ones raises ``ValueError``."""
+    flat = {
+        "load": {
+            "load_fraction": load_fraction,
+            "load_duty": load_duty,
+            "period_loads": period_loads,
+        },
+        "levels": {
+            "condensers": condensers,
+            "evaporators": evaporators,
+            "minimum_approach_temperature": minimum_approach_temperature,
+        },
+        "search": {
+            "maximum_restarts": maximum_restarts,
+            "maximum_iterations": maximum_iterations,
+            "maximum_evaluations": maximum_evaluations,
+        },
+    }
+    for name, typed in (("load", load), ("levels", levels), ("search", search)):
+        given = [key for key, value in flat[name].items() if value is not None]
+        if typed is not None and given:
+            raise ValueError(
+                f"Supply {name}, or {', '.join(given)}, not both: {name} "
+                f"holds {', '.join(flat[name])}."
+            )
+    if load is None:
+        load = _legacy_load(load_fraction, load_duty, period_loads)
+    if levels is None:
+        levels = HprLevels(
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+        )
+    if search is None:
+        search = HprSearchLimits(
+            restarts=maximum_restarts,
+            iterations=maximum_iterations,
+            evaluations=maximum_evaluations,
+        )
+    return load, levels, search
+
+
 def _legacy_hpr_arguments(request, topology, cycle_options, zone) -> dict[str, Any]:
     """A gateway request as its named method's keyword arguments."""
     load = request.load or None
@@ -262,13 +387,15 @@ def _legacy_hpr_arguments(request, topology, cycle_options, zone) -> dict[str, A
     return arguments
 
 
-class _AllPeriodsTargetAccessor:
+class AllPeriodsTargetAccessor:
     """Mirror supported target methods over canonical operating periods."""
 
-    def __init__(self, target: "_TargetAccessor") -> None:
+    def __init__(self, target: "TargetAccessor") -> None:
         self._target = target
 
-    def _run(self, method_name: str, *, workers: int, kwargs: dict[str, Any]):
+    def _run(
+        self, method_name: str, *, workers: int, kwargs: dict[str, Any]
+    ) -> dict[str, TargetOutput]:
         if kwargs.get("base_target") is not None:
             raise ValueError(
                 "all_periods cannot broadcast base_target; use per-period calls."
@@ -316,7 +443,10 @@ class _AllPeriodsTargetAccessor:
         zone=None,
         workers=1,
     ) -> dict[str, "HeatRecoveryDtMinResult"]:
-        from ...heat_recovery_dt_min import (
+        """``target.heat_recovery_dt_min`` for each operating period, by
+        ``period_id``: the minimum approach temperature at which ``zone``
+        recovers ``heat_recovery``. ``workers`` periods are solved at once."""
+        from ...workflows.heat_recovery_dt_min import (
             calculate_all_period_heat_recovery_dt_min,
         )
 
@@ -335,7 +465,10 @@ class _AllPeriodsTargetAccessor:
         steepening=2.0,
         workers=1,
     ) -> dict[str, "HprLoadKinksResult"]:
-        from ...hpr_load_kinks import calculate_all_period_hpr_load_kinks
+        """``target.hpr_load_kinks`` for each operating period, by ``period_id``:
+        the net load profile's kinks and the logical heat pump (or, with
+        ``is_refrigeration``, refrigeration) load fractions."""
+        from ...workflows.hpr_load_kinks import calculate_all_period_hpr_load_kinks
 
         return calculate_all_period_hpr_load_kinks(
             self._target._problem,
@@ -345,7 +478,7 @@ class _AllPeriodsTargetAccessor:
             workers=workers,
         )
 
-    def utility_placement(self, **kwargs):
+    def utility_placement(self, **kwargs) -> PinchProblem:
         """Optimize one shared placement over every canonical period."""
         if kwargs.get("base_target") is not None:
             raise ValueError(
@@ -359,7 +492,7 @@ class _AllPeriodsTargetAccessor:
 
 
 def _all_periods_forwarder(method_name: str):
-    def forward(self, *, workers: int = 1, **kwargs):
+    def forward(self, *, workers: int = 1, **kwargs) -> dict[str, TargetOutput]:
         return self._run(method_name, workers=workers, kwargs=kwargs)
 
     forward.__doc__ = (
@@ -371,12 +504,13 @@ def _all_periods_forwarder(method_name: str):
 
 
 install_catalog_forwarders(
-    _AllPeriodsTargetAccessor,
+    AllPeriodsTargetAccessor,
     surface="target",
     factory=_all_periods_forwarder,
     exclude=(
         "brayton_heat_pump",
         "brayton_refrigeration",
+        "cogeneration_models",
         "hpr_cycles",
         "hpr_performance_map",
         "hpr_refrigerant_screen",
@@ -384,15 +518,16 @@ install_catalog_forwarders(
 )
 
 
-class _TargetAccessor:
+class TargetAccessor:
     """Explicit, discoverable targeting workflows for one problem."""
 
     def __init__(self, problem: "PinchProblem") -> None:
         self._problem = problem
 
     @property
-    def all_periods(self) -> _AllPeriodsTargetAccessor:
-        return _AllPeriodsTargetAccessor(self)
+    def all_periods(self) -> AllPeriodsTargetAccessor:
+        """The same target methods run once per operating period, by ``period_id``."""
+        return AllPeriodsTargetAccessor(self)
 
     def hpr_performance_map(
         self,
@@ -404,10 +539,13 @@ class _TargetAccessor:
         basis = build_hpr_target_map_basis(target)
         if not isinstance(request, HprPerformanceMapRequest):
             raise TypeError("request must be an HprPerformanceMapRequest")
+        if "motor_efficiency" not in request.model_fields_set:
+            # A map made from a target reports the target's electric power.
+            request = request.model_copy(
+                update={"motor_efficiency": basis.motor_efficiency}
+            )
         result = generate_hpr_performance_map(basis, request)
         if target.provenance is not None:
-            from ..targeting.provenance import canonical_json
-
             provenance = target.provenance.model_copy(
                 update={
                     "method_id": "target.hpr_performance_map",
@@ -458,7 +596,10 @@ class _TargetAccessor:
         indirect_service=None,
         record_options: Mapping[str, Any] | None = None,
     ) -> BaseTargetModel:
-        from ...residual_utility import residual_basis, residual_utility_service
+        from ...workflows.residual_utility import (
+            residual_basis,
+            residual_utility_service,
+        )
 
         basis = residual_basis(self._problem)
         if basis is not None:
@@ -512,6 +653,14 @@ class _TargetAccessor:
         options: Mapping[str, Any] | None = None,
         base_target: BaseTargetModel | None = None,
     ) -> BaseTargetModel:
+        """Target direct heat integration of ``zone`` (default: the problem's root)
+        and, with ``include_subzones``, of each zone below it: the minimum hot and
+        cold utility, heat recovery, pinch and problem tables of its streams
+        exchanging heat directly. ``period_id`` picks one period of a multiperiod
+        problem (default: its first); ``options`` override configuration for this
+        call. With ``base_target`` (a heat pump target), it targets the residual
+        case that target leaves.
+        """
         if base_target is not None:
             residual = resolve_hpr_residual_case(
                 self._problem,
@@ -541,7 +690,7 @@ class _TargetAccessor:
         period_id=None,
     ) -> "HeatRecoveryDtMinResult":
         """Return the global dt_min corresponding to requested process recovery."""
-        from ...heat_recovery_dt_min import calculate_heat_recovery_dt_min
+        from ...workflows.heat_recovery_dt_min import calculate_heat_recovery_dt_min
 
         return calculate_heat_recovery_dt_min(
             self._problem,
@@ -568,7 +717,7 @@ class _TargetAccessor:
         ``T_evap`` and ``T_cond`` with ``topology`` and, for refrigeration,
         ``is_refrigeration=True``.
         """
-        from ...hpr_refrigerant_screen import calculate_hpr_refrigerant_screen
+        from ...workflows.hpr_refrigerant_screen import calculate_hpr_refrigerant_screen
 
         return calculate_hpr_refrigerant_screen(
             self._problem,
@@ -590,7 +739,7 @@ class _TargetAccessor:
         steepening=2.0,
     ) -> "HprLoadKinksResult":
         """Return the net load profile kinks and the logical HPR load fractions."""
-        from ...hpr_load_kinks import calculate_hpr_load_kinks
+        from ...workflows.hpr_load_kinks import calculate_hpr_load_kinks
 
         return calculate_hpr_load_kinks(
             self._problem,
@@ -648,7 +797,7 @@ class _TargetAccessor:
         base_target: BaseTargetModel | None = None,
     ) -> TargetOutput:
         """Run integration, or allocate utilities on an explicit frozen HPR basis."""
-        from ...residual_utility import residual_basis
+        from ...workflows.residual_utility import residual_basis
 
         if base_target is not None:
             residual = resolve_hpr_residual_case(
@@ -826,6 +975,19 @@ class _TargetAccessor:
     ):
         """Run ``surface`` once per fluid set the screened refrigerants propose."""
         arguments = {k: v for k, v in arguments.items() if k != "self"}
+        # Typed load, levels and search run as their flat arguments.
+        load, levels, search = _hpr_models(
+            arguments.pop("load"),
+            arguments.pop("levels"),
+            arguments.pop("search"),
+            **{key: arguments.pop(key) for key in _FLAT_HPR_FIELDS},
+        )
+        load = None if load is None else HprLoad.model_validate(load)
+        levels = HprLevels.model_validate(levels)
+        search = HprSearchLimits.model_validate(search)
+        for key, (model, field) in _FLAT_HPR_FIELDS.items():
+            source = {"load": load, "levels": levels, "search": search}[model]
+            arguments[key] = None if source is None else getattr(source, field)
         if arguments.get("mvr_fluids") is not None:
             raise ValueError(
                 "mvr_fluids names the vapour compression fluids, which the "
@@ -888,7 +1050,7 @@ class _TargetAccessor:
         period_id: str | None = None,
         options=None,
         request=None,
-    ):
+    ) -> BaseTargetModel | HprFluidSetRunsResult:
         """Target a heat pump or refrigeration cycle of any registered kind.
 
         ``cycle`` is a registered cycle id (``target.hpr_cycles``):
@@ -1011,6 +1173,8 @@ class _TargetAccessor:
         if spec.id == "carnot":
             _warn_of_idle_levels(target)
             _warn_of_unserved_cooling(target)
+        _warn_of_reject_below_ambient(target)
+        _warn_of_exhausted_budget(target, limits.evaluations)
         return target
 
     def _gateway_fluid_set_runs(self, spec, request, topology, cycle_options, zone):
@@ -1104,27 +1268,49 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+        load=None,
+        levels=None,
+        search=None,
+    ) -> BaseTargetModel:
+        """Target a heat pump of ideal (Carnot) cycles.
+
+        A shortcut for ``heat_pump_and_refrigeration("carnot", duty="heat_pump")``:
+        on the process, or on the utility system with ``is_utility_heat_pump``; a
+        cascade of cycles, or parallel ones with ``is_cascade_cycle=False``. It
+        serves ``load_fraction`` (``HPR_LOAD_FRACTION``, default 1.0) of the
+        available heating, or ``load_duty`` kW, or ``period_loads``, with
+        ``condensers`` and ``evaporators`` levels (``HPR_N_COND`` 3 and
+        ``HPR_N_EVAP`` 2 by default). ``maximum_*`` bound its search.
+        ``load`` (``HprLoad``), ``levels`` (``HprLevels``) and ``search``
+        (``HprSearchLimits``, for example ``HprSearchLimits.screening()``)
+        take the same as models or mappings, in place of their flat arguments.
+        """
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "carnot",
             duty="heat_pump",
             topology="cascade" if is_cascade_cycle else "parallel",
             placement="utility" if is_utility_heat_pump else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=CarnotCycleOptions(
                 compressor_efficiency=compressor_efficiency,
                 expander_efficiency=expander_efficiency,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,
@@ -1151,27 +1337,42 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+        load=None,
+        levels=None,
+        search=None,
+    ) -> BaseTargetModel:
+        """Target refrigeration of ideal (Carnot) cycles.
+
+        A shortcut for ``heat_pump_and_refrigeration("carnot",
+        duty="refrigeration")``, with the arguments of ``carnot_heat_pump``; the
+        load is a share of the cooling below ambient, taken from its cold end.
+        """
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "carnot",
             duty="refrigeration",
             topology="cascade" if is_cascade_cycle else "parallel",
             placement="utility" if is_utility_refrigeration else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=CarnotCycleOptions(
                 compressor_efficiency=compressor_efficiency,
                 expander_efficiency=expander_efficiency,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,
@@ -1204,7 +1405,21 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+        load=None,
+        levels=None,
+        search=None,
+    ) -> BaseTargetModel | HprFluidSetRunsResult:
+        """Target a heat pump of vapour-compression cycles.
+
+        A shortcut for ``heat_pump_and_refrigeration("vapour_compression",
+        duty="heat_pump")``: CoolProp (or ``simulation_backend="tespy"``) cycles of
+        ``refrigerants`` (``HPR_REFRIGERANTS``, default water and ammonia), a
+        cascade or, with ``is_cascade_cycle=False``, parallel, started from the
+        Carnot design unless ``initialize_from_carnot`` is False. Load and levels
+        are as for ``carnot_heat_pump`` (``HPR_N_COND`` 3, ``HPR_N_EVAP`` 2 by
+        default). A screen of several refrigerants returns an
+        ``HprFluidSetRunsResult``.
+        """
         if is_screened(refrigerants):
             return self._fluid_set_runs(
                 "vapour_compression_heat_pump",
@@ -1215,17 +1430,27 @@ class _TargetAccessor:
                 is_heat_pumping=True,
             )
         simulation_backend = normalize_hpr_simulation_backend(simulation_backend)
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "vapour_compression",
             duty="heat_pump",
             topology="cascade" if is_cascade_cycle else "parallel",
             placement="utility" if is_utility_heat_pump else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=VapourCompressionCycleOptions(
                 compressor_efficiency=compressor_efficiency,
                 expander_efficiency=expander_efficiency,
@@ -1236,11 +1461,7 @@ class _TargetAccessor:
                 compressor_model=compressor_model,
                 simulation_backend=simulation_backend,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,
@@ -1273,7 +1494,18 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+        load=None,
+        levels=None,
+        search=None,
+    ) -> BaseTargetModel | HprFluidSetRunsResult:
+        """Target vapour-compression refrigeration.
+
+        A shortcut for ``heat_pump_and_refrigeration("vapour_compression",
+        duty="refrigeration")``, with the arguments of
+        ``vapour_compression_heat_pump``; ``refrigerants`` defaults to
+        ``HPR_REFRIGERANTS``, and a screen of several returns an
+        ``HprFluidSetRunsResult``.
+        """
         if is_screened(refrigerants):
             return self._fluid_set_runs(
                 "vapour_compression_refrigeration",
@@ -1284,17 +1516,27 @@ class _TargetAccessor:
                 is_heat_pumping=False,
             )
         simulation_backend = normalize_hpr_simulation_backend(simulation_backend)
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "vapour_compression",
             duty="refrigeration",
             topology="cascade" if is_cascade_cycle else "parallel",
             placement="utility" if is_utility_refrigeration else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=VapourCompressionCycleOptions(
                 compressor_efficiency=compressor_efficiency,
                 expander_efficiency=expander_efficiency,
@@ -1305,11 +1547,7 @@ class _TargetAccessor:
                 compressor_model=compressor_model,
                 simulation_backend=simulation_backend,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,
@@ -1332,7 +1570,12 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+    ) -> BaseTargetModel:
+        """Target a heat pump of Brayton (gas) cycles: a shortcut for
+        ``heat_pump_and_refrigeration("brayton", duty="heat_pump")``. Under
+        development: it raises ``NotImplementedError`` until the Brayton solver
+        is complete.
+        """
         return self.heat_pump_and_refrigeration(
             "brayton",
             duty="heat_pump",
@@ -1370,7 +1613,12 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+    ) -> BaseTargetModel:
+        """Target refrigeration of Brayton (gas) cycles: a shortcut for
+        ``heat_pump_and_refrigeration("brayton", duty="refrigeration")``. Under
+        development: it raises ``NotImplementedError`` until the Brayton solver
+        is complete.
+        """
         return self.heat_pump_and_refrigeration(
             "brayton",
             duty="refrigeration",
@@ -1416,7 +1664,17 @@ class _TargetAccessor:
         maximum_restarts=None,
         maximum_iterations=None,
         maximum_evaluations=None,
-    ):
+        load=None,
+        levels=None,
+        search=None,
+    ) -> BaseTargetModel | HprFluidSetRunsResult:
+        """Target a heat pump with mechanical vapour recompression stages.
+
+        A shortcut for ``heat_pump_and_refrigeration("mvr")``: closed cycles of
+        ``refrigerants`` lift heat to the MVR stages of ``mvr_fluids``, with load
+        and levels as for ``carnot_heat_pump``. A screen of several refrigerants
+        returns an ``HprFluidSetRunsResult``.
+        """
         if is_screened(refrigerants):
             return self._fluid_set_runs(
                 "mvr_heat_pump",
@@ -1424,15 +1682,25 @@ class _TargetAccessor:
                 methods=cycle_spec("mvr").screening_methods["cascade"],
                 is_heat_pumping=True,
             )
+        load, levels, search = _hpr_models(
+            load,
+            levels,
+            search,
+            load_fraction=load_fraction,
+            load_duty=load_duty,
+            period_loads=period_loads,
+            condensers=condensers,
+            evaporators=evaporators,
+            minimum_approach_temperature=minimum_approach_temperature,
+            maximum_restarts=maximum_restarts,
+            maximum_iterations=maximum_iterations,
+            maximum_evaluations=maximum_evaluations,
+        )
         return self.heat_pump_and_refrigeration(
             "mvr",
             placement="utility" if is_utility_heat_pump else "process",
-            load=_legacy_load(load_fraction, load_duty, period_loads),
-            levels=HprLevels(
-                condensers=condensers,
-                evaporators=evaporators,
-                minimum_approach_temperature=minimum_approach_temperature,
-            ),
+            load=load,
+            levels=levels,
             cycle_options=MvrCycleOptions(
                 refrigerants=refrigerants,
                 mvr_fluids=mvr_fluids,
@@ -1442,11 +1710,7 @@ class _TargetAccessor:
                 mvr_stages=mvr_stages,
                 motor_efficiency=motor_efficiency,
             ),
-            search=HprSearchLimits(
-                restarts=maximum_restarts,
-                iterations=maximum_iterations,
-                evaluations=maximum_evaluations,
-            ),
+            search=search,
             zone=zone,
             include_subzones=include_subzones,
             period_id=period_id,
@@ -1522,7 +1786,7 @@ class _TargetAccessor:
         load_fraction=None,
         maximum_restarts=None,
         maximum_iterations=None,
-    ):
+    ) -> BaseTargetModel:
         """Target an organic Rankine cycle on the surplus below the pinch.
 
         Parallel ORC units (``stages``, default 1) take heat from the
@@ -1532,6 +1796,13 @@ class _TargetAccessor:
         minimises the total annual cost change: annualised ORC capital, less
         the value of the power, plus the change in cooling. Hot utility is
         unchanged. Returns ``None`` when there is no surplus below the pinch.
+
+        On a multiperiod problem with ``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED``
+        one machine serves every period: each unit evaporates at one
+        temperature and is sized to its peak duty. The target for
+        ``period_id`` reports that period's operation of it, the installed
+        capital, and the year's cost (power and cooling weighted by the
+        period weights). Otherwise each period is a machine of its own.
         """
         return self._orc(
             surface="carnot_orc",
@@ -1572,7 +1843,7 @@ class _TargetAccessor:
         load_fraction=None,
         maximum_restarts=None,
         maximum_iterations=None,
-    ):
+    ) -> BaseTargetModel:
         """Target a simulated (CoolProp) ORC on the surplus below the pinch.
 
         Like :meth:`carnot_orc`, but each unit is a subcritical Rankine cycle
@@ -1581,6 +1852,11 @@ class _TargetAccessor:
         Each of ``fluids`` (default ``ORC_FLUIDS``) is searched in turn, all
         units using it, starting from the Carnot design, and the cheapest is
         kept. Evaporation stays 5 K below the fluid's critical temperature.
+
+        With ``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED`` on a multiperiod
+        problem, one machine serves every period as for :meth:`carnot_orc`:
+        each unit's cycle (fluid, evaporating temperature, superheat) is fixed
+        and runs at part load where a period offers less.
         """
         return self._orc(
             surface="organic_rankine_cycle",
@@ -1620,7 +1896,13 @@ class _TargetAccessor:
         area_cost_exponent=None,
         discount_rate=None,
         service_life_years=None,
-    ):
+    ) -> BaseTargetModel:
+        """Target the heat exchanger area and capital cost of direct integration.
+
+        The keyword arguments override ``COSTING_*`` options for this call: the
+        utility price, annual operating hours, an exchanger's fixed and area cost
+        (coefficient and exponent), the discount rate and the service life.
+        """
         configuration = {}
         for key, value in (
             ("COSTING_UTILITY_PRICE", utility_price),
@@ -1688,29 +1970,45 @@ class _TargetAccessor:
         )
         return result
 
-    def cogeneration(self, **kwargs):
+    def cogeneration(self, **kwargs) -> BaseTargetModel:
+        """Target cogeneration from the utility system's steam levels with the
+        Medina-Flores et al. (2010) turbine model. Keywords: ``zone``,
+        ``include_subzones``, ``period_id``, ``options`` and ``base_target``.
+        """
         return self._cogeneration("cogeneration", TurbineModel.MEDINA_FLORES, **kwargs)
 
-    def sun_smith_cogeneration(self, **kwargs):
+    def sun_smith_cogeneration(self, **kwargs) -> BaseTargetModel:
+        """Target cogeneration with the Sun and Smith (2015) turbine model; keywords
+        as for ``cogeneration``. ``POWER_LOAD_FRACTION`` applies to this model only.
+        """
         return self._cogeneration(
             "sun_smith_cogeneration", TurbineModel.SUN_SMITH, **kwargs
         )
 
-    def varbanov_small_turbine_cogeneration(self, **kwargs):
+    def varbanov_small_turbine_cogeneration(self, **kwargs) -> BaseTargetModel:
+        """Target cogeneration with the Varbanov et al. (2004) correlation for
+        turbines up to 2 MW a stage; keywords as for ``cogeneration``.
+        """
         return self._cogeneration(
             "varbanov_small_turbine_cogeneration",
             TurbineModel.VARBANOV_SMALL,
             **kwargs,
         )
 
-    def varbanov_large_turbine_cogeneration(self, **kwargs):
+    def varbanov_large_turbine_cogeneration(self, **kwargs) -> BaseTargetModel:
+        """Target cogeneration with the Varbanov et al. (2004) correlation for
+        turbines above 2 MW a stage; keywords as for ``cogeneration``.
+        """
         return self._cogeneration(
             "varbanov_large_turbine_cogeneration",
             TurbineModel.VARBANOV_LARGE,
             **kwargs,
         )
 
-    def isentropic_cogeneration(self, *, efficiency, **kwargs):
+    def isentropic_cogeneration(self, *, efficiency, **kwargs) -> BaseTargetModel:
+        """Target cogeneration with turbines of a fixed isentropic ``efficiency``
+        (above 0, at most 1); other keywords as for ``cogeneration``.
+        """
         if not 0.0 < float(efficiency) <= 1.0:
             raise ValueError("efficiency must be greater than 0 and at most 1.")
         return self._cogeneration(
@@ -1719,6 +2017,23 @@ class _TargetAccessor:
             efficiency=efficiency,
             **kwargs,
         )
+
+    def cogeneration_models(
+        self, *, efficiency: float = 0.8, **kwargs
+    ) -> dict[str, BaseTargetModel]:
+        """Every turbine model's cogeneration target, by model: Medina-Flores
+        (``cogeneration``), Sun-Smith, Varbanov small and large, and
+        isentropic at ``efficiency``. The other keywords (``base_target``,
+        ``zone``, ``period_id``, ``options``) go to each, so every model runs
+        on the same base target. ``PinchProblem.compare`` tabulates them.
+        """
+        return {
+            "Medina-Flores": self.cogeneration(**kwargs),
+            "Sun-Smith": self.sun_smith_cogeneration(**kwargs),
+            "Varbanov small": self.varbanov_small_turbine_cogeneration(**kwargs),
+            "Varbanov large": self.varbanov_large_turbine_cogeneration(**kwargs),
+            "isentropic": self.isentropic_cogeneration(efficiency=efficiency, **kwargs),
+        }
 
     @target_transaction
     def exergy(
@@ -1729,7 +2044,12 @@ class _TargetAccessor:
         period_id=None,
         options=None,
         base_target=None,
-    ):
+    ) -> BaseTargetModel:
+        """Target the exergy of ``zone``'s streams and utilities, relative to
+        ``ENV_TEMPERATURE``: the exergy each side supplies and takes, and the
+        destruction of its heat recovery. With ``base_target``, on the case that
+        target leaves.
+        """
         runtime = dict(options or {})
         if base_target is not None:
             runtime["base_target_type"] = validate_base_target(
@@ -1764,7 +2084,12 @@ class _TargetAccessor:
         period_id=None,
         options=None,
         base_target=None,
-    ):
+    ) -> BaseTargetModel:
+        """Build the energy transfer diagram of ``zone``: each operation's grand
+        composite cascade on one temperature grid, stacked, with its heat surplus
+        and deficit table. The base target is Indirect Integration, else Direct
+        Integration, unless ``base_target`` picks one.
+        """
         runtime = dict(options or {})
         if base_target is not None:
             selected, period_id = resolve_target_selection(
@@ -1803,9 +2128,9 @@ class _TargetAccessor:
         maximum_duties=None,
         options=None,
         base_target: BaseTargetModel | None = None,
-    ):
+    ) -> PinchProblem:
         """Return a solved detached case containing the best utility set."""
-        from ...utility_placement import run_problem_utility_placement
+        from ...workflows.utility_placement import run_problem_utility_placement
 
         if base_target is not None:
             residual = resolve_hpr_residual_case(
@@ -1834,7 +2159,17 @@ class _TargetAccessor:
 class _TargetAccessorDescriptor:
     """Non-data descriptor exposing the explicit target accessor on instances."""
 
-    def __get__(self, obj: "PinchProblem | None", owner=None):
+    @overload
+    def __get__(
+        self, obj: None, owner: type | None = None
+    ) -> _TargetAccessorDescriptor: ...
+    @overload
+    def __get__(
+        self, obj: PinchProblem, owner: type | None = None
+    ) -> TargetAccessor: ...
+    def __get__(
+        self, obj: PinchProblem | None, owner: type | None = None
+    ) -> TargetAccessor | _TargetAccessorDescriptor:
         if obj is None:
             return self
-        return _TargetAccessor(obj)
+        return TargetAccessor(obj)

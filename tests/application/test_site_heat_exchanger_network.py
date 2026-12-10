@@ -23,6 +23,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
 )
 from OpenPinch.application.problem import PinchProblem
 from OpenPinch.domain.enums import HeatExchangerKind
+from tests.support.search import GREEDY_EVOLUTION
 
 D_TMIN = 10.0
 
@@ -130,7 +131,7 @@ def test_a_site_network_holds_each_processs_levels_and_matches_within_it():
     problem = _site()
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION
     )
     networks = [outcome.network for outcome in view.result.ranked_networks]
 
@@ -204,7 +205,7 @@ def test_a_multiperiod_site_network_holds_each_processs_levels_in_every_period()
     problem = _site(periods=True)
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION
     )
     networks = [outcome.network for outcome in view.result.ranked_networks]
 
@@ -236,7 +237,7 @@ def test_a_pooled_design_of_a_site_warns_that_processes_may_match(monkeypatch):
     from OpenPinch.application._problem.accessors import design
 
     monkeypatch.setattr(
-        design._DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
+        design.DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
     )
 
     with pytest.warns(UserWarning, match="total_site_heat_exchanger_network"):
@@ -247,7 +248,7 @@ def test_a_single_process_design_does_not_warn(monkeypatch, recwarn):
     from OpenPinch.application._problem.accessors import design
 
     monkeypatch.setattr(
-        design._DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
+        design.DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
     )
 
     _site(("Heating",)).design.heat_exchanger_network()
@@ -298,7 +299,7 @@ def test_a_site_network_is_costed_with_site_utility_accounting():
     problem = _steam_main_site()
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION
     )
     network = view.selected_network
 
@@ -338,7 +339,7 @@ def test_a_site_networks_own_cost_credits_steam_raised_on_a_main():
     network = (
         _steam_main_site()
         .design.total_site_heat_exchanger_network(
-            width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+            width=0, depth=1, options=GREEDY_EVOLUTION
         )
         .selected_network
     )
@@ -367,11 +368,17 @@ def test_each_process_is_designed_by_price_and_by_its_level_targets(monkeypatch)
         captured["pools"], captured["held"] = pools, level_held
         return ("seed",)
 
-    monkeypatch.setattr(design._DesignAccessor, "heat_exchanger_network", fake_design)
+    monkeypatch.setattr(design.DesignAccessor, "heat_exchanger_network", fake_design)
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "network_evolution",
         lambda self, seeds, **kwargs: seeds,
+    )
+    # The fake pools hold no networks to join and price.
+    monkeypatch.setattr(
+        design.DesignAccessor,
+        "_with_joined_networks",
+        lambda self, view, *args: view,
     )
     monkeypatch.setattr(
         "OpenPinch.analysis.heat_exchanger_networks.site.site_seeds", fake_seeds
@@ -408,13 +415,19 @@ def _fake_process_designs(monkeypatch, failing):
         return ("seed",)
 
     monkeypatch.setattr(
-        design._DesignAccessor, "heat_exchanger_network", heat_exchanger_network
+        design.DesignAccessor, "heat_exchanger_network", heat_exchanger_network
     )
     monkeypatch.setattr(site, "site_seeds", site_seeds)
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "network_evolution",
         lambda self, seeds, **kwargs: seeds,
+    )
+    # The fake pools hold no networks to join and price.
+    monkeypatch.setattr(
+        design.DesignAccessor,
+        "_with_joined_networks",
+        lambda self, view, *args: view,
     )
     return seeded
 
@@ -448,6 +461,28 @@ def test_a_process_whose_designs_both_fail_fails_the_site_design(monkeypatch):
     )
 
     with pytest.raises(RuntimeError, match="Heating by temperature failed"):
+        _site().design.total_site_heat_exchanger_network()
+
+
+def test_a_site_design_failure_names_the_process(monkeypatch):
+    # Review finding 52: chocolate_factory's site design raised the Tamper
+    # process's error, which names no process.
+    from OpenPinch.application._problem.accessors import design
+
+    def heat_exchanger_network(self, *, zone=None, options=None, **kwargs):
+        if zone == "Heating":
+            raise ValueError("Segmented exchanger slice has a non-positive gap.")
+        return SimpleNamespace(top=lambda n: [SimpleNamespace(network=zone)])
+
+    monkeypatch.setattr(
+        design.DesignAccessor, "heat_exchanger_network", heat_exchanger_network
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=r"process Heating failed by price and by temperature: "
+        r"Segmented exchanger slice has a non-positive gap\.",
+    ):
         _site().design.total_site_heat_exchanger_network()
 
 
@@ -500,7 +535,7 @@ def test_retrofit_of_a_site_network_mapping_matches_within_each_process():
 
     problem = _site()
     network = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION
     ).selected_network
     existing = {"recovery": [], "heaters": [], "coolers": []}
     for e in network.exchangers:
@@ -538,9 +573,7 @@ def test_a_stored_overdesign_margin_does_not_reach_the_process_designs(monkeypat
         seen.append(dict(options or {}))
         raise ValueError("stop after the first process design")
 
-    monkeypatch.setattr(
-        design._DesignAccessor, "heat_exchanger_network", process_design
-    )
+    monkeypatch.setattr(design.DesignAccessor, "heat_exchanger_network", process_design)
     source = _site().to_problem_json()
     source["options"] = dict(source.get("options") or {}) | {
         "HENS_OVERDESIGN_PERCENTAGE": 10.0
@@ -591,9 +624,16 @@ def test_the_level_held_seed_raises_steam_from_a_hot_streams_hottest_part():
     canonical stages put that match in stage 1, and staged coolers sit only
     between stages, so the seed's task needs an empty stage at each end;
     without one its first model was infeasible, and the site imported all
-    its LP."""
+    its LP. Held at its levels ("fixed"): relaxed, the default since review
+    finding 50, the site raises 45 kW of LP and imports none."""
     view = _main_site().design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1, "HENS_MAX_PARALLEL": 1}
+        width=0,
+        depth=1,
+        options={
+            "HENS_EVM_N_AD_BRANCHES": 1,
+            "HENS_MAX_PARALLEL": 1,
+            "HENS_SITE_LEVEL_HOLDS": "fixed",
+        },
     )
 
     balance = {
@@ -620,7 +660,7 @@ def test_a_credit_for_raised_steam_does_not_unbound_the_site():
     problem = PinchProblem(source=source)
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1, "HENS_MAX_PARALLEL": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION | {"HENS_MAX_PARALLEL": 1}
     )
 
     for row in view.selected_network.source_metadata["site_utility_balance"].balances:
@@ -630,11 +670,15 @@ def test_a_credit_for_raised_steam_does_not_unbound_the_site():
 
 @pytest.mark.solver
 @pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt")
-def test_a_credit_on_raised_steam_is_not_paid():
-    """Only net cooling is charged (user rule, 2026-11-27): the LP steam
-    Cooling raises and the site dumps ends at ambient and costs the cooling
-    water price, whatever its own price. At -200 $/MWh it was a credit that
-    made the site's operating cost negative; it is now positive."""
+def test_a_credit_on_raised_steam_is_paid_on_its_export():
+    """Steam raised for export earns its price, a neighbour being taken to
+    buy it (user, 2026-12-08; row 10.3): at -200 $/MWh the LP steam Cooling
+    raises and the site exports is paid for, and only that steam (the site
+    never dumps more than it raises on the level). Under the rule of
+    2026-11-27 it cost the cooling water price and this test held the
+    site's operating cost positive. At these prices the site buys high
+    pressure steam at 40 $/MWh to free process heat for export at 200, so
+    its operating cost is the export credit less that import."""
     source = _site().to_problem_json()
     for utility in source["utilities"]:
         if utility["name"] == "LPG":
@@ -642,9 +686,20 @@ def test_a_credit_on_raised_steam_is_not_paid():
     problem = PinchProblem(source=source)
 
     view = problem.design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1, "HENS_MAX_PARALLEL": 1}
+        width=0, depth=1, options=GREEDY_EVOLUTION | {"HENS_MAX_PARALLEL": 1}
     )
 
     network = view.selected_network
-    assert network.summary_metrics["site_operating_cost"] > 0.0
-    assert network.utility_cost > 0.0
+    rows = {
+        row.level: row
+        for row in network.source_metadata["site_utility_balance"].balances
+    }
+    hours = problem.master_zone.config.costing.annual_op_time / 1000.0
+    exported = rows["LPG"].dump
+    assert exported > 0.0
+    assert exported <= rows["LPG"].generation + 1e-6
+    # Solver tolerance on the balance (1e-5 of a level's flow) times the
+    # 200 $/MWh credit over the year: 0.1 $/y.
+    assert network.summary_metrics["site_operating_cost"] == pytest.approx(
+        (40.0 * rows["HPS"].imported - 200.0 * exported) * hours, abs=1.0
+    )

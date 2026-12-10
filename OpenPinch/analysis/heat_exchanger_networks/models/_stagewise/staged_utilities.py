@@ -16,8 +16,9 @@ from __future__ import annotations
 
 from .._base import approach as _approach
 from .._base import area as _area
-from .._base import execution as _execution
 from .._base import piecewise as _piecewise
+from .._base import utility_axis as _utility_axis
+from .._base import values as _values
 
 
 def interior_boundaries(owner) -> range:
@@ -199,13 +200,20 @@ def _reachable(owner, side: str, s: int, u: int) -> bool:
     """Whether utility ``u`` can serve stream ``s`` in every period it runs.
 
     A stream that runs in no period (one absent from a pinch side) has no
-    staged unit. Segmentation is read from the solver arrays: the model's
-    own flags are set after the staged grids.
+    staged unit, and nor does a pair ``HENS_FORBIDDEN_MATCHES`` names, as at
+    the stream end (``_base/approach.py:utility_match_feasibility``).
+    Segmentation is read from the solver arrays: the model's own flags are
+    set after the staged grids.
     """
     stream_side = "cold" if side == "hot" else "hot"
+    forbidden = getattr(
+        owner, "forbidden_hu" if side == "hot" else "forbidden_cu", None
+    )
+    if forbidden is not None and forbidden[u][s]:
+        return False
     if _piecewise._solver_parent_is_segmented(
         owner, stream_side, s
-    ) or _piecewise._utility_is_segmented(owner, side, u):
+    ) or _utility_axis._utility_is_segmented(owner, side, u):
         return False
     periods = [
         n
@@ -506,7 +514,7 @@ def set_staged_initial_values(owner, source) -> None:
                     carried = bool(
                         staged_source and source_allowed and source_allowed[s][u][k]
                     )
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         flags[s][u][k],
                         owner._active_binary_value(
@@ -519,7 +527,7 @@ def set_staged_initial_values(owner, source) -> None:
                         source_n = min(
                             n, len(getattr(source, f"Q_{prefix}_by_period", [[]])) - 1
                         )
-                        _execution._set_value(
+                        _values._set_value(
                             owner,
                             duties[n][s][u][k],
                             owner._active_binary_value(
@@ -544,7 +552,7 @@ def set_staged_initial_values(owner, source) -> None:
                         )
                     )
                     source_n = min(n, len(source_grid) - 1)
-                    _execution._set_value(
+                    _values._set_value(
                         owner,
                         row[k],
                         owner._active_binary_value(source_grid[source_n][s][k]),

@@ -40,10 +40,10 @@ def heuristic_solver(pdm_solver: str) -> str:
 
 
 def configured_stage_solver(hens, option: str) -> str:
-    """Return a stage's configured solver, with SCIP for a missing default.
+    """Return a stage's configured solver, with MindtPy for a missing default.
 
-    ``option`` is the stage's ``HENS_SOLVER_*`` key; HiGHS and Couenne are
-    optional extras, so a default that is not installed falls back to SCIP.
+    ``option`` is the stage's ``HENS_SOLVER_*`` key; Couenne is an optional
+    extra, so a default that is not installed falls back to MindtPy.
     """
 
     field = CONFIG_FIELD_SPECS[option].config_path[1]
@@ -274,7 +274,7 @@ __all__ = [
 
 
 def stage_solver_options(hens, stage: str, solver: str) -> dict[str, Any]:
-    """A stage's options, unless its missing default fell back to SCIP."""
+    """A stage's options, unless its missing default fell back to MindtPy."""
 
     if solver != str(getattr(hens, f"solver_{stage}")):
         return {}

@@ -9,10 +9,7 @@ from OpenPinch.analysis.targeting.context import (
     format_selected_period_suffix,
 )
 from OpenPinch.contracts.common import ValueWithUnit
-from OpenPinch.domain._value.resolution import (
-    get_period_value,
-    get_scalar_value,
-)
+from OpenPinch.domain.value_resolution import get_period_value, get_scalar_value
 
 """Test cases for value resolution and period selection helpers."""
 

@@ -9,46 +9,48 @@ from pathlib import Path
 
 from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.analysis.heat_pumps.process_mvr import ProcessMVRComponent
-from OpenPinch.application._problem.accessors.component import _ComponentAccessor
+from OpenPinch.application._problem.accessors.component import ComponentAccessor
 from OpenPinch.application._problem.accessors.design import (
-    HeatExchangerNetworkDesignView,
-    _DesignAccessor,
+    DesignAccessor,
 )
 from OpenPinch.application._problem.accessors.target import (
-    _AllPeriodsTargetAccessor,
-    _TargetAccessor,
+    AllPeriodsTargetAccessor,
+    TargetAccessor,
+)
+from OpenPinch.application._problem.output.design_view import (
+    HeatExchangerNetworkDesignView,
 )
 from OpenPinch.application.workspace import (
+    CaseBatch,
+    CaseBatchAllPeriodsTargetAccessor,
+    CaseBatchDesignAccessor,
     CaseBatchResult,
-    _CaseBatch,
-    _CaseBatchAllPeriodsTargetAccessor,
-    _CaseBatchDesignAccessor,
-    _CaseBatchTargetAccessor,
+    CaseBatchTargetAccessor,
 )
-from OpenPinch.presentation.graphs.problem import _PlotAccessor
+from OpenPinch.presentation.graphs.problem import PlotAccessor
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "docs" / "_data" / "tutorial-coverage.csv"
 OWNERS = {
     "PinchProblem": (PinchProblem, "PinchProblem"),
     "PinchWorkspace": (PinchWorkspace, "PinchWorkspace"),
-    "Target": (_TargetAccessor, "problem.target"),
+    "Target": (TargetAccessor, "problem.target"),
     "All-period target": (
-        _AllPeriodsTargetAccessor,
+        AllPeriodsTargetAccessor,
         "problem.target.all_periods",
     ),
-    "Components": (_ComponentAccessor, "problem.components"),
-    "Design": (_DesignAccessor, "problem.design"),
+    "Components": (ComponentAccessor, "problem.components"),
+    "Design": (DesignAccessor, "problem.design"),
     "Design result": (HeatExchangerNetworkDesignView, "design_result"),
-    "Plot": (_PlotAccessor, "problem.plot"),
+    "Plot": (PlotAccessor, "problem.plot"),
     "Process MVR result": (ProcessMVRComponent, "mvr"),
-    "Case batch": (_CaseBatch, "batch"),
-    "Batch target": (_CaseBatchTargetAccessor, "batch.target"),
+    "Case batch": (CaseBatch, "batch"),
+    "Batch target": (CaseBatchTargetAccessor, "batch.target"),
     "Batch all-period target": (
-        _CaseBatchAllPeriodsTargetAccessor,
+        CaseBatchAllPeriodsTargetAccessor,
         "batch.target.all_periods",
     ),
-    "Batch design": (_CaseBatchDesignAccessor, "batch.design"),
+    "Batch design": (CaseBatchDesignAccessor, "batch.design"),
     "Batch result": (CaseBatchResult, "batch_result"),
 }
 
@@ -105,18 +107,6 @@ def test_manifest_exactly_matches_live_public_inventory() -> None:
         "problem.target.brayton_refrigeration",
         "batch.target.brayton_heat_pump",
         "batch.target.brayton_refrigeration",
-        "problem.target.carnot_orc",
-        "problem.target.all_periods.carnot_orc",
-        "batch.target.carnot_orc",
-        "batch.target.all_periods.carnot_orc",
-        "problem.target.organic_rankine_cycle",
-        "problem.target.all_periods.organic_rankine_cycle",
-        "batch.target.organic_rankine_cycle",
-        "batch.target.all_periods.organic_rankine_cycle",
-        "problem.plot.grand_composite_curve_with_orc",
-        "problem.plot.net_load_profiles_with_orc",
-        # A step of heat pump network design, which no notebook owns yet.
-        "PinchProblem.with_heat_pump_streams",
     }
     documented_replays = {
         row["operation"]
@@ -196,6 +186,49 @@ def test_committed_manifest_matches_generator_output() -> None:
     from scripts.generate_tutorial_coverage import render_manifest
 
     assert MANIFEST.read_text(encoding="utf-8") == render_manifest()
+
+
+OPTION_MANIFEST = ROOT / "docs" / "_data" / "tutorial-option-coverage.csv"
+
+
+def test_committed_option_manifest_matches_generator_output() -> None:
+    from scripts.generate_tutorial_coverage import render_option_manifest
+
+    assert OPTION_MANIFEST.read_text(encoding="utf-8") == render_option_manifest()
+
+
+def _option_rows() -> list[dict[str, str]]:
+    with OPTION_MANIFEST.open(newline="", encoding="utf-8") as stream:
+        return list(csv.DictReader(stream))
+
+
+def _code_source(notebook: str) -> str:
+    """A notebook's code cells, joined: Markdown mentions do not count."""
+    import json
+
+    path = ROOT / "OpenPinch" / "tutorials" / "notebooks" / notebook
+    cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
+    return "\n".join(
+        "".join(cell["source"]) for cell in cells if cell["cell_type"] == "code"
+    )
+
+
+def test_rtd_option_summary_matches_the_option_manifest() -> None:
+    summary = (ROOT / "docs" / "examples" / "tutorial-coverage-map.rst").read_text(
+        encoding="utf-8"
+    )
+    rows = _option_rows()
+    shown = sum(row["coverage_status"] == "demonstrated" for row in rows)
+
+    assert f"**{shown}/{len(rows)} key options are demonstrated**" in summary
+
+
+def test_a_demonstrated_option_is_in_its_notebooks_code() -> None:
+    operations = {row["operation"] for row in _rows()}
+    for row in _option_rows():
+        assert row["operation"] in operations, row
+        if row["coverage_status"] == "demonstrated":
+            assert row["source_text"] in _code_source(row["primary_tutorial"]), row
 
 
 def test_observation_operations_are_not_explicit_execution() -> None:

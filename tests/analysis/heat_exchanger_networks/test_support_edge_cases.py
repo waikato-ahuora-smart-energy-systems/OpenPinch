@@ -18,9 +18,7 @@ from OpenPinch.analysis.heat_exchanger_networks.context import (
 from OpenPinch.analysis.heat_exchanger_networks.errors import (
     WorkflowContractError,
 )
-from OpenPinch.analysis.heat_exchanger_networks.execution import (
-    fallbacks,
-)
+from OpenPinch.analysis.heat_exchanger_networks.execution import fallbacks
 from OpenPinch.analysis.heat_exchanger_networks.execution.fake_executor import (
     FakeSynthesisExecutor,
     _fake_network,
@@ -73,13 +71,13 @@ from OpenPinch.contracts.synthesis.task import (
     HeatExchangerNetworkSynthesisTask,
     HeatExchangerNetworkSynthesisTaskOutcome,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import (
     HeatExchangerKind,
     StreamID,
 )
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 
 def _task(
@@ -274,11 +272,30 @@ def test_export_ranking_and_result_summary_edge_paths(monkeypatch, tmp_path: Pat
             ),
         )
     )
+    # A multiperiod design exports without a period_id: the id only labels
+    # the manifest, which then names none (review finding 76, G-HENR-11).
     problem._results = SimpleNamespace(
-        design=SimpleNamespace(network=multiperiod_network)
+        design=SimpleNamespace(
+            network=multiperiod_network,
+            ranked_networks=(),
+            run_id="run-1",
+            manifest=None,
+            stage_count=None,
+            problem_id="problem-1",
+            workspace_variant=None,
+            task_id=None,
+            objective_values={},
+            period_id=None,
+        )
     )
-    with pytest.raises(ValueError, match="period_id is required"):
-        exports.export_heat_exchanger_network_synthesis_results(problem, tmp_path)
+    exported = exports.export_heat_exchanger_network_synthesis_results(
+        problem, tmp_path
+    )
+    assert exported.period_id is None
+    with pytest.raises(ValueError, match="unknown period_id"):
+        exports.export_heat_exchanger_network_synthesis_results(
+            problem, tmp_path, period_id="nope"
+        )
 
     design = SimpleNamespace(
         manifest=None,
@@ -573,6 +590,8 @@ def test_internal_problem_error_and_pdm_print_paths():
         side_required = True
         # Unsolved, so no fewest-units re-solve follows.
         mSuccess = 0
+        # A set stage count, so no re-solve with more stages either.
+        pinch_decomposition = SimpleNamespace(manual_stage_selection=(1, 1))
 
         def __init__(self):
             self.optimised = False
@@ -620,6 +639,8 @@ def test_pdm_amalgamated_case_keeps_an_unconverged_side_solve() -> None:
             side_required=True,
             # Unsolved, so no fewest-units re-solve follows.
             mSuccess=0,
+            # A set stage count, so no re-solve with more stages either.
+            pinch_decomposition=SimpleNamespace(manual_stage_selection=(1, 1)),
             optimise=lambda print_output=True: None,
             solver_run=backend.SolverRun(
                 name="couenne", termination_condition=termination

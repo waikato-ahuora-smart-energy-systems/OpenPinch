@@ -23,6 +23,12 @@ MULTIPERIOD = (
     / "tutorials/sample_cases/crude_preheat_train_multiperiod.json"
 )
 
+# A shared Carnot design is designed and operated (row 10.5) and is no heat
+# pump unless the year costs less with it: at the case's own heat price a
+# small search finds none worth its work, so heat is priced at electricity
+# (tests/conftest.py), as the shared vector, which never compared, ran.
+pytestmark = pytest.mark.heat_at_electricity_price
+
 
 def test_each_heat_pump_stream_carries_its_value_in_every_period():
     problem = PinchProblem(
@@ -30,7 +36,13 @@ def test_each_heat_pump_stream_carries_its_value_in_every_period():
         project_name="periods",
     )
     target = full_load_target(
-        problem, options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}
+        problem,
+        # Every period runs only without a turndown (row 10.5: a shared
+        # Carnot design runs each period within its machine or idles it).
+        options={
+            "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+            "HPR_TURNDOWN_DUTY": 0.0,
+        },
     )
     outputs = target.hpr_details.period_outputs
 

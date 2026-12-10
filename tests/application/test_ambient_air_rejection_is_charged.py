@@ -13,6 +13,10 @@ import pytest
 
 from OpenPinch import PinchProblem
 
+# A refrigerator rejecting to air lifts further than HPR_MAX_CARNOT_LIFT
+# (140 K); these check how that heat is charged.
+pytestmark = pytest.mark.carnot_lift_unlimited
+
 _SHORT = {"maximum_restarts": 0, "maximum_evaluations": 1}
 
 
@@ -55,13 +59,19 @@ def test_a_vapour_compression_target_pays_to_reject_heat_to_air():
             "COSTING_HPR_ELE_PRICE": 100.0,
             "COSTING_ANNUAL_OP_TIME": 8000.0,
             "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.025,
+            "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 0.3,
         },
         **_SHORT,
     )
 
     details = target.hpr_details
     assert details.Q_amb_cold > 1.0
-    electricity_and_air = details.w_net + 0.025 * details.Q_amb_cold
+    # The heating outside the 25 % target (562.5 of basic_pinch's 750 kW) is
+    # hot utility in every design and is priced too (review finding 29).
+    untargeted = 750.0 - target.hpr_load.selected
+    electricity_air_and_heat = (
+        details.w_net + 0.025 * details.Q_amb_cold + 0.3 * (details.Q_ext + untargeted)
+    )
     assert float(target.hpr_operating_cost.to("$/y").value) == pytest.approx(
-        electricity_and_air * 100.0 * 8000.0 / 1000.0, rel=1e-6
+        electricity_air_and_heat * 100.0 * 8000.0 / 1000.0, rel=1e-6
     )

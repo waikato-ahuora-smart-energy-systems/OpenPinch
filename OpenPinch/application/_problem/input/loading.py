@@ -13,7 +13,7 @@ from ....adapters.io.problem_sources import (
     load_external_problem_source,
 )
 from ....adapters.io.records import validate_stream_data, validate_utility_data
-from ....contracts.input import TargetInput
+from ....contracts.input import TargetInput, check_zone_tree_depth
 from .validation import build_validation_context
 
 if TYPE_CHECKING:
@@ -38,6 +38,7 @@ _PROBLEM_STATE_FIELDS = (
     "_period_result_states",
     "_utility_placement_result",
     "_retained_hpr_targets",
+    "_retained_base_targets",
 )
 
 
@@ -154,6 +155,8 @@ def replace_problem_inputs(
 
 def normalize_problem_mapping(input_data: JsonDict) -> JsonDict:
     """Return a defensive copy of one in-memory problem definition."""
+    # Before the copy, which recurses through the tree.
+    check_zone_tree_depth(input_data.get("zone_tree"))
     normalized = deepcopy(input_data)
     if isinstance(normalized.get("streams"), list):
         normalized["streams"] = validate_stream_data(normalized["streams"])
@@ -221,9 +224,19 @@ def find_zone_tree_node(
     zone_tree: dict[str, Any],
     zone_name: str,
 ) -> dict[str, Any]:
-    """Return one zone-tree node addressed by absolute or relative name."""
+    """Return one zone-tree node addressed by absolute or relative name.
+
+    The root's own name is matched whole before the address is split at
+    "/", so a root named for a project with a slash in it is found (review
+    finding 56).
+    """
     root_name = str(zone_tree.get("name") or "")
-    path_parts = [part.strip() for part in str(zone_name).split("/") if part.strip()]
+    address = str(zone_name).strip()
+    if root_name and address == root_name:
+        return zone_tree
+    if root_name and address.startswith(f"{root_name}/"):
+        address = address.removeprefix(f"{root_name}/")
+    path_parts = [part.strip() for part in address.split("/") if part.strip()]
     if not path_parts:
         raise ValueError("zone_name must identify a zone in the zone_tree.")
 

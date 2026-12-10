@@ -1,9 +1,8 @@
 """The site balance of fixed loads needs no synthesis solver.
 
 A site design that falls back to its joined process networks prices them
-with this balance. The design itself may have run on SCIP and Ipopt alone
-(the ``highs`` extra is optional), so the balance, a small linear
-programme, is solved with SciPy.
+with this balance, a small linear programme, solved with SciPy so that it
+needs no synthesis solver.
 """
 
 from __future__ import annotations
@@ -62,3 +61,188 @@ def test_the_balance_of_fixed_loads_is_solved_without_a_synthesis_solver(monkeyp
     assert balance.level("LPS").letdown_out == pytest.approx(15.0, abs=1e-7)
     assert balance.level("CW").dump == pytest.approx(15.0, abs=1e-7)
     assert balance.operating_cost == pytest.approx(75.0, abs=1e-5)
+
+
+def _credited_main() -> SiteUtilityLevels:
+    """A main whose steam is bought at 40 $/MWh and sold at 200."""
+    return SiteUtilityLevels(
+        levels=(
+            SiteUtilityLevel(
+                name="LPS",
+                kind="both",
+                t_high=(150.1,),
+                t_low=(150.0,),
+                import_price=(40.0,),
+                dump_price=(-200.0,),
+            ),
+        )
+    )
+
+
+def test_a_main_earns_its_credit_on_its_net_export_only():
+    # 10 kW used and 10 kW raised on one main export nothing: the credit is
+    # earned net per level (user, 2026-12-08). Bounded by the steam raised
+    # alone, the balance bought 10 kW to sell its own 10 kW for 160 $/MWh
+    # (Codex review of #708).
+    balance = balance_of_loads(_credited_main(), {"LPS": (10.0,)}, {"LPS": (10.0,)})
+
+    assert balance.level("LPS").dump == pytest.approx(0.0, abs=1e-7)
+    assert balance.level("LPS").imported == pytest.approx(0.0, abs=1e-7)
+    assert balance.operating_cost == pytest.approx(0.0, abs=1e-5)
+
+
+def test_a_site_model_reports_the_cheapest_net_balance_of_its_loads():
+    # The site model's own balance bounds a credited dump by the steam
+    # raised (its loads are variables there); the network reports the
+    # cheapest balance of its solved loads, which nets each level.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities import (
+        SiteUtilities,
+        priced_site_balance,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.site.utility_system import (
+        SiteBalancePeriod,
+    )
+
+    solved = SimpleNamespace(
+        site_utilities=SiteUtilities(
+            levels=_credited_main(), hot_levels=(0,), cold_levels=(0,)
+        ),
+        _site_balance_blocks={
+            0: SiteBalancePeriod(
+                period_idx=0,
+                use=(10.0,),
+                generation=(10.0,),
+                imports={0: 10.0},
+                dumps={0: 10.0},
+                flows={},
+                hot_cost=400.0,
+                cold_cost=-2000.0,
+            )
+        },
+    )
+
+    balance = priced_site_balance(solved)
+
+    assert balance.level("LPS").dump == pytest.approx(0.0, abs=1e-7)
+    assert balance.operating_cost == pytest.approx(0.0, abs=1e-5)
+
+
+def test_a_load_a_solver_tolerance_over_a_capped_import_is_still_priced():
+    # balance_misses accepts a level that closes to within 1e-5 of its
+    # flows; pricing the solved loads must too, or a valid network is
+    # dropped (Codex review of #708).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities import (
+        SiteUtilities,
+        priced_site_balance,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.site.utility_system import (
+        SiteBalancePeriod,
+    )
+
+    levels = SiteUtilityLevels(
+        levels=(
+            SiteUtilityLevel(
+                name="HPS",
+                kind="hot",
+                t_high=(250.1,),
+                t_low=(250.0,),
+                import_price=(40.0,),
+                import_capacity=(10.0,),
+            ),
+        )
+    )
+    solved = SimpleNamespace(
+        site_utilities=SiteUtilities(levels=levels, hot_levels=(0,), cold_levels=()),
+        _site_balance_blocks={
+            0: SiteBalancePeriod(
+                period_idx=0,
+                use=(10.000001,),
+                generation=(0.0,),
+                imports={0: 10.0},
+                dumps={},
+                flows={},
+                hot_cost=400.0,
+                cold_cost=0.0,
+            )
+        },
+    )
+
+    balance = priced_site_balance(solved)
+
+    assert balance.level("HPS").imported == pytest.approx(10.0, rel=1e-5)
+
+
+def test_a_period_without_an_import_cap_keeps_none():
+    # A utility capped in one period and not another has None for the
+    # uncapped one (site/levels.py:utility_capacities); widening treated
+    # it as a number and raised TypeError (Codex review of #708).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities import (
+        SiteUtilities,
+        priced_site_balance,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.site.utility_system import (
+        SiteBalancePeriod,
+    )
+
+    levels = SiteUtilityLevels(
+        levels=(
+            SiteUtilityLevel(
+                name="HPS",
+                kind="hot",
+                t_high=(250.1, 250.1),
+                t_low=(250.0, 250.0),
+                import_price=(40.0, 40.0),
+                import_capacity=(10.0, None),
+            ),
+        ),
+        period_weights=(1.0, 1.0),
+    )
+    solved = SimpleNamespace(
+        site_utilities=SiteUtilities(levels=levels, hot_levels=(0,), cold_levels=()),
+        _site_balance_blocks={
+            n: SiteBalancePeriod(
+                period_idx=n,
+                use=(duty,),
+                generation=(0.0,),
+                imports={0: duty},
+                dumps={},
+                flows={},
+                hot_cost=40.0 * duty,
+                cold_cost=0.0,
+            )
+            for n, duty in enumerate((10.0, 50.0))
+        },
+    )
+
+    balance = priced_site_balance(solved)
+
+    assert balance.operating_cost == pytest.approx(40.0 * 30.0, rel=1e-9)
+
+
+def test_a_site_network_reports_its_balance_as_its_utility_cost():
+    # The repriced balance reached only the site metrics; the network's
+    # utility and total cost kept the model's, which a ranking table shows
+    # (Codex review of #708).
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.site_utilities import (
+        with_site_cost,
+    )
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+
+    model_priced = HeatExchangerNetwork(
+        utility_cost=-1_600.0, capital_cost=100.0, total_annual_cost=-1_500.0
+    )
+    balance = balance_of_loads(_credited_main(), {"LPS": (10.0,)}, {"LPS": (10.0,)})
+
+    network = with_site_cost(model_priced, balance)
+
+    assert network.utility_cost == pytest.approx(0.0, abs=1e-5)
+    assert network.total_annual_cost == pytest.approx(100.0, abs=1e-5)
+    assert network.summary_metrics["site_total_annual_cost"] == pytest.approx(
+        100.0, abs=1e-5
+    )

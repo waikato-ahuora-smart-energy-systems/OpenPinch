@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.analysis.heat_pumps.common._shared.air import (
+from OpenPinch.analysis.heat_pumps.common.air import (
     cascade_with_air,
     utility_bands,
 )
@@ -14,6 +14,14 @@ from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
 )
 
 from .helpers import _sc, _stream
+
+# Heat pump mechanics with a small search: heat at the electricity price,
+# the default before it was drawn from the case (tests/conftest.py).
+pytestmark = [
+    pytest.mark.heat_at_electricity_price,
+    # Carnot designs that lift further than HPR_MAX_CARNOT_LIFT (140 K).
+    pytest.mark.carnot_lift_unlimited,
+]
 
 
 def test_air_takes_surplus_rejected_above_its_sink_temperature():

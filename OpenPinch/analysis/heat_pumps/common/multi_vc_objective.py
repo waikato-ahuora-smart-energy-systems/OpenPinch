@@ -17,13 +17,12 @@ from typing import Any
 
 import numpy as np
 
-from ....contracts.hpr import (
+from ....contracts.hpr import HPREvaluationMode, HPRTopologyIdentifier
+from .bundles import (
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HPRBackendResult,
-    HPREvaluationMode,
     HPRParsedState,
-    HPRTopologyIdentifier,
 )
 from .shared import is_negligible_useful_duty, post_solve_error
 from .topology import effective_topology

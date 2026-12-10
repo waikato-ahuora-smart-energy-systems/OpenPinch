@@ -33,8 +33,18 @@ def test_the_condenser_and_the_evaporator_each_get_a_process_zone_of_the_site():
         "HP_C1": "two level site/HP evaporator",
     }
     assert {name: record["heat_pump"] for name, record in marked.items()} == {
-        "HP_H1": {"machine": "HP", "role": "condenser", "placement": "utility"},
-        "HP_C1": {"machine": "HP", "role": "evaporator", "placement": "utility"},
+        "HP_H1": {
+            "machine": "HP",
+            "role": "condenser",
+            "placement": "utility",
+            "duty": "heat_pump",
+        },
+        "HP_C1": {
+            "machine": "HP",
+            "role": "evaporator",
+            "placement": "utility",
+            "duty": "heat_pump",
+        },
     }
     zones = {zone["name"]: zone["type"] for zone in source["zone_tree"]["children"]}
     assert zones == {

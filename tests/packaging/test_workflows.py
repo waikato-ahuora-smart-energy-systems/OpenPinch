@@ -31,23 +31,24 @@ def test_only_the_pipeline_workflows_exist():
 
 def test_ci_triggers_and_single_required_check():
     ci = workflow("ci.yml")
+    # No run after a merge into develop: the pull request's run is the
+    # check, and a breakage that only shows once branches combine surfaces
+    # at release (pushes to main run CI through release.yml).
     assert set(ci["on"]) == {
         "pull_request",
-        "push",
         "workflow_dispatch",
         "workflow_call",
     }
     # A stacked pull request (based on another claude/ branch) gets the
     # standard profile too.
     assert ci["on"]["pull_request"]["branches"] == ["develop", "main", "claude/**"]
-    assert ci["on"]["push"]["branches"] == ["develop"]
     # Metadata edits must never re-run (and so never re-report) the gate.
     assert "types" not in ci["on"]["pull_request"]
     assert ci["permissions"] == {"contents": "read"}
 
     gate = ci["jobs"]["ci-ok"]
     # Main-bound runs report under their own name so a standard-profile run on
-    # the same commit (push to develop) can never satisfy main's branch rule.
+    # the same commit (a manual run on develop) can never satisfy main's rule.
     assert gate["name"] == (
         "${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main') "
         "&& 'CI OK (main)' || 'CI OK' }}"
@@ -55,7 +56,7 @@ def test_ci_triggers_and_single_required_check():
     assert gate["if"] == "${{ always() }}"
     assert set(gate["needs"]) == set(ci["jobs"]) - {"ci-ok"}
     assert '"solver"' in runs(gate) and '"version"' in runs(gate)
-    assert """'. + ["compat"]'""" in runs(gate)
+    assert """'. + ["compat","smoke-platforms"]'""" in runs(gate)
     (required,) = re.findall(r"^required='(.*)'$", runs(gate), re.MULTILINE)
     # audit stays informational; every other always-on lane blocks a merge.
     assert json.loads(required) == [
@@ -63,9 +64,15 @@ def test_ci_triggers_and_single_required_check():
         "tests",
         "build",
         "smoke",
-        "pyodide",
         "solver",
     ]
+
+
+def test_ci_has_no_pyodide_lane():
+    # The Pyodide (WebAssembly) test lane and its runner were removed to save
+    # Actions minutes.
+    assert "pyodide" not in workflow("ci.yml")["jobs"]
+    assert not (REPOSITORY_ROOT / "scripts" / "pyodide").exists()
 
 
 def test_main_only_lanes():
@@ -91,16 +98,110 @@ def test_solver_tests_run_on_every_pull_request_and_notebooks_only_for_main():
     assert '-m "$MARKERS"' in step["run"]
 
 
+def test_main_bound_unit_runs_publish_the_test_map():
+    # The full unit run on the way to main records which tests ran which
+    # source file, for the pull requests into develop that follow.
+    tests = workflow("ci.yml")["jobs"]["tests"]
+    (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
+    assert run["env"]["FULL"] == (
+        "${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}"
+    )
+    assert "--cov-context=test" in run["run"]
+    assert "select_tests.py build --output reports/test-map.json" in run["run"]
+    (upload,) = [
+        s for s in tests["steps"] if s.get("with", {}).get("name") == "test-map"
+    ]
+    assert upload["if"] == (
+        "${{ matrix.lane == 'unit' && (github.base_ref == 'main' "
+        "|| github.ref == 'refs/heads/main') }}"
+    )
+    assert upload["with"]["path"] == "reports/test-map.json"
+    # Releases come every few days; the map must outlive the gap.
+    assert upload["with"]["retention-days"] == "30"
+
+
+def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():
+    ci = workflow("ci.yml")
+    tests = ci["jobs"]["tests"]
+    # Downloading the map from a release run needs actions: read, and the
+    # release workflow, which calls CI, must grant it too.
+    assert tests["permissions"] == {"contents": "read", "actions": "read"}
+    release_ci = workflow("release.yml")["jobs"]["ci"]
+    assert release_ci["permissions"] == {"contents": "read", "actions": "read"}
+    # The selection diffs the change against its base branch, so the unit
+    # lane needs full history. In an expression 0 is falsy, so `&& 0 || 1`
+    # always gave 1: the depth must be the string '0'.
+    checkout = tests["steps"][0]
+    assert checkout["with"]["fetch-depth"] == (
+        "${{ matrix.lane == 'unit' && '0' || '1' }}"
+    )
+
+    (choose,) = [
+        s
+        for s in tests["steps"]
+        if s.get("name") == "Choose the unit tests this change can affect"
+    ]
+    assert choose["if"] == (
+        "${{ matrix.lane == 'unit' && github.event_name == 'pull_request' "
+        "&& github.base_ref != 'main' }}"
+    )
+    script = " ".join(choose["run"].split())
+    assert "--workflow release.yml --branch main --status success" in script
+    assert "--name test-map" in script
+    assert 'select_tests.py select --map "$map" --base "origin/$BASE_REF"' in script
+
+    (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
+    # A subset cannot meet the coverage floor: full runs enforce it.
+    assert "selected-tests.txt" in run["run"]
+    assert 'pytest -n auto "${args[@]}" "${selected[@]}"' in run["run"]
+
+
+def test_timeouts_leave_headroom_over_the_slowest_successful_run():
+    # About 1.5 to 2 times the slowest success from 2026-11-20 to 12-04, so a
+    # hang costs minutes, not hours: one solver run hung for its whole 120.
+    # Slowest successes: unit 16.3 (main-bound runs also record contexts),
+    # tespy 3.6, notebooks-hpr 1.9, solver 27.7 (with the notebook runs on
+    # the way to main), floors 20.2, unit-py312 20.0, performance 8.9, build
+    # 1.6, one-job smoke 1.7, macOS smoke 3.1.
+    jobs = workflow("ci.yml")["jobs"]
+    lanes = {
+        row["lane"]: row["timeout"]
+        for job in ("tests", "compat")
+        for row in jobs[job]["strategy"]["matrix"]["include"]
+    }
+    assert lanes == {
+        "unit": "30",
+        "tespy": "10",
+        "notebooks-hpr": "10",
+        "unit-py312": "35",
+        "unit-py313": "35",
+        "floors": "35",
+        "performance": "20",
+    }
+    timeouts = {name: job.get("timeout-minutes") for name, job in jobs.items()}
+    assert timeouts["solver"] == "45"
+    assert timeouts["build"] == "5"
+    assert timeouts["smoke"] == "10"
+    assert timeouts["smoke-platforms"] == "10"
+    assert timeouts["lint"] == "15"
+
+
 def test_every_ci_lane_is_present():
     jobs = workflow("ci.yml")["jobs"]
     include = jobs["tests"]["strategy"]["matrix"]["include"]
     # One Python on every change; the rest of the matrix is for release.
     assert {row["lane"] for row in include} == {
         "unit",
-        "docs",
         "tespy",
         "notebooks-hpr",
     }
+    # The docs build and the dependency audit take under a minute each and
+    # were billed a whole one as their own jobs: they run in the lint job,
+    # even after a lint failure, so each reports.
+    assert "audit" not in jobs
+    lint = jobs["lint"]["steps"]
+    (docs,) = [step for step in lint if "-m docs" in step.get("run", "")]
+    assert docs["if"] == "${{ !cancelled() }}"
     markers = {row["lane"]: row["markers"] for row in include}
     compat = jobs["compat"]["strategy"]["matrix"]["include"]
     assert {row["lane"] for row in compat} == {
@@ -122,11 +223,15 @@ def test_every_ci_lane_is_present():
     assert jobs["compat"]["env"]["OPENPINCH_TEST_REAL_POOLS"] == "1"
     # The unit lane shares the runner's cores between test workers.
     assert "-n auto" in runs(jobs["tests"])
-    # HPR tutorial notebooks run once, in their own long-timeout lane.
+    # HPR tutorial notebooks run once, in their own lane.
     assert markers["tespy"] == "tespy and not tutorial_profile"
     assert markers["notebooks-hpr"] == "tespy and tutorial_profile"
-    smoke = jobs["smoke"]["strategy"]["matrix"]
-    assert set(smoke["surface"]) == {
+    # One Linux job smoke-tests every surface: as a matrix, nine jobs of
+    # under a minute each were billed a whole minute apiece.
+    smoke = jobs["smoke"]
+    assert "strategy" not in smoke
+    assert smoke["runs-on"] == "ubuntu-latest"
+    assert smoke["env"]["SURFACES"].split() == [
         "core",
         "dashboard",
         "notebook",
@@ -136,24 +241,43 @@ def test_every_ci_lane_is_present():
         "highs",
         "couenne",
         "full",
-    }
-    assert {row["os"] for row in smoke["include"]} == {"windows-latest", "macos-latest"}
+    ]
     assert "SOURCE_DATE_EPOCH" in runs(jobs["build"])
+
+
+def test_windows_and_macos_smoke_run_only_when_headed_for_main():
+    # Billed at about 2 and 10 times Linux, so a release runs them, not every
+    # pull request; CI OK (main) requires them.
+    job = workflow("ci.yml")["jobs"]["smoke-platforms"]
+    assert job["if"] == (
+        "${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}"
+    )
+    assert job["strategy"]["matrix"]["os"] == ["windows-latest", "macos-latest"]
+    assert "optional_install_smoke.py core" in runs(job)
+    assert "artifact_install_smoke.py --surface core" in runs(job)
+
+
+def test_floors_lane_resolves_afresh_instead_of_keeping_the_locked_versions():
+    steps = workflow("ci.yml")["jobs"]["compat"]["steps"]
+    floors = next(step for step in steps if step.get("if") == "${{ matrix.floors }}")
+    command = " ".join(floors["run"].split())
+
+    # Without --upgrade, uv keeps the locked versions the sync installed,
+    # since they satisfy the ranges, and the lane tests nothing below them.
+    assert "--resolution lowest-direct" in command
+    assert "--upgrade" in command
 
 
 def test_every_extra_has_a_smoke_surface_the_script_accepts():
     jobs = workflow("ci.yml")["jobs"]
-    surfaces = set(jobs["smoke"]["strategy"]["matrix"]["surface"])
+    surfaces = set(jobs["smoke"]["env"]["SURFACES"].split())
     pyproject = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text())
     assert surfaces == {"core", *pyproject["project"]["optional-dependencies"]}
     parser = optional_install_smoke.build_parser()
     for surface in surfaces:
         assert parser.parse_args([surface]).surface == surface
     # full contains the tespy extra, so its wheel runs the tespy artifact path.
-    assert (
-        "full) uv run --no-sync python scripts/artifact_install_smoke.py --surface tespy"
-        in runs(jobs["smoke"])
-    )
+    assert "full) artifact=tespy" in runs(jobs["smoke"])
 
 
 def test_full_smoke_runs_every_other_optional_surface(monkeypatch):
@@ -175,61 +299,6 @@ def test_full_smoke_runs_every_other_optional_surface(monkeypatch):
         )
     assert optional_install_smoke.main(["full"]) == 0
     assert sorted(checked) == sorted(surfaces)
-
-
-def test_pyodide_shards_cover_the_presentation_tests():
-    matrix = workflow("ci.yml")["jobs"]["pyodide"]["strategy"]["matrix"]
-    shards = {row["shard"]: row["paths"].split() for row in matrix["include"]}
-    assert "tests/presentation" in shards["core"]
-
-
-def test_pyodide_heat_pump_shards_cover_the_directory_between_them():
-    matrix = workflow("ci.yml")["jobs"]["pyodide"]["strategy"]["matrix"]
-    shards = {row["shard"]: row["paths"].split() for row in matrix["include"]}
-    targets = shards["heat-pump-targets"]
-    assert targets
-    assert all((REPOSITORY_ROOT / path).is_file() for path in targets)
-    assert shards["heat-pumps"] == [
-        "tests/analysis/heat_pumps",
-        *(f"--ignore={path}" for path in targets),
-    ]
-
-
-def test_pyodide_application_shards_split_the_heat_pump_tests_out():
-    # One shard of the application tests ran past its 20 minutes on a slow
-    # runner; the heat pump ones, about two thirds of the time, run apart.
-    matrix = workflow("ci.yml")["jobs"]["pyodide"]["strategy"]["matrix"]
-    shards = {row["shard"]: row["paths"].split() for row in matrix["include"]}
-    heat_pumps = sorted(
-        str(path.relative_to(REPOSITORY_ROOT))
-        for path in (REPOSITORY_ROOT / "tests/application").glob("test_hpr_*.py")
-    )
-
-    # The heat pump shard itself ran 16 to 20 minutes and timed out the
-    # 0.10.1 release run on main, so its files are split over two shards.
-    screens = shards["application-heat-pumps"]
-    workflows = shards["application-heat-pump-workflows"]
-    assert screens and workflows
-    assert sorted(screens + workflows) == heat_pumps
-    application = shards["application"]
-    assert all(f"--ignore={path}" in application for path in heat_pumps)
-
-
-def test_pyodide_job_runs_the_runner_test_once_its_node_packages_are_installed():
-    # The runner test skips without scripts/pyodide/node_modules, which only
-    # the Pyodide job installs, so it runs there (on CPython, in one shard)
-    # and fails if it was skipped.
-    steps = workflow("ci.yml")["jobs"]["pyodide"]["steps"]
-    names = [step.get("name") for step in steps]
-    install = names.index("Install Pyodide")
-    runner = next(
-        i
-        for i, step in enumerate(steps)
-        if "tests/packaging/test_pyodide_runner.py" in step.get("run", "")
-    )
-    assert runner > install
-    assert steps[runner]["if"] == "${{ matrix.shard == 'core' }}"
-    assert "skipped" in steps[runner]["run"]
 
 
 def test_release_publishes_the_bytes_ci_built():
@@ -302,3 +371,30 @@ def test_dependabot_watches_actions_and_the_uv_lock():
     assert "target-branch" not in updates["uv"]
     # Version updates must not widen the dependency ranges users install with.
     assert updates["uv"]["versioning-strategy"] == "lockfile-only"
+
+
+def test_a_failed_dependency_audit_cannot_fail_the_ci_run():
+    # The audit is informational, outside CI OK, but a failed job still
+    # failed the run: run 47025880637 on develop (audit timed out, CI OK
+    # green) concluded "failure". release.yml calls ci.yml, and a called
+    # workflow that fails fails its caller's job, so `plan` (needs: ci)
+    # would skip and the release would not publish (review finding 70).
+    # The audit step may fail without failing its job, and a later step
+    # says so on the run as a warning; failing the job would fail the run,
+    # and continue-on-error on the job would report it to CI OK as success.
+    audit = workflow("ci.yml")["jobs"]["lint"]
+    steps = audit["steps"]
+    check = next(step for step in steps if "pip-audit" in step.get("run", ""))
+    assert check["if"] == "${{ !cancelled() }}"
+    after = steps[steps.index(check) + 1 :]
+
+    assert check.get("continue-on-error") == "true"
+    assert "continue-on-error" not in audit
+    # Run 47025880637's audit was cut off by the job's own timeout, which
+    # fails the job whatever its steps allow: the step times out first.
+    assert int(check["timeout-minutes"]) < int(audit["timeout-minutes"])
+    assert any(
+        f"steps.{check['id']}.outcome" in step.get("if", "")
+        and "::warning" in step.get("run", "")
+        for step in after
+    )

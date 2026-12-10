@@ -391,3 +391,47 @@ def test_isothermal_area_invariants(T_p1, utility_offset, heating, fraction, C_p
         if T_p2 != T_p1:
             with pytest.raises(ValueError, match="toward the utility"):
                 hx.CalcAreaUE(HX.CondEvap, **{**args, "T_p2": T_p1 - (T_p2 - T_p1)})
+
+
+def test_one_log_mean_states_its_crossed_ends_and_its_tie_tolerance():
+    # Package review step 13: one exact log mean for every HEN caller, each
+    # saying what a crossed exchanger gives and how close ends count as equal.
+    assert hx.log_mean_temperature_difference(30.0, 10.0) == pytest.approx(
+        20.0 / math.log(3.0), rel=1e-12
+    )
+    assert hx.log_mean_temperature_difference(20.0, 20.0 + 1e-12) == pytest.approx(
+        20.0, rel=1e-12
+    )
+    assert hx.log_mean_temperature_difference(0.0, 10.0) == 0.0
+    assert hx.log_mean_temperature_difference(10.0, -1.0, crossed=None) is None
+    assert hx.log_mean_temperature_difference(
+        10.0, 10.0005, rel_tol=1e-4, abs_tol=1e-3
+    ) == pytest.approx(10.00025, rel=1e-12)
+
+
+def test_one_chen_mean_serves_numbers_and_solver_expressions():
+    # Chen (1987): the stage-wise, pinch design and fixed-structure models
+    # write the same expression, so the Couenne models stay as they were.
+    assert hx.chen_lmtd(30.0, 10.0) == pytest.approx(
+        (30.0 * 10.0 * 40.0 / 2 + 1e-3) ** (1 / 3), rel=1e-12
+    )
+    assert hx.chen_lmtd(30.0, 10.0, smoothing=0.0) == pytest.approx(
+        6000.0 ** (1 / 3), rel=1e-12
+    )
+    assert hx.chen_lmtd(30.0, 10.0) == pytest.approx(
+        hx.log_mean_temperature_difference(30.0, 10.0), rel=0.02
+    )
+
+
+def test_counter_flow_ntu_and_ua_match_hand_values():
+    # The tests checked only signs, so 1/(1+c) for 1/(1-c) in the
+    # counter-flow NTU, or the process CP for Cmin in CalcAreaUE, passed
+    # (review finding 81, G-CI-11).
+    # eff 0.6, c 0.5: NTU = 1/(1 - 0.5) ln((1 - 0.3)/(1 - 0.6)) = 2 ln 1.75.
+    assert HX_NTU(HX.CF, 0.6, 0.5) == pytest.approx(2.0 * math.log(1.75), rel=1e-12)
+    # Cold stream CP 10 from 20 to 60 degC (400 kW) on a utility from 120 to
+    # 40 degC (C 5, so Cmin): c 0.5, eff 400 / 5 / 100 = 0.8, NTU 2 ln 3,
+    # UA = NTU x Cmin = 10 ln 3 with U = 1.
+    assert CalcAreaUE(HX.CF, 1.0, 10.0, 20.0, 60.0, 120.0, 40.0, 1) == pytest.approx(
+        10.0 * math.log(3.0), rel=1e-12
+    )

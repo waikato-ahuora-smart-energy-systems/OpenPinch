@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ...adapters.optional_dependencies import optional_dependency_error
+from ...adapters.optional_dependencies import require_plotly
 from ...domain.enums import LineColour
 
 _SEGMENT_COLOURS: dict[int, str] = {
@@ -27,22 +27,31 @@ def build_plotly_figure(graph: Mapping[str, object]) -> Any:
         for trace in _segment_traces(segment, graph, legend_seen):
             figure.add_trace(trace)
     _apply_default_layout(figure)
+    figure.update_layout(
+        xaxis_title=_axis_titles(graph)[0], yaxis_title=_axis_titles(graph)[1]
+    )
     return figure
 
 
+# Exergetic graphs plot exergy flow against exergetic temperature, the
+# temperature difference ``analysis/exergy/service.py``'s
+# ``compute_exergetic_temperature`` gives (review finding 65).
+_HEAT_AXES = ("Heat Flow / kW", "Temperature / °C")
+_EXERGY_AXES = ("Exergy Flow / kW", "Exergetic Temperature / K")
+
+
+def _axis_titles(graph: Mapping[str, object]) -> tuple[str, str]:
+    return (
+        _EXERGY_AXES
+        if str(graph.get("type") or "").startswith("Exergetic")
+        else _HEAT_AXES
+    )
+
+
 def _require_plotly():
-    try:
-        import plotly.graph_objects as go
-    except ImportError as exc:  # pragma: no cover - optional dependency guard
-        raise ImportError(
-            optional_dependency_error(
-                package="Plotly",
-                purpose="graph rendering",
-                extras=("notebook", "dashboard"),
-                docs="the graphing and exporting results guides",
-            )
-        ) from exc
-    return go
+    return require_plotly(
+        purpose="graph rendering", docs="the graphing and exporting results guides"
+    )
 
 
 def _segment_traces(
@@ -76,7 +85,9 @@ def _segment_traces(
             mode="lines",
             name=legend_label,
             line=_line_style(segment, colour),
-            hovertemplate=_hover_template(segment, str(title), legend_label),
+            hovertemplate=_hover_template(
+                segment, str(title), legend_label, _axis_titles(graph)
+            ),
             legendgroup=series_id,
             showlegend=show_legend,
         )
@@ -122,13 +133,11 @@ def _hover_template(
     segment: Mapping[str, object],
     title: str,
     legend_label: str,
+    axes: tuple[str, str] = _HEAT_AXES,
 ) -> str:
     descriptor = segment.get("series_description") or legend_label or title
-    return (
-        f"{descriptor}<br>"
-        "Heat Flow / kW: %{x}<br>"
-        "Temperature / °C: %{y}<extra></extra>"
-    )
+    x_title, y_title = axes
+    return f"{descriptor}<br>{x_title}: %{{x}}<br>{y_title}: %{{y}}<extra></extra>"
 
 
 def _apply_default_layout(figure: Any) -> None:
@@ -136,8 +145,6 @@ def _apply_default_layout(figure: Any) -> None:
         width=720,
         height=540,
         autosize=False,
-        xaxis_title="Heat Flow / kW",
-        yaxis_title="Temperature / °C",
         template="plotly_white",
         hovermode="closest",
         legend={

@@ -28,9 +28,12 @@ def test_a_process_whose_level_held_design_fails_is_named(monkeypatch):
         network = _network([_recovery(f"{zone}.H1", f"{zone}.C1", 1)])
         return SimpleNamespace(top=lambda count: [SimpleNamespace(network=network)])
 
-    monkeypatch.setattr(design._DesignAccessor, "heat_exchanger_network", designed)
+    monkeypatch.setattr(design.DesignAccessor, "heat_exchanger_network", designed)
     monkeypatch.setattr(
-        design._DesignAccessor, "network_evolution", lambda self, seeds, **_: seeds
+        design.DesignAccessor, "network_evolution", lambda self, seeds, **_: seeds
+    )
+    monkeypatch.setattr(
+        design.DesignAccessor, "_with_joined_networks", lambda self, view, *_: view
     )
 
     with pytest.warns(UserWarning, match="Cooling") as caught:
@@ -48,7 +51,7 @@ def test_evolving_a_network_without_its_processes_warns_that_it_pools_them(
     """A site network keeps no record of its processes, so evolving it again
     pooled the site's streams, with a match across processes and no word
     (review finding 33)."""
-    monkeypatch.setattr(design._DesignAccessor, "_run", lambda self, *a, **k: None)
+    monkeypatch.setattr(design.DesignAccessor, "_run", lambda self, *a, **k: None)
     network = _network([_recovery("Cooling.H1", "Heating.C1", 1)])
 
     with pytest.warns(UserWarning, match="pools the streams of every process"):
@@ -60,7 +63,7 @@ def test_one_site_seed_passed_alone_is_not_taken_for_a_pooled_one(monkeypatch):
     site seed passed alone was iterated as its fields and warned."""
     import warnings
 
-    monkeypatch.setattr(design._DesignAccessor, "_run", lambda self, *a, **k: None)
+    monkeypatch.setattr(design.DesignAccessor, "_run", lambda self, *a, **k: None)
     seed = _network([_recovery("Cooling.H1", "Cooling.C1", 1)]).model_copy(
         update={"source_metadata": {"site_processes": {"Cooling": {}}}}
     )

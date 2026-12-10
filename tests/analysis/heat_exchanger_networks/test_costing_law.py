@@ -1,0 +1,335 @@
+"""One costing law prices a network from its exchangers' areas and duties.
+
+A standalone thermal derivative ranked its seeds at the cost they were
+designed at: a four-stream pinch design priced at 1,000 h/y (157,595 $/y)
+won a call at 4,000 h/y, where it costs 360,095 $/y and the derivative
+networks 343,820 (review finding 41, row 10.2). Decided 2026-12-08: the
+network costing lives in one place, which the models and the ranking share.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.context import prepare_service_context
+from OpenPinch.analysis.heat_exchanger_networks.costing import (
+    network_costs,
+    priced_network,
+)
+from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
+    _check_cost_consistency,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+    problem_to_solver_arrays,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver.piecewise import (
+    profile_from_solver_arrays,
+)
+from OpenPinch.analysis.heat_exchanger_networks.targeting.thermal_derivative_method import (
+    _seed_outcomes,
+    build_seeded_thermal_derivative_method_tasks,
+)
+from OpenPinch.domain.enums import HeatExchangerKind, StreamID
+from OpenPinch.domain.heat_exchanger import HeatExchanger
+from OpenPinch.domain.heat_exchanger_network import (
+    HeatExchangerNetwork,
+    NetworkHeatPump,
+)
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
+from tests.analysis.heat_exchanger_networks.test_full_sequence import (
+    _small_problem,
+    _small_problem_with_options,
+    _use_fake_default_executor,
+)
+from tests.analysis.heat_exchanger_networks.test_segmented_streams import (
+    _segmented_problem,
+)
+
+FOUR_STREAM = Path(
+    "OpenPinch/tutorials/sample_cases/Four-stream-Yee-and-Grossmann-1990-1.json"
+)
+
+
+def _four_stream_at(hours: float) -> PinchProblem:
+    payload = json.loads(FOUR_STREAM.read_text())
+    payload["options"] = {**payload["options"], "COSTING_ANNUAL_OP_TIME": hours}
+    return PinchProblem(source=payload)
+
+
+def _exchanger(kind, source, sink, *, duty, area):
+    return HeatExchanger(
+        exchanger_id=f"{source}->{sink}",
+        kind=kind,
+        source_stream=source,
+        sink_stream=sink,
+        source_stream_role=(
+            StreamID.Utility
+            if kind == HeatExchangerKind.HOT_UTILITY
+            else StreamID.Process
+        ),
+        sink_stream_role=(
+            StreamID.Utility
+            if kind == HeatExchangerKind.COLD_UTILITY
+            else StreamID.Process
+        ),
+        stage=1 if kind == HeatExchangerKind.RECOVERY else None,
+        period_states=(
+            HeatExchangerPeriodState(period_id="0", period_idx=0, duty=duty),
+        ),
+        area=area,
+    )
+
+
+# Priced at the case's 1,000 h/y: 450 kW of HPS at 80 $/MWh and 2,100 kW of
+# cooling water at 15 $/MWh.
+_NETWORK = HeatExchangerNetwork(
+    exchangers=(
+        _exchanger(
+            HeatExchangerKind.RECOVERY,
+            "Process A.Raw Milk",
+            "Process A.Milk Concentrate",
+            duty=600.0,
+            area=100.0,
+        ),
+        _exchanger(
+            HeatExchangerKind.HOT_UTILITY,
+            "Hot Utility.HPS",
+            "Process A.Milk Concentrate",
+            duty=450.0,
+            area=10.0,
+        ),
+        _exchanger(
+            HeatExchangerKind.COLD_UTILITY,
+            "Process A.HT Flash",
+            "Cold Utility.CW",
+            duty=2100.0,
+            area=40.0,
+        ),
+    ),
+    utility_cost=67_500.0,
+    capital_cost=39_000.0,
+    total_annual_cost=106_500.0,
+)
+
+
+def test_a_network_is_priced_at_the_costing_it_is_asked_for():
+    problem = _four_stream_at(4000.0)
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    costs = network_costs(_NETWORK, arrays, problem.master_zone.config.costing)
+
+    # 450 kW x 80 $/MWh x 4 + 2,100 kW x 15 $/MWh x 4; three units at
+    # 5,500 $ and 150 m^2 at 150 $/m^2, annualised at a factor of 1.
+    assert costs.utility_cost == pytest.approx(270_000.0, rel=1e-12)
+    assert costs.capital_cost == pytest.approx(39_000.0, rel=1e-12)
+    assert costs.total_annual_cost == pytest.approx(309_000.0, rel=1e-12)
+
+
+def test_a_heat_pump_on_the_network_is_priced_at_the_calls_costing():
+    problem = _four_stream_at(4000.0)
+    machine = NetworkHeatPump(
+        machine="HP1",
+        cycle="carnot",
+        condenser_duty=100.0,
+        evaporator_duty=75.0,
+        work=25.0,
+        cop=4.0,
+        electricity_cost=2_500.0,
+        capital_cost=50_000.0,
+        annual_capital_cost=50_000.0,
+    )
+    network = _NETWORK.model_copy(update={"heat_pumps": (machine,)})
+
+    costs = network_costs(
+        network,
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    # 25 kW of work at 100 $/MWh over 4,000 h/y joins the utilities; its
+    # 50,000 $ capital at a recovery factor of 1 joins the total only.
+    assert costs.utility_cost == pytest.approx(280_000.0, rel=1e-12)
+    assert costs.capital_cost == pytest.approx(39_000.0, rel=1e-12)
+    assert costs.total_annual_cost == pytest.approx(369_000.0, rel=1e-12)
+
+
+def test_a_repriced_heat_pump_records_its_new_costs():
+    # A network's total is its utilities, exchangers and each machine's
+    # recorded annual capital; a machine left at its old records fails that
+    # check (Codex review of #707).
+    problem = _four_stream_at(4000.0)
+    machine = NetworkHeatPump(
+        machine="HP1",
+        cycle="carnot",
+        condenser_duty=100.0,
+        evaporator_duty=75.0,
+        work=25.0,
+        cop=4.0,
+        electricity_cost=2_500.0,
+        capital_cost=50_000.0,
+        annual_capital_cost=4_719.65,
+    )
+    network = _NETWORK.model_copy(update={"heat_pumps": (machine,)})
+
+    priced = priced_network(
+        network,
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    (repriced,) = priced.heat_pumps
+    assert repriced.electricity_cost == pytest.approx(10_000.0, rel=1e-12)
+    assert repriced.annual_capital_cost == pytest.approx(50_000.0, rel=1e-12)
+    assert _check_cost_consistency(priced) == []
+
+
+def test_a_utility_the_problem_does_not_have_cannot_be_priced():
+    problem = _four_stream_at(4000.0)
+    heater = _NETWORK.exchangers[1].model_copy(
+        update={"source_stream": "Hot Utility.LPS"}
+    )
+    network = _NETWORK.model_copy(
+        update={"exchangers": (_NETWORK.exchangers[0], heater, _NETWORK.exchangers[2])}
+    )
+
+    with pytest.raises(ValueError, match="'Hot Utility.LPS' is not a hot utility"):
+        network_costs(
+            network,
+            problem_to_solver_arrays(problem, 10.0),
+            problem.master_zone.config.costing,
+        )
+
+
+def test_a_segmented_utility_pays_its_segment_prices():
+    # 75 kW of a utility whose first 50 kW cost 20 and the next 100 kW 80.
+    problem = _segmented_problem(segmented_utility=True)
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    heater = _exchanger(
+        HeatExchangerKind.HOT_UTILITY,
+        "Hot Utility.HU",
+        "Site.Cold parent",
+        duty=75.0,
+        area=1.0,
+    )
+
+    costs = network_costs(
+        HeatExchangerNetwork(exchangers=(heater,)),
+        arrays,
+        problem.master_zone.config.costing,
+    )
+
+    profile = profile_from_solver_arrays(
+        arrays, side="hot_utility", parent_index=0, period_index=0
+    )
+    assert costs.utility_cost == pytest.approx(profile.cost_at_heat(75.0), rel=1e-12)
+    assert costs.utility_cost == pytest.approx(3_000.0, rel=1e-12)
+
+
+def test_a_segmented_utility_filled_to_capacity_with_round_off_is_priced():
+    # A solved seed can record its full 150 kW a rounding over (Codex review
+    # of #707); the models accept the solver tolerance there too.
+    problem = _segmented_problem(segmented_utility=True)
+    heater = _exchanger(
+        HeatExchangerKind.HOT_UTILITY,
+        "Hot Utility.HU",
+        "Site.Cold parent",
+        duty=150.0 + 1e-8,
+        area=1.0,
+    )
+
+    costs = network_costs(
+        HeatExchangerNetwork(exchangers=(heater,)),
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    assert costs.utility_cost == pytest.approx(9_000.0, rel=1e-9)
+
+
+def test_a_fixed_structure_heater_pays_for_the_utility_range_it_traverses():
+    # The fixed-structure model gives each heater a share of a segmented
+    # utility's flow across the profile from its supply to the heater's
+    # outlet: half the flow across the whole profile (50 kW at 20 and
+    # 100 kW at 80) is 75 kW at 4,500, where the first 75 kW cost 3,000
+    # (Codex review of #707).
+    problem = _segmented_problem(segmented_utility=True)
+    heater = _exchanger(
+        HeatExchangerKind.HOT_UTILITY,
+        "Hot Utility.HU",
+        "Site.Cold parent",
+        duty=75.0,
+        area=1.0,
+    )
+    state = heater.period_states[0].model_copy(
+        update={
+            "source_inlet_temperature": 523.15,
+            "source_outlet_temperature": 473.15,
+        }
+    )
+    heater = heater.model_copy(update={"period_states": (state,)})
+    network = HeatExchangerNetwork(
+        exchangers=(heater,), summary_metrics={"fixed_structure": True}
+    )
+
+    costs = network_costs(
+        network,
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    assert costs.utility_cost == pytest.approx(4_500.0, rel=1e-12)
+
+
+def test_a_thermal_derivative_ranks_its_seed_at_the_calls_costing(monkeypatch):
+    _use_fake_default_executor(monkeypatch)
+    seed = _small_problem().design.pinch_design().selected_network
+    at_call = _small_problem_with_options({"COSTING_ANNUAL_OP_TIME": 4000.0})
+    _, settings = prepare_service_context(at_call, options=None, workspace_variant=None)
+    tasks = build_seeded_thermal_derivative_method_tasks(settings, (seed,))
+    expected = network_costs(
+        seed,
+        problem_to_solver_arrays(at_call, 10.0),
+        at_call.master_zone.config.costing,
+    )
+
+    (outcome,) = _seed_outcomes(tasks, (seed,), at_call)
+
+    # The fake executor recorded 1,530 $/y; at 4,000 h/y the law gives
+    # 72,090 (utility 37,536 and capital 34,554).
+    assert outcome.objective_value == pytest.approx(
+        expected.total_annual_cost, rel=1e-12
+    )
+    assert outcome.network.total_annual_cost == pytest.approx(
+        expected.total_annual_cost, rel=1e-12
+    )
+    assert outcome.network.utility_cost == pytest.approx(
+        expected.utility_cost, rel=1e-12
+    )
+
+
+def test_a_site_seed_keeps_its_site_cost_and_says_so(monkeypatch):
+    # A site network ranks by its site utility accounting, which the law
+    # does not hold; it is not priced again, and the call says so.
+    _use_fake_default_executor(monkeypatch)
+    seed = _small_problem().design.pinch_design().selected_network
+    site_seed = seed.model_copy(
+        update={
+            "summary_metrics": {
+                **seed.summary_metrics,
+                "site_total_annual_cost": 1_200.0,
+            }
+        }
+    )
+    at_call = _small_problem_with_options({"COSTING_ANNUAL_OP_TIME": 4000.0})
+    _, settings = prepare_service_context(at_call, options=None, workspace_variant=None)
+    tasks = build_seeded_thermal_derivative_method_tasks(settings, (site_seed,))
+
+    with pytest.warns(UserWarning, match="site utility accounting"):
+        (outcome,) = _seed_outcomes(tasks, (site_seed,), at_call)
+
+    assert outcome.network.total_annual_cost == seed.total_annual_cost
+    assert outcome.network.summary_metrics["site_total_annual_cost"] == 1_200.0

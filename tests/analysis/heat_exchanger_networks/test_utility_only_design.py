@@ -235,3 +235,30 @@ def _targets_of_zone(problem, zone):
         for utility in (*result.hot_utilities, *result.cold_utilities)
         if float(utility.heat_flow) > 1e-6
     }
+
+
+def test_a_sliding_utilitys_outlet_stays_above_its_streams_inlet():
+    # Review finding 52 (chocolate_factory's Tamper: a stream entering at
+    # HTHW's 50 C outlet). HW (90 to 70 C) heats both streams on the
+    # composite; C2 enters at 70 C. A heater running HW to its 70 C outlet
+    # met C2's inlet at 0 K and the design raised; HW now leaves that heater
+    # at 77.5 C, C2's inlet plus its 5 K and HW's 2.5 K contributions. C1's
+    # heater keeps HW's whole range.
+    problem = _problem(
+        [_stream("C1", 40.0, 41.0, 77.0), _stream("C2", 70.0, 71.0, 10.0)]
+    )
+
+    network = problem.design.heat_exchanger_network(width=0, depth=0).selected_network
+
+    heaters = {exchanger.sink_stream: exchanger for exchanger in network.exchangers}
+    assert {h.source_stream for h in heaters.values()} == {"Hot Utility.HW"}
+    c1, c2 = heaters["Plant.C1"].state(), heaters["Plant.C2"].state()
+    assert (c1.source_inlet_temperature, c1.source_outlet_temperature) == (
+        pytest.approx(363.15),
+        pytest.approx(343.15),
+    )
+    assert (c2.source_inlet_temperature, c2.source_outlet_temperature) == (
+        pytest.approx(363.15),
+        pytest.approx(350.65),
+    )
+    assert verify_network_feasibility(network) == ()

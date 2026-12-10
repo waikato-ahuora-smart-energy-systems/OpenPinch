@@ -10,7 +10,7 @@ are counted, and the failed solves are added step by step.
 
 from __future__ import annotations
 
-from OpenPinch.application.heat_pump_retrofit import joined
+from OpenPinch.application.workflows.heat_pump_retrofit import joined
 from OpenPinch.contracts.synthesis.retrofit import (
     HeatExchangerNetworkRetrofitDesign,
     HeatExchangerNetworkRetrofitResult,

@@ -8,7 +8,6 @@ from ....contracts.synthesis.task import (
     HeatExchangerNetworkSynthesisTask,
     HeatExchangerNetworkSynthesisTaskOutcome,
 )
-from ....domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from ....domain.enums import (
     HeatExchangerKind,
     HeatExchangerNetworkDesignMethod,
@@ -16,6 +15,7 @@ from ....domain.enums import (
 )
 from ....domain.heat_exchanger import HeatExchanger
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
+from ....domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from ..errors import WorkflowContractError
 from ..solver.arrays import nominal_approach_temperature
 

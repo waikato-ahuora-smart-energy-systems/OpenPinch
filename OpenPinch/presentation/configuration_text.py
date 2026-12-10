@@ -238,7 +238,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR heating to electricity price ratio", None,
         (
             "Price of external heating in HPR costing, as a multiple of the HPR "
-            "electricity price."
+            "electricity price. Unset (the default), it is the price of the hot "
+            "utility the zone's direct integration target draws, over the "
+            "electricity price; set, it overrides that."
         ),
     ),
     "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": FieldText(
@@ -442,7 +444,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "duty targeting gives it, the least valuable (lowest exergy) level "
             "first, as the grand composite curve places them, as a site design "
             "does. \"price\" lets the pinch design choose the levels by utility "
-            "cost, as an isolated process does. \"auto\" (the default) is "
+            "cost, as an isolated process does, with utilities in series on a "
+            "stream where that is cheaper. \"auto\" (the default) is "
             "\"price\" for a design covering one process zone and \"temperature\" "
             "for one covering more."
         ),
@@ -473,6 +476,48 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "evaporator) may have in a network designed with a heat pump. A "
             "network over it is left out of the ranking, and the design says "
             "how many were."
+        ),
+    ),
+    "HENS_HEAT_PUMP_FREE": FieldText(
+        "Free heat pump", None,
+        (
+            "Let network evolution move a designed heat pump's condensing and "
+            "evaporating temperatures and its size. Each step is checked on "
+            "the actual cycle and kept only when the network then costs less."
+        ),
+    ),
+    "HENS_HEAT_PUMP_TEMPERATURE_RANGE": FieldText(
+        "Free heat pump temperature range", "delta_degC",
+        (
+            "How far one step of the free heat pump may move each of its "
+            "temperatures. A step that costs more halves the range."
+        ),
+    ),
+    "HENS_HEAT_PUMP_SIZE_RANGE": FieldText(
+        "Free heat pump size range", None,
+        (
+            "How far one step of the free heat pump may change its condenser "
+            "duty, as a fraction of it. A step that costs more halves the "
+            "range."
+        ),
+    ),
+    "HENS_HEAT_PUMP_PASSES": FieldText(
+        "Free heat pump steps", None,
+        "The most steps the free heat pump takes from one network.",
+    ),
+    "HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE": FieldText(
+        "Free heat pump temperature tolerance", "delta_degC",
+        (
+            "The free heat pump stops when a step moves each temperature less "
+            "than this and the size less than its size tolerance."
+        ),
+    ),
+    "HENS_HEAT_PUMP_TOLERANCE_SIZE": FieldText(
+        "Free heat pump size tolerance", None,
+        (
+            "The free heat pump stops when a step changes its condenser duty "
+            "by less than this fraction and each temperature by less than "
+            "its temperature tolerance."
         ),
     ),
     "HENS_SITE_LEVELS": FieldText(
@@ -516,10 +561,11 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "HENS_SITE_TIME_LIMIT": FieldText(
         "Total site time limit", "s",
         (
-            "Wall-clock budget (s) for a placed total site design. Once it runs "
-            "out, no further level count or level move is started and the best "
-            "design so far is returned; a design already running finishes. At "
-            "least one level count is always designed. None sets no limit."
+            "Wall-clock budget (s) for a total site design. Once it runs out, "
+            "no further level count, level move or given-levels design is "
+            "started, each network evolution keeps the best network it has "
+            "found, and the best design so far is returned. At least one "
+            "level count is always designed. None sets no limit."
         ),
     ),
     "HENS_SITE_LETDOWN_PRICE": FieldText(
@@ -534,9 +580,11 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Total site level holds", None,
         (
             "How network evolution of a total site network design holds each "
-            "process's utility levels: fixed holds each at its targeted duty; "
-            "at_least holds each at or above it, so a process may take more "
-            "of a level when the site utility balance makes that cheaper."
+            "process's utility levels: relaxed holds none, so the site "
+            "utility balance prices what each process takes; fixed holds "
+            "each at its targeted duty; at_least holds each at or above it, "
+            "so a process may take more of a level when the site utility "
+            "balance makes that cheaper."
         ),
     ),
     "HENS_EVOLUTION_LEVEL_HOLDS": FieldText(
@@ -793,6 +841,16 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "highest in any period)."
         ),
     ),
+    "HPR_SIZE_SEARCH_EVALUATIONS": FieldText(
+        "HPR installed size search evaluations", None,
+        (
+            "On a heat pump installed for several periods, how many resized "
+            "machines the search tries after installing each size at its peak: "
+            "each trial operates every period on the resized machine, and the "
+            "machine kept is never dearer over the year than the peak one. 0 "
+            "keeps the peak machine."
+        ),
+    ),
     "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": FieldText(
         "Shared multiperiod HPR design", None,
         (
@@ -957,6 +1015,17 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "lift less."
         ),
     ),
+    "HPR_MAX_CARNOT_LIFT": FieldText(
+        "HPR maximum Carnot lift", "delta_degC",
+        (
+            "The most a Carnot heat pump stage lifts from evaporating to "
+            "condensing: a cascade stage from one level to the next, a "
+            "parallel heat pump from its evaporator to its condenser. A stage "
+            "that lifts more is penalised and a final design that still does "
+            "is refused, as no machine has a Carnot COP at any lift. None sets "
+            "no limit."
+        ),
+    ),
     "HPR_SCREEN_MIN_SUCTION_PRESSURE": FieldText(
         "Refrigerant screen suction pressure floor", "bar",
         (
@@ -1103,6 +1172,16 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "ORC recuperator approach", "delta_degC",
         "Minimum approach temperature of the ORC recuperator, when it is enabled.",
     ),
+    "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": FieldText(
+        "Shared multiperiod ORC", None,
+        (
+            "Design one ORC (Carnot or simulated) for every period of a multiperiod "
+            "problem: each unit at one evaporating temperature (and, simulated, one "
+            "fluid and superheat), sized to its peak duty, its "
+            "capital paid once and the year's power and cooling weighted by the "
+            "period weights. Off, each period is a machine of its own."
+        ),
+    ),
     "PROCESS_MVR_ETA_COMP": FieldText(
         "Process MVR compressor efficiency", None,
         (
@@ -1136,19 +1215,25 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Turbine minimum efficiency", None,
         (
             "Lowest isentropic efficiency a turbine stage is given when its model "
-            "predicts less."
+            "predicts less. A fraction above 0: a value above 1 (a percentage) is "
+            "taken as 1 with a warning."
         ),
     ),
     "POWER_LOAD_FRACTION": FieldText(
         "Turbine load fraction", None,
         (
-            "Operating flow as a fraction of turbine capacity, used by the efficiency "
-            "models for part load."
+            "Operating flow as a fraction of turbine capacity. Only the Sun and "
+            "Smith model reads it; the Medina-Flores, Varbanov and fixed-efficiency "
+            "models ignore it. A fraction from 0 to 1: a larger value is taken as 1 "
+            "with a warning."
         ),
     ),
     "POWER_ETA_MECH": FieldText(
         "Turbine mechanical efficiency", None,
-        "Mechanical efficiency applied to turbine work.",
+        (
+            "Mechanical efficiency applied to turbine work. A fraction: a value "
+            "above 1 is taken as 1 with a warning."
+        ),
     ),
     "POWER_HIGH_P_COND_FLASH_ENABLED": FieldText(
         "Flash high-pressure condensate", None,

@@ -117,7 +117,8 @@ def build_seeded_quality_tasks(
             network,
             downstream_method=method,
         )
-        # A site seed holds each process's levels; its tasks hold them too.
+        # A site seed records each process's levels; its tasks hold them as
+        # HENS_SITE_LEVEL_HOLDS says (not at all when relaxed).
         site_processes = network.source_metadata.get("site_processes")
         if site_processes is None:
             restrictions = canonical_topology_restrictions(restrictions)

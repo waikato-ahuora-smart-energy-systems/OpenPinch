@@ -27,7 +27,6 @@ from OpenPinch.contracts.synthesis.task import (
     HeatExchangerNetworkSynthesisTask,
     HeatExchangerNetworkSynthesisTaskOutcome,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import (
     HeatExchangerKind,
     HeatExchangerNetworkDesignMethod,
@@ -35,6 +34,7 @@ from OpenPinch.domain.enums import (
 )
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from tests.support.paths import FIXTURES_ROOT, REPOSITORY_ROOT
 
 REPO_ROOT = REPOSITORY_ROOT

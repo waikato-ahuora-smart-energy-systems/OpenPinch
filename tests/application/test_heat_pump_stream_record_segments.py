@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.application.case_derivation import _heat_pump_stream_record
+from OpenPinch.application.workflows.case_derivation import _heat_pump_stream_record
 from OpenPinch.contracts.input import StreamSchema
 from tests.application.heat_pump_stream_cases import basic_source
 

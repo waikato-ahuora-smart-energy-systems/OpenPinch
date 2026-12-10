@@ -82,6 +82,10 @@ class OrcCycle:
     T2r: float
     T3: float
     turbine_exit_quality: float | None
+    # (temperature degC, enthalpy J/kg) inside the preheat and the superheat at
+    # the evaporating pressure, each rising; empty draws a straight segment.
+    preheat_points: tuple[tuple[float, float], ...] = ()
+    superheat_points: tuple[tuple[float, float], ...] = ()
 
     @property
     def q_in(self) -> float:
@@ -108,15 +112,28 @@ class OrcCycle:
         """Real temperatures (degC, strictly falling) and the share of the
         evaporator heat taken at or above each, from the turbine inlet down to
         the evaporator inlet. Evaporation is spread over ``dt_phase_change``
-        below the evaporating temperature.
+        below the evaporating temperature. The preheat and superheat follow
+        the fluid's enthalpy at the evaporating pressure, which near the
+        critical point is far from straight in temperature.
         """
         q = self.q_in
         dt = max(float(dt_phase_change), 1e-6)
-        points = [(self.T_evap, self.h3 - self.h_dew)]
+        points = []
         if self.superheat > 0.0:
-            points.insert(0, (self.T3, 0.0))
+            points.append((self.T3, 0.0))
+            points.extend(
+                (T, self.h3 - h)
+                for T, h in reversed(self.superheat_points)
+                if self.T_evap < T < self.T3
+            )
+        points.append((self.T_evap, self.h3 - self.h_dew))
         points.append((self.T_evap - dt, self.h3 - self.h_bubble))
         if self.T2r < self.T_evap - dt:
+            points.extend(
+                (T, self.h3 - h)
+                for T, h in reversed(self.preheat_points)
+                if self.T2r < T < self.T_evap - dt
+            )
             points.append((self.T2r, q))
         else:
             points[-1] = (self.T_evap - dt, q)
@@ -159,6 +176,35 @@ def _t_ph(fluid: str, p: float, h: float) -> float:
     st = _state(fluid)
     st.update(CoolProp.HmassP_INPUTS, h, p)
     return st.T() - _KELVIN
+
+
+# Points drawn inside the preheat and the superheat, closer together towards
+# saturation, where the heat capacity changes fastest near the critical point.
+PROFILE_POINTS = 12
+# Interior points closer than this (K) to saturation or the segment's end
+# are left out.
+_PROFILE_END_MARGIN = 1e-3
+
+
+def _enthalpy_curve(
+    fluid: str, p: float, T_low: float, T_high: float, *, dense_high: bool
+) -> tuple[tuple[float, float], ...]:
+    """Interior (T, h) points at pressure ``p`` between two temperatures."""
+    span = float(T_high) - float(T_low)
+    points = []
+    for k in range(1, PROFILE_POINTS):
+        u = k / PROFILE_POINTS
+        fraction = 1.0 - (1.0 - u) ** 2 if dense_high else u**2
+        T = float(T_low) + span * fraction
+        # A point this close to an end adds nothing to the straight segment,
+        # and CoolProp's flash refuses states inside its saturation tolerance.
+        if min(T - float(T_low), float(T_high) - T) < _PROFILE_END_MARGIN:
+            continue
+        try:
+            points.append((T, _h_pt(fluid, p, T)))
+        except ValueError:
+            continue
+    return tuple(points)
 
 
 def solve_orc_cycle(
@@ -223,6 +269,10 @@ def solve_orc_cycle(
         h2r = h2 + q_rec
         h4r = h4 - q_rec
         T2r = _t_ph(fluid, p_evap, h2r) if q_rec > 0.0 else T2
+        preheat_points = _enthalpy_curve(fluid, p_evap, T2r, T_evap, dense_high=True)
+        superheat_points = _enthalpy_curve(
+            fluid, p_evap, T_evap, T_evap + superheat, dense_high=False
+        )
     except ValueError as exc:  # CoolProp raises ValueError on bad states
         raise OrcCycleError(f"CoolProp could not solve the {fluid} ORC: {exc}") from exc
 
@@ -242,6 +292,8 @@ def solve_orc_cycle(
         T2r=float(T2r),
         T3=float(T_evap + superheat),
         turbine_exit_quality=quality,
+        preheat_points=preheat_points,
+        superheat_points=superheat_points,
     )
     if not (cycle.q_in > 0.0 and np.isfinite(cycle.w_net)):
         raise OrcCycleError(f"The {fluid} ORC has no valid heat input.")

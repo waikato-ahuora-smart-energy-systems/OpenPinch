@@ -15,8 +15,8 @@ import pytest
 
 from OpenPinch.analysis.heat_exchanger_networks.errors import WorkflowContractError
 from OpenPinch.analysis.utility_placement.errors import NoFeasiblePlacementError
-from OpenPinch.application import site_levels
 from OpenPinch.application.problem import PinchProblem
+from OpenPinch.application.workflows import site_levels
 from OpenPinch.domain.enums import HeatExchangerKind
 from tests.application.test_site_heat_exchanger_network import (
     _process,
@@ -24,6 +24,7 @@ from tests.application.test_site_heat_exchanger_network import (
     _solvers_available,
     _steam_main_site,
 )
+from tests.support.search import GREEDY_EVOLUTION
 
 # A short placement search: these tests check the sweep, not the placement.
 SHORT_PLACEMENT = {"evaluation_limit": 300, "iteration_limit": 50}
@@ -182,7 +183,7 @@ def test_a_placed_case_keeps_the_utility_that_rejects_to_ambient(monkeypatch):
     ]
     placed = PinchProblem(source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
 
@@ -214,7 +215,7 @@ def test_a_placed_case_keeps_each_periods_ambient_sink(monkeypatch):
     ]
     placed = PinchProblem(placed_source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
 
@@ -246,7 +247,7 @@ def test_an_ambient_sink_given_as_both_is_kept_as_a_cold_utility(monkeypatch):
     ]
     placed = PinchProblem(placed_source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
 
@@ -278,7 +279,7 @@ def test_a_both_sink_standing_in_for_a_fallback_cooler_is_kept_cold(monkeypatch)
     ]
     placed = PinchProblem(placed_source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(
         site_levels,
@@ -312,7 +313,7 @@ def test_an_ambient_sink_named_as_a_placed_level_is_refused(monkeypatch):
     ]
     placed = PinchProblem(placed_source)
     monkeypatch.setattr(
-        target._TargetAccessor, "utility_placement", lambda self, **_: placed
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
     )
     monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
 
@@ -490,7 +491,7 @@ def test_given_levels_are_the_default_and_design_with_the_cases_utilities(
 
     calls = []
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "_site_design",
         lambda self, **kwargs: calls.append(self._problem) or "designed",
     )
@@ -506,8 +507,8 @@ def test_placed_levels_are_compared_with_the_cases_given_levels(monkeypatch):
     own levels were cheaper: placed 21,348 $/y against given 20,649 on the
     reviewer's steam main (review finding 15; decided 2026-11-27). The given
     levels' design now joins the sweep. The designs are stubbed."""
-    from OpenPinch.application import site_level_moves
     from OpenPinch.application._problem.accessors import design
+    from OpenPinch.application.workflows import site_level_moves
 
     placed = site_levels.LevelCountRun(
         count=2,
@@ -522,7 +523,34 @@ def test_placed_levels_are_compared_with_the_cases_given_levels(monkeypatch):
         site_level_moves, "refine_selected", lambda runs, **_: (runs, [])
     )
     monkeypatch.setattr(
-        design._DesignAccessor, "_site_design", lambda self, **_: _designed(20_649.0)
+        design.DesignAccessor, "_site_design", lambda self, **_: _designed(20_649.0)
+    )
+    captured = {}
+    monkeypatch.setattr(
+        site_levels,
+        "level_sweep_view",
+        lambda problem, runs, *, settings: captured.setdefault("runs", runs),
+    )
+
+    _site().design.total_site_heat_exchanger_network(levels="placed")
+
+    selected = site_levels.select_level_count(captured["runs"])
+    assert selected.given
+    assert selected.total_annual_cost == 20_649.0
+
+
+def test_the_given_levels_design_when_no_placed_count_designs(monkeypatch):
+    """With every placed count failed, the call raised before trying the
+    case's own levels (review finding 77, G-SITE-13). The designs are
+    stubbed; the level moves are not."""
+    from OpenPinch.application._problem.accessors import design
+
+    failed = site_levels.LevelCountRun(
+        count=2, isothermal=2, sensible=0, status="failed", message="infeasible"
+    )
+    monkeypatch.setattr(site_levels, "run_level_counts", lambda *a, **k: (failed,))
+    monkeypatch.setattr(
+        design.DesignAccessor, "_site_design", lambda self, **_: _designed(20_649.0)
     )
     captured = {}
     monkeypatch.setattr(
@@ -544,8 +572,8 @@ def test_a_winning_given_design_is_cached_without_the_sweeps_networks(monkeypatc
     cached design was that same result, so a later method seeding from the
     cache took placed networks (Codex review of #558). The cache keeps the
     given design as it was."""
-    from OpenPinch.application import site_level_moves
     from OpenPinch.application._problem.accessors import design
+    from OpenPinch.application.workflows import site_level_moves
 
     class _Result(SimpleNamespace):
         def model_copy(self, *, deep=False):
@@ -575,7 +603,7 @@ def test_a_winning_given_design_is_cached_without_the_sweeps_networks(monkeypatc
     monkeypatch.setattr(
         site_level_moves, "refine_selected", lambda runs, **_: (runs, [])
     )
-    monkeypatch.setattr(design._DesignAccessor, "_site_design", given_design)
+    monkeypatch.setattr(design.DesignAccessor, "_site_design", given_design)
     monkeypatch.setattr(site_levels, "level_sweep_view", sweep_view)
     problem = _site()
 
@@ -673,7 +701,7 @@ def test_a_placed_site_network_is_the_cheapest_over_the_counts():
         placement=SHORT_PLACEMENT,
         width=0,
         depth=1,
-        options={"HENS_EVM_N_AD_BRANCHES": 1},
+        options=GREEDY_EVOLUTION,
     )
 
     sweep = view.result.provenance.effective_settings["HENS_SITE_LEVEL_SWEEP"]
@@ -723,7 +751,7 @@ def test_the_steam_main_site_designs_with_placed_levels():
         placement=SHORT_PLACEMENT,
         width=0,
         depth=1,
-        options={"HENS_EVM_N_AD_BRANCHES": 1, "HENS_SITE_LEVEL_STEP": 0.0},
+        options=GREEDY_EVOLUTION | {"HENS_SITE_LEVEL_STEP": 0.0},
     )
 
     sweep = view.result.provenance.effective_settings["HENS_SITE_LEVEL_SWEEP"]
@@ -903,3 +931,18 @@ def test_each_periods_fallback_is_matched_at_that_periods_temperatures():
     kept = site_levels._stand_ins(problem, site_levels._fallback_utilities(placed))
 
     assert [u["name"] for u in kept] == ["A"]
+
+
+def test_the_given_levels_are_not_designed_past_the_time_limit():
+    # Since #558 the given-levels design ran after the sweep whatever the
+    # time left: at a 1 s limit it started at 13.9 s (review finding 49).
+    from OpenPinch.application.workflows.site_levels import given_levels_run
+
+    def design():
+        raise AssertionError("designed past the time limit")
+
+    run = given_levels_run(design, expired=lambda: True)
+
+    assert run.given
+    assert run.status == "not run"
+    assert run.message == "time limit"

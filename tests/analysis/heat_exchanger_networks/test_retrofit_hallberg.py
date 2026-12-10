@@ -149,3 +149,102 @@ def test_a_candidate_whose_duty_misses_its_segment_profile_is_dropped():
     )
 
     assert len(result.frontier) == 3
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@_needs_live_solver
+def test_a_held_unit_pays_for_the_slice_area_it_needs_beyond_its_installed_area():
+    problem = PinchProblem(json.loads(CASE_JSON.read_text(encoding="utf-8")))
+    installed = {e["id"]: e["area"] for kind in EXISTING.values() for e in kind}
+
+    # At the first step E1 carried a duty that needs 5,128.4 m2 by its slices
+    # against 4,303.2 m2 installed (4,518.4 with the tolerance), priced no
+    # addition (review finding 2, decided 2026-12-01; seen failing on develop
+    # at 1d1bdac4). The solve now holds the slices within the installed area
+    # and what it adds, at Chen's LMTD; the report's exact LMTD is about
+    # 1e-4 away (0.37 m2 on E1), hence the relative allowance.
+    result = problem.design.retrofit(
+        EXISTING, max_modifications=1, area_tolerance=0.05, area_addition_cost=8650.0
+    )
+
+    for design in result.frontier:
+        added: dict[str, float] = {}
+        for m in design.modifications:
+            added[m.exchanger_id] = added.get(m.exchanger_id, 0.0) + m.added_area
+        for e in design.network.exchangers:
+            if e.exchanger_id in installed and e.segment_design_area is not None:
+                usable = installed[e.exchanger_id] * 1.05 + added.get(
+                    e.exchanger_id, 0.0
+                )
+                assert e.segment_design_area <= usable * (1.0 + 1e-3), e.exchanger_id
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@_needs_live_solver
+def test_a_slice_shortfall_beyond_the_added_area_cap_rules_the_design_out():
+    problem = PinchProblem(json.loads(CASE_JSON.read_text(encoding="utf-8")))
+    installed = {e["id"]: e["area"] for kind in EXISTING.values() for e in kind}
+
+    # With no area to be added to existing units, a design that keeps E1 at
+    # a duty its slices need more area for is not allowed (raised by the
+    # review of #584).
+    result = problem.design.retrofit(
+        EXISTING,
+        max_modifications=1,
+        area_tolerance=0.05,
+        area_addition_cost=8650.0,
+        max_added_area_fraction=0.0,
+    )
+
+    for design in result.frontier:
+        for m in design.modifications:
+            if m.exchanger_id in installed:
+                assert m.added_area <= 1e-6, m.exchanger_id
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@_needs_live_solver
+def test_no_unit_pays_for_an_area_addition_its_slices_do_not_need():
+    problem = PinchProblem(json.loads(CASE_JSON.read_text(encoding="utf-8")))
+    installed = {e["id"]: e["area"] for kind in EXISTING.values() for e in kind}
+
+    # The solve holds each unit's slices within its area, at Chen's LMTD; the
+    # report sizes them at the exact LMTD, about 1e-4 apart. Priced again
+    # after the solve, that gap was an area addition: 0.37 m2 on E1, at the
+    # 8,650 $ fixed cost of an addition.
+    result = problem.design.retrofit(
+        EXISTING, max_modifications=1, area_tolerance=0.05, area_addition_cost=8650.0
+    )
+
+    for design in result.frontier:
+        needed = {
+            e.exchanger_id: e.segment_design_area
+            for e in design.network.exchangers
+            if e.segment_design_area is not None
+        }
+        for m in design.modifications:
+            if m.kind == "area_addition" and m.exchanger_id in needed:
+                usable = installed[m.exchanger_id] * 1.05 * (1.0 + 1e-3)
+                assert needed[m.exchanger_id] > usable, m.exchanger_id
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@pytest.mark.performance
+@_needs_live_solver
+def test_a_segmented_retrofit_step_with_slice_areas_takes_under_a_minute():
+    import time
+
+    problem = PinchProblem(json.loads(CASE_JSON.read_text(encoding="utf-8")))
+
+    # Sizing by slices in the solve first took 257 s here (two candidate
+    # solves ran to Ipopt's 3,000 iterations); develop's lumped areas 10 s.
+    start = time.perf_counter()
+    problem.design.retrofit(
+        EXISTING, max_modifications=1, area_tolerance=0.05, new_unit_cost=0.0
+    )
+
+    assert time.perf_counter() - start < 60.0

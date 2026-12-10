@@ -12,15 +12,17 @@ from ....analysis.targeting.indirect import (
     compute_indirect_integration_targets,
     compute_subzone_aggregate_target,
 )
-from ....contracts.hpr import HPRPeriodCase, HPRSearchBudget
-from ....domain._stream.value_state import resolve_period_weights
+from ....contracts.hpr import HPRSearchBudget
 from ....domain.configuration import tol
-from ....domain.enums import ProblemTableLabel
+from ....domain.enums import ProblemTableLabel, ZoneType
 from ....domain.problem_table import ProblemTable
+from ....domain.stream_value_state import resolve_period_weights
 from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
+from ..common.bundles import HPRPeriodCase
 from ..common.load_selection import resolve_hpr_target_load
 from ..common.preprocessing import construct_HPRTargetInputs
+from ..common.prices import period_heat_price
 from .state import _PreparedHPRPeriodCase
 
 
@@ -99,8 +101,11 @@ def build_multiperiod_hpr_cases(
                 period_idx=period_idx,
                 debug=False,
                 simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
-                search_budget=_hpr_search_budget(args),
+                search_budget=hpr_search_budget(args),
                 background_is_utility=not is_direct,
+                heat_price=period_heat_price(
+                    case["base_target"], period_idx, len(zone.period_ids or ())
+                ),
             ),
         )
         period_cases.append(
@@ -116,7 +121,8 @@ def build_multiperiod_hpr_cases(
     return period_cases
 
 
-def _hpr_search_budget(args: dict | None) -> HPRSearchBudget:
+def hpr_search_budget(args: dict | None) -> HPRSearchBudget:
+    """The HPR search budget from a call's runtime arguments, or the default."""
     runtime = args or {}
     return HPRSearchBudget(
         maximum_iterations=runtime.get("maximum_iterations", 300),
@@ -150,6 +156,8 @@ def _compute_hpr_base_target_for_period(
     if is_direct:
         return compute_direct_integration_targets(zone, period_args)
     _refresh_direct_targets_for_subtree(zone, period_args)
+    for subzone in zone.subzones.values():
+        _refresh_site_targets_for_subtree(subzone, period_args)
     zone.add_target(compute_subzone_aggregate_target(zone, period_args))
     return compute_indirect_integration_targets(zone, period_args)
 
@@ -175,6 +183,19 @@ def _refresh_direct_targets_for_subtree(zone: Zone, period_args: dict) -> None:
     for subzone in zone.subzones.values():
         _refresh_direct_targets_for_subtree(subzone, period_args)
     zone.add_target(compute_direct_integration_targets(zone, period_args))
+
+
+def _refresh_site_targets_for_subtree(zone: Zone, period_args: dict) -> None:
+    """Rebuild, for this period, the Total Site target of every Site,
+    Community or Region below the base zone, innermost first: its parent
+    takes part through it (raised by the review of #608)."""
+    for subzone in zone.subzones.values():
+        _refresh_site_targets_for_subtree(subzone, period_args)
+    if zone.subzones and zone.type != ZoneType.P.value:
+        zone.add_target(compute_subzone_aggregate_target(zone, period_args))
+        target = compute_indirect_integration_targets(zone, period_args)
+        if target is not None:
+            zone.add_target(target)
 
 
 def _optimizer_problem_table_for_hpr(

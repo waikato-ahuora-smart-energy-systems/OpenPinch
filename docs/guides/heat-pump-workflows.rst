@@ -1,6 +1,9 @@
 Heat Pump and Refrigeration Workflows
 =====================================
 
+Related pages: :doc:`heat-pump-residual-utility`, :doc:`heat-pumps-in-network-design` and :doc:`organic-rankine-cycles`.
+
+
 One method targets every heat pump and refrigeration cycle OpenPinch
 registers: ``target.heat_pump_and_refrigeration()``. The named methods below
 (``carnot_heat_pump`` and the rest) are shorthands for it, with the same
@@ -92,7 +95,8 @@ Load, economics and target-specific plots
 -----------------------------------------
 
 ``load_fraction`` is a number from zero to one selecting a fraction of the
-available net heating load (HP) or cooling load (refrigeration) near the pinch.
+available net heating load (heat pump: its coldest share, next to the pinch)
+or cooling load (refrigeration: its coldest share, at the cold end).
 It is a service selection, not compressor part-load. A heat pump can supply less
 than its selected ceiling if utilities are cheaper. Inspect
 ``heat_pump.hpr_load`` for available, selected and achieved service, cycle duties,
@@ -103,21 +107,27 @@ instead of ``load_fraction``; these selectors are mutually exclusive.
 To choose a load from the shape of the profile rather than a round number,
 ``problem.target.hpr_load_kinks()`` lists the logical load fractions: the steps
 and steepening kinks of the sink profile, followed by 1.0
-(``is_refrigeration=True`` uses the source profile). Pass one as
+(``is_refrigeration=True`` uses the source profile from its cold end, where a
+flattening kink ends a steep cold tail). Pass one as
 ``load_fraction``. See :doc:`../api/pinchproblem` for the rule.
 
 Heat pumps have no penalty requiring them to consume all low-grade heat.
 Refrigeration retains a feasibility term for unserved selected cooling.
 
 HPR utilities are priced relative to the HPR electricity price
-(``COSTING_HPR_ELE_PRICE``, default $100/MWh), not from utility stream prices:
+(``COSTING_HPR_ELE_PRICE``, default $100/MWh):
 
-- External heating costs ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` (default 1.0).
+- External heating costs the price of the hot utility the zone's direct
+  integration target draws (weighted by its duty in the target's period),
+  over the electricity price; ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
+  overrides that ratio when set. A heat pump that cannot beat the steam it
+  saves at the steam's own price is no target.
 - Ambient air supplies heat for free and takes heat at the cooling water
   price: heat rejected to air ends at ambient, so it is charged as cooling
   water is. It supplies and takes heat inside each HPR cascade, as
   far as its temperature allows: ``ENV_TEMPERATURE`` (default 15 °C) with a
-  ``dt_cont`` of ``HPR_DT_ENV_CONT`` (default 10 K). Set
+  ``dt_cont`` of ``HPR_DT_ENV_CONT`` (default 10 K), so a machine stands off
+  air by that and ``HPR_DT_CONT`` together (11 K by default). Set
   ``HPR_AMBIENT_AIR_ENABLED`` to ``False`` when air is not available as a heat
   source or sink. No air is then placed, results report zero ambient duty and
   add no ``AIR`` streams, and cooling water still applies.
@@ -171,9 +181,9 @@ temperatures and the cascade exchanger ``HPR_DT_CASCADE_HX``. The condensers
 and evaporators are matched interval by interval against the closest part of
 the sink below them and the source above them, with ``HPR_DT_CONT`` and the
 process streams' ``THERMAL_DT_CONT`` added. Heat a machine rejects to, or
-draws from, ambient air goes through an air cooler or heater sized against the
-air temperature, with ``HPR_U_AIR`` (default 50 W/m²K) in series with the heat
-pump side's ``U`` and ``HPR_DT_ENV_CONT`` added. Wrong-side heat, which is
+draws from, ambient air goes through an air cooler or heater sized against
+``ENV_TEMPERATURE`` itself, with ``HPR_U_AIR`` (default 50 W/m²K) in series
+with the heat pump side's ``U``. Wrong-side heat, which is
 penalised, has no exchanger. Parallel cycles are costed as
 separate machines; cascades and VC+MVR systems as one. Capital is annualized
 with ``COSTING_DISCOUNT_RATE`` and ``COSTING_SERVICE_LIFE``; set
@@ -209,372 +219,6 @@ Select a solved target explicitly when inspecting several results::
 Plotting only reads results. Ambiguous selections require ``target=``; an HP plot
 never selects a refrigeration result. Changed or foreign target handles fail.
 
-Residual utility allocation and placement
------------------------------------------
-
-Select a solved scalar HPR result, then allocate existing utilities or optimize
-their temperatures against its remaining load profiles::
-
-   utilities = problem.target.all_heat_integration(base_target=heat_pump)
-   optimized = problem.target.utility_placement(base_target=heat_pump, isothermal=2)
-   placement_summary = optimized.summary_frame()
-   optimized_gcc = optimized.plot.grand_composite_curve()
-
-``heat_pump`` is the solved ``DirectHeatPumpTarget`` returned by the Carnot call
-above (or ``IndirectHeatPumpTarget`` for utility HPR). It retains its selected
-load, cycle result, residual profiles and provenance. A zero-service call returns
-``None`` and cannot be used as a basis.
-
-The original process study and HPR result remain unchanged. ``utilities`` is a
-``TargetOutput`` containing residual allocation; it does not report artificial
-original-process recovery. For a single ``ResidualUtilityTarget``, use
-``problem.target.direct_heat_integration(base_target=heat_pump)``.
-
-``optimized`` is an independent, already solved ``PinchProblem``. Its summary,
-plots, selected ``period_results`` and ``utility_placement_result`` are ready to
-read without another targeting call. Candidate evaluation and final allocation
-use the same frozen HPR profile, including physical boundary temperatures for
-entropy calculations. Placement still requires at least two isothermal levels.
-
-For an editable intermediate case, derive it explicitly::
-
-   residual = problem.residual_utility(base_target=heat_pump)
-   residual_results = residual.target.all_heat_integration()
-
-Case derivation returns an unsolved problem. The former, unreleased
-``problem.target.residual_utility`` spelling has moved to ``problem``.
-
-Transfer the optimized utility definitions into a fresh original-process study::
-
-   new_problem = problem.with_utilities_from(optimized)
-   new_results = new_problem.target.all_heat_integration()
-
-This copies utility definitions, not installed HPR equipment. ``new_problem``
-starts unsolved, with the receiver's process streams, runtime components,
-configuration and zone tree. The donor's residual and results are not copied.
-Nominal segment shapes, costs, units, fluid metadata, active flags and capacity
-limits are retained. Period sets must match; ordered values are aligned by ID.
-Use ``project_name=`` to override the receiver's name. To keep the fixed HPR study,
-continue analysing ``optimized`` or derive from an existing residual receiver.
-
-A heat pump as streams of the case
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-A heat pump of a fixed size is a set of streams with fixed duties: each
-condenser gives heat like a hot stream and each evaporator takes it like a
-cold stream. ``with_heat_pump_streams`` writes a solved target that way::
-
-   target = problem.target.carnot_heat_pump(load_fraction=1.0)
-   with_pump = problem.with_heat_pump_streams(target)
-   with_pump.target.direct_heat_integration()
-
-``with_pump`` starts unsolved with the problem's own streams and utilities,
-plus:
-
-- one hot stream per condenser and one cold stream per evaporator of the
-  target, with their segments when the cycle has them (a vapour compression
-  condenser desuperheats, condenses and subcools);
-- ``dt_cont`` equal to ``HPR_DT_CONT`` on each, the approach the target
-  assumed between the heat pump and the process (the value that solve used:
-  a ``minimum_approach_temperature`` given to the target is kept), so
-  direct heat integration
-  targeting of ``with_pump`` gives the heat pump target's hot utility and
-  the process cooling less the evaporator duty;
-- the air an evaporator draws on, when the process has too little heat
-  below the pinch, as a hot stream at ambient temperature with
-  ``HPR_DT_ENV_CONT``. The air a condenser rejects heat to is not added:
-  the case's cold utility takes that heat;
-- a mark on each added stream, ``heat_pump: {"machine": "HP", "role":
-  "condenser"}`` (or ``"evaporator"``, ``"ambient_source"``), which travels
-  with the stream record. ``machine=`` sets the name.
-
-The streams go in the process zone the target was solved on, or the only
-process zone under it; on a site with several, name one with ``zone=``.
-
-A network designed on ``with_pump`` keeps the heat pump's streams on the
-process. The marks rule out, in every design step (pinch design, the
-thermal derivative and network evolution steps with their moves, and the
-stream-end utilities of a fit to every period):
-
-- a match between a condenser stream and an evaporator stream, which would
-  hand the machine's output back to its input;
-- a cooler on a condenser stream and a heater on an evaporator stream,
-  which would call the stream served while the process went without;
-- any use of an ambient source stream other than heating an evaporator.
-
-These are the masks ``HENS_FORBIDDEN_MATCHES`` fills, so the two combine.
-
-A heat pump on the utility system as zones of a site
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-A utility heat pump (``placement="utility"``) lifts heat from one utility
-level of a site to a hotter one. ``with_heat_pump_streams`` takes its
-target too, and adds it as two process zones beside the site's
-processes::
-
-   target = site.target.heat_pump_and_refrigeration("carnot", placement="utility")
-   with_pump = site.with_heat_pump_streams(target)
-   with_pump.target.total_site_heat_integration()
-   with_pump.design.total_site_heat_exchanger_network()
-
-The condensers are the hot streams of a zone ``"HP condenser"`` and the
-evaporators the cold streams of ``"HP evaporator"`` (``machine`` gives the
-first word), marked ``placement: "utility"``. They are two zones because
-the streams of one zone recover heat from each other, and a condenser must
-not heat its own evaporator. The condenser's zone raises the level the
-site buys heat at and the evaporator's is heated from the level the site
-has heat to spare at, so the site's utility balance counts them as
-generation and use with no change to the design.
-
-Total site targeting of the new case gives the hot and cold utility the
-heat pump target left. The target's cold utility holds the heat it rejects
-to ambient air, which is not written into the case either. On a site that imports
-800 kW of steam at 180 degC and has 1000 kW to spare at 140 degC, a full
-load heat pump leaves 0.08 kW of import, and so does the case.
-
-A level is written as a narrow band of temperature, a steam main as 0.1 K,
-and a target ends its streams inside those bands. A level serves a stream
-whole or not at all, so a condenser inside the band of a level that takes
-heat is moved up to the band's top and an evaporator inside the band of a
-level that gives heat down to its bottom. The move is at most the band's
-width. Where the site has a dt_cont multiplier the new zones inherit it, and
-the streams are written with ``HPR_DT_CONT`` over the multiplier, so they
-stand off the levels as the target put them.
-
-The new case is checked before it is returned. It is refused when it would
-not target as the heat pump did: when a level the heat pump delivers into
-is a hot utility alone or one it draws on a cold utility alone (the level
-has to be of type ``Both``), when a stream sits part way through a wide
-level's temperatures, and when the evaporator draws on ambient air. On a site
-with several periods a target that is not a shared design is refused;
-the case is then checked in the period the target's own fields describe.
-A target solved on one process zone and a ``zone=``
-are refused by name. The direct match rules do not apply to these streams:
-exchanging with utility levels is what they are for. Electricity and the
-compressor are not in the case's costs.
-
-``design.total_site_heat_exchanger_network(heat_pump=...)`` does all of
-this in one call, as ``heat_exchanger_network(heat_pump=...)`` does for one
-process, except that its heat pump heats and cools the site's utility
-levels, never process streams. It designs the site without a heat pump
-and, at each dt_cont multiplier and load, targets the utility heat pump on
-the site scaled to that multiplier, adds its zones and designs the site
-again at that multiplier alone. Every network is ranked by its site cost,
-the machine's electricity and annualised compressor (``heat_pump_cost``,
-$ per kW of condenser capacity) included, and the cheapest is selected.
-``heat_pump`` takes a cycle name or a mapping as for one process; without
-a ``load`` the machine is tried at 1.0, 0.75 and 0.5 of its full load,
-since the load kinks are the processes' profile, not the site utilities'.
-The machine stands ``HPR_DT_CONT`` off the levels, or the
-``minimum_approach_temperature`` ``levels`` gives; like any stream's, its
-contribution scales with the dt_cont multiplier, and the approach varies
-only with it. Standing the machine close to the steam raises its COP but
-needs large exchangers: on the two-level site a fully searched machine at
-1 K (COP 5.90) needed 2,804 m2 and cost $330,740/y with the site, more
-than the site without it ($315,299/y), where at 5 K (COP 5.08, 572 m2) it
-cost $259,717/y, at 10 K $262,354/y and at 20 K $289,897/y. Give the
-approach in ``levels`` to stand the machine further off.
-On a site with several periods the target is a shared design
-(``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED``) and the zones write each stream
-with its temperatures and duty per period, each period's stream moved
-within its level band on its own. On the
-two-level site above, a 50-evaluation target (COP 2.65) designs to a site
-cost of $76,000/y, but its machine costs $273,000/y, so the site without a
-heat pump ($315,000/y) is selected.
-
-Designing a network with and without the heat pump
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-``design.heat_exchanger_network(heat_pump=...)`` does the steps above for
-every dt_cont multiplier of the search and ranks the results with the
-designs that have no heat pump::
-
-   design = problem.design.heat_exchanger_network(
-       heat_pump="carnot",
-       heat_pump_cost=200.0,  # $ per kW of condenser capacity
-   )
-   design.selected_network.heat_pumps   # () when the heat pump does not pay
-   for outcome in design.top(10):
-       network = outcome.network
-       network.total_annual_cost, network.heat_pumps
-
-``heat_pump`` is a cycle name, or a mapping with ``cycle`` and any of
-``load``, ``levels``, ``cycle_options``, ``search`` and ``options`` as
-``target.heat_pump_and_refrigeration`` takes them, for a part load or a
-given number of levels::
-
-   heat_pump = {"cycle": "carnot", "load": {"fraction": 0.5},
-                "levels": {"condensers": 1, "evaporators": 1}}
-
-At each multiplier the heat pump is targeted afresh, with every
-contribution (``HPR_DT_CONT`` included) at that multiplier, because a
-design at 0.75 sees every stream at 0.75 of its contribution and a heat
-pump targeted at 1.0 would sit at the wrong levels there.
-
-The target is priced as the networks are ranked: heat and cooling at the
-utilities the direct integration target draws, weighted by their duties,
-over ``COSTING_HPR_ELE_PRICE``, in place of the default
-``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` of 1.0. A heat pump that cannot
-beat the steam it saves at the steam's own price is not designed at all.
-To size it on other prices, set ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
-(or the cooling ratio) in the problem's options or in ``heat_pump``'s
-``options``; a ratio set there is kept.
-
-Each network designed around the heat pump's streams carries a
-``NetworkHeatPump`` in ``network.heat_pumps`` (duties, work, COP,
-electricity cost, compressor capital) and its total annual cost is
-
-.. code-block:: text
-
-   utility cost + exchanger capital
-     + work x COSTING_HPR_ELE_PRICE x COSTING_ANNUAL_OP_TIME
-     + annualised (heat_pump_cost x condenser capacity)
-
-``utility_cost`` holds the network's utilities and the machine's
-electricity, and ``capital_cost`` the network's own exchangers; the
-condenser and the evaporator are exchangers of the network and are priced
-there. ``heat_pump_cost`` prices the compressor
-and its motor for every cycle for now; left at 0 the design warns that the
-compressor is free.
-
-The network names the heat pump's condenser and evaporator streams, which
-the problem does not hold: the design added them to a case of its own. The
-machine carries them (``NetworkHeatPump.streams``, the stream input records
-of that case, which the network's JSON keeps), so the problem can read the
-network again::
-
-   network = design.selected_network          # or its JSON
-   problem.design.optimise_duties(network, objective="rating")
-   problem.design.retrofit(network, max_modifications=2)
-
-Both build the case again from the problem and the streams the network
-carries, on a problem loaded under another project name too, and every
-network they return keeps the machine and its annual cost. A retrofit's
-designs include the existing machine's electricity in ``utility_cost``, as
-a retrofit's own heat pump step does. A heat pump on a site's utility
-system (``total_site_heat_exchanger_network``) carries no streams: a site
-network is not rated or retrofitted. A network around a vapour compression
-heat pump is read, but its rating fails as it does on the design's own
-case: a segmented condenser's network is not yet a feasible point of its
-own rating problem.
-
-On the basic pinch sample (steam at 10 $/MWh, electricity at 100 $/MWh) a
-Carnot heat pump at full load draws 263.4 kW at multiplier 1.0, 218,636
-$/y. With the compressor at 200 $/kW the best heat pump network, at
-multiplier 0.75 where the machine draws 219.4 kW, costs 380,786 $/y against
-229,354 $/y for the best design without a heat pump, which is selected.
-With steam at 200 $/MWh the design without it costs 1,254,404 $/y and the
-heat pump design is selected. At half load (``"load": {"fraction": 0.5}``)
-the best heat pump network costs 297,124 $/y.
-
-The size of a heat pump is not a variable of the design: each size is its
-own target and its own networks. Without a ``load`` the design tries every
-size worth trying, the load fractions at the kinks of the net load profile
-where the lift a heat pump needs jumps or steepens
-(``target.hpr_load_kinks().logical_load_fractions``) and the full load, at
-every multiplier, and ranks them all. The kinks are those of the profile
-at each multiplier, which scaling the contributions moves: the basic pinch
-sample's profile steps at 0.4 of its load up to multiplier 1.5 and has no
-step at 2.0, where only the full load is designed; ``network.heat_pumps[0].load_fraction``
-says which size a network has. With a ``load`` it designs that size alone.
-The run count is multipliers times sizes, plus the design without a heat
-pump.
-
-On the basic pinch sample the sizes are 0.4 and 1.0. With the compressor
-at 200 $/kW the best network of each size costs, at multiplier 1.0:
-
-.. list-table::
-   :header-rows: 1
-
-   * - Steam, $/MWh
-     - No heat pump
-     - 0.4 of the load
-     - Full load
-     - Selected
-   * - 10
-     - 238,776
-     - 306,868
-     - 409,423
-     - no heat pump
-   * - 30
-     - 363,276
-     - 381,568
-     - 409,423
-     - no heat pump
-   * - 40
-     - 425,526
-     - 418,918
-     - 409,423
-     - full load
-   * - 100
-     - 799,026
-     - 643,018
-     - 409,423
-     - full load
-
-The part-load size is the cheapest only between 37.35 and 37.46 $/MWh on
-this sample: a kW of heat pump costs almost the same at either size.
-
-A condenser or an evaporator is one piece of equipment, or a few on the
-working fluid. ``HENS_HEAT_PUMP_STREAM_EXCHANGERS`` (2 by default) is the
-most exchangers a network may put on one heat pump stream: a network over
-it is left out of the ranking, and a warning says how many were. The cap is
-applied to the designed networks, not inside the design models, so with a
-low cap a size can lose every network; on the basic pinch sample the
-heuristic's networks put one or two exchangers on each heat pump stream,
-and a cap of 1 keeps those with one.
-
-A multiplier and size at which no heat pump target is found, or no network
-is designed around its streams, is left out with a warning. ``record=`` is
-not available with ``heat_pump=``.
-
-On a problem with several periods the heat pump is solved as one machine
-over all of them (``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED``, which the
-design turns on itself), and its streams carry a value in every period:
-on the crude preheat train sample the condenser gives 184, 750 and 1337 kW
-at turndown, base and peak, at 227, 236 and 248 degC. The network is
-synthesised on the design basis and fitted to every period like any other,
-and the fit adds no heater or cooler to a heat pump stream. The machine's
-electricity is its work in each period weighted by the period weights, its
-compressor is sized on its largest condenser duty, and
-``NetworkHeatPump.condenser_duty`` and ``evaporator_duty`` are those
-largest duties. Without a ``load`` the sizes tried are the load kinks of
-every period, since the profile and its kinks differ between periods.
-A period the machine is off in (an off season, or a load too small to run
-for) gives its streams no heat flow there and adds no work, while keeping
-its share of the year. A segmented (vapour compression) stream keeps its
-segments in every period, each with that period's temperatures and duty,
-and a segment absent in a period has no duty there. The air an
-evaporator draws on is written in every period at that period's air duty:
-it is one stream at the ambient temperature, which is a single setting,
-and where the target's own period draws no air it is built from the
-configuration as the heat pump service builds it.
-
-``with_heat_pump_streams`` takes a heat pump target solved on this problem
-as it stands: a target from another problem, one solved before the inputs
-changed, and a refrigeration target are refused. On a problem with several
-periods it takes the target of a heat pump on the process solved as a
-shared design
-(``options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}``), whose streams
-it writes with a value per period; any other target there holds one
-period's streams and is refused. Electricity and the compressor are not
-in the new case: its targets and any network designed on it price the
-exchangers and the utilities only.
-
-The three HPR shortcuts accept a current, local, unmodified scalar HPR result;
-strings, whole result collections and other target kinds are unsupported.
-Omitted zone and period selectors inherit the HPR result. Explicit conflicts,
-``include_subzones=True``, shared HPR aggregates and scalar-handle broadcasting
-through all-period or workspace batches fail clearly. Thermal overrides cannot
-change a frozen basis; placement search controls remain available in ``options``.
-
-This is sequential optimization with HPR duties and temperatures fixed. To
-resize HPR, retarget on a process case. Residual cases support allocation and
-placement; other analyses require original physical streams. Their input JSON
-retains the residual basis, but ordinary JSON serialization does not persist a
-solved result cache: reconstructing it creates an unsolved case. A derived target
-belongs to its derived case, rather than becoming a local handle on the source.
-
 Simulated Models
 ----------------
 
@@ -604,6 +248,31 @@ Simulated Models
 The ``maximum_*`` arguments cap the optimizer budget so the example finishes
 quickly. Other refrigerants can raise ``HPRTargetingError`` on this case when no
 design beats the baseline; ammonia does on this case.
+
+Without them the default search budget applies, which takes minutes. Wall
+times of the default calls on ``basic_pinch.json``, measured on an Apple M3
+Max (14 cores, macOS, Python 3.14) on 2026-12-08:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Call
+     - Wall time
+   * - ``target.carnot_heat_pump()`` (3 condenser and 2 evaporator levels)
+     - 84 s
+   * - ``target.carnot_heat_pump(condensers=1, evaporators=1)``
+     - 12 s
+   * - ``target.vapour_compression_heat_pump(refrigerants=["water"], condensers=1, evaporators=1)``
+     - 27 s
+   * - ``target.vapour_compression_heat_pump(refrigerants=["water"])``
+     - 135 s
+   * - ``design.heat_exchanger_network(heat_pump="carnot")``
+     - 566 s
+
+The design call was measured again on 2026-12-10 with the free heat pump on
+(511 s before it); its selected network and its best heat pump network are
+the same. A slower or busier machine takes longer: the 2026-12-01 review measured 382 s
+for the water 1x1 target under load.
 
 Refrigeration uses ``vapour_compression_refrigeration()``. Model-specific
 callables expose only arguments that make sense for that model.
@@ -702,9 +371,12 @@ set explicitly to ``"coolprop"``.
 
 The first TESPy targeting surface is one refrigerant loop with one evaporator
 and one condenser. Disable features that require a different topology. This
-example uses ``process_mvr.json``; on ``basic_pinch.json`` the same call raises
-``HPRTargetingError`` for water, ammonia, R134a and the R32/R125 mixture, so
-guard a TESPy call on a new case as notebook 09 does:
+example uses ``process_mvr.json``, where at this small budget the water heat
+pump delivers 1.8 of the 5.0 kW selected, 1.5 kW of it drawn from ambient air:
+a sample of the TESPy surface, not a design. On ``basic_pinch.json`` the same
+call with water delivers 7.2 of 187.5 kW selected and raises
+``HPRTargetingError`` for ammonia, R134a and the R32/R125 mixture (TESPy
+0.12.1), so guard a TESPy call on a new case as notebook 09 does:
 
 .. code-block:: python
 
@@ -755,7 +427,11 @@ only when the downstream study needs one:
 
 The map backend comes from ``tespy_target`` rather than current configuration.
 An explicit ``reference_capacity`` on the request overrides the winning useful
-duty; otherwise that duty is the fixed reference capacity. The returned schema
+duty; otherwise that duty is the fixed reference capacity. Likewise a request
+without ``motor_efficiency`` takes the target's (``HPR_ETA_MOTOR`` for a
+CoolProp vapour compression target), so the map's ``electric_power`` at the
+design point equals the target's electric work; a TESPy target maps shaft
+power (1.0). The returned schema
 contains active operating points only. OpenUtility or another MILP package can
 consume ``plain_json_data`` without importing OpenPinch.
 

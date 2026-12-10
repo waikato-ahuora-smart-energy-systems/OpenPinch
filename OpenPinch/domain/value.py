@@ -9,10 +9,11 @@ import numpy as np
 from pint import UnitRegistry, set_application_registry
 from pint.errors import DimensionalityError, PintError
 
-from ._value import coercion as _value_coercion
+import OpenPinch.domain.value_coercion as _value_coercion
+
 from ._value import units as _value_units
-from ._value.coercion import is_bool_like as _is_bool_like
 from ._value.units import unit_object as _registry_unit_object
+from .value_coercion import is_bool_like as _is_bool_like
 
 ureg = UnitRegistry()
 # Pint reports definition/redefinition conflicts as ``PintError`` subclasses
@@ -524,8 +525,13 @@ class Value:
     def to_dict(self):
         """Serialise the value into a JSON-friendly dictionary."""
         if self._is_period_valued():
+            # A missing period value (NaN) is null, as a scalar one is:
+            # strict JSON has no NaN.
             data = {
-                "values": self.period_values.tolist(),
+                "values": [
+                    None if np.isnan(item) else item
+                    for item in self.period_values.tolist()
+                ],
                 "unit": self._serialise_units(self._quantity.units),
             }
             # Keep weights, so a save and load gives the same period model.

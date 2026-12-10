@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Mapping, Optional, overload
 
 if TYPE_CHECKING:
     from ....analysis.heat_pumps.process_mvr import ProcessMVRComponent
     from ...problem import PinchProblem
 
 
-class _ComponentAccessor:
+class ComponentAccessor:
     """Helper namespace for mutating prepared process models with components."""
 
     def __init__(self, problem: "PinchProblem") -> None:
@@ -56,7 +56,17 @@ class _ComponentAccessor:
 class _ComponentAccessorDescriptor:
     """Descriptor returning a problem-bound component accessor."""
 
-    def __get__(self, obj: "PinchProblem" | None, owner=None):
+    @overload
+    def __get__(
+        self, obj: None, owner: type | None = None
+    ) -> _ComponentAccessorDescriptor: ...
+    @overload
+    def __get__(
+        self, obj: PinchProblem, owner: type | None = None
+    ) -> ComponentAccessor: ...
+    def __get__(
+        self, obj: PinchProblem | None, owner: type | None = None
+    ) -> ComponentAccessor | _ComponentAccessorDescriptor:
         if obj is None:
             return self
-        return _ComponentAccessor(obj)
+        return ComponentAccessor(obj)

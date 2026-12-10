@@ -657,11 +657,11 @@ def test_a_reduced_solve_moved_to_ipopt_keeps_its_time_limit(monkeypatch):
 
 @pytest.mark.parametrize(
     "options",
-    [{"limits/time": 30.0}, {"max_wall_time": 30.0}, {"max_cpu_time": 30.0}],
-    ids=["scip", "ipopt wall", "ipopt cpu"],
+    [{"time_limit": 30.0}, {"max_wall_time": 30.0}, {"max_cpu_time": 30.0}],
+    ids=["couenne", "ipopt wall", "ipopt cpu"],
 )
 def test_a_reduced_solve_on_ipopt_keeps_any_solvers_time_limit(monkeypatch, options):
-    """The task's limit may be under SCIP's or Ipopt's own key; it still
+    """The task's limit may be under Couenne's or Ipopt's own key; it still
     reaches Ipopt as ``max_wall_time``."""
     from OpenPinch.analysis.heat_exchanger_networks.models import problem as unit
 

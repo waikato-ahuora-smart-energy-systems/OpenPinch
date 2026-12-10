@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import ast
+import json
+import typing
+
 import pandas as pd
 from pandas.errors import EmptyDataError
 
+from ...domain.configuration_fields import CONFIG_FIELD_SPECS
 from ..optional_dependencies import optional_dependency_error
 from .json import write_json
 from .records import (
@@ -79,7 +84,11 @@ def get_problem_from_excel(excel_file, output_json=None):
 
 
 def get_results_from_excel(excel_file, output_json, project_name):
-    """Read workbook summary results and return structured target JSON."""
+    """Read workbook summary results and return structured target JSON.
+
+    It reads the legacy workbook's Summary layout (units on row 2, data
+    from row 4), not the workbook ``export_excel`` writes.
+    """
     try:
         results_data = _parse_sheet_with_units(
             excel_file,
@@ -92,6 +101,14 @@ def get_results_from_excel(excel_file, output_json, project_name):
         raise FileNotFoundError(f"Workbook file not found: {exc.filename}") from exc
     except (ValueError, EmptyDataError) as exc:
         raise ValueError(f"Failed to read workbook summary inputs: {exc}") from exc
+    except (TypeError, KeyError) as exc:
+        # An export_excel workbook raised TypeError (review finding 78).
+        raise ValueError(
+            "get_results_from_excel reads the legacy workbook's Summary layout "
+            "(units on row 2, data from row 4); this Summary sheet is not in it. "
+            "A workbook export_excel wrote is a report: read results from "
+            "problem.results or its JSON instead."
+        ) from exc
 
     output_dict = {"targets": results_data}
 
@@ -169,7 +186,11 @@ def _parse_options_sheet(
     with _open_workbook(excel_file) as workbook:
         if sheet_name not in workbook.sheet_names:
             return {}
-        df_full = pd.read_excel(workbook, sheet_name=sheet_name, header=None)
+        # Each cell keeps its own type: read as one column, 2 beside 7.5
+        # became 2.0 and False beside 2 became 0 (review finding 58).
+        df_full = pd.read_excel(
+            workbook, sheet_name=sheet_name, header=None, dtype=object
+        )
 
     if df_full.empty:
         return {}
@@ -197,7 +218,35 @@ def _parse_options_sheet(
                 pass
         return value
 
-    return {
-        (key.strip() if isinstance(key, str) else key): to_python(value)
-        for key, value in zip(keys, values)
+    options = {}
+    for key, value in zip(keys, values):
+        name = key.strip() if isinstance(key, str) else key
+        options[name] = _container_cell(name, to_python(value))
+    return options
+
+
+def _container_cell(key, value):
+    """A list or dict option typed into a cell, as that list or dict.
+
+    A cell holds text, so a multiperiod case could not be configured from a
+    workbook (review finding 58). Text that does not parse stays text, for
+    the configuration's own message.
+    """
+    spec = CONFIG_FIELD_SPECS.get(key)
+    if spec is None or not isinstance(value, str):
+        return value
+    kinds = {typing.get_origin(spec.annotation)} | {
+        typing.get_origin(arg) for arg in typing.get_args(spec.annotation)
     }
+    if not kinds & {list, dict}:
+        return value
+    text = value.strip()
+    try:
+        return ast.literal_eval(text)
+    except (SyntaxError, ValueError):
+        pass
+    # JSON's true, false and null are not Python literals (review of #613).
+    try:
+        return json.loads(text)
+    except ValueError:
+        return value

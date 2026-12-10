@@ -104,3 +104,24 @@ def test_a_cycling_contribution_mapping_is_held_on_the_kinks_segment():
     assert mapping["active_segment"] == 0
     assert [selector.value for selector in mapping["selectors"]] == [1.0, 0.0]
     assert (coordinate.lb, coordinate.ub) == (0.0, 2000.0)
+
+
+def test_two_mappings_held_on_one_coordinate_keep_the_intersection():
+    # Review finding 76 (E-HEN-13, the P1 point on #512 left unanswered): a
+    # segmented utility's temperature and contribution mappings share one
+    # heat coordinate. At a kink the temperature rule holds it on the second
+    # segment and the contribution rule on the first; the second hold wrote
+    # over the first, so the coordinate could leave the kink one rule needs.
+    coordinate = _Variable(2499.0, lb=0.0, ub=2800.0)
+    profile = _profile([3.0, 1.0])
+    temperature = _mapping(coordinate, profile)
+    contribution = _mapping(coordinate, profile) | {
+        "segment_index_at_heat": profile.contribution_index_at_heat
+    }
+    model = SimpleNamespace(_piecewise_active_mappings=[temperature, contribution])
+
+    piecewise._update_piecewise_active_segments(model)
+    coordinate.value = 1973.0
+    piecewise._update_piecewise_active_segments(model)
+
+    assert (coordinate.lb, coordinate.ub) == (2000.0, 2000.0)

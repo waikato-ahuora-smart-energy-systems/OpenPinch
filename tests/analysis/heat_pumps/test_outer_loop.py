@@ -1,0 +1,320 @@
+"""The free heat pump's outer loop, with a stub evaluator and stubbed solves.
+
+Review row 10.10, the 2026-11-25 plan's row 6.6: evaluate the machine,
+rebuild its local model, solve the network with it free, check the solved
+point on the actual cycle with a fixed-stream solve, and keep the step only
+when that costs less.
+"""
+
+from __future__ import annotations
+
+from OpenPinch.analysis.heat_pumps.outer_loop import (
+    FixedSolve,
+    OuterLoopSettings,
+    run_outer_loop,
+)
+from OpenPinch.contracts.hpr_design_point import (
+    HeatPumpDesignLevel,
+    HeatPumpDesignPoint,
+    HeatPumpPerformance,
+)
+
+
+def _point(condensing: float, evaporating: float, duty: float) -> HeatPumpDesignPoint:
+    return HeatPumpDesignPoint(
+        cycle="carnot",
+        condensers=(HeatPumpDesignLevel(temperature=condensing, duty=duty),),
+        evaporators=(HeatPumpDesignLevel(temperature=evaporating, duty=duty),),
+    )
+
+
+def _evaluate(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
+    """An ideal machine: work per unit heat 1 - Te/Tc in kelvin."""
+    (condenser,) = point.condensers
+    (evaporator,) = point.evaporators
+    work = condenser.duty * (
+        1.0 - (evaporator.temperature + 273.15) / (condenser.temperature + 273.15)
+    )
+    return HeatPumpPerformance(
+        work=work,
+        condensers=(condenser,),
+        evaporators=(
+            HeatPumpDesignLevel(
+                temperature=evaporator.temperature, duty=condenser.duty - work
+            ),
+        ),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+
+
+def test_an_improving_step_is_kept():
+    # The network moves the condenser 4 K down; the fixed-stream solve
+    # there costs less than today's network, so that network is returned.
+    start = _point(120.0, 60.0, 100.0)
+    moved = _point(116.0, 60.0, 100.0)
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        return moved
+
+    def solve_fixed(point, performance):
+        return FixedSolve(network=("at", point.condensers[0].temperature), cost=90.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=1),
+    )
+
+    assert outcome.point == moved
+    assert outcome.network == ("at", 116.0)
+    assert outcome.cost == 90.0
+
+
+def test_a_worsening_step_halves_the_range_and_keeps_the_old_point():
+    # Each step the network takes costs more on the actual cycle: the next
+    # pass starts from the old point with half the range, and today's
+    # network is returned.
+    start = _point(120.0, 60.0, 100.0)
+    asked = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        asked.append((point, temperature_range, size_range))
+        return _point(point.condensers[0].temperature - temperature_range, 60.0, 100.0)
+
+    def solve_fixed(point, performance):
+        return FixedSolve(network="dearer", cost=110.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=3),
+    )
+
+    assert asked == [(start, 10.0, 0.25), (start, 5.0, 0.125), (start, 2.5, 0.0625)]
+    assert outcome.point == start
+    assert outcome.network == "today"
+
+
+def test_the_loop_stops_when_the_network_agrees_with_the_point():
+    # The first step moves 4 K and pays; from there the network moves the
+    # machine less than the tolerance, so the point stands, after two
+    # passes of eight, with no fixed-stream solve for the second.
+    start = _point(120.0, 60.0, 100.0)
+    moved = _point(116.0, 60.0, 100.0)
+    steps = iter([moved, _point(116.05, 60.05, 100.05)])
+    fixed = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        return next(steps)
+
+    def solve_fixed(point, performance):
+        fixed.append(point)
+        return FixedSolve(network="moved", cost=90.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(),
+    )
+
+    assert fixed == [moved]
+    assert outcome.point == moved
+    assert outcome.converged
+    assert outcome.passes == 2
+
+
+def test_a_step_that_moves_only_the_air_is_checked():
+    # Plan row 6.8: the air an evaporator draws on is part of the point. A
+    # step that moves it alone is a step, checked on the actual cycle, not
+    # agreement (Codex review of #722).
+    start = _point(120.0, 60.0, 100.0).model_copy(update={"air_duty": 20.0})
+    more_air = start.model_copy(update={"air_duty": 30.0})
+    fixed = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        return more_air
+
+    def solve_fixed(point, performance):
+        fixed.append(point)
+        return FixedSolve(network="more air", cost=90.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=2),
+    )
+
+    assert fixed == [more_air]
+    assert outcome.network == "more air"
+
+
+def test_a_machine_over_periods_moves_one_point_per_period():
+    # Plan row 6.8, per-period temperatures: the point is one design point
+    # per period, each evaluated and modelled on its own; the step is the
+    # network's move of all of them, and agreement needs every period's.
+    start = (_point(120.0, 60.0, 100.0), _point(125.0, 60.0, 150.0))
+    moved = (_point(116.0, 60.0, 100.0), _point(125.0, 64.0, 150.0))
+    seen = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        seen.append((point, len(performance), len(model)))
+        return moved if point == start else point
+
+    def solve_fixed(point, performance):
+        assert len(performance) == 2
+        return FixedSolve(network="moved", cost=90.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(),
+    )
+
+    assert seen == [(start, 2, 2), (moved, 2, 2)]
+    assert outcome.point == moved
+    assert outcome.converged
+
+
+def test_a_machine_shrinking_away_is_dropped():
+    # Plan row 6.9, user 2026-12-10: a machine the network keeps shrinking
+    # does not pay. Once a kept step leaves its condenser under 5 % of
+    # where it started, the loop stops: the design without it is ranked
+    # anyway, and the passes left would only shrink it further.
+    start = _point(120.0, 60.0, 100.0)
+    sizes = iter([75.0, 56.0, 42.0, 31.0, 4.0, 3.0, 2.0])
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        return _point(120.0, 60.0, next(sizes))
+
+    costs = iter(range(99, 0, -1))
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: FixedSolve(
+            network=point.condensers[0].duty, cost=next(costs)
+        ),
+        settings=OuterLoopSettings(passes=15),
+    )
+
+    assert outcome.dropped
+    assert outcome.passes == 5
+    assert outcome.network == 4.0
+    assert not outcome.converged
+
+
+def test_a_step_with_no_fixed_stream_network_is_a_worse_one():
+    # No network around the streams at the moved point (``solve_fixed``
+    # returns None): the step is refused and the range halved.
+    start = _point(120.0, 60.0, 100.0)
+    ranges = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        ranges.append(temperature_range)
+        return _point(110.0, 60.0, 100.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: None,
+        settings=OuterLoopSettings(passes=2),
+    )
+
+    assert ranges == [10.0, 5.0]
+    assert outcome.network == "today"
+
+
+def test_a_step_the_cycle_cannot_evaluate_is_a_worse_one():
+    # A vapour compression cycle may not solve at the point the network
+    # proposes (Codex review of #720): the step is refused and the range
+    # halved, as for a dearer one, and the best so far stands.
+    start = _point(120.0, 60.0, 100.0)
+    ranges = []
+
+    def evaluate(point):
+        if point.condensers[0].temperature < 115.0:
+            raise ValueError("The cycle did not solve at this design point.")
+        return _evaluate(point)
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        ranges.append(temperature_range)
+        return _point(110.0, 60.0, 100.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=1.0),
+        settings=OuterLoopSettings(passes=2),
+    )
+
+    assert ranges == [10.0, 5.0]
+    assert outcome.network == "today"
+
+
+def test_a_point_whose_local_model_cannot_be_built_ends_the_loop():
+    # The step to 110 degC pays, but the cycle does not solve half a kelvin
+    # below it, where the local model's differences reach: no model can be
+    # built there, so the loop stops with that step's network.
+    start = _point(120.0, 60.0, 100.0)
+
+    def evaluate(point):
+        if point.condensers[0].temperature < 110.0:
+            raise ValueError("The cycle did not solve at this design point.")
+        return _evaluate(point)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate,
+        solve_free=lambda *args: _point(110.0, 60.0, 100.0),
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(),
+    )
+
+    assert outcome.network == "moved"
+    assert outcome.passes == 2
+    assert not outcome.converged
+
+
+def test_a_failed_free_solve_ends_the_loop():
+    # The network with the machine free did not solve (``solve_free``
+    # returns None): there is no step to take, and the best so far stands.
+    calls = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        calls.append(point)
+
+    outcome = run_outer_loop(
+        _point(120.0, 60.0, 100.0),
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: None,
+        settings=OuterLoopSettings(),
+    )
+
+    assert len(calls) == 1
+    assert outcome.network == "today"
+    assert not outcome.converged

@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
-from ...indexing import build_index_grid
 from .._base import approach as _approach
 from .._base import interior_approach as _interior
 from .._base import piecewise as _piecewise
+from .._base import utility_caps as _caps
 from .._base import utility_slices as _slices
-from .._base.superstructure import create_match_binaries, create_utility_duty_grids
+from .._base.superstructure import (
+    create_match_binaries,
+    create_recovery_duty_grid,
+    create_stream_temperature_grids,
+    create_utility_duty_grids,
+    set_match_switch_equations,
+)
 from .._stagewise import staged_utilities as _staged
 
 
@@ -18,49 +24,9 @@ def set_stage_wise_superstructure(owner) -> None:
 
 
 def _set_multiperiod_stage_wise_superstructure(owner) -> None:
-    owner.Q_r_by_period = build_index_grid(
-        lambda n, i, j, k: (
-            owner.m.Var(
-                value=owner.Q_max_period[n][i][j] / 3,
-                ub=owner.Q_max_period[n][i][j],
-                lb=0.0,
-            )
-            if owner.z_allowed[i][j][k] > 0
-            else owner.m.Param(
-                value=0.0,
-            )
-        ),
-        (owner.N_periods, owner.I, owner.J, owner.S),
-    )
+    create_recovery_duty_grid(owner, disallowed_param=True)
     create_utility_duty_grids(owner)
-    owner.T_h_by_period = build_index_grid(
-        lambda n, i, k: (
-            owner.m.Var(
-                value=owner.T_h_in_period[n][i],
-                ub=owner.T_h_in_period[n][i],
-                lb=owner.T_h_out_period[n][i],
-            )
-            if k > 0 and owner.z_i_active[i] > 0
-            else owner.m.Param(
-                value=owner.T_h_in_period[n][i],
-            )
-        ),
-        (owner.N_periods, owner.I, owner.K),
-    )
-    owner.T_c_by_period = build_index_grid(
-        lambda n, j, k: (
-            owner.m.Var(
-                value=owner.T_c_in_period[n][j],
-                ub=owner.T_c_out_period[n][j],
-                lb=owner.T_c_in_period[n][j],
-            )
-            if k < owner.S and owner.z_j_active[j] > 0
-            else owner.m.Param(
-                value=owner.T_c_in_period[n][j],
-            )
-        ),
-        (owner.N_periods, owner.J, owner.K),
-    )
+    create_stream_temperature_grids(owner, hold_inactive=True)
     _staged.create_staged_utility_grids(owner)
     owner.Q_r = owner.Q_r_by_period[0]
     owner.Q_c = owner.Q_c_by_period[0]
@@ -146,50 +112,12 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
 
     create_match_binaries(owner)
     if owner.integers:
-        # Big-M switches, with each duty's own upper bound as M, keep the
-        # model linear for unsegmented streams.
-        for n in range(owner.N_periods):
-            _ = [
-                (
-                    owner.m.Equation(
-                        owner.Q_r_by_period[n][i][j][k]
-                        <= owner.Q_max_period[n][i][j] * owner.z[i][j][k]
-                    )
-                    if owner.z_allowed[i][j][k] > 0
-                    else None
-                )
-                for k in range(owner.S)
-                for j in range(owner.J)
-                for i in range(owner.I)
-            ]
-            _ = [
-                (
-                    owner.m.Equation(
-                        owner.Q_c_by_period[n][i][u]
-                        <= owner.Qtot_sh_period[n][i] * owner.z_cu[i][u]
-                    )
-                    if owner.z_cu_allowed[i][u] > 0
-                    else None
-                )
-                for i in range(owner.I)
-                for u in range(owner.NCU)
-            ]
-            _ = [
-                (
-                    owner.m.Equation(
-                        owner.Q_h_by_period[n][j][u]
-                        <= owner.Qtot_sc_period[n][j] * owner.z_hu[j][u]
-                    )
-                    if owner.z_hu_allowed[j][u] > 0
-                    else None
-                )
-                for j in range(owner.J)
-                for u in range(owner.NHU)
-            ]
+        set_match_switch_equations(owner)
 
     _approach._set_multiperiod_utility_approach_equations(owner)
     _staged.set_staged_utility_equations(owner)
     _slices.set_utility_slice_coupling(owner)
+    _caps.set_utility_cap_equations(owner)
 
     M_ij_period = [
         [
@@ -366,7 +294,7 @@ def _set_utility_target(owner, side: str, targets) -> None:
             - targets[n]
             >= 0.0
         )
-    if getattr(owner, "staged_utilities", False):
+    if getattr(owner, "hold_utility_levels", False):
         _set_level_targets(owner, side)
 
 
@@ -470,7 +398,7 @@ def set_obj(owner) -> None:
         )
     else:
         _link_units_to_duty(owner)
-        if getattr(owner, "staged_utilities", False):
+        if getattr(owner, "hold_utility_levels", False):
             # Fewer units must not move duty between levels.
             _set_level_targets(owner, "hot" if owner.pinch_loc == "above" else "cold")
         if choice and owner.utility_cost_cap is not None:

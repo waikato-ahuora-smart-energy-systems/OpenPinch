@@ -17,16 +17,16 @@ from ._stream_collection.numeric_view import (
     build_segment_numeric_view,
     value_at_idx,
 )
-from ._stream_collection.serialization import collection_to_dict
+from ._stream_collection.serialization import collection_from_dict, collection_to_dict
 from ._stream_collection.sorting import (
     _is_picklable,
     _sort_by_attr,
     _sort_by_attrs,
     _stream_attr_value,
 )
-from ._value.coercion import coerce_period_index
 from .enums import StreamType
 from .stream import Stream
+from .value_coercion import coerce_period_index
 
 
 class StreamCollection:
@@ -491,6 +491,12 @@ class StreamCollection:
             idx=idx,
             expand_segments=expand_segments,
         )
+
+    @classmethod
+    def from_dict(cls, data: dict[str, list[Any]]) -> "StreamCollection":
+        """Rebuild a collection from the rows ``to_dict`` returns."""
+
+        return collection_from_dict(cls, data)
 
     @staticmethod
     def _descending_sort_value(value: float) -> float:

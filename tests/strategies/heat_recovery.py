@@ -167,6 +167,11 @@ def multiperiod_heat_recovery_problem_payloads(draw):
     cold_span = values(70, 150)
     hot_duty = values(50, 500)
     cold_duty = values(50, 500)
+    # A stream may be idle in one period, as a real plant's often is (review
+    # finding 81).
+    idle = draw(st.none() | st.integers(min_value=0, max_value=period_count - 1))
+    if idle is not None:
+        cold_duty[idle] = 0.0
 
     def period_value(data: list[float], unit: str) -> dict:
         return {"values": data, "unit": unit}

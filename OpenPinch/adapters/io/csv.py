@@ -149,6 +149,12 @@ def _parse_csv_with_units(
 
     # Names stay text, so "007" keeps its leading zeros.
     text_columns = [name for name in ("zone", "name", "type") if name in df_data]
+    # Text columns carry no unit, so whatever the units row holds under them
+    # ("-" is common) is ignored, as the workbook reader does (review
+    # finding 59).
+    units_map = {
+        key: unit for key, unit in units_map.items() if key not in text_columns
+    }
     numeric_columns = [name for name in df_data.columns if name not in text_columns]
     df_data[numeric_columns] = df_data[numeric_columns].map(to_number_maybe)
     if kind == "Summary":

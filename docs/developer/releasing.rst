@@ -5,7 +5,9 @@ OpenPinch has three GitHub Actions workflows:
 
 ``ci.yml``
    Validates every change. It runs on pull requests into ``develop`` and
-   ``main``, on pushes to ``develop``, on demand, and inside ``release.yml``.
+   ``main``, on demand, and inside ``release.yml``. A merge into ``develop``
+   runs no CI: the pull request's run is the check, so a breakage that only
+   shows once branches are combined surfaces at release.
    Its final job is the only check branch rules need to require: it reports
    as **CI OK** for ``develop`` work and as **CI OK (main)** for pull requests
    into ``main`` and pushes to ``main``, which run the full profile.
@@ -26,10 +28,10 @@ Validation profiles
    :header-rows: 1
 
    * - Change
-     - Lint, unit tests (95% branch coverage), docs, HPR tutorial notebooks, TESPy, build, install smoke, Pyodide
-     - Solver tests (external Couenne and IPOPT solver binaries), unit tests on Python 3.12 and 3.13, floors, performance
+     - Lint, unit tests (95% branch coverage), solver tests (external Couenne and IPOPT solver binaries), docs, HPR tutorial notebooks, TESPy, build, install smoke
+     - Unit tests on Python 3.12 and 3.13, floors, performance, install smoke on Windows and macOS
      - Version-bump check (the **Version bump** job in ``ci.yml``)
-   * - PR into ``develop`` / push to ``develop``
+   * - PR into ``develop``
      - yes
      - no
      - no
@@ -42,8 +44,15 @@ Validation profiles
      - yes
      - no
 
-Install smoke tests install the built wheel, not the checkout: the core
-surface on Ubuntu, Windows and macOS, and every optional extra, including the aggregate ``full``, on Ubuntu.
+On a pull request into ``develop`` the unit lane runs only the test files the
+change can affect (``scripts/select_tests.py``), from the test map that the
+latest release run's unit lane builds and publishes as the ``test-map``
+artifact (kept 30 days). Without a map it runs every unit test.
+
+Install smoke tests install the built wheel, not the checkout: every surface,
+the core and each optional extra including the aggregate ``full``, in its own
+environment in one Ubuntu job, and the core surface on Windows and macOS for
+runs headed for ``main``.
 Tests use Hypothesis seed ``20260715``. Python comes from ``.python-version``, except the ``unit-py312`` and
 ``unit-py313`` lanes, which pin their own version.
 
@@ -62,14 +71,18 @@ Cutting a release
 
       uvx bump-my-version bump minor   # or major
 
-3. Open the ``develop`` → ``main`` pull request. Its **Version bump** job
-   fails unless the version is higher than ``main``'s and has no
-   ``v<version>`` tag.
-4. Merge once **CI OK (main)** is green. ``release.yml`` then re-validates the
+3. In ``docs/release-notes.rst``, move the "Unreleased" section under a
+   heading for the new version and its date, condensed to the changes a
+   user sees, and start a new, empty "Unreleased" section above it.
+4. Open the ``develop`` → ``main`` pull request. Its **Version bump** job
+   fails when the version is below ``main``'s or already has a
+   ``v<version>`` tag. An equal version passes, so a version merged into
+   ``main`` whose release run failed can be released again.
+5. Merge once **CI OK (main)** is green. ``release.yml`` then re-validates the
    merged commit, uploads the wheel and sdist to PyPI with trusted publishing,
    and creates the ``v<version>`` tag and GitHub release with the same files
    attached.
-5. Zenodo archives the published GitHub release and mints its DOI (the
+6. Zenodo archives the published GitHub release and mints its DOI (the
    GitHub integration, see below). The record's title, creator, licence and
    keywords come from ``CITATION.cff``; update that file, not the Zenodo
    record, when they change.
@@ -97,8 +110,13 @@ never be replaced; if its files are wrong, bump the version and release again.
 Release planning on ``main`` refuses to publish, and fails the run, when:
 
 - the version is lower than an existing ``vX.Y.Z`` tag (for example, a stale
-  pull request merged after a newer release), or
-- ``v<version>`` already exists on a different commit.
+  pull request merged after a newer release),
+- ``v<version>`` already exists on a different commit, or
+- the version is on PyPI with no tag or release: an earlier run stopped after
+  PyPI, and tagging this commit would pair the earlier commit's PyPI files
+  with this commit's GitHub release. Re-run that earlier run's failed jobs
+  instead. The pull request's **Version bump** check refuses such a version
+  too.
 
 Bump the version above the latest release and merge again.
 

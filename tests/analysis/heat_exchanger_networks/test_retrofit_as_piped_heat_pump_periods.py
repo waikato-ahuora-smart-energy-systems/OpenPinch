@@ -7,6 +7,9 @@ period: the target holds every period's outputs.
 
 from __future__ import annotations
 
+import pytest
+
+from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.context import ensure_target_results
 from OpenPinch.analysis.heat_exchanger_networks.retrofit.heat_pump_targets import (
     as_piped_heat_pump,
@@ -19,8 +22,21 @@ from tests.analysis.heat_exchanger_networks import (
 BUDGET = {"maximum_evaluations": 1}
 
 
+pytestmark = pytest.mark.carnot_lift_unlimited
+
+
+def _two_periods_with_cheap_electricity():
+    """The two-period case with electricity at 1 $/MWh: a shared Carnot
+    design is designed and operated (row 10.5) and is no heat pump unless
+    the year costs less with it, which at the case's own prices it does
+    not; the shared vector, which never compared, returned one anyway."""
+    source = case.two_period_problem().to_problem_json()
+    source["options"] = (source.get("options") or {}) | {"COSTING_HPR_ELE_PRICE": 1.0}
+    return PinchProblem(source)
+
+
 def test_the_as_piped_heat_pump_of_two_periods_holds_each_periods_outputs():
-    problem = case.two_period_problem()
+    problem = _two_periods_with_cheap_electricity()
     ensure_target_results(problem, {}, None)
 
     machine = as_piped_heat_pump(problem, case.two_period_network(), args=BUDGET)

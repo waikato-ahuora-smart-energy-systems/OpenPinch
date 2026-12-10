@@ -23,6 +23,11 @@ jobs:
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
+    # CI's unit lane reads artifacts (the test map), which a called workflow
+    # may only do when its caller grants it.
+    permissions:
+      contents: read
+      actions: read
 
   plan:
     name: Plan release
@@ -52,9 +57,17 @@ jobs:
           if grep -qx "refs/tags/v$version" "$tags"; then
             tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/v$version" --jq .sha)"
           fi
+          # A version PyPI holds with no tag is a half-finished release. A
+          # failed lookup stops planning: it does not mean "absent".
+          state="$(python3 scripts/pypi_version_state.py --version "$version")"
+          on_pypi=()
+          if [ "$state" = present ]; then
+            on_pypi=(--on-pypi)
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           python3 scripts/release_plan.py --version "$version" --tags-file "$tags" \
             --releases-file "$releases" --tag-sha "$tag_sha" --head-sha "$GITHUB_SHA" \
+            "${on_pypi[@]}" \
             2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2) >> "$GITHUB_OUTPUT"
 
   pypi:

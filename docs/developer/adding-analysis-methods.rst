@@ -9,7 +9,7 @@ This page covers ``problem.target`` methods. A ``problem.design`` method
 follows the same steps with these differences: its catalog name starts with
 ``design.`` and uses ``adapter="hen"``; its accessor method is in
 ``application/_problem/accessors/design.py`` and calls
-``_DesignAccessor._run``, which snapshots the problem, stamps provenance and
+``DesignAccessor._run``, which snapshots the problem, stamps provenance and
 commits the result, instead of using ``@target_transaction``; and the
 calculation lives under ``OpenPinch/analysis/heat_exchanger_networks/``
 (HEN is heat exchanger network).
@@ -113,13 +113,13 @@ Contribution checklist
    stay in scratch state.
 7. **Expose the method on the accessors.** The example has explicit methods
    because their signatures are keyword-only:
-   ``_TargetAccessor.heat_recovery_dt_min`` and
-   ``_AllPeriodsTargetAccessor.heat_recovery_dt_min`` in
+   ``TargetAccessor.heat_recovery_dt_min`` and
+   ``AllPeriodsTargetAccessor.heat_recovery_dt_min`` in
    ``application/_problem/accessors/target.py``, and
-   ``_CaseBatchTargetAccessor.heat_recovery_dt_min`` and
-   ``_CaseBatchAllPeriodsTargetAccessor.heat_recovery_dt_min`` in
+   ``CaseBatchTargetAccessor.heat_recovery_dt_min`` and
+   ``CaseBatchAllPeriodsTargetAccessor.heat_recovery_dt_min`` in
    ``application/workspace.py``. ``PinchWorkspace`` has its own active-case
-   method with the same name. ``_TargetAccessor`` methods are always written
+   method with the same name. ``TargetAccessor`` methods are always written
    out. For the all-period and workspace batch accessors,
    ``install_catalog_forwarders`` adds a ``**kwargs`` forwarder for every
    catalog name that the class does not define, so a method with a plain
@@ -165,7 +165,7 @@ Contribution checklist
     ``docs/_data/tutorial-coverage.csv``.
 11. **Verify.** Run ``scripts/ci_local.sh all`` (lint, unit, docs, TESPy,
     performance, solver, notebooks and build lanes). It does not run the
-    Pyodide lane, the ``floors`` lane (runtime dependencies at their lowest
+    ``floors`` lane (runtime dependencies at their lowest
     supported versions), the py312 and py313 unit lanes, the non-core and
     non-Linux smoke tests, or the dependency audit; CI runs those. See
     :doc:`build-and-coverage`.

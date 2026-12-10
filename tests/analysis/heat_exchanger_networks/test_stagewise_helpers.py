@@ -12,9 +12,7 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.models._base import (
     alpha as base_alpha,
 )
-from OpenPinch.analysis.heat_exchanger_networks.models._base.execution import (
-    _set_value,
-)
+from OpenPinch.analysis.heat_exchanger_networks.models._base.values import _set_value
 from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
     evolution as stagewise_evolution,
 )
@@ -1356,6 +1354,25 @@ def test_source_evolution_shares_its_solved_topologies_across_depths():
 
     assert len(seen) == 2
     assert seen[0] is seen[1]
+
+
+def test_an_evolution_past_its_deadline_solves_no_more_candidates():
+    # A site design's time limit (HENS_SITE_TIME_LIMIT) reaches each
+    # evolution: past it, no further step is started and the best so far
+    # stands, flagged so the result can say so (review finding 49).
+    import time
+
+    model = _evolution_model(tac=100.0)
+    solved = []
+    model.get_n_minus_one_evolution = lambda **kwargs: solved.append(1)
+    model.get_n_plus_one_evolution = lambda **kwargs: solved.append(1)
+
+    stagewise_evolution.get_net_benefit_evolution(
+        model, print_output=False, max_depth=3, deadline=time.time() - 1.0
+    )
+
+    assert solved == []
+    assert model.evolution_stopped_at_deadline is True
 
 
 def _unconverged_start_with_dearer_candidate(monkeypatch):

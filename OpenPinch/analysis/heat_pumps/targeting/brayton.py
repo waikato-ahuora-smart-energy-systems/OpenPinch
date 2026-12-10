@@ -13,10 +13,10 @@ from typing import List, Tuple
 
 import numpy as np
 
-from ....contracts.hpr import HeatPumpTargetInputs
 from ....domain.enums import ProblemTableLabel
 from ....domain.stream_collection import StreamCollection
 from ...targeting.cascade import get_process_heat_cascade
+from ..common.bundles import HeatPumpTargetInputs
 from ..cycles.brayton_heat_pump import SimpleBraytonHeatPumpCycle
 from ..optimisation_adapter import calc_hpr_obj
 

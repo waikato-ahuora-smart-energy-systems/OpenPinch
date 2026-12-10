@@ -15,20 +15,22 @@ import OpenPinch.application.targeting as svc
 from OpenPinch.analysis.heat_pumps._multiperiod.state import (
     _PreparedHPRPeriodCase,
 )
-from OpenPinch.analysis.heat_pumps.optimisation_adapter import translate_hpr_output
-from OpenPinch.application.problem import PinchProblem
-from OpenPinch.contracts.hpr import (
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     INFEASIBLE_HEAT_PUMP_REASON,
     ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HeatPumpTargetOutputs,
     HPRBackendResult,
-    HPREvaluationMode,
-    HPRFailureCategory,
     HPRPeriodCase,
-    HPRTargetingError,
     HPRThermoArtifacts,
     MultiPeriodHPRTargetInputs,
+)
+from OpenPinch.analysis.heat_pumps.optimisation_adapter import translate_hpr_output
+from OpenPinch.application.problem import PinchProblem
+from OpenPinch.contracts.hpr import (
+    HPREvaluationMode,
+    HPRFailureCategory,
+    HPRTargetingError,
 )
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import (
@@ -508,15 +510,17 @@ def test_supported_hpr_cycles_prepare_shared_target_inputs(
         lambda **_kwargs: None,
     )
 
-    def fake_solve(*, f_obj, x0_ls, bnds, args, idle_point=None):
+    def fake_solve(
+        *, f_obj, x0_ls, bnds, args, idle_point=None, period_starts=None, designer=None
+    ):
         captured["period_ids"] = [case.period_id for case in args.period_cases]
         captured["hpr_type"] = args.hpr_type
         captured["has_bounds"] = bool(bnds)
         captured["has_initial_candidate"] = x0_ls is not None
         return _backend_result(obj=1.0, utility_tot=2.0, period_idx=0)
 
-    # Carnot cycles search the shared vector; vapour compression cycles are
-    # designed and operated.
+    # Every cycle is designed and operated (Carnot since row 10.5; it searched
+    # the shared vector), Carnot level by level (``designer``).
     monkeypatch.setattr(hp_execution, "solve_hpr_multiperiod_placement", fake_solve)
     monkeypatch.setattr(hp_execution, "solve_design_and_operate", fake_solve)
 
@@ -1153,7 +1157,28 @@ def test_a_vapour_compression_setup_is_designed_and_operated(monkeypatch):
     assert operated is True
 
 
-def test_a_carnot_setup_shares_one_vector():
+def test_a_registered_setup_without_a_preflight_flag_still_runs(monkeypatch):
+    # A cycle registered with the two-argument ``multiperiod_setup`` protocol
+    # failed on the ``preflight`` keyword (raised by the review of #592); it
+    # runs, preflighting as it always did.
+    case = SimpleNamespace(
+        args=SimpleNamespace(hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value)
+    )
+
+    def two_argument_setup(period_cases, selected_case):
+        return None, [(0.0, 1.0)], None, False
+
+    monkeypatch.setattr(hp_setup, "resolve_handler", lambda _path: two_argument_setup)
+
+    assert hp_setup.get_multiperiod_hpr_optimisation_setup(
+        [case], selected_case=case, preflight=False
+    ) == (None, [(0.0, 1.0)], None, False)
+
+
+def test_a_carnot_setup_is_designed_and_operated():
+    # A Carnot setup searched one shared vector across the periods; it is now
+    # one installed machine, each level's peak duty and the peak work, run in
+    # each period (review finding 34, row 10.5).
     cases = [
         HPRPeriodCase(
             period_id="p0",
@@ -1169,7 +1194,7 @@ def test_a_carnot_setup_shares_one_vector():
         cases, selected_case=cases[0]
     )
 
-    assert operated is False
+    assert operated is True
 
 
 def test_a_vapour_compression_shared_target_is_designed_and_operated(monkeypatch):

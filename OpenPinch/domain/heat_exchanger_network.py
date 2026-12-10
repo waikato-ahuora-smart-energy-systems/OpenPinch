@@ -14,12 +14,13 @@ from pydantic import (
     model_validator,
 )
 
-from ._heat_exchanger import rules as _rules
-from ._heat_exchanger.period_state import (
-    HeatExchangerPeriodState as _HeatExchangerPeriodState,
-)
+import OpenPinch.domain.heat_exchanger_rules as _rules
+
 from .enums import HeatExchangerKind, HeatExchangerNetworkLabel, StreamID
 from .heat_exchanger import HeatExchanger
+from .heat_exchanger_period_state import (
+    HeatExchangerPeriodState as _HeatExchangerPeriodState,
+)
 
 UtilityPlacement = str | tuple[str, str] | tuple[str, str, int]
 
@@ -96,6 +97,24 @@ class NetworkOverdesign(BaseModel):
     failed_margins: tuple[float, ...] = ()
 
 
+class FreeHeatPumpRecord(BaseModel):
+    """How network evolution moved a free heat pump (review row 10.10,
+    ``HENS_HEAT_PUMP_FREE``): the design point it started at (its
+    target's) and the one it ended at, each a ``HeatPumpDesignPoint`` in
+    its JSON form (``contracts.hpr_design_point``), the passes taken,
+    whether the point settled within the tolerances, and whether the loop
+    dropped the machine (it shrank under a twentieth of its starting
+    size: it does not pay)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: dict[str, Any]
+    point: dict[str, Any]
+    passes: int
+    converged: bool
+    dropped: bool = False
+
+
 class NetworkHeatPump(BaseModel):
     """A heat pump designed into a network as streams of fixed duty.
 
@@ -121,12 +140,18 @@ class NetworkHeatPump(BaseModel):
     capital_cost: float
     annual_capital_cost: float
     # The share of the heating the process could give a heat pump that this
-    # one takes (1.0: the full load); None when its target did not say.
+    # one achieved (1.0: the full load); None when its target did not say.
     load_fraction: float | None = None
+    # The share its design asked for, which a search can fall short of;
+    # None when no share was asked (the configuration's load).
+    asked_load_fraction: float | None = None
     # The machine's condenser, evaporator and ambient source streams as the
     # stream input records of the case its network was designed on; empty
     # for a machine whose network's problem holds them, or on a site.
     streams: tuple[dict[str, Any], ...] = ()
+    # Where the free heat pump's loop moved the machine from and to; None
+    # for a machine designed at its target's point.
+    free: FreeHeatPumpRecord | None = None
 
     @property
     def annual_cost(self) -> float:
@@ -546,13 +571,22 @@ class HeatExchangerNetwork(BaseModel):
         period_id: str | None,
     ) -> float:
         expected_kind = _coerce_kind(kind)
-        resolved_period_id = self.resolve_period_id(period_id)
+        # Duty belongs to the period; area and cost belong to the installed
+        # exchanger, which counts if it runs in any period, so they need no
+        # period (review finding 76). A period given is still checked.
+        is_duty = attribute == "duty"
+        resolved_period_id = (
+            self.resolve_period_id(period_id)
+            if is_duty or period_id is not None
+            else None
+        )
         total = 0.0
         for exchanger in self.exchangers:
-            state = exchanger.state(resolved_period_id)
-            # Duty belongs to the period; area and cost belong to the installed
-            # exchanger, which counts if it runs in any period.
-            if active_only and attribute == "duty" and not state.active:
+            if (
+                active_only
+                and is_duty
+                and not exchanger.state(resolved_period_id).active
+            ):
                 continue
             if (
                 active_only
@@ -566,7 +600,11 @@ class HeatExchangerNetwork(BaseModel):
                 continue
             if stage is not None and exchanger.stage != stage:
                 continue
-            value = state.duty if attribute == "duty" else getattr(exchanger, attribute)
+            value = (
+                exchanger.state(resolved_period_id).duty
+                if is_duty
+                else getattr(exchanger, attribute)
+            )
             if value is not None:
                 total += float(value)
         return total
@@ -599,6 +637,7 @@ def _require_recovery_label(
 
 
 __all__ = [
+    "FreeHeatPumpRecord",
     "HeatExchangerNetwork",
     "NetworkHeatPump",
     "NetworkOverdesign",

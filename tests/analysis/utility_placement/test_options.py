@@ -28,7 +28,7 @@ def test_options_use_cmaes_optimizer_defaults() -> None:
     options = UtilityPlacementOptions()
 
     assert options.method is UtilityPlacementOptimisationMethod.CMA_ES
-    assert options.run_count == 1
+    assert options.run_count == 3
     assert options.cluster_tolerance == pytest.approx(0.01)
     assert options.local_method == "SLSQP"
     assert options.backend_options == ()

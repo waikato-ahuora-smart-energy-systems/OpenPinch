@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from ....contracts.hpr_performance_map import HprPerformanceMapRequest, JsonValue
+from ..cycles.limits import CycleLimits
 
 type HprMode = Literal["heat_pump", "refrigeration"]
 type HprSimulationBackend = Literal["coolprop", "tespy"]
@@ -33,6 +34,12 @@ class HprTargetMapBasis:
     internal_hx_gas_temperature_change: float
     source_provenance: dict[str, JsonValue]
     internal_hx_approach_temperature: float = 0.0
+    # The target's motor efficiency (HPR_ETA_MOTOR): its work is electric
+    # power, the compressor's shaft power over this.
+    motor_efficiency: float = 1.0
+    # The practical limits the target's stage was held to (pressure ratio,
+    # pressures, lift); a map point outside them is refused, not mapped.
+    cycle_limits: CycleLimits | None = None
 
 
 @dataclass(frozen=True, slots=True)

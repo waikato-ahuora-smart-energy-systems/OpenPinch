@@ -8,23 +8,25 @@ Readers and writers that turn external problem sources (JSON, Excel workbooks, C
 - `load_external_problem_source` (`problem_sources.py`): reads a `.json`, workbook (`.xlsx`, `.xlsb`, `.xlsm`; a legacy `.xls` raises `ValueError`), a directory holding `streams.csv` and `utilities.csv`, or a `(streams, utilities)` tuple of CSV paths.
 - `load_problem_source_from_files` (`problem_sources.py`): reads `{name, role, content_base64}` files with roles `problem`, or `streams` and `utilities`.
 - `load_packaged_sample_case` (`problem_sources.py`): parses a packaged sample case by name.
-- `get_problem_from_excel`, `get_results_from_excel` (`workbook.py`): read the "Stream Data" and "Utility Data" sheets and the optional "Options" sheet (names in column A, values in column B; a missing sheet gives `{}`), or the "Summary" sheet.
+- `get_problem_from_excel`, `get_results_from_excel` (`workbook.py`): read the "Stream Data" and "Utility Data" sheets and the optional "Options" sheet (names in column A, values in column B; a missing sheet gives `{}`), or the "Summary" sheet in the legacy workbook layout (units on row 2, data from row 4); a Summary sheet not in that layout, such as the report `export_excel` writes, raises `ValueError` saying so.
 - `get_problem_from_csv`, `get_results_from_csv` (`csv.py`): CSV equivalents; accept a path or file object.
 - `validate_stream_data`, `validate_utility_data` (`records.py`): normalise stream names and zones, drop unnamed utility rows.
 - `get_column_names_and_units`, `problem_frame_from_sheet`, `summary_frame_from_sheet`, `problem_records_from_frame`, `target_records_from_frame` (`tabular.py`): shared table-to-record conversion.
-- `parse_json`, `read_json`, `write_json` (`json.py`): UTF-8 JSON primitives.
+- `parse_json`, `read_json`, `write_json` (`json.py`): UTF-8 JSON primitives; `read_json` takes a file with or without a byte-order mark (review finding 57).
 - `load_workspace_bundle`, `save_workspace_bundle` (`workspace_bundles.py`): read and write a `PinchWorkspaceBundle` as JSON.
 - `export_files` (`file_exports.py`): run a writer on a temporary directory and return `{name, content_base64}` entries.
 - Subdirectories: none.
 
 ## Invariants
-- Table values with a non-empty unit become `{"value": float | None, "unit": str}`; a non-numeric or boolean cell raises `ValueError`. [tabular.py:problem_records_from_frame]
+- Table values with a non-empty unit become `{"value": float | None, "unit": str}`; a non-numeric or boolean cell raises `ValueError`. A boolean cell under a blank unit is passed on as it is, and input validation refuses it where a number is read (`contracts/common.py:Number`). [tabular.py:problem_records_from_frame]
 - Columns absent from a stream or utility table stay absent, so the input contract applies its defaults. [csv.py:_parse_csv_with_units] [workbook.py:_parse_sheet_with_units]
 - Columns are matched by header text through aliases; with no recognised header, the fixed column order is used and a `UserWarning` is issued. Two columns for one field raise `ValueError`. [tabular.py:_map_header_row] [tabular.py:problem_frame_from_sheet]
 - Degrees signs in units are replaced with `deg`. [tabular.py:get_column_names_and_units]
 - Table layout defaults: names row 0, units row 1, data from row 2 for problem tables; units row 2, data from row 4 for summaries. [csv.py:get_problem_from_csv] [csv.py:get_results_from_csv]
-- `zone`, `name` and `type` columns stay text in CSV input, so leading zeros survive. [csv.py:_parse_csv_with_units]
-- Stream names have dots replaced by dashes and numeric names prefixed (`S`, or `Z` for zones); two different names in one zone that normalise to the same name raise `ValueError`; exact duplicates are not rejected here; empty rows are dropped and a missing name becomes `S<n>`. Missing zones inherit the previous zone, defaulting to "Process Zone". [records.py:validate_stream_data]
+- A problem table's units row that holds a number under a recognised column is a data row: the load raises `ValueError` ("the table has no units row") rather than drop the first stream or utility (review finding 54). [tabular.py:_refuse_data_as_units]
+- `zone`, `name` and `type` columns stay text in CSV input, so leading zeros survive, and whatever the units row holds under them is ignored, as in a workbook (review finding 59). [csv.py:_parse_csv_with_units]
+- An `Options` sheet keeps each cell's own type (an integer beside a float stays an integer, a boolean stays a boolean), and a cell for a list or dict option (`PROBLEM_PERIOD_IDS`, `HENS_SOLVER_OPTIONS_PDM`, ...) is read as a Python or JSON literal; text that does not parse stays text (review finding 58). [workbook.py:_parse_options_sheet] [workbook.py:_container_cell]
+- Stream names have dots replaced by dashes and numeric names prefixed (`S`, or `Z` for zones); two different names in one zone that normalise to the same name raise `ValueError`, as do two different zone names that do ("Unit 1.0" and "Unit 1-0"; review finding 56); exact duplicates are not rejected here; empty rows are dropped and a missing name becomes `S<n>`. Missing zones inherit the previous zone, defaulting to "Process Zone". [records.py:validate_stream_data]
 - Summary `degree_of_integration` is multiplied by 100 and `pinch_temp` is split on `;` into cold and hot temperatures. [tabular.py:_summary_field_data] [tabular.py:_parse_temp_pinch]
 - A bare `.json` file name that does not exist locally and matches a packaged sample case is read from the package. [problem_sources.py:_packaged_sample_case_name]
 - `load_problem_source_from_files` accepts only role sets `["problem"]` or `["streams", "utilities"]`, and writes each file under its base name in a per-role folder. [problem_sources.py:load_problem_source_from_files]

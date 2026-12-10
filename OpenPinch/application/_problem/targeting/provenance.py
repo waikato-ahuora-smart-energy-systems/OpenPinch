@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+from copy import deepcopy
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
+from ....contracts.input import _is_missing_value
 from ....domain.analysis import AnalysisProvenance
 from .execution import resolve_runtime_period_options, walk_zone_tree
 
@@ -29,10 +32,30 @@ def canonical_json(value) -> str:
     return json.dumps(value, sort_keys=True, default=_json_default, allow_nan=False)
 
 
+def _absent_as_none(value):
+    """The input with each value the contract takes as not given (NaN, or a
+    value object whose magnitude is NaN) as ``None``: a blank table cell
+    arrives as NaN, which JSON cannot hold (review finding 55)."""
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    if isinstance(value, dict):
+        if _is_missing_value(value) and "value" in value:
+            return None
+        return {key: _absent_as_none(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_absent_as_none(item) for item in value]
+    return value
+
+
+def _plain_inputs(data):
+    """The stored input as plain JSON types, NaN kept for ``_absent_as_none``."""
+    return json.loads(json.dumps(data, default=_json_default))
+
+
 def input_fingerprint(problem) -> str:
     root = problem._master_zone
     payload = {
-        "inputs": problem._problem_data,
+        "inputs": _absent_as_none(_plain_inputs(problem._problem_data)),
         "project_name": problem.project_name,
         "zones": []
         if root is None
@@ -115,7 +138,7 @@ def resolve_hpr_residual_case(
     options=None,
 ):
     """Select a frozen scalar HPR basis before entering a derived transaction."""
-    from ...hpr_selection import validate_hpr_target
+    from ...workflows.hpr_selection import validate_hpr_target
 
     validate_hpr_target(problem, target)
     selected, sid = resolve_target_selection(
@@ -150,12 +173,69 @@ def validate_base_target(problem, target, *, zone, period_id, options=None):
         or provenance.zone_address != selected.address
         or getattr(target, "period_idx", None) != runtime["period_idx"]
         or current is None
-        or current.provenance != provenance
+        or not _is_or_derives_from(current.provenance, provenance)
     ):
         raise ValueError(
             "base_target must reference a current local target for this zone and period"
         )
     return target.type
+
+
+def restore_base_target(problem, target, *, zone, period_id, options=None) -> None:
+    """Validate ``target`` and put a copy of it back as its zone's target of
+    its type.
+
+    A post-processing call on a base (cogeneration, exergy) leaves its own
+    result as that target, so the next call on the base would start from
+    the result (review finding 60). Only the target transaction does this,
+    on its isolated problem before it records the targets there, so the
+    copy is not stamped again; validation itself changes nothing (review of
+    #614).
+    """
+    validate_base_target(
+        problem, target, zone=zone, period_id=period_id, options=options
+    )
+    selected, _period = resolve_target_selection(problem, target, zone=zone)
+    # The problem's own copy, not the caller's object: a returned target is
+    # detached and may have been edited since (raised by the review of #614).
+    owned = getattr(problem, "_retained_base_targets", {}).get(
+        target.provenance.identity
+    )
+    if owned is not None:
+        selected.targets[target.type] = deepcopy(owned)
+    elif selected.targets[target.type].provenance != target.provenance:
+        raise ValueError(
+            "base_target must reference a current local target for this zone and period"
+        )
+
+
+def retain_base_target(problem, target) -> None:
+    """Keep the problem's own copy of a returned target, by its provenance
+    identity, for a later call that builds on it as a base."""
+    provenance = getattr(target, "provenance", None)
+    if provenance is None:
+        return
+    registry = dict(getattr(problem, "_retained_base_targets", {}))
+    registry[provenance.identity] = deepcopy(target)
+    problem._retained_base_targets = registry
+
+
+# Calls that build on a base_target's zone target of its type.
+BUILDS_ON_BASE_TARGET = frozenset(
+    {
+        "exergy",
+        "cogeneration",
+        "sun_smith_cogeneration",
+        "varbanov_small_turbine_cogeneration",
+        "varbanov_large_turbine_cogeneration",
+        "isentropic_cogeneration",
+    }
+)
+
+
+def _is_or_derives_from(current, base) -> bool:
+    """Whether ``current`` is ``base`` or a result computed from it."""
+    return current == base or base.identity in current.prerequisite_ids
 
 
 def stamp_targets(problem, surface: str, previous: dict[int, Any]) -> None:

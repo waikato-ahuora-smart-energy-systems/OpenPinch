@@ -5,7 +5,7 @@ Enriches an existing thermal target with exergy outputs: the exergetic grand com
 
 ## Interface
 - `run_exergy_targeting_service(zone, args, *, apply_func)` (`service.py`): enriches a clone of the first compatible target and adds it to the zone.
-- `apply_exergy_targeting(target, *, dt_cont_multiplier)` (`service.py`): writes `GCC_X` and `NLP_X` graphs and scalar exergy fields onto a target.
+- `apply_exergy_targeting(target, *, dt_cont_multiplier, zone=None)` (`service.py`): writes `GCC_X` and `NLP_X` graphs and scalar exergy fields onto a target.
 - `compute_exergetic_temperature(T, T_ref_in_C, units_of_T)` (`service.py`): `T_amb * (ratio - 1 - ln(ratio))` for a temperature against a reference.
 - `build_exergy_gcc_curve(...)` (`service.py`): converts a GCC-like curve into exergetic temperature and `X_GCC` columns.
 - `build_exergy_nlp_curves(...)` (`service.py`): aggregates exergy surplus and deficit profiles and their totals from hot and cold branches.
@@ -13,7 +13,7 @@ Enriches an existing thermal target with exergy outputs: the exergetic grand com
 
 ## Invariants
 - Default base-target order is Indirect Integration, Indirect Heat Pump, Direct Heat Pump, Direct Integration; an explicit type that is missing or stale for the period raises `RuntimeError`. [service.py:_EXERGY_TARGET_ORDER] [service.py:run_exergy_targeting_service]
-- Exergy is computed on real temperatures: shifted curves are moved back interval by interval using the CP-weighted `dt_cont` of the zone's streams, falling back to `THERMAL_DT_CONT` times the zone multiplier. [service.py:_stream_interval_shifts] [service.py:apply_exergy_targeting]
+- Exergy is computed on real temperatures: shifted curves are moved back interval by interval using the CP-weighted `dt_cont` of the streams of the zone the target belongs to (`zone`, which the service passes; not `target.parent_zone`, its parent), falling back to `THERMAL_DT_CONT` times the zone multiplier where none covers an interval or no zone is given. [service.py:_stream_interval_shifts] [service.py:apply_exergy_targeting]
 - Total Site utility profiles (Indirect targets) and heat pump stream columns are already on real temperatures and are not shifted. [service.py:_resolve_target_exergy_spec]
 - Absolute temperature must be above 0 K and the unit must be `"C"` or `"K"`. [service.py:compute_exergetic_temperature]
 - Intervals are split where they cross the environment temperature. [service.py:_insert_breaks]

@@ -36,6 +36,7 @@ def _highs_available() -> bool:
 
 # The solver lane: six sizes are designed and fitted to three periods, 15 s.
 pytestmark = [
+    pytest.mark.carnot_lift_unlimited,
     pytest.mark.synthesis,
     pytest.mark.solver,
     pytest.mark.skipif(not _highs_available(), reason="needs highspy"),
@@ -57,6 +58,13 @@ def test_the_sizes_of_a_multiperiod_design_are_the_kinks_of_every_period():
         heat_pump={
             "levels": {"condensers": 1, "evaporators": 1},
             "search": {"restarts": 0, "evaluations": 1},
+            # A shared Carnot design is designed and operated (row 10.5): with
+            # a one-evaluation search it pays only with heat at the
+            # electricity price, and every period runs only without a turndown.
+            "options": {
+                "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0,
+                "HPR_TURNDOWN_DUTY": 0.0,
+            },
         },
         heat_pump_cost=200.0,
         width=0,
@@ -65,7 +73,7 @@ def test_the_sizes_of_a_multiperiod_design_are_the_kinks_of_every_period():
     )
 
     sizes = {
-        round(outcome.network.heat_pumps[0].load_fraction, 4)
+        round(outcome.network.heat_pumps[0].asked_load_fraction, 4)
         for outcome in design.top(1000)
         if outcome.network.heat_pumps
     }

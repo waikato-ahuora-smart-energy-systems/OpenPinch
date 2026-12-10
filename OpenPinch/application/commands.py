@@ -36,13 +36,13 @@ from ..domain.targets import BaseTargetModel
 from ..presentation.configuration import configuration_field_metadata
 from ..presentation.reporting.hpr import hpr_failure_summary
 from ..presentation.reporting.results import serialize_target
-from ._problem.accessors.design import (
-    HeatExchangerNetworkDesignView,
-    UtilityChoiceError,
-)
+from ._problem.accessors._design_retrofit import UtilityChoiceError
 from ._problem.input.validation import (
     InputValidationWarning,
     load_failure_report,
+)
+from ._problem.output.design_view import (
+    HeatExchangerNetworkDesignView,
 )
 from .problem import PinchProblem
 from .workspace import PinchWorkspace
@@ -174,7 +174,7 @@ def run_command(
     ``update_options``, ``set_dt_cont_multiplier``, ``add``,
     ``set_case_input``, ``compare_cases``, ``to_bundle`` and ``batch``) acts
     on the workspace. ``batch`` runs one command on each case, at most
-    ``MAX_BATCH_CASES`` cases, and cannot run another ``batch``.
+    ``MAX_BATCH_CASES`` cases, and cannot run another ``batch`` or ``close``.
 
     The response has ``value``, the contract the method returned, and
     ``results``, the problem's ``TargetOutput`` (``None`` when no target has
@@ -696,8 +696,11 @@ def _batch(request: Mapping[str, Any]) -> dict[str, Any]:
     if session.workspace is None:
         raise ValueError("Command 'workspace.batch' needs a workspace session.")
     arguments = request.get("arguments", {})
-    if arguments.get("command") == "workspace.batch":
-        raise ValueError("Command 'workspace.batch' cannot run 'workspace.batch'.")
+    # "close" would delete the session the batch runs on (review finding 78).
+    if arguments.get("command") in ("workspace.batch", "close"):
+        raise ValueError(
+            f"Command 'workspace.batch' cannot run {arguments['command']!r}."
+        )
     cases = list(arguments.get("cases") or session.workspace.list_cases())
     if len(cases) > MAX_BATCH_CASES:
         raise ValueError(

@@ -8,11 +8,13 @@ import jsonschema
 import pytest
 
 from OpenPinch import PinchProblem
-from OpenPinch.contracts.schema import (
+from OpenPinch.contracts.domain_types import (
     STREAM_COLLECTION_JSON_SCHEMA,
     VALUE_JSON_SCHEMA,
-    contract_json_schemas,
 )
+from OpenPinch.contracts.output import TargetOutput
+from OpenPinch.contracts.reporting import ProblemReport
+from OpenPinch.contracts.schema import CONTRACTS, contract_json_schemas
 
 
 def test_problem_input_schema_lists_streams_and_utilities():
@@ -150,10 +152,70 @@ def test_domain_types_are_one_shared_definition(title, definition):
             continue
         referencing.append(name)
         assert schema["$defs"][title] == definition, name
+        # A copy of the definition, not just a property that shares its
+        # title (ReportMetric has a plain field called ``value``).
         inline = [
             item
             for item in _subschemas(schema)
-            if isinstance(item, dict) and item.get("title") == title
+            if isinstance(item, dict)
+            and item.get("title") == title
+            and item.get("description") == definition["description"]
         ]
         assert inline == [schema["$defs"][title]], name
     assert "TargetOutput" in referencing
+
+
+@pytest.mark.parametrize("model", [TargetOutput, ProblemReport])
+def test_report_contracts_describe_their_domain_values_with_pydantics_own_generator(
+    model,
+):
+    # Value and StreamCollection carry their own validation, serialisation
+    # and JSON Schema, so no private schema generator is needed.
+    schema = model.model_json_schema(mode="serialization")
+
+    assert schema["$defs"]["Value"] == VALUE_JSON_SCHEMA
+    assert schema["$defs"]["StreamCollection"] == STREAM_COLLECTION_JSON_SCHEMA
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        # Returned by report(), metrics() and the report commands.
+        "ProblemReport",
+        "ReportMetric",
+        # Returned by target.hpr_cycles() and the screened HPR targets.
+        "HprCycleCatalog",
+        "HprFluidSetRunsResult",
+        # Returned by design.retrofit(), retrofit_heat_pumps() and grid_layout().
+        "HeatExchangerNetworkRetrofitResult",
+        "RetrofitHeatPumpTargets",
+        "HeatExchangerNetworkGridLayout",
+    ],
+)
+def test_every_public_result_has_a_published_schema(name):
+    model, mode = CONTRACTS[name]
+
+    assert model.__name__ == name
+    assert mode == "serialization"
+    assert contract_json_schemas()[name]["title"] == name
+
+
+def test_the_input_schema_refuses_an_unknown_option():
+    # An unknown option passed the published schema and failed only in
+    # Python (review finding 78, G-APP-23).
+    schema = contract_json_schemas()["TargetInput"]
+    case = {
+        "streams": [
+            {
+                "zone": "A",
+                "name": "H1",
+                "t_supply": 150.0,
+                "t_target": 60.0,
+                "heat_flow": 100.0,
+            }
+        ],
+    }
+
+    jsonschema.validate(case | {"options": {"THERMAL_DT_CONT": 5.0}}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(case | {"options": {"THERMAL_DT_CONTT": 5.0}}, schema)

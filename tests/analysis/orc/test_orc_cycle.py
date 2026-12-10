@@ -189,3 +189,105 @@ def test_simulated_orc_makes_less_power_than_its_carnot_limit():
     assert result.costs.total_annualized_cost_change < 0.0
     for T_e, Q, W in zip(design.T_evap, design.Q_in, design.W_net, strict=True):
         assert W < _carnot_efficiency(T_e, inputs.T_cond) * Q
+
+
+def test_evaporator_profile_follows_the_liquid_near_the_critical_point():
+    # R1233zd(E) evaporating at 160.7 degC (critical 166.5): the liquid's heat
+    # capacity nearly triples on the way up, so most of the preheat is taken
+    # near the evaporating temperature. A straight preheat put 206 kW of a
+    # 3,449 kW evaporator too low and held a 0.69 K approach, not 5 K
+    # (review finding 26).
+    from OpenPinch.analysis.orc.cycle import _h_pt, _sat
+
+    cycle = solve_orc_cycle("R1233zd(E)", T_evap=160.71, T_cond=30.0)
+    T, share = cycle.evaporator_profile(0.01)
+    p_evap = _sat("R1233zd(E)", 160.71, 0.0)[0]
+
+    checks = np.linspace(cycle.T2r + 0.5, 160.71 - 0.5, 60)
+    true = np.array(
+        [(cycle.h3 - _h_pt("R1233zd(E)", p_evap, t)) / cycle.q_in for t in checks]
+    )
+
+    assert np.max(np.abs(share_at(checks, T, share) - true)) < 0.005
+
+
+@pytest.mark.parametrize("superheat", [0.001, 0.0001])
+def test_a_tiny_superheat_still_solves(superheat):
+    # Profile points drawn within CoolProp's saturation tolerance must not
+    # reject a valid cycle.
+    cycle = solve_orc_cycle(
+        "R1233zd(E)", T_evap=120.0, T_cond=30.0, superheat=superheat
+    )
+
+    T, share = cycle.evaporator_profile(0.01)
+
+    assert np.all(np.diff(T) < 0.0)
+    assert share[-1] == pytest.approx(1.0)
+
+
+def test_an_unknown_working_fluid_is_named():
+    # Review finding 74 (G-UTIL-15, E-PKG-7): "NotAFluid" was reported as no
+    # fluid able to evaporate in the temperature window, without its name.
+    from OpenPinch.analysis.orc.search import OrcTargetingError
+
+    source = orc_heat_source_from_gcc(T_GCC, H_GCC)
+    inputs = OrcTargetInputs(fluids=("NotAFluid", "Isopentane"), max_multistart=1)
+
+    with pytest.raises(OrcTargetingError, match="NotAFluid"):
+        optimise_simulated_orc(source, inputs)
+
+
+def test_a_shared_simulated_design_runs_one_machine_in_every_period():
+    # Review finding 74 (G-UTIL-16), simulated ORC: each unit's cycle (its
+    # fluid, evaporating temperature and superheat) is fixed for every
+    # period, sized to its peak duty and run at part load where a period
+    # offers less, with its evaporator profile under that period's cascade.
+    from OpenPinch.analysis.orc.shared import SharedOrcPeriod, shared_simulated_orc
+
+    periods = (
+        SharedOrcPeriod("peak", 0.25, orc_heat_source_from_gcc(T_GCC, H_GCC)),
+        SharedOrcPeriod("turndown", 0.75, orc_heat_source_from_gcc(T_GCC, H_GCC / 2.0)),
+    )
+    inputs = OrcTargetInputs(fluids=("Isopentane",), n_stages=1)
+
+    installed, operation, costs = shared_simulated_orc(
+        np.array([0.5, 1.0, 0.5]), periods, inputs, "Isopentane"
+    )
+
+    peak, turndown = operation["peak"], operation["turndown"]
+    assert peak.T_evap == turndown.T_evap == installed.T_evap
+    assert peak.superheat == turndown.superheat == installed.superheat
+    assert installed.fluid == "Isopentane"
+    assert turndown.Q_in_total == pytest.approx(0.5 * peak.Q_in_total, rel=1e-9)
+    assert installed.Q_in_total == pytest.approx(peak.Q_in_total)
+    assert turndown.eta_thermal == pytest.approx(peak.eta_thermal, rel=1e-12)
+    power = 0.25 * peak.W_net_total + 0.75 * turndown.W_net_total
+    assert costs.power_value == pytest.approx(power * inputs.power_value)
+
+
+def test_the_shared_simulated_search_pays_and_stays_below_carnot():
+    from OpenPinch.analysis.orc.shared import (
+        SharedOrcPeriod,
+        optimise_shared_carnot_orc,
+        optimise_shared_simulated_orc,
+    )
+
+    periods = (
+        SharedOrcPeriod("peak", 0.25, orc_heat_source_from_gcc(T_GCC, H_GCC)),
+        SharedOrcPeriod("turndown", 0.75, orc_heat_source_from_gcc(T_GCC, H_GCC / 2.0)),
+    )
+    inputs = OrcTargetInputs(
+        fluids=("Isopentane", "R1233zd(E)"), max_multistart=2, maximum_iterations=40
+    )
+
+    carnot = optimise_shared_carnot_orc(periods, inputs)
+    result = optimise_shared_simulated_orc(periods, inputs, carnot=carnot)
+
+    assert result.design.fluid in {"Isopentane", "R1233zd(E)"}
+    assert result.costs.total_annualized_cost_change < 0.0
+    for operation in result.operation.values():
+        assert operation.T_evap == result.design.T_evap
+        for T_e, Q, W in zip(
+            operation.T_evap, operation.Q_in, operation.W_net, strict=True
+        ):
+            assert W <= _carnot_efficiency(T_e, inputs.T_cond) * Q + 1e-9

@@ -45,8 +45,10 @@ def validate_margin(margin) -> float | str | None:
             "overdesign_percentage must be None, a percentage of at least 0 or "
             f"'optimise'; got {margin!r}."
         )
-    if not margin >= 0.0:
-        raise ValueError(f"overdesign_percentage must be at least 0; got {margin!r}.")
+    if not (margin >= 0.0 and math.isfinite(margin)):
+        raise ValueError(
+            f"overdesign_percentage must be finite and at least 0; got {margin!r}."
+        )
     return float(margin)
 
 

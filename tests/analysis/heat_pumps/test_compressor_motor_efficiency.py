@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
 from OpenPinch.analysis.heat_pumps.cycles.cascade_vapour_compression_cycle import (
     CascadeVapourCompressionCycle,
 )
@@ -30,7 +31,7 @@ from OpenPinch.analysis.heat_pumps.targeting import (
 from OpenPinch.analysis.heat_pumps.targeting import (
     vapour_compression_mvr as vc_mvr_targeting,
 )
-from OpenPinch.contracts.hpr import HPRParsedState, HPRTopologyIdentifier
+from OpenPinch.contracts.hpr import HPRTopologyIdentifier
 from OpenPinch.domain.configuration import Configuration
 
 from .helpers import _base_args

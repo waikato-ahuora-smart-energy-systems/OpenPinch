@@ -33,7 +33,11 @@ Stability Levels
 
 Optional feature profiles are installed with ``openpinch[notebook]`` for the
 tutorial environment, ``openpinch[dashboard]`` for Streamlit presentation, and
-``openpinch[synthesis]`` for solver-backed HEN design. Use
+``openpinch[synthesis]`` for solver-backed HEN design (Pyomo, HiGHS and
+Ipopt). ``openpinch[couenne]`` adds Couenne through the IDAES solver download
+for the thermal derivative step, which otherwise runs on MindtPy with HiGHS
+and Ipopt; ``openpinch[highs]`` is kept for installs that name it, HiGHS now
+coming with ``synthesis``. Use
 ``openpinch[tespy]`` for explicitly selected TESPy vapour-compression targeting
 and target-owned part-load map generation. CoolProp remains the base-package
 default. The initial TESPy targeting surface is advanced and restricted to one

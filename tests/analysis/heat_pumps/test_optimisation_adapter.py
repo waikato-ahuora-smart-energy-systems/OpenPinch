@@ -6,13 +6,13 @@ import numpy as np
 import pytest
 
 import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
-from OpenPinch.contracts.hpr import (
+from OpenPinch.analysis.heat_pumps.common.bundles import (
     INFEASIBLE_HEAT_PUMP_REASON,
     INFEASIBLE_REFRIGERATION_REASON,
     HPRBackendResult,
-    HPRTargetingError,
     HPRThermoArtifacts,
 )
+from OpenPinch.contracts.hpr import HPRTargetingError
 from OpenPinch.domain import progress
 from OpenPinch.domain.enums import BB_Minimiser, HeatPumpAndRefrigerationCycle
 from OpenPinch.domain.stream_collection import StreamCollection
@@ -696,7 +696,10 @@ def test_a_carnot_heat_pump_screen_keeps_its_penalised_design():
         ),
     )
 
-    assert result.obj == pytest.approx(100.0)
+    # Kept as the target; its reported objective leaves out the penalty, 1 kW
+    # over the 200 kW target (review finding 75, G-HPC-16).
+    assert result.success is True
+    assert result.obj == pytest.approx(100.0 - 1.0 / 200.0)
 
 
 def test_a_carnot_design_that_serves_no_duty_is_not_a_target():
@@ -768,3 +771,102 @@ def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
         if f.summary.startswith(INFEASIBLE_HEAT_PUMP_REASON)
     ]
     assert "serves 150 of the 200 kW heating duty it must meet" in failure.summary
+
+
+def test_a_search_whose_fluid_cannot_work_says_so():
+    # Review finding 75 (G-HPC-8): water on a 47 to 93 C lift (suction below
+    # 0.5 bar), CO2 above 140 bar and water refrigeration below the triple
+    # point were reported as no heat pump design that improves on the
+    # baseline, in heat pump words for refrigeration too.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+    from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
+        no_design_message,
+    )
+
+    args = SimpleNamespace(
+        hpr_type="Cascade vapour compression cycles",
+        is_heat_pumping=False,
+        refrigerant_ls=["WATER"],
+    )
+    unsolved = SimpleNamespace(
+        failure_reason="Cascade vapour-compression cycle failed to solve."
+    )
+    idle = SimpleNamespace(failure_reason=ZERO_USEFUL_DUTY_REASON)
+
+    message = no_design_message(args, [(0, unsolved), (1, unsolved), (2, idle)])
+
+    assert "refrigeration design" in message
+    assert "heat pump design" not in message
+    assert "WATER" in message
+    assert "2 candidates" in message
+    assert "failed to solve" in message
+
+
+def test_the_years_cop_is_heat_delivered_over_electricity_consumed():
+    # Review finding 75 (G-HPT-8): the weighted COP was a time-weighted mean
+    # counting an idle period as COP 1.0 (3.635 = 0.2 x 1.0 + 0.6 x 3.816 +
+    # 0.2 x 5.729 where the year's heat over its work is 4.36). The user's
+    # definition (2026-12-07): heat delivered in kWh over electricity in kWh.
+    def running(cop, work):
+        return _result(0.0).with_updates(cop_h=cop, w_net=work)
+
+    weighted, _objective = adapter.aggregate_hpr_period_results(
+        {
+            "idle": running(1.0, 0.0),
+            "base": running(3.816, 100.0),
+            "peak": running(5.729, 40.0),
+        },
+        [0.2, 0.6, 0.2],
+    )
+
+    heat = 0.6 * 3.816 * 100.0 + 0.2 * 5.729 * 40.0
+    work = 0.6 * 100.0 + 0.2 * 40.0
+    assert weighted.cop_h == pytest.approx(heat / work, rel=1e-12)
+
+
+def test_a_carnot_target_reports_its_objective_without_the_penalty():
+    # Review finding 75 (G-HPC-16): a successful Carnot target's obj carried
+    # its feasibility penalty (a cold room reported 3.51, of which the cost
+    # ratio was 0.47). The search still minimises with it; the target reports
+    # the cost ratio: here 0.5 less 60 kW of penalty over the 200 kW target.
+    penalised = _result(0.5).with_updates(feasibility_penalty=60.0)
+
+    result = adapter.solve_hpr_placement(
+        f_obj=lambda x, _args, debug=False: penalised,
+        x0_ls=None,
+        bnds=[(0.0, 1.0)],
+        args=_base_args(),
+        candidate_search=lambda **_kwargs: (
+            OptimisationCandidate(objective=0.5, point=(0.2,)),
+        ),
+    )
+
+    assert result.obj == pytest.approx(0.5 - 60.0 / 200.0)
+    assert result.feasibility_penalty == pytest.approx(60.0)
+
+
+def test_a_refrigerator_with_air_off_says_its_condenser_has_only_the_process():
+    # Review finding 75 (E-HEN-14): with ambient air off a vapour
+    # compression refrigerator on the dairy case failed with "failed to
+    # return an optimal result" alone; its condenser can reject only to the
+    # process's sinks, which cannot take the heat.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
+        no_design_message,
+    )
+
+    args = SimpleNamespace(
+        hpr_type="Cascade vapour compression cycles",
+        is_heat_pumping=False,
+        ambient_air_enabled=False,
+        refrigerant_ls=["AMMONIA"],
+    )
+    unsolved = SimpleNamespace(failure_reason="candidate infeasible")
+
+    message = no_design_message(args, [(0, unsolved)])
+
+    assert "failed to return an optimal result" in message
+    assert "HPR_AMBIENT_AIR_ENABLED" in message

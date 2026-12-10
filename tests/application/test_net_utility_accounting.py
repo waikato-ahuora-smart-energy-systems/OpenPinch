@@ -4,7 +4,9 @@ Every rejected heat ends at ambient. The coldest cold utility that is not
 refrigeration (its supply above ``ENV_TEMPERATURE``) rejects to ambient and
 its price is the cooling price. Any other cold utility above ambient, steam
 raising included, costs that price: raising steam is not a cost in itself,
-and steam no one uses is vented or condensed on cooling water. Refrigeration
+and steam no one uses is vented or condensed on cooling water. A negative
+price on steam raising is an export credit, which the steam exported earns
+(user, 2026-12-08). Refrigeration
 costs its own price (the work) plus the ambient price on the heat it takes
 and that work, the work per unit of heat being its price over
 ``COSTING_HPR_ELE_PRICE``. Hot utilities keep their own price.
@@ -15,6 +17,8 @@ from __future__ import annotations
 import pytest
 
 from OpenPinch.application.problem import PinchProblem
+
+pytestmark = pytest.mark.carnot_lift_unlimited
 
 
 def _quantity(value, unit):
@@ -224,15 +228,38 @@ def test_a_capped_ambient_sink_is_warned():
         PinchProblem(source)._require_prepared_root_zone()
 
 
-def test_a_credit_on_steam_raising_that_is_replaced_is_warned():
-    """A negative price on steam raising was a credit; it is now replaced by
-    the ambient price (steam raised is worth something only where it is
-    used), and the user is told."""
+def test_steam_raised_for_export_earns_its_credit():
+    """A negative price on steam raising is the price a neighbour pays for
+    it, earned on the steam exported (user, 2026-12-08: "Credit is only
+    earned when exporting the utility outside the site ... costed
+    everywhere, net per level"; row 10.3). It was replaced by the ambient
+    price with a warning (decided 2026-11-27). A cold utility alone at its
+    level is all exported; the site balance credits only dumps of raised
+    steam."""
     source = _problem().to_problem_json()
     source["utilities"].append(_utility("LPG", "Cold", 120.0, 120.1, -10.0))
 
-    with pytest.warns(UserWarning, match=r"LPG.*-10.*credit"):
-        PinchProblem(source)._require_prepared_root_zone()
+    root = PinchProblem(source)._require_prepared_root_zone()
+
+    assert _prices(root.cold_utilities)["LPG"] == pytest.approx(-10.0)
+
+
+def test_a_network_design_earns_the_export_credit_too():
+    """Targets and designs agree: synthesis prices the steam a process
+    raises for export at its credit, over the annual operating time."""
+    from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+        problem_to_solver_arrays,
+    )
+
+    source = _problem().to_problem_json()
+    source["utilities"].append(_utility("LPG", "Cold", 120.0, 120.1, -10.0))
+    problem = PinchProblem(source)
+
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    hours = problem.master_zone.config.costing.annual_op_time / 1000.0
+    lpg = arrays.axis_maps["cold_utilities"]["Cold Utility.LPG"]
+    assert arrays.arrays["cu_cost_period"][0][lpg] == pytest.approx(-10.0 * hours)
 
 
 def test_the_ambient_rejector_keeps_its_own_segment_prices():
@@ -244,3 +271,82 @@ def test_the_ambient_rejector_keeps_its_own_segment_prices():
     (cu,) = root._require_prepared_root_zone().cold_utilities
 
     assert [float(s.price.to("$/MW/h").value) for s in cu.segments] == [30.0, 90.0]
+
+
+def test_the_cheapest_utility_rejecting_to_ambient_sets_the_cooling_price():
+    # Air at 1 $/MWh beside cooling water at 5: the coldest (cooling water)
+    # set the price, so the air cooler cost 5. The cheapest of the cold
+    # utilities near ambient now sets it; steam raised at 0 $/MWh is not one
+    # of them, so cooling is not free (review finding 48, answer 7, decided
+    # 2026-12-03).
+    problem = PinchProblem(
+        {
+            "streams": [_stream("H1", 200.0, 30.0, 100.0)],
+            "utilities": [
+                _utility("HPS", "Hot", 250.0, 249.9, 40.0),
+                _utility("LPS", "Cold", 120.0, 120.1, 0.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+                _utility("Air", "Cold", 25.0, 35.0, 1.0),
+            ],
+            "options": {"ENV_TEMPERATURE": 15.0},
+        }
+    )
+
+    cold = _prices(problem._require_prepared_root_zone().cold_utilities)
+
+    for name in ("LPS", "CW", "Air"):
+        assert cold[name] == pytest.approx(1.0), name
+
+
+def test_a_capped_cheapest_rejector_leaves_the_margin_to_an_uncapped_one():
+    # Air at 1 $/MWh is capped at 50 kW beside uncapped cooling water at 5,
+    # which reaches the stream's cold end, so no default CU is added. Heat beyond the air's cap leaves through
+    # the cooling water, whose price is the cooling price at the margin;
+    # the air keeps its own (raised by the review of #605).
+    air = _utility("Air", "Cold", 25.0, 35.0, 1.0)
+    air["maximum_heat_flow"] = _quantity(50.0, "kW")
+    problem = PinchProblem(
+        {
+            "streams": [_stream("H1", 200.0, 40.0, 100.0)],
+            "utilities": [
+                _utility("HPS", "Hot", 250.0, 249.9, 40.0),
+                _utility("LPS", "Cold", 120.0, 120.1, 0.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+                air,
+            ],
+            "options": {"ENV_TEMPERATURE": 15.0},
+        }
+    )
+
+    cold = _prices(problem._require_prepared_root_zone().cold_utilities)
+
+    assert "CU" not in cold
+    assert cold["Air"] == pytest.approx(1.0)
+    assert cold["CW"] == pytest.approx(5.0)
+    assert cold["LPS"] == pytest.approx(5.0)
+
+
+def test_a_default_cu_behind_a_given_cold_utility_that_cannot_reach_is_warned():
+    """Review finding 73 (G-CORE-12): cooling water at 16 C cannot cool a hot
+    stream to 10 C, so a 0 C default CU takes 120 of 800 kW at the default
+    price, charged as refrigeration, and nothing said so."""
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        PinchProblem(
+            {
+                "streams": [
+                    _stream("H1", 150.0, 10.0, 1400.0),
+                    _stream("C1", 60.0, 120.0, 600.0),
+                ],
+                "utilities": [
+                    _utility("HU", "Hot", 300.0, 299.0, 20.0),
+                    _utility("CW", "Cold", 16.0, 17.0, 4.0),
+                ],
+            }
+        )._require_prepared_root_zone()
+
+    messages = [str(w.message) for w in caught if "CW" in str(w.message)]
+    assert len(messages) == 1
+    assert "default cold utility CU" in messages[0]

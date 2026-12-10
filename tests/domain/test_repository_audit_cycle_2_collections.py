@@ -8,11 +8,11 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from OpenPinch.analysis.numerics import get_period_index
-from OpenPinch.domain._value.resolution import get_period_value
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
 from OpenPinch.domain.value import Value
+from OpenPinch.domain.value_resolution import get_period_value
 
 
 def _stream(name, temperatures=(150.0, 200.0)):

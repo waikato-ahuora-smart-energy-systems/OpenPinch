@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from OpenPinch.application.heat_pump_retrofit import heat_pump_case
+from OpenPinch.application.workflows.heat_pump_retrofit import heat_pump_case
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
 from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (

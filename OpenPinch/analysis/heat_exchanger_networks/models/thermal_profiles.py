@@ -220,14 +220,26 @@ class ThermalProfile:
     def rounding_widths(self) -> tuple[float, ...]:
         """Rounding width (K) at each boundary: ``SMOOTHING_K``, or less
         beside a narrow segment, whose heat the wider rounding would spread
-        over its neighbour. A segment of no width holds no heat and is not
-        counted, so no boundary is left unrounded."""
+        over its neighbour, or beside a latent one. A segment of no width
+        holds no heat and is not counted, so no boundary is left unrounded.
+
+        Rounding a boundary displaces about ``step * width / 2`` of heat,
+        ``step`` the change in heat capacity flowrate. An ordinary step, at
+        most the smaller flowrate beside it, keeps ``SMOOTHING_K``; a larger
+        one (a condensing or boiling segment) is rounded over
+        ``SMOOTHING_K * smaller / step``, so it displaces no more heat than
+        an ordinary step does (review finding 39)."""
 
         spans = [abs(a - b) or float("inf") for a, b in zip(self.t_in, self.t_out)]
-        return tuple(
-            min(SMOOTHING_K, NARROW_SEGMENT_SHARE * min(before, after))
-            for before, after in zip(spans, spans[1:])
-        )
+        widths = []
+        for k, (before, after) in enumerate(zip(spans, spans[1:])):
+            width = min(SMOOTHING_K, NARROW_SEGMENT_SHARE * min(before, after))
+            step = abs(self.cp[k + 1] - self.cp[k])
+            smaller = min(abs(self.cp[k]), abs(self.cp[k + 1]))
+            if step > smaller > 0.0:
+                width = min(width, SMOOTHING_K * smaller / step)
+            widths.append(width)
+        return tuple(widths)
 
     def _exact(self, rates: Sequence[float], temperature: float) -> float:
         value = rates[0] * self._distance(self.supply, temperature)

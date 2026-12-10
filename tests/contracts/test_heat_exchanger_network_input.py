@@ -18,11 +18,11 @@ from OpenPinch.contracts.input import (
     HeatExchangerSchema,
     TargetInput,
 )
-from OpenPinch.domain._heat_exchanger.area import HeatExchangerAreaSlice
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import HeatExchangerKind, StreamID
 from OpenPinch.domain.heat_exchanger import HeatExchanger
+from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
 
 def _period_states(count: int = 1) -> tuple[HeatExchangerPeriodState, ...]:

@@ -10,13 +10,16 @@ from hypothesis import given, seed
 from hypothesis import strategies as st
 
 import OpenPinch.analysis.heat_pumps.service as hp
+from OpenPinch.analysis.heat_pumps.common.bundles import (
+    HeatPumpTargetInputs,
+    MultiPeriodHPRTargetInputs,
+)
 from OpenPinch.analysis.heat_pumps.performance_maps.targeting import (
     HprTargetCompatibilityError,
     PreparedTespyHprTargeting,
     normalize_hpr_simulation_backend,
     preflight_tespy_hpr_targeting,
 )
-from OpenPinch.contracts.hpr import HeatPumpTargetInputs, MultiPeriodHPRTargetInputs
 from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 from tests.analysis.heat_pumps.helpers import _base_args
 from tests.strategies.hpr_targeting import BACKENDS, WORKING_FLUIDS

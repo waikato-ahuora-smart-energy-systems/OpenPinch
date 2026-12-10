@@ -15,7 +15,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
 )
-from OpenPinch.application.case_derivation import single_period_case
+from OpenPinch.application.workflows.case_derivation import single_period_case
 from tests.analysis.heat_exchanger_networks.test_hen_period_handling import (
     _two_period_problem,
 )
@@ -361,7 +361,7 @@ def test_an_all_periods_basis_in_the_call_options_is_followed(monkeypatch):
 
 
 def test_median_basis_settings_in_the_call_options_are_followed(monkeypatch):
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
 
     recorded = {}
 
@@ -372,7 +372,7 @@ def test_median_basis_settings_in_the_call_options_are_followed(monkeypatch):
         recorded.update(basis_settings)
         raise Designed
 
-    monkeypatch.setattr(_DesignAccessor, "_design_on_derived_basis", record)
+    monkeypatch.setattr(DesignAccessor, "_design_on_derived_basis", record)
     problem = _periods_problem([1.0, 1.2, 1.5], [0.2, 0.5, 0.3])
 
     with pytest.warns(RuntimeWarning), pytest.raises(Designed):
@@ -382,7 +382,7 @@ def test_median_basis_settings_in_the_call_options_are_followed(monkeypatch):
 
 
 def test_the_all_period_fit_runs_with_the_calls_settings(monkeypatch):
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     seen = {}
@@ -390,11 +390,13 @@ def test_the_all_period_fit_runs_with_the_calls_settings(monkeypatch):
     def capture(self, network, **kwargs):
         seen.update(kwargs)
 
-    monkeypatch.setattr(_DesignAccessor, "_optimise_duties", capture)
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", capture)
     raw, cip = "Process A.Raw Milk", "Process A.CIP Water"
+    # A designed network (it records its method); one written by hand holds
+    # only the 0.1 K guard.
     network = HeatExchangerNetwork.from_structure(
         recovery=[(raw, cip, 1)], stage_count=1
-    )
+    ).model_copy(update={"method": "pinch_design_method"})
 
     _two_period_problem().design._fit_to_all_periods(
         network,
@@ -513,10 +515,10 @@ def test_a_fitted_networks_json_rates_at_its_dt_cont_multiplier():
     assert rated.total_annual_cost == pytest.approx(network.total_annual_cost, rel=1e-6)
 
 
-def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_1_k(
+def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_the_guard(
     monkeypatch,
 ):
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     calls = []
@@ -525,20 +527,23 @@ def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_1_k(
         calls.append(problem_approach)
         if problem_approach:
             raise RuntimeError("infeasible in period peak")
-        return "fitted at 1 K"
+        return "fitted at the guard"
 
-    monkeypatch.setattr(_DesignAccessor, "_optimise_duties", fit)
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", fit)
     network = HeatExchangerNetwork.from_structure(
         recovery=[("Process A.Raw Milk", "Process A.CIP Water", 1)], stage_count=1
-    )
+    ).model_copy(update={"method": "pinch_design_method"})
 
+    # One guard value: the fit falls back to 0.1 K, not 1 K (decided
+    # 2026-12-01, review finding 43), and its warning says so.
     with pytest.warns(
         UserWarning,
-        match="approach the network was designed to.*infeasible in period peak",
+        match="approach the network was designed to.*infeasible in period peak.*"
+        "fitted at 0.1 K",
     ):
         result = _two_period_problem().design._fit_to_all_periods(network)
 
-    assert result == "fitted at 1 K"
+    assert result == "fitted at the guard"
     assert calls == [True, False]
 
 
@@ -614,7 +619,7 @@ def test_the_fit_keeps_the_approach_the_network_was_designed_to(
     keeps its pairs' share of that (a quarter by default). The padding uses
     the same approach: each pair's contributions at the multiplier given."""
     from OpenPinch.analysis.heat_exchanger_networks import period_fit
-    from OpenPinch.application._problem.accessors.design import _DesignAccessor
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     seen, padded = [], []
@@ -627,7 +632,7 @@ def test_the_fit_keeps_the_approach_the_network_was_designed_to(
         padded.append((approach, dt_cont_multiplier))
         return network
 
-    monkeypatch.setattr(_DesignAccessor, "_optimise_duties", fit)
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", fit)
     monkeypatch.setattr(period_fit, "with_stream_end_utilities", pad)
     network = HeatExchangerNetwork.from_structure(
         recovery=[("Process A.Raw Milk", "Process A.CIP Water", 1)], stage_count=1
@@ -694,7 +699,7 @@ def test_an_evolved_networks_design_approach_uses_the_share_it_records():
 
 
 def test_networks_that_differ_in_design_approach_or_levels_are_fitted_apart():
-    from OpenPinch.application._problem.accessors.design import _finalise_key
+    from OpenPinch.application._problem.accessors._design_finalise import _finalise_key
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
     base = HeatExchangerNetwork.from_structure(
@@ -722,3 +727,188 @@ def test_networks_that_differ_in_design_approach_or_levels_are_fitted_apart():
     # An evolved network's floor does not depend on its multiplier.
     assert keyed(0.75, floor) == keyed(1.5, floor)
     assert keyed(1.0, floor) != keyed(1.0, floor, {"Hot Utility.LPS": [10.0]})
+
+
+def _segmented_periods_problem(condensing_heat_flows, weights):
+    """A segmented hot stream whose condensing duty changes by period.
+
+    H1 desuperheats, condenses and subcools; C1 is kinked. H2 and C2 are
+    ordinary streams, the same in every period.
+    """
+    from OpenPinch.application.problem import PinchProblem
+
+    def value(number, unit):
+        return {"value": number, "unit": unit}
+
+    ids = [f"p{n}" for n in range(len(weights))]
+    payload = {
+        "options": {
+            "PROBLEM_PERIOD_IDS": ids,
+            "PROBLEM_PERIOD_WEIGHTS": list(weights),
+            "HENS_OUTPUT_FORMATS": [],
+            "HENS_MAX_PARALLEL": 1,
+        },
+        "streams": [
+            {
+                "zone": "Plant",
+                "name": "H1",
+                "dt_cont": value(5.0, "degC"),
+                "segments": [
+                    {"t_supply": 180.0, "t_target": 140.0, "heat_flow": 400.0},
+                    {
+                        "t_supply": 140.0,
+                        "t_target": 138.0,
+                        "heat_flow": {
+                            "values": list(condensing_heat_flows),
+                            "unit": "kW",
+                        },
+                        "htc": 4.0,
+                    },
+                    {"t_supply": 138.0, "t_target": 60.0, "heat_flow": 780.0},
+                ],
+            },
+            {
+                "zone": "Plant",
+                "name": "H2",
+                "t_supply": value(200.0, "degC"),
+                "t_target": value(90.0, "degC"),
+                "heat_flow": value(550.0, "kW"),
+                "dt_cont": value(5.0, "degC"),
+            },
+            {
+                "zone": "Plant",
+                "name": "C1",
+                "dt_cont": value(5.0, "degC"),
+                "segments": [
+                    {"t_supply": 30.0, "t_target": 100.0, "heat_flow": 700.0},
+                    {"t_supply": 100.0, "t_target": 160.0, "heat_flow": 1200.0},
+                ],
+            },
+            {
+                "zone": "Plant",
+                "name": "C2",
+                "t_supply": value(100.0, "degC"),
+                "t_target": value(170.0, "degC"),
+                "heat_flow": value(560.0, "kW"),
+                "dt_cont": value(5.0, "degC"),
+            },
+        ],
+        "utilities": [
+            {
+                "name": "Steam",
+                "type": "Hot",
+                "t_supply": value(220.0, "degC"),
+                "t_target": value(219.0, "degC"),
+                "dt_cont": value(5.0, "degC"),
+                "price": value(30.0, "$/MWh"),
+            },
+            {
+                "name": "CW",
+                "type": "Cold",
+                "t_supply": value(20.0, "degC"),
+                "t_target": value(30.0, "degC"),
+                "dt_cont": value(5.0, "degC"),
+                "price": value(2.0, "$/MWh"),
+            },
+        ],
+    }
+    return PinchProblem(source=payload, project_name="segmented periods")
+
+
+def test_a_median_basis_takes_a_segmented_stream_whole_from_its_median_period():
+    # H1 condenses 1200, 1500 and 1800 kW, weighted 0.2, 0.5 and 0.3: its
+    # weighted median heat flow is p1's, so the case takes p1's segments.
+    problem = _segmented_periods_problem([1200.0, 1500.0, 1800.0], [0.2, 0.5, 0.3])
+
+    basis = problem.design.design_basis()
+
+    h1 = _stream(basis, "H1")
+    assert h1.included
+    assert h1.quantities["heat_flow"] == pytest.approx(400.0 + 1500.0 + 780.0)
+
+
+def test_a_median_basis_case_keeps_its_periods_segments():
+    from OpenPinch.application.problem import PinchProblem
+
+    problem = _segmented_periods_problem([1200.0, 1500.0, 1800.0], [0.2, 0.5, 0.3])
+
+    basis, _clusters = problem.design._median_basis(None)
+    case = basis.sources[basis.basis_cluster]
+
+    (h1,) = [record for record in case["streams"] if record["name"] == "H1"]
+    assert [
+        segment["heat_flow"].get("value")
+        if isinstance(segment["heat_flow"], dict)
+        else segment["heat_flow"]
+        for segment in h1["segments"]
+    ] == [400.0, 1500.0, 780.0]
+    built = PinchProblem(source=case, project_name="median case")
+    assert list(built.period_ids) == ["median"]
+
+
+@pytest.mark.solver
+@pytest.mark.skipif(
+    "not (_available('highs') and _available('ipopt-pyomo'))",
+    reason="needs HiGHS and Ipopt",
+)
+def test_a_median_basis_design_with_a_segmented_stream_serves_every_period():
+    problem = _segmented_periods_problem([1200.0, 1500.0, 1800.0], [0.2, 0.5, 0.3])
+
+    view = problem.design.heat_exchanger_network(width=0, depth=0)
+
+    provenance = view.result.provenance
+    assert provenance.effective_settings["HENS_DESIGN_BASIS"] == "median"
+    assert provenance.period_ids == ("p0", "p1", "p2")
+    # H1's whole duty, 400 + condensing + 780 kW, leaves it in every period.
+    for period, condensing in zip(("p0", "p1", "p2"), (1200.0, 1500.0, 1800.0)):
+        assert sum(
+            state.duty
+            for exchanger in view.selected_network.exchangers
+            if exchanger.source_stream == "Plant.H1"
+            for state in exchanger.period_states
+            if state.period_id == period
+        ) == pytest.approx(400.0 + condensing + 780.0, abs=1e-3)
+
+
+def test_a_segmented_streams_parent_temperatures_do_not_move_the_clusters():
+    from OpenPinch.analysis.heat_exchanger_networks.basis.synthetic_case import (
+        median_basis,
+    )
+
+    problem = _segmented_periods_problem(
+        [1500.0, 1500.0, 1500.0, 1500.0], [0.25, 0.25, 0.25, 0.25]
+    )
+    source = problem.design._with_prepared_heat_flows(problem.to_problem_json())
+    for record in source["streams"]:
+        if record["name"] == "H2":
+            record["heat_flow"] = {"values": [400.0, 420.0, 680.0, 700.0], "unit": "kW"}
+    with_parents = {
+        **source,
+        "streams": [
+            record
+            | (
+                {
+                    "t_supply": {
+                        "values": [180.0, 260.0, 180.0, 260.0],
+                        "unit": "degC",
+                    },
+                    "t_target": {"values": [60.0, 20.0, 60.0, 20.0], "unit": "degC"},
+                }
+                if record["name"] == "H1"
+                else {}
+            )
+            for record in source["streams"]
+        ],
+    }
+
+    def members(data):
+        basis = median_basis(
+            data,
+            problem.period_ids,
+            problem.master_zone.weights,
+            clusters=2,
+            active_share=0.5,
+        )
+        return sorted(cluster.members for cluster in basis.clusters)
+
+    assert members(with_parents) == members(source) == [(0, 1), (2, 3)]

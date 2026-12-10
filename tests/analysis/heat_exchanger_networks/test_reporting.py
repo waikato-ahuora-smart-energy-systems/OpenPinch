@@ -14,10 +14,8 @@ from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
     network_structure_signature,
 )
 from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
-    _finite,
     _heat_added,
     _heat_removed,
-    _optional_float,
     _overall_heat_transfer_coefficient,
     _terminal_lmtd,
     _uses_isothermal_stage_boundaries,
@@ -32,7 +30,7 @@ from OpenPinch.analysis.heat_exchanger_networks.results.selection import (
 from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
 )
-from OpenPinch.application._problem.accessors.design import (
+from OpenPinch.application._problem.output.design_view import (
     HeatExchangerNetworkDesignView,
 )
 from OpenPinch.contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
@@ -40,13 +38,13 @@ from OpenPinch.contracts.synthesis.task import (
     HeatExchangerNetworkSynthesisTask,
     HeatExchangerNetworkSynthesisTaskOutcome,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import (
     HeatExchangerKind,
     StreamID,
 )
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from OpenPinch.presentation.network_grid._constants import (
     _COLD_STREAM_COLOR,
     _COLD_UTILITY_COLOR,
@@ -1067,8 +1065,8 @@ def test_network_feasibility_reports_cold_stream_balance_and_handles_missing_tem
 def test_verification_numeric_helpers_cover_invalid_inputs_and_defensive_branches() -> (
     None
 ):
-    assert _finite("bad-number") is False
-    assert _optional_float("bad-number") is None
+    # The number readers are numerics.is_finite_number and optional_float
+    # (tests/analysis/test_numerics.py).
     assert _heat_removed(2.0, None, 50.0) is None
     assert _heat_added(2.0, 50.0, None) is None
 
@@ -1220,6 +1218,123 @@ def test_grid_diagram_labels_utility_markers_with_short_names() -> None:
     assert "CU1" in labels
     assert "Utilities.HU1" not in labels
     assert "Cold Utility/CU1" not in labels
+
+
+def test_grid_diagram_rows_carry_the_streams_own_names() -> None:
+    # Rows were labelled H1.., C1.. by first appearance, so the exchanger
+    # "Site.H3 -> Site.C2" was drawn on rows labelled H1 and C1 (review
+    # finding 12, answer 10).
+    _require_plotly()
+    network = HeatExchangerNetwork(
+        exchangers=(
+            _recovery("E1", "Site.Crude", "Site.Feed", 1, 1200.0),
+            _recovery("E2", "Site.Residue", "Site.Feed", 2, 900.0),
+        ),
+        run_id="result",
+        method="network_evolution_method",
+        stage_count=2,
+    )
+
+    diagram = build_result_grid_diagram(_result_for_network(network), solution_rank=1)
+
+    labels = {text.get_text() for text in diagram.ax.texts}
+    assert {"Crude", "Residue", "Feed"} <= labels
+    assert not {"H1", "H2", "C1"} & labels
+
+
+def test_grid_diagram_rows_of_a_hot_and_a_cold_stream_of_one_name_differ() -> None:
+    # Clashes were looked for within the hot rows and within the cold rows,
+    # so "A.Feed" (hot) and "B.Feed" (cold) were both labelled "Feed"
+    # (raised by the review of #602).
+    _require_plotly()
+    network = HeatExchangerNetwork(
+        exchangers=(_recovery("E1", "A.Feed", "B.Feed", 1, 1200.0),),
+        run_id="result",
+        method="network_evolution_method",
+        stage_count=1,
+    )
+
+    diagram = build_result_grid_diagram(_result_for_network(network), solution_rank=1)
+
+    labels = {text.get_text() for text in diagram.ax.texts}
+    assert {"A.Feed", "B.Feed"} <= labels
+
+
+def test_grid_diagram_rows_cut_to_length_stay_distinct() -> None:
+    # Two names sharing their first 15 characters were cut to one label
+    # (raised by the review of #602).
+    from OpenPinch.presentation.network_grid.labels import row_names
+
+    hot, cold = row_names(("P.CrudeTowerBottomsA", "P.CrudeTowerBottomsB"), ())
+
+    assert len(set(hot)) == 2
+    assert all(len(name) <= 16 for name in hot)
+
+
+def test_grid_diagram_left_margin_fits_the_row_names() -> None:
+    # The margin was sized for "H1".. labels, so a long name was clipped
+    # (raised by the review of #602).
+    _require_plotly()
+
+    def margin(hot: str) -> float:
+        network = HeatExchangerNetwork(
+            exchangers=(_recovery("E1", hot, "Site.C", 1, 1200.0),),
+            run_id="result",
+            method="network_evolution_method",
+            stage_count=1,
+        )
+        diagram = build_result_grid_diagram(
+            _result_for_network(network), solution_rank=1
+        )
+        return diagram.fig.layout.margin.l
+
+    assert margin("Site.CrudeTowerBottoms") > margin("Site.H")
+
+
+def test_grid_diagram_row_of_a_key_ending_in_a_separator_is_labelled() -> None:
+    # "Process." shortens to "", which drew a blank row label (raised by the
+    # review of #602).
+    from OpenPinch.presentation.network_grid.labels import row_names
+
+    hot, _cold = row_names(("Process.",), ())
+
+    assert hot == ["Process."]
+
+
+def test_grid_diagram_numbered_row_labels_avoid_every_other_label() -> None:
+    # A numbered fallback could equal another row's own label (raised by the
+    # review of #602).
+    from OpenPinch.presentation.network_grid.labels import row_names
+
+    hot, _cold = row_names(
+        ("ABCDEFG12345678xTAILTAIL", "ABCDEFG12345678yTAILTAIL", "ABCDEFG…TAILT…1"),
+        (),
+    )
+
+    assert len(set(hot)) == 3
+    assert all(len(name) <= 16 for name in hot)
+
+
+def test_grid_diagram_duty_labels_show_a_small_network_in_kw() -> None:
+    # Duties were printed in MW to two decimals, so a 9 kW network read
+    # "0.00 MW" on every label (review finding 63).
+    _require_plotly()
+    network = HeatExchangerNetwork(
+        exchangers=(
+            _recovery("E1", "H1", "C1", 1, 9.0),
+            _recovery("E2", "H1", "C1", 2, 2500.0),
+        ),
+        run_id="result",
+        method="network_evolution_method",
+        stage_count=2,
+    )
+
+    diagram = build_result_grid_diagram(_result_for_network(network), solution_rank=1)
+
+    labels = {text.get_text() for text in diagram.ax.texts}
+    assert "9.0 kW" in labels
+    assert "2.50 MW" in labels
+    assert "0.00 MW" not in labels
 
 
 def test_grid_diagram_places_endpoint_temperatures_outside_stream_lines() -> None:
@@ -1379,7 +1494,10 @@ def test_grid_diagram_uses_same_vertical_offset_for_utility_duty_labels() -> Non
         text for text in diagram.ax.texts if text.get_text() == "1.20 MW"
     )
     utility_duty = next(
-        text for text in diagram.ax.texts if text.get_text() == "0.20 MW"
+        # Below 1 MW a duty reads in kW (review finding 63).
+        text
+        for text in diagram.ax.texts
+        if text.get_text() == "200.0 kW"
     )
     assert utility_duty.get_position()[1] == recovery_duty.get_position()[1]
     assert utility_duty.get_ha() == "center"
@@ -2340,10 +2458,8 @@ def _intermediate_labels(ax, text: str):
 def test_heaters_at_different_stages_give_different_structures():
     """A staged heater sits at a stage boundary; the same heater at another
     boundary, or at the stream end, is another network, not a repeat."""
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
     from OpenPinch.domain.enums import StreamID
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def network(heater_stage):
         recoveries = tuple(
@@ -2450,10 +2566,8 @@ def test_utilities_on_either_side_of_recovery_give_different_signatures():
 
 
 def test_an_end_and_a_staged_heater_on_one_stream_sort_in_a_signature():
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
     from OpenPinch.domain.enums import StreamID
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def heater(stage):
         return HeatExchanger(

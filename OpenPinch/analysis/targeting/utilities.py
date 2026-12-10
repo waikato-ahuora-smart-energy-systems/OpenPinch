@@ -290,13 +290,18 @@ def _calculate_assigned_utility_duties(
     # the demand profile that has any, so the utility balance closes. Without
     # such a pocket the profile is flat there and nothing changes; a residue
     # below 1 W (or a millionth of the profile) is rounding, not demand.
+    # The same holds for a pocket above the pinch whose surplus still needs
+    # cold utility: the cold segment starts at the first row of the surplus
+    # profile that has any (review finding 13).
+    threshold = max(_UNMET_DEMAND_ABS_TOL, 1e-6 * float(np.max(H_vals, initial=0.0)))
     if is_hot_ut:
-        threshold = max(
-            _UNMET_DEMAND_ABS_TOL, 1e-6 * float(np.max(H_vals, initial=0.0))
-        )
         loaded = np.flatnonzero(H_vals > threshold)
         if loaded.size:
             pinch_row = min(max(pinch_row, int(loaded[-1]) + 1), len(H_vals) - 1)
+    else:
+        loaded = np.flatnonzero(H_vals > threshold)
+        if loaded.size:
+            pinch_row = max(min(pinch_row, int(loaded[0]) - 1), 0)
     if is_hot_ut:
         T_segment = T_vals[: pinch_row + 1]
         H_segment = H_vals[: pinch_row + 1]
@@ -436,3 +441,52 @@ def _maximise_utility_duty(
     if np.isfinite(q_tt_cur):
         return min(q_adj, q_tt_cur)
     return q_adj
+
+
+def compute_utility_cost(*utilities, period_idx: int) -> float:
+    """Total cost of the given utility collections in one period.
+
+    A utility with no cost data (``utility_cost`` is ``None``) adds nothing,
+    in every targeting method.
+    """
+    cost = 0.0
+    for collection in utilities:
+        for utility in collection:
+            if utility.utility_cost is None:
+                continue
+            cost += float(utility.utility_cost[period_idx])
+    return cost
+
+
+def retarget_residual_utilities(
+    *,
+    T_vals: np.ndarray,
+    residual_net: np.ndarray,
+    hot_profile: np.ndarray,
+    cold_profile: np.ndarray,
+    hot_utilities,
+    cold_utilities,
+    is_real_temperatures: bool,
+    period_idx: int,
+):
+    """Reassign the utilities' duties to a residual heating and cooling profile.
+
+    Used after a heat pump target, and by the residual utility case built
+    from one: every utility starts at zero duty and is targeted against the
+    residual profiles, split at the residual net profile's pinch.
+    """
+    _apply_utility_duties(hot_utilities, (0.0,) * len(hot_utilities), idx=period_idx)
+    _apply_utility_duties(cold_utilities, (0.0,) * len(cold_utilities), idx=period_idx)
+    pinch_idx = ProblemTable(
+        {ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: residual_net}
+    ).pinch_idx(ProblemTableLabel.H_NET)
+    return target_utilities_for_load_profiles(
+        hot_utilities=hot_utilities,
+        cold_utilities=cold_utilities,
+        T_vals=T_vals,
+        H_net_cold=hot_profile,
+        H_net_hot=cold_profile,
+        pinch_idx=pinch_idx,
+        is_real_temperatures=is_real_temperatures,
+        idx=period_idx,
+    )

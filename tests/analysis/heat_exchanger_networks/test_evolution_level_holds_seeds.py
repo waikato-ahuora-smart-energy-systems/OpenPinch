@@ -14,8 +14,8 @@ from OpenPinch.analysis.heat_exchanger_networks.execution.settings import (
 from OpenPinch.analysis.heat_exchanger_networks.targeting.network_evolution_method import (
     build_seeded_network_evolution_method_tasks,
 )
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from tests.analysis.heat_exchanger_networks.test_evolution_level_holds_parents import (
     DUTIES,
     TARGETS,

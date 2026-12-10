@@ -56,7 +56,7 @@ HENS_DESIGN_BASIS_VALUES = frozenset({"all", "period", "median"})
 # Which utility levels a total site network design uses: the case's own, or
 # placed by utility placement over a sweep of level counts.
 HENS_SITE_LEVELS_VALUES = frozenset({"given", "placed"})
-HENS_SITE_LEVEL_HOLDS_VALUES = frozenset({"fixed", "at_least"})
+HENS_SITE_LEVEL_HOLDS_VALUES = frozenset({"fixed", "at_least", "relaxed"})
 # Whether network evolution of a single process keeps the utility levels
 # its pinch design held. There is no "at_least" as for a site: a level held
 # at or above its target does not bind, so the networks are those of "none".
@@ -220,6 +220,24 @@ def _mvr_cascade_fluids(name: str, value: Any) -> list[str]:
             "must not include water: the MVR stages always run on water."
         )
     return fluids
+
+
+def _non_empty_names(name: str, value: Any) -> list[str]:
+    """At least one name, each a non-empty string (an empty fluid list gave
+    a bare ValueError later, review finding 74)."""
+    return [
+        _non_empty_string(name, item)
+        for item in _sequence(name, value, allow_empty=False)
+    ]
+
+
+def _above_absolute_zero(name: str, value: Any) -> float:
+    """A temperature in degC above absolute zero (a condenser at -300 C was
+    accepted, review finding 74)."""
+    number = _float(name, value)
+    if number <= -273.15:
+        raise ValueError(f"{name} must be above absolute zero (-273.15 degC).")
+    return number
 
 
 def _positive_float_or_none(name: str, value: Any) -> float | None:
@@ -415,7 +433,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     # General runtime controls.
     "REPORTING_DECIMAL_PLACES": _spec(int, 2, "reporting", "decimal_places", numeric_min=0.0),
     "REPORTING_DEBUG_ENABLED": _spec(bool, False, "reporting", "debug_enabled"),
-    "ENV_TEMPERATURE": _spec(float, 15.0, "environment", "temperature"),
+    # degC; at or below absolute zero is no ambient (review finding 78).
+    "ENV_TEMPERATURE": _spec(float, 15.0, "environment", "temperature", numeric_min=-273.15),
     "ENV_PRESSURE": _spec(float, 101.0, "environment", "pressure", numeric_min=0.0),
     "THERMAL_DT_CONT": _spec(float, 5.0, "thermal", "dt_cont", numeric_min=0.0),
     "THERMAL_DT_PHASE_CHANGE": _spec(float, 0.01, "thermal", "dt_phase_change", numeric_min=0.0),
@@ -429,7 +448,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
 
     # Costing and economics.
     "COSTING_UTILITY_PRICE": _spec(float, 100.0, "costing", "utility_price", numeric_min=0.0),
-    "COSTING_ANNUAL_OP_TIME": _spec(float, 8300.0, "costing", "annual_op_time", numeric_min=0.0, positive=True),
+    # A leap year's hours at most (review finding 78).
+    "COSTING_ANNUAL_OP_TIME": _spec(float, 8300.0, "costing", "annual_op_time", numeric_min=0.0, numeric_max=8784.0, positive=True),
     "COSTING_HX_UNIT_COST": _spec(float, 0.0, "costing", "hx_unit_cost", numeric_min=0.0),
     "COSTING_HX_AREA_COEFF": _spec(float, 10000.0, "costing", "hx_area_coeff", numeric_min=0.0),
     "COSTING_HX_AREA_EXP": _spec(float, 0.6, "costing", "hx_area_exp", numeric_min=0.0),
@@ -437,7 +457,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "COSTING_SERVICE_LIFE": _spec(float, 20.0, "costing", "service_life", numeric_min=1.0),
     "COSTING_HPR_ELE_PRICE": _spec(float, 100.0, "costing", "hpr_ele_price", numeric_min=0.0),
     # HPR prices, relative to the electricity price.
-    "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": _spec(float, 1.0, "costing", "hpr_price_ratio_heat_to_ele", numeric_min=0.0),
+    "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": _spec(float | None, None, "costing", "hpr_price_ratio_heat_to_ele", numeric_min=0.0),
     "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": _spec(float, 0.025, "costing", "hpr_price_ratio_cooling_water_to_ele", numeric_min=0.0),
     # Default cold utilities: cooling water, then refrigeration below it.
     "COSTING_HPR_COOLING_WATER_TEMPERATURE": _spec(float, 25.0, "costing", "hpr_cooling_water_temperature"),
@@ -485,6 +505,12 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HENS_UTILITY_SLICES": _spec(bool, True, "hens", "utility_slices"),
     "HENS_FORBIDDEN_MATCHES": _spec(List[List[str]], [], "hens", "forbidden_matches", validator=_name_pairs),
     "HENS_HEAT_PUMP_STREAM_EXCHANGERS": _spec(int, 2, "hens", "heat_pump_stream_exchangers", numeric_min=1.0),
+    "HENS_HEAT_PUMP_FREE": _spec(bool, True, "hens", "heat_pump_free"),
+    "HENS_HEAT_PUMP_TEMPERATURE_RANGE": _spec(float, 10.0, "hens", "heat_pump_temperature_range", numeric_min=0.0),
+    "HENS_HEAT_PUMP_SIZE_RANGE": _spec(float, 0.25, "hens", "heat_pump_size_range", validator=_share_below_one),
+    "HENS_HEAT_PUMP_PASSES": _spec(int, 15, "hens", "heat_pump_passes", numeric_min=1.0),
+    "HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE": _spec(float, 0.1, "hens", "heat_pump_tolerance_temperature", validator=_positive_float),
+    "HENS_HEAT_PUMP_TOLERANCE_SIZE": _spec(float, 0.001, "hens", "heat_pump_tolerance_size", validator=_positive_float),
     "HENS_SITE_LEVELS": _spec(str, "given", "hens", "site_levels", validator=partial(_string_choice, choices=HENS_SITE_LEVELS_VALUES)),
     "HENS_SITE_LEVEL_COUNTS": _spec(List[int], [2, 3, 4, 5], "hens", "site_level_counts", validator=_site_level_counts),
     "HENS_SITE_LEVEL_EARLY_STOP": _spec(bool, False, "hens", "site_level_early_stop"),
@@ -492,7 +518,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HENS_SITE_LEVEL_STEP_MIN": _spec(float, 1.0, "hens", "site_level_step_min", numeric_min=0.0, validator=_positive_float),
     "HENS_SITE_TIME_LIMIT": _spec(float | None, None, "hens", "site_time_limit", validator=_positive_float_or_none),
     "HENS_SITE_LETDOWN_PRICE": _spec(float, 0.0, "hens", "site_letdown_price", numeric_min=0.0),
-    "HENS_SITE_LEVEL_HOLDS": _spec(str, "fixed", "hens", "site_level_holds", validator=partial(_string_choice, choices=HENS_SITE_LEVEL_HOLDS_VALUES)),
+    "HENS_SITE_LEVEL_HOLDS": _spec(str, "relaxed", "hens", "site_level_holds", validator=partial(_string_choice, choices=HENS_SITE_LEVEL_HOLDS_VALUES)),
     "HENS_EVOLUTION_LEVEL_HOLDS": _spec(str, "none", "hens", "evolution_level_holds", validator=partial(_string_choice, choices=HENS_EVOLUTION_LEVEL_HOLDS_VALUES)),
     "HENS_RETROFIT_LOOPS": _spec(bool, True, "hens", "retrofit_loops"),
     "HENS_TDM_PARENT_LIMIT": _spec(int | None, None, "hens", "tdm_parent_limit", numeric_min=1.0),
@@ -524,6 +550,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HPR_ENFORCE_HEATING_DUTY": _spec(bool, False, "hpr", "enforce_heating_duty"),
     "HPR_TURNDOWN_DUTY": _spec(float, 0.25, "hpr", "turndown_duty", numeric_min=0.0, numeric_max=1.0),
     "HPR_TURNDOWN_PRESSURE_RATIO": _spec(float, 0.25, "hpr", "turndown_pressure_ratio", numeric_min=0.0, numeric_max=1.0),
+    "HPR_SIZE_SEARCH_EVALUATIONS": _spec(int, 24, "hpr", "size_search_evaluations", numeric_min=0.0),
     "HPR_U_TWO_PHASE": _spec(float, 2000.0, "hpr", "u_two_phase", numeric_min=0.0, positive=True),
     "HPR_U_LIQUID": _spec(float, 1000.0, "hpr", "u_liquid", numeric_min=0.0, positive=True),
     "HPR_U_GAS": _spec(float, 400.0, "hpr", "u_gas", numeric_min=0.0, positive=True),
@@ -554,6 +581,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HPR_MAX_DISCHARGE_PRESSURE": _spec(float, 60.0, "hpr", "max_discharge_pressure", numeric_min=0.0, positive=True),
     "HPR_MAX_DISCHARGE_PRESSURE_CO2": _spec(float, 140.0, "hpr", "max_discharge_pressure_co2", numeric_min=0.0, positive=True),
     "HPR_MIN_STAGE_LIFT": _spec(float, 10.0, "hpr", "min_stage_lift", numeric_min=0.0),
+    "HPR_MAX_CARNOT_LIFT": _spec(float | None, 140.0, "hpr", "max_carnot_lift", numeric_min=0.0, positive=True),
     "HPR_SCREEN_MIN_SUCTION_PRESSURE": _spec(float, 0.5, "hpr", "screen_min_suction_pressure", numeric_min=0.0),
     "HPR_SCREEN_CRITICAL_MARGIN": _spec(float, 5.0, "hpr", "screen_critical_margin", numeric_min=0.0),
     "HPR_SCREEN_MAX_STAGE_LIFT": _spec(float, 70.0, "hpr", "screen_max_stage_lift", numeric_min=0.0),
@@ -570,26 +598,27 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "ORC_N_STAGES": _spec(int, 1, "orc", "n_stages", numeric_min=1.0),
     "ORC_ETA_II_CARNOT": _spec(float, 0.5, "orc", "eta_ii_carnot", numeric_min=0.0, numeric_max=1.0, positive=True),
     "ORC_DT_CONT": _spec(float, 5.0, "orc", "dt_cont", numeric_min=0.0),
-    "ORC_T_COND": _spec(float, 30.0, "orc", "t_cond"),
+    "ORC_T_COND": _spec(float, 30.0, "orc", "t_cond", validator=_above_absolute_zero),
     "ORC_MIN_LIFT": _spec(float, 10.0, "orc", "min_lift", numeric_min=0.0),
     "ORC_LOAD_FRACTION": _spec(float, 1.0, "orc", "load_fraction", numeric_min=0.0, numeric_max=1.0),
     "ORC_MAX_MULTISTART": _spec(int, 5, "orc", "max_multistart", numeric_min=1.0),
     "ORC_BB_MINIMISER": _spec(str, BB_Minimiser.DA.value, "orc", "bb_minimiser", enum_cls=BB_Minimiser),
     # Simulated (CoolProp) cycle.
-    "ORC_FLUIDS": _spec(List[str], ["R1233zd(E)", "R1234ze(E)", "Isopentane", "n-Pentane", "Toluene"], "orc", "fluids"),
+    "ORC_FLUIDS": _spec(List[str], ["R1233zd(E)", "R1234ze(E)", "Isopentane", "n-Pentane", "Toluene"], "orc", "fluids", validator=_non_empty_names),
     "ORC_ETA_TURBINE": _spec(float, 0.8, "orc", "eta_turbine", numeric_min=0.0, numeric_max=1.0, positive=True),
     "ORC_ETA_PUMP": _spec(float, 0.7, "orc", "eta_pump", numeric_min=0.0, numeric_max=1.0, positive=True),
     "ORC_MAX_SUPERHEAT": _spec(float, 20.0, "orc", "max_superheat", numeric_min=0.0),
     "ORC_RECUPERATOR_ENABLED": _spec(bool, False, "orc", "recuperator_enabled"),
     "ORC_DT_RECUPERATOR": _spec(float, 10.0, "orc", "dt_recuperator", numeric_min=0.0),
+    "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": _spec(bool, False, "orc", "multiperiod_optimization_enabled"),
 
     # Direct process MVR and power cogeneration.
     "PROCESS_MVR_ETA_COMP": _spec(float, 0.7, "process_mvr", "eta_comp", numeric_min=0.0, numeric_max=1.0, positive=True),
     "PROCESS_MVR_ETA_MOTOR": _spec(float, 0.95, "process_mvr", "eta_motor", numeric_min=0.0, numeric_max=1.0, positive=True),
     "POWER_TURBINE_WORK_ENABLED": _spec(bool, False, "power", "turbine_work_enabled"),
     "POWER_TURB_T_IN": _spec(float, 450.0, "power", "turb_t_in"),
-    "POWER_TURB_P_IN": _spec(float, 90.0, "power", "turb_p_in", numeric_min=0.0),
-    "POWER_MIN_EFF": _spec(float, 0.1, "power", "min_eff", numeric_min=0.0),
+    "POWER_TURB_P_IN": _spec(float, 90.0, "power", "turb_p_in", numeric_min=0.0, positive=True),
+    "POWER_MIN_EFF": _spec(float, 0.1, "power", "min_eff", numeric_min=0.0, positive=True),
     "POWER_LOAD_FRACTION": _spec(float, 1.0, "power", "load_fraction", numeric_min=0.0),
     "POWER_ETA_MECH": _spec(float, 1.0, "power", "eta_mech", numeric_min=0.0, positive=True),
     "POWER_TURB_MODEL": _spec(str, TurbineModel.MEDINA_FLORES.value, "power", "turb_model", enum_cls=TurbineModel),
@@ -682,6 +711,10 @@ def _validate_configuration_options(
     return validated
 
 
+# The period id of the period-weighted summary row.
+RESERVED_PERIOD_ID = "weighted_average"
+
+
 def _validate_period_options(options: dict) -> None:
     """Require unique, non-empty period ids and one weight or one per period."""
     period_ids = [str(item) for item in options["PROBLEM_PERIOD_IDS"]]
@@ -689,6 +722,13 @@ def _validate_period_options(options: dict) -> None:
         raise ValueError("PROBLEM_PERIOD_IDS must list at least one period.")
     if any(not period_id.strip() for period_id in period_ids):
         raise ValueError("PROBLEM_PERIOD_IDS must not contain empty ids.")
+    if RESERVED_PERIOD_ID in period_ids:
+        # The summary's period-weighted row carries that id (review finding
+        # 78).
+        raise ValueError(
+            f"PROBLEM_PERIOD_IDS: {RESERVED_PERIOD_ID!r} is reserved for the "
+            "period-weighted summary row; rename that period."
+        )
     duplicates = sorted({item for item in period_ids if period_ids.count(item) > 1})
     if duplicates:
         raise ValueError(

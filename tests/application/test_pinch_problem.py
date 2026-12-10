@@ -39,9 +39,9 @@ from OpenPinch.contracts.input import TargetInput
 from OpenPinch.contracts.workspace import ValidationReport
 from OpenPinch.domain.zone import Zone
 from OpenPinch.presentation.graphs.problem import (
+    PlotAccessor,
     _gallery_index_html,
     _graph_set_matches_zone_selector,
-    _PlotAccessor,
     _slugify,
 )
 from OpenPinch.resources import copy_sample_case, read_sample_case
@@ -558,7 +558,8 @@ def test_show_dashboard_builds_graph_data(monkeypatch):
     class ResultContainer:
         graphs = {"g1": GraphWithDump(), "g2": {"y": 2}}
 
-    def fake_render(zone, graph_data, page_title, value_rounding):
+    def fake_render(zone, graph_data, page_title, value_rounding, key):
+        captured["key"] = key
         captured["zone"] = zone
         captured["graph_data"] = graph_data
         captured["title"] = page_title
@@ -1440,9 +1441,9 @@ def test_graph_catalog_and_plot_helpers(monkeypatch):
             ],
         }
     }
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
     monkeypatch.setattr(
-        sys.modules[_PlotAccessor.__module__],
+        sys.modules[PlotAccessor.__module__],
         "build_plotly_figure",
         lambda graph: {"built": graph["name"]},
         raising=True,
@@ -1474,9 +1475,9 @@ def test_plot_helper_executes_display_hook_when_available(monkeypatch):
         def show(self):
             shown["count"] += 1
 
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
     monkeypatch.setattr(
-        sys.modules[_PlotAccessor.__module__],
+        sys.modules[PlotAccessor.__module__],
         "build_plotly_figure",
         lambda graph: FakeFigure(),
         raising=True,
@@ -1507,9 +1508,9 @@ def test_plot_helper_can_return_selected_graph_data(monkeypatch):
         build_calls["count"] += 1
         return {"built": graph["name"]}
 
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
     monkeypatch.setattr(
-        sys.modules[_PlotAccessor.__module__],
+        sys.modules[PlotAccessor.__module__],
         "build_plotly_figure",
         fake_build,
         raising=True,
@@ -1537,7 +1538,7 @@ def test_plot_helper_can_return_exergy_graph_data(monkeypatch):
             ],
         }
     }
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
 
     obj = PinchProblem()
     gcc_graph = obj.plot.exergetic_grand_composite_curve(
@@ -1568,10 +1569,10 @@ def test_plot_helper_can_return_heat_pump_net_load_graph_data(monkeypatch):
             ],
         }
     }
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
 
     monkeypatch.setattr(
-        "OpenPinch.application.hpr_selection.select_hpr_graphs",
+        "OpenPinch.application.workflows.hpr_selection.select_hpr_graphs",
         lambda *args, **kwargs: payload["Plant/DHP"]["graphs"],
     )
     obj = PinchProblem()
@@ -1601,9 +1602,9 @@ def test_plot_helper_can_build_energy_transfer_diagram(monkeypatch):
             ],
         }
     }
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
     monkeypatch.setattr(
-        sys.modules[_PlotAccessor.__module__],
+        sys.modules[PlotAccessor.__module__],
         "build_plotly_figure",
         lambda graph: {"built": graph["name"]},
         raising=True,
@@ -1640,7 +1641,7 @@ def test_plot_accessor_shortcuts_select_all_named_graph_types(monkeypatch):
         }
     }
     problem = SimpleNamespace(_results=SimpleNamespace(graphs=payload))
-    accessor = _PlotAccessor(
+    accessor = PlotAccessor(
         problem,
         select_hpr_graphs=lambda *args, **kwargs: payload["Plant/All"]["graphs"],
     )
@@ -1671,7 +1672,7 @@ def test_plot_accessor_reports_selection_errors_without_building_figures():
             "graphs": [{"type": "Grand Composite Curve", "name": "GCC"}],
         }
     }
-    accessor = _PlotAccessor(SimpleNamespace(_results=SimpleNamespace(graphs=payload)))
+    accessor = PlotAccessor(SimpleNamespace(_results=SimpleNamespace(graphs=payload)))
 
     with pytest.raises(ValueError, match="No graphs matched"):
         accessor.composite_curve(return_graph_data=True)
@@ -1722,7 +1723,7 @@ def test_plot_helper_rejects_show_when_returning_graph_data(monkeypatch):
             ],
         }
     }
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
 
     obj = PinchProblem()
 
@@ -1745,7 +1746,7 @@ def test_plot_helper_uses_default_notebook_dimensions(monkeypatch):
             ],
         }
     }
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
 
     obj = PinchProblem()
     fig = obj.plot.composite_curve(zone_name="Plant/DI")
@@ -1767,9 +1768,9 @@ def test_plot_helpers_accept_qualified_target_name_with_identifier_key(monkeypat
             ],
         }
     }
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
     monkeypatch.setattr(
-        sys.modules[_PlotAccessor.__module__],
+        sys.modules[PlotAccessor.__module__],
         "build_plotly_figure",
         lambda graph: {"built": graph["name"]},
         raising=True,
@@ -1802,9 +1803,9 @@ def test_plot_helpers_match_zone_address_when_target_types_repeat(monkeypatch):
             ],
         },
     }
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
     monkeypatch.setattr(
-        sys.modules[_PlotAccessor.__module__],
+        sys.modules[PlotAccessor.__module__],
         "build_plotly_figure",
         lambda graph: {"built": graph["name"]},
         raising=True,
@@ -1831,14 +1832,14 @@ def test_export_graphs_writes_html(monkeypatch, tmp_path: Path):
             ],
         }
     }
-    monkeypatch.setattr(_PlotAccessor, "data", lambda self: payload)
+    monkeypatch.setattr(PlotAccessor, "data", lambda self: payload)
 
     class FakeFigure:
         def write_html(self, path, **_kwargs):
             Path(path).write_text("<html></html>", encoding="utf-8")
 
     monkeypatch.setattr(
-        sys.modules[_PlotAccessor.__module__],
+        sys.modules[PlotAccessor.__module__],
         "build_plotly_figure",
         lambda graph: FakeFigure(),
         raising=True,
@@ -3673,3 +3674,17 @@ def test_rename_also_updates_an_explicit_top_zone_name_option():
 
     assert problem.master_zone.name == "Renamed"
     assert problem.to_problem_json()["options"]["PROBLEM_TOP_ZONE_NAME"] == "Renamed"
+
+
+def test_a_zone_named_like_a_subzone_of_its_own_resolves_by_name():
+    # Process A holds a zone also called A: "A" names the process, the
+    # zone right under the root; "Site/A/A" names the inner one.
+    problem = PinchProblem()
+    root = Zone("Site")
+    process = Zone("A", parent_zone=root)
+    root.subzones["A"] = process
+    inner = Zone("A", parent_zone=process)
+    process.subzones["A"] = inner
+
+    assert problem._resolve_target_zone("A", master_zone=root) is process
+    assert problem._resolve_target_zone("Site/A/A", master_zone=root) is inner

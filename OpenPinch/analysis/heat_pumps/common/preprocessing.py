@@ -6,13 +6,14 @@ import numpy as np
 
 from ....analysis.graphs.composite import clean_composite_curve
 from ....analysis.numerics import delta_vals, linear_interpolation
-from ....contracts.hpr import HeatPumpTargetInputs, HPRSearchBudget
+from ....contracts.hpr import HPRSearchBudget
 from ....domain.configuration import Configuration, tol
 from ....domain.enums import HeatPumpAndRefrigerationCycle, ProblemTableLabel
 from ....domain.problem_table import ProblemTable
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ..performance_maps.targeting import normalize_hpr_simulation_backend
+from .bundles import HeatPumpTargetInputs
 from .compressor_efficiency import compressor_efficiency_model
 
 # Cycles whose CoolProp models apply a compressor efficiency model; Brayton
@@ -28,6 +29,7 @@ _VAPOUR_CYCLES = frozenset(
 __all__ = [
     "construct_HPRTargetInputs",
     "default_refrigeration_to_power_ratio",
+    "machine_inputs",
 ]
 
 
@@ -49,13 +51,11 @@ def construct_HPRTargetInputs(
     simulation_backend: str = "coolprop",
     search_budget: HPRSearchBudget | None = None,
     background_is_utility: bool = False,
+    heat_price: float | None = None,
 ) -> HeatPumpTargetInputs:
     """Prepare normalised background cascades and solver arguments for HPR targeting."""
     T_vals, H_hot, H_cold = T_vals.copy(), H_hot.copy(), H_cold.copy()
     hpr = config.hpr
-    costing = config.costing
-    environment = config.environment
-    thermal = config.thermal
     T_hot, T_cold = _apply_temperature_shift_for_hpr_stream_dtmin_cont(
         T_vals, hpr.dt_cont
     )
@@ -68,6 +68,7 @@ def construct_HPRTargetInputs(
         is_heat_pumping=is_heat_pumping,
         is_cold=False,
     )
+    full_heating = float(np.max(np.abs(H_cold))) if np.size(H_cold) else 0.0
     T_cold, H_cold, z_amb_cold, s_cold = _prepare_hpr_background_profile(
         Q_hpr_target=Q_hpr_target,
         T_vals=T_cold,
@@ -93,11 +94,32 @@ def construct_HPRTargetInputs(
         bckgrd_hot_streams=s_hot,
         bckgrd_cold_streams=s_cold,
         background_is_utility=background_is_utility,
+        untargeted_heating=(
+            max(full_heating - float(Q_hpr_target), 0.0) if is_heat_pumping else 0.0
+        ),
         is_heat_pumping=bool(is_heat_pumping),
         debug=debug,
         period_idx=period_idx,
         simulation_backend=normalize_hpr_simulation_backend(simulation_backend),
-        # Direct config pass-through.
+        **_configured_fields(
+            config, T_min=float(np.min(T_vals)), heat_price=heat_price
+        ),
+    )
+
+
+def _configured_fields(
+    config: Configuration,
+    *,
+    T_min: float,
+    heat_price: float | None = None,
+) -> dict:
+    """The fields of ``HeatPumpTargetInputs`` that pass ``config`` through:
+    the cycle's settings, efficiencies, limits and prices."""
+    hpr = config.hpr
+    costing = config.costing
+    environment = config.environment
+    thermal = config.thermal
+    return dict(
         hpr_type=hpr.type,
         hpr_capital_recovery=costing.hpr_capital_recovery_enabled,
         utility_capital_recovery=costing.hpr_utility_capital_recovery_enabled,
@@ -130,9 +152,11 @@ def construct_HPRTargetInputs(
         max_discharge_pressure_co2=hpr.max_discharge_pressure_co2 * 1e5,
         min_suction_pressure=hpr.screen_min_suction_pressure * 1e5,
         min_stage_lift=hpr.min_stage_lift,
+        max_carnot_lift=hpr.max_carnot_lift,
         enforce_heating_duty=hpr.enforce_heating_duty,
         turndown_duty=hpr.turndown_duty,
         turndown_pressure_ratio=hpr.turndown_pressure_ratio,
+        size_search_evaluations=hpr.size_search_evaluations,
         u_two_phase=hpr.u_two_phase,
         u_liquid=hpr.u_liquid,
         u_gas=hpr.u_gas,
@@ -149,10 +173,10 @@ def construct_HPRTargetInputs(
         bb_minimiser=hpr.bb_minimiser,
         allow_integrated_expander=hpr.integrated_expander_enabled,
         initialise_simulated_cycle=hpr.initialise_simulated_cycle,
-        heat_to_power_ratio=costing.hpr_price_ratio_heat_to_ele,
+        heat_to_power_ratio=heat_to_power_ratio(costing, heat_price),
         cooling_water_to_power_ratio=costing.hpr_price_ratio_cooling_water_to_ele,
         refrigeration_to_power_ratio=default_refrigeration_to_power_ratio(
-            T_min=float(np.min(T_vals)),
+            T_min=T_min,
             costing=costing,
         ),
         T_cooling_water=costing.hpr_cooling_water_temperature,
@@ -162,6 +186,50 @@ def construct_HPRTargetInputs(
         discount_rate=costing.discount_rate,
         serv_life=costing.service_life,
     )
+
+
+def machine_inputs(
+    config: Configuration,
+    *,
+    is_heat_pumping: bool = True,
+    simulation_backend: str = "coolprop",
+) -> HeatPumpTargetInputs:
+    """``HeatPumpTargetInputs`` for a machine alone: the settings of
+    ``config``, with no process background and no load. A cycle solved
+    with them is the cycle a target solves, without the process
+    availability that caps a target's duties (row 10.10)."""
+    empty = np.empty(0, dtype=float)
+    return HeatPumpTargetInputs(
+        Q_hpr_target=0.0,
+        Q_heat_max=0.0,
+        Q_cool_max=0.0,
+        dt_range_max=0.0,
+        T_hot=empty,
+        H_hot=empty,
+        z_amb_hot=empty,
+        T_cold=empty,
+        H_cold=empty,
+        z_amb_cold=empty,
+        bckgrd_hot_streams=StreamCollection(),
+        bckgrd_cold_streams=StreamCollection(),
+        is_heat_pumping=bool(is_heat_pumping),
+        debug=False,
+        simulation_backend=normalize_hpr_simulation_backend(simulation_backend),
+        **_configured_fields(config, T_min=0.0),
+    )
+
+
+def heat_to_power_ratio(costing, heat_price: float | None) -> float:
+    """The price of the heat a heat pump displaces, over electricity's:
+    ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` when set, else ``heat_price``
+    ($/MWh, the zone's drawn hot utility price) over the electricity price,
+    else 1 (no price to draw, or electricity free)."""
+    if costing.hpr_price_ratio_heat_to_ele is not None:
+        return float(costing.hpr_price_ratio_heat_to_ele)
+    electricity = float(costing.hpr_ele_price)
+    if heat_price is None or electricity <= 0.0:
+        return 1.0
+    return max(float(heat_price), 0.0) / electricity
 
 
 def default_refrigeration_to_power_ratio(*, T_min: float, costing) -> float:

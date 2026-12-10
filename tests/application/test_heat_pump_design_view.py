@@ -15,7 +15,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
 )
-from OpenPinch.application.heat_pump_design import (
+from OpenPinch.application.workflows.heat_pump_design import (
     heat_pump_design_case,
     heat_pump_design_view,
 )
@@ -31,6 +31,7 @@ def _highs_available() -> bool:
 
 
 pytestmark = [
+    pytest.mark.carnot_lift_unlimited,
     pytest.mark.synthesis,
     pytest.mark.skipif(not _highs_available(), reason="needs highspy"),
 ]

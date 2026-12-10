@@ -17,6 +17,7 @@ from tests.application.test_site_heat_exchanger_network import (
     _site,
     _solvers_available,
 )
+from tests.support.search import GREEDY_EVOLUTION
 
 
 def _level_held(view):
@@ -33,7 +34,7 @@ def _level_held(view):
 
 def _design(options):
     return _site().design.total_site_heat_exchanger_network(
-        width=0, depth=1, options={"HENS_EVM_N_AD_BRANCHES": 1} | options
+        width=0, depth=1, options=GREEDY_EVOLUTION | options
     )
 
 
@@ -82,7 +83,7 @@ def given_design(monkeypatch):
 
     calls = []
     monkeypatch.setattr(
-        design._DesignAccessor,
+        design.DesignAccessor,
         "_site_design",
         lambda self, **kwargs: calls.append(kwargs) or "designed",
     )
@@ -94,7 +95,6 @@ def given_design(monkeypatch):
     [
         ({"level_counts": [2, 3]}, "level_counts"),
         ({"placement": {"evaluation_limit": 10}}, "placement"),
-        ({"options": {"HENS_SITE_TIME_LIMIT": 60.0}}, "HENS_SITE_TIME_LIMIT"),
     ],
 )
 def test_a_given_levels_design_warns_of_options_it_ignores(
@@ -109,6 +109,124 @@ def test_a_given_levels_design_warns_of_options_it_ignores(
     assert len(given_design) == 1
 
 
+def test_a_given_levels_design_runs_its_evolutions_to_the_time_limit(
+    monkeypatch, recwarn
+):
+    # HENS_SITE_TIME_LIMIT was ignored, with a warning, by a given-levels
+    # design, which had no limit at all (review finding 49).
+    import time
+
+    from OpenPinch.analysis.heat_exchanger_networks.execution import executor
+    from OpenPinch.application._problem.accessors import design
+
+    seen = []
+    monkeypatch.setattr(
+        design.DesignAccessor,
+        "_site_design",
+        lambda self, **kwargs: seen.append(executor._EVOLUTION_DEADLINE.get()),
+    )
+    start = time.time()
+
+    _site().design.total_site_heat_exchanger_network(
+        levels="given", options={"HENS_SITE_TIME_LIMIT": 60.0}
+    )
+
+    (deadline,) = seen
+    assert start + 60.0 <= deadline <= time.time() + 60.0
+    assert not [w for w in recwarn if "HENS_SITE_TIME_LIMIT" in str(w.message)]
+
+
+def test_a_site_heat_pump_design_runs_within_one_deadline(monkeypatch):
+    # With a heat pump the call designed each variant through a fresh call,
+    # each starting its own clock (raised by the review of #599).
+    import time
+
+    from OpenPinch.analysis.heat_exchanger_networks.execution import executor
+    from OpenPinch.application.workflows import heat_pump_design
+
+    seen = []
+    monkeypatch.setattr(
+        heat_pump_design,
+        "design_with_heat_pump",
+        lambda *args, **kwargs: seen.append(executor._EVOLUTION_DEADLINE.get()),
+    )
+    start = time.time()
+
+    _site().design.total_site_heat_exchanger_network(
+        heat_pump="carnot", options={"HENS_SITE_TIME_LIMIT": 60.0}
+    )
+
+    (deadline,) = seen
+    assert start + 60.0 <= deadline <= time.time() + 60.0
+
+
+def test_a_site_design_within_an_earlier_deadline_keeps_it(monkeypatch):
+    # A heat pump design's variants are site designs called within the
+    # outer one: each kept its own full limit (raised by the review of #599).
+    import time
+
+    from OpenPinch.analysis.heat_exchanger_networks.execution import executor
+    from OpenPinch.application._problem.accessors import design
+
+    seen = []
+    monkeypatch.setattr(
+        design.DesignAccessor,
+        "_site_design",
+        lambda self, **kwargs: seen.append(executor._EVOLUTION_DEADLINE.get()),
+    )
+    earlier = time.time() + 5.0
+
+    with executor.evolution_deadline(earlier):
+        _site().design.total_site_heat_exchanger_network(
+            levels="given", options={"HENS_SITE_TIME_LIMIT": 60.0}
+        )
+
+    assert seen == [earlier]
+
+
+def test_no_heat_pump_variant_starts_past_the_deadline(monkeypatch):
+    # The shared deadline stopped evolution steps, but every remaining heat
+    # pump variant still started its process designs (raised by the review
+    # of #599). The plain design is always made.
+    import time
+
+    from OpenPinch.analysis.heat_exchanger_networks.execution import executor
+    from OpenPinch.application._problem.accessors import design
+    from OpenPinch.application.workflows import heat_pump_design
+
+    plain, started = [], []
+    monkeypatch.setattr(
+        design.DesignAccessor,
+        "total_site_heat_exchanger_network",
+        lambda self, **kwargs: plain.append(kwargs) or "plain",
+    )
+    monkeypatch.setattr(
+        heat_pump_design,
+        "heat_pump_design_case",
+        lambda *args, **kwargs: started.append(kwargs),
+    )
+    monkeypatch.setattr(
+        heat_pump_design,
+        "heat_pump_design_view",
+        lambda problem, plain, runs, **kwargs: (plain, runs),
+    )
+
+    with executor.evolution_deadline(time.time() - 1.0):
+        with pytest.warns(UserWarning, match="HENS_SITE_TIME_LIMIT"):
+            result = heat_pump_design.design_with_heat_pump(
+                _site(),
+                "carnot",
+                cost_per_kw=100.0,
+                multipliers=[1.0, 1.5],
+                arguments={},
+                placement="utility",
+            )
+
+    assert result == ("plain", [])
+    assert len(plain) == 1
+    assert started == []
+
+
 def test_a_given_levels_design_without_site_options_does_not_warn(
     given_design, recwarn
 ):
@@ -120,7 +238,8 @@ def test_a_given_levels_design_without_site_options_does_not_warn(
 def test_the_site_level_holds_are_a_configuration_key():
     spec = USER_CONFIG_FIELD_SPECS["HENS_SITE_LEVEL_HOLDS"]
 
-    assert spec.default == "fixed"
+    # Relaxed by default (review finding 50, answer 3, decided 2026-12-01).
+    assert spec.default == "relaxed"
     assert spec.config_path == ("hens", "site_level_holds")
     with pytest.raises(ValueError, match="HENS_SITE_LEVEL_HOLDS"):
         _site().design.total_site_heat_exchanger_network(

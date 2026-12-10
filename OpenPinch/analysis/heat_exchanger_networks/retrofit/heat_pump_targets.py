@@ -592,6 +592,18 @@ def as_piped_profiles(
     )
 
 
+def as_piped_heater_load(network: HeatExchangerNetwork, *, period: int = 0) -> float:
+    """The duty (kW) ``network``'s heaters carry in the period of index
+    ``period``: the load an as-piped heat pump's share is of."""
+
+    return sum(
+        float(exchanger.period_states[period].duty)
+        for exchanger in network.exchangers
+        if exchanger.kind == HeatExchangerKind.HOT_UTILITY
+        and exchanger.period_states[period].active
+    )
+
+
 def _as_piped_segments(
     problem, network: HeatExchangerNetwork, period: int, dt_cont_multiplier: float
 ) -> tuple[StreamCollection, StreamCollection]:

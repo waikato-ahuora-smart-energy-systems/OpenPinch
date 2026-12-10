@@ -6,13 +6,14 @@ from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ._heat_exchanger import area as _area
-from ._heat_exchanger import rules as _rules
-from ._heat_exchanger.area import HeatExchangerAreaSlice as _HeatExchangerAreaSlice
-from ._heat_exchanger.period_state import (
+import OpenPinch.domain.heat_exchanger_area as _area
+import OpenPinch.domain.heat_exchanger_rules as _rules
+
+from .enums import HeatExchangerKind, StreamID
+from .heat_exchanger_area import HeatExchangerAreaSlice as _HeatExchangerAreaSlice
+from .heat_exchanger_period_state import (
     HeatExchangerPeriodState as _HeatExchangerPeriodState,
 )
-from .enums import HeatExchangerKind, StreamID
 
 
 class HeatExchanger(BaseModel):

@@ -5,20 +5,16 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+import pandas as pd
+from pydantic import field_validator, model_validator
 
-from ..domain._validation import non_empty_str
 from ..domain.analysis import AnalysisProvenance
+from ..domain.frozen_model import StrictFrozenModel
+from ..domain.validation import non_empty_str
 from ..domain.value import Value
 from .heat_recovery_dt_min import HeatRecoveryQuantity
 
 _NonEmptyText = Annotated[str, non_empty_str("value must not be empty")]
-
-
-class _FrozenContract(BaseModel):
-    """Strict immutable base for load-kink values."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 def _canonical(quantity: HeatRecoveryQuantity, unit: str, field: str) -> float:
@@ -43,9 +39,19 @@ class HprLoadKinkKind(StrEnum):
 
 
 LOGICAL_LOAD_KINDS = frozenset({HprLoadKinkKind.STEP, HprLoadKinkKind.STEEPENS})
+# Refrigeration walks its source profile up from the cold end, so the end of
+# a steep cold tail is where the profile flattens.
+REFRIGERATION_LOGICAL_LOAD_KINDS = frozenset(
+    {HprLoadKinkKind.STEP, HprLoadKinkKind.FLATTENS}
+)
 
 
-class HprLoadKink(_FrozenContract):
+def logical_load_kinds(is_refrigeration: bool) -> frozenset[HprLoadKinkKind]:
+    """The vertex kinds that are logical loads for a heat pump or refrigeration."""
+    return REFRIGERATION_LOGICAL_LOAD_KINDS if is_refrigeration else LOGICAL_LOAD_KINDS
+
+
+class HprLoadKink(StrictFrozenModel):
     """One interior vertex of the sink or source net load profile.
 
     Slopes are shifted-temperature changes per unit load fraction, so a slope
@@ -81,7 +87,7 @@ class HprLoadKink(_FrozenContract):
         return self
 
 
-class HprLoadKinksResult(_FrozenContract):
+class HprLoadKinksResult(StrictFrozenModel):
     """Vertices of a net load profile and the logical HPR load fractions.
 
     ``logical_load_fractions`` are the step and steepens vertices in profile
@@ -112,21 +118,59 @@ class HprLoadKinksResult(_FrozenContract):
         fractions = [vertex.load_fraction for vertex in self.vertices]
         if any(later <= earlier for earlier, later in zip(fractions, fractions[1:])):
             raise ValueError("vertex load fractions must be strictly increasing")
+        kinds = logical_load_kinds(self.is_refrigeration)
         expected = tuple(
-            vertex.load_fraction
-            for vertex in self.vertices
-            if vertex.kind in LOGICAL_LOAD_KINDS
+            vertex.load_fraction for vertex in self.vertices if vertex.kind in kinds
         ) + (1.0,)
         if self.logical_load_fractions != expected:
             raise ValueError(
                 "logical_load_fractions must list the step and steepens "
-                "vertices followed by 1.0"
+                "(refrigeration: flattens) vertices followed by 1.0"
             )
         return self
+
+    def frame(self) -> pd.DataFrame:
+        """One row per vertex: its load fraction, duty (kW), shifted
+        temperature (degC), slopes before and after (K, none after a step),
+        kind, and whether it is a logical load."""
+        kinds = logical_load_kinds(self.is_refrigeration)
+        return pd.DataFrame(
+            [
+                {
+                    "load_fraction": vertex.load_fraction,
+                    "duty_kW": _canonical(vertex.duty, "kW", "duty"),
+                    "temperature_degC": _canonical(
+                        vertex.temperature, "degC", "temperature"
+                    ),
+                    "slope_before_K": _canonical(
+                        vertex.slope_before, "delta_degC", "slope_before"
+                    ),
+                    "slope_after_K": (
+                        None
+                        if vertex.slope_after is None
+                        else _canonical(vertex.slope_after, "delta_degC", "slope_after")
+                    ),
+                    "kind": vertex.kind.value,
+                    "logical": vertex.kind in kinds,
+                }
+                for vertex in self.vertices
+            ],
+            columns=[
+                "load_fraction",
+                "duty_kW",
+                "temperature_degC",
+                "slope_before_K",
+                "slope_after_K",
+                "kind",
+                "logical",
+            ],
+        )
 
 
 __all__ = [
     "LOGICAL_LOAD_KINDS",
+    "REFRIGERATION_LOGICAL_LOAD_KINDS",
+    "logical_load_kinds",
     "HprLoadKink",
     "HprLoadKinkKind",
     "HprLoadKinksResult",

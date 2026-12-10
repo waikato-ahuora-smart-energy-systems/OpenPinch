@@ -15,6 +15,7 @@ import OpenPinch.analysis.heat_pumps.cycles.cascade_vapour_compression_cycle as 
 import OpenPinch.analysis.heat_pumps.cycles.parallel_vapour_compression_cycles as parallel_cycle_module
 import OpenPinch.analysis.heat_pumps.cycles.vapour_compression_mvr_cascade as vc_mvr_cycle_module
 from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
 from OpenPinch.analysis.heat_pumps.common.shared import cycle_limits
 from OpenPinch.analysis.heat_pumps.cycles.cascade_vapour_compression_cycle import (
     CascadeVapourCompressionCycle,
@@ -38,7 +39,6 @@ from OpenPinch.analysis.heat_pumps.targeting import (
 from OpenPinch.analysis.heat_pumps.targeting import (
     vapour_compression_mvr as vc_mvr_targeting,
 )
-from OpenPinch.contracts.hpr import HPRParsedState
 from OpenPinch.domain.configuration import Configuration
 
 

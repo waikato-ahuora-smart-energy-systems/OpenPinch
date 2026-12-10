@@ -16,13 +16,19 @@ import pytest
 
 import OpenPinch
 from OpenPinch import PinchProblem
-from OpenPinch.application.case_derivation import _case_with_heat_pump_streams
+from OpenPinch.application.workflows.case_derivation import _case_with_heat_pump_streams
 from tests.application.heat_pump_stream_cases import full_load_target
 
 MULTIPERIOD = (
     Path(OpenPinch.__file__).parent
     / "tutorials/sample_cases/crude_preheat_train_multiperiod.json"
 )
+
+# A shared Carnot design is designed and operated (row 10.5) and is no heat
+# pump unless the year costs less with it: at the case's own heat price a
+# small search finds none worth its work, so heat is priced at electricity
+# (tests/conftest.py), as the shared vector, which never compared, ran.
+pytestmark = pytest.mark.heat_at_electricity_price
 
 
 def test_streams_come_from_the_running_periods_when_the_shown_period_is_idle():

@@ -29,6 +29,13 @@ The package reports this through summary metrics such as:
 - `Hot Pinch`
 - `Cold Pinch`
 
+`Hot Pinch` and `Cold Pinch` are shifted temperatures: the upper and lower
+bounds of the pinch region on the shifted temperature scale, equal when the
+pinch is a single temperature. They are not the hot and cold stream
+temperatures at the pinch. On ``basic_pinch.json`` both are 145 °C; with the
+streams' 5 K contributions the real pinch is 150 °C on the hot side and
+140 °C on the cold side.
+
 Analysis Dataflow
 -----------------
 

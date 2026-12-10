@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+import OpenPinch.analysis.heat_transfer as hx
 from OpenPinch.analysis.heat_exchanger_networks import (
     duty_optimisation as duty_module,
 )
@@ -28,6 +29,12 @@ from OpenPinch.analysis.heat_exchanger_networks.execution.fake_executor import (
 from OpenPinch.analysis.heat_exchanger_networks.models import (
     fixed_structure as fixed_model,
 )
+from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure import (
+    areas as fs_areas,
+)
+from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure import (
+    preprocessing as fs_preprocessing,
+)
 from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
     COOLER,
     HEATER,
@@ -41,10 +48,10 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     require_synthesis_dependency,
 )
 from OpenPinch.application.problem import PinchProblem
-from OpenPinch.domain._heat_exchanger.period_state import HeatExchangerPeriodState
 from OpenPinch.domain.enums import HeatExchangerKind, StreamID
 from OpenPinch.domain.heat_exchanger import HeatExchanger
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from tests.support.paths import FIXTURES_ROOT
 from tests.support.scipy_nlp import scipy_fixed_structure_model
 
@@ -152,7 +159,8 @@ def test_cost_objective_defaults_to_feasibility_approach() -> None:
     request = _request(objective="cost")
 
     assert request.minimisation_goal == "total cost"
-    assert request.min_approach_temperature == DEFAULT_FEASIBILITY_APPROACH == 1.0
+    # The one 0.1 K guard (decided 2026-12-01, review finding 43).
+    assert request.min_approach_temperature == DEFAULT_FEASIBILITY_APPROACH == 0.1
     assert (
         _request(objective="cost", min_approach_temperature=3).min_approach_temperature
         == 3.0
@@ -538,15 +546,17 @@ def test_a_match_held_idle_in_a_period_idles_there_whatever_its_supplies() -> No
         recovery_dt=[[10.0], [10.0]],
     )
 
-    assert fixed_model._idle_recovery_periods(owner) == [[False], [True]]
+    assert fs_preprocessing._idle_recovery_periods(owner) == [[False], [True]]
 
 
 def test_exact_lmtd_and_chen_agree_closely() -> None:
-    assert fixed_model.exact_lmtd(20.0, 20.0) == 20.0
-    assert fixed_model.exact_lmtd(30.0, 10.0) == pytest.approx(20.0 / np.log(3.0))
-    assert fixed_model.exact_lmtd(0.0, 10.0) == 0.0
-    assert fixed_model.chen_lmtd(30.0, 10.0) == pytest.approx(
-        fixed_model.exact_lmtd(30.0, 10.0), rel=0.02
+    assert hx.log_mean_temperature_difference(20.0, 20.0) == 20.0
+    assert hx.log_mean_temperature_difference(30.0, 10.0) == pytest.approx(
+        20.0 / np.log(3.0)
+    )
+    assert hx.log_mean_temperature_difference(0.0, 10.0) == 0.0
+    assert hx.chen_lmtd(30.0, 10.0) == pytest.approx(
+        hx.log_mean_temperature_difference(30.0, 10.0), rel=0.02
     )
 
 
@@ -663,8 +673,8 @@ def test_small_case_objectives_are_feasible_and_consistent(scipy_backend) -> Non
     assert utility.total_heat_recovery == pytest.approx(200.0, abs=0.5)
     assert utility.total_hot_utility == pytest.approx(800.0, abs=0.5)
     assert _min_approach(utility.selected_network) >= 10.0 - 1e-3
-    # A 1 K approach lets recovery rise and must not cost more.
-    assert _min_approach(cost.selected_network) >= 1.0 - 1e-3
+    # The 0.1 K guard lets recovery rise and must not cost more.
+    assert _min_approach(cost.selected_network) >= DEFAULT_FEASIBILITY_APPROACH - 1e-3
     assert cost.selected_network.total_annual_cost <= (
         utility.selected_network.total_annual_cost + 1.0
     )
@@ -745,7 +755,7 @@ def test_multi_period_area_uses_one_common_area(scipy_backend) -> None:
     required = []
     for state in cooler.period_states:
         theta_1, theta_2 = state.approach_temperatures
-        lmtd = fixed_model.exact_lmtd(theta_1, theta_2)
+        lmtd = hx.log_mean_temperature_difference(theta_1, theta_2)
         required.append(state.duty / (0.5 * lmtd))
     # One area serves both periods: the larger requirement; the other period
     # runs with a bypass.
@@ -1148,6 +1158,29 @@ def test_a_network_solved_with_idle_periods_held_says_how_many(monkeypatch) -> N
     assert outcome.network.summary_metrics["idle_periods_held"] == 1
 
 
+def test_a_network_solved_at_the_contributions_records_them(monkeypatch) -> None:
+    # Review finding 3: with no approach given, the model holds every pair's
+    # contributions at the task's multiplier, whole, but the network records
+    # nothing, so a later rating or retrofit reads the configured share.
+    monkeypatch.setattr(duty_module, "verify_solution", lambda *_args: ())
+    problem = _four_stream_problem()
+    problem.target.direct_heat_integration()
+    request = _request(dt_cont_multiplier=1.5)
+    _ScriptedModel.calls = []
+    _ScriptedModel.zero_by_call = [set()]
+
+    (outcome,) = FixedStructureDutyExecutor(
+        request, model_factory=_ScriptedModel
+    ).execute(
+        (_scripted_task(request),), problem=problem, parent_outcomes={}, max_parallel=1
+    )
+
+    assert outcome.status == "success", outcome.error
+    metrics = outcome.network.summary_metrics
+    assert metrics.get("dt_cont_multiplier") == 1.5
+    assert metrics.get("min_exchanger_approach_share") == 1.0
+
+
 def test_executor_records_a_solve_stopped_at_its_limit(monkeypatch) -> None:
     # A fixed-structure solve that stopped at max_iter or the time limit is
     # recorded as unconverged, as a synthesis task is.
@@ -1284,7 +1317,7 @@ def test_service_runs_one_recorded_task_through_executor() -> None:
 
     (task,) = executor.executed_tasks
     assert task.settings["duty_objective"] == "cost"
-    assert task.settings["min_approach_temperature"] == 1.0
+    assert task.settings["min_approach_temperature"] == DEFAULT_FEASIBILITY_APPROACH
     assert task.stage_count == 2
     assert result.task_id == task.task_id
     assert problem.results.design.task_id == task.task_id
@@ -1554,7 +1587,9 @@ def test_live_solver_runs_cheaper_utility_first() -> None:
     exchangers = {e.exchanger_id: e for e in view.selected_network.exchangers}
     lps_state = exchangers["lps"].period_states[0]
     assert lps_state.active
-    assert lps_state.sink_outlet_temperature <= 600.0 - 1.0 + 1e-2
+    assert (
+        lps_state.sink_outlet_temperature <= 600.0 - DEFAULT_FEASIBILITY_APPROACH + 1e-2
+    )
     assert view.total_hot_utility == pytest.approx(
         1000.0 - view.total_heat_recovery, abs=1.0
     )
@@ -1878,7 +1913,7 @@ def test_live_solver_area_with_a_stream_off_in_one_period() -> None:
 
 
 def test_numeric_unwraps_nested_solver_values() -> None:
-    from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+    from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure.common import (
         _numeric,
     )
 
@@ -1892,9 +1927,9 @@ def test_numeric_unwraps_nested_solver_values() -> None:
     assert _numeric(2.5) == 2.5
 
 
-def test_executor_drops_ipopt_options_when_it_falls_back_to_scip(monkeypatch) -> None:
-    # Without an Ipopt executable the default EVM solver falls back to SCIP,
-    # which would reject Ipopt options such as max_iter.
+def test_executor_drops_ipopt_options_when_it_falls_back(monkeypatch) -> None:
+    # A default EVM solver reported missing falls back to MindtPy (stubbed
+    # here as installed), which would reject Ipopt options such as max_iter.
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend
 
     def require(solver_name):
@@ -1922,7 +1957,7 @@ def test_executor_drops_ipopt_options_when_it_falls_back_to_scip(monkeypatch) ->
     _ScriptedModel.calls = []
     _ScriptedModel.zero_by_call = [set()]
 
-    with pytest.warns(RuntimeWarning, match="scip"):
+    with pytest.warns(RuntimeWarning, match="mindtpy"):
         FixedStructureDutyExecutor(request, model_factory=_Recording).execute(
             (_scripted_task(request),),
             problem=problem,
@@ -1930,16 +1965,14 @@ def test_executor_drops_ipopt_options_when_it_falls_back_to_scip(monkeypatch) ->
             max_parallel=1,
         )
 
-    assert seen == [("scip", {})]
+    assert seen == [("mindtpy", {})]
 
 
 def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures():
     # Solver arrays restricted to one period number it 0, whatever its index
     # in the network. A synthesised heater records no approaches, only its
     # inlet and outlet temperatures, from which its end approaches follow.
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     def states(duties, temperatures=None, approaches=()):
         source_in, source_out, sink_in, sink_out = temperatures or (None,) * 4
@@ -1983,6 +2016,264 @@ def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures
     assert spec.utility_design_points[heater] == {0: (500.0, 30.0, 90.0, None)}
     assert set(spec.recovery_design_points[0]) == {0}
     assert spec.recovery_design_points[0][0] == (120.0, 20.0, 10.0, None)
+
+
+def test_a_design_point_with_slices_carries_its_temperatures_and_splits():
+    # A rated unit's slice cap is calibrated in the solver's own geometry at
+    # its design point, rebuilt from the recorded inlet and outlet
+    # temperatures and split fractions (review of #585, decided 2026-12-02:
+    # exact calibration). The kinked match: 100 kW from 40 to 15 K and 300 kW
+    # from 15 to 40 K, U 0.5; H1 from 473.15 to 373.15 K, C1 from 333.15 to
+    # 433.15 K, unsplit.
+    from OpenPinch.analysis.heat_transfer import (
+        log_mean_temperature_difference as exact_lmtd,
+    )
+    from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
+
+    def piece(duty, hot, cold):
+        lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
+        return HeatExchangerAreaSlice(
+            period="peak",
+            hot_segment_identity="H",
+            cold_segment_identity="C",
+            duty=duty,
+            hot_inlet_temperature=hot[0],
+            hot_outlet_temperature=hot[1],
+            cold_inlet_temperature=cold[0],
+            cold_outlet_temperature=cold[1],
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=lmtd,
+            area=duty / (0.5 * lmtd),
+        )
+
+    slices = (
+        piece(100.0, (473.15, 423.15), (408.15, 433.15)),
+        piece(300.0, (423.15, 373.15), (333.15, 408.15)),
+    )
+    exact = sum(s.area for s in slices)
+    network = _four_stream_structure()
+    exchangers = []
+    for index, exchanger in enumerate(network.exchangers):
+        update = {
+            "period_states": (
+                HeatExchangerPeriodState(
+                    period_id="peak",
+                    period_idx=0,
+                    duty=400.0,
+                    active=True,
+                    approach_temperatures=(40.0, 40.0),
+                    source_inlet_temperature=473.15,
+                    source_outlet_temperature=373.15,
+                    sink_inlet_temperature=333.15,
+                    sink_outlet_temperature=433.15,
+                ),
+            ),
+            "area": exact,
+        }
+        if index == 0:
+            update["segment_area_contributions"] = slices
+        exchangers.append(exchanger.model_copy(update=update))
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
+
+    spec = fixed_network_structure(
+        _request(network, objective="rating"), AXIS_MAPS | {"periods": {"peak": 0}}
+    ).spec
+
+    points = [p[0] for p in spec.recovery_design_points.values() if len(p[0]) > 4]
+    assert len(points) == 1
+    assert points[0][:8] == pytest.approx(
+        (400.0, 40.0, 40.0, exact, 473.15, 373.15, 333.15, 433.15)
+    )
+    assert points[0][8:] == (None, None, (False, False, False, False))
+
+
+def test_a_design_point_takes_its_temperatures_from_its_slices():
+    # A record with slices and approaches but no inlet or outlet temperatures
+    # gave a four-field point, and its slice cap went uncalibrated (raised by
+    # the review of #585). The slices span the exchanger: H1 from 473.15 to
+    # 373.15 K, C1 from 333.15 to 433.15 K.
+    from OpenPinch.analysis.heat_transfer import (
+        log_mean_temperature_difference as exact_lmtd,
+    )
+    from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
+
+    def piece(duty, hot, cold):
+        lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
+        return HeatExchangerAreaSlice(
+            period="peak",
+            hot_segment_identity="H",
+            cold_segment_identity="C",
+            duty=duty,
+            hot_inlet_temperature=hot[0],
+            hot_outlet_temperature=hot[1],
+            cold_inlet_temperature=cold[0],
+            cold_outlet_temperature=cold[1],
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=lmtd,
+            area=duty / (0.5 * lmtd),
+        )
+
+    slices = (
+        piece(100.0, (473.15, 423.15), (408.15, 433.15)),
+        piece(300.0, (423.15, 373.15), (333.15, 408.15)),
+    )
+    exact = sum(s.area for s in slices)
+    network = _four_stream_structure()
+    exchangers = []
+    for index, exchanger in enumerate(network.exchangers):
+        update = {
+            "period_states": (
+                HeatExchangerPeriodState(
+                    period_id="peak",
+                    period_idx=0,
+                    duty=400.0,
+                    active=True,
+                    approach_temperatures=(40.0, 40.0),
+                ),
+            ),
+            "area": exact,
+        }
+        if index == 0:
+            update["segment_area_contributions"] = slices
+        exchangers.append(exchanger.model_copy(update=update))
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
+
+    spec = fixed_network_structure(
+        _request(network, objective="rating"), AXIS_MAPS | {"periods": {"peak": 0}}
+    ).spec
+
+    points = [p[0] for p in spec.recovery_design_points.values() if len(p[0]) > 4]
+    assert len(points) == 1
+    assert points[0][4:8] == pytest.approx((473.15, 373.15, 333.15, 433.15))
+
+
+def test_a_design_point_keeps_its_recorded_temperatures_and_flags_the_rest():
+    # Only the missing endpoints come from the slices, which are cut on the
+    # exact profiles; the point flags those so the model maps them back to
+    # its rounded curve (raised by the review of #585). Here the state records
+    # its source inlet only.
+    from OpenPinch.analysis.heat_transfer import (
+        log_mean_temperature_difference as exact_lmtd,
+    )
+    from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
+
+    def piece(duty, hot, cold):
+        lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
+        return HeatExchangerAreaSlice(
+            period="peak",
+            hot_segment_identity="H",
+            cold_segment_identity="C",
+            duty=duty,
+            hot_inlet_temperature=hot[0],
+            hot_outlet_temperature=hot[1],
+            cold_inlet_temperature=cold[0],
+            cold_outlet_temperature=cold[1],
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=lmtd,
+            area=duty / (0.5 * lmtd),
+        )
+
+    slices = (
+        piece(100.0, (473.15, 423.15), (408.15, 433.15)),
+        piece(300.0, (423.15, 373.15), (333.15, 408.15)),
+    )
+    network = _four_stream_structure()
+    exchangers = []
+    for index, exchanger in enumerate(network.exchangers):
+        update = {
+            "period_states": (
+                HeatExchangerPeriodState(
+                    period_id="peak",
+                    period_idx=0,
+                    duty=400.0,
+                    active=True,
+                    approach_temperatures=(40.0, 40.0),
+                    source_inlet_temperature=473.2,
+                ),
+            ),
+            "area": sum(s.area for s in slices),
+        }
+        if index == 0:
+            update["segment_area_contributions"] = slices
+        exchangers.append(exchanger.model_copy(update=update))
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
+
+    spec = fixed_network_structure(
+        _request(network, objective="rating"), AXIS_MAPS | {"periods": {"peak": 0}}
+    ).spec
+
+    points = [p[0] for p in spec.recovery_design_points.values() if len(p[0]) > 4]
+    assert len(points) == 1
+    assert points[0][4:8] == pytest.approx((473.2, 373.15, 333.15, 433.15))
+    assert points[0][10] == (False, True, True, True)
+
+
+def test_a_design_point_takes_its_approaches_from_its_slices():
+    # A record with slices but neither approaches nor temperatures gave no
+    # design point at all, so its slice cap went uncalibrated (raised by the
+    # review of #585). The slices' ends give both: 473.15 - 433.15 and
+    # 373.15 - 333.15 K.
+    from OpenPinch.analysis.heat_transfer import (
+        log_mean_temperature_difference as exact_lmtd,
+    )
+    from OpenPinch.domain.heat_exchanger_area import HeatExchangerAreaSlice
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
+
+    def piece(duty, hot, cold):
+        lmtd = exact_lmtd(hot[0] - cold[1], hot[1] - cold[0])
+        return HeatExchangerAreaSlice(
+            period="peak",
+            hot_segment_identity="H",
+            cold_segment_identity="C",
+            duty=duty,
+            hot_inlet_temperature=hot[0],
+            hot_outlet_temperature=hot[1],
+            cold_inlet_temperature=cold[0],
+            cold_outlet_temperature=cold[1],
+            hot_htc=1.0,
+            cold_htc=1.0,
+            overall_htc=0.5,
+            lmtd=lmtd,
+            area=duty / (0.5 * lmtd),
+        )
+
+    slices = (
+        piece(100.0, (473.15, 423.15), (408.15, 433.15)),
+        piece(300.0, (423.15, 373.15), (333.15, 408.15)),
+    )
+    network = _four_stream_structure()
+    exchangers = []
+    for index, exchanger in enumerate(network.exchangers):
+        state = HeatExchangerPeriodState(
+            period_id="peak", period_idx=0, duty=400.0, active=True
+        )
+        if index != 0:
+            state = state.model_copy(update={"approach_temperatures": (40.0, 40.0)})
+        update = {"period_states": (state,), "area": sum(s.area for s in slices)}
+        if index == 0:
+            update["segment_area_contributions"] = slices
+        exchangers.append(exchanger.model_copy(update=update))
+    network = network.model_copy(update={"exchangers": tuple(exchangers)})
+
+    spec = fixed_network_structure(
+        _request(network, objective="rating"), AXIS_MAPS | {"periods": {"peak": 0}}
+    ).spec
+
+    points = [
+        p[0] for p in spec.recovery_design_points.values() if len(p.get(0, ())) > 4
+    ]
+    assert len(points) == 1
+    assert points[0][1:3] == pytest.approx((40.0, 40.0))
+    assert points[0][4:8] == pytest.approx((473.15, 373.15, 333.15, 433.15))
 
 
 def test_utility_cost_goal_loads_the_cheaper_utility_first() -> None:
@@ -2155,21 +2446,29 @@ def test_the_retrofit_goal_reports_how_far_its_rating_outruns_verification() -> 
 
     period = model.recovery_results[0].periods[0]
     coefficient = 0.5  # h = 1 on both streams
-    factor = fixed_model._design_factor((100.0, 40.0, 2.0, None), coefficient)
+    factor = fs_areas._design_factor((100.0, 40.0, 2.0, None), coefficient)
     expected = (
         period.required_area
         * factor
         * coefficient
-        * fixed_model.chen_lmtd(*period.approach)
+        * hx.chen_lmtd(*period.approach)
         / period.duty
     )
     assert expected > 1.0
     assert model.rating_allowances[("recovery", 0)] == pytest.approx(expected)
-    assert all(
-        value == pytest.approx(1.0)
-        for (side, _index), value in model.rating_allowances.items()
-        if side == "utility"
-    )
+    # A unit with no design point is capped on the cube-root mean, a little
+    # over the exact one, so verification allows it that ratio (at least 1).
+    for index, result in enumerate(model.utility_results):
+        state = result.periods[0]
+        if not state.active or state.duty <= 0.0:
+            continue
+        theta_1, theta_2 = (max(float(t), 1e-6) for t in state.approach)
+        ratio = fs_areas.cube_root_lmtd(
+            theta_1, theta_2
+        ) / hx.log_mean_temperature_difference(theta_1, theta_2)
+        assert model.rating_allowances[("utility", index)] == pytest.approx(
+            max(1.0, ratio)
+        )
 
 
 def _sliced_payload() -> dict:
@@ -2235,9 +2534,7 @@ def test_a_rating_off_its_design_point_is_verified_with_its_allowance():
     Chen's LMTD at the design point; off that point the cap can carry duty
     exact sizing needs a little more area for. The rating is verified with
     the same allowance retrofit uses, not rejected, and records it."""
-    from OpenPinch.domain._heat_exchanger.period_state import (
-        HeatExchangerPeriodState,
-    )
+    from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 
     problem = PinchProblem(_small_payload())
     structure = HeatExchangerNetwork.from_structure(

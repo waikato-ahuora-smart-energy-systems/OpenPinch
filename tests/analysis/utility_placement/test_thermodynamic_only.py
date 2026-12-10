@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 from pathlib import Path
 
-from OpenPinch.application._problem.accessors.target import _TargetAccessor
+from OpenPinch.application._problem.accessors.target import TargetAccessor
 from OpenPinch.contracts import utility_placement as contracts
 
 
@@ -29,7 +29,7 @@ def test_public_contract_has_no_monetary_surface() -> None:
 
 
 def test_public_accessor_accepts_only_thermodynamic_placement_inputs() -> None:
-    parameters = inspect.signature(_TargetAccessor.utility_placement).parameters
+    parameters = inspect.signature(TargetAccessor.utility_placement).parameters
 
     assert "objective" not in parameters
     assert "electricity_price" not in parameters

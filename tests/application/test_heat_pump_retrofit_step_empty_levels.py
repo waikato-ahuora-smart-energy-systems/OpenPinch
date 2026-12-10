@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from OpenPinch.application import heat_pump_retrofit
+from OpenPinch.application.workflows import heat_pump_retrofit
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
@@ -50,7 +50,7 @@ def test_levels_without_duty_are_left_out_of_the_step(monkeypatch):
     )
 
     step, _solved = heat_pump_retrofit.heat_pump_step(
-        problem, SimpleNamespace(network=object()), settings
+        problem, SimpleNamespace(network=SimpleNamespace(exchangers=())), settings
     )
 
     assert [s.name for s in step.condensers] == ["HP_H1"]

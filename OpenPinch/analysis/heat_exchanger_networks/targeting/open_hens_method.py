@@ -7,6 +7,8 @@ from dataclasses import replace
 from time import perf_counter
 
 from ....domain.enums import HeatExchangerNetworkDesignMethod
+from ...targeting.utilities import is_default_utility
+from ..errors import WorkflowContractError
 from ..execution.executor import LocalSynthesisExecutor, SynthesisExecutor
 from ..execution.fallbacks import (
     _can_skip_derivative_stage_for_missing_couenne,
@@ -20,6 +22,7 @@ from ..results.assembly import (
     build_synthesis_result,
     demote_infeasible_outcomes,
 )
+from ..solver.arrays import check_forbidden_matches
 from ..utility_only import is_one_sided, utility_only_workflow
 from .network_evolution_method import (
     execute_direct_network_evolution_method_stage,
@@ -51,19 +54,67 @@ def execute_open_hens_method(
     )
     if is_one_sided(problem.master_zone):
         return utility_only_workflow(problem, settings)
+    # A name no stream or utility has is refused before any task runs.
+    check_forbidden_matches(problem)
     if executor is None:
         executor = LocalSynthesisExecutor()
     # One session for the run, so its worker pool, if it needs one, starts
     # once. An executor without sessions runs each stage on its own.
     session = getattr(executor, "session", None)
-    if session is None:
-        return _execute_stages(problem, settings, executor)
-    start = perf_counter()
-    with session():
-        result = _execute_stages(problem, settings, executor)
+    try:
+        if session is None:
+            return _execute_stages(problem, settings, executor)
+        start = perf_counter()
+        with session():
+            result = _execute_stages(problem, settings, executor)
+    except WorkflowContractError as exc:
+        hint = _unreachable_utility_hint(problem.master_zone)
+        if not hint:
+            raise
+        raise WorkflowContractError(f"{exc} {hint}") from exc
     # Closing the session joins its worker processes while the caller still
     # waits, so the run time is taken after it.
     return replace(result, total_run_time=perf_counter() - start)
+
+
+def _unreachable_utility_hint(zone) -> str:
+    """Why a design may have found no network: no utility the case gives
+    reaches a stream's target, so the target put that duty on a default
+    utility (review finding 76); ``""`` when every target is reached or the
+    case gives no utility on that side."""
+
+    def given(utilities):
+        return [u for u in utilities if not is_default_utility(u)]
+
+    def first(values) -> float:
+        return float(values[0])
+
+    notes = []
+    hot = given(zone.hot_utilities)
+    for stream in zone.cold_streams:
+        target = first(stream.target_temperature)
+        if hot and all(first(u.supply_temperature) < target for u in hot):
+            notes.append(
+                f"no hot utility given ({', '.join(u.name for u in hot)}) is as hot "
+                f"as {stream.name}'s target ({target:.6g} degC)"
+            )
+    cold = given(zone.cold_utilities)
+    for stream in zone.hot_streams:
+        target = first(stream.target_temperature)
+        if cold and all(first(u.supply_temperature) > target for u in cold):
+            notes.append(
+                f"no cold utility given ({', '.join(u.name for u in cold)}) is as "
+                f"cold as {stream.name}'s target ({target:.6g} degC)"
+            )
+    if not notes:
+        return ""
+    text = "; ".join(notes)
+    return (
+        text[0].upper()
+        + text[1:]
+        + ": the target puts that duty on a default utility, which the design "
+        "may not place. Add a utility that reaches it."
+    )
 
 
 def _execute_stages(
@@ -184,7 +235,11 @@ def _execute_stages(
             esm_tasks = tuple(esm_tasks + after_tasks)
             esm_outcomes = tuple(esm_outcomes + after_outcomes)
 
-    if esm_outcomes and not any(o.status == "success" for o in esm_outcomes):
+    # Judged after demotion: an outcome that stopped before converging, or
+    # fails its feasibility check, is not an evolved network.
+    if esm_outcomes and not any(
+        o.status == "success" for o in demote_infeasible_outcomes(esm_outcomes)
+    ):
         warnings.warn(
             "Every network evolution task failed, so the result is a network "
             "that was not evolved.",

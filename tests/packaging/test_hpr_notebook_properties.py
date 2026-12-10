@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import json
 import math
 from pathlib import Path
@@ -22,39 +21,6 @@ from OpenPinch.presentation.reporting.hpr import hpr_failure_summary, hpr_summar
 
 ROOT = Path(__file__).resolve().parents[2]
 NOTEBOOK_DIR = ROOT / "OpenPinch" / "tutorials" / "notebooks"
-
-
-def _notebook_functions(notebook_name: str, function_names: tuple[str, ...]):
-    notebook = json.loads((NOTEBOOK_DIR / notebook_name).read_text(encoding="utf-8"))
-    source = "\n".join(
-        "".join(cell.get("source", []))
-        for cell in notebook["cells"]
-        if cell["cell_type"] == "code"
-    )
-    tree = ast.parse(source, filename=notebook_name)
-    functions = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name in function_names
-    ]
-    assert {node.name for node in functions} == set(function_names), (
-        notebook_name,
-        function_names,
-    )
-    namespace: dict[str, object] = {
-        "HPRTargetingError": HPRTargetingError,
-        "hpr_failure_summary": hpr_failure_summary,
-        "hpr_summary": hpr_summary,
-    }
-    exec(
-        compile(
-            ast.fix_missing_locations(ast.Module(body=functions, type_ignores=[])),
-            notebook_name,
-            "exec",
-        ),
-        namespace,
-    )
-    return namespace
 
 
 @st.composite
@@ -192,11 +158,19 @@ def test_target_summaries_are_finite_plain_and_preserve_periods(
 
 
 def test_notebook_09_optional_status_vocabulary_is_distinct() -> None:
-    namespace = _notebook_functions(
-        "09_vapour_compression.ipynb",
-        ("screen_optional_hpr",),
+    # Tutorial 09 screens through the package's screen_heat_pump (wave 11,
+    # decision 4) in place of its own helper.
+    from OpenPinch.presentation.reporting.hpr import screen_heat_pump as screen
+
+    notebook = json.loads(
+        (NOTEBOOK_DIR / "09_vapour_compression.ipynb").read_text(encoding="utf-8")
     )
-    screen = namespace["screen_optional_hpr"]
+    source = "\n".join(
+        "".join(cell.get("source", []))
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "code"
+    )
+    assert "screen_heat_pump(" in source
 
     def missing_dependency(**_arguments):
         raise ImportError("TESPy is not installed")

@@ -3,13 +3,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from OpenPinch.analysis.heat_pumps.common._shared.streams import (
-    get_Q_vals_at_T_hpr_from_bckgrd_profile,
-)
 from OpenPinch.analysis.heat_pumps.common.encoding import (
     DutyAllocationRequest,
     StageDutyRequest,
     decode_available_fractions,
+)
+from OpenPinch.analysis.heat_pumps.common.streams import (
+    get_Q_vals_at_T_hpr_from_bckgrd_profile,
 )
 from OpenPinch.analysis.heat_pumps.cycles.carnot_cycles import ParallelCarnotCycles
 from OpenPinch.analysis.heat_pumps.targeting.parallel_carnot import (

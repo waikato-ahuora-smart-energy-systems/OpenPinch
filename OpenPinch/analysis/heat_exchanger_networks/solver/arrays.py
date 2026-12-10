@@ -8,9 +8,9 @@ from typing import Any
 
 import numpy as np
 
-from ....domain._stream.value_state import resolve_period_weights
 from ....domain.configuration import tol
 from ....domain.stream import Stream
+from ....domain.stream_value_state import resolve_period_weights
 from ....domain.value import Value
 from ....domain.zone import Zone
 from ...economics import compute_capital_recovery_factor
@@ -197,6 +197,7 @@ def problem_to_solver_arrays(
                 *hens.forbidden_matches,
                 *_heat_pump_match_rules(
                     heat_pump_stream_roles(problem),
+                    duties=heat_pump_stream_duties(problem),
                     hot=[key for key, _, _ in hot_items],
                     cold=[key for key, _, _ in cold_items],
                     hot_utilities=[key for key, _, _ in hot_utility_items],
@@ -330,26 +331,83 @@ def _heat_pump_match_rules(
     cold: Sequence[str],
     hot_utilities: Sequence[str],
     cold_utilities: Sequence[str],
+    duties: dict[str, str] | None = None,
 ) -> list[tuple[str, str]]:
     """The pairs, by key, that the streams' heat pump roles rule out.
 
     A condenser may not heat an evaporator: the pair is feasible and would
     hand the machine's output back to its input. No cold utility may cool
-    a condenser: its heat is the machine's product. No hot utility may heat
+    a heat pump's condenser: its heat is the machine's product; a
+    refrigerator's condenser (``duties``, row 10.8) may reject its heat to
+    cold utility, the process or air, as synthesis chooses. No hot utility may heat
     an evaporator: it is there to take waste heat. An ambient source (the
     air an evaporator draws on) meets evaporators only: it is not heat for
-    the process, nor heat to cool away.
+    the process, nor heat to cool away. An ambient sink (the air a
+    condenser rejects to, row 10.7) meets condensers only: a process stream
+    cooled into it would be cooled for free, and no hot utility heats it.
     """
 
     condensers = [key for key in hot if roles.get(key) == "condenser"]
     evaporators = [key for key in cold if roles.get(key) == "evaporator"]
     air = [key for key in hot if roles.get(key) == "ambient_source"]
+    sinks = [key for key in cold if roles.get(key) == "ambient_sink"]
     others = [key for key in cold if roles.get(key) != "evaporator"]
+    # Process hot streams: the air an evaporator draws on is ruled out of
+    # every non-evaporator above.
+    process_hot = [
+        key for key in hot if roles.get(key) not in ("condenser", "ambient_source")
+    ]
     return (
         [(hot, cold) for hot in condensers for cold in evaporators]
-        + [(hot, utility) for hot in condensers + air for utility in cold_utilities]
+        + [
+            (hot, utility)
+            for hot in condensers
+            if (duties or {}).get(hot) != "refrigeration"
+            for utility in cold_utilities
+        ]
+        # The air an evaporator draws on meets no cold utility, whatever its
+        # machine's duty (Codex review of #713).
+        + [(hot, utility) for hot in air for utility in cold_utilities]
         + [(utility, cold) for utility in hot_utilities for cold in evaporators]
         + [(hot, cold) for hot in air for cold in others]
+        + [(hot, cold) for hot in process_hot for cold in sinks]
+        + [(utility, cold) for utility in hot_utilities for cold in sinks]
+    )
+
+
+def check_forbidden_matches(problem) -> None:
+    """Raise ``ValueError`` when a ``HENS_FORBIDDEN_MATCHES`` pair names no
+    stream or utility of its side of ``problem``, as building its arrays
+    would, so the run refuses it before any task (review finding 76)."""
+
+    zone = problem.master_zone
+    pairs = zone.config.hens.forbidden_matches
+    if not pairs:
+        return
+    _forbidden_match_arrays(
+        pairs,
+        hot=[
+            key
+            for key, _, _ in _ordered_stream_items(
+                problem, _active_items(zone.hot_streams)
+            )
+        ],
+        cold=[
+            key
+            for key, _, _ in _ordered_stream_items(
+                problem, _active_items(zone.cold_streams)
+            )
+        ],
+        hot_utilities=[
+            key
+            for key, _, _ in _ordered_utility_items(problem, zone.hot_utilities.items())
+        ],
+        cold_utilities=[
+            key
+            for key, _, _ in _ordered_utility_items(
+                problem, zone.cold_utilities.items()
+            )
+        ],
     )
 
 
@@ -475,6 +533,64 @@ def _solver_array_mapping(
     def utility_solver_target(stream: Stream, _record, n: int) -> float:
         return _utility_solver_target(stream, zone, period_idx=n)
 
+    def placed_contribution(stream: Stream, n: int) -> float:
+        # The effective contribution already holds the zone's multiplier, so
+        # it is the one preparation used as it is (review of #609).
+        return _value(
+            stream.effective_delta_t_contribution, "delta_degC", period_idx=n
+        )
+
+    def process_end(items, n: int, *, hottest: bool, task: bool) -> float:
+        """The process's hottest shifted cold end or coldest shifted hot
+        end, at the task's contributions or at the placed ones."""
+        ends = []
+        for _, stream, record in items:
+            cont = (
+                temperature_contribution(stream, record, n)
+                if task
+                else placed_contribution(stream, n)
+            )
+            for attr in ("supply_temperature", "target_temperature"):
+                t = _value(getattr(stream, attr), temp_unit, period_idx=n)
+                ends.append(t + cont if hottest else t - cont)
+        if not ends:
+            return 0.0
+        return max(ends) if hottest else min(ends)
+
+    hot_utility_ids = {id(stream) for _, stream, _ in hot_utility_items}
+
+    def default_shift(stream: Stream, n: int) -> float:
+        """How far a default utility moves at this task's multiplier (old
+        P13): it was placed one contribution beyond the shifted process
+        end when prepared, so it follows that end's move and its own
+        contribution's growth (raised by the review of #609)."""
+        if not is_default_utility(stream):
+            return 0.0
+        own = temperature_contribution(stream, None, n) - placed_contribution(
+            stream, n
+        )
+        if id(stream) in hot_utility_ids:
+            moved = process_end(
+                cold_items, n, hottest=True, task=True
+            ) - process_end(cold_items, n, hottest=True, task=False)
+        else:
+            moved = process_end(
+                hot_items, n, hottest=False, task=False
+            ) - process_end(hot_items, n, hottest=False, task=True)
+        return own + moved
+
+    def shifted(getter, sign: float):
+        return lambda stream, record, n: (
+            getter(stream, record, n) + sign * default_shift(stream, n)
+        )
+
+    def utility_cap(stream: Stream, _record, n: int) -> float:
+        """A utility's ``maximum_heat_flow`` in the period (kW), infinite
+        when it has none: synthesis holds the utility to it (review finding
+        53)."""
+        cap = _optional_value(stream.maximum_heat_flow, "kW", period_idx=n)
+        return float("inf") if cap is None or not np.isfinite(cap) else float(cap)
+
     def heat_capacity_flowrate(stream: Stream, record, n: int) -> float:
         return _stream_heat_capacity_flowrate(stream, record, period_idx=n)
 
@@ -494,9 +610,11 @@ def _solver_array_mapping(
             cold_items, stream_attr("target_temperature", temp_unit)
         ),
         "T_cu_in_period": period_values(
-            cu, stream_attr("supply_temperature", temp_unit)
+            cu, shifted(stream_attr("supply_temperature", temp_unit), -1.0)
         ),
-        "T_cu_out_period": period_values(cold_utility_items, utility_solver_target),
+        "T_cu_out_period": period_values(
+            cold_utility_items, shifted(utility_solver_target, -1.0)
+        ),
         "T_cu_cont_period": period_values(cold_utility_items, temperature_contribution),
         "T_h_cont_period": period_values(hot_items, temperature_contribution),
         "T_h_in_period": period_values(
@@ -505,10 +623,14 @@ def _solver_array_mapping(
         "T_h_out_period": period_values(
             hot_items, stream_attr("target_temperature", temp_unit)
         ),
+        "Q_hu_max_period": period_values(hot_utility_items, utility_cap),
+        "Q_cu_max_period": period_values(cold_utility_items, utility_cap),
         "T_hu_in_period": period_values(
-            hu, stream_attr("supply_temperature", temp_unit)
+            hu, shifted(stream_attr("supply_temperature", temp_unit), 1.0)
         ),
-        "T_hu_out_period": period_values(hot_utility_items, utility_solver_target),
+        "T_hu_out_period": period_values(
+            hot_utility_items, shifted(utility_solver_target, 1.0)
+        ),
         "T_hu_cont_period": period_values(hot_utility_items, temperature_contribution),
         "c_cost_period": period_values(cold_items, annual_price),
         "cold_names": _str_array(stream.name for _, stream, _ in cold_items),
@@ -779,9 +901,34 @@ def heat_pump_stream_roles(
     wants them too names both ``placements``.
     """
 
+    return _marked(problem, "role", placements)
+
+
+def heat_pump_stream_duties(
+    problem: PreparedProblem, placements: tuple[str, ...] = ("process",)
+) -> dict[str, str]:
+    """The duty (``heat_pump`` or ``refrigeration``) of the machine each
+    marked process stream belongs to, by its key in the master zone, found
+    as ``heat_pump_stream_roles`` finds roles (row 10.8)."""
+    return _marked(problem, "duty", placements)
+
+
+def heat_pump_stream_machines(
+    problem: PreparedProblem, placements: tuple[str, ...] = ("process",)
+) -> dict[str, str]:
+    """The machine each marked process stream belongs to, by its key in the
+    master zone, found as ``heat_pump_stream_roles`` finds roles."""
+    return _marked(problem, "machine", placements)
+
+
+def _marked(
+    problem: PreparedProblem, attribute: str, placements: tuple[str, ...]
+) -> dict[str, str]:
+    """``attribute`` of each marked process stream's ``heat_pump`` mark, by
+    its key in the master zone (see ``heat_pump_stream_roles``)."""
     records = getattr(getattr(problem, "_validated_data", None), "streams", None)
     marked = {
-        f"{record.zone}.{record.name}": record.heat_pump.role
+        f"{record.zone}.{record.name}": getattr(record.heat_pump, attribute)
         for record in records or ()
         if getattr(record, "heat_pump", None) is not None
         and record.heat_pump.placement in placements
@@ -789,7 +936,7 @@ def heat_pump_stream_roles(
     if not marked:
         return {}
     master = problem.master_zone
-    role_of: dict[int, str] = {}
+    value_of: dict[int, str] = {}
     pending = [master]
     while pending:
         zone = pending.pop()
@@ -797,12 +944,12 @@ def heat_pump_stream_roles(
         for streams in (zone.hot_streams, zone.cold_streams):
             for key, stream in streams.items():
                 if key in marked:
-                    role_of[id(stream)] = marked[key]
+                    value_of[id(stream)] = marked[key]
     return {
-        key: role_of[id(stream)]
+        key: value_of[id(stream)]
         for streams in (master.hot_streams, master.cold_streams)
         for key, stream in streams.items()
-        if id(stream) in role_of
+        if id(stream) in value_of
     }
 
 
@@ -821,9 +968,22 @@ def _ordered_utility_items(problem: PreparedProblem, items) -> list[_PreparedIte
     if len(ordered) <= 1:
         return ordered
     # Input preparation adds a default HU or CU as a backup where the given
-    # utilities fall short; synthesis uses it only when it is the only one.
+    # utilities fall short; synthesis uses it only when it is the only one,
+    # or when a given utility is capped, since synthesis holds a cap and the
+    # backup then takes what the capped ones cannot (review finding 53).
     real_utilities = [item for item in ordered if not is_default_utility(item[1])]
+    if any(_has_finite_cap(stream) for _key, stream, _record in real_utilities):
+        return ordered
     return real_utilities or ordered
+
+
+def _has_finite_cap(stream: Stream) -> bool:
+    """Whether a utility has a finite ``maximum_heat_flow`` in any period."""
+    cap = getattr(stream, "maximum_heat_flow", None)
+    if cap is None:
+        return False
+    values = np.atleast_1d(np.asarray(getattr(cap, "value", cap), dtype=float))
+    return bool(np.isfinite(values).any())
 
 
 def _items_in_input_order(
@@ -918,7 +1078,9 @@ __all__ = [
     "SEGMENT_PROFILE_VERSION",
     "MINIMUM_PAIR_APPROACH",
     "PreparedSolverArrays",
+    "check_forbidden_matches",
     "heat_pump_stream_keys",
+    "heat_pump_stream_machines",
     "heat_pump_stream_roles",
     "nominal_approach_temperature",
     "pair_minimum_approach",

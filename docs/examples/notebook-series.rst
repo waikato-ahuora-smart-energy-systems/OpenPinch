@@ -81,8 +81,7 @@ HEN Design and Publication
     selection, utilities, serialization, and grids (``solver``).
 16. ``16_advanced_hen_methods.ipynb`` -- search depth followed live through a
     network record, pinch design (heuristic and MILP), thermal-derivative and
-    evolution methods, duty optimisation on a fixed network, and retrofit of an
-    existing network (``solver``).
+    evolution methods, and duty optimisation on a fixed network (``solver``).
 17. ``17_multiperiod_hen_synthesis.ipynb`` -- one shared multiperiod HEN
     (``solver``).
 18. ``18_results_plots_reports_exports.ipynb`` -- complete observation and
@@ -91,6 +90,35 @@ HEN Design and Publication
     four temperature-coupled isothermal hot/cold utility levels (no sensible
     levels) at Process and Site scope, replacement in a new case, and standard
     GCC and Total Site Profile plots (``base``).
+
+Heat Pump Networks, Power, Sites and Retrofit
+---------------------------------------------
+
+20. ``20_heat_pump_network_design.ipynb`` -- a heat pump target written as
+    streams, a network designed with and without the heat pump, the machine
+    freed on the network against fixed, the network rated from its JSON, and
+    a heat pump drawing on ambient air, each at one multiplier, one size and
+    a bounded search (``solver``).
+21. ``21_organic_rankine_cycles.ipynb`` -- ideal (Carnot) and simulated
+    organic Rankine cycles on the surplus below the pinch, their curves, and
+    separate against shared machines over two periods (``base``).
+22. ``22_site_and_retrofit_network_design.ipynb`` -- one network for a site
+    of several processes on its given and its placed utility levels, the
+    retrofit of an existing network with relocation and tube inserts, heat
+    pump targets on it, and the retrofit of a network a design returned
+    (``solver``).
+
+Read the Notebooks Here
+-----------------------
+
+Each notebook is also a page of this site, as packaged: its code and
+explanations, without outputs. Run it to see the results.
+
+.. toctree::
+   :glob:
+   :maxdepth: 1
+
+   notebooks/*
 
 Copy the Series
 ---------------

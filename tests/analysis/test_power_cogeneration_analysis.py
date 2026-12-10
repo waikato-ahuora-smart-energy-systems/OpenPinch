@@ -151,7 +151,10 @@ def test_preprocess_utilities_builds_stage_arrays(monkeypatch):
 
     assert out is not None
     assert np.allclose(out["stage_heat_flows"], [120.0, 80.0])
-    assert np.allclose(out["stage_temperatures"], [146.0, 171.0])
+    # Each sensible utility condenses at its supply (hot end) plus twice its
+    # 3 K contribution, hot enough to heat it; the return end was used
+    # before, colder than the utility (review finding 23).
+    assert np.allclose(out["stage_temperatures"], [186.0, 176.0])
     assert np.array_equal(out["source_indices"], np.array([0, 1]))
 
 
@@ -296,7 +299,9 @@ def test_work_models_and_coeff_setter(monkeypatch):
     )
     assert np.isfinite(w_sun)
 
-    predicted_sun_work = (
+    # A turbine with no capacity does no work. The comparison was bound to a
+    # name and only its isfinite asserted (review finding 81, G-CI-8).
+    assert (
         turbine_mod._predict_stage_work(
             model="Sun & Smith (2015)",
             pressure_in=10.0,
@@ -323,7 +328,6 @@ def test_work_models_and_coeff_setter(monkeypatch):
         mech_eff=0.9,
         min_eff=0.5,
     )
-    assert np.isfinite(predicted_sun_work)
 
     w_thm = turbine_mod._work_THM(
         P_in=30.0,

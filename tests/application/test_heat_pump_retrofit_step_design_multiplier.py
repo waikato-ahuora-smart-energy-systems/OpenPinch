@@ -18,7 +18,7 @@ from OpenPinch.analysis.heat_exchanger_networks.retrofit import heat_pump_target
 from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
     RetrofitSettings,
 )
-from OpenPinch.application.heat_pump_retrofit import heat_pump_step
+from OpenPinch.application.workflows.heat_pump_retrofit import heat_pump_step
 from tests.analysis.heat_exchanger_networks.test_retrofit_heat_pump_targets import (
     DT_CONT,
     KELVIN,

@@ -8,12 +8,15 @@ from typing import Any, Literal
 from ..solver.arrays import PreparedSolverArrays
 from ._stagewise import equations as _equations
 from ._stagewise import evolution as _evolution
+from ._stagewise import free_streams as _free_streams
 from ._stagewise import objectives as _objectives
 from ._stagewise import postprocess as _postprocess
 from ._stagewise import setup as _setup
 from ._stagewise import site_utilities as _site
 from ._stagewise import verification as _verification
 from ._stagewise import warm_start as _warm_start
+from ._stagewise.free_streams import FreeStream
+from ._stagewise.heat_pump_block import HeatPumpBlock
 from ._stagewise.level_targets import UtilityLevelTarget
 from ._stagewise.site_utilities import SiteUtilities
 from .base import BaseHeatExchangerNetworkModel
@@ -52,14 +55,22 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         level_targets: Sequence[UtilityLevelTarget] = (),
         stream_groups: tuple[Sequence[str], Sequence[str]] | None = None,
         site_utilities: SiteUtilities | None = None,
+        free_streams: Mapping[str, FreeStream] | None = None,
+        heat_pumps: Sequence[HeatPumpBlock] = (),
     ) -> None:
         self.stages = stages
+        # Streams that move inside a box, by key (``_stagewise/free_streams.py``).
+        self.free_streams = dict(free_streams or {})
+        # Machines whose streams the model links and whose cost it carries
+        # (``_stagewise/heat_pump_block.py``).
+        self.heat_pumps = tuple(heat_pumps)
         # A site network's levels: the model closes each level per period
         # and costs the site's imports, letdowns and dumps instead of each
         # heater and cooler (``_stagewise/site_utilities.py``).
         self.site_utilities = site_utilities
         # Each level held at a duty over a group of streams, as a site
-        # network holds each process's levels (``_stagewise/level_targets.py``).
+        # network holds each process's levels as ``HENS_SITE_LEVEL_HOLDS`` says
+        # (``_stagewise/level_targets.py``).
         self.level_targets = tuple(level_targets)
         # A group label per hot and per cold stream: recovery matches only
         # streams of one group, as a site network matches within a process.
@@ -137,6 +148,7 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         no_improvement_patience: int | None = None,
         beam_width: int = 4,
         solved_topologies: dict | None = None,
+        deadline: float | None = None,
     ):
         """Evolve topology using branched add/remove net-benefit heuristics."""
 
@@ -150,6 +162,7 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
             no_improvement_patience,
             beam_width=beam_width,
             solved_topologies=solved_topologies,
+            deadline=deadline,
         )
 
     def get_n_minus_one_evolution(
@@ -233,8 +246,11 @@ class StageWiseModel(BaseHeatExchangerNetworkModel):
         return super()._utilities_cost_value(side, period_index, duties_by_utility)
 
     def verify(self) -> tuple[bool, list[str]]:
-        """Run the source solution checks used by topology evolution."""
+        """Run the source solution checks used by topology evolution. A
+        model with free streams is refused: the checks read each stream's
+        given values (``_stagewise/free_streams.py``)."""
 
+        _free_streams.refuse_verification(self)
         return _verification.verify(self)
 
 

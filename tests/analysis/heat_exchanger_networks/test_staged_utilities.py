@@ -14,7 +14,7 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.extraction.service import (
     extract_heat_exchanger_network,
 )
-from OpenPinch.analysis.heat_exchanger_networks.models._base.execution import _value
+from OpenPinch.analysis.heat_exchanger_networks.models._base.values import _value
 from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
     evolution as stagewise_evolution,
 )
@@ -256,6 +256,8 @@ def _couenne_available() -> bool:
     return True
 
 
+# The solver lane: the unit lane has no Couenne (review finding 71).
+@pytest.mark.solver
 @pytest.mark.skipif("not _couenne_available()", reason="needs couenne")
 @pytest.mark.parametrize("periods", [1, 2])
 @pytest.mark.parametrize("goal", ["total cost", "variable total cost"])
@@ -477,3 +479,16 @@ def test_searches_share_solved_children_only_with_the_same_staged_units():
 
     assert stagewise_evolution._shared_solved_topologies(also_staged, store) is shared
     assert stagewise_evolution._shared_solved_topologies(unstaged, store) is not shared
+
+
+def test_a_forbidden_cooler_is_not_offered_as_a_staged_unit():
+    # HENS_FORBIDDEN_MATCHES held stream-end coolers off a pair, but a staged
+    # cooler of the same pair was still offered (PR #668 review): with LPG
+    # forbidden on H1, its 40 kW goes to cooling water at the stream end.
+    problem = _cooling_problem()
+    problem.update_options({"HENS_FORBIDDEN_MATCHES": [["H1", "LPG"]]})
+
+    duties = _cold_utility_duties(_solved(problem, staged_utilities=True))
+
+    assert duties["LPG"] == pytest.approx(0.0, abs=1e-6)
+    assert duties["CW"] == pytest.approx(40.0, rel=1e-6)

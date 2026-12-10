@@ -393,8 +393,9 @@ def test_is_linear_checks_constraints_and_objective():
     [
         # An acceptable level of 1e-4 over 5 iterations made Nine-stream's
         # failing evolution solves converge (25/30 to 30/30) with the same
-        # networks; the 120 s wall-time cap is a guard, never reached in the
-        # EVM benchmark (2026-11-15). tol 1e-6 did as well, but made a duty
+        # networks; the 120 s time cap is a guard, never reached in the
+        # EVM benchmark (2026-11-15). It is CPU time since row 10.4: a wall-clock
+        # cap cut solves short under load (review finding 10). tol 1e-6 did as well, but made a duty
         # optimisation's restoration fail and a Four-stream network dearer.
         (
             None,
@@ -403,7 +404,7 @@ def test_is_linear_checks_constraints_and_objective():
                 "bound_frac": 1e-6,
                 "acceptable_tol": 1e-4,
                 "acceptable_iter": 5,
-                "max_wall_time": 120.0,
+                "max_cpu_time": 120.0,
             },
         ),
         (
@@ -413,7 +414,7 @@ def test_is_linear_checks_constraints_and_objective():
                 "bound_frac": 1e-6,
                 "acceptable_tol": 1e-4,
                 "acceptable_iter": 5,
-                "max_wall_time": 120.0,
+                "max_cpu_time": 120.0,
                 "max_iter": 50,
             },
         ),
@@ -456,13 +457,6 @@ def _requirements(monkeypatch, solver_name: str) -> list[str]:
     return asked
 
 
-def test_scip_needs_pyscipopt_and_no_solver_binary(monkeypatch):
-    assert _requirements(monkeypatch, "scip") == [
-        "module pyscipopt",
-        "module pyomo.environ",
-    ]
-
-
 def test_mindtpy_needs_highs_and_the_ipopt_binary(monkeypatch):
     # Outer approximation: HiGHS solves the MILP masters, Ipopt the NLPs.
     assert _requirements(monkeypatch, "mindtpy") == [
@@ -472,29 +466,13 @@ def test_mindtpy_needs_highs_and_the_ipopt_binary(monkeypatch):
     ]
 
 
-def test_scip_and_mindtpy_keep_integers():
-    assert {"scip", "mindtpy"} <= backend.INTEGER_SOLVERS
+def test_mindtpy_keeps_integers():
+    assert "mindtpy" in backend.INTEGER_SOLVERS
 
 
-def _scip_available() -> bool:
-    return _solver_available("scip")
-
-
-@pytest.mark.skipif("not _scip_available()", reason="needs pyscipopt")
-def test_scip_solves_a_milp_quietly_with_its_options():
-    model, duty, unit = _binary_model()
-
-    run = backend.configure_pyomo_solver(
-        model, "scip", solver_options={"limits/time": 30}
-    )
-    solved = backend.solve_pyomo_model(model, solver_name="scip")
-
-    assert run.option_file is None
-    assert solved.solver_options == {"display/verblevel": 0, "limits/time": 30}
-    assert solved.status == 1
-    assert solved.termination_condition == "optimal"
-    assert solved.objective_value == pytest.approx(3.5)
-    assert (duty.value, unit.value) == pytest.approx((3.0, 1.0))
+def test_scip_is_no_longer_a_solver():
+    with pytest.raises(backend.MissingSynthesisSolverError, match="'scip'"):
+        backend.require_solver_backend("scip")
 
 
 def _minlp_model() -> tuple[PyomoModel, object]:
@@ -593,23 +571,22 @@ def _missing_backends(monkeypatch, *missing):
     def require(solver_name):
         if solver_name in missing:
             raise backend.MissingSynthesisSolverError(f"{solver_name} missing")
-        if solver_name == "scip":
+        if solver_name == "mindtpy":
             return
         real(solver_name)
 
     monkeypatch.setattr(backend, "require_solver_backend", require)
 
 
-@pytest.mark.parametrize("default", ["highs", "couenne", "ipopt-pyomo"])
-def test_a_missing_default_stage_solver_falls_back_to_scip(monkeypatch, default):
-    # HiGHS and Couenne are optional extras; SCIP comes with the synthesis
-    # extra and solves every model class.
-    _missing_backends(monkeypatch, default)
+def test_a_missing_default_couenne_falls_back_to_mindtpy(monkeypatch):
+    # Couenne is an optional extra; MindtPy needs only HiGHS and Ipopt,
+    # which come with the synthesis extra.
+    _missing_backends(monkeypatch, "couenne")
 
-    with pytest.warns(RuntimeWarning, match=f"{default}.*scip"):
-        solver = backend.stage_solver(default, default=default)
+    with pytest.warns(RuntimeWarning, match="couenne.*mindtpy"):
+        solver = backend.stage_solver("couenne", default="couenne")
 
-    assert solver == "scip"
+    assert solver == "mindtpy"
 
 
 def test_an_explicit_stage_solver_is_kept_even_when_missing(monkeypatch):
@@ -625,15 +602,15 @@ def test_an_installed_default_stage_solver_is_kept(monkeypatch):
     assert backend.stage_solver("highs", default="highs") == "highs"
 
 
-def test_a_missing_default_is_kept_when_scip_is_missing_too(monkeypatch, recwarn):
-    # Without SCIP there is nothing to fall back to: the configured solver
+def test_a_missing_default_is_kept_when_mindtpy_is_missing_too(monkeypatch, recwarn):
+    # Without MindtPy there is nothing to fall back to: the configured solver
     # stays, so the missing-Couenne skip to network evolution still applies.
     _missing_backends(monkeypatch, "couenne")
     real = backend.require_solver_backend
 
     def require(solver_name):
-        if solver_name == "scip":
-            raise backend.MissingSynthesisDependencyError("pyscipopt missing")
+        if solver_name == "mindtpy":
+            raise backend.MissingSynthesisDependencyError("highspy missing")
         real(solver_name)
 
     monkeypatch.setattr(backend, "require_solver_backend", require)
@@ -707,3 +684,31 @@ def test_variables_come_from_preallocated_blocks_and_unused_entries_stay_out(
     # The NL header's second line starts with the variable count.
     header = (tmp_path / "model.nl").read_text().splitlines()[1].split()
     assert int(header[0]) == 2
+
+
+def test_a_wall_clock_stop_is_recorded_as_a_time_limit(monkeypatch):
+    # Review finding 76 (G-HENS-10b): Pyomo reads every limit stop of an ASL
+    # solver (codes 400 to 499) as maxIterations, so Ipopt's wall-clock stop
+    # was recorded and reported as an iteration limit. Its message says which.
+    model, _x, _y = _bounded_model(4.0)
+    results = type(
+        "Results",
+        (),
+        {"solver": type("Solver", (), {"status": "warning"})()},
+    )()
+    results.solver.termination_condition = "maxIterations"
+    results.solver.message = "Ipopt 3.14.17: Maximum Wallclock Time Exceeded."
+    results.problem = type("Problem", (), {"upper_bound": float("inf")})()
+    results.solution = []
+
+    class _Solver:
+        options: dict = {}
+
+        def solve(self, *_args, **_kwargs):
+            return results
+
+    monkeypatch.setattr(pyo, "SolverFactory", lambda _name: _Solver())
+
+    run = backend.solve_pyomo_model(model, solver_name="ipopt-pyomo")
+
+    assert run.termination_condition == "maxTimeLimit"

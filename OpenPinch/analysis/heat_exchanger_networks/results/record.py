@@ -17,6 +17,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+import pandas as pd
+
 from ....contracts.synthesis.task import HeatExchangerNetworkSynthesisTaskOutcome
 from ..reporting.ranking import (
     SITE_TOTAL_ANNUAL_COST,
@@ -68,6 +70,29 @@ class HeatExchangerNetworkRecord:
         with self._lock:
             return self._header() | {"entries": self._entry_data(0)}
 
+    def frame(self) -> pd.DataFrame:
+        """One row per network so far, cheapest first: its rank, key,
+        method, task, dt_cont multiplier, units, total annual cost, whether
+        it holds its utility levels, and ``version``, the order it arrived
+        in."""
+        columns = [
+            "rank",
+            "key",
+            "method",
+            "task_id",
+            "dt_cont_multiplier",
+            "unit_count",
+            "total_annual_cost",
+            "holds_utility_levels",
+            "version",
+        ]
+        with self._lock:
+            entries = self._entry_data(0)
+        return pd.DataFrame(
+            [{column: entry[column] for column in columns} for entry in entries],
+            columns=columns,
+        )
+
     def changed_since(self, version: int) -> dict | None:
         """What changed after ``version``, or ``None`` if nothing did.
 
@@ -116,10 +141,9 @@ class HeatExchangerNetworkRecord:
     def _insert(self, outcome: HeatExchangerNetworkSynthesisTaskOutcome) -> bool:
         signature = network_structure_signature(outcome.network)
         key = hashlib.sha1(repr(signature).encode()).hexdigest()[:16]
-        # Networks that hold their utility levels first, then cheapest (by
-        # site total annual cost for a site network).
+        # Cheapest first (by site total annual cost for a site network),
+        # whether or not the network holds its utility levels.
         sort_key = (
-            not holds_utility_levels(outcome.network),
             float(ranking_cost(outcome.network, outcome.network.total_annual_cost)),
             outcome.task.task_id or "",
             key,

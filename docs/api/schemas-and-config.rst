@@ -64,9 +64,11 @@ scenario; passing them in a single ``target.*`` or ``design.*`` call's
 
 A negative ``dt_cont`` is allowed, with a validation warning, as a deliberate
 modelling choice. It lets the real composite curves cross, so the degree of
-integration can exceed 1, and area targeting reports infinite area and capital
-cost (with a warning) instead of failing. A zero approach (``THERMAL_DT_CONT``
-of 0 or a zero ``dt_cont_multiplier``) gives infinite area in the same way.
+integration can exceed 1, and area targeting raises a ``ValueError``: the area
+and capital cost targets would be infinite, which report results refuse (JSON
+has no infinity). A zero approach (``THERMAL_DT_CONT`` of 0 or a zero
+``dt_cont_multiplier``) fails area targeting in the same way; direct heat
+integration still gives the energy targets.
 Streams whose supply and target temperatures differ by less than
 ``THERMAL_DT_PHASE_CHANGE`` are widened to that span, with the same duty, so
 they are never lost between temperature intervals.
@@ -230,7 +232,7 @@ metadata, and an optional manifest.
 Ranks passed to ``design.network(...)`` and ``design.grid(...)`` are one-based.
 
 Grid diagrams for the selected network are created with
-:func:`OpenPinch.presentation.network_grid.service.build_grid_diagram`. The
+``OpenPinch.presentation.network_grid.service.build_grid_diagram``. The
 service accepts one or more
 :class:`~OpenPinch.domain.heat_exchanger_network.HeatExchangerNetwork`
 objects. Select a ranked network first when needed. Multiperiod networks
@@ -290,27 +292,28 @@ returned to users or exported.
 HPR Schemas
 -----------
 
-The HPR schema layer carries the prepared configuration values, parsed backend
-state, and simulated-cycle annualized cost accounting used by the targeting
-services. Report-facing HPR cost fields use ``Value`` instances with serialized
+The HPR solver bundles (``OpenPinch.analysis.heat_pumps.common.bundles``)
+carry the prepared configuration values, parsed backend state, and
+simulated-cycle annualized cost accounting used by the targeting services.
+They hold arrays and callables, so they are internal, not JSON contracts. Report-facing HPR cost fields use ``Value`` instances with serialized
 units ``$`` and ``$/y``. Internal parsed-state and backend-result records are
 attribute-only; call ``model_dump()`` only when mapping data is required. HPR
 optimiser configuration accepts the exact identifiers ``dual_annealing``,
 ``cmaes``, ``bo``, and ``rbf_surrogate``.
 
-.. autoclass:: OpenPinch.contracts.hpr.HPRParsedState
+.. autoclass:: OpenPinch.analysis.heat_pumps.common.bundles.HPRParsedState
    :members:
    :no-index:
 
-.. autoclass:: OpenPinch.contracts.hpr.HeatPumpTargetInputs
+.. autoclass:: OpenPinch.analysis.heat_pumps.common.bundles.HeatPumpTargetInputs
    :members:
    :no-index:
 
-.. autoclass:: OpenPinch.contracts.hpr.HPRBackendResult
+.. autoclass:: OpenPinch.analysis.heat_pumps.common.bundles.HPRBackendResult
    :members:
    :no-index:
 
-.. autoclass:: OpenPinch.contracts.hpr.SimulatedHPRAnnualizedCostAccounting
+.. autoclass:: OpenPinch.analysis.heat_pumps.common.bundles.SimulatedHPRAnnualizedCostAccounting
    :members:
    :no-index:
 
@@ -363,7 +366,7 @@ values so a dumped map remains independent of OpenPinch Python objects.
 Enums and Typed Constants
 -------------------------
 
-The :mod:`OpenPinch.domain.enums` module owns stream types, target labels, HPR
+The ``OpenPinch.domain.enums`` module owns stream types, target labels, HPR
 cycle selectors, turbine model choices, and other canonical identifiers.
 
 .. automodule:: OpenPinch.domain.enums

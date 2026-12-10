@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from OpenPinch.application import heat_pump_retrofit
+from OpenPinch.application.workflows import heat_pump_retrofit
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
@@ -47,7 +47,7 @@ def test_the_step_lists_the_air_the_evaporators_draw_on(monkeypatch):
     )
 
     step, _solved = heat_pump_retrofit.heat_pump_step(
-        problem, SimpleNamespace(network=object()), settings
+        problem, SimpleNamespace(network=SimpleNamespace(exchangers=())), settings
     )
 
     assert [stream.name for stream in step.ambient_sources] == ["AIR_H1"]
