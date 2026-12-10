@@ -15,6 +15,13 @@ Heat pumps and refrigeration
   scans the heat engines' share as arrays instead of with a scalar
   minimiser, and moves idle levels that carry no duty without solving the
   cycle again.
+- The heat pump searches, Carnot and vapour compression, read each
+  candidate's cascade without building a problem table: one array core of
+  the problem table algorithm serves both, and the temperature grid is
+  vectorised. The default ``carnot_heat_pump()`` on ``basic_pinch`` now
+  takes 25 s (36 s before this change), and the default
+  ``vapour_compression_heat_pump()`` with heat at the electricity price
+  96 s (110 s). Results are unchanged.
 
 0.11.0 (2026-12-10)
 -------------------
