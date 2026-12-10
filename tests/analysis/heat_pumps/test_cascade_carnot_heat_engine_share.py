@@ -82,6 +82,22 @@ def _scanned_least_work(state) -> float:
     return float(min(work(x) for x in np.concatenate((coarse, fine))))
 
 
+def test_the_share_is_found_without_a_scalar_minimiser(monkeypatch):
+    # scipy's bounded minimiser took about 25 calls a solve and two fifths
+    # of a default Carnot search; the work is cheap to scan as arrays.
+    from OpenPinch.analysis.heat_pumps.cycles import carnot_cycles
+
+    def refused(*_args, **_kwargs):
+        raise AssertionError("minimize_scalar was called")
+
+    monkeypatch.setattr(carnot_cycles, "minimize_scalar", refused, raising=False)
+    state = _state(0, 0.3)
+
+    cycle = _solve(state)
+
+    assert cycle.solved
+
+
 @pytest.mark.parametrize("eta_he", [0.0, 0.3, 0.6])
 @pytest.mark.parametrize("seed", range(20))
 def test_the_heat_engines_run_at_the_share_of_least_work(seed, eta_he):
