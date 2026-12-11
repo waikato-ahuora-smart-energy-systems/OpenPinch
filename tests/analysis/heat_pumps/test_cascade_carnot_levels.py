@@ -128,9 +128,13 @@ def test_an_idle_level_is_revived_at_each_corner_of_its_profile():
 def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
     # With seed 1 the default search on Four-stream-Yee-and-Grossmann-1990-1
     # stopped on one condenser of three and missed the best design by 13 %.
+    # Revived where they were placed, then at their profiles' corners: four
+    # pulp_mill seeds stopped up to 0.4 % short with an evaporator idle in a
+    # flat stretch of the source profile.
     import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
     from OpenPinch.analysis.heat_pumps.targeting import cascade_carnot
     from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        revive_at_profile_corners,
         revive_idle_cascade_levels,
     )
 
@@ -147,7 +151,7 @@ def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
             _base_args(n_cond=2, n_evap=2)
         )
 
-    assert hooks == [revive_idle_cascade_levels]
+    assert hooks == [(revive_idle_cascade_levels, revive_at_profile_corners)]
 
 
 def test_the_cascade_carnot_search_refines_with_sink_first_splits(monkeypatch):
