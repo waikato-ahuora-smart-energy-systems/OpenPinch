@@ -25,6 +25,7 @@ from ..common.encoding import (
     DutyAllocationRequest,
     decode_available_fractions,
     limit_available_duty,
+    map_T_arr_to_x_arr,
     map_x_arr_to_T_arr,
 )
 from ..common.layout import HPRoptVectorLayout
@@ -194,6 +195,65 @@ def place_idle_cascade_levels(
         for j in range(1, k + 1):
             T[upper + j] = T_hot * (T_cold / T_hot) ** (j / (k + 1)) - 273.15
     return T[: len(T_cond)], T[len(T_cond) :]
+
+
+def revive_idle_cascade_levels(
+    point: np.ndarray,
+    args: HeatPumpTargetInputs,
+    objective: Callable[..., HPRBackendResult],
+) -> tuple[float, ...] | None:
+    """A cascade Carnot point with its idle levels given duty, or ``None``.
+
+    The point's design is evaluated, so its idle levels sit at their placed
+    levels (``place_idle_cascade_levels``). The returned point keeps every
+    level there and gives each idle condenser its whole available duty (heat
+    split 1); an idle evaporator takes duty at its placed level from the
+    cycle. A search that stops with idle levels cannot use them again: no
+    single coordinate both moves a level and gives it duty. ``None`` when no
+    level is idle or the point has no design.
+    """
+    result = objective(
+        np.asarray(point, dtype=float), args, artifact_mode=HPREvaluationMode.SEARCH
+    )
+    if not result.success:
+        return None
+    Q_cond = np.asarray(result.Q_cond, dtype=float) + np.asarray(
+        0.0 if result.Q_cond_he is None else result.Q_cond_he, dtype=float
+    )
+    Q_evap = np.asarray(result.Q_evap, dtype=float) + np.asarray(
+        0.0 if result.Q_evap_he is None else result.Q_evap_he, dtype=float
+    )
+    idle_cond = ~_active_levels(Q_cond)
+    if not (idle_cond.any() or not _active_levels(Q_evap).all()):
+        return None
+    layout = _carnot_layout(args)
+    split = np.array(layout.unpack(point)["x_heat_split"], dtype=float)
+    split[idle_cond] = 1.0
+    return tuple(
+        float(value)
+        for value in layout.pack(
+            x_cond=np.clip(
+                map_T_arr_to_x_arr(
+                    np.asarray(result.T_cond, dtype=float),
+                    args.T_cold[0],
+                    args.T_cold[-1],
+                ),
+                0.0,
+                1.0,
+            ),
+            # Evaporator levels are encoded from the coldest up.
+            x_evap=np.clip(
+                map_T_arr_to_x_arr(
+                    np.asarray(result.T_evap, dtype=float)[::-1],
+                    args.T_hot[-1],
+                    args.T_hot[0],
+                ),
+                0.0,
+                1.0,
+            ),
+            x_heat_split=split,
+        )
+    )
 
 
 def _active_levels(Q: np.ndarray) -> np.ndarray:
