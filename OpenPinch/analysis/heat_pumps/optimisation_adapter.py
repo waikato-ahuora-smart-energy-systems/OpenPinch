@@ -664,11 +664,15 @@ def run_hpr_candidate_search(
     args: HPRTargetInputs,
     optimiser: OptimisationRunner = run_multistart_minimisation,
     revive: Callable[..., tuple[float, ...] | None] | None = None,
+    refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
 ) -> tuple[OptimisationCandidate, ...]:
     """Return ranked backend and warm-start candidates for an HPR objective.
 
     ``revive(point, args, objective)``, for a Carnot search, gives a point to
-    descend again from after the final sweep, or ``None``.
+    descend again from after the final sweep, or ``None``. ``refine(point,
+    value, args, objective, descend)`` then returns a point and its
+    objective, kept if better; ``descend(other_objective, start)`` sweeps and
+    polishes ``other_objective`` from ``start`` within the search's budget.
     """
     starts = normalise_initial_points(initial_points)
     bound_array = np.asarray(bounds, dtype=float)
@@ -798,6 +802,24 @@ def run_hpr_candidate_search(
                 if not revived_value < value:
                     break
                 point, value = revived, revived_value
+            if refine is not None:
+                # A descent in other coordinates (``refine``), with this
+                # search's sweep, polish and budget.
+                def descend(other_objective, start):
+                    return _sweep_and_polish(
+                        cached_scalar,
+                        tuple(start),
+                        float(other_objective(tuple(start))),
+                        problem.bounds,
+                        budget,
+                        objective=other_objective,
+                    )
+
+                refined, refined_value = refine(
+                    point, value, args, cached_scalar, descend
+                )
+                if refined_value < value:
+                    point, value = tuple(refined), float(refined_value)
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
@@ -844,18 +866,24 @@ def _sweep_and_polish(
     value: float,
     bounds,
     budget: HPRSearchBudget,
+    *,
+    objective: Callable | None = None,
 ) -> tuple[tuple[float, ...], float]:
     """Sweep ``point`` one coordinate at a time and polish what the sweep
-    reaches with SLSQP, in turn, until a sweep finds nothing better."""
+    reaches with SLSQP, in turn, until a sweep finds nothing better.
+
+    ``objective`` (default ``cached_scalar``) is what is minimised; the
+    budget is ``cached_scalar``'s."""
+    objective = cached_scalar if objective is None else objective
     for _pass in range(SWEEP_ROUNDS):
-        swept, swept_value = sweep_coordinates(cached_scalar, point, bounds, rounds=1)
+        swept, swept_value = sweep_coordinates(objective, point, bounds, rounds=1)
         if not swept_value < value:
             break
         point, value = swept, swept_value
         if not _can_finish_gradient(cached_scalar, budget, point):
             break
         polished = minimize(
-            cached_scalar,
+            objective,
             point,
             method="SLSQP",
             bounds=bounds,
@@ -866,7 +894,7 @@ def _sweep_and_polish(
                 float(np.clip(x, lower, upper))
                 for x, (lower, upper) in zip(polished.x, bounds)
             )
-            value = float(cached_scalar(point))
+            value = float(objective(point))
     return point, value
 
 
