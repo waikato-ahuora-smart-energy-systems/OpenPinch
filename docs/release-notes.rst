@@ -53,7 +53,7 @@ Heat pumps and refrigeration
   condenser at the ambient step reached its process sink duty only near a
   split of 0, beside a generous air allowance. Over search seeds 0 to 7
   ``crude_preheat_train`` refrigeration's worst shortfall from the best
-  design found falls from 5.5 % to 1.8 %; no case or seed finds a worse
+  design found falls from 5.5 % to 1.9 %; no case or seed finds a worse
   design, and heat pump searches are unchanged.
 
 0.11.0 (2026-12-10)

@@ -285,17 +285,27 @@ def refine_with_sink_first_splits(
     layout = _carnot_layout(args)
     start = sink_first_splits(point, args)
     parts = layout.unpack(start)
-    all_sink = layout.pack(
-        x_cond=parts["x_cond"],
-        x_evap=parts["x_evap"],
-        x_heat_split=np.full(layout.n_heat_split, 0.5),
-    )
+    available, sink, _split = _condenser_sink_pools(point, args)
+    # All its sink duty is half a sink-first split for a condenser with air,
+    # all of a plain one for a condenser without. The condensers without air
+    # are also tried at half their duty: from all of it one seed of
+    # crude_preheat_train refrigeration stayed 5.4 % short, from half 1 %.
+    has_air = available > sink
+    starts = [start]
+    for plain_split in (1.0, 0.5):
+        candidate = layout.pack(
+            x_cond=parts["x_cond"],
+            x_evap=parts["x_evap"],
+            x_heat_split=np.where(has_air, 0.5, plain_split),
+        )
+        if not any(np.array_equal(candidate, other) for other in starts[1:]):
+            starts.append(candidate)
 
     def sink_first_objective(sink_first_point) -> float:
         return float(objective(splits_from_sink_first(sink_first_point, args)))
 
     best_point, best_value = tuple(point), float(value)
-    for sink_first_start in (start, all_sink):
+    for sink_first_start in starts:
         reached, reached_value = descend(sink_first_objective, sink_first_start)
         if reached_value < best_value:
             best_point = splits_from_sink_first(reached, args)

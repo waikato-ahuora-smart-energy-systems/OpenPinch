@@ -84,6 +84,55 @@ def test_a_refrigerator_is_refined_from_its_point_and_from_all_sink_duty():
     assert value == pytest.approx(objective(refined))
 
 
+def test_all_sink_duty_gives_a_condenser_without_air_its_whole_pool():
+    # The upper condenser's band (120 to 111 C) is above the air: its split
+    # is a plain fraction, so all its sink duty is a split of 1, not 0.5
+    # (review of #744).
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        refine_with_sink_first_splits,
+    )
+
+    args = _refrigerator()
+    layout = _carnot_layout(args)
+    point = layout.pack(x_cond=[0.1, 0.1], x_evap=[0.5], x_heat_split=[0.2, 0.9])
+    starts = []
+
+    def descend(other_objective, start):
+        starts.append(tuple(start))
+        return tuple(start), other_objective(start)
+
+    refine_with_sink_first_splits(
+        point, 1.0, args, lambda x: float(np.sum(np.asarray(x) ** 2)), descend
+    )
+
+    np.testing.assert_allclose(layout.unpack(starts[1])["x_heat_split"], [1.0, 0.5])
+
+
+def test_a_condenser_without_air_is_also_tried_at_half_its_duty():
+    # From all sink duty one seed of crude_preheat_train refrigeration stayed
+    # 5.4 % short; with the condensers without air at half their duty it
+    # came within 1 %. Both are tried, the second only where it differs.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        refine_with_sink_first_splits,
+    )
+
+    args = _refrigerator()
+    layout = _carnot_layout(args)
+    point = layout.pack(x_cond=[0.1, 0.1], x_evap=[0.5], x_heat_split=[0.2, 0.9])
+    starts = []
+
+    def descend(other_objective, start):
+        starts.append(tuple(start))
+        return tuple(start), other_objective(start)
+
+    refine_with_sink_first_splits(
+        point, 1.0, args, lambda x: float(np.sum(np.asarray(x) ** 2)), descend
+    )
+
+    assert len(starts) == 3
+    np.testing.assert_allclose(layout.unpack(starts[2])["x_heat_split"], [0.5, 0.5])
+
+
 @pytest.mark.parametrize("split", [[0.0, 0.0], [0.2, 0.7], [1.0, 0.35], [1.0, 1.0]])
 def test_sink_first_splits_read_back_to_the_same_design(split):
     args = _refrigerator()
