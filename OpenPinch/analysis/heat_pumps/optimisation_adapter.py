@@ -248,14 +248,18 @@ def solve_hpr_placement(
     args: HeatPumpTargetInputs,
     *,
     candidate_search: HPRCandidateSearch | None = None,
+    revive: Callable[..., tuple[float, ...] | None] | None = None,
 ) -> HPRBackendResult:
-    """Optimise one HPR case and translate the first successful candidate."""
+    """Optimise one HPR case and translate the first successful candidate.
+
+    ``revive`` goes to the search (``run_hpr_candidate_search``)."""
     search = run_hpr_candidate_search if candidate_search is None else candidate_search
     candidates = search(
         objective=f_obj,
         initial_points=x0_ls,
         bounds=bnds,
         args=args,
+        **({} if revive is None else {"revive": revive}),
     )
     if not candidates:
         raise_hpr_targeting_error(

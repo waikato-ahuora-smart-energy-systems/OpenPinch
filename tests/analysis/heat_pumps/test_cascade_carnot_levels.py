@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from OpenPinch.analysis.heat_pumps.common.encoding import (
     DutyAllocationRequest,
@@ -91,6 +92,31 @@ def test_an_idle_level_is_revived_at_its_placed_level_with_duty():
     np.testing.assert_array_equal(
         _carnot_layout(args).unpack(np.asarray(revived))["x_heat_split"], [1.0, 1.0]
     )
+
+
+def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
+    # With seed 1 the default search on Four-stream-Yee-and-Grossmann-1990-1
+    # stopped on one condenser of three and missed the best design by 13 %.
+    import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
+    from OpenPinch.analysis.heat_pumps.targeting import cascade_carnot
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        revive_idle_cascade_levels,
+    )
+
+    hooks = []
+
+    def recording(**kwargs):
+        hooks.append(kwargs.get("revive"))
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(adapter, "run_hpr_candidate_search", recording)
+
+    with pytest.raises(RuntimeError, match="stop"):
+        cascade_carnot.optimise_cascade_carnot_heat_pump_placement(
+            _base_args(n_cond=2, n_evap=2)
+        )
+
+    assert hooks == [revive_idle_cascade_levels]
 
 
 def _solve_cycle(T_cond, Q_cond, T_evap, Q_evap, min_stage_lift):

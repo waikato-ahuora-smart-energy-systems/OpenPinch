@@ -15,6 +15,7 @@ from ._carnot_common import (
     compute_carnot_objective,
     normalise_carnot_stage_counts,
     parse_carnot_state_variables,
+    revive_idle_cascade_levels,
 )
 
 __all__ = [
@@ -49,6 +50,7 @@ def optimise_cascade_carnot_heat_pump_placement(
         x0_ls=x0_ls,
         bnds=bnds,
         args=args,
+        revive=revive_idle_cascade_levels,
     )
 
 
