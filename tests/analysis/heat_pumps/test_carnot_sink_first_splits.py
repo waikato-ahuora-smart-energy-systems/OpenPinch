@@ -50,6 +50,40 @@ def test_a_sink_first_split_of_one_half_is_the_condenser_sink_duty():
     assert duties[-1] == pytest.approx(sink_below)
 
 
+def test_a_refrigerator_is_refined_from_its_point_and_from_all_sink_duty():
+    # From the best point and from every condenser at its sink duty with no
+    # air: the structure of crude_preheat_train's best refrigerator, which
+    # no search of the plain splits found (about 5 % short).
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        refine_with_sink_first_splits,
+    )
+
+    args = _refrigerator()
+    layout = _carnot_layout(args)
+    point = layout.pack(x_cond=[0.3, 0.4], x_evap=[0.5], x_heat_split=[0.2, 0.9])
+    starts = []
+
+    def objective(x):
+        return float(np.sum(np.asarray(x) ** 2))
+
+    def descend(other_objective, start):
+        starts.append(tuple(start))
+        return tuple(start), other_objective(start)
+
+    refined, value = refine_with_sink_first_splits(
+        point, objective(point), args, objective, descend
+    )
+
+    y = sink_first_splits(point, args)
+    all_sink = layout.pack(
+        x_cond=layout.unpack(y)["x_cond"],
+        x_evap=layout.unpack(y)["x_evap"],
+        x_heat_split=[0.5, 0.5],
+    )
+    np.testing.assert_allclose(starts, [y, all_sink])
+    assert value == pytest.approx(objective(refined))
+
+
 @pytest.mark.parametrize("split", [[0.0, 0.0], [0.2, 0.7], [1.0, 0.35], [1.0, 1.0]])
 def test_sink_first_splits_read_back_to_the_same_design(split):
     args = _refrigerator()

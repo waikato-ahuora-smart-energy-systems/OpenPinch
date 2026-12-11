@@ -266,6 +266,43 @@ def splits_from_sink_first(point, args: HeatPumpTargetInputs) -> tuple[float, ..
     )
 
 
+def refine_with_sink_first_splits(
+    point,
+    value: float,
+    args: HeatPumpTargetInputs,
+    objective: Callable[[tuple[float, ...]], float],
+    descend: Callable,
+) -> tuple[tuple[float, ...], float]:
+    """A refrigerator's best point descended again with its splits read sink
+    first (``sink_first_splits``), from the point and from every condenser at
+    its sink duty with no air; the better point, or ``point``.
+
+    A heat pump's condensers have no air in their pools, so it is returned
+    as it is.
+    """
+    if args.is_heat_pumping:
+        return tuple(point), value
+    layout = _carnot_layout(args)
+    start = sink_first_splits(point, args)
+    parts = layout.unpack(start)
+    all_sink = layout.pack(
+        x_cond=parts["x_cond"],
+        x_evap=parts["x_evap"],
+        x_heat_split=np.full(layout.n_heat_split, 0.5),
+    )
+
+    def sink_first_objective(sink_first_point) -> float:
+        return float(objective(splits_from_sink_first(sink_first_point, args)))
+
+    best_point, best_value = tuple(point), float(value)
+    for sink_first_start in (start, all_sink):
+        reached, reached_value = descend(sink_first_objective, sink_first_start)
+        if reached_value < best_value:
+            best_point = splits_from_sink_first(reached, args)
+            best_value = float(reached_value)
+    return best_point, best_value
+
+
 def revive_idle_cascade_levels(
     point: np.ndarray,
     args: HeatPumpTargetInputs,
