@@ -48,6 +48,13 @@ Heat pumps and refrigeration
   ``Five-stream-Ciric-and-Floudas-1989``; no seed finds a worse design and
   the default ``basic_pinch`` target is unchanged.
   ``scripts/benchmark_hpr_search.py`` measures this.
+- A Carnot refrigeration search descends again from its best design with
+  its condenser splits read sink first, and keeps what is better: the
+  condenser at the ambient step reached its process sink duty only near a
+  split of 0, beside a generous air allowance. Over search seeds 0 to 7
+  ``crude_preheat_train`` refrigeration's worst shortfall from the best
+  design found falls from 5.5 % to 1.9 %; no case or seed finds a worse
+  design, and heat pump searches are unchanged.
 
 0.11.0 (2026-12-10)
 -------------------

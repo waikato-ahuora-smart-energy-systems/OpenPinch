@@ -197,6 +197,122 @@ def place_idle_cascade_levels(
     return T[: len(T_cond)], T[len(T_cond) :]
 
 
+def _condenser_sink_pools(
+    point, args: HeatPumpTargetInputs
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each condenser's available duty, the part of it the process sink
+    takes (the rest is air), and the point's heat splits."""
+    state = parse_carnot_state_variables(np.asarray(point, dtype=float), args)
+    available = np.asarray(state.Q_heat_available, dtype=float)
+    sink = get_Q_vals_at_T_hpr_from_bckgrd_profile(
+        state.T_cond, args.T_cold, args.H_cold, is_cond=True
+    )
+    split = np.clip(np.asarray(state.x_heat_split, dtype=float), 0.0, 1.0)
+    return available, np.minimum(np.maximum(sink, 0.0), available), split
+
+
+def sink_first_splits(point, args: HeatPumpTargetInputs) -> tuple[float, ...]:
+    """``point`` with each heat split read sink first.
+
+    A condenser whose pool holds air (a refrigerator's, at the ambient step)
+    gets a split whose first half spans its process sink duty and whose
+    second half the air on top; any other split is unchanged. The same
+    design, so a search can reach a condenser's sink duty across half its
+    coordinate, not near 0 beside thousands of kW of air.
+    """
+    available, sink, split = _condenser_sink_pools(point, args)
+    duty = split * available
+    air = available - sink
+    has_air = air > 0.0
+    safe_sink = np.where(sink > 0.0, sink, 1.0)
+    safe_air = np.where(has_air, air, 1.0)
+    first = np.where(
+        duty <= sink, np.where(sink > 0.0, 0.5 * duty / safe_sink, 0.0), 0.5
+    )
+    sink_first = np.where(duty <= sink, first, 0.5 + 0.5 * (duty - sink) / safe_air)
+    layout = _carnot_layout(args)
+    parts = layout.unpack(point)
+    return tuple(
+        float(value)
+        for value in layout.pack(
+            x_cond=parts["x_cond"],
+            x_evap=parts["x_evap"],
+            x_heat_split=np.where(has_air, sink_first, parts["x_heat_split"]),
+        )
+    )
+
+
+def splits_from_sink_first(point, args: HeatPumpTargetInputs) -> tuple[float, ...]:
+    """The heat splits of a point read sink first (``sink_first_splits``),
+    back to fractions of each condenser's available duty."""
+    layout = _carnot_layout(args)
+    parts = layout.unpack(point)
+    available, sink, _split = _condenser_sink_pools(point, args)
+    sink_first = np.clip(np.asarray(parts["x_heat_split"], dtype=float), 0.0, 1.0)
+    duty = np.where(
+        sink_first <= 0.5,
+        2.0 * sink_first * sink,
+        sink + (2.0 * sink_first - 1.0) * (available - sink),
+    )
+    has_air = available > sink
+    split = np.where(
+        has_air, duty / np.where(has_air, available, 1.0), parts["x_heat_split"]
+    )
+    return tuple(
+        float(value)
+        for value in layout.pack(
+            x_cond=parts["x_cond"], x_evap=parts["x_evap"], x_heat_split=split
+        )
+    )
+
+
+def refine_with_sink_first_splits(
+    point,
+    value: float,
+    args: HeatPumpTargetInputs,
+    objective: Callable[[tuple[float, ...]], float],
+    descend: Callable,
+) -> tuple[tuple[float, ...], float]:
+    """A refrigerator's best point descended again with its splits read sink
+    first (``sink_first_splits``), from the point and from every condenser at
+    its sink duty with no air; the better point, or ``point``.
+
+    A heat pump's condensers have no air in their pools, so it is returned
+    as it is.
+    """
+    if args.is_heat_pumping:
+        return tuple(point), value
+    layout = _carnot_layout(args)
+    start = sink_first_splits(point, args)
+    parts = layout.unpack(start)
+    available, sink, _split = _condenser_sink_pools(point, args)
+    # All its sink duty is half a sink-first split for a condenser with air,
+    # all of a plain one for a condenser without. The condensers without air
+    # are also tried at half their duty: from all of it one seed of
+    # crude_preheat_train refrigeration stayed 5.4 % short, from half 1 %.
+    has_air = available > sink
+    starts = [start]
+    for plain_split in (1.0, 0.5):
+        candidate = layout.pack(
+            x_cond=parts["x_cond"],
+            x_evap=parts["x_evap"],
+            x_heat_split=np.where(has_air, 0.5, plain_split),
+        )
+        if not any(np.array_equal(candidate, other) for other in starts[1:]):
+            starts.append(candidate)
+
+    def sink_first_objective(sink_first_point) -> float:
+        return float(objective(splits_from_sink_first(sink_first_point, args)))
+
+    best_point, best_value = tuple(point), float(value)
+    for sink_first_start in starts:
+        reached, reached_value = descend(sink_first_objective, sink_first_start)
+        if reached_value < best_value:
+            best_point = splits_from_sink_first(reached, args)
+            best_value = float(reached_value)
+    return best_point, best_value
+
+
 def revive_idle_cascade_levels(
     point: np.ndarray,
     args: HeatPumpTargetInputs,
