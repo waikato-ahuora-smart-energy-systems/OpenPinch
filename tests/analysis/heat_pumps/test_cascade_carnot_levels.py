@@ -69,6 +69,30 @@ def test_cascade_carnot_result_reports_the_placed_idle_levels():
     np.testing.assert_allclose(out.T_evap, [84.0, 70.0], atol=1e-9)
 
 
+def test_an_idle_level_is_revived_at_its_placed_level_with_duty():
+    # The heat split gives the hot condenser nothing, so it is idle at
+    # 116 C. Revived, it stays there and may take all the duty it can: a
+    # search stuck with an idle level cannot bring it back, since no single
+    # coordinate both moves it and gives it duty.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        _carnot_layout,
+        parse_carnot_state_variables,
+        revive_idle_cascade_levels,
+    )
+
+    args = _base_args(n_cond=2, n_evap=2, min_stage_lift=5.0)
+    x = np.array([0.1, 0.1, 0.3, 0.2, 0.0, 1.0])
+
+    revived = revive_idle_cascade_levels(x, args, _compute_cascade_carnot_cycle_obj)
+
+    state = parse_carnot_state_variables(np.asarray(revived), args)
+    np.testing.assert_allclose(state.T_cond, [116.0, 111.0], atol=1e-9)
+    np.testing.assert_allclose(state.T_evap, [84.0, 70.0], atol=1e-9)
+    np.testing.assert_array_equal(
+        _carnot_layout(args).unpack(np.asarray(revived))["x_heat_split"], [1.0, 1.0]
+    )
+
+
 def _solve_cycle(T_cond, Q_cond, T_evap, Q_evap, min_stage_lift):
     cycle = CascadeCarnotCycle()
     cycle.solve(
