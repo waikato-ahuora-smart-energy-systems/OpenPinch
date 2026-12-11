@@ -94,6 +94,37 @@ def test_an_idle_level_is_revived_at_its_placed_level_with_duty():
     )
 
 
+def test_an_idle_level_is_revived_at_each_corner_of_its_profile():
+    # An idle level placed in a flat stretch of its profile gets no heat
+    # there: four pulp_mill seeds stopped with an evaporator idle between
+    # 99.7 and 83.5 C. It is also offered at each corner of the background
+    # profile and midway between corners, the other levels kept and every
+    # condenser given all its available duty.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        _carnot_layout,
+        parse_carnot_state_variables,
+        revive_at_profile_corners,
+    )
+
+    args = _base_args(n_cond=2, n_evap=2, min_stage_lift=5.0)
+    x = np.array([0.1, 0.1, 0.3, 0.2, 0.0, 1.0])
+
+    starts = revive_at_profile_corners(x, args, _compute_cascade_carnot_cycle_obj)
+
+    states = [parse_carnot_state_variables(np.asarray(s), args) for s in starts]
+    np.testing.assert_allclose(
+        sorted(tuple(state.T_cond) for state in states),
+        [(111.0, 30.0), (111.0, 55.0), (111.0, 80.0), (111.0, 105.0), (130.0, 111.0)],
+        atol=1e-9,
+    )
+    for state in states:
+        np.testing.assert_allclose(state.T_evap, [84.0, 70.0], atol=1e-9)
+    for start in starts:
+        np.testing.assert_array_equal(
+            _carnot_layout(args).unpack(np.asarray(start))["x_heat_split"], [1.0, 1.0]
+        )
+
+
 def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
     # With seed 1 the default search on Four-stream-Yee-and-Grossmann-1990-1
     # stopped on one condenser of three and missed the best design by 13 %.

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import combinations
 from typing import Any
 
 import numpy as np
@@ -333,26 +334,80 @@ def revive_idle_cascade_levels(
     )
     if not result.success:
         return None
+    idle_cond, idle_evap = _idle_levels(result)
+    if not (idle_cond.any() or idle_evap.any()):
+        return None
+    split = np.array(_carnot_layout(args).unpack(point)["x_heat_split"], dtype=float)
+    split[idle_cond] = 1.0
+    return _pack_levels(args, result.T_cond, result.T_evap, split)
+
+
+def revive_at_profile_corners(
+    point: np.ndarray,
+    args: HeatPumpTargetInputs,
+    objective: Callable[..., HPRBackendResult],
+) -> list[tuple[float, ...]]:
+    """Starts with the point's idle levels at corners of their profiles.
+
+    An idle level revived where it was placed (``revive_idle_cascade_levels``)
+    gets no heat if that is a flat stretch of its background profile. Each
+    start puts the idle levels at one set of the profile's corners and
+    midpoints between them (condensers on the sink profile, evaporators on
+    the source profile), keeps the active levels and gives every condenser
+    its whole available duty. Empty when no level is idle or the point has
+    no design.
+    """
+    result = objective(
+        np.asarray(point, dtype=float), args, artifact_mode=HPREvaluationMode.SEARCH
+    )
+    if not result.success:
+        return []
+    idle_cond, idle_evap = _idle_levels(result)
+    if not (idle_cond.any() or idle_evap.any()):
+        return []
+    layout = _carnot_layout(args)
+    split = np.ones(len(layout.unpack(point)["x_heat_split"]))
+    starts = []
+    for T_idle_cond in combinations(_corners(args.T_cold), int(idle_cond.sum())):
+        for T_idle_evap in combinations(_corners(args.T_hot), int(idle_evap.sum())):
+            T_cond = np.asarray(result.T_cond, dtype=float).copy()
+            T_evap = np.asarray(result.T_evap, dtype=float).copy()
+            T_cond[idle_cond] = T_idle_cond
+            T_evap[idle_evap] = T_idle_evap
+            starts.append(
+                _pack_levels(args, np.sort(T_cond)[::-1], np.sort(T_evap)[::-1], split)
+            )
+    return starts
+
+
+def _corners(T) -> np.ndarray:
+    """A background profile's temperatures and the midpoints between them."""
+    T = np.unique(np.asarray(T, dtype=float))
+    return np.unique(np.concatenate((T, (T[1:] + T[:-1]) / 2.0)))
+
+
+def _idle_levels(result: HPRBackendResult) -> tuple[np.ndarray, np.ndarray]:
+    """Which condensers and evaporators of a design are idle."""
     Q_cond = np.asarray(result.Q_cond, dtype=float) + np.asarray(
         0.0 if result.Q_cond_he is None else result.Q_cond_he, dtype=float
     )
     Q_evap = np.asarray(result.Q_evap, dtype=float) + np.asarray(
         0.0 if result.Q_evap_he is None else result.Q_evap_he, dtype=float
     )
-    idle_cond = ~_active_levels(Q_cond)
-    if not (idle_cond.any() or not _active_levels(Q_evap).all()):
-        return None
-    layout = _carnot_layout(args)
-    split = np.array(layout.unpack(point)["x_heat_split"], dtype=float)
-    split[idle_cond] = 1.0
+    return ~_active_levels(Q_cond), ~_active_levels(Q_evap)
+
+
+def _pack_levels(
+    args: HeatPumpTargetInputs, T_cond, T_evap, split
+) -> tuple[float, ...]:
+    """A point with levels at ``T_cond`` and ``T_evap`` (each hottest first)
+    and heat splits ``split``."""
     return tuple(
         float(value)
-        for value in layout.pack(
+        for value in _carnot_layout(args).pack(
             x_cond=np.clip(
                 map_T_arr_to_x_arr(
-                    np.asarray(result.T_cond, dtype=float),
-                    args.T_cold[0],
-                    args.T_cold[-1],
+                    np.asarray(T_cond, dtype=float), args.T_cold[0], args.T_cold[-1]
                 ),
                 0.0,
                 1.0,
@@ -360,7 +415,7 @@ def revive_idle_cascade_levels(
             # Evaporator levels are encoded from the coldest up.
             x_evap=np.clip(
                 map_T_arr_to_x_arr(
-                    np.asarray(result.T_evap, dtype=float)[::-1],
+                    np.asarray(T_evap, dtype=float)[::-1],
                     args.T_hot[-1],
                     args.T_hot[0],
                 ),
