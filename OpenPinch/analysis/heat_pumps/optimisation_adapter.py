@@ -826,6 +826,12 @@ def run_hpr_candidate_search(
                 )
                 if refined_value < value:
                     point, value = tuple(refined), float(refined_value)
+            # Levels held at a profile corner by the minimum stage lift lie
+            # in a kinked valley: the sweep moves one coordinate and SLSQP
+            # stalls on the kink. Nelder-Mead follows it.
+            point, value = _nelder_mead_polish(
+                cached_scalar, point, value, problem.bounds, budget
+            )
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
@@ -902,6 +908,39 @@ def _sweep_and_polish(
             )
             value = float(objective(point))
     return point, value
+
+
+NELDER_MEAD_EVALUATIONS = 1_000
+
+
+def _nelder_mead_polish(
+    cached_scalar: _CachedHPRScalarObjective,
+    point: tuple[float, ...],
+    value: float,
+    bounds,
+    budget: HPRSearchBudget,
+) -> tuple[tuple[float, ...], float]:
+    """Descend ``point`` with Nelder-Mead and, if that is better, sweep and
+    polish what it reaches; the result is kept only if better."""
+    result = minimize(
+        cached_scalar,
+        np.asarray(point, dtype=float),
+        method="Nelder-Mead",
+        bounds=bounds,
+        options={
+            "maxfev": NELDER_MEAD_EVALUATIONS,
+            "xatol": 1e-7,
+            "fatol": 1e-10,
+            "adaptive": True,
+        },
+    )
+    reached = tuple(
+        float(np.clip(x, lower, upper)) for x, (lower, upper) in zip(result.x, bounds)
+    )
+    reached_value = float(cached_scalar(reached))
+    if not reached_value < value:
+        return point, value
+    return _sweep_and_polish(cached_scalar, reached, reached_value, bounds, budget)
 
 
 def search_exhausted(candidates) -> bool:

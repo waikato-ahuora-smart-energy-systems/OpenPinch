@@ -305,6 +305,32 @@ def test_a_carnot_search_refines_its_best_point_in_other_coordinates():
     assert candidates[0].objective == pytest.approx(0.0, abs=1e-8)
 
 
+def test_a_carnot_search_follows_a_kinked_valley_to_its_least():
+    # On basic_pinch the levels sit where a profile corner and the minimum
+    # stage lift meet: a kinked valley no coordinate sweep or SLSQP polish
+    # follows, so one seed stopped 0.6 % short. A Nelder-Mead polish from the
+    # best point moves along it.
+    def valley(point, _args, debug=False) -> HPRBackendResult:
+        x, y = (float(value) for value in point)
+        return _result(abs(x - y) + 0.1 * abs(x + y - 1.0))
+
+    def stops_in_the_valley(*_args, **_kwargs):
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=0.06, point=(0.2, 0.2)),),
+        )
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=valley,
+        initial_points=None,
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        args=_base_args(bb_minimiser="rbf_surrogate"),
+        optimiser=stops_in_the_valley,
+    )
+
+    assert candidates[0].objective < 1e-4
+
+
 def test_a_carnot_search_reports_its_sweep_as_one_step():
     # A sweep tries a hundred values per coordinate: reported as a step of
     # its own, not as a run of the search repeated at every value.
