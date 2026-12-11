@@ -675,7 +675,8 @@ def run_hpr_candidate_search(
     """Return ranked backend and warm-start candidates for an HPR objective.
 
     ``revive(point, args, objective)``, for a Carnot search, gives a point to
-    descend again from after the final sweep, or ``None``. ``refine(point,
+    descend again from after the final sweep, several points (the best is
+    descended), or ``None``. ``refine(point,
     value, args, objective, descend)`` then returns a point and its
     objective, kept if better; ``descend(other_objective, start)`` sweeps and
     polishes ``other_objective`` from ``start`` within the search's budget.
@@ -795,7 +796,7 @@ def run_hpr_candidate_search(
             # (``revive``): it is descended again from the point with them
             # given duty, while that finds a better design.
             for _revival in range(SWEEP_ROUNDS if revive is not None else 0):
-                start = revive(point, args, objective)
+                start = _best_revival(cached_scalar, revive(point, args, objective))
                 if start is None:
                     break
                 revived, revived_value = _sweep_and_polish(
@@ -908,6 +909,21 @@ def _sweep_and_polish(
             )
             value = float(objective(point))
     return point, value
+
+
+def _best_revival(
+    cached_scalar: _CachedHPRScalarObjective, starts
+) -> tuple[float, ...] | None:
+    """The best of what a revival hook gives: one point, several, or none."""
+    if starts is None:
+        return None
+    points = np.atleast_2d(np.asarray(starts, dtype=float))
+    if not points.size:
+        return None
+    return min(
+        (tuple(float(value) for value in point) for point in points),
+        key=cached_scalar,
+    )
 
 
 NELDER_MEAD_EVALUATIONS = 1_000
