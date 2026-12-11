@@ -40,6 +40,13 @@ def _config_fixture() -> dict:
     return json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 
 
+def test_the_heat_pump_search_defaults_to_five_restarts():
+    # With idle levels revived, five restarts missed the best design found
+    # by no more than ten did on any of seven sample cases and eight seeds,
+    # at some 40 % less time (scripts/benchmark_hpr_search.py, #742).
+    assert Configuration().hpr.max_multistart == 5
+
+
 def test_configuration_parses_refrigerant_list_option():
     cfg = Configuration(options={"HPR_REFRIGERANTS": ["water", "ammonia", "co2"]})
     assert cfg.hpr.refrigerants == ["water", "ammonia", "co2"]

@@ -897,6 +897,10 @@ def _utility_heat_pump_rows(problem: PinchProblem) -> list[tuple]:
         is_utility_heat_pump=True,
         include_subzones=True,
         period_id="summer",
+        # Ten restarts, as when the default was ten: at five, these short
+        # searches find no heat pump worth having in the shared design, and
+        # the rows compared are the targets', not the search's.
+        maximum_restarts=10,
         maximum_iterations=5,
         maximum_evaluations=200,
     )
