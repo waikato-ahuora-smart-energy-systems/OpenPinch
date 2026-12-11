@@ -795,12 +795,31 @@ def run_hpr_candidate_search(
             point, value = _sweep_and_polish(
                 cached_scalar, point, value, problem.bounds, budget
             )
+
             # A design that stops with idle levels cannot use them again
             # (``revive``): it is descended again from the point with them
-            # given duty, while that finds a better design; each hook in turn.
-            revivals = () if revive is None else revive
-            for hook in (revivals,) if callable(revivals) else revivals:
-                for _revival in range(SWEEP_ROUNDS):
+            # given duty, while that finds a better design. Then a descent in
+            # other coordinates (``refine``), with this search's sweep, polish
+            # and budget. Each revival hook in turn, each followed by the
+            # refine: the search first takes the steps it takes with the
+            # first hook alone, and every later step keeps only what is
+            # better.
+            def descend(other_objective, start):
+                return _sweep_and_polish(
+                    cached_scalar,
+                    tuple(start),
+                    float(other_objective(tuple(start))),
+                    problem.bounds,
+                    budget,
+                    objective=other_objective,
+                )
+
+            if revive is None:
+                revivals = ()
+            else:
+                revivals = (revive,) if callable(revive) else tuple(revive)
+            for hook in revivals or (None,):
+                for _revival in range(SWEEP_ROUNDS if hook is not None else 0):
                     start = _best_revival(cached_scalar, hook(point, args, objective))
                     if start is None:
                         break
@@ -814,24 +833,12 @@ def run_hpr_candidate_search(
                     if not revived_value < value:
                         break
                     point, value = revived, revived_value
-            if refine is not None:
-                # A descent in other coordinates (``refine``), with this
-                # search's sweep, polish and budget.
-                def descend(other_objective, start):
-                    return _sweep_and_polish(
-                        cached_scalar,
-                        tuple(start),
-                        float(other_objective(tuple(start))),
-                        problem.bounds,
-                        budget,
-                        objective=other_objective,
+                if refine is not None:
+                    refined, refined_value = refine(
+                        point, value, args, cached_scalar, descend
                     )
-
-                refined, refined_value = refine(
-                    point, value, args, cached_scalar, descend
-                )
-                if refined_value < value:
-                    point, value = tuple(refined), float(refined_value)
+                    if refined_value < value:
+                        point, value = tuple(refined), float(refined_value)
             # Levels held at a profile corner by the minimum stage lift lie
             # in a kinked valley: the sweep moves one coordinate and SLSQP
             # stalls on the kink. Nelder-Mead follows it.

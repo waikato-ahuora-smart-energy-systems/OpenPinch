@@ -372,6 +372,43 @@ def test_a_carnot_search_refines_its_best_point_in_other_coordinates():
     assert candidates[0].objective == pytest.approx(0.0, abs=1e-8)
 
 
+def test_a_carnot_search_refines_after_each_of_its_revival_hooks():
+    # Refined only after both revivals, one crude_preheat_train refrigeration
+    # seed ended 0.8 % worse than with the first revival alone: the refine
+    # started elsewhere. Refined after each hook, the search first takes the
+    # steps it took with one hook, and later steps only keep what is better.
+    events = []
+
+    def stops_at_one_fifth(*_args, **_kwargs):
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=0.2, point=(0.2,)),),
+        )
+
+    def hook(name):
+        def revive(_point, _args, _objective):
+            events.append(name)
+            return None
+
+        return revive
+
+    def refine(point, value, _args, _objective, _descend):
+        events.append("refine")
+        return tuple(point), value
+
+    adapter.run_hpr_candidate_search(
+        objective=lambda x, _args, debug=False: _result(float(x[0])),
+        initial_points=None,
+        bounds=[(0.0, 1.0)],
+        args=_base_args(bb_minimiser="rbf_surrogate"),
+        optimiser=stops_at_one_fifth,
+        revive=(hook("first"), hook("second")),
+        refine=refine,
+    )
+
+    assert events == ["first", "refine", "second", "refine"]
+
+
 def test_a_carnot_search_follows_a_kinked_valley_to_its_least():
     # On basic_pinch the levels sit where a profile corner and the minimum
     # stage lift meet: a kinked valley no coordinate sweep or SLSQP polish
