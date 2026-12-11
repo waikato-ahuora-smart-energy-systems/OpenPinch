@@ -31,6 +31,15 @@ Heat pumps and refrigeration
   once per fluid. The default ``vapour_compression_heat_pump()`` on
   ``basic_pinch`` with heat at the electricity price takes 48 s (92 s before
   this change); results are unchanged.
+- A cascade Carnot search that stops with idle levels descends again from
+  its best design with them given duty, and keeps what is better. Over
+  search seeds 0 to 7 the default search's worst shortfall from the best
+  design found falls from 13.1 % to 0.02 % on
+  ``Four-stream-Yee-and-Grossmann-1990-1``, from 5.5 % to 0.7 % on
+  ``basic_pinch`` and from 2.1 % to 0.13 % on
+  ``Five-stream-Ciric-and-Floudas-1989``; no seed finds a worse design and
+  the default ``basic_pinch`` target is unchanged.
+  ``scripts/benchmark_hpr_search.py`` measures this.
 
 0.11.0 (2026-12-10)
 -------------------

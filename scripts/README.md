@@ -73,6 +73,7 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   benchmark writing incremental JSON. `--hens-case` takes an OpenHENS fixture, a packaged sample
   case (for example `pulp_mill.json`, the large manual case) or a path; `--baseline-json`
   compares acceptance metrics with an earlier run's JSON.
+- `benchmark_hpr_search.py` (`benchmark_hpr_search.py`): `run_case`, `summarise`, `CASES`; runs the default Carnot heat pump or refrigeration search on seven sample cases and duties under `HPR_SEARCH_SEED` 0 to `--seeds`-1 (default 8), at `--restarts` (default the search's own), on `--workers` processes, writes one JSON line per run to `--out` and prints each case's worst gap to the best objective seen (in this run and any `--reference` files) and its mean time. Non-gating; it takes minutes.
 - `benchmark_nine_stream.py` (`benchmark_nine_stream.py`): `compare_to_expected`; the live-solver
   nine-stream OpenHENS run with eight workers, checked against the expected values. Can take
   hours, no CI use.
@@ -124,6 +125,7 @@ OpenHENS migration and benchmarks (manual, not run in CI)
 - Subprocesses: `build_dist.py` (`python -m build` or `uv run`), `build_docs.py` (sphinx),
   `format_repo.py`, `update_toolchain.py` (uv), `artifact_install_smoke.py` (`python -m OpenPinch
   notebook --help`; with `--surface tespy` it temporarily replaces `cascade.solve_hpr_placement` and runs a real TESPy target and map build), `optional_install_smoke.py` (calls `OpenPinch.__main__.main` in process and imports optional modules), `ci_local.sh` (uv, pytest, coverage, docker, git).
+- `benchmark_hpr_search.py` starts `--workers` processes and writes `--out` (JSON lines) [benchmark_hpr_search.py:main].
 - `build_dist.py` deletes stale `openpinch-*` wheels, sdists and attestation files in the output
   directory before building [build_dist.py:_clean_output_dir].
 - `ci_local.sh` creates `reports/`; its `build` lane removes and recreates `dist/` [ci_local.sh:lane_build]; it syncs the uv environment;
