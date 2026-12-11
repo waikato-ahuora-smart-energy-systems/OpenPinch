@@ -659,8 +659,13 @@ def run_hpr_candidate_search(
     bounds: Sequence[Sequence[float]],
     args: HPRTargetInputs,
     optimiser: OptimisationRunner = run_multistart_minimisation,
+    revive: Callable[..., tuple[float, ...] | None] | None = None,
 ) -> tuple[OptimisationCandidate, ...]:
-    """Return ranked backend and warm-start candidates for an HPR objective."""
+    """Return ranked backend and warm-start candidates for an HPR objective.
+
+    ``revive(point, args, objective)``, for a Carnot search, gives a point to
+    descend again from after the final sweep, or ``None``.
+    """
     starts = normalise_initial_points(initial_points)
     bound_array = np.asarray(bounds, dtype=float)
     if (
@@ -769,28 +774,26 @@ def run_hpr_candidate_search(
             # One step of its own, not a run reported at every value tried.
             cached_scalar.runs_done = None
             cached_scalar.report("sweep", 0, 1, "sweeps")
-            for _pass in range(SWEEP_ROUNDS):
-                swept, swept_value = sweep_coordinates(
-                    cached_scalar, point, problem.bounds, rounds=1
-                )
-                if not swept_value < value:
+            point, value = _sweep_and_polish(
+                cached_scalar, point, value, problem.bounds, budget
+            )
+            # A design that stops with idle levels cannot use them again
+            # (``revive``): it is descended again from the point with them
+            # given duty, while that finds a better design.
+            for _revival in range(SWEEP_ROUNDS if revive is not None else 0):
+                start = revive(point, args, objective)
+                if start is None:
                     break
-                point, value = swept, swept_value
-                if not _can_finish_gradient(cached_scalar, budget, point):
-                    break
-                polished = minimize(
+                revived, revived_value = _sweep_and_polish(
                     cached_scalar,
-                    point,
-                    method="SLSQP",
-                    bounds=problem.bounds,
-                    options={"maxiter": budget.maximum_iterations},
+                    start,
+                    float(cached_scalar(start)),
+                    problem.bounds,
+                    budget,
                 )
-                if float(polished.fun) < value:
-                    point = tuple(
-                        float(np.clip(x, lower, upper))
-                        for x, (lower, upper) in zip(polished.x, problem.bounds)
-                    )
-                    value = float(cached_scalar(point))
+                if not revived_value < value:
+                    break
+                point, value = revived, revived_value
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
@@ -829,6 +832,38 @@ def run_hpr_candidate_search(
         diagnostics,
         sorted(cached_scalar.designs.items(), key=lambda item: item[1]),
     )
+
+
+def _sweep_and_polish(
+    cached_scalar: _CachedHPRScalarObjective,
+    point: tuple[float, ...],
+    value: float,
+    bounds,
+    budget: HPRSearchBudget,
+) -> tuple[tuple[float, ...], float]:
+    """Sweep ``point`` one coordinate at a time and polish what the sweep
+    reaches with SLSQP, in turn, until a sweep finds nothing better."""
+    for _pass in range(SWEEP_ROUNDS):
+        swept, swept_value = sweep_coordinates(cached_scalar, point, bounds, rounds=1)
+        if not swept_value < value:
+            break
+        point, value = swept, swept_value
+        if not _can_finish_gradient(cached_scalar, budget, point):
+            break
+        polished = minimize(
+            cached_scalar,
+            point,
+            method="SLSQP",
+            bounds=bounds,
+            options={"maxiter": budget.maximum_iterations},
+        )
+        if float(polished.fun) < value:
+            point = tuple(
+                float(np.clip(x, lower, upper))
+                for x, (lower, upper) in zip(polished.x, bounds)
+            )
+            value = float(cached_scalar(point))
+    return point, value
 
 
 def search_exhausted(candidates) -> bool:

@@ -235,6 +235,39 @@ def test_a_carnot_search_sweeps_again_from_each_polished_point(monkeypatch):
     assert starts == [(0.2,), (0.6,)]
 
 
+def test_a_carnot_search_descends_again_from_its_revived_best_point():
+    # A design with an idle level is flat in that level's temperature and in
+    # its duty alike, so neither a sweep nor a polish brings the level back:
+    # the deeper basin needs both moved at once. The search descends again
+    # from the point its revival hook gives, and keeps what is better.
+    def joint_basin(point, _args, debug=False) -> HPRBackendResult:
+        x, y = (float(value) for value in point)
+        if x > 0.8 and y > 0.8:
+            return _result((x - 0.9) ** 2 + (y - 0.9) ** 2)
+        return _result(0.05)
+
+    def stops_on_the_plateau(*_args, **_kwargs):
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=0.05, point=(0.2, 0.2)),),
+        )
+
+    def revive(point, _args, _objective):
+        return None if min(point) > 0.8 else (0.85, 0.85)
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=joint_basin,
+        initial_points=None,
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        args=_base_args(bb_minimiser="rbf_surrogate"),
+        optimiser=stops_on_the_plateau,
+        revive=revive,
+    )
+
+    assert candidates[0].point == pytest.approx((0.9, 0.9), abs=1e-4)
+    assert candidates[0].objective == pytest.approx(0.0, abs=1e-8)
+
+
 def test_a_carnot_search_reports_its_sweep_as_one_step():
     # A sweep tries a hundred values per coordinate: reported as a step of
     # its own, not as a run of the search repeated at every value.
