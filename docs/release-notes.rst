@@ -7,6 +7,14 @@ Unreleased
 Heat pumps and refrigeration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Changed default: a heat pump or refrigeration search makes 5 restarts
+  (``HPR_MAX_MULTISTART``, was 10). With idle levels revived, 5 restarts
+  missed the best design found by no more than 10 did on seven sample cases
+  over search seeds 0 to 7. The default ``carnot_heat_pump()`` on
+  ``basic_pinch`` takes 10 s, not 18 s, and the default
+  ``vapour_compression_heat_pump()`` with heat at the electricity price
+  25 s, not 49 s, with the same results. Other cases' default targets can
+  change.
 - Carnot heat pump and refrigeration targets are about 2.7 times faster,
   with the same results. The default ``carnot_heat_pump()`` on
   ``basic_pinch`` takes 35 s, not 94 s, and the default
