@@ -249,17 +249,23 @@ def solve_hpr_placement(
     *,
     candidate_search: HPRCandidateSearch | None = None,
     revive: Callable[..., tuple[float, ...] | None] | None = None,
+    refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
 ) -> HPRBackendResult:
     """Optimise one HPR case and translate the first successful candidate.
 
-    ``revive`` goes to the search (``run_hpr_candidate_search``)."""
+    ``revive`` and ``refine`` go to the search (``run_hpr_candidate_search``)."""
     search = run_hpr_candidate_search if candidate_search is None else candidate_search
+    hooks = {
+        name: hook
+        for name, hook in (("revive", revive), ("refine", refine))
+        if hook is not None
+    }
     candidates = search(
         objective=f_obj,
         initial_points=x0_ls,
         bounds=bnds,
         args=args,
-        **({} if revive is None else {"revive": revive}),
+        **hooks,
     )
     if not candidates:
         raise_hpr_targeting_error(

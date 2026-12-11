@@ -119,6 +119,32 @@ def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
     assert hooks == [revive_idle_cascade_levels]
 
 
+def test_the_cascade_carnot_search_refines_with_sink_first_splits(monkeypatch):
+    # A refrigerator's condenser at the ambient step reaches its sink duty
+    # only near a split of 0: crude_preheat_train refrigeration stopped
+    # about 5 % short of its best design at every seed.
+    import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
+    from OpenPinch.analysis.heat_pumps.targeting import cascade_carnot
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        refine_with_sink_first_splits,
+    )
+
+    hooks = []
+
+    def recording(**kwargs):
+        hooks.append(kwargs.get("refine"))
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(adapter, "run_hpr_candidate_search", recording)
+
+    with pytest.raises(RuntimeError, match="stop"):
+        cascade_carnot.optimise_cascade_carnot_heat_pump_placement(
+            _base_args(n_cond=2, n_evap=2)
+        )
+
+    assert hooks == [refine_with_sink_first_splits]
+
+
 def _solve_cycle(T_cond, Q_cond, T_evap, Q_evap, min_stage_lift):
     cycle = CascadeCarnotCycle()
     cycle.solve(
