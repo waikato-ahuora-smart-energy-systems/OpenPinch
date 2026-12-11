@@ -55,6 +55,12 @@ Heat pumps and refrigeration
   ``crude_preheat_train`` refrigeration's worst shortfall from the best
   design found falls from 5.5 % to 1.9 %; no case or seed finds a worse
   design, and heat pump searches are unchanged.
+- A heat pump or refrigeration design whose cascade has a point within
+  2.5e-4 K of an air or cooling water level is no longer charged as if
+  cooling water took heat it cannot take. On ``chocolate_factory`` one
+  evaporator temperature scored a heat pump 9 % cheaper than it is; the
+  default searches never stopped on such a point, so their results are
+  unchanged.
 
 0.11.0 (2026-12-10)
 -------------------

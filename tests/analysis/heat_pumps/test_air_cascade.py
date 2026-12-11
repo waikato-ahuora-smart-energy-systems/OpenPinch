@@ -251,6 +251,26 @@ def test_disabled_air_takes_nothing_and_leaves_cooling_water_in_place():
     assert out.Q_ext_top == pytest.approx(0.0)
 
 
+def test_a_cascade_point_near_an_air_level_does_not_move_heat_to_cooling_water():
+    # chocolate_factory's evaporator cascade with the evaporator step ending
+    # 0.000233 K and 0.000281 K above the 25 C air sink. A level within
+    # np.isclose's default tolerance (2.5e-4 K at 25 C) was not added to the
+    # grid, and cooling water took 621 kW it cannot take: a design 9 % too
+    # cheap, at one evaporator temperature only.
+    def duties(step_bottom):
+        T = np.array([29.0, step_bottom + 0.01, step_bottom, 23.0, 20.0, 19.0, 18.0])
+        H = np.array([0.0, 1239.56, 914.89, 1536.33, 2499.77, 2820.96, 3073.91])
+        return cascade_with_air(
+            T, H, T_air_source=1.0, T_air_sink=25.0, T_cooling_water=26.0
+        )
+
+    near, farther = duties(25.000233), duties(25.000281)
+
+    assert near.Q_cooling_water == pytest.approx(farther.Q_cooling_water, abs=0.1)
+    assert near.Q_air_sink == pytest.approx(farther.Q_air_sink, abs=0.1)
+    assert near.Q_ext_bottom == pytest.approx(farther.Q_ext_bottom, abs=0.1)
+
+
 @pytest.mark.parametrize("as_view", [False, True])
 def test_air_duties_build_no_problem_table(monkeypatch, as_view):
     # A search reads air duties from tens of thousands of cascades; building
