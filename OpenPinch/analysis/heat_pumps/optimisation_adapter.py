@@ -60,6 +60,8 @@ HPRObjective = Callable[..., HPRBackendResult]
 HPRTargetInputs = HeatPumpTargetInputs | MultiPeriodHPRTargetInputs
 HPRCandidateSearch = Callable[..., tuple[OptimisationCandidate, ...]]
 OptimisationRunner = Callable[..., OptimisationResult]
+# A revival hook gives one point, several points or ``None``.
+HPRRevival = Callable[..., tuple[float, ...] | Sequence[tuple[float, ...]] | None]
 
 _FAILED_CANDIDATE_OBJECTIVE = 1e30
 
@@ -248,7 +250,7 @@ def solve_hpr_placement(
     args: HeatPumpTargetInputs,
     *,
     candidate_search: HPRCandidateSearch | None = None,
-    revive: Callable[..., tuple[float, ...] | None] | None = None,
+    revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
 ) -> HPRBackendResult:
     """Optimise one HPR case and translate the first successful candidate.
@@ -669,14 +671,15 @@ def run_hpr_candidate_search(
     bounds: Sequence[Sequence[float]],
     args: HPRTargetInputs,
     optimiser: OptimisationRunner = run_multistart_minimisation,
-    revive: Callable[..., tuple[float, ...] | None] | None = None,
+    revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
 ) -> tuple[OptimisationCandidate, ...]:
     """Return ranked backend and warm-start candidates for an HPR objective.
 
     ``revive(point, args, objective)``, for a Carnot search, gives a point to
     descend again from after the final sweep, several points (the best is
-    descended), or ``None``. ``refine(point,
+    descended), or ``None``; ``revive`` may also be several hooks, tried in
+    turn. ``refine(point,
     value, args, objective, descend)`` then returns a point and its
     objective, kept if better; ``descend(other_objective, start)`` sweeps and
     polishes ``other_objective`` from ``start`` within the search's budget.
@@ -794,21 +797,23 @@ def run_hpr_candidate_search(
             )
             # A design that stops with idle levels cannot use them again
             # (``revive``): it is descended again from the point with them
-            # given duty, while that finds a better design.
-            for _revival in range(SWEEP_ROUNDS if revive is not None else 0):
-                start = _best_revival(cached_scalar, revive(point, args, objective))
-                if start is None:
-                    break
-                revived, revived_value = _sweep_and_polish(
-                    cached_scalar,
-                    start,
-                    float(cached_scalar(start)),
-                    problem.bounds,
-                    budget,
-                )
-                if not revived_value < value:
-                    break
-                point, value = revived, revived_value
+            # given duty, while that finds a better design; each hook in turn.
+            revivals = () if revive is None else revive
+            for hook in (revivals,) if callable(revivals) else revivals:
+                for _revival in range(SWEEP_ROUNDS):
+                    start = _best_revival(cached_scalar, hook(point, args, objective))
+                    if start is None:
+                        break
+                    revived, revived_value = _sweep_and_polish(
+                        cached_scalar,
+                        start,
+                        float(cached_scalar(start)),
+                        problem.bounds,
+                        budget,
+                    )
+                    if not revived_value < value:
+                        break
+                    point, value = revived, revived_value
             if refine is not None:
                 # A descent in other coordinates (``refine``), with this
                 # search's sweep, polish and budget.

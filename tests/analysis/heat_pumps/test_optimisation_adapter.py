@@ -300,6 +300,41 @@ def test_a_carnot_search_descends_from_the_best_of_several_revived_points():
     assert candidates[0].objective == pytest.approx(0.0, abs=1e-8)
 
 
+def test_a_carnot_search_revives_with_each_of_its_revival_hooks_in_turn():
+    # Idle levels are revived where they were placed and at the corners of
+    # their profiles: each hook is tried, in turn, once the one before it
+    # finds nothing better.
+    def joint_basin(point, _args, debug=False) -> HPRBackendResult:
+        x, y = (float(value) for value in point)
+        if x > 0.8 and y > 0.8:
+            return _result((x - 0.9) ** 2 + (y - 0.9) ** 2)
+        return _result(0.05)
+
+    def stops_on_the_plateau(*_args, **_kwargs):
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=0.05, point=(0.2, 0.2)),),
+        )
+
+    def finds_nothing(_point, _args, _objective):
+        return None
+
+    def revive(point, _args, _objective):
+        return None if min(point) > 0.8 else (0.85, 0.85)
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=joint_basin,
+        initial_points=None,
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        args=_base_args(bb_minimiser="rbf_surrogate"),
+        optimiser=stops_on_the_plateau,
+        revive=(finds_nothing, revive),
+    )
+
+    assert candidates[0].point == pytest.approx((0.9, 0.9), abs=1e-4)
+    assert candidates[0].objective == pytest.approx(0.0, abs=1e-8)
+
+
 def test_a_carnot_search_refines_its_best_point_in_other_coordinates():
     # A refrigerator's condenser split reaches its sink duty only in a
     # narrow window: the search descends again in coordinates that widen it
