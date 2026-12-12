@@ -120,6 +120,10 @@ def _cascade_vapour_compression_setup(period_cases, selected_case, *, preflight=
             num_stages,
             case.args,
         )
+        # One installed machine runs every period, so its stages keep these
+        # fluids, one per stage, rather than each period choosing its own
+        # (``stage_refrigerants``).
+        case.args.do_refrigerant_sort = False
     x0_ls, bounds = _get_cascade_hp_opt_setup(
         initial_result,
         selected_case.args,
