@@ -121,8 +121,10 @@ def test_a_warm_start_is_fitted_to_the_fluids_its_stages_would_run_on():
 
 # The review's case priced heat at the electricity price. At the case's own
 # heat price (0.3 of electricity, the default since 2026-12-03) the baseline
-# is 207,500 $/y and no water and ammonia cascade beats it: six polished
-# searches all ended with no heat pump.
+# is 207,500 $/y; with fluids given by stage position alone no water and
+# ammonia cascade beat it, and since each stage may take a listed fluid that
+# can work there (2026-12-12) the default call finds 200,320 $/y at seed 0.
+# Here that change took the default call from 567,444 to 286,222 $/y.
 _REVIEW_PRICES = {"COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0}
 # 750 kW of heat at the electricity price and 1,000 kW of cooling water.
 _NO_HEAT_PUMP_COST = 643_250.0
