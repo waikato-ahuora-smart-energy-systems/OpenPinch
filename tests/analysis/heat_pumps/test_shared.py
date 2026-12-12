@@ -219,6 +219,18 @@ def test_a_stage_chooses_from_every_listed_fluid_not_only_the_positional_ones():
     assert fluids == ["Ammonia"]
 
 
+def test_an_evaporator_is_floored_where_any_listed_fluid_can_still_evaporate():
+    # Floored at the positional water's minimum, a -10 C refrigeration
+    # evaporator rose to 0.01 C though ammonia, also listed, works there
+    # (review of #748).
+    args = _stage_fluid_args(["Water"])
+    args.refrigerant_candidates = ["Water", "Ammonia"]
+
+    T_evap = hp_shared.floor_stage_evaporating_temperatures(np.array([-10.0]), args)
+
+    np.testing.assert_allclose(T_evap, [-10.0])
+
+
 def test_misc_heat_pump_helpers_and_stream_builders():
     with pytest.raises(ValueError, match="Infeasible temperature interval"):
         hp_preprocessing._create_stream_collection_of_background_profile(

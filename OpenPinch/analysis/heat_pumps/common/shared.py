@@ -941,11 +941,21 @@ def floor_stage_evaporating_temperatures(
     refrigerants = list(getattr(args, "refrigerant_ls", None) or [])
     if not refrigerants:
         return T_evap
+    # Sorted, a stage may run on any listed fluid (``stage_refrigerants``), so
+    # it is floored where the coldest of them can still evaporate.
+    listed = (
+        list(getattr(args, "refrigerant_candidates", None) or refrigerants)
+        if getattr(args, "do_refrigerant_sort", False)
+        else None
+    )
     floors = np.full(T_evap.shape, -np.inf)
     for index in range(T_evap.size):
-        refrigerant = refrigerants[min(first_stage + index, len(refrigerants) - 1)]
+        positional = refrigerants[min(first_stage + index, len(refrigerants) - 1)]
         try:
-            t_min = float(_coolprop.PropsSI("Tmin", refrigerant)) - 273.15
+            t_min = min(
+                float(_coolprop.PropsSI("Tmin", refrigerant)) - 273.15
+                for refrigerant in (listed or [positional])
+            )
         except (ValueError, TypeError):
             continue
         floors[index] = t_min + EVAPORATING_FLOOR_MARGIN_K
@@ -1191,7 +1201,7 @@ def stage_refrigerants(
     refrigerants (``do_refrigerant_sort`` off) are one per stage, as given.
     """
     positional = list(args.refrigerant_ls)
-    if not getattr(args, "do_refrigerant_sort", True):
+    if not getattr(args, "do_refrigerant_sort", False):
         return positional
     # Lowest critical temperature first: the fluid that suits the coldest
     # stage it can work on.
