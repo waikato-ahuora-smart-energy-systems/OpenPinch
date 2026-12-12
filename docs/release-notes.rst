@@ -7,6 +7,16 @@ Unreleased
 Heat pumps and refrigeration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A cascade vapour compression target polishes its best design with a
+  Nelder-Mead descent after its restarts, keeping only what is better. Its
+  designs often use one stage of several, which the restarts left unevenly
+  sized. Over search seeds 0 to 7 the default call's worst shortfall from the
+  best design found falls from 6.6 % to 1.0 % on ``crude_preheat_train``
+  refrigeration, from 6.3 % to 5.5 % on ``basic_pinch`` and from 0.6 % to
+  0.01 % on ``pulp_mill``; no case or seed finds a worse design. The default
+  call on ``basic_pinch`` costs 196,586 $/y (200,320 before) and takes 50 s
+  (31 s); with heat at the electricity price 279,111 $/y (286,222) in 209 s
+  (191 s).
 - A cascade vapour compression stage whose fluid cannot work between its
   temperatures (condensing above its critical point, or outside the pressure
   ratio, discharge or suction pressure limits) runs on the listed fluid of
