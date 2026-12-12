@@ -68,8 +68,10 @@ suction pressure limits below; if none can, the stage keeps its fluid and is
 penalised. A cascade whose upper stages carry no duty can so run its working
 stage on the fluid that suits it: on ``basic_pinch`` the cheapest cascade runs
 one stage, from 137.5 to 157.1 degC, where its positional fluid, ammonia,
-cannot condense. The warm start is fitted to the fluids its stages would run
-on at the Carnot levels. With sorting off the list is one fluid per stage, in
+cannot condense. Every listed fluid is a candidate, also when the list is
+longer than the stages. An evaporator is floored where the coldest listed
+fluid can still evaporate, and the warm start is fitted to the fluids its
+stages would run on at the Carnot levels. With sorting off the list is one fluid per stage, in
 order, as given; each fluid set of a refrigerant screen runs that way.
 Parallel and VC+MVR cycles take their fluids in order.
 
