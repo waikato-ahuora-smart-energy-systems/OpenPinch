@@ -673,8 +673,12 @@ def run_hpr_candidate_search(
     optimiser: OptimisationRunner = run_multistart_minimisation,
     revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
+    final_polish: bool = False,
 ) -> tuple[OptimisationCandidate, ...]:
     """Return ranked backend and warm-start candidates for an HPR objective.
+
+    ``final_polish`` descends a simulated (not Carnot) search's best point
+    with Nelder-Mead after its restarts; every point tried is ranked.
 
     ``revive(point, args, objective)``, for a Carnot search, gives a point to
     descend again from after the final sweep, several points (the best is
@@ -846,6 +850,23 @@ def run_hpr_candidate_search(
                 cached_scalar, point, value, problem.bounds, budget
             )
             cached_scalar.report("sweep", 1, 1, "sweeps")
+        elif found and run_count > 1 and final_polish:
+            # A simulated cycle's evaluation costs some 10 ms, too much for a
+            # sweep (5,000 to 8,000 evaluations on basic_pinch); a
+            # Nelder-Mead descent of 1,000 settles how its working stages
+            # are sized, where the restarts leave them (``final_polish``).
+            best = min(found)
+            cached_scalar.runs_done = None
+            cached_scalar.report("sweep", 0, 1, "sweeps")
+            _nelder_mead_polish(
+                cached_scalar,
+                best.point,
+                best.objective,
+                problem.bounds,
+                budget,
+                sweep=False,
+            )
+            cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
 
@@ -947,9 +968,12 @@ def _nelder_mead_polish(
     value: float,
     bounds,
     budget: HPRSearchBudget,
+    *,
+    sweep: bool = True,
 ) -> tuple[tuple[float, ...], float]:
-    """Descend ``point`` with Nelder-Mead and, if that is better, sweep and
-    polish what it reaches; the result is kept only if better."""
+    """Descend ``point`` with Nelder-Mead and, if that is better and
+    ``sweep``, sweep and polish what it reaches; the result is kept only if
+    better."""
     result = minimize(
         cached_scalar,
         np.asarray(point, dtype=float),
@@ -968,6 +992,8 @@ def _nelder_mead_polish(
     reached_value = float(cached_scalar(reached))
     if not reached_value < value:
         return point, value
+    if not sweep:
+        return reached, reached_value
     return _sweep_and_polish(cached_scalar, reached, reached_value, bounds, budget)
 
 
