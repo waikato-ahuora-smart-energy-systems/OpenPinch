@@ -94,12 +94,78 @@ def test_an_idle_level_is_revived_at_its_placed_level_with_duty():
     )
 
 
+def test_an_idle_level_is_revived_at_each_corner_of_its_profile():
+    # An idle level placed in a flat stretch of its profile gets no heat
+    # there: four pulp_mill seeds stopped with an evaporator idle between
+    # 99.7 and 83.5 C. It is also offered at each corner of the background
+    # profile and midway between corners, the other levels kept and every
+    # condenser given all its available duty.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        _carnot_layout,
+        parse_carnot_state_variables,
+        revive_at_profile_corners,
+    )
+
+    args = _base_args(n_cond=2, n_evap=2, min_stage_lift=5.0)
+    x = np.array([0.1, 0.1, 0.3, 0.2, 0.0, 1.0])
+
+    starts = revive_at_profile_corners(x, args, _compute_cascade_carnot_cycle_obj)
+
+    states = [parse_carnot_state_variables(np.asarray(s), args) for s in starts]
+    np.testing.assert_allclose(
+        sorted(tuple(state.T_cond) for state in states),
+        [(111.0, 30.0), (111.0, 55.0), (111.0, 80.0), (111.0, 105.0), (130.0, 111.0)],
+        atol=1e-9,
+    )
+    for state in states:
+        np.testing.assert_allclose(state.T_evap, [84.0, 70.0], atol=1e-9)
+    for start in starts:
+        np.testing.assert_array_equal(
+            _carnot_layout(args).unpack(np.asarray(start))["x_heat_split"], [1.0, 1.0]
+        )
+
+
+def test_corner_revivals_of_a_long_profile_are_thinned_to_a_bounded_count():
+    # Every set of corners for two idle condensers on a profile of 100
+    # temperatures is about 20,000 sets per evaporator corner, millions with
+    # more idle levels: built before any is ranked, they can exhaust memory.
+    # The sample cases need at most 1,653 (pulp_mill).
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        _carnot_layout,
+        revive_at_profile_corners,
+    )
+
+    T_cold = np.linspace(130.0, 30.0, 100)
+    args = _base_args(
+        n_cond=3, n_evap=2, T_cold=T_cold, H_cold=np.linspace(200.0, 0.0, 100)
+    )
+    design = SimpleNamespace(
+        success=True,
+        T_cond=[120.0, 110.0, 100.0],
+        Q_cond=[100.0, 0.0, 0.0],
+        Q_cond_he=None,
+        T_evap=[80.0, 70.0],
+        Q_evap=[50.0, 0.0],
+        Q_evap_he=None,
+    )
+
+    starts = revive_at_profile_corners(
+        np.zeros(_carnot_layout(args).size), args, lambda *_a, **_k: design
+    )
+
+    assert 0 < len(starts) <= 2_000
+
+
 def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
     # With seed 1 the default search on Four-stream-Yee-and-Grossmann-1990-1
     # stopped on one condenser of three and missed the best design by 13 %.
+    # Revived where they were placed, then at their profiles' corners: four
+    # pulp_mill seeds stopped up to 0.4 % short with an evaporator idle in a
+    # flat stretch of the source profile.
     import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
     from OpenPinch.analysis.heat_pumps.targeting import cascade_carnot
     from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        revive_at_profile_corners,
         revive_idle_cascade_levels,
     )
 
@@ -116,7 +182,7 @@ def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
             _base_args(n_cond=2, n_evap=2)
         )
 
-    assert hooks == [revive_idle_cascade_levels]
+    assert hooks == [(revive_idle_cascade_levels, revive_at_profile_corners)]
 
 
 def test_the_cascade_carnot_search_refines_with_sink_first_splits(monkeypatch):

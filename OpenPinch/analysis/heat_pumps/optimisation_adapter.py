@@ -60,6 +60,8 @@ HPRObjective = Callable[..., HPRBackendResult]
 HPRTargetInputs = HeatPumpTargetInputs | MultiPeriodHPRTargetInputs
 HPRCandidateSearch = Callable[..., tuple[OptimisationCandidate, ...]]
 OptimisationRunner = Callable[..., OptimisationResult]
+# A revival hook gives one point, several points or ``None``.
+HPRRevival = Callable[..., tuple[float, ...] | Sequence[tuple[float, ...]] | None]
 
 _FAILED_CANDIDATE_OBJECTIVE = 1e30
 
@@ -248,7 +250,7 @@ def solve_hpr_placement(
     args: HeatPumpTargetInputs,
     *,
     candidate_search: HPRCandidateSearch | None = None,
-    revive: Callable[..., tuple[float, ...] | None] | None = None,
+    revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
 ) -> HPRBackendResult:
     """Optimise one HPR case and translate the first successful candidate.
@@ -669,13 +671,15 @@ def run_hpr_candidate_search(
     bounds: Sequence[Sequence[float]],
     args: HPRTargetInputs,
     optimiser: OptimisationRunner = run_multistart_minimisation,
-    revive: Callable[..., tuple[float, ...] | None] | None = None,
+    revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
 ) -> tuple[OptimisationCandidate, ...]:
     """Return ranked backend and warm-start candidates for an HPR objective.
 
     ``revive(point, args, objective)``, for a Carnot search, gives a point to
-    descend again from after the final sweep, or ``None``. ``refine(point,
+    descend again from after the final sweep, several points (the best is
+    descended), or ``None``; ``revive`` may also be several hooks, tried in
+    turn. ``refine(point,
     value, args, objective, descend)`` then returns a point and its
     objective, kept if better; ``descend(other_objective, start)`` sweeps and
     polishes ``other_objective`` from ``start`` within the search's budget.
@@ -791,41 +795,56 @@ def run_hpr_candidate_search(
             point, value = _sweep_and_polish(
                 cached_scalar, point, value, problem.bounds, budget
             )
+
             # A design that stops with idle levels cannot use them again
             # (``revive``): it is descended again from the point with them
-            # given duty, while that finds a better design.
-            for _revival in range(SWEEP_ROUNDS if revive is not None else 0):
-                start = revive(point, args, objective)
-                if start is None:
-                    break
-                revived, revived_value = _sweep_and_polish(
+            # given duty, while that finds a better design. Then a descent in
+            # other coordinates (``refine``), with this search's sweep, polish
+            # and budget. Each revival hook in turn, each followed by the
+            # refine: the search first takes the steps it takes with the
+            # first hook alone, and every later step keeps only what is
+            # better.
+            def descend(other_objective, start):
+                return _sweep_and_polish(
                     cached_scalar,
-                    start,
-                    float(cached_scalar(start)),
+                    tuple(start),
+                    float(other_objective(tuple(start))),
                     problem.bounds,
                     budget,
+                    objective=other_objective,
                 )
-                if not revived_value < value:
-                    break
-                point, value = revived, revived_value
-            if refine is not None:
-                # A descent in other coordinates (``refine``), with this
-                # search's sweep, polish and budget.
-                def descend(other_objective, start):
-                    return _sweep_and_polish(
+
+            if revive is None:
+                revivals = ()
+            else:
+                revivals = (revive,) if callable(revive) else tuple(revive)
+            for hook in revivals or (None,):
+                for _revival in range(SWEEP_ROUNDS if hook is not None else 0):
+                    start = _best_revival(cached_scalar, hook(point, args, objective))
+                    if start is None:
+                        break
+                    revived, revived_value = _sweep_and_polish(
                         cached_scalar,
-                        tuple(start),
-                        float(other_objective(tuple(start))),
+                        start,
+                        float(cached_scalar(start)),
                         problem.bounds,
                         budget,
-                        objective=other_objective,
                     )
-
-                refined, refined_value = refine(
-                    point, value, args, cached_scalar, descend
-                )
-                if refined_value < value:
-                    point, value = tuple(refined), float(refined_value)
+                    if not revived_value < value:
+                        break
+                    point, value = revived, revived_value
+                if refine is not None:
+                    refined, refined_value = refine(
+                        point, value, args, cached_scalar, descend
+                    )
+                    if refined_value < value:
+                        point, value = tuple(refined), float(refined_value)
+            # Levels held at a profile corner by the minimum stage lift lie
+            # in a kinked valley: the sweep moves one coordinate and SLSQP
+            # stalls on the kink. Nelder-Mead follows it.
+            point, value = _nelder_mead_polish(
+                cached_scalar, point, value, problem.bounds, budget
+            )
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
@@ -902,6 +921,54 @@ def _sweep_and_polish(
             )
             value = float(objective(point))
     return point, value
+
+
+def _best_revival(
+    cached_scalar: _CachedHPRScalarObjective, starts
+) -> tuple[float, ...] | None:
+    """The best of what a revival hook gives: one point, several, or none."""
+    if starts is None:
+        return None
+    points = np.atleast_2d(np.asarray(starts, dtype=float))
+    if not points.size:
+        return None
+    return min(
+        (tuple(float(value) for value in point) for point in points),
+        key=cached_scalar,
+    )
+
+
+NELDER_MEAD_EVALUATIONS = 1_000
+
+
+def _nelder_mead_polish(
+    cached_scalar: _CachedHPRScalarObjective,
+    point: tuple[float, ...],
+    value: float,
+    bounds,
+    budget: HPRSearchBudget,
+) -> tuple[tuple[float, ...], float]:
+    """Descend ``point`` with Nelder-Mead and, if that is better, sweep and
+    polish what it reaches; the result is kept only if better."""
+    result = minimize(
+        cached_scalar,
+        np.asarray(point, dtype=float),
+        method="Nelder-Mead",
+        bounds=bounds,
+        options={
+            "maxfev": NELDER_MEAD_EVALUATIONS,
+            "xatol": 1e-7,
+            "fatol": 1e-10,
+            "adaptive": True,
+        },
+    )
+    reached = tuple(
+        float(np.clip(x, lower, upper)) for x, (lower, upper) in zip(result.x, bounds)
+    )
+    reached_value = float(cached_scalar(reached))
+    if not reached_value < value:
+        return point, value
+    return _sweep_and_polish(cached_scalar, reached, reached_value, bounds, budget)
 
 
 def search_exhausted(candidates) -> bool:
