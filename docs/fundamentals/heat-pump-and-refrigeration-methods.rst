@@ -73,7 +73,9 @@ longer than the stages. An evaporator is floored where the coldest listed
 fluid can still evaporate, and the warm start is fitted to the fluids its
 stages would run on at the Carnot levels. With sorting off the list is one fluid per stage, in
 order, as given; each fluid set of a refrigerant screen runs that way.
-Parallel and VC+MVR cycles take their fluids in order.
+Parallel and VC+MVR cycles take their fluids in order, and so does a shared
+multiperiod cascade, one installed machine whose stages keep their fluids in
+every period.
 
 A CoolProp stage may condense above its fluid's critical temperature. It then
 runs transcritical: its high pressure is the critical isochore's pressure at

@@ -26,7 +26,8 @@ Heat pumps and refrigeration
   longer: that call 191 s, not 22 s; the default call on ``pulp_mill`` 180 s
   (24 s, finding no design, before). With ``HPR_REFRIGERANT_SORT_ENABLED`` off the list is still one
   fluid per stage, and each fluid set of a refrigerant screen runs that way.
-  Parallel and VC+MVR cycles take their fluids in order as before.
+  Parallel and VC+MVR cycles, and shared multiperiod cascades (one installed
+  machine), take their fluids in order as before.
 - Changed default: ``hpr_refrigerant_screen()`` screens the natural
   refrigerants (water, ammonia, CO2 and the light hydrocarbons) unless
   ``refrigerants`` says otherwise; ``refrigerants="all"`` screens every
