@@ -1179,11 +1179,15 @@ def stage_refrigerants(
     condensing at ``T_cond`` (degC, stage by stage).
 
     A stage keeps the refrigerant its position gives (``args.refrigerant_ls``)
-    where that can work between its temperatures, and otherwise takes a
-    listed refrigerant that can.
+    where that can work between its temperatures, and otherwise takes the
+    listed refrigerant of lowest critical temperature that can.
     """
     positional = list(args.refrigerant_ls)
-    candidates = list(dict.fromkeys(positional))
+    # Lowest critical temperature first: the fluid that suits the coldest
+    # stage it can work on.
+    candidates = sorted(
+        dict.fromkeys(positional), key=lambda fluid: float(critical_point(fluid)[0])
+    )
     limits = cycle_limits(args)
     fluids = []
     for index, (t_evap, t_cond) in enumerate(zip(T_evap, T_cond)):

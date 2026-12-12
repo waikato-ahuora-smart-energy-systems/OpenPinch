@@ -162,6 +162,20 @@ def test_a_stage_whose_fluid_cannot_work_there_takes_a_listed_fluid_that_can():
     assert fluids == ["WATER", "WATER"]
 
 
+def test_a_stage_takes_the_working_fluid_of_lowest_critical_temperature():
+    # Water's suction at 40 C is 0.07 bar, under the 0.5 bar floor; ammonia
+    # and propane both work from 40 to 70 C. The one with the lower critical
+    # temperature is the one that suits the lower stages of a cascade, as the
+    # positional order (hottest critical point first) intends.
+    fluids = hp_shared.stage_refrigerants(
+        [40.0],
+        [70.0],
+        _stage_fluid_args(["Water", "Ammonia", "n-Propane"]),
+    )
+
+    assert fluids == ["n-Propane"]
+
+
 def test_misc_heat_pump_helpers_and_stream_builders():
     with pytest.raises(ValueError, match="Infeasible temperature interval"):
         hp_preprocessing._create_stream_collection_of_background_profile(
