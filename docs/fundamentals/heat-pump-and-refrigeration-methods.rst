@@ -56,6 +56,27 @@ The year pays for the machine installed, and a machine the year pays more for
 than it saves is no heat pump. Carnot cycles share one design vector across the
 periods.
 
+Each stage's fluid comes from ``HPR_REFRIGERANTS``. With
+``HPR_REFRIGERANT_SORT_ENABLED`` on (the default) the fluids are sorted by
+critical temperature, hottest first, and the stages take them in that order
+from the top, the last repeating (water, then ammonia for the default list). A
+cascade stage whose fluid cannot work between its evaporating and condensing
+temperatures takes instead the listed fluid of lowest critical temperature that
+can. A fluid can work a stage when it condenses below its critical point and
+its saturation pressures meet the pressure ratio, discharge pressure and
+suction pressure limits below; if none can, the stage keeps its fluid and is
+penalised. A cascade whose upper stages carry no duty can so run its working
+stage on the fluid that suits it: on ``basic_pinch`` the cheapest cascade runs
+one stage, from 137.5 to 157.1 degC, where its positional fluid, ammonia,
+cannot condense. Every listed fluid is a candidate, also when the list is
+longer than the stages. An evaporator is floored where the coldest listed
+fluid can still evaporate, and the warm start is fitted to the fluids its
+stages would run on at the Carnot levels. With sorting off the list is one fluid per stage, in
+order, as given; each fluid set of a refrigerant screen runs that way.
+Parallel and VC+MVR cycles take their fluids in order, and so does a shared
+multiperiod cascade, one installed machine whose stages keep their fluids in
+every period.
+
 A CoolProp stage may condense above its fluid's critical temperature. It then
 runs transcritical: its high pressure is the critical isochore's pressure at
 the condensing temperature, and its gas cooler glides down to that temperature

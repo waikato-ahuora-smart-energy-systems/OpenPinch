@@ -94,10 +94,37 @@ def test_the_basic_pinch_warm_start_is_inside_every_stage_limit():
         assert t_cond - t_evap >= _MIN_LIFT * (1 - relative), (fluid, t_cond, t_evap)
 
 
+def test_a_warm_start_is_fitted_to_the_fluids_its_stages_would_run_on():
+    # Today's default Carnot levels on basic_pinch. Fitted to the positional
+    # ammonia, the three lower stages were pulled under ammonia's 60 bar
+    # discharge limit, to 97.9, 92.9, 82.9 and 77.9 C, far from the Carnot
+    # design. Water can work every stage at the Carnot levels, so they stay.
+    seed = SimpleNamespace(
+        T_cond=np.array([176.0, 165.8, 155.8]),
+        T_evap=np.array([141.1, 131.1]),
+        Q_cond=np.array([300.0, 200.0, 250.0]),
+        Q_evap=np.array([300.0, 200.0]),
+        Q_amb_hot=0.0,
+        Q_amb_cold=0.0,
+    )
+    # Sorted, as the default HPR_REFRIGERANT_SORT_ENABLED is: the listed
+    # fluids are candidates, not one per stage.
+    args = _basic_pinch_args()
+    args.do_refrigerant_sort = True
+
+    x0, _ = hp_cascade._get_cascade_hp_opt_setup(seed, args)
+
+    state = hp_cascade._parse_cascade_hp_state_variables(x0, args)
+    np.testing.assert_allclose(state.T_cond, [176.0, 165.8, 155.8], atol=0.05)
+    np.testing.assert_allclose(state.T_evap, [141.1, 131.1], atol=0.05)
+
+
 # The review's case priced heat at the electricity price. At the case's own
 # heat price (0.3 of electricity, the default since 2026-12-03) the baseline
-# is 207,500 $/y and no water and ammonia cascade beats it: six polished
-# searches all ended with no heat pump.
+# is 207,500 $/y; with fluids given by stage position alone no water and
+# ammonia cascade beat it, and since each stage may take a listed fluid that
+# can work there (2026-12-12) the default call finds 200,320 $/y at seed 0.
+# Here that change took the default call from 567,444 to 286,222 $/y.
 _REVIEW_PRICES = {"COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 1.0}
 # 750 kW of heat at the electricity price and 1,000 kW of cooling water.
 _NO_HEAT_PUMP_COST = 643_250.0

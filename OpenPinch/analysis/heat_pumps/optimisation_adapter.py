@@ -507,7 +507,7 @@ def _design_signature(result: HPRBackendResult, args: HPRTargetInputs) -> tuple 
     if not works.size:
         return None
     total = float(works.sum())
-    fluids = list(getattr(args, "refrigerant_ls", None) or [""])
+    fluids = list(result.refrigerants or getattr(args, "refrigerant_ls", None) or [""])
     return tuple(
         (index, str(fluids[min(index, len(fluids) - 1)]))
         for index, work in enumerate(works)

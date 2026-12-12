@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any
 
 import CoolProp.CoolProp as _coolprop
@@ -686,7 +687,11 @@ def evaluate_vapour_hpr_result(
         dT_subcool=dT_subcool,
         dT_superheat=dT_superheat,
         dT_ihx_gas_side=state.dT_ihx_gas_side,
-        refrigerants=tuple(args.refrigerant_ls),
+        refrigerants=(
+            tuple(args.refrigerant_ls)
+            if state.refrigerants is None
+            else state.refrigerants
+        ),
         mvr_source_split=state.x_mvr_source_split,
         mvr_process_split=state.x_mvr_process_split,
         Q_heat=Q_heat,
@@ -921,6 +926,7 @@ def floor_stage_evaporating_temperatures(
     args: HeatPumpTargetInputs,
     *,
     first_stage: int = 0,
+    any_listed: bool = False,
 ) -> np.ndarray:
     """Raise each evaporator to its own refrigerant's minimum temperature.
 
@@ -928,7 +934,10 @@ def floor_stage_evaporating_temperatures(
     range must stop there. Flooring at decode keeps candidates evaluable, where
     rejecting them would spend a small search budget on failures. Evaporator
     ``i`` uses ``args.refrigerant_ls[first_stage + i]``; the result is
-    non-increasing (a floored stage lifts the warmer stages with it).
+    non-increasing (a floored stage lifts the warmer stages with it). With
+    ``any_listed``, for stages that choose their fluid (a cascade's,
+    ``stage_refrigerants``), a sorted list floors each evaporator where the
+    coldest listed fluid can still evaporate.
     """
     T_evap = np.asarray(T_evap, dtype=float)
     if getattr(args, "simulation_backend", "coolprop") == "tespy":
@@ -936,11 +945,19 @@ def floor_stage_evaporating_temperatures(
     refrigerants = list(getattr(args, "refrigerant_ls", None) or [])
     if not refrigerants:
         return T_evap
+    listed = (
+        list(getattr(args, "refrigerant_candidates", None) or refrigerants)
+        if any_listed and getattr(args, "do_refrigerant_sort", False)
+        else None
+    )
     floors = np.full(T_evap.shape, -np.inf)
     for index in range(T_evap.size):
-        refrigerant = refrigerants[min(first_stage + index, len(refrigerants) - 1)]
+        positional = refrigerants[min(first_stage + index, len(refrigerants) - 1)]
         try:
-            t_min = float(_coolprop.PropsSI("Tmin", refrigerant)) - 273.15
+            t_min = min(
+                float(_coolprop.PropsSI("Tmin", refrigerant)) - 273.15
+                for refrigerant in (listed or [positional])
+            )
         except (ValueError, TypeError):
             continue
         floors[index] = t_min + EVAPORATING_FLOOR_MARGIN_K
@@ -1168,6 +1185,93 @@ def fit_cascade_stage_limits(
             )
         levels[lower] = max(levels[lower], floor + below(stage))
     return levels[:n_cond], levels[n_cond:]
+
+
+def stage_refrigerants(
+    T_evap: Sequence[float],
+    T_cond: Sequence[float],
+    args: HeatPumpTargetInputs,
+) -> list[str]:
+    """Each stage's refrigerant, for stages evaporating at ``T_evap`` and
+    condensing at ``T_cond`` (degC, stage by stage).
+
+    A stage keeps the refrigerant its position gives (``args.refrigerant_ls``)
+    where that can work between its temperatures, and otherwise takes the
+    listed refrigerant (``args.refrigerant_candidates``, every one the case
+    lists; else ``refrigerant_ls``) of lowest critical temperature that can.
+    Unsorted
+    refrigerants (``do_refrigerant_sort`` off) are one per stage, as given.
+    """
+    positional = list(args.refrigerant_ls)
+    if not getattr(args, "do_refrigerant_sort", False):
+        return positional
+    # Lowest critical temperature first: the fluid that suits the coldest
+    # stage it can work on.
+    # Every listed fluid, not only those a stage got by position: the list
+    # is cut to the stage count before the search.
+    listed = getattr(args, "refrigerant_candidates", None) or positional
+    candidates = sorted(dict.fromkeys(listed), key=_critical_temperature)
+    limits = cycle_limits(args)
+    fluids = []
+    for index, (t_evap, t_cond) in enumerate(zip(T_evap, T_cond)):
+        fluid = positional[min(index, len(positional) - 1)]
+        if not _works_between(fluid, float(t_evap), float(t_cond), limits):
+            fluid = next(
+                (
+                    other
+                    for other in candidates
+                    if _works_between(other, float(t_evap), float(t_cond), limits)
+                ),
+                fluid,
+            )
+        fluids.append(fluid)
+    return fluids
+
+
+@lru_cache(maxsize=None)
+def _critical_temperature(fluid: str) -> float:
+    """A fluid's critical temperature in degC; each search evaluation asks
+    for it once per stage."""
+    return float(critical_point(fluid)[0]) - 273.15
+
+
+@lru_cache(maxsize=None)
+def _minimum_temperature(fluid: str) -> float:
+    """A fluid's minimum temperature (CoolProp's ``Tmin``) in degC."""
+    return float(_coolprop.PropsSI("Tmin", fluid)) - 273.15
+
+
+def _works_between(
+    fluid: str, T_evap: float, T_cond: float, limits: CycleLimits
+) -> bool:
+    """Whether a stage of ``fluid`` from ``T_evap`` to ``T_cond`` (degC)
+    condenses below its critical point within the pressure limits."""
+    if not T_evap < T_cond < _critical_temperature(fluid):
+        return False
+    # CoolProp extrapolates saturation below a fluid's minimum temperature,
+    # where the cycle refuses it.
+    if T_evap < _minimum_temperature(fluid):
+        return False
+    P_lo = float(_coolprop.PropsSI("P", "T", T_evap + 273.15, "Q", 1.0, fluid))
+    P_hi = float(_coolprop.PropsSI("P", "T", T_cond + 273.15, "Q", 0.0, fluid))
+    # The cycle holds CO2 to its own discharge limit.
+    max_discharge = (
+        limits.max_discharge_pressure_co2
+        if limits.max_discharge_pressure_co2 is not None
+        and _coolprop.get_fluid_param_string(fluid, "name") == "CarbonDioxide"
+        else limits.max_discharge_pressure
+    )
+    return not (
+        (
+            limits.max_pressure_ratio is not None
+            and P_hi / P_lo > limits.max_pressure_ratio
+        )
+        or (max_discharge is not None and P_hi > max_discharge)
+        or (
+            limits.min_suction_pressure is not None
+            and P_lo < limits.min_suction_pressure
+        )
+    )
 
 
 def cycle_limits(args: HeatPumpTargetInputs) -> CycleLimits:

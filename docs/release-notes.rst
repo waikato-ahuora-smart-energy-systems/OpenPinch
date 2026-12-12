@@ -7,6 +7,27 @@ Unreleased
 Heat pumps and refrigeration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A cascade vapour compression stage whose fluid cannot work between its
+  temperatures (condensing above its critical point, or outside the pressure
+  ratio, discharge or suction pressure limits) runs on the listed fluid of
+  lowest critical temperature that can. Fluids were given by stage position
+  alone, so a cascade working only a lower stage ran it on that stage's fluid:
+  on ``basic_pinch`` the default ``vapour_compression_heat_pump()`` found no
+  design because its working stage, 137.5 to 157.1 degC, was ammonia. The warm
+  start is fitted to the fluids its stages would run on. Over search seeds 0
+  to 7 the default call now finds a design on ``basic_pinch`` (7 seeds of 8),
+  ``pulp_mill`` (8), ``crude_preheat_train`` refrigeration (5) and
+  ``Five-stream-Ciric-and-Floudas-1989`` (8), where it found none; it is
+  cheaper on every seed of ``chocolate_factory`` refrigeration (2.16 to
+  2.47 M$/y, was 2.32 to 2.75 M$/y) and unchanged on ``chocolate_factory``
+  heat pump. With heat at the electricity price the default call on
+  ``basic_pinch`` costs 286,222 $/y, not 567,444 $/y. Searches whose
+  candidates used to fail on an unworkable fluid now solve them, so they take
+  longer: that call 191 s, not 22 s; the default call on ``pulp_mill`` 180 s
+  (24 s, finding no design, before). With ``HPR_REFRIGERANT_SORT_ENABLED`` off the list is still one
+  fluid per stage, and each fluid set of a refrigerant screen runs that way.
+  Parallel and VC+MVR cycles, and shared multiperiod cascades (one installed
+  machine), take their fluids in order as before.
 - Changed default: ``hpr_refrigerant_screen()`` screens the natural
   refrigerants (water, ammonia, CO2 and the light hydrocarbons) unless
   ``refrigerants`` says otherwise; ``refrigerants="all"`` screens every

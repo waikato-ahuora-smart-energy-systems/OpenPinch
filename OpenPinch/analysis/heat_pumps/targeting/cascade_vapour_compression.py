@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from functools import partial
 
 import CoolProp
@@ -38,13 +39,17 @@ from ..common.shared import (
     evaluate_vapour_hpr_result,
     fit_cascade_stage_limits,
     floor_stage_evaporating_temperatures,
+    stage_refrigerants,
     subcritical_stage_condensing_temperatures,
     validate_vapour_hp_refrigerant_ls,
     vapour_seed_evaporating_temperatures,
 )
 from ..common.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.topology import topology_from_stages
-from ..cycles.cascade_vapour_compression_cycle import CascadeVapourCompressionCycle
+from ..cycles.cascade_vapour_compression_cycle import (
+    CascadeVapourCompressionCycle,
+    cascade_stage_levels,
+)
 from ..cycles.vapour_compression_cycle import VapourCompressionCycle
 from ..optimisation_adapter import initialise_hpr_seed, solve_hpr_placement
 from ..performance_maps.coolprop_preflight import (
@@ -202,20 +207,30 @@ def _get_cascade_hp_opt_setup(
         args.T_hot[0],
     ).tolist()
     # Nor about the stage limits, which the search penalises: seed within
-    # them so even a small search starts from an unpenalised design.
-    T_cond_seed, T_evap_seed = fit_cascade_stage_limits(
-        subcritical_stage_condensing_temperatures(
-            map_x_arr_to_T_arr(
-                np.asarray(x_cond), *condensing_temperature_search_range(args)
-            ),
-            args,
-        ),
-        floor_stage_evaporating_temperatures(
-            map_x_arr_to_T_arr(np.asarray(x_evap), args.T_hot[-1], args.T_hot[0]),
-            args,
-            first_stage=n_cond - 1,
+    # them so even a small search starts from an unpenalised design. The
+    # limits are those of the fluids the stages would run on at the Carnot
+    # levels (``stage_refrigerants``): held to the positional ones, a stage
+    # whose positional fluid cannot work there pulled the seed far from the
+    # Carnot design (ammonia's 60 bar on basic_pinch, 155.8 C to 92.9 C).
+    T_cond_carnot = map_x_arr_to_T_arr(
+        np.asarray(x_cond), *condensing_temperature_search_range(args)
+    )
+    T_evap_carnot = map_x_arr_to_T_arr(
+        np.asarray(x_evap), args.T_hot[-1], args.T_hot[0]
+    )
+    seed_args = copy.copy(args)
+    seed_args.refrigerant_ls = stage_refrigerants(
+        *cascade_stage_levels(
+            T_cond_carnot, T_evap_carnot, float(getattr(args, "dt_cascade_hx", 0.0))
         ),
         args,
+    )
+    T_cond_seed, T_evap_seed = fit_cascade_stage_limits(
+        subcritical_stage_condensing_temperatures(T_cond_carnot, seed_args),
+        floor_stage_evaporating_temperatures(
+            T_evap_carnot, seed_args, first_stage=n_cond - 1
+        ),
+        seed_args,
     )
     x_cond = np.clip(
         map_T_arr_to_x_arr(T_cond_seed, *condensing_temperature_search_range(args)),
@@ -348,6 +363,8 @@ def _parse_cascade_hp_state_variables(
         args,
         # Process evaporators sit on the coldest stages.
         first_stage=n_cond - 1,
+        # A cascade stage may run on any listed fluid (``stage_refrigerants``).
+        any_listed=True,
     )
     dT_subcool = map_x_arr_to_DT_arr(
         x_subcool,
@@ -474,6 +491,10 @@ def _build_and_solve_cascade_cycle(
     is_heat_pumping: bool,
 ) -> CascadeVapourCompressionCycle:
     hp = CascadeVapourCompressionCycle()
+    fluids = stage_refrigerants(
+        *cascade_stage_levels(state_vars.T_cond, state_vars.T_evap, args.dt_cascade_hx),
+        args,
+    )
     hp.solve(
         T_evap=state_vars.T_evap,
         T_cond=state_vars.T_cond,
@@ -485,10 +506,11 @@ def _build_and_solve_cascade_cycle(
         limits=cycle_limits(args),
         eta_comp=args.eta_comp,
         eta_motor=args.eta_motor,
-        refrigerant=args.refrigerant_ls,
+        refrigerant=fluids,
         dt_cascade_hx=args.dt_cascade_hx,
         is_heat_pump=is_heat_pumping,
     )
+    state_vars.refrigerants = tuple(fluids)
     if hp.solved:
         state_vars.dT_subcool = hp.dT_subcool[: state_vars.dT_subcool.size]
     return hp

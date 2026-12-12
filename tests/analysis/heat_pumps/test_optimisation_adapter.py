@@ -1070,3 +1070,16 @@ def test_a_refrigerator_with_air_off_says_its_condenser_has_only_the_process():
 
     assert "failed to return an optimal result" in message
     assert "HPR_AMBIENT_AIR_ENABLED" in message
+
+
+def test_a_design_is_told_apart_by_the_fluids_its_stages_ran_on():
+    # By position the second stage is ammonia; it ran on water.
+    result = _result(1.0).model_copy(
+        update={"w_hpr": np.array([5.0, 5.0]), "refrigerants": ("WATER", "WATER")}
+    )
+    args = _base_args(
+        hpr_type="Cascade vapour compression cycles",
+        refrigerant_ls=["WATER", "AMMONIA"],
+    )
+
+    assert adapter._design_signature(result, args) == ((0, "WATER"), (1, "WATER"))
