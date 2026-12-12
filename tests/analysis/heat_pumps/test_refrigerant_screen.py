@@ -369,7 +369,10 @@ def test_layouts_without_lift_are_dropped_and_none_left_raises():
 
 def test_resolve_refrigerants_takes_groups_or_names():
     everything = tuple(CP.get_global_param_string("FluidsList").split(","))
-    assert resolve_refrigerants(None) == everything
+    # Natural refrigerants by default (user, 2026-12-12): every CoolProp fluid
+    # put dozens of synthetic refrigerants ahead of them (39 to 55 per stage on
+    # basic_pinch, 430,257 fluid sets for its 3x2 cascade).
+    assert resolve_refrigerants(None) == NATURAL_REFRIGERANTS
     assert resolve_refrigerants("all") == everything
     assert resolve_refrigerants("natural") == NATURAL_REFRIGERANTS
     assert resolve_refrigerants(["R290", "water"]) == ("R290", "water")
@@ -389,7 +392,7 @@ def test_resolve_refrigerants_rejects_mixtures():
 @seed(20260715)
 @settings(max_examples=200)
 @given(
-    fluid=st.sampled_from(resolve_refrigerants(None)),
+    fluid=st.sampled_from(resolve_refrigerants("all")),
     T_evap=st.floats(min_value=-150.0, max_value=300.0),
     lift=st.floats(min_value=0.5, max_value=200.0),
 )

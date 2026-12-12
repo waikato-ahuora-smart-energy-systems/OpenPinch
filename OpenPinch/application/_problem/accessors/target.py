@@ -715,7 +715,8 @@ class TargetAccessor:
         The levels come from a Carnot heat pump or refrigeration ``target``,
         which also sets the topology (parallel or cascade), or from explicit
         ``T_evap`` and ``T_cond`` with ``topology`` and, for refrigeration,
-        ``is_refrigeration=True``.
+        ``is_refrigeration=True``. ``refrigerants`` defaults to the natural
+        refrigerants; ``"all"`` screens every CoolProp fluid.
         """
         from ...workflows.hpr_refrigerant_screen import calculate_hpr_refrigerant_screen
 

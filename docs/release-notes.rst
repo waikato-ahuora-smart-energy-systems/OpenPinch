@@ -7,6 +7,13 @@ Unreleased
 Heat pumps and refrigeration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- Changed default: ``hpr_refrigerant_screen()`` screens the natural
+  refrigerants (water, ammonia, CO2 and the light hydrocarbons) unless
+  ``refrigerants`` says otherwise; ``refrigerants="all"`` screens every
+  CoolProp fluid, the old default. On ``basic_pinch`` the old default put 39
+  to 55 fluids, mostly synthetic, on each stage of the default Carnot
+  levels, and 430,257 fluid sets on its three-condenser cascade (53 with
+  natural refrigerants).
 - Changed default: a heat pump or refrigeration search makes 5 restarts
   (``HPR_MAX_MULTISTART``, was 10). With idle levels revived, 5 restarts
   missed the best design found by no more than 10 did on seven sample cases

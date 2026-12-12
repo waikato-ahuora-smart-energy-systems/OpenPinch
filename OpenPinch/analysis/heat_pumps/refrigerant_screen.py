@@ -44,14 +44,15 @@ _FEASIBLE = frozenset(
 def resolve_refrigerants(selection: str | Sequence[str] | None) -> tuple[str, ...]:
     """Return the candidate fluids for a group name or an explicit list.
 
-    ``None`` and ``"all"`` select every fluid in the installed CoolProp;
-    ``"natural"`` selects :data:`NATURAL_REFRIGERANTS`. A list is validated
+    ``None`` (the default) and ``"natural"`` select
+    :data:`NATURAL_REFRIGERANTS`; ``"all"`` selects every fluid in the
+    installed CoolProp. A list is validated
     name by name and kept in order; mixtures are rejected.
     """
-    if selection is None or selection == "all":
-        return tuple(_coolprop.get_global_param_string("FluidsList").split(","))
-    if selection == "natural":
+    if selection is None or selection == "natural":
         return NATURAL_REFRIGERANTS
+    if selection == "all":
+        return tuple(_coolprop.get_global_param_string("FluidsList").split(","))
     if isinstance(selection, str):
         raise ValueError(
             f"Unknown refrigerant group {selection!r}; use 'all', 'natural' or a "
