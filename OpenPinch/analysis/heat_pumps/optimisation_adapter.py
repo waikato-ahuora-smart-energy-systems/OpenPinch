@@ -252,10 +252,12 @@ def solve_hpr_placement(
     candidate_search: HPRCandidateSearch | None = None,
     revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
+    final_polish: bool = False,
 ) -> HPRBackendResult:
     """Optimise one HPR case and translate the first successful candidate.
 
-    ``revive`` and ``refine`` go to the search (``run_hpr_candidate_search``)."""
+    ``revive``, ``refine`` and ``final_polish`` go to the search
+    (``run_hpr_candidate_search``)."""
     search = run_hpr_candidate_search if candidate_search is None else candidate_search
     hooks = {
         name: hook
@@ -267,9 +269,7 @@ def solve_hpr_placement(
         initial_points=x0_ls,
         bounds=bnds,
         args=args,
-        # A single target's best point is polished (a multiperiod design
-        # searches each period and resized machine, and is not).
-        final_polish=True,
+        final_polish=final_polish,
         **hooks,
     )
     if not candidates:

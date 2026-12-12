@@ -464,24 +464,27 @@ def test_a_vapour_compression_search_polishes_its_best_point_when_asked():
     assert candidates[0].objective < 1e-4
 
 
-def test_a_target_asks_its_search_for_the_final_polish():
-    # Single targets polish their best point; a multiperiod design calls the
-    # search for every period and resized machine, and does not.
+def test_a_placement_polishes_only_when_its_caller_asks():
+    # A vapour compression target asks; its Carnot warm start, searched with
+    # the vapour compression target's arguments, must not be polished: that
+    # moved every warm start and left ten benchmark seeds worse.
     seen = []
 
     def recording(**kwargs):
         seen.append(kwargs.get("final_polish"))
         return (OptimisationCandidate(objective=1.0, point=(0.5,)),)
 
-    adapter.solve_hpr_placement(
-        f_obj=lambda x, _args, debug=False: _result(1.0),
-        x0_ls=None,
-        bnds=[(0.0, 1.0)],
-        args=_base_args(),
-        candidate_search=recording,
-    )
+    for asked in ({}, {"final_polish": True}):
+        adapter.solve_hpr_placement(
+            f_obj=lambda x, _args, debug=False: _result(1.0),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=_base_args(),
+            candidate_search=recording,
+            **asked,
+        )
 
-    assert seen == [True]
+    assert seen == [False, True]
 
 
 def test_a_carnot_search_reports_its_sweep_as_one_step():
