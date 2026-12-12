@@ -686,7 +686,11 @@ def evaluate_vapour_hpr_result(
         dT_subcool=dT_subcool,
         dT_superheat=dT_superheat,
         dT_ihx_gas_side=state.dT_ihx_gas_side,
-        refrigerants=tuple(args.refrigerant_ls),
+        refrigerants=(
+            tuple(args.refrigerant_ls)
+            if state.refrigerants is None
+            else state.refrigerants
+        ),
         mvr_source_split=state.x_mvr_source_split,
         mvr_process_split=state.x_mvr_process_split,
         Q_heat=Q_heat,

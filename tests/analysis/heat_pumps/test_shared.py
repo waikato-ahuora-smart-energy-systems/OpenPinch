@@ -426,6 +426,26 @@ def test_vapour_refrigeration_penalises_unserved_cooling():
     assert heat_pump.feasibility_penalty == pytest.approx(0.0)
 
 
+def test_a_vapour_result_reports_the_fluids_its_stages_ran_on():
+    # A stage may run on another listed fluid than its position gives; the
+    # design point solves the design again from these, so they must be the
+    # fluids the stages ran on.
+    args = _base_args(refrigerant_ls=["WATER", "AMMONIA"])
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(refrigerants=("WATER", "WATER")),
+        work=0.0,
+        work_arr=np.array([]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.refrigerants == ("WATER", "WATER")
+
+
 def test_vapour_evaluator_keeps_background_profiles_out_of_one_point_match():
     args = _base_args(
         T_hot=np.array([100.0, 50.0]),

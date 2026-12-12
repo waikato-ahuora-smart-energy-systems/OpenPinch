@@ -281,6 +281,8 @@ class HPRParsedState(BaseModel):
     Q_cool_available: np.ndarray | None = None
     x_mvr_source_split: float | None = None
     x_mvr_process_split: np.ndarray | None = None
+    # The fluid each vapour compression stage ran on, once solved.
+    refrigerants: tuple[str, ...] | None = None
 
 
 class HPRThermoArtifacts(BaseModel):
