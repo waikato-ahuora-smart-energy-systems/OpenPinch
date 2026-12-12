@@ -858,7 +858,9 @@ def run_hpr_candidate_search(
             # sweep (5,000 to 8,000 evaluations on basic_pinch); a
             # Nelder-Mead descent of 1,000 settles how its working stages
             # are sized, where the restarts leave them (``final_polish``).
-            best = min(found)
+            # It starts from the best point evaluated: the restarts' SLSQP
+            # polish finds better points than the restarts return.
+            best = min((*found, *cached_scalar.viable.values()))
             cached_scalar.runs_done = None
             cached_scalar.report("sweep", 0, 1, "sweeps")
             _nelder_mead_polish(

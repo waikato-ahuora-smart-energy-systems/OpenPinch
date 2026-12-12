@@ -464,6 +464,37 @@ def test_a_vapour_compression_search_polishes_its_best_point_when_asked():
     assert candidates[0].objective < 1e-4
 
 
+def test_a_simulated_search_polishes_the_best_point_it_evaluated():
+    # The restarts' SLSQP polish finds better points than the restarts
+    # return; on basic_pinch seed 7 the polish started from the machine off
+    # (207,500 $/y) and not the 207,392 $/y design the search had found.
+    def two_basins(point, _args, debug=False) -> HPRBackendResult:
+        x, y = (float(value) for value in point)
+        if x > 0.7 and y > 0.7:
+            return _result((x - 0.9) ** 2 + (y - 0.9) ** 2)
+        return _result(1.0 + (x - 0.1) ** 2 + (y - 0.1) ** 2)
+
+    def returns_the_worse_point(problem, **_kwargs):
+        problem.objective((0.8, 0.8))
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=1.0, point=(0.1, 0.1)),),
+        )
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=two_basins,
+        initial_points=None,
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        args=_base_args(
+            hpr_type="Cascade vapour compression cycles", bb_minimiser="rbf_surrogate"
+        ),
+        optimiser=returns_the_worse_point,
+        final_polish=True,
+    )
+
+    assert candidates[0].objective < 1e-4
+
+
 def test_a_placement_polishes_only_when_its_caller_asks():
     # A vapour compression target asks; its Carnot warm start, searched with
     # the vapour compression target's arguments, must not be polished: that
