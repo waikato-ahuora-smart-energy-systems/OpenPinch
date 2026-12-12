@@ -1170,6 +1170,62 @@ def fit_cascade_stage_limits(
     return levels[:n_cond], levels[n_cond:]
 
 
+def stage_refrigerants(
+    T_evap: Sequence[float],
+    T_cond: Sequence[float],
+    args: HeatPumpTargetInputs,
+) -> list[str]:
+    """Each stage's refrigerant, for stages evaporating at ``T_evap`` and
+    condensing at ``T_cond`` (degC, stage by stage).
+
+    A stage keeps the refrigerant its position gives (``args.refrigerant_ls``)
+    where that can work between its temperatures, and otherwise takes a
+    listed refrigerant that can.
+    """
+    positional = list(args.refrigerant_ls)
+    candidates = list(dict.fromkeys(positional))
+    limits = cycle_limits(args)
+    fluids = []
+    for index, (t_evap, t_cond) in enumerate(zip(T_evap, T_cond)):
+        fluid = positional[min(index, len(positional) - 1)]
+        if not _works_between(fluid, float(t_evap), float(t_cond), limits):
+            fluid = next(
+                (
+                    other
+                    for other in candidates
+                    if _works_between(other, float(t_evap), float(t_cond), limits)
+                ),
+                fluid,
+            )
+        fluids.append(fluid)
+    return fluids
+
+
+def _works_between(
+    fluid: str, T_evap: float, T_cond: float, limits: CycleLimits
+) -> bool:
+    """Whether a stage of ``fluid`` from ``T_evap`` to ``T_cond`` (degC)
+    condenses below its critical point within the pressure limits."""
+    if not T_evap < T_cond < float(critical_point(fluid)[0]) - 273.15:
+        return False
+    P_lo = float(_coolprop.PropsSI("P", "T", T_evap + 273.15, "Q", 1.0, fluid))
+    P_hi = float(_coolprop.PropsSI("P", "T", T_cond + 273.15, "Q", 0.0, fluid))
+    return not (
+        (
+            limits.max_pressure_ratio is not None
+            and P_hi / P_lo > limits.max_pressure_ratio
+        )
+        or (
+            limits.max_discharge_pressure is not None
+            and P_hi > limits.max_discharge_pressure
+        )
+        or (
+            limits.min_suction_pressure is not None
+            and P_lo < limits.min_suction_pressure
+        )
+    )
+
+
 def cycle_limits(args: HeatPumpTargetInputs) -> CycleLimits:
     """Return the practical limits each vapour compression stage is held to."""
     return CycleLimits(

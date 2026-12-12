@@ -135,6 +135,33 @@ def test_validate_vapour_hp_refrigerant_ls_extends_to_match_n_cond():
     assert refrigerants[2:] == ["Ammonia", "Ammonia"]
 
 
+def _stage_fluid_args(refrigerants, *, sort=True):
+    # The default stage limits: 15 pressure ratio, 60 bar discharge (140 for
+    # CO2), 0.5 bar suction.
+    return SimpleNamespace(
+        refrigerant_ls=refrigerants,
+        do_refrigerant_sort=sort,
+        max_pressure_ratio=15.0,
+        max_discharge_pressure=60e5,
+        max_discharge_pressure_co2=140e5,
+        min_suction_pressure=0.5e5,
+        min_stage_lift=10.0,
+    )
+
+
+def test_a_stage_whose_fluid_cannot_work_there_takes_a_listed_fluid_that_can():
+    # basic_pinch's best cascade uses one stage of four, water from 137.5 to
+    # 157.1 C; by position that stage is ammonia, which cannot condense above
+    # its 132 C critical point, so the default search found no design.
+    fluids = hp_shared.stage_refrigerants(
+        [150.0, 137.5],
+        [170.0, 157.1],
+        _stage_fluid_args(["WATER", "AMMONIA"]),
+    )
+
+    assert fluids == ["WATER", "WATER"]
+
+
 def test_misc_heat_pump_helpers_and_stream_builders():
     with pytest.raises(ValueError, match="Infeasible temperature interval"):
         hp_preprocessing._create_stream_collection_of_background_profile(
