@@ -267,6 +267,9 @@ def solve_hpr_placement(
         initial_points=x0_ls,
         bounds=bnds,
         args=args,
+        # A single target's best point is polished (a multiperiod design
+        # searches each period and resized machine, and is not).
+        final_polish=True,
         **hooks,
     )
     if not candidates:
