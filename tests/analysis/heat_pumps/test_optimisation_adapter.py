@@ -495,6 +495,39 @@ def test_a_simulated_search_polishes_the_best_point_it_evaluated():
     assert candidates[0].objective < 1e-4
 
 
+def test_a_simulated_search_also_polishes_its_best_working_design():
+    # On basic_pinch seed 2 and crude_preheat_train seeds 1 and 5 the best
+    # point evaluated was the machine off (207,500 $/y), a plateau no descent
+    # leaves, and the call found no heat pump; the best design running a
+    # stage (207,510 to 208,365 $/y) lies in the basin of the cheaper one.
+    def off_or_running(point, _args, debug=False) -> HPRBackendResult:
+        x, y = (float(value) for value in point)
+        if x > 0.5 and y > 0.5:
+            result = _result(0.5 + 4.0 * ((x - 0.9) ** 2 + (y - 0.9) ** 2))
+            return result.model_copy(update={"w_hpr": np.array([1.0])})
+        return _result(1.0).model_copy(update={"w_hpr": np.array([0.0])})
+
+    def returns_the_machine_off(problem, **_kwargs):
+        problem.objective((0.55, 0.55))
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=1.0, point=(0.1, 0.1)),),
+        )
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=off_or_running,
+        initial_points=None,
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        args=_base_args(
+            hpr_type="Cascade vapour compression cycles", bb_minimiser="rbf_surrogate"
+        ),
+        optimiser=returns_the_machine_off,
+        final_polish=True,
+    )
+
+    assert candidates[0].objective < 0.5 + 1e-4
+
+
 def test_a_placement_polishes_only_when_its_caller_asks():
     # A vapour compression target asks; its Carnot warm start, searched with
     # the vapour compression target's arguments, must not be polished: that

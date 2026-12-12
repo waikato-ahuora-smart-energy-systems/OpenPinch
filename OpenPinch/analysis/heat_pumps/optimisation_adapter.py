@@ -861,16 +861,29 @@ def run_hpr_candidate_search(
             # It starts from the best point evaluated: the restarts' SLSQP
             # polish finds better points than the restarts return.
             best = min((*found, *cached_scalar.viable.values()))
+            starts = [best]
+            # And from the best design running a stage: where the best point
+            # is the machine off, a plateau no descent leaves, the cheaper
+            # design lies in that design's basin (basic_pinch seed 2 found
+            # no heat pump).
+            working = [
+                candidate
+                for signature, candidate in cached_scalar.designs.items()
+                if signature
+            ]
+            if working and min(working).point != best.point:
+                starts.append(min(working))
             cached_scalar.runs_done = None
             cached_scalar.report("sweep", 0, 1, "sweeps")
-            _nelder_mead_polish(
-                cached_scalar,
-                best.point,
-                best.objective,
-                problem.bounds,
-                budget,
-                sweep=False,
-            )
+            for start in starts:
+                _nelder_mead_polish(
+                    cached_scalar,
+                    start.point,
+                    start.objective,
+                    problem.bounds,
+                    budget,
+                    sweep=False,
+                )
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
