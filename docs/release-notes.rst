@@ -55,6 +55,17 @@ Heat pumps and refrigeration
   ``crude_preheat_train`` refrigeration's worst shortfall from the best
   design found falls from 5.5 % to 1.9 %; no case or seed finds a worse
   design, and heat pump searches are unchanged.
+- A cascade Carnot search also revives idle levels at the corners of their
+  background profiles, refines after each revival, and finishes with a
+  Nelder-Mead descent from its best design, keeping only what is better.
+  Over search seeds 0 to 7 the default search's worst shortfall from the
+  best design found falls from 0.63 % to 0.02 % on ``basic_pinch``, from
+  0.39 % to 0.05 % on ``pulp_mill`` and from 1.7 % to 0.6 % on
+  ``crude_preheat_train`` refrigeration; no case or seed finds a worse
+  design. Searches take longer: the default ``carnot_heat_pump()`` on
+  ``basic_pinch`` takes 13 s, not 11 s, and finds a design 0.01 % cheaper;
+  the default ``vapour_compression_heat_pump()`` with heat at the
+  electricity price is unchanged.
 - A heat pump or refrigeration design whose cascade has a point within
   2.5e-4 K of an air or cooling water level is no longer charged as if
   cooling water took heat it cannot take. On ``chocolate_factory`` one
