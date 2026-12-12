@@ -38,13 +38,17 @@ from ..common.shared import (
     evaluate_vapour_hpr_result,
     fit_cascade_stage_limits,
     floor_stage_evaporating_temperatures,
+    stage_refrigerants,
     subcritical_stage_condensing_temperatures,
     validate_vapour_hp_refrigerant_ls,
     vapour_seed_evaporating_temperatures,
 )
 from ..common.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.topology import topology_from_stages
-from ..cycles.cascade_vapour_compression_cycle import CascadeVapourCompressionCycle
+from ..cycles.cascade_vapour_compression_cycle import (
+    CascadeVapourCompressionCycle,
+    cascade_stage_levels,
+)
 from ..cycles.vapour_compression_cycle import VapourCompressionCycle
 from ..optimisation_adapter import initialise_hpr_seed, solve_hpr_placement
 from ..performance_maps.coolprop_preflight import (
@@ -485,7 +489,12 @@ def _build_and_solve_cascade_cycle(
         limits=cycle_limits(args),
         eta_comp=args.eta_comp,
         eta_motor=args.eta_motor,
-        refrigerant=args.refrigerant_ls,
+        refrigerant=stage_refrigerants(
+            *cascade_stage_levels(
+                state_vars.T_cond, state_vars.T_evap, args.dt_cascade_hx
+            ),
+            args,
+        ),
         dt_cascade_hx=args.dt_cascade_hx,
         is_heat_pump=is_heat_pumping,
     )
