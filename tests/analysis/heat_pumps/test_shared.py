@@ -207,6 +207,18 @@ def test_carbon_dioxide_works_a_stage_within_its_own_discharge_limit():
     assert fluids == ["CO2"]
 
 
+def test_a_stage_chooses_from_every_listed_fluid_not_only_the_positional_ones():
+    # A one-stage search keeps one positional fluid (water) of the two
+    # listed; ammonia can still step in where water cannot work (review of
+    # #748).
+    args = _stage_fluid_args(["Water"])
+    args.refrigerant_candidates = ["Water", "Ammonia"]
+
+    fluids = hp_shared.stage_refrigerants([40.0], [70.0], args)
+
+    assert fluids == ["Ammonia"]
+
+
 def test_misc_heat_pump_helpers_and_stream_builders():
     with pytest.raises(ValueError, match="Infeasible temperature interval"):
         hp_preprocessing._create_stream_collection_of_background_profile(

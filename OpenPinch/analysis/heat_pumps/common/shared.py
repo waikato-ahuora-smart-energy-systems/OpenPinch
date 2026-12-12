@@ -1185,7 +1185,9 @@ def stage_refrigerants(
 
     A stage keeps the refrigerant its position gives (``args.refrigerant_ls``)
     where that can work between its temperatures, and otherwise takes the
-    listed refrigerant of lowest critical temperature that can. Unsorted
+    listed refrigerant (``args.refrigerant_candidates``, every one the case
+    lists; else ``refrigerant_ls``) of lowest critical temperature that can.
+    Unsorted
     refrigerants (``do_refrigerant_sort`` off) are one per stage, as given.
     """
     positional = list(args.refrigerant_ls)
@@ -1193,7 +1195,10 @@ def stage_refrigerants(
         return positional
     # Lowest critical temperature first: the fluid that suits the coldest
     # stage it can work on.
-    candidates = sorted(dict.fromkeys(positional), key=_critical_temperature)
+    # Every listed fluid, not only those a stage got by position: the list
+    # is cut to the stage count before the search.
+    listed = getattr(args, "refrigerant_candidates", None) or positional
+    candidates = sorted(dict.fromkeys(listed), key=_critical_temperature)
     limits = cycle_limits(args)
     fluids = []
     for index, (t_evap, t_cond) in enumerate(zip(T_evap, T_cond)):
