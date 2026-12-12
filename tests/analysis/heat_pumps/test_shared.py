@@ -197,6 +197,18 @@ def test_a_fluid_below_its_triple_point_cannot_work_a_stage():
     assert fluids == ["Ammonia"]
 
 
+def test_a_fluid_cannot_work_a_stage_below_its_minimum_temperature():
+    # Without a suction floor water's pressures, extrapolated below its
+    # triple point, pass every limit at -10 C; the cycle rejects water there
+    # (review of #748).
+    args = _stage_fluid_args(["Water", "Ammonia"])
+    args.min_suction_pressure = None
+
+    fluids = hp_shared.stage_refrigerants([-10.0], [20.0], args)
+
+    assert fluids == ["Ammonia"]
+
+
 def test_carbon_dioxide_works_a_stage_within_its_own_discharge_limit():
     # CO2 condenses at 69 bar at 28 C: over the 60 bar limit, within the
     # 140 bar one the cycle holds CO2 to.
