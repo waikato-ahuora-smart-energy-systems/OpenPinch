@@ -122,6 +122,9 @@ def optimise_cascade_heat_pump_placement(
         x0_ls=_with_one_condenser_starts(x0_ls, args),
         bnds=bnds,
         args=args,
+        # The restarts leave the working stages' sizing unsettled; a
+        # Nelder-Mead descent from the best point settles it.
+        final_polish=True,
     )
 
 
