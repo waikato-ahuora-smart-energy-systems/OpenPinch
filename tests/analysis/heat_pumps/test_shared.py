@@ -188,6 +188,25 @@ def test_stage_fluids_given_in_order_are_kept_where_they_cannot_work():
     assert fluids == ["WATER", "AMMONIA"]
 
 
+def test_a_fluid_below_its_triple_point_cannot_work_a_stage():
+    # CoolProp has no saturation state for water at -10 C.
+    fluids = hp_shared.stage_refrigerants(
+        [-10.0], [20.0], _stage_fluid_args(["Water", "Ammonia"])
+    )
+
+    assert fluids == ["Ammonia"]
+
+
+def test_carbon_dioxide_works_a_stage_within_its_own_discharge_limit():
+    # CO2 condenses at 69 bar at 28 C: over the 60 bar limit, within the
+    # 140 bar one the cycle holds CO2 to.
+    fluids = hp_shared.stage_refrigerants(
+        [0.0], [28.0], _stage_fluid_args(["Water", "CO2"])
+    )
+
+    assert fluids == ["CO2"]
+
+
 def test_misc_heat_pump_helpers_and_stream_builders():
     with pytest.raises(ValueError, match="Infeasible temperature interval"):
         hp_preprocessing._create_stream_collection_of_background_profile(

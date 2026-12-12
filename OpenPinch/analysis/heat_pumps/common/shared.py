@@ -1217,15 +1217,19 @@ def _works_between(
         return False
     P_lo = float(_coolprop.PropsSI("P", "T", T_evap + 273.15, "Q", 1.0, fluid))
     P_hi = float(_coolprop.PropsSI("P", "T", T_cond + 273.15, "Q", 0.0, fluid))
+    # The cycle holds CO2 to its own discharge limit.
+    max_discharge = (
+        limits.max_discharge_pressure_co2
+        if limits.max_discharge_pressure_co2 is not None
+        and _coolprop.get_fluid_param_string(fluid, "name") == "CarbonDioxide"
+        else limits.max_discharge_pressure
+    )
     return not (
         (
             limits.max_pressure_ratio is not None
             and P_hi / P_lo > limits.max_pressure_ratio
         )
-        or (
-            limits.max_discharge_pressure is not None
-            and P_hi > limits.max_discharge_pressure
-        )
+        or (max_discharge is not None and P_hi > max_discharge)
         or (
             limits.min_suction_pressure is not None
             and P_lo < limits.min_suction_pressure
