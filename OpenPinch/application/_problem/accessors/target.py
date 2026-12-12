@@ -1004,6 +1004,11 @@ class TargetAccessor:
         )
         method = getattr(self, surface)
 
+        # A screened set names each stage's fluid, so it runs unsorted: a
+        # sorted list is a set of candidates each stage chooses from.
+        if "sort_refrigerants" in arguments:
+            arguments["sort_refrigerants"] = False
+
         def run(fluids, condensers, evaporators, mvr_stages):
             if mvr_stages is not None:
                 arguments["mvr_stages"] = mvr_stages
@@ -1203,6 +1208,9 @@ class TargetAccessor:
 
         def run(fluids, condensers, evaporators, mvr_stages):
             update = {"refrigerants": fluids}
+            # Each screened set names each stage's fluid, so it runs unsorted.
+            if "sort_refrigerants" in type(cycle_options).model_fields:
+                update["sort_refrigerants"] = False
             if mvr_stages is not None:
                 update["mvr_stages"] = mvr_stages
             return self.heat_pump_and_refrigeration(
