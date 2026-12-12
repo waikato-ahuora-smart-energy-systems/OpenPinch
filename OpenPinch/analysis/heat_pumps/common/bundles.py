@@ -78,6 +78,9 @@ class HeatPumpTargetInputs(BaseModel):
     eta_ii_hpr_carnot: float
     eta_ii_he_carnot: float
     refrigerant_ls: List[str]
+    # Every listed fluid: ``refrigerant_ls`` becomes one per stage before a
+    # search, and a stage may take any listed fluid that can work there.
+    refrigerant_candidates: List[str] | None = None
     mvr_fluid_ls: List[str]
     do_refrigerant_sort: bool
     initialise_simulated_cycle: bool

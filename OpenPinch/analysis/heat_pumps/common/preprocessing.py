@@ -129,6 +129,7 @@ def _configured_fields(
         n_evap=hpr.n_evap,
         n_mvr=hpr.mvr_count,
         refrigerant_ls=hpr.normalised_refrigerants,
+        refrigerant_candidates=list(hpr.normalised_refrigerants),
         mvr_fluid_ls=hpr.normalised_mvr_fluids,
         do_refrigerant_sort=hpr.refrigerant_sort_enabled,
         eta_comp=compressor_efficiency_model(
