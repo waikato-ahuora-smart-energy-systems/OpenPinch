@@ -860,13 +860,19 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     ),
     "HPR_REFRIGERANTS": FieldText(
         "Vapour compression refrigerants", None,
-        "Refrigerants for the vapour compression stages, one per stage.",
+        (
+            "Refrigerants for the vapour compression stages: one per stage in "
+            "order with sorting off; with it on, the fluids a cascade's stages "
+            "choose from."
+        ),
     ),
     "HPR_REFRIGERANT_SORT_ENABLED": FieldText(
         "Sort refrigerants by critical temperature", None,
         (
             "Assign refrigerants to stages from the highest critical temperature down "
-            "instead of in the given order."
+            "instead of in the given order. A cascade stage whose fluid cannot work "
+            "between its temperatures then takes the listed fluid of lowest critical "
+            "temperature that can."
         ),
     ),
     "HPR_MVR_FLUIDS": FieldText(
