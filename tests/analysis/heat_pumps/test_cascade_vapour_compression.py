@@ -573,6 +573,39 @@ def test_a_cascade_stage_runs_on_a_listed_fluid_that_can_work_between_its_levels
     assert [stage.refrigerant for stage in cycle.subcycles] == ["WATER", "WATER"]
 
 
+def test_a_cascade_state_records_the_fluids_its_stages_ran_on():
+    # The result reports them, and the design point solves the design again
+    # from them.
+    pytest.importorskip("CoolProp")
+    args = SimpleNamespace(
+        dtcont_hp=5.0,
+        eta_comp=0.7,
+        eta_motor=1.0,
+        refrigerant_ls=["WATER", "AMMONIA"],
+        do_refrigerant_sort=True,
+        dt_cascade_hx=5.0,
+        dt_hp_ihx=0.0,
+        max_pressure_ratio=15.0,
+        max_discharge_pressure=60e5,
+        min_suction_pressure=0.5e5,
+    )
+    state = HPRParsedState.model_validate(
+        {
+            "T_cond": np.array([170.0, 157.1]),
+            "dT_subcool": np.array([0.0, 0.0]),
+            "T_evap": np.array([137.5]),
+            "dT_ihx_gas_side": np.array([0.0, 0.0]),
+            "Q_heat_base": 100.0,
+            "x_heat_split": np.array([0.0, 1.0]),
+            "Q_heat_available": np.array([100.0, 100.0]),
+        }
+    )
+
+    hp_cascade._build_and_solve_cascade_cycle(state, args, True)
+
+    assert state.refrigerants == ("WATER", "WATER")
+
+
 def test_cascade_one_condenser_delivers_its_duty_once_with_two_evaporators():
     pytest.importorskip("CoolProp")
     args = SimpleNamespace(

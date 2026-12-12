@@ -478,6 +478,10 @@ def _build_and_solve_cascade_cycle(
     is_heat_pumping: bool,
 ) -> CascadeVapourCompressionCycle:
     hp = CascadeVapourCompressionCycle()
+    fluids = stage_refrigerants(
+        *cascade_stage_levels(state_vars.T_cond, state_vars.T_evap, args.dt_cascade_hx),
+        args,
+    )
     hp.solve(
         T_evap=state_vars.T_evap,
         T_cond=state_vars.T_cond,
@@ -489,15 +493,11 @@ def _build_and_solve_cascade_cycle(
         limits=cycle_limits(args),
         eta_comp=args.eta_comp,
         eta_motor=args.eta_motor,
-        refrigerant=stage_refrigerants(
-            *cascade_stage_levels(
-                state_vars.T_cond, state_vars.T_evap, args.dt_cascade_hx
-            ),
-            args,
-        ),
+        refrigerant=fluids,
         dt_cascade_hx=args.dt_cascade_hx,
         is_heat_pump=is_heat_pumping,
     )
+    state_vars.refrigerants = tuple(fluids)
     if hp.solved:
         state_vars.dT_subcool = hp.dT_subcool[: state_vars.dT_subcool.size]
     return hp
