@@ -249,7 +249,9 @@ or both ``T_evap`` and ``T_cond`` (one level or a list; degC or
 ``{"value", "unit"}``) with ``topology`` (``"parallel"`` or ``"cascade"``) and,
 for refrigeration, ``is_refrigeration=True``. The result has one layout per
 method and choice of levels, each with its stages, ranked fluids and fluid
-sets. It does not change the problem.
+sets. It does not change the problem. ``refrigerants`` defaults to the natural
+refrigerants (``"natural"``); ``"all"`` screens every CoolProp fluid, or pass a
+list of fluid names.
 
 .. code-block:: python
 

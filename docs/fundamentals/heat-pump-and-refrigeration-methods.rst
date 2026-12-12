@@ -246,10 +246,11 @@ stage is infeasible has none. Passing the screen as ``refrigerants`` to a vapour
 compression target runs every fluid set of the layouts for that target's
 method and reports the cheapest by total annualized cost.
 
-The candidates default to every pure and pseudo-pure fluid in the installed
-CoolProp, so the list can differ between CoolProp versions;
-``refrigerants="natural"`` selects water, ammonia, CO2, propane, n-butane,
-isobutane, n-pentane, isopentane and neopentane. Mixtures are not screened.
+The candidates default to the natural refrigerants (``refrigerants="natural"``):
+water, ammonia, CO2, propane, n-butane, isobutane, n-pentane, isopentane and
+neopentane. ``refrigerants="all"`` screens every pure and pseudo-pure fluid in
+the installed CoolProp, so that list can differ between CoolProp versions. A
+list of fluid names screens those. Mixtures are not screened.
 
 The screen is a first filter, not a cycle simulation: it ignores compressor
 discharge temperature, superheat and subcooling, and the detailed search may
