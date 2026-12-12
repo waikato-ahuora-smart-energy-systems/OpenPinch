@@ -40,7 +40,7 @@ def _starts(monkeypatch, args, seed) -> np.ndarray:
     )
     captured = {}
 
-    def fake_solve_hpr_placement(*, f_obj, x0_ls, bnds, args):
+    def fake_solve_hpr_placement(*, f_obj, x0_ls, bnds, args, final_polish=False):
         captured["x0_ls"] = np.asarray(x0_ls, dtype=float)
         return SimpleNamespace(success=True)
 
@@ -85,7 +85,7 @@ def test_a_cascade_search_starts_from_each_condenser_alone(monkeypatch):
     )
     captured = {}
 
-    def fake_solve_hpr_placement(*, f_obj, x0_ls, bnds, args):
+    def fake_solve_hpr_placement(*, f_obj, x0_ls, bnds, args, final_polish=False):
         captured["x0_ls"] = np.asarray(x0_ls, dtype=float)
         return SimpleNamespace(success=True)
 

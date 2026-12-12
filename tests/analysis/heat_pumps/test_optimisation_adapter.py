@@ -435,6 +435,89 @@ def test_a_carnot_search_follows_a_kinked_valley_to_its_least():
     assert candidates[0].objective < 1e-4
 
 
+def test_a_vapour_compression_search_polishes_its_best_point_when_asked():
+    # Every basic_pinch, Five-stream and crude_preheat_train design uses one
+    # stage of four; the seeds differ in its sizing, which a Nelder-Mead
+    # descent from the best point settles (basic_pinch seed 7: 3.5 % to
+    # 0.4 % short, Five-stream seed 0: 5.7 % to 0.4 %).
+    def valley(point, _args, debug=False) -> HPRBackendResult:
+        x, y = (float(value) for value in point)
+        return _result(abs(x - y) + 0.1 * abs(x + y - 1.0))
+
+    def stops_in_the_valley(*_args, **_kwargs):
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=0.06, point=(0.2, 0.2)),),
+        )
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=valley,
+        initial_points=None,
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        args=_base_args(
+            hpr_type="Cascade vapour compression cycles", bb_minimiser="rbf_surrogate"
+        ),
+        optimiser=stops_in_the_valley,
+        final_polish=True,
+    )
+
+    assert candidates[0].objective < 1e-4
+
+
+def test_a_simulated_search_polishes_the_best_point_it_evaluated():
+    # The restarts' SLSQP polish finds better points than the restarts
+    # return; on basic_pinch seed 7 the polish started from the machine off
+    # (207,500 $/y) and not the 207,392 $/y design the search had found.
+    def two_basins(point, _args, debug=False) -> HPRBackendResult:
+        x, y = (float(value) for value in point)
+        if x > 0.7 and y > 0.7:
+            return _result((x - 0.9) ** 2 + (y - 0.9) ** 2)
+        return _result(1.0 + (x - 0.1) ** 2 + (y - 0.1) ** 2)
+
+    def returns_the_worse_point(problem, **_kwargs):
+        problem.objective((0.8, 0.8))
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=1.0, point=(0.1, 0.1)),),
+        )
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=two_basins,
+        initial_points=None,
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        args=_base_args(
+            hpr_type="Cascade vapour compression cycles", bb_minimiser="rbf_surrogate"
+        ),
+        optimiser=returns_the_worse_point,
+        final_polish=True,
+    )
+
+    assert candidates[0].objective < 1e-4
+
+
+def test_a_placement_polishes_only_when_its_caller_asks():
+    # A vapour compression target asks; its Carnot warm start, searched with
+    # the vapour compression target's arguments, must not be polished: that
+    # moved every warm start and left ten benchmark seeds worse.
+    seen = []
+
+    def recording(**kwargs):
+        seen.append(kwargs.get("final_polish"))
+        return (OptimisationCandidate(objective=1.0, point=(0.5,)),)
+
+    for asked in ({}, {"final_polish": True}):
+        adapter.solve_hpr_placement(
+            f_obj=lambda x, _args, debug=False: _result(1.0),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=_base_args(),
+            candidate_search=recording,
+            **asked,
+        )
+
+    assert seen == [False, True]
+
+
 def test_a_carnot_search_reports_its_sweep_as_one_step():
     # A sweep tries a hundred values per coordinate: reported as a step of
     # its own, not as a run of the search repeated at every value.
