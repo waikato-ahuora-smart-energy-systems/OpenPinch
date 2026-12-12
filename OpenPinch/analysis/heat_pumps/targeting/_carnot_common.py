@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import combinations
+from math import comb
 from typing import Any
 
 import numpy as np
@@ -342,6 +343,11 @@ def revive_idle_cascade_levels(
     return _pack_levels(args, result.T_cond, result.T_evap, split)
 
 
+# Most corner revival starts built and ranked; the sample cases need at most
+# 1,653 (pulp_mill), and a long profile with several idle levels millions.
+CORNER_REVIVAL_STARTS = 2_000
+
+
 def revive_at_profile_corners(
     point: np.ndarray,
     args: HeatPumpTargetInputs,
@@ -367,9 +373,21 @@ def revive_at_profile_corners(
         return []
     layout = _carnot_layout(args)
     split = np.ones(len(layout.unpack(point)["x_heat_split"]))
+    n_cond, n_evap = int(idle_cond.sum()), int(idle_evap.sum())
+    corners_cond, corners_evap = _corners(args.T_cold), _corners(args.T_hot)
+    # Thin the longer list of corners, every other one kept with both ends,
+    # until the sets of corners are few enough to build and rank.
+    while (
+        comb(len(corners_cond), n_cond) * comb(len(corners_evap), n_evap)
+        > CORNER_REVIVAL_STARTS
+    ):
+        if comb(len(corners_cond), n_cond) >= comb(len(corners_evap), n_evap):
+            corners_cond = _thinned(corners_cond)
+        else:
+            corners_evap = _thinned(corners_evap)
     starts = []
-    for T_idle_cond in combinations(_corners(args.T_cold), int(idle_cond.sum())):
-        for T_idle_evap in combinations(_corners(args.T_hot), int(idle_evap.sum())):
+    for T_idle_cond in combinations(corners_cond, n_cond):
+        for T_idle_evap in combinations(corners_evap, n_evap):
             T_cond = np.asarray(result.T_cond, dtype=float).copy()
             T_evap = np.asarray(result.T_evap, dtype=float).copy()
             T_cond[idle_cond] = T_idle_cond
@@ -378,6 +396,11 @@ def revive_at_profile_corners(
                 _pack_levels(args, np.sort(T_cond)[::-1], np.sort(T_evap)[::-1], split)
             )
     return starts
+
+
+def _thinned(T: np.ndarray) -> np.ndarray:
+    """Every other temperature of ``T``, with both ends."""
+    return np.unique(np.append(T[::2], T[-1]))
 
 
 def _corners(T) -> np.ndarray:
