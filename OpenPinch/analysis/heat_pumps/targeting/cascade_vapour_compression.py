@@ -363,6 +363,8 @@ def _parse_cascade_hp_state_variables(
         args,
         # Process evaporators sit on the coldest stages.
         first_stage=n_cond - 1,
+        # A cascade stage may run on any listed fluid (``stage_refrigerants``).
+        any_listed=True,
     )
     dT_subcool = map_x_arr_to_DT_arr(
         x_subcool,

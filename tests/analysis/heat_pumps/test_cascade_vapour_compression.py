@@ -437,6 +437,21 @@ def test_cascade_parse_floors_evaporation_at_the_refrigerant_minimum():
     assert state.T_evap[0] == pytest.approx(0.01, abs=1e-5)
 
 
+def test_a_sorted_cascade_floors_evaporation_where_any_listed_fluid_works():
+    # A one-stage cascade keeps one positional fluid, water, of the two
+    # listed; its stage may run on ammonia at -20 C (review of #748).
+    args = _base_args(n_cond=1, n_evap=1)
+    args.T_hot = np.array([30.0, 10.0, -20.0])
+    args.refrigerant_ls = ["water"]
+    args.refrigerant_candidates = ["water", "ammonia"]
+    args.do_refrigerant_sort = True
+    _, bnds = hp_cascade._get_cascade_hp_opt_setup(None, args)
+
+    state = hp_cascade._parse_cascade_hp_state_variables(np.zeros(len(bnds)), args)
+
+    assert state.T_evap[0] == pytest.approx(-20.0)
+
+
 def test_cascade_process_evaporator_uses_the_bottom_stage_refrigerant_minimum():
     args = _base_args(n_cond=2, n_evap=1)
     args.T_hot = np.array([30.0, 10.0, -20.0])

@@ -926,6 +926,7 @@ def floor_stage_evaporating_temperatures(
     args: HeatPumpTargetInputs,
     *,
     first_stage: int = 0,
+    any_listed: bool = False,
 ) -> np.ndarray:
     """Raise each evaporator to its own refrigerant's minimum temperature.
 
@@ -933,7 +934,10 @@ def floor_stage_evaporating_temperatures(
     range must stop there. Flooring at decode keeps candidates evaluable, where
     rejecting them would spend a small search budget on failures. Evaporator
     ``i`` uses ``args.refrigerant_ls[first_stage + i]``; the result is
-    non-increasing (a floored stage lifts the warmer stages with it).
+    non-increasing (a floored stage lifts the warmer stages with it). With
+    ``any_listed``, for stages that choose their fluid (a cascade's,
+    ``stage_refrigerants``), a sorted list floors each evaporator where the
+    coldest listed fluid can still evaporate.
     """
     T_evap = np.asarray(T_evap, dtype=float)
     if getattr(args, "simulation_backend", "coolprop") == "tespy":
@@ -941,11 +945,9 @@ def floor_stage_evaporating_temperatures(
     refrigerants = list(getattr(args, "refrigerant_ls", None) or [])
     if not refrigerants:
         return T_evap
-    # Sorted, a stage may run on any listed fluid (``stage_refrigerants``), so
-    # it is floored where the coldest of them can still evaporate.
     listed = (
         list(getattr(args, "refrigerant_candidates", None) or refrigerants)
-        if getattr(args, "do_refrigerant_sort", False)
+        if any_listed and getattr(args, "do_refrigerant_sort", False)
         else None
     )
     floors = np.full(T_evap.shape, -np.inf)

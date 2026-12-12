@@ -226,9 +226,22 @@ def test_an_evaporator_is_floored_where_any_listed_fluid_can_still_evaporate():
     args = _stage_fluid_args(["Water"])
     args.refrigerant_candidates = ["Water", "Ammonia"]
 
-    T_evap = hp_shared.floor_stage_evaporating_temperatures(np.array([-10.0]), args)
+    T_evap = hp_shared.floor_stage_evaporating_temperatures(
+        np.array([-10.0]), args, any_listed=True
+    )
 
     np.testing.assert_allclose(T_evap, [-10.0])
+
+
+def test_an_evaporator_of_fixed_fluids_is_floored_at_its_own_fluid():
+    # Parallel and VC+MVR stages run their positional fluids, so a sorted
+    # list does not lower their floors (review of #748).
+    args = _stage_fluid_args(["Water"])
+    args.refrigerant_candidates = ["Water", "Ammonia"]
+
+    T_evap = hp_shared.floor_stage_evaporating_temperatures(np.array([-10.0]), args)
+
+    np.testing.assert_allclose(T_evap, [0.010001], atol=1e-6)
 
 
 def test_misc_heat_pump_helpers_and_stream_builders():
