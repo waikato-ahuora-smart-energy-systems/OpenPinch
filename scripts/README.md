@@ -73,7 +73,7 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   benchmark writing incremental JSON. `--hens-case` takes an OpenHENS fixture, a packaged sample
   case (for example `pulp_mill.json`, the large manual case) or a path; `--baseline-json`
   compares acceptance metrics with an earlier run's JSON.
-- `benchmark_hpr_search.py` (`benchmark_hpr_search.py`): `run_case`, `summarise`, `CASES`; runs the default Carnot heat pump or refrigeration search on seven sample cases and duties under `HPR_SEARCH_SEED` 0 to `--seeds`-1 (default 8), at `--restarts` (default the search's own), on `--workers` processes, writes one JSON line per run to `--out` and prints each case's worst gap to the best objective seen (in this run and any `--reference` files) and its mean time. Non-gating; it takes minutes.
+- `benchmark_hpr_search.py` (`benchmark_hpr_search.py`): `run_case`, `summarise`, `CASES`; runs the default Carnot (or, with `--cycle vapour_compression`, vapour compression) heat pump or refrigeration target on seven sample cases and duties under `HPR_SEARCH_SEED` 0 to `--seeds`-1 (default 8), at `--restarts` (default the search's own), with `--options` (JSON) added to every run, on `--workers` processes, writes one JSON line per run to `--out` and prints each case's worst gap to the best objective seen (in this run and any `--reference` files, matched by case, duty and cycle; records without a cycle are Carnot) and its mean time. Non-gating; it takes minutes.
 - `benchmark_nine_stream.py` (`benchmark_nine_stream.py`): `compare_to_expected`; the live-solver
   nine-stream OpenHENS run with eight workers, checked against the expected values. Can take
   hours, no CI use.
