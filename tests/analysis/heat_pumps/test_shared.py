@@ -176,6 +176,18 @@ def test_a_stage_takes_the_working_fluid_of_lowest_critical_temperature():
     assert fluids == ["n-Propane"]
 
 
+def test_stage_fluids_given_in_order_are_kept_where_they_cannot_work():
+    # With HPR_REFRIGERANT_SORT_ENABLED off the list is one fluid per stage,
+    # the user's own choice (and each screened fluid set's), so it stands.
+    fluids = hp_shared.stage_refrigerants(
+        [150.0, 137.5],
+        [170.0, 157.1],
+        _stage_fluid_args(["WATER", "AMMONIA"], sort=False),
+    )
+
+    assert fluids == ["WATER", "AMMONIA"]
+
+
 def test_misc_heat_pump_helpers_and_stream_builders():
     with pytest.raises(ValueError, match="Infeasible temperature interval"):
         hp_preprocessing._create_stream_collection_of_background_profile(

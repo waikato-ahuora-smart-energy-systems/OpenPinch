@@ -1180,9 +1180,12 @@ def stage_refrigerants(
 
     A stage keeps the refrigerant its position gives (``args.refrigerant_ls``)
     where that can work between its temperatures, and otherwise takes the
-    listed refrigerant of lowest critical temperature that can.
+    listed refrigerant of lowest critical temperature that can. Unsorted
+    refrigerants (``do_refrigerant_sort`` off) are one per stage, as given.
     """
     positional = list(args.refrigerant_ls)
+    if not getattr(args, "do_refrigerant_sort", True):
+        return positional
     # Lowest critical temperature first: the fluid that suits the coldest
     # stage it can work on.
     candidates = sorted(
