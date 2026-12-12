@@ -188,6 +188,32 @@ def test_asymmetric_vc_mvr_record_preserves_zero_duty_stage_and_roles():
     assert (record.evaporator_count, record.condenser_count) == (2, 1)
 
 
+def test_a_cascade_record_names_the_fluids_its_stages_ran_on():
+    # By position the lower stage is ammonia; it ran on water, which the
+    # state records (review of #748).
+    args = _base_args(
+        n_cond=2, n_evap=1, refrigerant_ls=["WATER", "AMMONIA"], is_heat_pumping=True
+    )
+    cycle = SimpleNamespace(
+        Q_heat_arr=np.array([0.0, 100.0]),
+        Q_cool_arr=np.array([0.0, 90.0]),
+        work_arr=np.array([0.0, 10.0]),
+        T_evap=np.array([152.1, 137.5]),
+        T_cond=np.array([170.0, 157.1]),
+    )
+
+    record = build_coolprop_target_simulation_record(
+        args=args,
+        state=HPRParsedState(
+            T_evap=cycle.T_evap, T_cond=cycle.T_cond, refrigerants=("WATER", "WATER")
+        ),
+        cycle=cycle,
+        topology_id=HPRTopologyIdentifier.CASCADE_VAPOUR_COMPRESSION,
+    )
+
+    assert [loop.fluid_spec for loop in record.loops] == ["WATER", "WATER"]
+
+
 def test_fluid_resolution_does_not_hide_internal_errors(monkeypatch):
     import OpenPinch.analysis.heat_pumps.performance_maps.fluids as fluids
 
