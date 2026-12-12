@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any
 
 import CoolProp.CoolProp as _coolprop
@@ -1192,9 +1193,7 @@ def stage_refrigerants(
         return positional
     # Lowest critical temperature first: the fluid that suits the coldest
     # stage it can work on.
-    candidates = sorted(
-        dict.fromkeys(positional), key=lambda fluid: float(critical_point(fluid)[0])
-    )
+    candidates = sorted(dict.fromkeys(positional), key=_critical_temperature)
     limits = cycle_limits(args)
     fluids = []
     for index, (t_evap, t_cond) in enumerate(zip(T_evap, T_cond)):
@@ -1212,12 +1211,19 @@ def stage_refrigerants(
     return fluids
 
 
+@lru_cache(maxsize=None)
+def _critical_temperature(fluid: str) -> float:
+    """A fluid's critical temperature in degC; each search evaluation asks
+    for it once per stage."""
+    return float(critical_point(fluid)[0]) - 273.15
+
+
 def _works_between(
     fluid: str, T_evap: float, T_cond: float, limits: CycleLimits
 ) -> bool:
     """Whether a stage of ``fluid`` from ``T_evap`` to ``T_cond`` (degC)
     condenses below its critical point within the pressure limits."""
-    if not T_evap < T_cond < float(critical_point(fluid)[0]) - 273.15:
+    if not T_evap < T_cond < _critical_temperature(fluid):
         return False
     P_lo = float(_coolprop.PropsSI("P", "T", T_evap + 273.15, "Q", 1.0, fluid))
     P_hi = float(_coolprop.PropsSI("P", "T", T_cond + 273.15, "Q", 0.0, fluid))
