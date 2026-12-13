@@ -256,6 +256,36 @@ def test_an_evaporator_of_fixed_fluids_is_floored_at_its_own_fluid():
     np.testing.assert_allclose(T_evap, [0.010001], atol=1e-6)
 
 
+def test_a_stage_of_a_weighted_mixture_is_judged_as_the_mixture():
+    # CoolProp's PropsSI refuses mole fractions that do not sum to one, as a
+    # fluid spec may give them; the stage choice raised on every evaluation
+    # (review of #754).
+    fluids = hp_shared.stage_refrigerants(
+        [0.0], [30.0], _stage_fluid_args(["HEOS::R32[2]&R125[3]", "Ammonia"])
+    )
+
+    assert fluids == ["HEOS::R32[2]&R125[3]"]
+
+
+def test_a_fluid_coolprop_cannot_evaluate_cannot_work_a_stage(monkeypatch):
+    # A mixture's saturation flash can fail; the stage choice must not raise
+    # on every evaluation for it (review of #754).
+    real = hp_shared._saturation_pressure
+
+    def fails_for_water(fluid, T, quality):
+        if fluid == "Water":
+            raise ValueError("flash failed")
+        return real(fluid, T, quality)
+
+    monkeypatch.setattr(hp_shared, "_saturation_pressure", fails_for_water)
+
+    fluids = hp_shared.stage_refrigerants(
+        [82.0], [95.0], _stage_fluid_args(["Water", "Ammonia"])
+    )
+
+    assert fluids == ["Ammonia"]
+
+
 def test_misc_heat_pump_helpers_and_stream_builders():
     with pytest.raises(ValueError, match="Infeasible temperature interval"):
         hp_preprocessing._create_stream_collection_of_background_profile(
