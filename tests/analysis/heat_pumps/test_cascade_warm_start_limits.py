@@ -119,6 +119,32 @@ def test_a_warm_start_is_fitted_to_the_fluids_its_stages_would_run_on():
     np.testing.assert_allclose(state.T_evap, [141.1, 131.1], atol=0.05)
 
 
+def test_a_tespy_warm_start_keeps_the_fluid_tespy_chose(monkeypatch):
+    # TESPy has chosen its working fluid before the warm start; choosing
+    # stage fluids again (with CoolProp) refused a weighted mixture TESPy
+    # runs (review of #754).
+    def must_not_choose(*_args, **_kwargs):
+        raise AssertionError("TESPy keeps its chosen fluid")
+
+    monkeypatch.setattr(hp_cascade, "stage_refrigerants", must_not_choose)
+    seed = SimpleNamespace(
+        T_cond=np.array([176.0, 165.8, 155.8]),
+        T_evap=np.array([141.1, 131.1]),
+        Q_cond=np.array([300.0, 200.0, 250.0]),
+        Q_evap=np.array([300.0, 200.0]),
+        Q_amb_hot=0.0,
+        Q_amb_cold=0.0,
+    )
+    args = _basic_pinch_args()
+    args.do_refrigerant_sort = True
+    args.simulation_backend = "tespy"
+    args.refrigerant_ls = ["WATER"] * 4
+
+    x0, _ = hp_cascade._get_cascade_hp_opt_setup(seed, args)
+
+    assert x0 is not None
+
+
 # The review's case priced heat at the electricity price. At the case's own
 # heat price (0.3 of electricity, the default since 2026-12-03) the baseline
 # is 207,500 $/y; with fluids given by stage position alone no water and
