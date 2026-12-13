@@ -345,6 +345,15 @@ def test_release_docs_match_the_release_workflow() -> None:
         assert stale not in readme
 
 
+def test_release_docs_describe_the_version_bump_deploy_key() -> None:
+    # The develop ruleset (2026-12-01) refuses the workflow token's push; the
+    # bump pushes with a deploy key the ruleset lets through.
+    guide = _read(DOCS_ROOT / "developer" / "releasing.rst")
+    assert "VERSION_BUMP_DEPLOY_KEY" in guide
+    assert "bypass" in guide
+    assert "develop`` is currently unprotected" not in guide
+
+
 def test_docs_do_not_present_removed_cli_surfaces():
     combined = _docs_text()
 

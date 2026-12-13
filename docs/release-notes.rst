@@ -130,6 +130,15 @@ Documentation
   (566 s). Notebooks 08, 09 and 11 now expect under 2 minutes and notebook 10
   under 5 minutes, in place of 2 to 30 minutes.
 
+For contributors
+~~~~~~~~~~~~~~~~
+
+- ``bump-version.yml`` pushes the version bump with a deploy key (the Actions
+  secret ``VERSION_BUMP_DEPLOY_KEY``), which the ``develop`` ruleset lets
+  through; since that ruleset was enabled on 2026-12-01 its push with the
+  workflow token was refused and no merge bumped the version. It stops with a
+  clear message when the secret is missing.
+
 0.11.0 (2026-12-10)
 -------------------
 
