@@ -37,6 +37,9 @@ Heat pumps and refrigeration
   case. With
   ``HPR_REFRIGERANT_SORT_ENABLED`` off the list is still one fluid per stage;
   parallel, VC+MVR and shared multiperiod cycles keep their fluids in order.
+  A weighted mixture spec is judged as the mixture the cycle runs, a fluid
+  CoolProp cannot evaluate at a stage's levels does not run that stage, and a
+  TESPy target keeps the working fluid it chose.
 - A cascade vapour compression target polishes its best design with a
   Nelder-Mead descent, also from its cheapest working design, and from each
   other working design while none beats having no machine. The worst
