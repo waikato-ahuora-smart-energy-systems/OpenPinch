@@ -11,7 +11,25 @@ from ._multi_cycle_base import _MultiVapourCompressionCycleBase
 from .limits import CycleLimits
 from .vapour_compression_cycle import VapourCompressionCycle
 
-__all__ = ["CascadeVapourCompressionCycle"]
+__all__ = ["CascadeVapourCompressionCycle", "cascade_stage_levels"]
+
+
+def cascade_stage_levels(
+    T_cond: np.ndarray, T_evap: np.ndarray, dt_cascade_hx: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Each stage's evaporating and condensing temperatures, hottest stage
+    first, for process condensing levels ``T_cond`` and evaporating levels
+    ``T_evap`` (each hottest first).
+
+    A stage above another condenser level evaporates ``dt_cascade_hx`` below
+    it; a stage below an evaporator level condenses that far above it.
+    """
+    T_cond = np.asarray(T_cond, dtype=float)
+    T_evap = np.asarray(T_evap, dtype=float)
+    T_cond_all = np.sort(np.concatenate([T_cond, T_evap[:-1] + dt_cascade_hx]))[::-1]
+    T_evap_all = np.sort(np.concatenate([T_cond[1:] - dt_cascade_hx, T_evap]))[::-1]
+    return T_evap_all, T_cond_all
+
 
 # TODO: Implement cascade for refrigerant mixtures, not just pure fluids.
 
@@ -407,12 +425,9 @@ class CascadeVapourCompressionCycle(_MultiVapourCompressionCycleBase):
             self._max_work *= inf + 1
             return self._max_work
 
-        T_cond_all = np.sort(
-            np.concatenate([T_cond, T_evap[:-1] + self._dt_cascade_hx])
-        )[::-1]
-        T_evap_all = np.sort(
-            np.concatenate([T_cond[1:] - self._dt_cascade_hx, T_evap])
-        )[::-1]
+        T_evap_all, T_cond_all = cascade_stage_levels(
+            T_cond, T_evap, self._dt_cascade_hx
+        )
 
         self._num_cycles = T_evap_all.size
         n_heat = T_cond.size

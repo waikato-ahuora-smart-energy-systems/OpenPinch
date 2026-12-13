@@ -78,6 +78,9 @@ class HeatPumpTargetInputs(BaseModel):
     eta_ii_hpr_carnot: float
     eta_ii_he_carnot: float
     refrigerant_ls: List[str]
+    # Every listed fluid: ``refrigerant_ls`` becomes one per stage before a
+    # search, and a stage may take any listed fluid that can work there.
+    refrigerant_candidates: List[str] | None = None
     mvr_fluid_ls: List[str]
     do_refrigerant_sort: bool
     initialise_simulated_cycle: bool
@@ -281,6 +284,8 @@ class HPRParsedState(BaseModel):
     Q_cool_available: np.ndarray | None = None
     x_mvr_source_split: float | None = None
     x_mvr_process_split: np.ndarray | None = None
+    # The fluid each vapour compression stage ran on, once solved.
+    refrigerants: tuple[str, ...] | None = None
 
 
 class HPRThermoArtifacts(BaseModel):

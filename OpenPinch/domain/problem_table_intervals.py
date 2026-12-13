@@ -27,17 +27,24 @@ def _temperature_gap_exceeds_tolerance(gap) -> np.ndarray | bool:
 
 
 def canonical_temperature_values(temperatures) -> np.ndarray:
-    """Return one descending temperature grid using the domain tolerance."""
+    """Return one descending temperature grid using the domain tolerance.
+
+    A point within the tolerance of the last one kept is dropped. Points are
+    rounded to the tolerance's decimals, so only one a single grid step below
+    its neighbour is that close, and two steps never are: along a run of
+    points each one step apart, every other one is kept.
+    """
     values = np.atleast_1d(np.asarray(temperatures, dtype=float))
     values = np.round(values[np.isfinite(values)], _TEMPERATURE_DECIMAL_PLACES)
     if values.size == 0:
         return values
     ordered = np.unique(values)[::-1]
-    kept = [ordered[0]]
-    for value in ordered[1:]:
-        if _temperature_gap_exceeds_tolerance(kept[-1] - value):
-            kept.append(value)
-    return np.asarray(kept, dtype=float)
+    close = ~_temperature_gap_exceeds_tolerance(np.diff(ordered))
+    index = np.arange(1, ordered.size)
+    # Each close point's place in its run, from 0 for the first of it.
+    place = index - np.maximum.accumulate(np.where(close, 0, index)) - 1
+    keep = np.concatenate(([True], ~close | (place % 2 == 1)))
+    return ordered[keep]
 
 
 def temperature_grids_match(left, right) -> bool:

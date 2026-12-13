@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any
 
 import CoolProp.CoolProp as _coolprop
@@ -16,9 +18,8 @@ from ....analysis.economics import (
 )
 from ....contracts.hpr import HPREvaluationMode
 from ....domain.configuration import tol as _tol
-from ....domain.enums import ProblemTableLabel
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
-from ....domain.stream_collection import StreamCollection
+from ....domain.stream_collection import StreamCollection, StreamCollectionNumericView
 from ....domain.value import Value
 from ..cycles.limits import CycleLimits
 from ..optimisation_adapter import (
@@ -344,18 +345,16 @@ def _cascade_air_duties(
     """Cascade the streams and let air, then any cooling water, cover what they can.
 
     On a utility background, the narrow steps of ``T_background`` are utility bands.
+    The streams are collections or their numeric views.
     """
-    if not len(hot_streams) and not len(cold_streams):
+    if not _stream_count(hot_streams) and not _stream_count(cold_streams):
         return CascadeWithAir(0.0, 0.0, 0.0, 0.0)
-    pt = _cascade.get_process_heat_cascade(
-        hot_streams=hot_streams,
-        cold_streams=cold_streams,
-        is_shifted=True,
-        period_idx=args.period_idx,
+    T, H_net = _cascade.net_heat_cascade(
+        hot_streams, cold_streams, period_idx=args.period_idx
     )
     return cascade_with_air(
-        np.asarray(pt[ProblemTableLabel.T], dtype=float),
-        np.asarray(pt[ProblemTableLabel.H_NET], dtype=float),
+        T,
+        H_net,
         T_air_source=T_air_source,
         T_air_sink=T_air_sink,
         T_cooling_water=T_cooling_water,
@@ -367,6 +366,12 @@ def _cascade_air_duties(
         ),
         air=getattr(args, "ambient_air_enabled", True),
     )
+
+
+def _stream_count(streams: StreamCollection | StreamCollectionNumericView) -> int:
+    if isinstance(streams, StreamCollectionNumericView):
+        return int(streams.cp.size)
+    return len(streams)
 
 
 def evaluate_carnot_hpr_result(
@@ -389,28 +394,49 @@ def evaluate_carnot_hpr_result(
     debug: bool = False,
     artifact_mode: HPREvaluationMode = HPREvaluationMode.FINAL,
 ) -> HPRBackendResult:
-    """Shared Carnot-family accounting, plotting, and result assembly."""
-    hpr_streams = _streams.get_carnot_hpr_cycle_streams(
-        state.T_cond,
-        Q_cond_total,
-        state.T_evap,
-        Q_evap_total,
-        args,
-    )
+    """Shared Carnot-family accounting, plotting, and result assembly.
+
+    The search cascades the machine's levels as arrays; only the final
+    result builds them as streams, which took half of each evaluation.
+    """
+    # A level of no span is widened by the stream itself (see
+    # complete_core_state), so the search builds streams for it too.
+    if (
+        artifact_mode is HPREvaluationMode.SEARCH
+        and abs(float(getattr(args, "dt_phase_change", 1.0))) > 1e-12
+    ):
+        hpr_streams = None
+        condensers, evaporators = _streams.get_carnot_hpr_cycle_views(
+            state.T_cond, Q_cond_total, state.T_evap, Q_evap_total, args
+        )
+        background_cold = args.bckgrd_cold_streams.segment_numeric_view(args.period_idx)
+        background_hot = args.bckgrd_hot_streams.segment_numeric_view(args.period_idx)
+    else:
+        hpr_streams = _streams.get_carnot_hpr_cycle_streams(
+            state.T_cond,
+            Q_cond_total,
+            state.T_evap,
+            Q_evap_total,
+            args,
+        )
+        condensers = hpr_streams.get_hot_utility_streams()
+        evaporators = hpr_streams.get_cold_utility_streams()
+        background_cold = args.bckgrd_cold_streams
+        background_hot = args.bckgrd_hot_streams
     # Air beside the process (warming a cold process stream, cooling a hot
     # one) stands off it by its own contribution; air beside the machine
     # (taking condenser heat, feeding an evaporator) by both (review of #607).
     cond = _cascade_air_duties(
-        hpr_streams.get_hot_utility_streams(),
-        args.bckgrd_cold_streams,
+        condensers,
+        background_cold,
         args,
         _process_air_source_temperature(args),
         _ambient_sink_temperature(args),
         T_background=args.T_cold,
     )
     evap = _cascade_air_duties(
-        args.bckgrd_hot_streams,
-        hpr_streams.get_cold_utility_streams(),
+        background_hot,
+        evaporators,
         args,
         _ambient_source_temperature(args),
         _process_air_sink_temperature(args),
@@ -662,7 +688,11 @@ def evaluate_vapour_hpr_result(
         dT_subcool=dT_subcool,
         dT_superheat=dT_superheat,
         dT_ihx_gas_side=state.dT_ihx_gas_side,
-        refrigerants=tuple(args.refrigerant_ls),
+        refrigerants=(
+            tuple(args.refrigerant_ls)
+            if state.refrigerants is None
+            else state.refrigerants
+        ),
         mvr_source_split=state.x_mvr_source_split,
         mvr_process_split=state.x_mvr_process_split,
         Q_heat=Q_heat,
@@ -897,6 +927,7 @@ def floor_stage_evaporating_temperatures(
     args: HeatPumpTargetInputs,
     *,
     first_stage: int = 0,
+    any_listed: bool = False,
 ) -> np.ndarray:
     """Raise each evaporator to its own refrigerant's minimum temperature.
 
@@ -904,7 +935,10 @@ def floor_stage_evaporating_temperatures(
     range must stop there. Flooring at decode keeps candidates evaluable, where
     rejecting them would spend a small search budget on failures. Evaporator
     ``i`` uses ``args.refrigerant_ls[first_stage + i]``; the result is
-    non-increasing (a floored stage lifts the warmer stages with it).
+    non-increasing (a floored stage lifts the warmer stages with it). With
+    ``any_listed``, for stages that choose their fluid (a cascade's,
+    ``stage_refrigerants``), a sorted list floors each evaporator where the
+    coldest listed fluid can still evaporate.
     """
     T_evap = np.asarray(T_evap, dtype=float)
     if getattr(args, "simulation_backend", "coolprop") == "tespy":
@@ -912,11 +946,19 @@ def floor_stage_evaporating_temperatures(
     refrigerants = list(getattr(args, "refrigerant_ls", None) or [])
     if not refrigerants:
         return T_evap
+    listed = (
+        list(getattr(args, "refrigerant_candidates", None) or refrigerants)
+        if any_listed and getattr(args, "do_refrigerant_sort", False)
+        else None
+    )
     floors = np.full(T_evap.shape, -np.inf)
     for index in range(T_evap.size):
-        refrigerant = refrigerants[min(first_stage + index, len(refrigerants) - 1)]
+        positional = refrigerants[min(first_stage + index, len(refrigerants) - 1)]
         try:
-            t_min = float(_coolprop.PropsSI("Tmin", refrigerant)) - 273.15
+            t_min = min(
+                float(_coolprop.PropsSI("Tmin", refrigerant)) - 273.15
+                for refrigerant in (listed or [positional])
+            )
         except (ValueError, TypeError):
             continue
         floors[index] = t_min + EVAPORATING_FLOOR_MARGIN_K
@@ -1144,6 +1186,123 @@ def fit_cascade_stage_limits(
             )
         levels[lower] = max(levels[lower], floor + below(stage))
     return levels[:n_cond], levels[n_cond:]
+
+
+def stage_refrigerants(
+    T_evap: Sequence[float],
+    T_cond: Sequence[float],
+    args: HeatPumpTargetInputs,
+) -> list[str]:
+    """Each stage's refrigerant, for stages evaporating at ``T_evap`` and
+    condensing at ``T_cond`` (degC, stage by stage).
+
+    A stage keeps the refrigerant its position gives (``args.refrigerant_ls``)
+    where that can work between its temperatures, and otherwise takes the
+    listed refrigerant (``args.refrigerant_candidates``, every one the case
+    lists; else ``refrigerant_ls``) of lowest critical temperature that can.
+    Unsorted
+    refrigerants (``do_refrigerant_sort`` off) are one per stage, as given.
+    """
+    positional = list(args.refrigerant_ls)
+    if not getattr(args, "do_refrigerant_sort", False):
+        return positional
+    # Lowest critical temperature first: the fluid that suits the coldest
+    # stage it can work on.
+    # Every listed fluid, not only those a stage got by position: the list
+    # is cut to the stage count before the search.
+    listed = getattr(args, "refrigerant_candidates", None) or positional
+    candidates = sorted(dict.fromkeys(listed), key=_critical_temperature)
+    limits = cycle_limits(args)
+    fluids = []
+    for index, (t_evap, t_cond) in enumerate(zip(T_evap, T_cond)):
+        fluid = positional[min(index, len(positional) - 1)]
+        if not _works_between(fluid, float(t_evap), float(t_cond), limits):
+            fluid = next(
+                (
+                    other
+                    for other in candidates
+                    if _works_between(other, float(t_evap), float(t_cond), limits)
+                ),
+                fluid,
+            )
+        fluids.append(fluid)
+    return fluids
+
+
+@lru_cache(maxsize=None)
+def _critical_temperature(fluid: str) -> float:
+    """A fluid's critical temperature in degC; each search evaluation asks
+    for it once per stage."""
+    return float(critical_point(fluid)[0]) - 273.15
+
+
+# One CoolProp state per fluid and thread: a state is updated then read, and
+# periods may be targeted on concurrent threads.
+_STAGE_FLUID_STATES = threading.local()
+
+
+def _saturation_state(fluid: str):
+    """This thread's CoolProp state of ``fluid`` for saturation pressures,
+    built as the cycle builds it (mixture fractions normalised, as
+    ``PropsSI`` does not)."""
+    states = getattr(_STAGE_FLUID_STATES, "states", None)
+    if states is None:
+        states = _STAGE_FLUID_STATES.states = {}
+    if fluid not in states:
+        states[fluid] = build_coolprop_abstract_state(fluid)
+    return states[fluid]
+
+
+def _minimum_temperature(fluid: str) -> float:
+    """A fluid's minimum temperature (CoolProp's ``Tmin``) in degC."""
+    return float(_saturation_state(fluid).Tmin()) - 273.15
+
+
+def _stage_saturation_pressure(fluid: str, T: float, quality: float) -> float:
+    """A stage fluid's saturation pressure (Pa) at ``T`` (degC); raises
+    ``ValueError`` where CoolProp has none (``_saturation_pressure`` gives NaN
+    for the warm-start fit)."""
+    state = _saturation_state(fluid)
+    state.update(_coolprop.QT_INPUTS, quality, T + 273.15)
+    return float(state.p())
+
+
+def _works_between(
+    fluid: str, T_evap: float, T_cond: float, limits: CycleLimits
+) -> bool:
+    """Whether a stage of ``fluid`` from ``T_evap`` to ``T_cond`` (degC)
+    condenses below its critical point within the pressure limits."""
+    if not T_evap < T_cond < _critical_temperature(fluid):
+        return False
+    # CoolProp extrapolates saturation below a fluid's minimum temperature,
+    # where the cycle refuses it.
+    if T_evap < _minimum_temperature(fluid):
+        return False
+    try:
+        P_lo = _stage_saturation_pressure(fluid, T_evap, 1.0)
+        P_hi = _stage_saturation_pressure(fluid, T_cond, 0.0)
+    except ValueError:
+        # A fluid CoolProp cannot evaluate there (a mixture's flash may fail)
+        # cannot work the stage; the cycle would fail on it too.
+        return False
+    # The cycle holds CO2 to its own discharge limit.
+    max_discharge = (
+        limits.max_discharge_pressure_co2
+        if limits.max_discharge_pressure_co2 is not None
+        and _saturation_state(fluid).fluid_names() == ["CarbonDioxide"]
+        else limits.max_discharge_pressure
+    )
+    return not (
+        (
+            limits.max_pressure_ratio is not None
+            and P_hi / P_lo > limits.max_pressure_ratio
+        )
+        or (max_discharge is not None and P_hi > max_discharge)
+        or (
+            limits.min_suction_pressure is not None
+            and P_lo < limits.min_suction_pressure
+        )
+    )
 
 
 def cycle_limits(args: HeatPumpTargetInputs) -> CycleLimits:

@@ -162,7 +162,10 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
     # Slowest successes: unit 16.3 (main-bound runs also record contexts),
     # tespy 3.6, notebooks-hpr 1.9, solver 27.7 (with the notebook runs on
     # the way to main), floors 20.2, unit-py312 20.0, performance 8.9, build
-    # 1.6, one-job smoke 1.7, macOS smoke 3.1.
+    # 1.6, one-job smoke 1.7, macOS smoke 3.1. Performance since 2026-12-13:
+    # its 20 minutes ran out on the release run of 0.11.1, with the default
+    # vapour compression call on basic_pinch past 14 minutes (about 290 s
+    # locally, 35 s before #748 and #749 made it search); 45 minutes.
     jobs = workflow("ci.yml")["jobs"]
     lanes = {
         row["lane"]: row["timeout"]
@@ -176,7 +179,7 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
         "unit-py312": "35",
         "unit-py313": "35",
         "floors": "35",
-        "performance": "20",
+        "performance": "45",
     }
     timeouts = {name: job.get("timeout-minutes") for name, job in jobs.items()}
     assert timeouts["solver"] == "45"
@@ -352,6 +355,31 @@ def test_version_bump_runs_once_per_release_cycle():
     assert ".bumpversion.toml" in script
     assert "check_lockfile_version.py" in script
     assert "git push origin HEAD:develop" in script
+
+
+def test_version_bump_pushes_with_the_deploy_key():
+    # Since the develop ruleset (2026-12-01) requires a pull request and CI OK,
+    # GITHUB_TOKEN's push is refused and Actions cannot be a bypass actor; a
+    # deploy key can, and is on the ruleset's bypass list.
+    job = workflow("bump-version.yml")["jobs"]["bump"]
+    (checkout,) = (
+        step
+        for step in job["steps"]
+        if step.get("uses", "").startswith("actions/checkout@")
+    )
+    assert checkout["with"]["ssh-key"] == "${{ secrets.VERSION_BUMP_DEPLOY_KEY }}"
+
+
+def test_version_bump_stops_with_a_clear_message_without_the_deploy_key():
+    # Without the secret, checkout falls back to GITHUB_TOKEN and the push is
+    # refused only at the end, with the ruleset's message.
+    first = workflow("bump-version.yml")["jobs"]["bump"]["steps"][0]
+    assert first["env"] == {
+        "HAS_DEPLOY_KEY": "${{ secrets.VERSION_BUMP_DEPLOY_KEY != '' }}"
+    }
+    assert '[ "$HAS_DEPLOY_KEY" = "true" ]' in first["run"]
+    assert "VERSION_BUMP_DEPLOY_KEY" in first["run"]
+    assert "exit 1" in first["run"]
 
 
 def test_version_bump_hint_uses_a_tool_a_synced_checkout_can_run():

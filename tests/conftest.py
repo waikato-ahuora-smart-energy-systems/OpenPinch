@@ -18,6 +18,36 @@ settings.register_profile(
 settings.load_profile("openpinch")
 
 
+def _make_idaes_directories(environ=os.environ) -> None:
+    """Make IDAES's data folder and its bin and testing folders.
+
+    IDAES makes each on import only if it is missing, so two pytest-xdist
+    workers importing it at once raced, and the second raised
+    ``FileExistsError`` for ``~/.idaes``. The location is
+    ``idaes.config.get_data_directory``'s: ``IDAES_DATA``, else ``idaes``
+    under ``LOCALAPPDATA`` on Windows, else ``.idaes`` under ``HOME``.
+    """
+    if "IDAES_DATA" in environ:
+        data = environ["IDAES_DATA"]
+    elif os.name == "nt" and "LOCALAPPDATA" in environ:
+        data = os.path.join(environ["LOCALAPPDATA"], "idaes")
+    elif "HOME" in environ:
+        data = os.path.join(environ["HOME"], ".idaes")
+    else:
+        return
+    if not os.path.isdir(os.path.dirname(data)):
+        # IDAES then uses no data folder.
+        return
+    for folder in (data, os.path.join(data, "bin"), os.path.join(data, "testing")):
+        os.makedirs(folder, exist_ok=True)
+
+
+def pytest_configure(config):
+    # The controller configures before its workers start, so they import
+    # IDAES with its folders made.
+    _make_idaes_directories()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _heat_pump_retrofit_binds_the_real_search():
     """Import heat_pump_retrofit before any test patches the retrofit search.

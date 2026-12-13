@@ -14,16 +14,20 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import combinations
+from math import comb
 from typing import Any
 
 import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode
+from ....domain.configuration import tol
 from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
 from ..common.encoding import (
     DutyAllocationRequest,
     decode_available_fractions,
     limit_available_duty,
+    map_T_arr_to_x_arr,
     map_x_arr_to_T_arr,
 )
 from ..common.layout import HPRoptVectorLayout
@@ -195,6 +199,257 @@ def place_idle_cascade_levels(
     return T[: len(T_cond)], T[len(T_cond) :]
 
 
+def _condenser_sink_pools(
+    point, args: HeatPumpTargetInputs
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each condenser's available duty, the part of it the process sink
+    takes (the rest is air), and the point's heat splits."""
+    state = parse_carnot_state_variables(np.asarray(point, dtype=float), args)
+    available = np.asarray(state.Q_heat_available, dtype=float)
+    sink = get_Q_vals_at_T_hpr_from_bckgrd_profile(
+        state.T_cond, args.T_cold, args.H_cold, is_cond=True
+    )
+    split = np.clip(np.asarray(state.x_heat_split, dtype=float), 0.0, 1.0)
+    return available, np.minimum(np.maximum(sink, 0.0), available), split
+
+
+def sink_first_splits(point, args: HeatPumpTargetInputs) -> tuple[float, ...]:
+    """``point`` with each heat split read sink first.
+
+    A condenser whose pool holds air (a refrigerator's, at the ambient step)
+    gets a split whose first half spans its process sink duty and whose
+    second half the air on top; any other split is unchanged. The same
+    design, so a search can reach a condenser's sink duty across half its
+    coordinate, not near 0 beside thousands of kW of air.
+    """
+    available, sink, split = _condenser_sink_pools(point, args)
+    duty = split * available
+    air = available - sink
+    has_air = air > 0.0
+    safe_sink = np.where(sink > 0.0, sink, 1.0)
+    safe_air = np.where(has_air, air, 1.0)
+    first = np.where(
+        duty <= sink, np.where(sink > 0.0, 0.5 * duty / safe_sink, 0.0), 0.5
+    )
+    sink_first = np.where(duty <= sink, first, 0.5 + 0.5 * (duty - sink) / safe_air)
+    layout = _carnot_layout(args)
+    parts = layout.unpack(point)
+    return tuple(
+        float(value)
+        for value in layout.pack(
+            x_cond=parts["x_cond"],
+            x_evap=parts["x_evap"],
+            x_heat_split=np.where(has_air, sink_first, parts["x_heat_split"]),
+        )
+    )
+
+
+def splits_from_sink_first(point, args: HeatPumpTargetInputs) -> tuple[float, ...]:
+    """The heat splits of a point read sink first (``sink_first_splits``),
+    back to fractions of each condenser's available duty."""
+    layout = _carnot_layout(args)
+    parts = layout.unpack(point)
+    available, sink, _split = _condenser_sink_pools(point, args)
+    sink_first = np.clip(np.asarray(parts["x_heat_split"], dtype=float), 0.0, 1.0)
+    duty = np.where(
+        sink_first <= 0.5,
+        2.0 * sink_first * sink,
+        sink + (2.0 * sink_first - 1.0) * (available - sink),
+    )
+    has_air = available > sink
+    split = np.where(
+        has_air, duty / np.where(has_air, available, 1.0), parts["x_heat_split"]
+    )
+    return tuple(
+        float(value)
+        for value in layout.pack(
+            x_cond=parts["x_cond"], x_evap=parts["x_evap"], x_heat_split=split
+        )
+    )
+
+
+def refine_with_sink_first_splits(
+    point,
+    value: float,
+    args: HeatPumpTargetInputs,
+    objective: Callable[[tuple[float, ...]], float],
+    descend: Callable,
+) -> tuple[tuple[float, ...], float]:
+    """A refrigerator's best point descended again with its splits read sink
+    first (``sink_first_splits``), from the point and from every condenser at
+    its sink duty with no air; the better point, or ``point``.
+
+    A heat pump's condensers have no air in their pools, so it is returned
+    as it is.
+    """
+    if args.is_heat_pumping:
+        return tuple(point), value
+    layout = _carnot_layout(args)
+    start = sink_first_splits(point, args)
+    parts = layout.unpack(start)
+    available, sink, _split = _condenser_sink_pools(point, args)
+    # All its sink duty is half a sink-first split for a condenser with air,
+    # all of a plain one for a condenser without. The condensers without air
+    # are also tried at half their duty: from all of it one seed of
+    # crude_preheat_train refrigeration stayed 5.4 % short, from half 1 %.
+    has_air = available > sink
+    starts = [start]
+    for plain_split in (1.0, 0.5):
+        candidate = layout.pack(
+            x_cond=parts["x_cond"],
+            x_evap=parts["x_evap"],
+            x_heat_split=np.where(has_air, 0.5, plain_split),
+        )
+        if not any(np.array_equal(candidate, other) for other in starts[1:]):
+            starts.append(candidate)
+
+    def sink_first_objective(sink_first_point) -> float:
+        return float(objective(splits_from_sink_first(sink_first_point, args)))
+
+    best_point, best_value = tuple(point), float(value)
+    for sink_first_start in starts:
+        reached, reached_value = descend(sink_first_objective, sink_first_start)
+        if reached_value < best_value:
+            best_point = splits_from_sink_first(reached, args)
+            best_value = float(reached_value)
+    return best_point, best_value
+
+
+def revive_idle_cascade_levels(
+    point: np.ndarray,
+    args: HeatPumpTargetInputs,
+    objective: Callable[..., HPRBackendResult],
+) -> tuple[float, ...] | None:
+    """A cascade Carnot point with its idle levels given duty, or ``None``.
+
+    The point's design is evaluated, so its idle levels sit at their placed
+    levels (``place_idle_cascade_levels``). The returned point keeps every
+    level there and gives each idle condenser its whole available duty (heat
+    split 1); an idle evaporator takes duty at its placed level from the
+    cycle. A search that stops with idle levels cannot use them again: no
+    single coordinate both moves a level and gives it duty. ``None`` when no
+    level is idle or the point has no design.
+    """
+    result = objective(
+        np.asarray(point, dtype=float), args, artifact_mode=HPREvaluationMode.SEARCH
+    )
+    if not result.success:
+        return None
+    idle_cond, idle_evap = _idle_levels(result)
+    if not (idle_cond.any() or idle_evap.any()):
+        return None
+    split = np.array(_carnot_layout(args).unpack(point)["x_heat_split"], dtype=float)
+    split[idle_cond] = 1.0
+    return _pack_levels(args, result.T_cond, result.T_evap, split)
+
+
+# Most corner revival starts built and ranked; the sample cases need at most
+# 1,653 (pulp_mill), and a long profile with several idle levels millions.
+CORNER_REVIVAL_STARTS = 2_000
+
+
+def revive_at_profile_corners(
+    point: np.ndarray,
+    args: HeatPumpTargetInputs,
+    objective: Callable[..., HPRBackendResult],
+) -> list[tuple[float, ...]]:
+    """Starts with the point's idle levels at corners of their profiles.
+
+    An idle level revived where it was placed (``revive_idle_cascade_levels``)
+    gets no heat if that is a flat stretch of its background profile. Each
+    start puts the idle levels at one set of the profile's corners and
+    midpoints between them (condensers on the sink profile, evaporators on
+    the source profile), keeps the active levels and gives every condenser
+    its whole available duty. Empty when no level is idle or the point has
+    no design.
+    """
+    result = objective(
+        np.asarray(point, dtype=float), args, artifact_mode=HPREvaluationMode.SEARCH
+    )
+    if not result.success:
+        return []
+    idle_cond, idle_evap = _idle_levels(result)
+    if not (idle_cond.any() or idle_evap.any()):
+        return []
+    layout = _carnot_layout(args)
+    split = np.ones(len(layout.unpack(point)["x_heat_split"]))
+    n_cond, n_evap = int(idle_cond.sum()), int(idle_evap.sum())
+    corners_cond, corners_evap = _corners(args.T_cold), _corners(args.T_hot)
+    # Thin the longer list of corners, every other one kept with both ends,
+    # until the sets of corners are few enough to build and rank.
+    while (
+        comb(len(corners_cond), n_cond) * comb(len(corners_evap), n_evap)
+        > CORNER_REVIVAL_STARTS
+    ):
+        if comb(len(corners_cond), n_cond) >= comb(len(corners_evap), n_evap):
+            corners_cond = _thinned(corners_cond)
+        else:
+            corners_evap = _thinned(corners_evap)
+    starts = []
+    for T_idle_cond in combinations(corners_cond, n_cond):
+        for T_idle_evap in combinations(corners_evap, n_evap):
+            T_cond = np.asarray(result.T_cond, dtype=float).copy()
+            T_evap = np.asarray(result.T_evap, dtype=float).copy()
+            T_cond[idle_cond] = T_idle_cond
+            T_evap[idle_evap] = T_idle_evap
+            starts.append(
+                _pack_levels(args, np.sort(T_cond)[::-1], np.sort(T_evap)[::-1], split)
+            )
+    return starts
+
+
+def _thinned(T: np.ndarray) -> np.ndarray:
+    """Every other temperature of ``T``, with both ends."""
+    return np.unique(np.append(T[::2], T[-1]))
+
+
+def _corners(T) -> np.ndarray:
+    """A background profile's temperatures and the midpoints between them."""
+    T = np.unique(np.asarray(T, dtype=float))
+    return np.unique(np.concatenate((T, (T[1:] + T[:-1]) / 2.0)))
+
+
+def _idle_levels(result: HPRBackendResult) -> tuple[np.ndarray, np.ndarray]:
+    """Which condensers and evaporators of a design are idle."""
+    Q_cond = np.asarray(result.Q_cond, dtype=float) + np.asarray(
+        0.0 if result.Q_cond_he is None else result.Q_cond_he, dtype=float
+    )
+    Q_evap = np.asarray(result.Q_evap, dtype=float) + np.asarray(
+        0.0 if result.Q_evap_he is None else result.Q_evap_he, dtype=float
+    )
+    return ~_active_levels(Q_cond), ~_active_levels(Q_evap)
+
+
+def _pack_levels(
+    args: HeatPumpTargetInputs, T_cond, T_evap, split
+) -> tuple[float, ...]:
+    """A point with levels at ``T_cond`` and ``T_evap`` (each hottest first)
+    and heat splits ``split``."""
+    return tuple(
+        float(value)
+        for value in _carnot_layout(args).pack(
+            x_cond=np.clip(
+                map_T_arr_to_x_arr(
+                    np.asarray(T_cond, dtype=float), args.T_cold[0], args.T_cold[-1]
+                ),
+                0.0,
+                1.0,
+            ),
+            # Evaporator levels are encoded from the coldest up.
+            x_evap=np.clip(
+                map_T_arr_to_x_arr(
+                    np.asarray(T_evap, dtype=float)[::-1],
+                    args.T_hot[-1],
+                    args.T_hot[0],
+                ),
+                0.0,
+                1.0,
+            ),
+            x_heat_split=split,
+        )
+    )
+
+
 def _active_levels(Q: np.ndarray) -> np.ndarray:
     Q = np.abs(np.asarray(Q, dtype=float))
     return ~(Q < IDLE_LEVEL_FRACTION * Q.sum())
@@ -230,11 +485,15 @@ def compute_carnot_objective(
             and np.array_equal(T_evap, state_vars.T_evap)
         ):
             # The design is the one reported: the cycle is solved again with
-            # the same duties at the placed levels.
+            # the same duties at the placed levels. Levels with no duty to
+            # give change no duty where they are, so they are only moved.
             state_vars = state_vars.model_copy(
                 update={"T_cond": T_cond, "T_evap": T_evap}
             )
-            cycle = _solve_carnot_cycle(cycle_cls, state_vars, args)
+            if _idle_levels_have_no_duty_to_give(state_vars, cycle):
+                cycle.move_idle_levels(T_cond=T_cond, T_evap=T_evap)
+            else:
+                cycle = _solve_carnot_cycle(cycle_cls, state_vars, args)
     if not cycle.solved:
         return HPRBackendResult.failure(
             reason=(
@@ -263,6 +522,31 @@ def compute_carnot_objective(
     if not result.success:
         return result
     return result.with_updates(carnot_lift_excess=cycle.lift_excess)
+
+
+def _idle_levels_have_no_duty_to_give(state_vars: HPRParsedState, cycle: Any) -> bool:
+    """Whether moving ``cycle``'s idle levels to ``state_vars``' levels can
+    change no duty: every idle level has an empty pool in the duties
+    ``state_vars`` allocates, and every level with a pool is in the heat
+    pumps' pools at the new levels as at the old. A level joins them when a
+    level on the other side, empty or not, lies across a lift from it, so
+    moving an empty level can admit or drop a level with duty (review of
+    #737)."""
+    duties = DutyAllocationRequest.from_state(state_vars)
+    heat = duties.heat.allocate("heat").Q_model
+    cool = np.maximum(duties.cool.Q_available, 0.0)
+    if np.any(heat[~_active_levels(cycle.Q_cond)] != 0.0) or np.any(
+        cool[~_active_levels(cycle.Q_evap)] != 0.0
+    ):
+        return False
+    before = np.subtract.outer(cycle.T_cond, cycle.T_evap) > tol
+    after = np.subtract.outer(state_vars.T_cond, state_vars.T_evap) > tol
+    with_pool_c, with_pool_e = heat != 0.0, cool != 0.0
+    return np.array_equal(
+        before.any(axis=1) & with_pool_c, after.any(axis=1) & with_pool_c
+    ) and np.array_equal(
+        before.any(axis=0) & with_pool_e, after.any(axis=0) & with_pool_e
+    )
 
 
 def _solve_carnot_cycle(

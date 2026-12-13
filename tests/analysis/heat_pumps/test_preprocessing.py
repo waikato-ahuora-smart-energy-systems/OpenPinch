@@ -173,6 +173,22 @@ def test_construct_hpr_target_inputs_carries_penalty_options_from_config():
     assert args.ambient_air_enabled is True
 
 
+def test_construct_hpr_target_inputs_keeps_every_listed_refrigerant_as_a_candidate():
+    # The stage fluids are cut to the stage count before a search; a stage
+    # that cannot work on its own may take any listed fluid (review of #748).
+    config = Configuration(options={"HPR_REFRIGERANTS": ["water", "ammonia"]})
+
+    args = hp_pre.construct_HPRTargetInputs(
+        100.0,
+        np.array([150.0, 50.0]),
+        np.array([0.0, -100.0]),
+        np.array([100.0, 0.0]),
+        config=config,
+    )
+
+    assert args.refrigerant_candidates == ["WATER", "AMMONIA"]
+
+
 def test_construct_hpr_target_inputs_carries_the_ambient_air_option():
     config = Configuration(options={"HPR_AMBIENT_AIR_ENABLED": False})
 

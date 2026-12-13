@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
@@ -76,6 +77,8 @@ def build_coolprop_target_simulation_record(
 
     loops = _build_coolprop_loops(
         args=args,
+        # The fluids the stages ran on, where the solve recorded them.
+        refrigerants=state.refrigerants or args.refrigerant_ls,
         cycle=cycle,
         topology=topology,
         Q_heat=Q_heat,
@@ -126,6 +129,7 @@ def build_coolprop_target_simulation_record(
 def _build_coolprop_loops(
     *,
     args: HeatPumpTargetInputs,
+    refrigerants: Sequence[str],
     cycle: object,
     topology: HPRTopologyIdentifier,
     Q_heat: np.ndarray,
@@ -140,7 +144,7 @@ def _build_coolprop_loops(
     n_vc = Q_heat.size
     if topology is HPRTopologyIdentifier.VAPOUR_COMPRESSION_MVR:
         n_vc = max(int(args.n_cond), int(args.n_evap))
-    refrigerants = [str(value) for value in args.refrigerant_ls]
+    refrigerants = [str(value) for value in refrigerants]
     eta_comp = (
         _broadcast_vector(
             _required_vector(cycle, "eta_comp"), Q_heat.size, name="eta_comp"

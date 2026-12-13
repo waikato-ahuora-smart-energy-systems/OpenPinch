@@ -8,7 +8,7 @@ import numpy as np
 
 from ....domain.configuration import tol
 from ....domain.stream import Stream
-from ....domain.stream_collection import StreamCollection
+from ....domain.stream_collection import StreamCollection, StreamCollectionNumericView
 from .bundles import HeatPumpTargetInputs
 
 
@@ -45,6 +45,46 @@ def get_carnot_hpr_cycle_streams(
     return _build_latent_streams(
         T_cond, dt_phase_change, Q_cond, is_hot=True
     ) + _build_latent_streams(T_evap, dt_phase_change, Q_evap, is_hot=False)
+
+
+def get_carnot_hpr_cycle_views(
+    T_cond: np.ndarray,
+    Q_cond: np.ndarray,
+    T_evap: np.ndarray,
+    Q_evap: np.ndarray,
+    args: HeatPumpTargetInputs,
+) -> tuple[StreamCollectionNumericView, StreamCollectionNumericView]:
+    """The condenser and evaporator levels as the numeric views of the streams
+    ``get_carnot_hpr_cycle_streams`` builds, without building them."""
+    dt_phase_change = float(getattr(args, "dt_phase_change", 1.0))
+    return (
+        _latent_view(T_cond, dt_phase_change, Q_cond, is_hot=True),
+        _latent_view(T_evap, dt_phase_change, Q_evap, is_hot=False),
+    )
+
+
+def _latent_view(
+    T_ls: np.ndarray, dT_phase_change: float, Q_ls: np.ndarray, *, is_hot: bool
+) -> StreamCollectionNumericView:
+    levels = _latent_levels(T_ls, dT_phase_change, Q_ls, is_hot=is_hot)
+    t_max = np.asarray([T for T, _Q in levels], dtype=float)
+    t_min = t_max - dT_phase_change
+    heat_flow = np.asarray([Q for _T, Q in levels], dtype=float)
+    cp = heat_flow / (t_max - t_min)
+    count = len(levels)
+    return StreamCollectionNumericView(
+        t_min=t_min,
+        t_max=t_max,
+        t_min_star=t_min,
+        t_max_star=t_max,
+        cp=cp,
+        rcp=cp,
+        heat_flow=heat_flow,
+        dt_cont=np.zeros(count),
+        is_hot=np.full(count, is_hot),
+        is_cold=np.full(count, not is_hot),
+        active=np.ones(count, dtype=bool),
+    )
 
 
 def get_ambient_air_stream(
@@ -87,13 +127,7 @@ def _build_latent_streams(
     is_process_stream: bool = False,
     prefix: str = "HP",
 ) -> StreamCollection:
-    if len(T_ls) > 1:
-        T_ls, Q_ls = _get_carnot_hpr_cycle_cascade_profile(
-            T_ls.tolist(), Q_ls.tolist(), dT_phase_change, is_hot
-        )
-
-    # A level without duty is no stream.
-    levels = [(T, Q) for T, Q in zip(T_ls, Q_ls) if abs(Q) > tol]
+    levels = _latent_levels(T_ls, dT_phase_change, Q_ls, is_hot=is_hot)
     sc = StreamCollection()
     for i, (T, Q) in enumerate(levels):
         sc.add(
@@ -107,6 +141,18 @@ def _build_latent_streams(
             )
         )
     return sc
+
+
+def _latent_levels(
+    T_ls: np.ndarray, dT_phase_change: float, Q_ls: np.ndarray, *, is_hot: bool
+) -> list[tuple[float, float]]:
+    """The levels a stream is built for: levels closer than the phase change
+    merged, and none without duty."""
+    if len(T_ls) > 1:
+        T_ls, Q_ls = _get_carnot_hpr_cycle_cascade_profile(
+            T_ls.tolist(), Q_ls.tolist(), dT_phase_change, is_hot
+        )
+    return [(T, Q) for T, Q in zip(T_ls, Q_ls) if abs(Q) > tol]
 
 
 def _get_carnot_hpr_cycle_cascade_profile(

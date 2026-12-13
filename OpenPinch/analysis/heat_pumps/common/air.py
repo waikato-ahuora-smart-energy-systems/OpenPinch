@@ -236,10 +236,13 @@ def _with_levels(
     H_net: np.ndarray,
     levels: tuple[float, ...],
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Add the cascade's flow at each air level that lies inside its range."""
-    extra = [
-        lvl for lvl in levels if T[-1] < lvl < T[0] and not np.isclose(T, lvl).any()
-    ]
+    """Add the cascade's flow at each air level that lies inside its range.
+
+    A level is added unless it is exactly on the grid: the duties compare
+    temperatures exactly, so a grid point only close to a level (once
+    ``np.isclose``, 2.5e-4 K at 25 C) was counted on the wrong side of it.
+    """
+    extra = [lvl for lvl in levels if T[-1] < lvl < T[0] and not (T == lvl).any()]
     if not extra:
         return T, H_net
     T_all = np.concatenate([T, np.asarray(extra, dtype=float)])

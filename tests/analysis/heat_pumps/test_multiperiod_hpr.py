@@ -897,6 +897,10 @@ def _utility_heat_pump_rows(problem: PinchProblem) -> list[tuple]:
         is_utility_heat_pump=True,
         include_subzones=True,
         period_id="summer",
+        # Ten restarts, as when the default was ten: at five, these short
+        # searches find no heat pump worth having in the shared design, and
+        # the rows compared are the targets', not the search's.
+        maximum_restarts=10,
         maximum_iterations=5,
         maximum_evaluations=200,
     )
@@ -1083,6 +1087,41 @@ def test_multiperiod_vc_mvr_preflights_the_mvr_fluids_not_the_unused_refrigerant
     hp_setup.get_multiperiod_hpr_optimisation_setup(cases, selected_case=cases[0])
 
     assert [case.args.refrigerant_ls for case in cases] == [["AMMONIA"] * 2] * 2
+
+
+def test_a_shared_cascade_keeps_its_stage_fluids_in_every_period(monkeypatch):
+    # One installed machine runs every period: a stage cannot run on water in
+    # one period and ammonia in another, so a shared design keeps the fluids
+    # its stages get by position (review of #748).
+    from OpenPinch.analysis.heat_pumps.common.shared import stage_refrigerants
+
+    cases = [
+        HPRPeriodCase(
+            period_id=f"p{idx}",
+            period_idx=idx,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                n_cond=2,
+                n_evap=1,
+                period_idx=idx,
+                refrigerant_ls=["WATER", "AMMONIA"],
+                do_refrigerant_sort=True,
+            ),
+        )
+        for idx in range(2)
+    ]
+    monkeypatch.setattr(
+        hp_setup, "preflight_coolprop_hpr_targeting", lambda **_kwargs: None
+    )
+
+    hp_setup.get_multiperiod_hpr_optimisation_setup(cases, selected_case=cases[0])
+
+    for case in cases:
+        assert stage_refrigerants([150.0, 137.5], [170.0, 157.1], case.args) == [
+            "WATER",
+            "AMMONIA",
+        ]
 
 
 def test_multiperiod_vc_mvr_rejects_an_invalid_mvr_fluid_before_the_seed(

@@ -167,6 +167,17 @@ def test_a_screen_runs_every_matching_fluid_set_once(calls):
     assert len(runs.runs[0].layouts) == 2
 
 
+def test_each_fluid_set_runs_one_fluid_per_stage_in_order(calls):
+    # A sorted list is a set of candidates, from which a stage may take
+    # another fluid than its position gives; a screened set names each
+    # stage's fluid, so it runs unsorted.
+    PinchProblem().target.vapour_compression_heat_pump(refrigerants=_screen())
+
+    assert [
+        call["extra_configuration"]["HPR_REFRIGERANT_SORT_ENABLED"] for call in calls
+    ] == [False, False, False, False]
+
+
 def test_the_best_run_has_the_lowest_total_annualized_cost(calls):
     runs = PinchProblem().target.vapour_compression_heat_pump(refrigerants=_screen())
 
@@ -449,6 +460,16 @@ def screened_cycle(monkeypatch):
     monkeypatch.setattr(registry, "_REGISTRY", cycles)
     registry.register_cycle(replace(spec, id="vc_demo", options_model=DemoOptions))
     return "vc_demo"
+
+
+def test_a_new_cycle_runs_each_screened_set_unsorted(calls, screened_cycle):
+    PinchProblem().target.heat_pump_and_refrigeration(
+        screened_cycle, cycle_options={"refrigerants": _screen()}
+    )
+
+    assert [
+        call["extra_configuration"]["HPR_REFRIGERANT_SORT_ENABLED"] for call in calls
+    ] == [False, False, False, False]
 
 
 def test_a_new_cycle_runs_a_screen_through_the_gateway(calls, screened_cycle):

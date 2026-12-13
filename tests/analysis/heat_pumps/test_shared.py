@@ -135,6 +135,181 @@ def test_validate_vapour_hp_refrigerant_ls_extends_to_match_n_cond():
     assert refrigerants[2:] == ["Ammonia", "Ammonia"]
 
 
+def _stage_fluid_args(refrigerants, *, sort=True):
+    # The default stage limits: 15 pressure ratio, 60 bar discharge (140 for
+    # CO2), 0.5 bar suction.
+    return SimpleNamespace(
+        refrigerant_ls=refrigerants,
+        do_refrigerant_sort=sort,
+        max_pressure_ratio=15.0,
+        max_discharge_pressure=60e5,
+        max_discharge_pressure_co2=140e5,
+        min_suction_pressure=0.5e5,
+        min_stage_lift=10.0,
+    )
+
+
+def test_a_stage_whose_fluid_cannot_work_there_takes_a_listed_fluid_that_can():
+    # basic_pinch's best cascade uses one stage of four, water from 137.5 to
+    # 157.1 C; by position that stage is ammonia, which cannot condense above
+    # its 132 C critical point, so the default search found no design.
+    fluids = hp_shared.stage_refrigerants(
+        [150.0, 137.5],
+        [170.0, 157.1],
+        _stage_fluid_args(["WATER", "AMMONIA"]),
+    )
+
+    assert fluids == ["WATER", "WATER"]
+
+
+def test_a_stage_takes_the_working_fluid_of_lowest_critical_temperature():
+    # Water's suction at 40 C is 0.07 bar, under the 0.5 bar floor; ammonia
+    # and propane both work from 40 to 70 C. The one with the lower critical
+    # temperature is the one that suits the lower stages of a cascade, as the
+    # positional order (hottest critical point first) intends.
+    fluids = hp_shared.stage_refrigerants(
+        [40.0],
+        [70.0],
+        _stage_fluid_args(["Water", "Ammonia", "n-Propane"]),
+    )
+
+    assert fluids == ["n-Propane"]
+
+
+def test_stage_fluids_given_in_order_are_kept_where_they_cannot_work():
+    # With HPR_REFRIGERANT_SORT_ENABLED off the list is one fluid per stage,
+    # the user's own choice (and each screened fluid set's), so it stands.
+    fluids = hp_shared.stage_refrigerants(
+        [150.0, 137.5],
+        [170.0, 157.1],
+        _stage_fluid_args(["WATER", "AMMONIA"], sort=False),
+    )
+
+    assert fluids == ["WATER", "AMMONIA"]
+
+
+def test_a_fluid_below_its_triple_point_cannot_work_a_stage():
+    # CoolProp has no saturation state for water at -10 C.
+    fluids = hp_shared.stage_refrigerants(
+        [-10.0], [20.0], _stage_fluid_args(["Water", "Ammonia"])
+    )
+
+    assert fluids == ["Ammonia"]
+
+
+def test_a_fluid_cannot_work_a_stage_below_its_minimum_temperature():
+    # Without a suction floor water's pressures, extrapolated below its
+    # triple point, pass every limit at -10 C; the cycle rejects water there
+    # (review of #748).
+    args = _stage_fluid_args(["Water", "Ammonia"])
+    args.min_suction_pressure = None
+
+    fluids = hp_shared.stage_refrigerants([-10.0], [20.0], args)
+
+    assert fluids == ["Ammonia"]
+
+
+def test_carbon_dioxide_works_a_stage_within_its_own_discharge_limit():
+    # CO2 condenses at 69 bar at 28 C: over the 60 bar limit, within the
+    # 140 bar one the cycle holds CO2 to.
+    fluids = hp_shared.stage_refrigerants(
+        [0.0], [28.0], _stage_fluid_args(["Water", "CO2"])
+    )
+
+    assert fluids == ["CO2"]
+
+
+def test_a_stage_chooses_from_every_listed_fluid_not_only_the_positional_ones():
+    # A one-stage search keeps one positional fluid (water) of the two
+    # listed; ammonia can still step in where water cannot work (review of
+    # #748).
+    args = _stage_fluid_args(["Water"])
+    args.refrigerant_candidates = ["Water", "Ammonia"]
+
+    fluids = hp_shared.stage_refrigerants([40.0], [70.0], args)
+
+    assert fluids == ["Ammonia"]
+
+
+def test_an_evaporator_is_floored_where_any_listed_fluid_can_still_evaporate():
+    # Floored at the positional water's minimum, a -10 C refrigeration
+    # evaporator rose to 0.01 C though ammonia, also listed, works there
+    # (review of #748).
+    args = _stage_fluid_args(["Water"])
+    args.refrigerant_candidates = ["Water", "Ammonia"]
+
+    T_evap = hp_shared.floor_stage_evaporating_temperatures(
+        np.array([-10.0]), args, any_listed=True
+    )
+
+    np.testing.assert_allclose(T_evap, [-10.0])
+
+
+def test_an_evaporator_of_fixed_fluids_is_floored_at_its_own_fluid():
+    # Parallel and VC+MVR stages run their positional fluids, so a sorted
+    # list does not lower their floors (review of #748).
+    args = _stage_fluid_args(["Water"])
+    args.refrigerant_candidates = ["Water", "Ammonia"]
+
+    T_evap = hp_shared.floor_stage_evaporating_temperatures(np.array([-10.0]), args)
+
+    np.testing.assert_allclose(T_evap, [0.010001], atol=1e-6)
+
+
+def test_a_stage_of_a_weighted_mixture_is_judged_as_the_mixture():
+    # CoolProp's PropsSI refuses mole fractions that do not sum to one, as a
+    # fluid spec may give them; the stage choice raised on every evaluation
+    # (review of #754).
+    fluids = hp_shared.stage_refrigerants(
+        [0.0], [30.0], _stage_fluid_args(["HEOS::R32[2]&R125[3]", "Ammonia"])
+    )
+
+    assert fluids == ["HEOS::R32[2]&R125[3]"]
+
+
+def test_a_fluid_coolprop_cannot_evaluate_cannot_work_a_stage(monkeypatch):
+    # A mixture's saturation flash can fail; the stage choice must not raise
+    # on every evaluation for it (review of #754).
+    real = hp_shared._stage_saturation_pressure
+
+    def fails_for_water(fluid, T, quality):
+        if fluid == "Water":
+            raise ValueError("flash failed")
+        return real(fluid, T, quality)
+
+    monkeypatch.setattr(hp_shared, "_stage_saturation_pressure", fails_for_water)
+
+    fluids = hp_shared.stage_refrigerants(
+        [82.0], [95.0], _stage_fluid_args(["Water", "Ammonia"])
+    )
+
+    assert fluids == ["Ammonia"]
+
+
+def test_the_warm_start_reads_no_saturation_pressure_above_the_critical_point():
+    # The warm-start fit takes a missing pressure-ratio ceiling as unbounded;
+    # the stage choice's own pressure helper, which raises, replaced it
+    # under the same name (review of #756).
+    assert np.isnan(hp_shared._saturation_pressure("Ammonia", 200.0, 0.0))
+
+
+def test_each_thread_judges_stage_fluids_on_its_own_coolprop_state():
+    # A state is updated then read; periods targeted on concurrent threads
+    # shared one per fluid (review of #756).
+    import threading
+
+    here = hp_shared._saturation_state("Water")
+    there = []
+    worker = threading.Thread(
+        target=lambda: there.append(hp_shared._saturation_state("Water"))
+    )
+    worker.start()
+    worker.join()
+
+    assert hp_shared._saturation_state("Water") is here
+    assert there[0] is not here
+
+
 def test_misc_heat_pump_helpers_and_stream_builders():
     with pytest.raises(ValueError, match="Infeasible temperature interval"):
         hp_preprocessing._create_stream_collection_of_background_profile(
@@ -354,6 +529,26 @@ def test_vapour_refrigeration_penalises_unserved_cooling():
     assert heat_pump.feasibility_penalty == pytest.approx(0.0)
 
 
+def test_a_vapour_result_reports_the_fluids_its_stages_ran_on():
+    # A stage may run on another listed fluid than its position gives; the
+    # design point solves the design again from these, so they must be the
+    # fluids the stages ran on.
+    args = _base_args(refrigerant_ls=["WATER", "AMMONIA"])
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(refrigerants=("WATER", "WATER")),
+        work=0.0,
+        work_arr=np.array([]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.refrigerants == ("WATER", "WATER")
+
+
 def test_vapour_evaluator_keeps_background_profiles_out_of_one_point_match():
     args = _base_args(
         T_hot=np.array([100.0, 50.0]),
@@ -480,6 +675,37 @@ def test_carnot_debug_plot_uses_unmodified_background_profiles(monkeypatch):
     )
 
     assert result.artifacts.debug_figure == "figure"
+
+
+def test_a_carnot_search_evaluation_builds_no_streams(monkeypatch):
+    # The search scores tens of thousands of candidates; building a domain
+    # stream for each level was half of each evaluation's time.
+    args = _base_args()
+    built = []
+    real = hp_streams.Stream
+
+    def counting(*stream_args, **kwargs):
+        built.append(kwargs.get("name"))
+        return real(*stream_args, **kwargs)
+
+    monkeypatch.setattr(hp_streams, "Stream", counting)
+
+    hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+        artifact_mode=hp_shared.HPREvaluationMode.SEARCH,
+    )
+
+    assert built == []
 
 
 def test_vapour_debug_plot_uses_the_background_profiles(monkeypatch):

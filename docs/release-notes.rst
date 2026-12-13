@@ -4,6 +4,81 @@ Pre-Release Notes
 Unreleased
 ----------
 
+0.11.1 (2026-12-13)
+-------------------
+
+Heat pumps and refrigeration
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- Changed default: heat pump and refrigeration searches make 5 restarts
+  (``HPR_MAX_MULTISTART``, was 10). Other cases' default targets can change.
+- Carnot targets are much faster. The default ``carnot_heat_pump()`` on
+  ``basic_pinch`` takes 12 s (94 s in 0.11.0): the searches read each
+  candidate's cascade without building a problem table, build no streams
+  while searching, and skip work for levels that carry no duty.
+- Carnot searches find the best design more reliably. They give idle levels
+  duty again, where they were placed and at the corners of their profiles;
+  a refrigerator's search reads its condenser splits sink first; and the
+  search ends with a Nelder-Mead descent. Each step keeps only what is
+  better. Over search seeds 0 to 7 the worst shortfall from the best design
+  found falls from 13.1 % to under 0.01 % on
+  ``Four-stream-Yee-and-Grossmann-1990-1``, from 5.5 % to 0.02 % on
+  ``basic_pinch`` and from 5.5 % to 0.6 % on ``crude_preheat_train``
+  refrigeration.
+- A cascade vapour compression stage whose fluid cannot work between its
+  temperatures (above its critical point, or outside the pressure ratio,
+  discharge or suction limits) runs on the listed fluid of lowest critical
+  temperature that can. With the default water and ammonia, a cascade working
+  only a lower stage ran it on ammonia above its critical point and the
+  default ``vapour_compression_heat_pump()`` found no design on
+  ``basic_pinch``, ``pulp_mill``, ``crude_preheat_train`` refrigeration or
+  ``Five-stream-Ciric-and-Floudas-1989``. It now finds one on every search
+  seed of those three heat pump cases and on 6 of 8 of the refrigeration
+  case. With
+  ``HPR_REFRIGERANT_SORT_ENABLED`` off the list is still one fluid per stage;
+  parallel, VC+MVR and shared multiperiod cycles keep their fluids in order.
+  A weighted mixture spec is judged as the mixture the cycle runs, a fluid
+  CoolProp cannot evaluate at a stage's levels does not run that stage, and a
+  TESPy target keeps the working fluid it chose.
+- A cascade vapour compression target polishes its best design with a
+  Nelder-Mead descent, also from its cheapest working design, and from each
+  other working design while none beats having no machine. The worst
+  shortfall over seeds 0 to 7 falls to 1.0 % on ``crude_preheat_train``
+  refrigeration and 0.01 % on ``pulp_mill``.
+- Vapour compression targets now solve candidates they used to reject, so
+  they can take longer: on ``basic_pinch`` the default call costs
+  196,586 $/y in 50 s, and with heat at the electricity price 279,111 $/y
+  (567,444 $/y in 0.11.0) in 209 s (about 110 s). A cycle's states are now
+  flashed on one CoolProp state, which roughly halves the time of each
+  evaluation.
+- Changed default: ``hpr_refrigerant_screen()`` screens the natural
+  refrigerants (water, ammonia, CO2 and the light hydrocarbons);
+  ``refrigerants="all"`` screens every CoolProp fluid, the old default.
+- A heat pump or refrigeration design whose cascade has a point within
+  2.5e-4 K of an air or cooling water level is no longer credited with
+  cooling water taking heat it cannot take (one ``chocolate_factory`` point
+  scored 9 % too cheap). Default results are unchanged.
+
+Documentation
+~~~~~~~~~~~~~
+
+- Quoted run times are measured again (Apple M3 Max, 2026-12-13), and the
+  heat pump notebooks expect under 2 minutes (notebook 10 under 5).
+
+For contributors
+~~~~~~~~~~~~~~~~
+
+- ``scripts/benchmark_hpr_search.py`` measures how reliably the Carnot and
+  (``--cycle vapour_compression``) vapour compression searches find the best
+  design over search seeds, comparing each run only with runs of the same
+  options (``--options``).
+- ``bump-version.yml`` pushes the version bump with a deploy key (the Actions
+  secret ``VERSION_BUMP_DEPLOY_KEY``), which the ``develop`` ruleset lets
+  through. It stops with a clear message when the secret is missing.
+- The performance lane may run 45 minutes (was 20): the default vapour
+  compression call on ``basic_pinch`` now searches for about 15 minutes on
+  CI.
+
 0.11.0 (2026-12-10)
 -------------------
 

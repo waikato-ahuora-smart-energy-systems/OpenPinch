@@ -53,6 +53,27 @@ def test_a_compressor_is_priced_on_its_suction_volume_flow(fluid, volume_flow, p
     assert compressor_pec(fluid, volume_flow) == pytest.approx(pec)
 
 
+def test_a_fluids_compressor_family_is_read_once(monkeypatch):
+    # Every vapour compression evaluation prices its compressors; building a
+    # CoolProp state each time only to read the fluid's names took 6 s of a
+    # default search.
+    from OpenPinch.analysis.heat_pumps.common import capital
+
+    built = []
+    real = capital.build_coolprop_abstract_state
+
+    def counting(fluid):
+        built.append(fluid)
+        return real(fluid)
+
+    monkeypatch.setattr(capital, "build_coolprop_abstract_state", counting)
+
+    prices = [compressor_pec("HEOS::IsoButane", 0.5) for _ in range(3)]
+
+    assert len(set(prices)) == 1
+    assert len(built) <= 1
+
+
 def test_a_suction_volume_beyond_one_compressor_takes_several_in_parallel():
     # 280 m3/h is the largest screw compressor priced; 560 m3/h takes two.
     assert compressor_pec("Propane", 560.0) == pytest.approx(

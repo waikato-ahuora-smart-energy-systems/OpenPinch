@@ -15,6 +15,9 @@ from ._carnot_common import (
     compute_carnot_objective,
     normalise_carnot_stage_counts,
     parse_carnot_state_variables,
+    refine_with_sink_first_splits,
+    revive_at_profile_corners,
+    revive_idle_cascade_levels,
 )
 
 __all__ = [
@@ -49,6 +52,8 @@ def optimise_cascade_carnot_heat_pump_placement(
         x0_ls=x0_ls,
         bnds=bnds,
         args=args,
+        revive=(revive_idle_cascade_levels, revive_at_profile_corners),
+        refine=refine_with_sink_first_splits,
     )
 
 

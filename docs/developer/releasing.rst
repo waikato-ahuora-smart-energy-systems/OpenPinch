@@ -15,7 +15,8 @@ OpenPinch has three GitHub Actions workflows:
 ``bump-version.yml``
    Runs after every push to ``develop``. If ``develop`` still carries the same
    version as ``main`` (the first merge after a release), it bumps the patch
-   number and commits the change to ``develop``.
+   number and pushes the commit to ``develop`` with the deploy key in the
+   ``VERSION_BUMP_DEPLOY_KEY`` secret (see `One-time repository settings`_).
 
 ``release.yml``
    Runs on every push to ``main``, or manually on ``main``. It runs ``ci.yml`` with the full profile
@@ -87,10 +88,12 @@ Cutting a release
    keywords come from ``CITATION.cff``; update that file, not the Zenodo
    record, when they change.
 
-The bump commit is pushed with the workflow token, which does not start new
-workflow runs. If a ``develop`` → ``main`` pull request is already open when
-the bump lands, close and reopen it (or push a commit) so its checks run on
-the bumped commit.
+The bump commit is pushed with the deploy key, so it starts workflow runs
+like any push: ``bump-version.yml`` runs again, finds ``develop`` already ahead
+of ``main`` and bumps nothing, so it cannot loop. No other workflow runs on a
+push to ``develop``. If a ``develop`` → ``main`` pull request is already open
+when the bump lands, close and reopen it (or push a commit) so its checks run
+on the bumped commit.
 
 A push to ``main`` whose version is already fully released (the published
 GitHub release carries both files) runs CI only and publishes nothing.
@@ -123,9 +126,17 @@ Bump the version above the latest release and merge again.
 One-time repository settings
 ----------------------------
 
-- Branch rule for ``develop``: require **CI OK**, and allow GitHub Actions to
-  push the version-bump commit (``develop`` is currently unprotected, which
-  works as is).
+- Ruleset for ``develop`` (id 24361220): changes through a pull request with
+  **CI OK** required. Its bypass list holds the admin role and deploy keys
+  (``{"actor_type": "DeployKey", "bypass_mode": "always"}``), so the version
+  bump can push: GitHub Actions' own token cannot be a bypass actor. The
+  repository has a deploy key with write access, an ed25519 key pair made for
+  it alone, and its private key is the Actions secret
+  ``VERSION_BUMP_DEPLOY_KEY``, which ``bump-version.yml`` checks out and pushes
+  with. Without the secret the workflow stops at its first step and says so.
+  To replace the key, make a new pair, add the public key as a deploy key with
+  write access, set the secret to the private key and delete the old deploy
+  key.
 - Branch rule for ``main``: require **CI OK (main)**. Remove the old required
   checks (``OpenPinch PR Gate``, ``test``).
 - PyPI trusted publisher for ``OpenPinch``: set the workflow file to
