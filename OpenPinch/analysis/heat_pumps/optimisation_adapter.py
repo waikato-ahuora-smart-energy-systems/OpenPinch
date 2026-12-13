@@ -884,6 +884,24 @@ def run_hpr_candidate_search(
                     budget,
                     sweep=False,
                 )
+            # With no design running a stage under the machine off, the call
+            # would find no heat pump: each other working design is polished,
+            # cheapest first, until one beats it (basic_pinch seed 2's design
+            # running stages 1 and 2 reached 202,689 against 207,500 $/y).
+            polished = {start.point for start in starts}
+            for candidate in sorted(working):
+                if _a_working_design_beats_the_machine_off(cached_scalar):
+                    break
+                if candidate.point in polished:
+                    continue
+                _nelder_mead_polish(
+                    cached_scalar,
+                    candidate.point,
+                    candidate.objective,
+                    problem.bounds,
+                    budget,
+                    sweep=False,
+                )
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
@@ -974,6 +992,21 @@ def _best_revival(
     return min(
         (tuple(float(value) for value in point) for point in points),
         key=cached_scalar,
+    )
+
+
+def _a_working_design_beats_the_machine_off(
+    cached_scalar: _CachedHPRScalarObjective,
+) -> bool:
+    """Whether a design running a stage is cheaper than the machine off (the
+    design that runs none), or no machine-off design was evaluated."""
+    off = cached_scalar.designs.get(())
+    if off is None:
+        return True
+    return any(
+        candidate.objective < off.objective
+        for signature, candidate in cached_scalar.designs.items()
+        if signature
     )
 
 

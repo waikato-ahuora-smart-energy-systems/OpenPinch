@@ -528,6 +528,44 @@ def test_a_simulated_search_also_polishes_its_best_working_design():
     assert candidates[0].objective < 0.5 + 1e-4
 
 
+def test_a_simulated_search_with_no_heat_pump_polishes_its_other_designs():
+    # On basic_pinch seed 2 the cheapest design running stages (all four)
+    # shrank to the machine off; the design running stages 1 and 2 reached
+    # 202,689 $/y, under the 207,500 $/y without one. With no design under
+    # the machine off, each working design is polished, cheapest first,
+    # until one beats it.
+    def three_regions(point, _args, debug=False) -> HPRBackendResult:
+        x, y = (float(value) for value in point)
+        if y > 0.5 and x <= 0.5:
+            result = _result(1.1 + 40.0 * ((x - 0.25) ** 2 + (y - 0.75) ** 2))
+            return result.model_copy(update={"w_hpr": np.array([1.0, 0.0])})
+        if y > 0.5:
+            result = _result(0.5 + 5.0 * ((x - 0.9) ** 2 + (y - 0.9) ** 2))
+            return result.model_copy(update={"w_hpr": np.array([0.0, 1.0])})
+        return _result(1.0).model_copy(update={"w_hpr": np.array([0.0, 0.0])})
+
+    def returns_the_machine_off(problem, **_kwargs):
+        problem.objective((0.3, 0.7))
+        problem.objective((0.6, 0.6))
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=1.0, point=(0.1, 0.1)),),
+        )
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=three_regions,
+        initial_points=None,
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        args=_base_args(
+            hpr_type="Cascade vapour compression cycles", bb_minimiser="rbf_surrogate"
+        ),
+        optimiser=returns_the_machine_off,
+        final_polish=True,
+    )
+
+    assert candidates[0].objective < 0.5 + 1e-4
+
+
 def test_a_placement_polishes_only_when_its_caller_asks():
     # A vapour compression target asks; its Carnot warm start, searched with
     # the vapour compression target's arguments, must not be polished: that
