@@ -242,7 +242,9 @@ jobs:
             markers: not solver and not tespy and not performance and not docs
             floors: true
           - lane: performance
-            timeout: 20
+            # The default vapour compression call on basic_pinch searches for
+            # some 15 minutes here; 20 ran out on the release of 0.11.1.
+            timeout: 45
             sync: --group dev
             markers: performance
     steps:
