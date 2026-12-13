@@ -101,7 +101,8 @@ def summarise(records: list[dict], reference: list[dict] = ()) -> dict:
             for row in rows
         }
         found = [gap for gap in gaps.values() if gap is not None]
-        summary[" ".join(key[:2]) + ("" if key[2] == "carnot" else f" {key[2]}")] = {
+        name = " ".join(key[:2]) + ("" if key[2] == "carnot" else f" {key[2]}")
+        summary[name + ("" if key[3] == "{}" else f" {key[3]}")] = {
             "best": best.get(key),
             "worst_gap": max(found) if found else None,
             "failed_seeds": sorted(seed for seed, gap in gaps.items() if gap is None),
@@ -111,10 +112,20 @@ def summarise(records: list[dict], reference: list[dict] = ()) -> dict:
     return summary
 
 
-def _key(record: dict) -> tuple[str, str, str]:
-    """A record's case, duty and cycle (Carnot for records made before
-    ``--cycle``)."""
-    return record["case"], record["duty"], record.get("cycle", "carnot")
+def _key(record: dict) -> tuple[str, str, str, str]:
+    """A record's case, duty, cycle (Carnot for records made before
+    ``--cycle``) and options (none for records made before ``--options``).
+
+    Runs with other options solve another problem, so they are compared only
+    with each other: a reference at another electricity price must not set
+    the best design.
+    """
+    return (
+        record["case"],
+        record["duty"],
+        record.get("cycle", "carnot"),
+        json.dumps(record.get("options") or {}, sort_keys=True),
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
