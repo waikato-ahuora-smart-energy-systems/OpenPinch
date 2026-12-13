@@ -31,6 +31,9 @@ jobs:
         with:
           ref: develop
           fetch-depth: 0
+          # The develop ruleset refuses GITHUB_TOKEN's push; the deploy key is
+          # on its bypass list. The push goes over SSH with it.
+          ssh-key: ${{ secrets.VERSION_BUMP_DEPLOY_KEY }}
           # Needed to push the bump commit back to develop.
           persist-credentials: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
