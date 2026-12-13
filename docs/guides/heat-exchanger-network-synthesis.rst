@@ -39,11 +39,11 @@ Ranked Synthesis
    network = design.network(rank=1)
    grid = design.grid(rank=1)
 
-The default call, ``problem.design.heat_exchanger_network()``, took 5 s on
-``basic_pinch.json`` and 7 s on the four-stream case on an Apple M3 Max
-(14 cores, macOS, Python 3.14) on 2026-12-08; with ``heat_pump="carnot"`` on
-``basic_pinch.json`` it took 566 s on 2026-12-10, with the heat pump freed in
-evolution (see :doc:`heat-pump-workflows`).
+The default call, ``problem.design.heat_exchanger_network()``, took 8 s on
+``basic_pinch.json`` and 5 s on the four-stream case on an Apple M3 Max
+(14 cores, macOS, Python 3.14) on 2026-12-13; with ``heat_pump="carnot"`` on
+``basic_pinch.json`` it took 128 s, with the heat pump freed in evolution (see
+:doc:`heat-pump-workflows`).
 
 The design view also exposes ``selected_network``, total recovery, hot and cold
 utility duty, and ``utility(name)``. Serialize the complete result with
