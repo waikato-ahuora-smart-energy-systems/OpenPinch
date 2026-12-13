@@ -67,7 +67,8 @@ For contributors
 
 - ``scripts/benchmark_hpr_search.py`` measures how reliably the Carnot and
   (``--cycle vapour_compression``) vapour compression searches find the best
-  design over search seeds.
+  design over search seeds, comparing each run only with runs of the same
+  options (``--options``).
 - ``bump-version.yml`` pushes the version bump with a deploy key (the Actions
   secret ``VERSION_BUMP_DEPLOY_KEY``), which the ``develop`` ruleset lets
   through. It stops with a clear message when the secret is missing.
