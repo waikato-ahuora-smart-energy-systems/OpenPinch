@@ -4,140 +4,73 @@ Pre-Release Notes
 Unreleased
 ----------
 
+0.11.1 (2026-12-13)
+-------------------
+
 Heat pumps and refrigeration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- A cascade vapour compression search that would find no design better than
-  the machine off polishes each design it found running a stage, cheapest
-  first, until one beats it. Over search seeds 0 to 7 the default call now
-  finds a heat pump on every ``basic_pinch`` seed (seed 2: 202,689 $/y, where
-  it found none) and a refrigerator on 6 of 8 ``crude_preheat_train`` seeds
-  (5 before); no case or seed finds a worse design.
-  ``Four-stream-Yee-and-Grossmann-1990-1`` still finds none: its Carnot
-  levels, 287 to 383 degC, are beyond what water or ammonia can do within the
-  60 bar discharge limit.
-- A cascade vapour compression target polishes its best design with a
-  Nelder-Mead descent after its restarts, keeping only what is better. Its
-  designs often use one stage of several, which the restarts left unevenly
-  sized. Over search seeds 0 to 7 the default call's worst shortfall from the
-  best design found falls from 6.6 % to 1.0 % on ``crude_preheat_train``
-  refrigeration, from 6.3 % to 5.5 % on ``basic_pinch`` and from 0.6 % to
-  0.01 % on ``pulp_mill``; no case or seed finds a worse design. The default
-  call on ``basic_pinch`` costs 196,586 $/y (200,320 before) and takes 50 s
-  (31 s); with heat at the electricity price 279,111 $/y (286,222) in 209 s
-  (191 s).
+- Changed default: heat pump and refrigeration searches make 5 restarts
+  (``HPR_MAX_MULTISTART``, was 10). Other cases' default targets can change.
+- Carnot targets are much faster. The default ``carnot_heat_pump()`` on
+  ``basic_pinch`` takes 12 s (94 s in 0.11.0): the searches read each
+  candidate's cascade without building a problem table, build no streams
+  while searching, and skip work for levels that carry no duty.
+- Carnot searches find the best design more reliably. They give idle levels
+  duty again, where they were placed and at the corners of their profiles;
+  a refrigerator's search reads its condenser splits sink first; and the
+  search ends with a Nelder-Mead descent. Each step keeps only what is
+  better. Over search seeds 0 to 7 the worst shortfall from the best design
+  found falls from 13.1 % to under 0.01 % on
+  ``Four-stream-Yee-and-Grossmann-1990-1``, from 5.5 % to 0.02 % on
+  ``basic_pinch`` and from 5.5 % to 0.6 % on ``crude_preheat_train``
+  refrigeration.
 - A cascade vapour compression stage whose fluid cannot work between its
-  temperatures (condensing above its critical point, or outside the pressure
-  ratio, discharge or suction pressure limits) runs on the listed fluid of
-  lowest critical temperature that can. Fluids were given by stage position
-  alone, so a cascade working only a lower stage ran it on that stage's fluid:
-  on ``basic_pinch`` the default ``vapour_compression_heat_pump()`` found no
-  design because its working stage, 137.5 to 157.1 degC, was ammonia. The warm
-  start is fitted to the fluids its stages would run on. Over search seeds 0
-  to 7 the default call now finds a design on ``basic_pinch`` (7 seeds of 8),
-  ``pulp_mill`` (8), ``crude_preheat_train`` refrigeration (5) and
-  ``Five-stream-Ciric-and-Floudas-1989`` (8), where it found none; it is
-  cheaper on every seed of ``chocolate_factory`` refrigeration (2.16 to
-  2.47 M$/y, was 2.32 to 2.75 M$/y) and unchanged on ``chocolate_factory``
-  heat pump. With heat at the electricity price the default call on
-  ``basic_pinch`` costs 286,222 $/y, not 567,444 $/y. Searches whose
-  candidates used to fail on an unworkable fluid now solve them, so they take
-  longer: that call 191 s, not 22 s; the default call on ``pulp_mill`` 180 s
-  (24 s, finding no design, before). With ``HPR_REFRIGERANT_SORT_ENABLED`` off the list is still one
-  fluid per stage, and each fluid set of a refrigerant screen runs that way.
-  Parallel and VC+MVR cycles, and shared multiperiod cascades (one installed
-  machine), take their fluids in order as before.
+  temperatures (above its critical point, or outside the pressure ratio,
+  discharge or suction limits) runs on the listed fluid of lowest critical
+  temperature that can. With the default water and ammonia, a cascade working
+  only a lower stage ran it on ammonia above its critical point and the
+  default ``vapour_compression_heat_pump()`` found no design on
+  ``basic_pinch``, ``pulp_mill``, ``crude_preheat_train`` refrigeration or
+  ``Five-stream-Ciric-and-Floudas-1989``. It now finds one on every search
+  seed of those three heat pump cases and on 6 of 8 of the refrigeration
+  case. With
+  ``HPR_REFRIGERANT_SORT_ENABLED`` off the list is still one fluid per stage;
+  parallel, VC+MVR and shared multiperiod cycles keep their fluids in order.
+- A cascade vapour compression target polishes its best design with a
+  Nelder-Mead descent, also from its cheapest working design, and from each
+  other working design while none beats having no machine. The worst
+  shortfall over seeds 0 to 7 falls to 1.0 % on ``crude_preheat_train``
+  refrigeration and 0.01 % on ``pulp_mill``.
+- Vapour compression targets now solve candidates they used to reject, so
+  they can take longer: on ``basic_pinch`` the default call costs
+  196,586 $/y in 50 s, and with heat at the electricity price 279,111 $/y
+  (567,444 $/y in 0.11.0) in 209 s (about 110 s). A cycle's states are now
+  flashed on one CoolProp state, which roughly halves the time of each
+  evaluation.
 - Changed default: ``hpr_refrigerant_screen()`` screens the natural
-  refrigerants (water, ammonia, CO2 and the light hydrocarbons) unless
-  ``refrigerants`` says otherwise; ``refrigerants="all"`` screens every
-  CoolProp fluid, the old default. On ``basic_pinch`` the old default put 39
-  to 55 fluids, mostly synthetic, on each stage of the default Carnot
-  levels, and 430,257 fluid sets on its three-condenser cascade (53 with
-  natural refrigerants).
-- Changed default: a heat pump or refrigeration search makes 5 restarts
-  (``HPR_MAX_MULTISTART``, was 10). With idle levels revived, 5 restarts
-  missed the best design found by no more than 10 did on seven sample cases
-  over search seeds 0 to 7. The default ``carnot_heat_pump()`` on
-  ``basic_pinch`` takes 10 s, not 18 s, and the default
-  ``vapour_compression_heat_pump()`` with heat at the electricity price
-  25 s, not 49 s, with the same results. Other cases' default targets can
-  change.
-- Carnot heat pump and refrigeration targets are about 2.7 times faster,
-  with the same results. The default ``carnot_heat_pump()`` on
-  ``basic_pinch`` takes 35 s, not 94 s, and the default
-  ``vapour_compression_heat_pump()``, warm-started by it, 140 s, not 226 s.
-  The search no longer builds a stream for each level of each candidate,
-  scans the heat engines' share as arrays instead of with a scalar
-  minimiser, and moves idle levels that carry no duty without solving the
-  cycle again.
-- The heat pump searches, Carnot and vapour compression, read each
-  candidate's cascade without building a problem table: one array core of
-  the problem table algorithm serves both, and the temperature grid is
-  vectorised. The default ``carnot_heat_pump()`` on ``basic_pinch`` now
-  takes 25 s (36 s before this change), and the default
-  ``vapour_compression_heat_pump()`` with heat at the electricity price
-  96 s (110 s). Results are unchanged.
-- A cascade Carnot cycle with no heat-engine or recovery duty, as in every
-  solve of the sample cases' default searches, no longer scans its
-  heat-engine share. The default ``carnot_heat_pump()`` on ``basic_pinch``
-  takes 19 s (25 s before this change); results are unchanged.
-- A vapour compression cycle flashes all its states on one CoolProp state
-  instead of building one per flash, and a compressor's fluid family is read
-  once per fluid. The default ``vapour_compression_heat_pump()`` on
-  ``basic_pinch`` with heat at the electricity price takes 48 s (92 s before
-  this change); results are unchanged.
-- A cascade Carnot search that stops with idle levels descends again from
-  its best design with them given duty, and keeps what is better. Over
-  search seeds 0 to 7 the default search's worst shortfall from the best
-  design found falls from 13.1 % to 0.02 % on
-  ``Four-stream-Yee-and-Grossmann-1990-1``, from 5.5 % to 0.7 % on
-  ``basic_pinch`` and from 2.1 % to 0.13 % on
-  ``Five-stream-Ciric-and-Floudas-1989``; no seed finds a worse design and
-  the default ``basic_pinch`` target is unchanged.
-  ``scripts/benchmark_hpr_search.py`` measures this.
-- A Carnot refrigeration search descends again from its best design with
-  its condenser splits read sink first, and keeps what is better: the
-  condenser at the ambient step reached its process sink duty only near a
-  split of 0, beside a generous air allowance. Over search seeds 0 to 7
-  ``crude_preheat_train`` refrigeration's worst shortfall from the best
-  design found falls from 5.5 % to 1.9 %; no case or seed finds a worse
-  design, and heat pump searches are unchanged.
-- A cascade Carnot search also revives idle levels at the corners of their
-  background profiles, refines after each revival, and finishes with a
-  Nelder-Mead descent from its best design, keeping only what is better.
-  Over search seeds 0 to 7 the default search's worst shortfall from the
-  best design found falls from 0.63 % to 0.02 % on ``basic_pinch``, from
-  0.39 % to 0.05 % on ``pulp_mill`` and from 1.7 % to 0.6 % on
-  ``crude_preheat_train`` refrigeration; no case or seed finds a worse
-  design. Searches take longer: the default ``carnot_heat_pump()`` on
-  ``basic_pinch`` takes 13 s, not 11 s, and finds a design 0.01 % cheaper;
-  the default ``vapour_compression_heat_pump()`` with heat at the
-  electricity price is unchanged.
+  refrigerants (water, ammonia, CO2 and the light hydrocarbons);
+  ``refrigerants="all"`` screens every CoolProp fluid, the old default.
 - A heat pump or refrigeration design whose cascade has a point within
-  2.5e-4 K of an air or cooling water level is no longer charged as if
-  cooling water took heat it cannot take. On ``chocolate_factory`` one
-  evaporator temperature scored a heat pump 9 % cheaper than it is; the
-  default searches never stopped on such a point, so their results are
-  unchanged.
+  2.5e-4 K of an air or cooling water level is no longer credited with
+  cooling water taking heat it cannot take (one ``chocolate_factory`` point
+  scored 9 % too cheap). Default results are unchanged.
 
 Documentation
 ~~~~~~~~~~~~~
 
-- The quoted run times are measured again (Apple M3 Max, 2026-12-13): on
-  ``basic_pinch`` the default ``carnot_heat_pump()`` takes 12 s (84 s
-  before), ``vapour_compression_heat_pump(refrigerants=["water"])`` 47 s
-  (135 s) and ``design.heat_exchanger_network(heat_pump="carnot")`` 128 s
-  (566 s). Notebooks 08, 09 and 11 now expect under 2 minutes and notebook 10
-  under 5 minutes, in place of 2 to 30 minutes.
+- Quoted run times are measured again (Apple M3 Max, 2026-12-13), and the
+  heat pump notebooks expect under 2 minutes (notebook 10 under 5).
 
 For contributors
 ~~~~~~~~~~~~~~~~
 
+- ``scripts/benchmark_hpr_search.py`` measures how reliably the Carnot and
+  (``--cycle vapour_compression``) vapour compression searches find the best
+  design over search seeds.
 - ``bump-version.yml`` pushes the version bump with a deploy key (the Actions
   secret ``VERSION_BUMP_DEPLOY_KEY``), which the ``develop`` ruleset lets
-  through; since that ruleset was enabled on 2026-12-01 its push with the
-  workflow token was refused and no merge bumped the version. It stops with a
-  clear message when the secret is missing.
+  through. It stops with a clear message when the secret is missing.
 
 0.11.0 (2026-12-10)
 -------------------
