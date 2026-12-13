@@ -7,6 +7,15 @@ Unreleased
 Heat pumps and refrigeration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A cascade vapour compression search that would find no design better than
+  the machine off polishes each design it found running a stage, cheapest
+  first, until one beats it. Over search seeds 0 to 7 the default call now
+  finds a heat pump on every ``basic_pinch`` seed (seed 2: 202,689 $/y, where
+  it found none) and a refrigerator on 6 of 8 ``crude_preheat_train`` seeds
+  (5 before); no case or seed finds a worse design.
+  ``Four-stream-Yee-and-Grossmann-1990-1`` still finds none: its Carnot
+  levels, 287 to 383 degC, are beyond what water or ammonia can do within the
+  60 bar discharge limit.
 - A cascade vapour compression target polishes its best design with a
   Nelder-Mead descent after its restarts, keeping only what is better. Its
   designs often use one stage of several, which the restarts left unevenly
