@@ -75,6 +75,9 @@ For contributors
 - ``bump-version.yml`` pushes the version bump with a deploy key (the Actions
   secret ``VERSION_BUMP_DEPLOY_KEY``), which the ``develop`` ruleset lets
   through. It stops with a clear message when the secret is missing.
+- The performance lane may run 45 minutes (was 20): the default vapour
+  compression call on ``basic_pinch`` now searches for about 15 minutes on
+  CI.
 
 0.11.0 (2026-12-10)
 -------------------

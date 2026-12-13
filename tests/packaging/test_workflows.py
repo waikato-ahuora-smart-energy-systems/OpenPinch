@@ -162,7 +162,10 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
     # Slowest successes: unit 16.3 (main-bound runs also record contexts),
     # tespy 3.6, notebooks-hpr 1.9, solver 27.7 (with the notebook runs on
     # the way to main), floors 20.2, unit-py312 20.0, performance 8.9, build
-    # 1.6, one-job smoke 1.7, macOS smoke 3.1.
+    # 1.6, one-job smoke 1.7, macOS smoke 3.1. Performance since 2026-12-13:
+    # its 20 minutes ran out on the release run of 0.11.1, with the default
+    # vapour compression call on basic_pinch past 14 minutes (about 290 s
+    # locally, 35 s before #748 and #749 made it search); 45 minutes.
     jobs = workflow("ci.yml")["jobs"]
     lanes = {
         row["lane"]: row["timeout"]
@@ -176,7 +179,7 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
         "unit-py312": "35",
         "unit-py313": "35",
         "floors": "35",
-        "performance": "20",
+        "performance": "45",
     }
     timeouts = {name: job.get("timeout-minutes") for name, job in jobs.items()}
     assert timeouts["solver"] == "45"
