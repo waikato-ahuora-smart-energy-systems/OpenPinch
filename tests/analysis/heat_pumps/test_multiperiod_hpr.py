@@ -1396,6 +1396,25 @@ def test_an_unserved_heating_duty_is_reported_for_its_own_period(monkeypatch):
     assert any("serves 50 of the 200 kW" in summary for summary in summaries)
 
 
+def test_a_shared_design_does_not_summarise_a_period_shortfall_on_another():
+    # A rejection may come from any period, but the message's inputs are the
+    # first period's (Codex review on #758): p1's 50 of 200 kW was summed up
+    # as "the most served is 0 of 100 kW". Each rejection says its own.
+    import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
+
+    mp_args = _vapour_period_args(weights=(1.0, 1.0), enforce_heating_duty=True)
+    mp_args.period_cases[0].args.Q_hpr_target = 100.0
+    mp_args.period_cases[1].args.Q_hpr_target = 200.0
+    rejected = HPRBackendResult.failure(
+        reason=INFEASIBLE_HEAT_PUMP_REASON
+        + " It serves 50 of the 200 kW heating duty it must meet."
+    ).with_updates(Q_ext_heat=150.0)
+
+    message = adapter.no_design_message(mp_args, [(0, rejected)], multiperiod=True)
+
+    assert "the most served" not in message
+
+
 def test_a_shared_design_reports_its_alternatives(monkeypatch):
     from functools import partial
 

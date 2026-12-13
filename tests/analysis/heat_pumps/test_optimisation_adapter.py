@@ -1113,6 +1113,20 @@ def test_a_carnot_scored_vapour_design_holds_its_penalty_per_unit_of_duty():
     assert adapter.reject_penalised_design(design, args).success
 
 
+def test_a_carnot_scored_vapour_design_below_one_kw_holds_its_true_penalty():
+    # The objective divides by the targeted duty itself (Codex review on
+    # #758): 5e-7 kW over 0.001 kW is 5e-4 of a unit objective, 500 times
+    # the tolerance, which a divisor held to 1 kW let through.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        carnot_objective_enabled=True,
+        Q_hpr_target=0.001,
+    )
+    design = _result(1.0).with_updates(feasibility_penalty=5e-7)
+
+    assert not adapter.reject_penalised_design(design, args).success
+
+
 def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
     args = _base_args(
         hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,

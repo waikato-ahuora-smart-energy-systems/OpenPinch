@@ -370,8 +370,11 @@ def reject_penalised_design(
     penalty = float(result.feasibility_penalty)
     if getattr(args, "carnot_objective_enabled", False):
         # The Carnot objective is a ratio over the targeted duty and its
-        # penalty is in power, as reported_objective takes it.
-        penalty /= max(abs(float(args.Q_hpr_target)), 1.0)
+        # penalty is in power, as reported_objective takes it: divided by
+        # the duty itself, as calc_hpr_obj divides.
+        duty = abs(float(args.Q_hpr_target))
+        if duty > 0.0:
+            penalty /= duty
     if penalty <= allowed:
         return result
     if not getattr(args, "is_heat_pumping", True):
@@ -587,9 +590,12 @@ def no_design_message(
     head = f"{scope} and refrigeration targeting ({args.hpr_type})"
     stage = args.period_cases[0].args if multiperiod and args.period_cases else args
     if not _is_no_beneficial_heat_pump(failures):
+        # A shared design's rejection may come from any period, and ``stage``
+        # is the first one's: each rejection states its own shortfall.
+        shortfall = "" if multiperiod else _enforced_duty_shortfall(stage, failures)
         return (
             f"{head} failed to return an optimal result."
-            + _enforced_duty_shortfall(stage, failures)
+            + shortfall
             + _no_air_hint(stage)
         )
     kind = "heat pump" if getattr(stage, "is_heat_pumping", True) else "refrigeration"
