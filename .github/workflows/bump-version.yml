@@ -3,9 +3,15 @@
 # version still equals main's (i.e. the first merge after a release). A
 # manual minor/major bump on develop is left alone.
 #
-# The bot commit is pushed with GITHUB_TOKEN, which by design starts no new
-# workflow runs, so it cannot loop. If a develop -> main PR is already open,
-# close and reopen it (or push) so its checks run on the bumped commit.
+# The bot commit is pushed over SSH with the deploy key in the Actions secret
+# VERSION_BUMP_DEPLOY_KEY: the develop ruleset requires a pull request and CI
+# OK, refuses GITHUB_TOKEN's push, and lets the deploy key through (it is on
+# the ruleset's bypass list; GitHub Actions cannot be). A push with a deploy
+# key starts workflow runs, so the bump commit runs this workflow again; it
+# cannot loop, since develop's version is then ahead of main's and nothing is
+# bumped. No other workflow runs on a push to develop. If a develop -> main PR
+# is already open, close and reopen it (or push) so its checks run on the
+# bumped commit.
 name: Bump version
 
 on:
