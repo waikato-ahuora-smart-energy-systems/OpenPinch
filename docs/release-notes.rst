@@ -15,6 +15,13 @@ Heat pumps and refrigeration
   is minimised. The Carnot seed then optimises what the vapour compression
   search does. A shared multi-period vapour compression design refuses it,
   since its year is priced on the installed machine's capital.
+- A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
+  meet says why. Its message names the most any design served ("the most
+  served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that
+  the designs serving the whole duty break another limit, such as a stage
+  outside its limits. It said only that targeting failed to return an
+  optimal result. The duty a design serves is now the targeted duty less the
+  hot utility it leaves, not the cycle's heating, in the diagnostics too.
 
 0.11.1 (2026-12-13)
 -------------------

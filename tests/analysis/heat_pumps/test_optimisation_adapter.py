@@ -1122,8 +1122,9 @@ def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
 
     with pytest.raises(HPRTargetingError) as raised:
         adapter.solve_hpr_placement(
+            # 50 kW of the duty is left to hot utility (no allowance here).
             f_obj=lambda point, _args, debug=False: _result(100.0).with_updates(
-                feasibility_penalty=1.0, Q_heat=np.array([100.0, 50.0])
+                feasibility_penalty=1.0, Q_ext_heat=50.0
             ),
             x0_ls=None,
             bnds=[(0.0, 1.0)],
@@ -1139,6 +1140,65 @@ def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
         if f.summary.startswith(INFEASIBLE_HEAT_PUMP_REASON)
     ]
     assert "serves 150 of the 200 kW heating duty it must meet" in failure.summary
+
+
+def test_a_search_short_of_its_enforced_duty_says_so_in_its_message():
+    # Hospital and pulp mill failed as "failed to return an optimal result";
+    # how far short the designs were was only in the diagnostics. The
+    # message names the most any design served (150 kW here, not 120): the
+    # targeted duty less the hot utility left beyond the allowance (0 here).
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        enforce_heating_duty=True,
+        Q_hpr_target=200.0,
+    )
+    hot_utility_left = {0.5: 50.0, 0.7: 80.0}
+
+    with pytest.raises(HPRTargetingError) as raised:
+        adapter.solve_hpr_placement(
+            f_obj=lambda point, _args, debug=False: _result(100.0).with_updates(
+                feasibility_penalty=1.0,
+                Q_ext_heat=hot_utility_left[float(point[0])],
+            ),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=args,
+            candidate_search=lambda **_kwargs: (
+                OptimisationCandidate(objective=100.0, point=(0.7,)),
+                OptimisationCandidate(objective=101.0, point=(0.5,)),
+            ),
+        )
+
+    assert "the most served is 150 of 200 kW" in str(raised.value)
+
+
+def test_a_design_meeting_its_enforced_duty_is_not_called_short_of_it():
+    # Pulp mill: designs that left no hot utility were rejected for another
+    # penalty, and the message read "the most served is 1.555e+05 of
+    # 1.555e+05 kW".
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        enforce_heating_duty=True,
+        Q_hpr_target=200.0,
+    )
+
+    with pytest.raises(HPRTargetingError) as raised:
+        adapter.solve_hpr_placement(
+            f_obj=lambda point, _args, debug=False: _result(100.0).with_updates(
+                feasibility_penalty=1.0, Q_ext_heat=0.0
+            ),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=args,
+            candidate_search=lambda **_kwargs: (
+                OptimisationCandidate(objective=100.0, point=(0.5,)),
+            ),
+        )
+
+    message = str(raised.value)
+    assert "the most served" not in message
+    assert "serve the whole heating duty" in message
+    assert "outside its limits" in message
 
 
 def test_a_search_whose_fluid_cannot_work_says_so():

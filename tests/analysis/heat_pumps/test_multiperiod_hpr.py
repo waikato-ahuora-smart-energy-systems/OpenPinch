@@ -1376,11 +1376,12 @@ def test_an_unserved_heating_duty_is_reported_for_its_own_period(monkeypatch):
     mp_args.period_cases[1].args.Q_hpr_target = 200.0
 
     def objective(x, args, debug=False):
-        served = 100.0 if args.period_idx == 0 else 50.0
+        # The duty a period does not serve is left to hot utility.
+        unserved = 0.0 if args.period_idx == 0 else 150.0
         return _backend_result(
             obj=100.0, utility_tot=1.0, period_idx=args.period_idx
         ).with_updates(
-            Q_heat=np.array([served]),
+            Q_ext_heat=unserved,
             feasibility_penalty=0.0 if args.period_idx == 0 else 10.0,
         )
 

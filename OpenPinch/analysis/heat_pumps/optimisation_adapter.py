@@ -378,10 +378,14 @@ def reject_penalised_design(
         return HPRBackendResult.failure(reason=INFEASIBLE_REFRIGERATION_REASON)
     reason = INFEASIBLE_HEAT_PUMP_REASON
     if getattr(args, "enforce_heating_duty", False):
-        served = float(np.sum(result.Q_heat)) if result.Q_heat is not None else 0.0
+        served = _served_heating(result, args)
         reason += (
             f" It serves {served:.4g} of the {float(args.Q_hpr_target):.4g} kW "
             "heating duty it must meet."
+        )
+        # Kept for the search's failure message (_enforced_duty_shortfall).
+        return HPRBackendResult.failure(reason=reason).with_updates(
+            Q_ext_heat=result.Q_ext_heat
         )
     return HPRBackendResult.failure(reason=reason)
 
@@ -583,7 +587,11 @@ def no_design_message(
     head = f"{scope} and refrigeration targeting ({args.hpr_type})"
     stage = args.period_cases[0].args if multiperiod and args.period_cases else args
     if not _is_no_beneficial_heat_pump(failures):
-        return f"{head} failed to return an optimal result." + _no_air_hint(stage)
+        return (
+            f"{head} failed to return an optimal result."
+            + _enforced_duty_shortfall(stage, failures)
+            + _no_air_hint(stage)
+        )
     kind = "heat pump" if getattr(stage, "is_heat_pumping", True) else "refrigeration"
     message = (
         f"{head} found no {kind} design that improves on the baseline without one."
@@ -600,6 +608,42 @@ def no_design_message(
             f" (for example: {reason}); the fluid may not suit this lift."
         )
     return message
+
+
+def _served_heating(result: HPRBackendResult, args) -> float:
+    """The targeted heating a design serves: the duty less the hot utility
+    it leaves beyond the heating allowance (what the penalty charges)."""
+    target = float(args.Q_hpr_target)
+    allowance = float(getattr(args, "heating_allowance", None) or 0.0)
+    unserved = max(float(result.Q_ext_heat) - allowance, 0.0)
+    return min(max(target - unserved, 0.0), target)
+
+
+def _enforced_duty_shortfall(
+    stage, failures: Sequence[tuple[int, HPRBackendResult]]
+) -> str:
+    """The most heating any design served, when the duty was enforced and
+    designs fell short of it (their rejections keep ``Q_ext_heat``)."""
+    if not getattr(stage, "enforce_heating_duty", False):
+        return ""
+    served = [
+        _served_heating(result, stage)
+        for _index, result in failures
+        if str(result.failure_reason or "").startswith(INFEASIBLE_HEAT_PUMP_REASON)
+    ]
+    if not served:
+        return ""
+    if max(served) >= float(stage.Q_hpr_target) * (1.0 - PENALTY_TOLERANCE):
+        return (
+            " Designs that serve the whole heating duty HPR_ENFORCE_HEATING_DUTY "
+            "requires carry another feasibility penalty, such as a stage "
+            "outside its limits."
+        )
+    return (
+        " No design serves the whole heating duty HPR_ENFORCE_HEATING_DUTY "
+        f"requires: the most served is {max(served):.4g} of "
+        f"{float(stage.Q_hpr_target):.4g} kW."
+    )
 
 
 def _no_air_hint(stage) -> str:
