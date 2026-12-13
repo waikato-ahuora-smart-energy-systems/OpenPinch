@@ -1099,6 +1099,20 @@ def test_a_carnot_refrigerator_short_of_its_duty_is_still_a_target():
     assert result.obj == pytest.approx(0.5)
 
 
+def test_a_carnot_scored_vapour_design_holds_its_penalty_per_unit_of_duty():
+    # Scored as Carnot designs are, the objective is a ratio over the
+    # targeted duty and the penalty is in power: 1e-4 kW over 200 kW is
+    # 5e-7 of a unit objective, inside the 1e-6 tolerance.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        carnot_objective_enabled=True,
+        Q_hpr_target=200.0,
+    )
+    design = _result(1.0).with_updates(feasibility_penalty=1e-4)
+
+    assert adapter.reject_penalised_design(design, args).success
+
+
 def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
     args = _base_args(
         hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,

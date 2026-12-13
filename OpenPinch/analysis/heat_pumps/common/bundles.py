@@ -96,6 +96,9 @@ class HeatPumpTargetInputs(BaseModel):
     # the hot utility the untargeted heating needs on its own.
     enforce_heating_duty: bool = False
     heating_allowance: float | None = None
+    # Vapour compression designs scored with the Carnot objective (work and
+    # the utilities left, in power, over the targeted duty; no capital).
+    carnot_objective_enabled: bool = False
     # Heat pumps: the heating outside the targeted coldest Q_hpr_target, which
     # hot utility serves; priced into every design's operating cost so a
     # target's costs cover the whole process at any load fraction.

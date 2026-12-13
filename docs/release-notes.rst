@@ -4,6 +4,18 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Heat pumps and refrigeration
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- New ``HPR_CARNOT_OBJECTIVE_ENABLED`` (default ``False``): vapour compression
+  designs are ranked as Carnot ones are, by the compressor work and the
+  utilities left, priced in power at their price ratios, over the targeted
+  duty, with no capital. Their capital and operating costs are still
+  reported. With ``HPR_ENFORCE_HEATING_DUTY`` the load is fixed and the work
+  is minimised. The Carnot seed then optimises what the vapour compression
+  search does. A shared multi-period vapour compression design refuses it,
+  since its year is priced on the installed machine's capital.
+
 0.11.1 (2026-12-13)
 -------------------
 

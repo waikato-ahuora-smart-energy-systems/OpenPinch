@@ -577,6 +577,39 @@ def test_shared_vector_tespy_rejects_before_optimizer_setup(monkeypatch) -> None
         )
 
 
+def test_a_shared_vapour_design_refuses_the_carnot_objective(monkeypatch) -> None:
+    # A shared design prices its year on the installed machine's capital,
+    # which the Carnot objective leaves out; it is refused, not mixed.
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                carnot_objective_enabled=True,
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "get_multiperiod_hpr_optimisation_setup",
+        lambda *_args, **_kwargs: pytest.fail("optimizer setup must not start"),
+    )
+
+    with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):
+        hp_execution.get_multiperiod_hpr_targets(
+            period_cases=[case],
+            selected_period_id="p0",
+            selected_period_idx=0,
+        )
+
+
 def test_hpr_multiperiod_flag_false_uses_selected_period_path(monkeypatch):
     zone = Zone(
         config=Configuration(

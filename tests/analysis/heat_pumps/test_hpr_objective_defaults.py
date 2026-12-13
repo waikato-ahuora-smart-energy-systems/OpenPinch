@@ -36,6 +36,14 @@ def test_a_heat_pump_meets_its_heating_duty_only_when_asked():
     )
 
 
+def test_vapour_compression_takes_the_carnot_objective_only_when_asked():
+    assert _target_inputs({}).carnot_objective_enabled is False
+    assert (
+        _target_inputs({"HPR_CARNOT_OBJECTIVE_ENABLED": True}).carnot_objective_enabled
+        is True
+    )
+
+
 def test_the_heating_allowance_is_computed_once_on_the_target_inputs():
     args = _target_inputs({"HPR_ENFORCE_HEATING_DUTY": True})
 

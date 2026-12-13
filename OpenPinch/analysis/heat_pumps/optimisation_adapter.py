@@ -367,7 +367,12 @@ def reject_penalised_design(
             return HPRBackendResult.failure(reason=CARNOT_LIFT_REASON)
         return _reject_idle_carnot_design(result, args)
     allowed = PENALTY_TOLERANCE * abs(float(result.obj))
-    if float(result.feasibility_penalty) <= allowed:
+    penalty = float(result.feasibility_penalty)
+    if getattr(args, "carnot_objective_enabled", False):
+        # The Carnot objective is a ratio over the targeted duty and its
+        # penalty is in power, as reported_objective takes it.
+        penalty /= max(abs(float(args.Q_hpr_target)), 1.0)
+    if penalty <= allowed:
         return result
     if not getattr(args, "is_heat_pumping", True):
         return HPRBackendResult.failure(reason=INFEASIBLE_REFRIGERATION_REASON)
