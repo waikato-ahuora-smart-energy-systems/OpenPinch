@@ -577,6 +577,39 @@ def test_shared_vector_tespy_rejects_before_optimizer_setup(monkeypatch) -> None
         )
 
 
+def test_a_shared_vapour_design_refuses_the_carnot_objective(monkeypatch) -> None:
+    # A shared design prices its year on the installed machine's capital,
+    # which the Carnot objective leaves out; it is refused, not mixed.
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                carnot_objective_enabled=True,
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "get_multiperiod_hpr_optimisation_setup",
+        lambda *_args, **_kwargs: pytest.fail("optimizer setup must not start"),
+    )
+
+    with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):
+        hp_execution.get_multiperiod_hpr_targets(
+            period_cases=[case],
+            selected_period_id="p0",
+            selected_period_idx=0,
+        )
+
+
 def test_hpr_multiperiod_flag_false_uses_selected_period_path(monkeypatch):
     zone = Zone(
         config=Configuration(
@@ -1343,11 +1376,12 @@ def test_an_unserved_heating_duty_is_reported_for_its_own_period(monkeypatch):
     mp_args.period_cases[1].args.Q_hpr_target = 200.0
 
     def objective(x, args, debug=False):
-        served = 100.0 if args.period_idx == 0 else 50.0
+        # The duty a period does not serve is left to hot utility.
+        unserved = 0.0 if args.period_idx == 0 else 150.0
         return _backend_result(
             obj=100.0, utility_tot=1.0, period_idx=args.period_idx
         ).with_updates(
-            Q_heat=np.array([served]),
+            Q_ext_heat=unserved,
             feasibility_penalty=0.0 if args.period_idx == 0 else 10.0,
         )
 
@@ -1360,6 +1394,25 @@ def test_an_unserved_heating_duty_is_reported_for_its_own_period(monkeypatch):
         failure.summary for failure in raised.value.diagnostics.representative_failures
     ]
     assert any("serves 50 of the 200 kW" in summary for summary in summaries)
+
+
+def test_a_shared_design_does_not_summarise_a_period_shortfall_on_another():
+    # A rejection may come from any period, but the message's inputs are the
+    # first period's (Codex review on #758): p1's 50 of 200 kW was summed up
+    # as "the most served is 0 of 100 kW". Each rejection says its own.
+    import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
+
+    mp_args = _vapour_period_args(weights=(1.0, 1.0), enforce_heating_duty=True)
+    mp_args.period_cases[0].args.Q_hpr_target = 100.0
+    mp_args.period_cases[1].args.Q_hpr_target = 200.0
+    rejected = HPRBackendResult.failure(
+        reason=INFEASIBLE_HEAT_PUMP_REASON
+        + " It serves 50 of the 200 kW heating duty it must meet."
+    ).with_updates(Q_ext_heat=150.0)
+
+    message = adapter.no_design_message(mp_args, [(0, rejected)], multiperiod=True)
+
+    assert "the most served" not in message
 
 
 def test_a_shared_design_reports_its_alternatives(monkeypatch):

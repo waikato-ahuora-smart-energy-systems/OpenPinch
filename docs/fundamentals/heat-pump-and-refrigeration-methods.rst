@@ -103,6 +103,14 @@ pump serves as much of its target as pays, unless ``HPR_ENFORCE_HEATING_DUTY``
 is set: then heating it leaves unserved is penalised as a refrigerator's
 unserved cooling is.
 
+Vapour compression designs are ranked by their total annualised cost, capital
+included, while Carnot designs are ranked by work and the utilities left,
+priced in power, over the targeted duty. With ``HPR_CARNOT_OBJECTIVE_ENABLED``
+vapour compression designs are ranked as Carnot ones are, with no capital, and
+their costs are still reported; with ``HPR_ENFORCE_HEATING_DUTY`` as well the
+load is fixed and the compressor work is minimised. Single-period targets only:
+a shared multi-period design refuses it.
+
 Ambient air supplies heat for free to heat pumps and takes heat from
 refrigeration at the cooling water price (heat rejected to air ends at
 ambient, so it is charged as cooling water is), unless

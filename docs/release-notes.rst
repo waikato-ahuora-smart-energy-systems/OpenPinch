@@ -4,6 +4,26 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Heat pumps and refrigeration
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- New ``HPR_CARNOT_OBJECTIVE_ENABLED`` (default ``False``): vapour compression
+  designs are ranked as Carnot ones are, by the compressor work and the
+  utilities left, priced in power at their price ratios, over the targeted
+  duty, with no capital. Their capital and operating costs are still
+  reported. With ``HPR_ENFORCE_HEATING_DUTY`` the load is fixed and the work
+  is minimised. The Carnot seed then optimises what the vapour compression
+  search does. A shared multi-period vapour compression design refuses it,
+  since its year is priced on the installed machine's capital.
+- A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
+  meet says why. Its message names the most any design served ("the most
+  served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that
+  the designs serving the whole duty break another limit, such as a stage
+  outside its limits (single-period targets; a shared multi-period design's
+  diagnostics say each period's own shortfall). It said only that targeting
+  failed to return an optimal result. The duty a design serves is now the targeted duty less the
+  hot utility it leaves, not the cycle's heating, in the diagnostics too.
+
 0.11.1 (2026-12-13)
 -------------------
 
