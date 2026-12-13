@@ -222,12 +222,16 @@ def _get_cascade_hp_opt_setup(
         np.asarray(x_evap), args.T_hot[-1], args.T_hot[0]
     )
     seed_args = copy.copy(args)
-    seed_args.refrigerant_ls = stage_refrigerants(
-        *cascade_stage_levels(
-            T_cond_carnot, T_evap_carnot, float(getattr(args, "dt_cascade_hx", 0.0))
-        ),
-        args,
-    )
+    # TESPy has chosen its working fluid already, and runs it on every stage.
+    if getattr(args, "simulation_backend", "coolprop") != "tespy":
+        seed_args.refrigerant_ls = stage_refrigerants(
+            *cascade_stage_levels(
+                T_cond_carnot,
+                T_evap_carnot,
+                float(getattr(args, "dt_cascade_hx", 0.0)),
+            ),
+            args,
+        )
     T_cond_seed, T_evap_seed = fit_cascade_stage_limits(
         subcritical_stage_condensing_temperatures(T_cond_carnot, seed_args),
         floor_stage_evaporating_temperatures(

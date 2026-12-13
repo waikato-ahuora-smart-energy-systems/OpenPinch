@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from functools import lru_cache
 from typing import Any
@@ -1235,10 +1236,35 @@ def _critical_temperature(fluid: str) -> float:
     return float(critical_point(fluid)[0]) - 273.15
 
 
-@lru_cache(maxsize=None)
+# One CoolProp state per fluid and thread: a state is updated then read, and
+# periods may be targeted on concurrent threads.
+_STAGE_FLUID_STATES = threading.local()
+
+
+def _saturation_state(fluid: str):
+    """This thread's CoolProp state of ``fluid`` for saturation pressures,
+    built as the cycle builds it (mixture fractions normalised, as
+    ``PropsSI`` does not)."""
+    states = getattr(_STAGE_FLUID_STATES, "states", None)
+    if states is None:
+        states = _STAGE_FLUID_STATES.states = {}
+    if fluid not in states:
+        states[fluid] = build_coolprop_abstract_state(fluid)
+    return states[fluid]
+
+
 def _minimum_temperature(fluid: str) -> float:
     """A fluid's minimum temperature (CoolProp's ``Tmin``) in degC."""
-    return float(_coolprop.PropsSI("Tmin", fluid)) - 273.15
+    return float(_saturation_state(fluid).Tmin()) - 273.15
+
+
+def _stage_saturation_pressure(fluid: str, T: float, quality: float) -> float:
+    """A stage fluid's saturation pressure (Pa) at ``T`` (degC); raises
+    ``ValueError`` where CoolProp has none (``_saturation_pressure`` gives NaN
+    for the warm-start fit)."""
+    state = _saturation_state(fluid)
+    state.update(_coolprop.QT_INPUTS, quality, T + 273.15)
+    return float(state.p())
 
 
 def _works_between(
@@ -1252,13 +1278,18 @@ def _works_between(
     # where the cycle refuses it.
     if T_evap < _minimum_temperature(fluid):
         return False
-    P_lo = float(_coolprop.PropsSI("P", "T", T_evap + 273.15, "Q", 1.0, fluid))
-    P_hi = float(_coolprop.PropsSI("P", "T", T_cond + 273.15, "Q", 0.0, fluid))
+    try:
+        P_lo = _stage_saturation_pressure(fluid, T_evap, 1.0)
+        P_hi = _stage_saturation_pressure(fluid, T_cond, 0.0)
+    except ValueError:
+        # A fluid CoolProp cannot evaluate there (a mixture's flash may fail)
+        # cannot work the stage; the cycle would fail on it too.
+        return False
     # The cycle holds CO2 to its own discharge limit.
     max_discharge = (
         limits.max_discharge_pressure_co2
         if limits.max_discharge_pressure_co2 is not None
-        and _coolprop.get_fluid_param_string(fluid, "name") == "CarbonDioxide"
+        and _saturation_state(fluid).fluid_names() == ["CarbonDioxide"]
         else limits.max_discharge_pressure
     )
     return not (
