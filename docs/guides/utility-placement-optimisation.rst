@@ -68,7 +68,7 @@ isothermal and zero sensible levels on each side. The small search budget in
 ``search_options`` keeps each call to about a second, as in notebook 19; the
 defaults (500 iterations, 5000 evaluations) take about a minute per call
 (``utility_placement(isothermal=2)`` on ``basic_pinch.json`` took 12 s on an
-Apple M3 Max, macOS, Python 3.14, on 2026-12-08).
+Apple M3 Max, macOS, Python 3.14, on 2026-12-08 and again on 2026-12-13).
 With one run and one candidate this example has a single task, so it always
 runs serially. When a larger budget gives several tasks, worker processes are
 used. Under the ``spawn`` and ``forkserver`` start methods (the defaults on

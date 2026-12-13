@@ -120,6 +120,16 @@ Heat pumps and refrigeration
   default searches never stopped on such a point, so their results are
   unchanged.
 
+Documentation
+~~~~~~~~~~~~~
+
+- The quoted run times are measured again (Apple M3 Max, 2026-12-13): on
+  ``basic_pinch`` the default ``carnot_heat_pump()`` takes 12 s (84 s
+  before), ``vapour_compression_heat_pump(refrigerants=["water"])`` 47 s
+  (135 s) and ``design.heat_exchanger_network(heat_pump="carnot")`` 128 s
+  (566 s). Notebooks 08, 09 and 11 now expect under 2 minutes and notebook 10
+  under 5 minutes, in place of 2 to 30 minutes.
+
 0.11.0 (2026-12-10)
 -------------------
 

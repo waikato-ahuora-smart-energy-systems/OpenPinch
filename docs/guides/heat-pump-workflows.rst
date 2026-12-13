@@ -249,9 +249,9 @@ The ``maximum_*`` arguments cap the optimizer budget so the example finishes
 quickly. Other refrigerants can raise ``HPRTargetingError`` on this case when no
 design beats the baseline; ammonia does on this case.
 
-Without them the default search budget applies, which takes minutes. Wall
-times of the default calls on ``basic_pinch.json``, measured on an Apple M3
-Max (14 cores, macOS, Python 3.14) on 2026-12-08:
+Without them the default search budget applies. Wall times of the default
+calls on ``basic_pinch.json``, measured on an Apple M3 Max (14 cores, macOS,
+Python 3.14) on 2026-12-13, each in a fresh process with nothing else running:
 
 .. list-table::
    :header-rows: 1
@@ -259,20 +259,20 @@ Max (14 cores, macOS, Python 3.14) on 2026-12-08:
    * - Call
      - Wall time
    * - ``target.carnot_heat_pump()`` (3 condenser and 2 evaporator levels)
-     - 84 s
-   * - ``target.carnot_heat_pump(condensers=1, evaporators=1)``
      - 12 s
+   * - ``target.carnot_heat_pump(condensers=1, evaporators=1)``
+     - 2 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"], condensers=1, evaporators=1)``
-     - 27 s
+     - 29 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"])``
-     - 135 s
+     - 47 s
    * - ``design.heat_exchanger_network(heat_pump="carnot")``
-     - 566 s
+     - 128 s
 
-The design call was measured again on 2026-12-10 with the free heat pump on
-(511 s before it); its selected network and its best heat pump network are
-the same. A slower or busier machine takes longer: the 2026-12-01 review measured 382 s
-for the water 1x1 target under load.
+These were 84, 12, 27, 135 and 566 s on 2026-12-08 and 2026-12-10; the
+searches have since become faster and, on the vapour compression target,
+more thorough. A slower or busier machine takes longer: the 2026-12-01 review
+measured 382 s for the water 1x1 target under load.
 
 Refrigeration uses ``vapour_compression_refrigeration()``. Model-specific
 callables expose only arguments that make sense for that model.
