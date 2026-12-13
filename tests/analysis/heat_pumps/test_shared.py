@@ -270,20 +270,44 @@ def test_a_stage_of_a_weighted_mixture_is_judged_as_the_mixture():
 def test_a_fluid_coolprop_cannot_evaluate_cannot_work_a_stage(monkeypatch):
     # A mixture's saturation flash can fail; the stage choice must not raise
     # on every evaluation for it (review of #754).
-    real = hp_shared._saturation_pressure
+    real = hp_shared._stage_saturation_pressure
 
     def fails_for_water(fluid, T, quality):
         if fluid == "Water":
             raise ValueError("flash failed")
         return real(fluid, T, quality)
 
-    monkeypatch.setattr(hp_shared, "_saturation_pressure", fails_for_water)
+    monkeypatch.setattr(hp_shared, "_stage_saturation_pressure", fails_for_water)
 
     fluids = hp_shared.stage_refrigerants(
         [82.0], [95.0], _stage_fluid_args(["Water", "Ammonia"])
     )
 
     assert fluids == ["Ammonia"]
+
+
+def test_the_warm_start_reads_no_saturation_pressure_above_the_critical_point():
+    # The warm-start fit takes a missing pressure-ratio ceiling as unbounded;
+    # the stage choice's own pressure helper, which raises, replaced it
+    # under the same name (review of #756).
+    assert np.isnan(hp_shared._saturation_pressure("Ammonia", 200.0, 0.0))
+
+
+def test_each_thread_judges_stage_fluids_on_its_own_coolprop_state():
+    # A state is updated then read; periods targeted on concurrent threads
+    # shared one per fluid (review of #756).
+    import threading
+
+    here = hp_shared._saturation_state("Water")
+    there = []
+    worker = threading.Thread(
+        target=lambda: there.append(hp_shared._saturation_state("Water"))
+    )
+    worker.start()
+    worker.join()
+
+    assert hp_shared._saturation_state("Water") is here
+    assert there[0] is not here
 
 
 def test_misc_heat_pump_helpers_and_stream_builders():

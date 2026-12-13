@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from functools import lru_cache
 from typing import Any
@@ -1235,12 +1236,21 @@ def _critical_temperature(fluid: str) -> float:
     return float(critical_point(fluid)[0]) - 273.15
 
 
-@lru_cache(maxsize=None)
-@lru_cache(maxsize=None)
+# One CoolProp state per fluid and thread: a state is updated then read, and
+# periods may be targeted on concurrent threads.
+_STAGE_FLUID_STATES = threading.local()
+
+
 def _saturation_state(fluid: str):
-    """A CoolProp state of ``fluid`` for saturation pressures, built as the
-    cycle builds it (mixture fractions normalised, as ``PropsSI`` does not)."""
-    return build_coolprop_abstract_state(fluid)
+    """This thread's CoolProp state of ``fluid`` for saturation pressures,
+    built as the cycle builds it (mixture fractions normalised, as
+    ``PropsSI`` does not)."""
+    states = getattr(_STAGE_FLUID_STATES, "states", None)
+    if states is None:
+        states = _STAGE_FLUID_STATES.states = {}
+    if fluid not in states:
+        states[fluid] = build_coolprop_abstract_state(fluid)
+    return states[fluid]
 
 
 def _minimum_temperature(fluid: str) -> float:
@@ -1248,7 +1258,10 @@ def _minimum_temperature(fluid: str) -> float:
     return float(_saturation_state(fluid).Tmin()) - 273.15
 
 
-def _saturation_pressure(fluid: str, T: float, quality: float) -> float:
+def _stage_saturation_pressure(fluid: str, T: float, quality: float) -> float:
+    """A stage fluid's saturation pressure (Pa) at ``T`` (degC); raises
+    ``ValueError`` where CoolProp has none (``_saturation_pressure`` gives NaN
+    for the warm-start fit)."""
     state = _saturation_state(fluid)
     state.update(_coolprop.QT_INPUTS, quality, T + 273.15)
     return float(state.p())
@@ -1266,8 +1279,8 @@ def _works_between(
     if T_evap < _minimum_temperature(fluid):
         return False
     try:
-        P_lo = _saturation_pressure(fluid, T_evap, 1.0)
-        P_hi = _saturation_pressure(fluid, T_cond, 0.0)
+        P_lo = _stage_saturation_pressure(fluid, T_evap, 1.0)
+        P_hi = _stage_saturation_pressure(fluid, T_cond, 0.0)
     except ValueError:
         # A fluid CoolProp cannot evaluate there (a mixture's flash may fail)
         # cannot work the stage; the cycle would fail on it too.
