@@ -295,6 +295,7 @@ def orc_result(target, *, is_total=False):
             "orc_total_annualized_cost_change": _metric(
                 target, "orc_total_annualized_cost_change"
             ),
+            "orc_emissions_change": _metric(target, "orc_emissions_change"),
             "orc_evaporating_temperatures": target.orc_evaporating_temperatures,
             "orc_condensing_temperature": target.orc_condensing_temperature,
             "orc_stage_net_power": target.orc_stage_net_power,

@@ -65,3 +65,23 @@ def test_an_orc_target_reports_its_emissions_change():
     assert (None if change is None else change.to("t/y").value) == pytest.approx(
         expected
     )
+
+
+@pytest.mark.process_pools
+def test_an_orc_targets_results_row_reports_its_emissions_change():
+    from OpenPinch import PinchProblem
+    from tests.application.test_carnot_orc_target import _problem
+
+    source = _problem().to_problem_json()
+    source["options"] = {"COSTING_ELE_EMISSION_FACTOR": 0.4}
+    problem = PinchProblem(source, project_name="Site")
+    target = problem.target.carnot_orc(stages=2, maximum_iterations=50)
+
+    rows = [
+        getattr(row, "orc_emissions_change", None)
+        for row in problem.results.targets
+        if getattr(row, "orc_model", None)
+    ]
+    assert [None if r is None else r.to("t/y").value for r in rows] == [
+        pytest.approx(target.orc_emissions_change.to("t/y").value)
+    ]
