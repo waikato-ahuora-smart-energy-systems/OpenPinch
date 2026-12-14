@@ -459,6 +459,9 @@ def design_and_operate_carnot(
     if payback:
         # No machine never pays back.
         without = float("inf")
+    elif not priced and machine.components is not None:
+        # On the year's own basis: its cost over its targeted duty.
+        without = _per_kw_year(idle, weights, duties)
     if objective >= without:
         # The year costs no less with the machine than without one.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)

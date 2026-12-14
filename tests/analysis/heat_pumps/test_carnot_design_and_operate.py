@@ -615,3 +615,19 @@ def test_a_budget_on_a_per_kw_carnot_year_keeps_the_year_per_kw(monkeypatch):
     )
 
     assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
+
+
+def test_a_budgeted_per_kw_carnot_year_dearer_than_idle_is_no_heat_pump(
+    monkeypatch,
+):
+    # Running costs more than idling in both periods, so every period idles:
+    # the year with every period idle is compared per kW too, not in $/y.
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+
+    result = _two_period_priced_year(
+        monkeypatch,
+        {"HPR_CAPITAL_BUDGET": 2.0 * _installed_capital()},
+        per_kw={100.0: (1.5, 1.0), 10.0: (1.5, 1.0)},
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
