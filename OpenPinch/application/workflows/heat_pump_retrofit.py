@@ -338,7 +338,46 @@ def heat_pump_step(
     return step, solved
 
 
-def joined(base, *sized) -> HeatExchangerNetworkRetrofitResult:
+def retrofit_objective(objective: str, design) -> float:
+    """A heat pump retrofit design's value on ``objective`` (adoption row
+    5): under "payback" its own payback, its capital over its savings
+    against the existing network (infinite where it saves nothing); under
+    "operating_cost" its utility cost (the machine's electricity included)
+    over its heat pumps' condenser duty; under "least_work" their work over
+    that duty."""
+    if objective == "payback":
+        years = design.payback_years
+        return float("inf") if years is None else float(years)
+    machines = design.network.heat_pumps
+    duty = sum(float(machine.condenser_duty) for machine in machines)
+    if objective == "least_work":
+        return sum(float(machine.work) for machine in machines) / duty
+    return float(design.utility_cost) / duty
+
+
+def _best(designs, objective: str):
+    """The design one number of steps keeps: under "payback" the one that
+    pays back soonest (a design that saves nothing never does); under
+    "operating_cost" and "least_work", which a design without a heat pump
+    has no value on, the heat pump design best on it among those that cost
+    less to run than every design without one (row 3's rule, asked
+    2026-12-15); otherwise, or with none, the best net annual benefit."""
+    if objective == "payback":
+        return min(designs, key=lambda design: retrofit_objective(objective, design))
+    if objective in ("operating_cost", "least_work"):
+        plain = [d for d in designs if not d.network.heat_pumps]
+        cheapest = min((float(d.utility_cost) for d in plain), default=float("inf"))
+        saving = [
+            d
+            for d in designs
+            if d.network.heat_pumps and float(d.utility_cost) < cheapest
+        ]
+        if saving:
+            return min(saving, key=lambda design: retrofit_objective(objective, design))
+    return max(designs, key=lambda design: design.net_annual_benefit)
+
+
+def joined(base, *sized, objective: str = "auto") -> HeatExchangerNetworkRetrofitResult:
     """One result from the search without the heat pump (``base``) and the
     searches started from a heat pump step (``sized``, one per size).
 
@@ -358,7 +397,7 @@ def joined(base, *sized) -> HeatExchangerNetworkRetrofitResult:
             for result, offset in results
             if step - offset < len(result.frontier)
         ]
-        frontier.append(max(designs, key=lambda design: design.net_annual_benefit))
+        frontier.append(_best(designs, objective))
     # A search that ran out of candidates also counts the failures of the
     # last depth it tried, which gave no design: its failed solves can run
     # one step past its frontier.
@@ -384,6 +423,8 @@ def retrofit_with_heat_pump(
     limits=None,
     machine: str = "HP",
     sizes=(None,),
+    capital_budget: float | None = None,
+    objective: str = "auto",
 ) -> HeatExchangerNetworkRetrofitResult:
     """The retrofit search of ``existing``, and a second search started
     from its as-piped heat pump added as streams, as one result.
@@ -431,6 +472,20 @@ def retrofit_with_heat_pump(
                 taken=taken,
             )
             if step is None:
+                continue
+            if capital_budget is not None and float(step.record.capital_cost) > float(
+                capital_budget
+            ):
+                # Over HPR_CAPITAL_BUDGET (adoption row 5): not searched.
+                label = "" if size is None else f" at size {size:g}"
+                warnings.warn(
+                    f"the heat pump step{label} costs "
+                    f"{float(step.record.capital_cost):,.0f} $, over the capital "
+                    f"budget of {float(capital_budget):,.0f} $ "
+                    "(HPR_CAPITAL_BUDGET); it was left out of the retrofit.",
+                    UserWarning,
+                    stacklevel=2,
+                )
                 continue
             derived = heat_pump_case(
                 problem,
@@ -482,4 +537,4 @@ def retrofit_with_heat_pump(
                 UserWarning,
                 stacklevel=2,
             )
-    return joined(base, *sized) if sized else base
+    return joined(base, *sized, objective=objective) if sized else base
