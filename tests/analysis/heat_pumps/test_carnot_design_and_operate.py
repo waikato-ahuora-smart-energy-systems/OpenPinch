@@ -559,3 +559,20 @@ def test_a_shared_carnot_payback_is_its_installed_capital_over_the_years_saving(
         for duty, operating in ((100.0, 1000.0), (10.0, 100.0))
     )
     assert float(result.obj) == pytest.approx(_installed_capital() / saving)
+
+
+def test_a_shared_carnot_machine_is_scaled_down_within_its_capital_budget(
+    monkeypatch,
+):
+    # As vapour compression's: every size scaled alike until the installed
+    # capital is within HPR_CAPITAL_BUDGET; it refused a budget before.
+    budget = 0.5 * _installed_capital()
+
+    result = _two_period_priced_year(
+        monkeypatch,
+        {"HPR_OBJECTIVE": "total_annualised_cost", "HPR_CAPITAL_BUDGET": budget},
+    )
+
+    capital = float(result.weighted_output.hpr_capital_cost.to("$").value)
+    assert capital <= budget
+    assert capital == pytest.approx(budget, rel=1e-6)

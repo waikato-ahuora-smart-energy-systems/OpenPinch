@@ -23,7 +23,7 @@ from ..common.bundles import (
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
 )
-from ..common.capital import MachineComponents, installed_machine
+from ..common.capital import MachineComponents, installed_capital, installed_machine
 from ..common.shared import hpr_penalty_cost_scale, no_heat_pump_operating_cost
 from ..optimisation_adapter import aggregate_hpr_period_results
 from .aggregation import selected_period_case
@@ -164,6 +164,28 @@ def _scaled(machine: CarnotMachine, multipliers) -> CarnotMachine:
         work=machine.work * work_multiplier,
         components=components,
     )
+
+
+def _within_budget(machine: CarnotMachine, budget: float | None) -> CarnotMachine:
+    """``machine``, every size scaled down alike until its installed capital
+    is within ``budget`` (HPR_CAPITAL_BUDGET, $); as it is when already
+    within it, with no budget, or when it is not priced."""
+    if (
+        budget is None
+        or machine.components is None
+        or installed_capital(machine.components) <= budget
+    ):
+        return machine
+    count = _size_count(machine)
+    low, high = 0.0, 1.0
+    # Capital rises with every size, so bisect on one factor for them all.
+    for _ in range(60):
+        middle = 0.5 * (low + high)
+        if installed_capital(_scaled(machine, [middle] * count).components) <= budget:
+            low = middle
+        else:
+            high = middle
+    return _scaled(machine, [low] * count)
 
 
 def _ratio(resized: Sequence[float], installed: Sequence[float]) -> float:
@@ -324,7 +346,8 @@ def design_and_operate_carnot(
     running = [result for _, result in alone if runs_a_machine(result)]
     if not running:
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    peak = installed_carnot_machine(running)
+    capital_budget = getattr(cases[0].args, "capital_budget", None)
+    peak = _within_budget(installed_carnot_machine(running), capital_budget)
     points = [point for point, _ in alone]
     off = [
         _off_point(point, bnds, case.args, idle_point)
