@@ -645,6 +645,38 @@ def test_vapour_evaluator_scores_its_work_alone_under_least_work():
     assert result.obj == pytest.approx(0.2)
 
 
+def test_least_work_penalises_heating_left_to_hot_utility_without_enforcing():
+    # Least work at a free load drifts to no machine, so "least_work" fixes
+    # the load itself (decided 2026-12-14): the 100 kW left to hot utility is
+    # penalised though HPR_ENFORCE_HEATING_DUTY is off.
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, -100.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([100.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        cooling_water_to_power_ratio=0.5,
+        objective="least_work",
+        enforce_heating_duty=False,
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.feasibility_penalty > 0.0
+
+
 def test_vapour_evaluator_penalises_hpr_self_match_without_one_point_cascade():
     args = _base_args(
         T_hot=np.array([100.0, 50.0]),

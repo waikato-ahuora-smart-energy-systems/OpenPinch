@@ -668,7 +668,9 @@ def evaluate_vapour_hpr_result(
         # not use: wrong-side heat, whatever air charges for it. A refrigerator
         # rejecting to air is an ordinary air-cooled condenser.
         all_penalty_terms.append(cond.Q_air_sink)
-        if getattr(args, "enforce_heating_duty", False):
+        if getattr(args, "enforce_heating_duty", False) or (
+            getattr(args, "objective", "auto") == "least_work"
+        ):
             # Hot utility beyond what the untargeted heating needs on its own
             # is targeted heating the heat pump leaves unserved.
             all_penalty_terms.append(max(Q_ext_heat - heating_allowance(args), 0.0))
