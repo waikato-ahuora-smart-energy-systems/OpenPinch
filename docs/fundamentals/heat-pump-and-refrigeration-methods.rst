@@ -122,7 +122,7 @@ fixed.
    * - ``"auto"`` (default)
      - per cycle
      - Total annualised cost for vapour compression; operating cost for
-       Carnot and Brayton cycles, so results match earlier releases.
+       Carnot cycles, so results match earlier releases.
      - As configured
    * - ``"total_annualised_cost"``
      - $/y
@@ -157,8 +157,8 @@ design's. A design that saves nothing is not a target. The penalty is priced
 in years at ``COSTING_SERVICE_LIFE``, and only the heat pump's own capital
 counts, not the hot utility or refrigeration plant.
 
-**Carnot capital.** A Carnot or Brayton machine has no working fluid to size
-a compressor on. Under ``"total_annualised_cost"`` or ``"payback"``, or with a
+**Carnot capital.** A Carnot machine has no working fluid to size a
+compressor on. Under ``"total_annualised_cost"`` or ``"payback"``, or with a
 capital budget, its work is priced on the motor cost law alone (the R134a
 family, at no suction volume) and its condensers and evaporators on area, as
 vapour compression's are. Otherwise it carries no capital. On ``basic_pinch``
