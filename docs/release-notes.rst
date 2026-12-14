@@ -16,9 +16,7 @@ Heat pumps and refrigeration
   their price ratios, over the targeted duty, with no capital. Their capital
   and operating costs are still reported. With ``HPR_ENFORCE_HEATING_DUTY``
   the load is fixed and the work is minimised. The Carnot seed then
-  optimises what the vapour compression search does. A shared multi-period
-  vapour compression design refuses it, since its year is priced on the
-  installed machine's capital. With ``"total_annualised_cost"`` a Carnot
+  optimises what the vapour compression search does. With ``"total_annualised_cost"`` a Carnot
   target has capital: its work is priced on the motor cost law and its
   condensers and evaporators on area, as vapour compression's are, and it
   is ranked by its total annualised cost in $/y. On ``basic_pinch`` that
@@ -28,7 +26,12 @@ Heat pumps and refrigeration
   targeted duty, with the whole target served as
   ``HPR_ENFORCE_HEATING_DUTY`` asks (reported in ``"kW/kW"``, 1/COP over the
   target); a design short of it fails and says how much it serves. A shared
-  multi-period vapour compression design refuses it for now. Carnot targets
+  multi-period vapour compression design takes ``"operating_cost"`` and
+  ``"least_work"`` as a shared Carnot design does: its year is its cost over
+  its targeted duty with no capital (the installed capital is still
+  reported), and each period runs the machine at its best operation on the
+  objective. On the crude preheat train at a quarter load, ``"least_work"``
+  gives 0.13 kW of work per kW over the year. Carnot targets
   now hold to ``HPR_ENFORCE_HEATING_DUTY`` too: they ignored it. A Carnot
   design short of a fixed load is no target, as a vapour compression one is.
   Each target's ``hpr_details`` now names the objective that ranked it and

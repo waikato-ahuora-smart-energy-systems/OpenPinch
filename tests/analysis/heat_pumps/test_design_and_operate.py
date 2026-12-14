@@ -293,6 +293,83 @@ def test_the_design_vector_is_the_installed_sizes():
     )
 
 
+def test_a_per_kw_shared_year_is_its_cost_over_its_duty_without_capital(
+    monkeypatch,
+):
+    # Under "least_work" (or "operating_cost") the year is ranked as a
+    # Carnot one is (decided 2026-12-14): each period's objective times its
+    # targeted duty, over the year's targeted duty, with no capital.
+    result = _per_kw_shared_year(
+        monkeypatch, operated={100.0: 0.2, 10.0: 0.8}, idle={100.0: 1.0, 10.0: 1.0}
+    )
+
+    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
+
+
+def _per_kw_shared_year(monkeypatch, operated, idle):
+    """A shared "least_work" design over a 100 kW and a 10 kW period, each
+    period's operation and idle objective given by its duty."""
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_OBJECTIVE="least_work",
+    )
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+
+    def period(duty, obj):
+        return HPRBackendResult(
+            obj=obj,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_machine_capital_costs=(1000.0,),
+            hpr_machine_annualized_capital_costs=(100.0,),
+        )
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target, 0.5),
+        ),
+    )
+    monkeypatch.setattr(
+        dao,
+        "operate_installed_machine",
+        lambda _machines, **kwargs: period(
+            kwargs["args"].Q_hpr_target, operated[kwargs["args"].Q_hpr_target]
+        ),
+    )
+    monkeypatch.setattr(
+        dao,
+        "_idle",
+        lambda _f, _off, case_args: period(0.0, idle[case_args.Q_hpr_target]),
+    )
+    return dao.design_and_operate(f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args)
+
+
+def test_a_per_kw_shared_machine_dearer_than_idling_is_no_heat_pump(monkeypatch):
+    # Over the year's duty the machine costs (50 + 10) / 110 against
+    # (30 + 9) / 110 idle; the average of the idle ratios (0.6) let it pass.
+    result = _per_kw_shared_year(
+        monkeypatch, operated={100.0: 0.5, 10.0: 1.0}, idle={100.0: 0.3, 10.0: 0.9}
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
 def _halved(machine):
     return dataclasses.replace(
         machine,
