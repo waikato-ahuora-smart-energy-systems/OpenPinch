@@ -119,3 +119,20 @@ def test_a_heat_pump_records_electricity_prices_its_carbon():
 
     # 176.9 kW of work at 140 $/MWh over 8300 h.
     assert record.electricity_cost == pytest.approx(176.9 * 140.0 * 8.3)
+
+
+def test_a_retrofits_electricity_price_carries_its_carbon(monkeypatch):
+    # The utility prices are read from the network arrays, carbon in, so
+    # electricity must be too: 100 $/MWh and 0.4 kg/kWh at 100 $/t, 1000 h.
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
+        heat_pump_targets,
+    )
+
+    monkeypatch.setattr(heat_pump_targets, "_utility_price", lambda *_a: 0.0)
+    problem = _yee(COSTING_CARBON_PRICE=100.0, COSTING_ELE_EMISSION_FACTOR=0.4)
+
+    prices = heat_pump_targets._network_prices(problem, None)
+
+    assert prices["electricity_price"] == pytest.approx(140.0)

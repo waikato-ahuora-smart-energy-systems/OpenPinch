@@ -24,6 +24,7 @@ from ....domain.enums import (
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
+from ...economics import effective_electricity_price
 from ...heat_pumps.service import (
     compute_profile_heat_pump_target,
     compute_shared_profile_heat_pump_target,
@@ -334,7 +335,8 @@ def _network_prices(problem, network: HeatExchangerNetwork) -> dict:
     return {
         "hot_utility_price": _utility_price(arrays, network, "hot"),
         "cold_utility_price": _utility_price(arrays, network, "cold"),
-        "electricity_price": float(config.costing.hpr_ele_price) * price_scale,
+        # Effective, as the arrays' utility prices are.
+        "electricity_price": effective_electricity_price(config.costing) * price_scale,
     }
 
 
