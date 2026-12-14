@@ -132,6 +132,11 @@ Heat pumps and refrigeration
   can change where the periods' targeted duties differ; single-period
   targets do not. A year in which every period idles is no longer taken
   for a heat pump.
+- A utility level that utility placement places from a given utility keeps
+  that utility's ``emission_factor``: it kept only its price and heat
+  transfer coefficient, so it was charged and reported at
+  ``COSTING_UTILITY_EMISSION_FACTOR``. The site level count sweep and level
+  moves now cost each placed main at its own carbon.
 
 0.11.1 (2026-12-13)
 -------------------
