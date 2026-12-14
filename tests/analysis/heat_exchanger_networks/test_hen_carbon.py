@@ -172,3 +172,18 @@ def test_a_retrofit_machines_electricity_prices_its_carbon():
     assert machine.electricity_cost == pytest.approx(
         30.0 * 140.0 * float(costing.annual_op_time) / 1e3
     )
+
+
+def test_a_network_reports_its_utilities_emissions():
+    # 230 kW of heating at 0.1 kg/kWh over 8300 h: 190.9 t/y.
+    import pytest
+
+    from tests.analysis.heat_exchanger_networks.test_utility_only_design import (
+        _cold_only,
+    )
+
+    view = _cold_only(
+        options={"COSTING_UTILITY_EMISSION_FACTOR": 0.1}
+    ).design.heat_exchanger_network()
+
+    assert view.utility_emissions().to("t/y").value == pytest.approx(190.9)

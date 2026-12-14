@@ -14,6 +14,7 @@ if TYPE_CHECKING:
         HeatExchangerNetworkView,
     )
     from ....domain.heat_exchanger_network import HeatExchangerNetwork
+    from ....domain.value import Value
     from ....presentation.network_grid.results import HeatExchangerNetworkGridDiagram
 
 
@@ -35,8 +36,20 @@ class HeatExchangerNetworkDesignView:
         *,
         utility_names: Sequence[str] | None = None,
         period_weights: Mapping[str, float] | None = None,
+        emission_factors: Mapping[str, Sequence[float]] | None = None,
+        electricity_emission_factor: float = 0.0,
+        annual_op_time: float = 0.0,
     ) -> None:
         self._result = result
+        # Each utility's accounted emission factor (kg/kWh) in each period, by
+        # its network name, with the heat pumps' electricity factor and the
+        # year's operating hours: what ``utility_emissions`` needs.
+        self._emission_factors = {
+            name: tuple(float(f) for f in factors)
+            for name, factors in (emission_factors or {}).items()
+        }
+        self._electricity_emission_factor = float(electricity_emission_factor)
+        self._annual_op_time = float(annual_op_time)
         # Each period's share of the year, by period id, for the totals of a
         # design over several periods; equal shares when not given.
         self._period_weights = dict(period_weights or {})
@@ -122,6 +135,38 @@ class HeatExchangerNetworkDesignView:
                 }
             )
         return pd.DataFrame(rows, columns=columns)
+
+    def utility_emissions(self, *, rank: int = 1) -> "Value":
+        """The CO2 (t/y) one ranked network's utilities emit over the year:
+        each utility exchanger's duty at its utility's accounted emission
+        factor, each period at its share of the year, and each heat pump's
+        work at the electricity factor, over the operating hours."""
+        from ....domain.enums import HeatExchangerKind
+        from ....domain.value import Value
+
+        network = self.network(rank=rank)
+        periods = list(self._period_weights) or ["0"]
+        total = float(sum(self._period_weights.values())) or 1.0
+        share = {
+            period: self._period_weights.get(period, 1.0) / total for period in periods
+        }
+        utility_ends = {
+            HeatExchangerKind.HOT_UTILITY: "source_stream",
+            HeatExchangerKind.COLD_UTILITY: "sink_stream",
+        }
+        kg_per_hour = 0.0
+        for exchanger in network.exchangers:
+            end = utility_ends.get(exchanger.kind)
+            if end is None:
+                continue
+            factors = self._emission_factors.get(getattr(exchanger, end), ())
+            for state in exchanger.period_states:
+                n = periods.index(state.period_id) if state.period_id in periods else 0
+                factor = factors[min(n, len(factors) - 1)] if factors else 0.0
+                kg_per_hour += share.get(state.period_id, 1.0) * factor * state.duty
+        for machine in network.heat_pumps:
+            kg_per_hour += self._electricity_emission_factor * float(machine.work)
+        return Value(kg_per_hour * self._annual_op_time / 1000.0, "t/y")
 
     def network(self, *, rank: int = 1) -> "HeatExchangerNetwork":
         """Return one ranked network using a one-based rank."""

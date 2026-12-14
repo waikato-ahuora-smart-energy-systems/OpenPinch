@@ -146,9 +146,34 @@ class DesignAccessor(
                 for utility in utilities
             ],
             period_weights=self._period_weights(),
+            **self._emission_inputs(),
         )
         commit_problem(self._problem, isolated)
         return view
+
+    def _emission_inputs(self) -> dict:
+        """What a design view needs for its emissions: each utility's
+        accounted emission factor in each period, by its network name, the
+        electricity factor and the operating hours."""
+        from ....analysis.targeting.utilities import accounted_emission_factor
+        from ....domain.enums import StreamLoc
+
+        root = self._problem._require_prepared_root_zone()
+        periods = range(max(1, len(self._problem.period_ids)))
+        return {
+            "emission_factors": {
+                f"{location.value}.{utility.name}": tuple(
+                    accounted_emission_factor(utility, n) for n in periods
+                )
+                for location, utilities in (
+                    (StreamLoc.HotU, self._problem.hot_utilities),
+                    (StreamLoc.ColdU, self._problem.cold_utilities),
+                )
+                for utility in utilities
+            },
+            "electricity_emission_factor": root.config.costing.ele_emission_factor,
+            "annual_op_time": root.config.costing.annual_op_time,
+        }
 
     def _period_weights(self) -> dict[str, float]:
         """Each period's share of the year, by period id, as the zone
