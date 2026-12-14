@@ -79,16 +79,33 @@ def installed_carnot_machine(results: Sequence[HPRBackendResult]) -> CarnotMachi
     )
 
 
-def cheaper_of(operated: HPRBackendResult, idle: HPRBackendResult) -> HPRBackendResult:
+def cheaper_of(
+    operated: HPRBackendResult,
+    idle: HPRBackendResult,
+    cost: Callable[[HPRBackendResult], float] = lambda result: float(result.obj),
+) -> HPRBackendResult:
     """A period's operation of the machine where it succeeded and costs
     less than the period idle, else the period idle. An operation that fits
     but costs more than leaving the machine off was kept because it
     succeeded, and only the whole year was compared with every period idle,
     so one period's saving could hide another's loss (Codex review of
-    #710)."""
-    if operated.success and float(operated.obj) < float(idle.obj):
+    #710). ``cost`` is the period's objective, or its operating cost where
+    the installed capital is sunk."""
+    if operated.success and cost(operated) < cost(idle):
         return operated
     return idle
+
+
+def _running_cost(result: HPRBackendResult) -> float:
+    """A period's operating cost and its $/y penalty: its objective once the
+    machine's capital is installed and sunk."""
+    return float(result.hpr_operating_cost.to("$/y").value) + float(
+        result.feasibility_penalty
+    )
+
+
+# HPR_OBJECTIVE values that price a shared machine's installed capital.
+_PRICED_OBJECTIVES = frozenset({"total_annualised_cost", "payback"})
 
 
 def runs_a_machine(result: HPRBackendResult) -> bool:
@@ -299,6 +316,10 @@ def design_and_operate_carnot(
     # The year is its cost over its targeted duty, not an average of each
     # period's per-kW ratio (decided 2026-12-14).
     duties = [float(case.args.Q_hpr_target) for case in cases]
+    # Where capital is priced it is sunk once installed: a period runs where
+    # its operation costs less than leaving the machine off.
+    priced = getattr(cases[0].args, "objective", "auto") in _PRICED_OBJECTIVES
+    period_cost = _running_cost if priced else (lambda result: float(result.obj))
 
     def year(machine: CarnotMachine, trial: bool = False):
         """Every period run on ``machine``, each only where that costs less
@@ -315,7 +336,7 @@ def design_and_operate_carnot(
             for index, case in enumerate(cases)
         ]
         outputs = {
-            str(case.period_id): cheaper_of(operation, idle[index])
+            str(case.period_id): cheaper_of(operation, idle[index], period_cost)
             for index, (case, operation) in enumerate(zip(cases, operated, strict=True))
         }
         weighted, objective = aggregate_hpr_period_results(
