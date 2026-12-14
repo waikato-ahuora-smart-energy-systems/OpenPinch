@@ -632,9 +632,9 @@ def _served_heating(result: HPRBackendResult, args) -> float:
 def _enforced_duty_shortfall(
     stage, failures: Sequence[tuple[int, HPRBackendResult]]
 ) -> str:
-    """The most heating any design served, when the duty was enforced and
+    """The most heating any design served, when the load was fixed and
     designs fell short of it (their rejections keep ``Q_ext_heat``)."""
-    if not getattr(stage, "enforce_heating_duty", False):
+    if not fixes_heating_load(stage):
         return ""
     served = [
         _served_heating(result, stage)
@@ -643,16 +643,20 @@ def _enforced_duty_shortfall(
     ]
     if not served:
         return ""
+    # What fixed the load: the objective, or the enforce key.
+    rule = (
+        "HPR_OBJECTIVE 'least_work'"
+        if getattr(stage, "objective", "auto") == "least_work"
+        else "HPR_ENFORCE_HEATING_DUTY"
+    )
     if max(served) >= float(stage.Q_hpr_target) * (1.0 - PENALTY_TOLERANCE):
         return (
-            " Designs that serve the whole heating duty HPR_ENFORCE_HEATING_DUTY "
-            "requires carry another feasibility penalty, such as a stage "
-            "outside its limits."
+            f" Designs that serve the whole heating duty {rule} requires carry "
+            "another feasibility penalty, such as a stage outside its limits."
         )
     return (
-        " No design serves the whole heating duty HPR_ENFORCE_HEATING_DUTY "
-        f"requires: the most served is {max(served):.4g} of "
-        f"{float(stage.Q_hpr_target):.4g} kW."
+        f" No design serves the whole heating duty {rule} requires: the most "
+        f"served is {max(served):.4g} of {float(stage.Q_hpr_target):.4g} kW."
     )
 
 

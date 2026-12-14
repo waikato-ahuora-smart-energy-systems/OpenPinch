@@ -1247,6 +1247,33 @@ def test_a_search_short_of_its_enforced_duty_says_so_in_its_message():
     assert "the most served is 150 of 200 kW" in str(raised.value)
 
 
+def test_a_least_work_search_short_of_its_duty_names_least_work():
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="least_work",
+        enforce_heating_duty=False,
+        Q_hpr_target=200.0,
+    )
+
+    with pytest.raises(HPRTargetingError) as raised:
+        adapter.solve_hpr_placement(
+            f_obj=lambda point, _args, debug=False: _result(1.0).with_updates(
+                feasibility_penalty=1.0, Q_ext_heat=50.0
+            ),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=args,
+            candidate_search=lambda **_kwargs: (
+                OptimisationCandidate(objective=1.0, point=(0.5,)),
+            ),
+        )
+
+    assert (
+        "No design serves the whole heating duty HPR_OBJECTIVE 'least_work' "
+        "requires: the most served is 150 of 200 kW"
+    ) in str(raised.value)
+
+
 def test_a_design_meeting_its_enforced_duty_is_not_called_short_of_it():
     # Pulp mill: designs that left no hot utility were rejected for another
     # penalty, and the message read "the most served is 1.555e+05 of
