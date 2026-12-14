@@ -22,6 +22,7 @@ from ..common.bundles import (
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
 )
+from ..common.capital import MachineComponents, installed_machine
 from ..optimisation_adapter import aggregate_hpr_period_results
 from .aggregation import selected_period_case
 from .operation import operate_within
@@ -47,23 +48,33 @@ CARNOT_DOES_NOT_FIT_REASON = (
 @dataclass(frozen=True)
 class CarnotMachine:
     """A Carnot machine's installed sizes (kW): each condenser and
-    evaporator level's duty, and its work."""
+    evaporator level's duty, and its work. ``components`` price it where
+    its capital counts: its motor and its exchangers' areas."""
 
     condenser_duties: tuple[float, ...]
     evaporator_duties: tuple[float, ...]
     work: float
+    components: MachineComponents | None = None
 
 
 def installed_carnot_machine(results: Sequence[HPRBackendResult]) -> CarnotMachine:
     """The machine every successful period's own design fits: each level at
-    its peak duty over those periods, and the peak work."""
+    its peak duty over those periods, and the peak work. Where every such
+    design is priced, its components are the motor at the peak work and
+    each exchanger at its peak area (``installed_machine``)."""
     sized = [result for result in results if result.success]
+    priced = [result.hpr_machine_components for result in sized]
     return CarnotMachine(
         condenser_duties=_peaks(_levels(result, "cond") for result in sized),
         evaporator_duties=_peaks(_levels(result, "evap") for result in sized),
         # A design that recovers heat at no work, or gives work at a negative
         # lift, installs no compressor work.
         work=max((max(float(result.w_net), 0.0) for result in sized), default=0.0),
+        components=(
+            installed_machine([machines[0] for machines in priced])
+            if priced and all(priced)
+            else None
+        ),
     )
 
 

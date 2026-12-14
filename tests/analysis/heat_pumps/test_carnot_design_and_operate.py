@@ -291,3 +291,43 @@ def test_a_shared_carnot_year_with_every_period_idle_is_no_heat_pump(monkeypatch
 
     assert not result.success
     assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
+def _priced(q_cond, q_evap, work, areas) -> HPRBackendResult:
+    """A period whose Carnot design is priced: its motor at its work and its
+    condenser, evaporator, air cooler and air heater areas (m2)."""
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    return _period(q_cond, q_evap, work).with_updates(
+        hpr_machine_components=(
+            MachineComponents(
+                compressors=(CompressorDuty("R134a", 0.0, work),),
+                exchanger_areas=areas,
+            ),
+        )
+    )
+
+
+def test_a_priced_carnot_machine_installs_its_peak_motor_and_areas():
+    # Decided 2026-12-15 (decision 6): a shared Carnot design prices its
+    # machine as vapour compression's is, its motor at the peak work and
+    # each exchanger at the largest area any period's own design needs.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    machine = installed_carnot_machine(
+        [
+            _priced([100.0], [60.0], 60.0, (10.0, 5.0, 0.0, 1.0)),
+            _priced([80.0], [90.0], 40.0, (8.0, 7.0, 2.0, 0.0)),
+        ]
+    )
+
+    assert machine.components == MachineComponents(
+        compressors=(CompressorDuty("R134a", 0.0, 60.0),),
+        exchanger_areas=(10.0, 7.0, 2.0, 1.0),
+    )
