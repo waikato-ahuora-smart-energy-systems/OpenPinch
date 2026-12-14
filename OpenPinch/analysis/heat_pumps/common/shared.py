@@ -607,31 +607,43 @@ def evaluate_carnot_hpr_result(
     )
     if machine is None:
         return result
+    penalty_weight = _cycle_penalty(
+        args=args,
+        cycle_penalty_terms=[
+            *cycle_terms,
+            # A refrigerator's default refrigeration beyond what the
+            # untargeted rest needs on its own is cooling it leaves
+            # unserved, as under the operating cost.
+            0.0
+            if getattr(args, "is_heat_pumping", True)
+            else max(Q_ext_cold - refrigeration_allowance(args), 0.0),
+        ],
+    )
     costs = calc_simulated_hpr_annualized_costs(
         work=float(w_net),
         Q_ext_heat=Q_ext_heat,
         Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
         Q_refrigeration=Q_ext_cold,
         machine_capital=[installed_capital(machine)],
-        penalty_weight=_cycle_penalty(
-            args=args,
-            cycle_penalty_terms=[
-                *cycle_terms,
-                # A refrigerator's default refrigeration beyond what the
-                # untargeted rest needs on its own is cooling it leaves
-                # unserved, as under the operating cost.
-                0.0
-                if getattr(args, "is_heat_pumping", True)
-                else max(Q_ext_cold - refrigeration_allowance(args), 0.0),
-            ],
-        ),
+        penalty_weight=penalty_weight,
         args=args,
     )
-    if getattr(args, "objective", "auto") == "total_annualised_cost":
+    objective = getattr(args, "objective", "auto")
+    if objective == "total_annualised_cost":
         penalty_cost = float(costs.feasibility_penalty.to("$/y").value)
         result = result.with_updates(
             obj=float(costs.hpr_total_annualized_cost.to("$/y").value) + penalty_cost,
             feasibility_penalty=penalty_cost,
+        )
+    elif objective == "payback":
+        # Simple payback in years, as for vapour compression.
+        saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
+            costs.hpr_operating_cost.to("$/y").value
+        )
+        penalty_years = float(penalty_weight) * float(args.serv_life)
+        result = result.with_updates(
+            obj=float(costs.hpr_capital_cost.to("$").value) / saving + penalty_years,
+            feasibility_penalty=penalty_years,
         )
     return result.with_updates(
         hpr_operating_cost=costs.hpr_operating_cost,
