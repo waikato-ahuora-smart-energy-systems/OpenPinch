@@ -115,17 +115,6 @@ def get_multiperiod_hpr_targets(
     if args.simulation_backend == "tespy":
         preflight_tespy_hpr_targeting(args)
     if (
-        getattr(selected_case.args, "carnot_objective_enabled", False)
-        and args.hpr_type not in _CARNOT_CYCLES
-    ):
-        # The year is priced on the installed machine's capital, which the
-        # Carnot objective leaves out.
-        raise ValueError(
-            "HPR_CARNOT_OBJECTIVE_ENABLED scores single-period vapour "
-            "compression targets only; a shared multi-period design is priced "
-            "on its installed capital."
-        )
-    if (
         getattr(selected_case.args, "objective", "auto") == "operating_cost"
         and args.hpr_type not in _CARNOT_CYCLES
     ):

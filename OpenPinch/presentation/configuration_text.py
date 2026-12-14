@@ -797,17 +797,6 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "design still short of it is not a target."
         ),
     ),
-    "HPR_CARNOT_OBJECTIVE_ENABLED": FieldText(
-        "Score vapour compression with the Carnot objective", None,
-        (
-            "Rank vapour compression designs as Carnot ones are ranked: the "
-            "compressor work and the utilities left, priced in power at their "
-            "price ratios, over the targeted duty, with no capital. Capital "
-            "and operating costs are still reported. With "
-            "HPR_ENFORCE_HEATING_DUTY the load is fixed and the work is "
-            "minimised."
-        ),
-    ),
     "HPR_OBJECTIVE": FieldText(
         "Heat pump objective", None,
         (

@@ -368,9 +368,7 @@ def reject_penalised_design(
         return _reject_idle_carnot_design(result, args)
     allowed = PENALTY_TOLERANCE * abs(float(result.obj))
     penalty = float(result.feasibility_penalty)
-    if getattr(args, "carnot_objective_enabled", False) or (
-        getattr(args, "objective", "auto") == "operating_cost"
-    ):
+    if getattr(args, "objective", "auto") == "operating_cost":
         # The Carnot objective is a ratio over the targeted duty and its
         # penalty is in power, as reported_objective takes it: divided by
         # the duty itself, as calc_hpr_obj divides.

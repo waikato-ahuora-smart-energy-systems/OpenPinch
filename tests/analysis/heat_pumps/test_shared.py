@@ -582,41 +582,10 @@ def test_vapour_evaluator_keeps_background_profiles_out_of_one_point_match():
     assert result.Q_amb_cold == pytest.approx(100.0)
 
 
-def test_vapour_evaluator_scores_with_the_carnot_objective_when_enabled():
-    # 100 kW of heating is left to hot utility and air takes 100 kW of hot
-    # process heat; the machine draws 40 kW. The Carnot objective prices
-    # these in power over the targeted 200 kW, with no capital:
-    # (40 + 100 x 1.0 + 100 x 0.5) / 200.
-    args = _base_args(
-        T_hot=np.array([100.0, 50.0]),
-        H_hot=np.array([0.0, -100.0]),
-        T_cold=np.array([95.0, 45.0]),
-        H_cold=np.array([100.0, 0.0]),
-        z_amb_hot=np.zeros(2),
-        z_amb_cold=np.zeros(2),
-        Q_heat_max=100.0,
-        Q_cool_max=100.0,
-        cooling_water_to_power_ratio=0.5,
-        carnot_objective_enabled=True,
-    )
-
-    result = hp_shared.evaluate_vapour_hpr_result(
-        args=args,
-        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
-        work=40.0,
-        work_arr=np.array([40.0]),
-        Q_heat=np.array([]),
-        Q_cool=np.array([]),
-        cop_h=1.0,
-        hpr_streams=StreamCollection(),
-    )
-
-    assert result.obj == pytest.approx(0.95)
-
-
 def test_vapour_evaluator_scores_its_operating_cost_when_chosen():
-    # HPR_OBJECTIVE "operating_cost" prices the machine's work and the
-    # utilities left in power over the targeted 200 kW, with no capital:
+    # 100 kW of heating is left to hot utility and air takes 100 kW of hot
+    # process heat; the machine draws 40 kW. HPR_OBJECTIVE "operating_cost"
+    # prices these in power over the targeted 200 kW, with no capital:
     # (40 + 100 x 1.0 + 100 x 0.5) / 200.
     args = _base_args(
         T_hot=np.array([100.0, 50.0]),

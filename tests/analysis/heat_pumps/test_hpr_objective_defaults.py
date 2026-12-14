@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
 from OpenPinch.analysis.heat_pumps.common.shared import heating_allowance
@@ -47,12 +48,10 @@ def test_the_heat_pump_objective_is_chosen_by_family_unless_asked():
     )
 
 
-def test_vapour_compression_takes_the_carnot_objective_only_when_asked():
-    assert _target_inputs({}).carnot_objective_enabled is False
-    assert (
-        _target_inputs({"HPR_CARNOT_OBJECTIVE_ENABLED": True}).carnot_objective_enabled
-        is True
-    )
+def test_the_carnot_objective_flag_is_no_longer_an_option():
+    # HPR_OBJECTIVE replaced it before it was released (decided 2026-12-14).
+    with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):
+        Configuration(options={"HPR_CARNOT_OBJECTIVE_ENABLED": True})
 
 
 def test_the_heating_allowance_is_computed_once_on_the_target_inputs():

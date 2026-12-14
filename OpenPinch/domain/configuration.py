@@ -261,7 +261,6 @@ class HprConfig:
     load_period_values: dict[str, float]
     multiperiod_optimization_enabled: bool
     enforce_heating_duty: bool
-    carnot_objective_enabled: bool
     objective: str
     turndown_duty: float
     turndown_pressure_ratio: float
