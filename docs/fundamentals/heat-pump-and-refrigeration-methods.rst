@@ -112,8 +112,10 @@ with no capital, and their costs are still reported; with
 ``HPR_ENFORCE_HEATING_DUTY`` as well the load is fixed and the compressor
 work is minimised. Single-period targets only: a shared multi-period vapour
 compression design refuses it. ``"total_annualised_cost"`` ranks vapour
-compression designs by their total annualised cost; a Carnot target refuses
-it, since it prices no capital yet. A target's details name the objective
+compression designs by their total annualised cost, and Carnot designs too:
+a Carnot machine has no fluid to size a compressor on, so its work is priced
+on the motor cost law alone, and its condensers and evaporators on area. A
+shared multi-period Carnot design refuses it. A target's details name the objective
 that ranked it and the unit of its objective (``objective``,
 ``objective_unit``).
 
