@@ -314,3 +314,29 @@ def test_a_residual_utility_targets_cost_prices_its_carbon():
 
     assert drawn > 0.0
     assert target.utility_cost - at_price == pytest.approx(10.0 * drawn / 1000.0)
+
+
+def test_a_residual_utility_target_reports_its_emissions():
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    data["options"] = {"COSTING_UTILITY_EMISSION_FACTOR": 0.1}
+    problem = PinchProblem(data)
+    hp = problem.target.carnot_heat_pump(
+        # No lift limit, so a one-evaluation search finds a heat pump.
+        options={"HPR_MAX_CARNOT_LIFT": None},
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=1,
+    )
+
+    target = problem.residual_utility(base_target=hp).target.direct_heat_integration()
+
+    drawn = sum(
+        float(u.heat_flow.to("kW").value)
+        for u in [*target.hot_utilities, *target.cold_utilities]
+    )
+    emissions = getattr(target, "utility_emissions", None)
+    reported = None if emissions is None else emissions.to("t/y").value
+    assert drawn > 0.0
+    assert reported == pytest.approx(drawn * 0.1 * 8300.0 / 1000.0)
