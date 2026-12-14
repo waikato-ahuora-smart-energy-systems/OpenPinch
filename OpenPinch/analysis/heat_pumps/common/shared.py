@@ -62,8 +62,12 @@ from .bundles import (
     HPRThermoArtifacts,
     SimulatedHPRAnnualizedCostAccounting,
 )
-from .capital import installed_capital
+from .capital import CompressorDuty, MachineComponents, installed_capital
 from .machine_capital import machine_components, process_side_areas
+
+# The family whose motor law prices a Carnot machine's work: water and
+# hydrocarbon compressor prices include their motors.
+_CARNOT_MOTOR_FLUID = "R134a"
 
 __all__ = [
     "SUBCRITICAL_CONDENSING_MARGIN_K",
@@ -477,7 +481,7 @@ def evaluate_carnot_hpr_result(
             period_idx=args.period_idx,
         )
 
-    return HPRBackendResult(
+    result = HPRBackendResult(
         obj=obj,
         feasibility_penalty=penalty,
         utility_tot=float(w_net + Q_ext_heat + Q_ext_cold + evap.Q_cooling_water),
@@ -506,6 +510,72 @@ def evaluate_carnot_hpr_result(
             if artifact_mode is HPREvaluationMode.FINAL
             else None
         ),
+    )
+    if not (
+        getattr(args, "objective", "auto") == "total_annualised_cost"
+        and "Carnot" in str(args.hpr_type)
+    ):
+        return result
+    # Priced as vapour compression is: the work through the motor law, with no
+    # compressor (a Carnot cycle has no fluid to size one on), and the process
+    # and air exchangers on area. The search then builds the streams too.
+    if hpr_streams is None:
+        hpr_streams = _streams.get_carnot_hpr_cycle_streams(
+            state.T_cond, Q_cond_total, state.T_evap, Q_evap_total, args
+        )
+    machine = MachineComponents(
+        compressors=(
+            CompressorDuty(
+                fluid=_CARNOT_MOTOR_FLUID,
+                volume_flow=0.0,
+                shaft_power=max(float(w_net), 0.0),
+            ),
+        ),
+        exchanger_areas=process_side_areas(
+            hpr_streams,
+            args,
+            condensing_temperatures=np.atleast_1d(np.asarray(state.T_cond, float)),
+            air_duties=(cond.Q_air_sink, evap.Q_air_source),
+            wrong_side_duties=(cond.Q_ext_bottom, evap.Q_ext_top),
+        ),
+    )
+    costs = calc_simulated_hpr_annualized_costs(
+        work=float(w_net),
+        Q_ext_heat=Q_ext_heat,
+        Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+        Q_refrigeration=Q_ext_cold,
+        machine_capital=[installed_capital(machine)],
+        penalty_weight=_cycle_penalty(
+            args=args,
+            cycle_penalty_terms=[
+                *_normalise_hpr_penalty_terms(penalty_terms),
+                cond.Q_ext_bottom,
+                evap.Q_ext_top,
+                _air_to_air(cond, evap),
+            ],
+        ),
+        args=args,
+    )
+    penalty_cost = float(costs.feasibility_penalty.to("$/y").value)
+    return result.with_updates(
+        obj=float(costs.hpr_total_annualized_cost.to("$/y").value) + penalty_cost,
+        feasibility_penalty=penalty_cost,
+        hpr_operating_cost=costs.hpr_operating_cost,
+        hpr_capital_cost=costs.hpr_capital_cost,
+        hpr_annualized_capital_cost=costs.hpr_annualized_capital_cost,
+        hpr_machine_capital_costs=costs.hpr_machine_capital_costs,
+        hpr_machine_annualized_capital_costs=(
+            costs.hpr_machine_annualized_capital_costs
+        ),
+        hpr_machine_components=(machine,),
+        hpr_hot_utility_annualized_capital_cost=(
+            costs.hpr_hot_utility_annualized_capital_cost
+        ),
+        hpr_refrigeration_annualized_capital_cost=(
+            costs.hpr_refrigeration_annualized_capital_cost
+        ),
+        hpr_utility_annualized_capital_cost=costs.hpr_utility_annualized_capital_cost,
+        hpr_total_annualized_cost=costs.hpr_total_annualized_cost,
     )
 
 
