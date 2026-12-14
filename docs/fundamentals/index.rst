@@ -14,4 +14,5 @@ graph means before the guides show how to run it.
    zones-streams-utilities-and-targets
    graphs-and-interpretation
    heat-pump-and-refrigeration-methods
+   carbon-pricing-and-emissions
    cogeneration-methods

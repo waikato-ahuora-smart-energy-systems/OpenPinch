@@ -101,6 +101,11 @@ Heat pumps and refrigeration
   ``COSTING_ORC_COOLING_EMISSION_FACTOR``. A target reports
   ``orc_emissions_change`` (t/y, negative when it saves CO2) on its record
   and in its results.
+- New fundamentals page, *Carbon Pricing and Emissions*, on the effective
+  price, the emission factors, rejection to ambient and every reported
+  emissions field. The heat pump methods page gains an *Objectives* section:
+  each ``HPR_OBJECTIVE`` value and its unit, what fixes the load, payback,
+  Carnot capital, the capital budget and the summed year.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a
