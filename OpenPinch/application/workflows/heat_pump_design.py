@@ -490,6 +490,12 @@ def design_with_heat_pump(
         )
 
     request = heat_pump_request(heat_pump)
+    # The objective and budget the heat pump is targeted on: its own
+    # options', else the problem's.
+    hpr = problem._require_prepared_root_zone().config.hpr
+    asked_options = dict(request.get("options") or {})
+    objective = asked_options.get("HPR_OBJECTIVE", hpr.objective)
+    capital_budget = asked_options.get("HPR_CAPITAL_BUDGET", hpr.capital_budget)
     # Before any design runs its solvers or replaces the stored design.
     _require_heat_pump_stream_support(problem)
     if not cost_per_kw:
@@ -553,7 +559,12 @@ def design_with_heat_pump(
                         view = design(run.case, multiplier)
                     else:
                         run, view = _design_or_trimmed(design, run, multiplier)
-                        run, view = _freed(run, view, arguments=arguments)
+                        run, view = _freed(
+                            run,
+                            view,
+                            arguments=arguments,
+                            capital_budget=capital_budget,
+                        )
                 except (HPRTargetingError, WorkflowContractError, *refused) as error:
                     # No target at this multiplier and size, no network
                     # around its streams, or (on a site) a case that would
@@ -574,17 +585,13 @@ def design_with_heat_pump(
             UserWarning,
             stacklevel=2,
         )
-    # The objective and budget the heat pump was targeted on: its own
-    # options', else the problem's.
-    hpr = problem._require_prepared_root_zone().config.hpr
-    asked = dict(request.get("options") or {})
     return heat_pump_design_view(
         problem,
         plain,
         runs,
         max_exchangers=max_exchangers,
-        objective=asked.get("HPR_OBJECTIVE", hpr.objective),
-        capital_budget=asked.get("HPR_CAPITAL_BUDGET", hpr.capital_budget),
+        objective=objective,
+        capital_budget=capital_budget,
         refrigeration=request.get("duty") == "refrigeration",
     )
 
@@ -606,7 +613,7 @@ def _design_or_trimmed(design, run, multiplier):
         return trimmed, design(trimmed.case, multiplier)
 
 
-def _freed(run, view, *, arguments):
+def _freed(run, view, *, arguments, capital_budget=None):
     """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on (the default) in
     the design's ``arguments`` the run and view the free heat pump's outer
     loop keeps (``heat_pump_free.free_heat_pump``). A machine the loop
@@ -649,7 +656,7 @@ def _freed(run, view, *, arguments):
             )
         return run, view
     freed_run, freed_view, _outcome = heat_pump_free.free_heat_pump(
-        run, view, arguments=arguments
+        run, view, arguments=arguments, capital_budget=capital_budget
     )
     return freed_run, freed_view
 

@@ -108,7 +108,7 @@ def test_a_design_frees_its_machine_unless_told_not_to(monkeypatch):
     freed = (object(), object())
     monkeypatch.setattr(
         "OpenPinch.application.workflows.heat_pump_free.free_heat_pump",
-        lambda run, view, *, arguments: (*freed, None),
+        lambda run, view, *, arguments, capital_budget=None: (*freed, None),
     )
 
     off = {"depth": 1, "options": {"HENS_HEAT_PUMP_FREE": False}}
@@ -120,6 +120,25 @@ def test_a_design_frees_its_machine_unless_told_not_to(monkeypatch):
         )
         == freed
     )
+
+
+def test_a_design_frees_its_machine_within_its_capital_budget(monkeypatch):
+    from OpenPinch.application.workflows import heat_pump_design
+
+    run, view = _half_load_run(), object()
+    budgets = []
+
+    def free(run, view, *, arguments, capital_budget=None):
+        budgets.append(capital_budget)
+        return run, view, None
+
+    monkeypatch.setattr(
+        "OpenPinch.application.workflows.heat_pump_free.free_heat_pump", free
+    )
+
+    heat_pump_design._freed(run, view, arguments={"depth": 1}, capital_budget=5e4)
+
+    assert budgets == [5e4]
 
 
 def test_a_design_without_evolution_keeps_its_machines_streams_fixed():
