@@ -116,3 +116,84 @@ def test_heat_pump_networks_rank_on_their_objective_ahead_of_plain_ones():
         "plain-cheap",
         "plain-dear",
     ]
+
+
+def _outcome(task_id, *, utility, total):
+    import dataclasses
+    from types import SimpleNamespace
+
+    @dataclasses.dataclass
+    class Outcome:
+        network: HeatExchangerNetwork
+        task: SimpleNamespace
+        objective_value: float | None = None
+        status: str = "success"
+
+        def model_copy(self, update):
+            return dataclasses.replace(self, **update)
+
+    network = HeatExchangerNetwork(utility_cost=utility, total_annual_cost=total)
+    return Outcome(network=network, task=SimpleNamespace(task_id=task_id))
+
+
+def _ranked_view(monkeypatch, objective, runs, **kwargs):
+    """The view of a design without a heat pump (400,000 $/y to run, at a
+    total of 450,000) and ``runs``' heat pump networks, each a (record,
+    utility, total) before its machine, ranked on ``objective``; with
+    ranking and selection by the real ranking key."""
+    from types import SimpleNamespace
+
+    import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
+    import OpenPinch.application.workflows.heat_pump_design as design
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
+        outcome_ranking_key,
+    )
+
+    def ranked(result, n=None):
+        return tuple(sorted(result.ranked_networks, key=outcome_ranking_key))
+
+    def select(result, solution_rank=1):
+        result.network = ranked(result)[0].network
+        return result
+
+    monkeypatch.setattr(selection, "ranked_networks", ranked)
+    monkeypatch.setattr(selection, "select_network", select)
+    monkeypatch.setattr(design, "capped_heat_pump_streams", lambda case: set())
+    plain = SimpleNamespace(
+        result=SimpleNamespace(
+            ranked_networks=(_outcome("plain", utility=400_000.0, total=450_000.0),)
+        )
+    )
+    pairs = [
+        (
+            SimpleNamespace(case=None, record=record),
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    ranked_networks=(
+                        _outcome(f"pump-{index}", utility=utility, total=total),
+                    )
+                )
+            ),
+        )
+        for index, (record, utility, total) in enumerate(runs)
+    ]
+    return design.heat_pump_design_view(
+        None, plain, pairs, objective=objective, **kwargs
+    ).result
+
+
+def test_a_design_selects_the_heat_pump_network_that_pays_back_soonest(monkeypatch):
+    # Each machine draws 120,000 $/y of electricity. The first runs its
+    # network at 270,000 $/y for 400,000 $ of machine (3.1 years, 560,000
+    # $/y in all); the second at 220,000 for 900,000 $ (5 years, 460,000 in
+    # all). Ranked on total annual cost the design took the second.
+    cheap = _record(capital_cost=400_000.0, annual_capital_cost=40_000.0)
+    dear = _record(capital_cost=900_000.0, annual_capital_cost=90_000.0)
+
+    result = _ranked_view(
+        monkeypatch,
+        "payback",
+        [(cheap, 150_000.0, 400_000.0), (dear, 100_000.0, 250_000.0)],
+    )
+
+    assert result.network.heat_pumps == (cheap,)

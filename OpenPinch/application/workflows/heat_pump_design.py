@@ -17,6 +17,9 @@ from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
     network_with_heat_pumps,
 )
+from ...analysis.heat_exchanger_networks.reporting.ranking import (
+    HEAT_PUMP_OBJECTIVE,
+)
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
@@ -725,6 +728,11 @@ def _most_exchangers(network, keys: set[str]) -> int:
     return max(counts.values(), default=0)
 
 
+# HPR_OBJECTIVE values a design ranks its heat pump networks on; "auto" and
+# "total_annualised_cost" rank every network on its total annual cost.
+_NETWORK_OBJECTIVES = frozenset({"payback", "operating_cost", "least_work"})
+
+
 def network_objective(
     objective: str,
     network,
@@ -749,7 +757,14 @@ def network_objective(
     return float(record.capital_cost) / (float(baseline_operating) - operating)
 
 
-def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = None):
+def heat_pump_design_view(
+    problem,
+    plain,
+    runs,
+    *,
+    max_exchangers: int | None = None,
+    objective: str = "auto",
+):
     """One view ranking the designs without the heat pump and with it.
 
     ``plain`` is the problem's design without a heat pump and ``runs`` pairs
@@ -770,6 +785,17 @@ def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = 
 
     result = plain.result
     ranked = list(ranked_networks(result))
+    # Under payback, operating cost or least work, a heat pump network ranks
+    # on that value against the cheapest network to run without one.
+    on_objective = objective in _NETWORK_OBJECTIVES
+    baseline = min(
+        (
+            float(outcome.network.utility_cost)
+            for outcome in ranked
+            if outcome.network.utility_cost is not None
+        ),
+        default=float("inf"),
+    )
     kept = dropped = 0
     for run, view in runs:
         capped = capped_heat_pump_streams(run.case)
@@ -782,6 +808,20 @@ def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = 
                 continue
             kept += 1
             network = network_with_heat_pumps(outcome.network, (run.record,))
+            if on_objective:
+                network = network.model_copy(
+                    update={
+                        "summary_metrics": dict(network.summary_metrics)
+                        | {
+                            HEAT_PUMP_OBJECTIVE: network_objective(
+                                objective,
+                                network,
+                                run.record,
+                                baseline_operating=baseline,
+                            )
+                        }
+                    }
+                )
             ranked.append(
                 outcome.model_copy(
                     update={
