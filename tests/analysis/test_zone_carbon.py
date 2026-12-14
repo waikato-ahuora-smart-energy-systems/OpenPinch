@@ -43,6 +43,26 @@ def test_the_ambient_rejector_is_the_cheapest_with_its_carbon():
     assert ambient_sinks(zone.cold_utilities)[0]["utility"] == "Air"
 
 
+def test_heat_beyond_a_capped_rejector_leaves_through_the_cheapest_with_carbon():
+    # CW is capped; pond water at 12 $/MWh and 0.5 kg/kWh costs 62 at
+    # 100 $/t, so heat beyond CW leaves through air at 15.
+    from OpenPinch.application._problem.input.utilities import ambient_sinks
+
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    cooling = data["utilities"][1]
+    data["utilities"] += [
+        {**cooling, "name": "Pond", "price": 12.0, "emission_factor": 0.5},
+        {**cooling, "name": "Air", "price": 15.0, "emission_factor": 0.0},
+    ]
+    cooling["maximum_heat_flow"] = 1.0
+    data["options"] = {"ENV_TEMPERATURE": 5.0, "COSTING_CARBON_PRICE": 100.0}
+
+    zone = PinchProblem(data)._require_prepared_root_zone()
+
+    assert ambient_sinks(zone.cold_utilities)[0]["utility"] == "Air"
+
+
 def test_heat_priced_at_ambient_is_accounted_at_the_sinks_emission_factor():
     # Hot water raised at 50 to 60 C costs the ambient price: its heat
     # leaves through CW, so it emits as CW does, 0.5 kg/kWh.

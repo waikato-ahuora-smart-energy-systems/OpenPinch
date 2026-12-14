@@ -221,7 +221,7 @@ def _price_rejection_at_ambient(
         # near ambient (raised by the review of #605).
         backup = next((u for u in utilities if is_default_utility(u)), None)
         if backup is None and rejector is not None and above:
-            backup = _cheapest_rejector(above, supply, own, n, uncapped=True)
+            backup = _cheapest_rejector(above, supply, effective, n, uncapped=True)
         marginal = (
             backup
             if backup is not None and (rejector is None or _capped(rejector, n))
