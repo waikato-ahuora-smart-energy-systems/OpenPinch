@@ -1128,6 +1128,20 @@ def test_a_carnot_scored_vapour_design_holds_its_penalty_per_unit_of_duty():
     assert adapter.reject_penalised_design(design, args).success
 
 
+def test_an_operating_cost_vapour_design_holds_its_penalty_per_unit_of_duty():
+    # HPR_OBJECTIVE "operating_cost" is a ratio over the targeted duty with
+    # the penalty in power: 1e-4 kW over 200 kW is 5e-7 of a unit
+    # objective, inside the 1e-6 tolerance.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="operating_cost",
+        Q_hpr_target=200.0,
+    )
+    design = _result(1.0).with_updates(feasibility_penalty=1e-4)
+
+    assert adapter.reject_penalised_design(design, args).success
+
+
 def test_a_carnot_scored_vapour_design_below_one_kw_holds_its_true_penalty():
     # The objective divides by the targeted duty itself (Codex review on
     # #758): 5e-7 kW over 0.001 kW is 5e-4 of a unit objective, 500 times
