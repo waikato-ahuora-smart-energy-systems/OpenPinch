@@ -141,6 +141,18 @@ every objective sees the carbon. An explicit
 ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` is taken as given, carbon
 included.
 
+A heat pump target reports its emissions, ``hpr_emissions``, in t CO2/y:
+its work at ``COSTING_ELE_EMISSION_FACTOR``, the hot utility it leaves at the
+factor of the hot utility it displaces, the heat it rejects to cooling water
+or ambient air at ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR`` and the
+default refrigeration it leaves at
+``COSTING_HPR_REFRIGERATION_EMISSION_FACTOR``, over
+``COSTING_ANNUAL_OP_TIME``. The
+displaced hot utility's factor is each hot utility's factor weighted by the
+duty it draws, as its price is. A shared multi-period design weights each
+period's emissions by the period's weight, an idle period emitting nothing
+from the machine. The emissions are reported whatever the carbon price.
+
 ``HPR_CAPITAL_BUDGET`` caps a heat pump's installed capital, in $, whatever
 the objective: capital over it is a feasibility penalty, its relative excess
 counted as a duty violation of the same share of the target, and a final

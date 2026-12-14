@@ -1428,6 +1428,7 @@ def aggregate_hpr_period_results(
         "Q_heat",
         "Q_cool",
         "hpr_operating_cost",
+        "hpr_emissions",
     ):
         weighted = _aggregate_result_field(
             ordered,

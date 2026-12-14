@@ -53,6 +53,7 @@ def construct_HPRTargetInputs(
     search_budget: HPRSearchBudget | None = None,
     background_is_utility: bool = False,
     heat_price: float | None = None,
+    heat_emission_factor: float = 0.0,
 ) -> HeatPumpTargetInputs:
     """Prepare normalised background cascades and solver arguments for HPR targeting."""
     T_vals, H_hot, H_cold = T_vals.copy(), H_hot.copy(), H_cold.copy()
@@ -102,6 +103,7 @@ def construct_HPRTargetInputs(
         debug=debug,
         period_idx=period_idx,
         simulation_backend=normalize_hpr_simulation_backend(simulation_backend),
+        heat_emission_factor=float(heat_emission_factor),
         **_configured_fields(
             config, T_min=float(np.min(T_vals)), heat_price=heat_price
         ),
@@ -191,6 +193,9 @@ def _configured_fields(
         T_cooling_water=costing.hpr_cooling_water_temperature,
         dt_cooling_water=costing.hpr_cooling_water_dt_min,
         ele_price=effective_electricity_price(costing),
+        ele_emission_factor=costing.ele_emission_factor,
+        cooling_water_emission_factor=costing.hpr_cooling_water_emission_factor,
+        refrigeration_emission_factor=costing.hpr_refrigeration_emission_factor,
         annual_op_time=costing.annual_op_time,
         discount_rate=costing.discount_rate,
         serv_life=costing.service_life,

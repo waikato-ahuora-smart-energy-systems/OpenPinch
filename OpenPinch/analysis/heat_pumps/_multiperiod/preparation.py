@@ -22,7 +22,7 @@ from ...targeting.cascade import get_process_heat_cascade
 from ..common.bundles import HPRPeriodCase
 from ..common.load_selection import resolve_hpr_target_load
 from ..common.preprocessing import construct_HPRTargetInputs
-from ..common.prices import period_heat_price
+from ..common.prices import period_heat_emission_factor, period_heat_price
 from .state import _PreparedHPRPeriodCase
 
 
@@ -108,6 +108,9 @@ def build_multiperiod_hpr_cases(
                     period_idx,
                     len(zone.period_ids or ()),
                     carbon_price=zone.config.costing.carbon_price,
+                ),
+                heat_emission_factor=period_heat_emission_factor(
+                    case["base_target"], period_idx, len(zone.period_ids or ())
                 ),
             ),
         )

@@ -39,6 +39,33 @@ def drawn_price(utilities, weights=None, carbon_price: float = 0.0) -> float | N
     return cost / drawn if drawn > 0.0 else cheapest
 
 
+def drawn_emission_factor(utilities, weights=None) -> float:
+    """The emission factor (kg CO2/kWh) of the heat ``utilities`` carry: each
+    utility's factor weighted by the duty it draws in each period, at the
+    period's weight (``weights``, equal when ``None``), as ``drawn_price``
+    weights prices; with no duty drawn, the cheapest utility's; with no
+    utility, 0."""
+    emitted = drawn = 0.0
+    cheapest = None
+    for utility in utilities or ():
+        factor = float(getattr(utility, "emission_factor", 0.0))
+        duties = np.atleast_1d(np.asarray(utility.heat_flow.value, float))
+        each = (
+            np.full(duties.size, 1.0 / duties.size)
+            if weights is None or len(weights) != duties.size
+            else np.asarray(weights, float)
+        )
+        duty = float(np.sum(np.maximum(duties, 0.0) * each))
+        emitted += factor * duty
+        drawn += duty
+        price = float(np.min(utility.price.to("$/MWh").value))
+        if cheapest is None or price < cheapest[0]:
+            cheapest = (price, factor)
+    if drawn > 0.0:
+        return emitted / drawn
+    return 0.0 if cheapest is None else cheapest[1]
+
+
 def period_heat_price(
     base_target, period_idx: int, periods: int, carbon_price: float = 0.0
 ) -> float | None:
@@ -55,4 +82,20 @@ def period_heat_price(
     )
 
 
-__all__ = ["drawn_price", "period_heat_price"]
+def period_heat_emission_factor(base_target, period_idx: int, periods: int) -> float:
+    """The emission factor (kg CO2/kWh) of the hot utility ``base_target``
+    draws in its period ``period_idx`` of ``periods``."""
+    weights = None
+    if periods > 1:
+        weights = tuple(1.0 if n == period_idx else 0.0 for n in range(periods))
+    return drawn_emission_factor(
+        getattr(base_target, "hot_utilities", None), weights=weights
+    )
+
+
+__all__ = [
+    "drawn_emission_factor",
+    "drawn_price",
+    "period_heat_emission_factor",
+    "period_heat_price",
+]
