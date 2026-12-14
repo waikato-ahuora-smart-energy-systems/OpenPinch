@@ -136,6 +136,28 @@ def test_a_priced_period_ranks_its_operations_on_their_operating_cost(monkeypatc
     assert asked["cost"](running) == pytest.approx(1000.0)
 
 
+def test_a_payback_period_operates_on_its_costs_with_its_load_fixed(monkeypatch):
+    # Its own payback fails a period that saves nothing alone; as for vapour
+    # compression the year is judged on its summed saving, and each period
+    # runs on its costs (Codex review of #765).
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+
+    from .test_hpr_component_capital import _target_inputs
+
+    asked = {}
+    monkeypatch.setattr(carnot, "operate_within", lambda **kwargs: asked.update(kwargs))
+    carnot.operate_installed_carnot(
+        CarnotMachine(condenser_duties=(100.0,), evaporator_duties=(75.0,), work=25.0),
+        objective=None,
+        initial_points=None,
+        bounds=[(0.0, 1.0)],
+        args=_target_inputs({"HPR_OBJECTIVE": "payback"}),
+    )
+
+    assert asked["args"].objective == "total_annualised_cost"
+    assert asked["args"].enforce_heating_duty
+
+
 def test_a_shared_carnot_target_is_one_installed_machine_run_in_each_period():
     # Invariants, not numbers: a small search lands differently by platform.
     from OpenPinch import PinchProblem

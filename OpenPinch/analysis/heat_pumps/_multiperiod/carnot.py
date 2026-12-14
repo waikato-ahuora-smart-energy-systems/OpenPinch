@@ -247,6 +247,12 @@ def operate_installed_carnot(
     operating cost and $/y penalty, at the service's no-heat-pump cost.
     """
     turndown = float(getattr(args, "turndown_duty", 0.0) or 0.0)
+    if getattr(args, "objective", "auto") == "payback":
+        # The capital is sunk in operation: a period runs on its costs, its
+        # load still fixed, and the year is judged on its summed saving.
+        args = args.model_copy(
+            update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
+        )
     if getattr(args, "objective", "auto") in _PRICED_OBJECTIVES:
         cost, scale = _running_cost, hpr_penalty_cost_scale(args)
     else:
