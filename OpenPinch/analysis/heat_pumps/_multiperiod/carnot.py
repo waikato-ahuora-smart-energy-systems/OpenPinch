@@ -11,6 +11,7 @@ crude preheat train (1x1).
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -108,18 +109,49 @@ def _size_count(machine: CarnotMachine) -> int:
 
 def _scaled(machine: CarnotMachine, multipliers) -> CarnotMachine:
     """``machine`` with each size times its multiplier (condenser levels,
-    evaporator levels, then the work)."""
+    evaporator levels, then the work). Its motor follows the work, and the
+    condenser and air cooler areas (the evaporator and air heater areas)
+    follow the condenser (evaporator) levels' summed duty."""
     n_cond = len(machine.condenser_duties)
     n_evap = len(machine.evaporator_duties)
-    return CarnotMachine(
-        condenser_duties=tuple(
-            duty * m for duty, m in zip(machine.condenser_duties, multipliers)
-        ),
-        evaporator_duties=tuple(
-            duty * m for duty, m in zip(machine.evaporator_duties, multipliers[n_cond:])
-        ),
-        work=machine.work * multipliers[n_cond + n_evap],
+    condensers = tuple(
+        duty * m for duty, m in zip(machine.condenser_duties, multipliers)
     )
+    evaporators = tuple(
+        duty * m for duty, m in zip(machine.evaporator_duties, multipliers[n_cond:])
+    )
+    work_multiplier = multipliers[n_cond + n_evap]
+    components = machine.components
+    if components is not None:
+        sides = (
+            _ratio(condensers, machine.condenser_duties),
+            _ratio(evaporators, machine.evaporator_duties),
+        )
+        components = MachineComponents(
+            compressors=tuple(
+                dataclasses.replace(
+                    compressor, shaft_power=compressor.shaft_power * work_multiplier
+                )
+                for compressor in components.compressors
+            ),
+            # Condenser, evaporator, air cooler, air heater.
+            exchanger_areas=tuple(
+                area * sides[index % 2]
+                for index, area in enumerate(components.exchanger_areas)
+            ),
+        )
+    return CarnotMachine(
+        condenser_duties=condensers,
+        evaporator_duties=evaporators,
+        work=machine.work * work_multiplier,
+        components=components,
+    )
+
+
+def _ratio(resized: Sequence[float], installed: Sequence[float]) -> float:
+    """A side's resized summed duty over its installed one (1 for none)."""
+    total = float(sum(installed))
+    return float(sum(resized)) / total if total > 0.0 else 1.0
 
 
 def _levels(result: HPRBackendResult, side: str) -> np.ndarray:

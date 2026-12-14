@@ -331,3 +331,29 @@ def test_a_priced_carnot_machine_installs_its_peak_motor_and_areas():
         compressors=(CompressorDuty("R134a", 0.0, 60.0),),
         exchanger_areas=(10.0, 7.0, 2.0, 1.0),
     )
+
+
+def test_a_resized_carnot_machine_scales_its_motor_and_areas_with_its_duties():
+    # The size search resizes each level and the work. Its motor follows the
+    # work, and each side's exchangers follow that side's installed duty:
+    # condenser levels 100 + 50 kW resized to 50 + 50 are 2/3 of the duty.
+    from OpenPinch.analysis.heat_pumps._multiperiod.carnot import _scaled
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    machine = CarnotMachine(
+        condenser_duties=(100.0, 50.0),
+        evaporator_duties=(90.0,),
+        work=60.0,
+        components=MachineComponents(
+            compressors=(CompressorDuty("R134a", 0.0, 60.0),),
+            exchanger_areas=(10.0, 9.0, 2.0, 3.0),
+        ),
+    )
+
+    resized = _scaled(machine, (0.5, 1.0, 0.5, 0.5)).components
+
+    assert resized.compressors[0].shaft_power == pytest.approx(30.0)
+    assert resized.exchanger_areas == pytest.approx((20.0 / 3.0, 4.5, 4.0 / 3.0, 1.5))
