@@ -326,6 +326,31 @@ def heating_allowance(args: HeatPumpTargetInputs) -> float:
     return allowance
 
 
+def annual_emissions(
+    *,
+    work: float,
+    Q_ext_heat: float,
+    Q_cooling_water: float,
+    Q_refrigeration: float,
+    args: HeatPumpTargetInputs,
+) -> Value:
+    """The CO2 (t/y) a design's utilities emit over the operating year: its
+    electricity, the hot utility it leaves (with the untargeted heating, as
+    its costs count it), its cooling water and default refrigeration, each
+    at its emission factor (kg/kWh)."""
+    heating = float(Q_ext_heat) + float(getattr(args, "untargeted_heating", 0.0))
+    kg_per_hour = (
+        max(float(work), 0.0) * float(getattr(args, "ele_emission_factor", 0.0))
+        + max(heating, 0.0) * float(getattr(args, "heat_emission_factor", 0.0))
+        + max(float(Q_cooling_water), 0.0)
+        * float(getattr(args, "cooling_water_emission_factor", 0.0))
+        + max(float(Q_refrigeration), 0.0)
+        * float(getattr(args, "refrigeration_emission_factor", 0.0))
+    )
+    hours = max(float(getattr(args, "annual_op_time", 0.0)), 0.0)
+    return Value(kg_per_hour * hours / 1000.0, "t/y")
+
+
 def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
     """The operating cost ($/y) of the process with no heat pump: its heating
     and cooling on the same cascades the designs are evaluated on, with no
@@ -874,6 +899,14 @@ def evaluate_vapour_hpr_result(
             cost_accounting.hpr_utility_annualized_capital_cost
         ),
         hpr_total_annualized_cost=cost_accounting.hpr_total_annualized_cost,
+        hpr_emissions=annual_emissions(
+            work=float(work),
+            Q_ext_heat=Q_ext_heat,
+            # Heat rejected to air ends at ambient: counted as cooling water.
+            Q_cooling_water=Q_cooling_water + Q_amb_cold,
+            Q_refrigeration=Q_refrigeration,
+            args=args,
+        ),
         feasibility_penalty=penalty,
         Q_amb_hot=Q_amb_hot,
         Q_amb_cold=Q_amb_cold,

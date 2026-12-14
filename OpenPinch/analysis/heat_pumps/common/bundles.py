@@ -355,6 +355,9 @@ class HPRBackendResult(BaseModel):
     hpr_capital_cost: Any = None
     hpr_annualized_capital_cost: Any = None
     hpr_total_annualized_cost: Any = None
+    # The CO2 the design's utilities emit, t/y (electricity, the hot utility
+    # left, cooling water and default refrigeration).
+    hpr_emissions: Any = None
     hpr_hot_utility_annualized_capital_cost: Any = None
     hpr_refrigeration_annualized_capital_cost: Any = None
     hpr_utility_annualized_capital_cost: Any = None

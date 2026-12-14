@@ -29,6 +29,47 @@ def test_the_hot_utilitys_emission_factor_is_weighted_by_its_duty():
     assert drawn_emission_factor(utilities) == pytest.approx(0.15)
 
 
+def test_a_vapour_result_reports_its_emissions_in_tonnes_a_year():
+    # 40 kW of electricity at 0.4, 100 kW of hot utility at 0.2 and 100 kW
+    # rejected to air, charged as cooling water, at 0.01 kg/kWh, for 8300 h:
+    # (16 + 20 + 1) kg/h x 8300 h = 307.1 t/y.
+    import numpy as np
+
+    from OpenPinch.analysis.heat_pumps.common import shared as hp_shared
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
+    from OpenPinch.domain.stream_collection import StreamCollection
+
+    from .helpers import _base_args
+
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, -100.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([100.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        ele_emission_factor=0.4,
+        heat_emission_factor=0.2,
+        cooling_water_emission_factor=0.01,
+        refrigeration_emission_factor=0.3,
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.hpr_emissions.to("t/y").value == pytest.approx(307.1)
+
+
 def test_target_inputs_carry_every_utilitys_emission_factor():
     import numpy as np
 
