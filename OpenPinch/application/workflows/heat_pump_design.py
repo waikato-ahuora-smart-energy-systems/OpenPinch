@@ -17,6 +17,10 @@ from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
     network_with_heat_pumps,
 )
+from ...analysis.heat_exchanger_networks.reporting.ranking import (
+    HEAT_PUMP_OBJECTIVE,
+    RANKED_AFTER_HEAT_PUMPS,
+)
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
@@ -570,7 +574,19 @@ def design_with_heat_pump(
             UserWarning,
             stacklevel=2,
         )
-    return heat_pump_design_view(problem, plain, runs, max_exchangers=max_exchangers)
+    # The objective and budget the heat pump was targeted on: its own
+    # options', else the problem's.
+    hpr = problem._require_prepared_root_zone().config.hpr
+    asked = dict(request.get("options") or {})
+    return heat_pump_design_view(
+        problem,
+        plain,
+        runs,
+        max_exchangers=max_exchangers,
+        objective=asked.get("HPR_OBJECTIVE", hpr.objective),
+        capital_budget=asked.get("HPR_CAPITAL_BUDGET", hpr.capital_budget),
+        refrigeration=request.get("duty") == "refrigeration",
+    )
 
 
 HEAT_PUMP_TRIM = 1e-4
@@ -725,7 +741,51 @@ def _most_exchangers(network, keys: set[str]) -> int:
     return max(counts.values(), default=0)
 
 
-def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = None):
+# HPR_OBJECTIVE values a design ranks its heat pump networks on; "auto" and
+# "total_annualised_cost" rank every network on its total annual cost.
+_NETWORK_OBJECTIVES = frozenset({"payback", "operating_cost", "least_work"})
+# The unit of each one's network value.
+_NETWORK_OBJECTIVE_UNITS = {
+    "payback": "y",
+    "operating_cost": "$/(kW y)",
+    "least_work": "kW/kW",
+}
+
+
+def network_objective(
+    objective: str,
+    network,
+    record,
+    *,
+    baseline_operating: float,
+    refrigeration: bool = False,
+) -> float:
+    """A heat pump network's value on ``objective`` (Q2 of the adoption
+    work plan): under "payback" the machine's record capital over the
+    network's annual saving on its operating cost (``utility_cost``, the
+    machine's electricity included) against ``baseline_operating``, the
+    network without a heat pump; under "operating_cost" that operating cost
+    over the machine's duty (its condenser's, a refrigerator's
+    evaporator's); under "least_work" its work over that duty."""
+    operating = float(network.utility_cost)
+    duty = float(record.evaporator_duty if refrigeration else record.condenser_duty)
+    if objective == "operating_cost":
+        return operating / duty
+    if objective == "least_work":
+        return float(record.work) / duty
+    return float(record.capital_cost) / (float(baseline_operating) - operating)
+
+
+def heat_pump_design_view(
+    problem,
+    plain,
+    runs,
+    *,
+    max_exchangers: int | None = None,
+    objective: str = "auto",
+    capital_budget: float | None = None,
+    refrigeration: bool = False,
+):
     """One view ranking the designs without the heat pump and with it.
 
     ``plain`` is the problem's design without a heat pump and ``runs`` pairs
@@ -746,8 +806,34 @@ def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = 
 
     result = plain.result
     ranked = list(ranked_networks(result))
-    kept = dropped = 0
+    plain_count = len(ranked)
+    # Under payback, operating cost or least work, a heat pump network ranks
+    # on that value against the cheapest network to run without one.
+    on_objective = objective in _NETWORK_OBJECTIVES
+    baseline = min(
+        (
+            float(outcome.network.utility_cost)
+            for outcome in ranked
+            if outcome.network.utility_cost is not None
+        ),
+        default=float("inf"),
+    )
+    kept = dropped = unsaving = 0
     for run, view in runs:
+        if capital_budget is not None and float(run.record.capital_cost) > float(
+            capital_budget
+        ):
+            # Over HPR_CAPITAL_BUDGET under any objective (decision 3 of
+            # 2026-12-15): none of its networks is designed.
+            warnings.warn(
+                f"Heat pump {run.record.machine} costs "
+                f"{float(run.record.capital_cost):,.0f} $, over the capital "
+                f"budget of {float(capital_budget):,.0f} $ "
+                "(HPR_CAPITAL_BUDGET); its networks are left out.",
+                UserWarning,
+                stacklevel=2,
+            )
+            continue
         capped = capped_heat_pump_streams(run.case)
         for outcome in ranked_networks(view.result):
             if (
@@ -756,8 +842,32 @@ def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = 
             ):
                 dropped += 1
                 continue
-            kept += 1
             network = network_with_heat_pumps(outcome.network, (run.record,))
+            if on_objective and float(network.utility_cost) >= baseline:
+                # It saves nothing to run: it does not compete (row 3, asked
+                # 2026-12-15).
+                unsaving += 1
+                continue
+            kept += 1
+            if on_objective:
+                network = network.model_copy(
+                    update={
+                        "summary_metrics": dict(network.summary_metrics)
+                        | {
+                            HEAT_PUMP_OBJECTIVE: network_objective(
+                                objective,
+                                network,
+                                run.record,
+                                baseline_operating=baseline,
+                                refrigeration=refrigeration,
+                            ),
+                            "heat_pump_objective_name": objective,
+                            "heat_pump_objective_unit": _NETWORK_OBJECTIVE_UNITS[
+                                objective
+                            ],
+                        }
+                    }
+                )
             ranked.append(
                 outcome.model_copy(
                     update={
@@ -766,6 +876,31 @@ def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = 
                     }
                 )
             )
+    if unsaving:
+        warnings.warn(
+            f"{unsaving} heat pump network(s) cost no less to run than the "
+            "cheapest network without a heat pump, so they do not save and are "
+            f"left out of the ranking on HPR_OBJECTIVE '{objective}'; {kept} "
+            "are ranked.",
+            UserWarning,
+            stacklevel=2,
+        )
+    if on_objective and len(ranked) > plain_count:
+        # A network without a heat pump has no value on the objective: it
+        # ranks after every heat pump network, on its own cost.
+        ranked[:plain_count] = [
+            outcome.model_copy(
+                update={
+                    "network": outcome.network.model_copy(
+                        update={
+                            "summary_metrics": dict(outcome.network.summary_metrics)
+                            | {RANKED_AFTER_HEAT_PUMPS: True}
+                        }
+                    )
+                }
+            )
+            for outcome in ranked[:plain_count]
+        ]
     if dropped:
         warnings.warn(
             f"{dropped} heat pump network(s) put more than {max_exchangers} "

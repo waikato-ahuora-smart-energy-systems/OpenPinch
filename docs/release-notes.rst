@@ -140,6 +140,18 @@ Heat pumps and refrigeration
   ``"auto"`` and ``"operating_cost"`` it keeps ``heat_pump_cost`` per kW.
   A retrofit's Carnot machine follows the same rule. Vapour compression
   network designs and their costs change.
+- A heat exchanger network design with a heat pump (HEN and site) now ranks
+  its heat pump variants on ``HPR_OBJECTIVE``, the heat pump's own
+  option or else the problem's. ``"auto"`` and ``"total_annualised_cost"``
+  rank every network on its total annual cost, as before. Under
+  ``"payback"`` a heat pump network ranks on its machine's capital over its
+  operating-cost saving against the cheapest network without a heat pump.
+  Under ``"operating_cost"`` it ranks on its operating cost over the
+  machine's duty, and under ``"least_work"`` on the machine's work over
+  that duty. Those networks rank ahead of the ones without a heat pump; one
+  that saves nothing to run is left out with a warning. Its summary metrics
+  name the objective, its value and its unit. A heat pump over
+  ``HPR_CAPITAL_BUDGET`` is left out under every objective, with a warning.
 - A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
   meet says why. Its message names the most any design served ("the most
   served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that
