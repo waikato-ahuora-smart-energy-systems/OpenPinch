@@ -280,8 +280,8 @@ def as_piped_heat_pump(
     With several periods the machine is designed once for the coolers and
     heaters of every period (``as_piped_period_profiles``), each period's
     load its own heaters', weighted by the period's share of the year; its
-    ``period_outputs`` hold each period's streams and work. The prices are
-    the first period's."""
+    ``period_outputs`` hold each period's streams and work. Each period is
+    priced at its own network prices (``_network_prices`` in that period)."""
 
     if approach is not None:
         # The retrofit holds every match to the approach in place of the
@@ -298,13 +298,17 @@ def as_piped_heat_pump(
                 period: float(problem.master_zone.weights[index])
                 for period, index in problem.period_ids.items()
             },
-            config=_target_config(
-                problem,
-                _network_prices(problem, network),
-                load_fraction,
-                cycle,
-                approach,
-            ),
+            # Each period sized at its own network prices (adoption row 7).
+            config={
+                period: _target_config(
+                    problem,
+                    _network_prices(problem, network, int(index)),
+                    load_fraction,
+                    cycle,
+                    approach,
+                )
+                for period, index in problem.period_ids.items()
+            },
             args=args,
         )
     profile = as_piped_profiles(problem, network, dt_cont_multiplier=dt_cont_multiplier)

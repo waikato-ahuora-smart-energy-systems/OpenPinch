@@ -101,6 +101,48 @@ def test_a_networks_prices_in_a_period_are_that_periods(monkeypatch):
     assert prices["hot_utility_price"] == pytest.approx(100.0)
 
 
+def test_a_shared_as_piped_heat_pump_is_sized_at_each_periods_prices(monkeypatch):
+    # The heaters draw steam at 10 $/kW/y in the first period and 20 in the
+    # second, against electricity at 100: heat ratios of 0.1 and 0.2. The
+    # shared design took the first period's in both.
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
+        heat_pump_targets,
+    )
+    from OpenPinch.domain.configuration import Configuration
+
+    asked = {}
+    monkeypatch.setattr(
+        heat_pump_targets,
+        "compute_shared_profile_heat_pump_target",
+        lambda **kwargs: asked.update(kwargs),
+    )
+    monkeypatch.setattr(
+        heat_pump_targets, "as_piped_period_profiles", lambda *a, **k: {}
+    )
+    monkeypatch.setattr(
+        heat_pump_targets,
+        "_network_prices",
+        lambda problem, network, period=0: {
+            "hot_utility_price": 10.0 * (period + 1),
+            "cold_utility_price": 5.0,
+            "cold_emission_factor": 0.0,
+            "electricity_price": 100.0,
+        },
+    )
+    problem = SimpleNamespace(
+        period_ids={"a": 0, "b": 1},
+        master_zone=SimpleNamespace(config=Configuration(), weights=[0.5, 0.5]),
+    )
+
+    heat_pump_targets.as_piped_heat_pump(problem, SimpleNamespace(exchangers=[]))
+
+    ratios = {
+        period: config.costing.hpr_price_ratio_heat_to_ele
+        for period, config in asked["config"].items()
+    }
+    assert ratios == pytest.approx({"a": 0.1, "b": 0.2})
+
+
 def test_a_shared_profile_target_prices_each_period_at_its_own_configuration(
     monkeypatch,
 ):
