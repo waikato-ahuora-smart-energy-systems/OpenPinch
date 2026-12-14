@@ -38,6 +38,7 @@ def test_the_condenser_reject_stays_on_the_cold_utility() -> None:
         dt_phase_change=0.01,
         dt_cont=5.0,
         period_idx=0,
+        costing=problem.master_zone.config.costing,
     )
 
     assert summary["hot_utility_target"] == pytest.approx(base.hot_utility_target)

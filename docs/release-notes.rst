@@ -132,6 +132,10 @@ Heat pumps and refrigeration
   can change where the periods' targeted duties differ; single-period
   targets do not. A year in which every period idles is no longer taken
   for a heat pump.
+- An ORC target's ``utility_cost`` prices its residual utilities' carbon, as
+  a direct integration target's does: it summed their prices alone. The
+  target now also reports those utilities' ``utility_emissions``. With no
+  carbon price the cost is unchanged.
 - A retrofit's heat pump targets and a heat pump design case price their
   cooling with its carbon counted once. The cooling price ratio they gave
   the target already had carbon in, and the target priced carbon on it
