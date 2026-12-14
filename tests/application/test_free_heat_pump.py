@@ -416,6 +416,38 @@ def test_the_loop_grows_the_machine_no_further_than_its_capital_budget(monkeypat
     assert boxes[0][1] == pytest.approx(1.1, rel=1e-3)
 
 
+def test_a_machine_over_its_budget_at_its_smallest_is_held_there(monkeypatch):
+    # At half its capital the budget is below the smallest size the loop
+    # may move to (three quarters): the box closes there rather than
+    # inverting; the design then leaves the machine out if it is still over.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    boxes = []
+
+    def free_point(problem, topology, **kwargs):
+        boxes.append(kwargs["condenser"][2])
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    run = _half_load_run()
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+        capital_budget=0.5 * run.record.capital_cost,
+    )
+
+    assert boxes[0] == pytest.approx((0.75, 0.75))
+
+
 def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
     # The case already holds another machine's condenser and evaporator:
     # the loop frees the streams of the machine it was asked about (Codex

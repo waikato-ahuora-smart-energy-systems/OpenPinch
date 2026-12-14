@@ -201,6 +201,9 @@ def free_heat_pump(
             # Never over HPR_CAPITAL_BUDGET (decision 3 of 2026-12-15): the
             # record's capital scales with the condenser's size.
             upper = min(upper, float(capital_budget) / float(record.capital_cost))
+            # Below its smallest size the box closes there; the design leaves
+            # out a machine still over the budget.
+            upper = max(upper, 1.0 - size_range)
         # The evaporator follows the condenser less the work, whose share
         # of the heat moves with the temperatures as the local model says.
         spread = max(
