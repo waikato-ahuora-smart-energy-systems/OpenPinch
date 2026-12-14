@@ -68,3 +68,41 @@ def test_a_sides_emission_factor_in_a_period_is_its_accounted_one_then():
     assert _utility_factor(problem, arrays, network, "cold", period=1) == (
         pytest.approx(0.2)
     )
+
+
+def test_a_shared_profile_target_prices_each_period_at_its_own_configuration(
+    monkeypatch,
+):
+    # Q7: per-period price inputs for the retrofit's network prices. Heat
+    # at 0.4 of electricity in one period and 0.9 in the other.
+    import numpy as np
+
+    from OpenPinch.analysis.heat_pumps import service
+    from OpenPinch.domain.configuration import Configuration
+
+    asked = {}
+    monkeypatch.setattr(
+        service,
+        "get_multiperiod_hpr_targets",
+        lambda *, period_cases, **_kwargs: asked.update(
+            {case.period_id: case.solver_case.args for case in period_cases}
+        ),
+    )
+    profile = (
+        np.array([120.0, 80.0, 40.0]),
+        np.array([0.0, -50.0, -100.0]),
+        np.array([100.0, 50.0, 0.0]),
+    )
+
+    def priced(ratio):
+        return Configuration(options={"COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": ratio})
+
+    service.compute_shared_profile_heat_pump_target(
+        profiles={"a": profile, "b": profile},
+        period_ids={"a": 0, "b": 1},
+        weights={"a": 0.5, "b": 0.5},
+        config={"a": priced(0.4), "b": priced(0.9)},
+    )
+
+    assert asked["a"].heat_to_power_ratio == pytest.approx(0.4)
+    assert asked["b"].heat_to_power_ratio == pytest.approx(0.9)

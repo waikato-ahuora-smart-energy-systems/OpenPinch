@@ -160,11 +160,12 @@ def compute_shared_profile_heat_pump_target(
     profiles: Mapping[str, tuple[np.ndarray, np.ndarray, np.ndarray]],
     period_ids: Mapping[str, int],
     weights: Mapping[str, float],
-    config: Configuration,
+    config: Configuration | Mapping[str, Configuration],
     args: dict | None = None,
 ) -> HeatPumpTargetOutputs | None:
     """``compute_profile_heat_pump_target`` designed once for several
-    periods, each with its own ``profiles`` (by period id).
+    periods, each with its own ``profiles`` (by period id) and, where
+    ``config`` maps period ids to configurations, its own configuration.
 
     The profiles lie on one temperature grid. Each period's load is its
     sink's, capped by ``config``'s HPR load in that period, and counts by
@@ -177,11 +178,14 @@ def compute_shared_profile_heat_pump_target(
     idle = 0.0
     for period_id, (T_vals, H_hot, H_cold) in profiles.items():
         index = int(period_ids[period_id])
+        # One configuration for every period, or each period its own (a
+        # retrofit's network prices, period by period; adoption row 7).
+        period_config = config[period_id] if isinstance(config, Mapping) else config
         load = resolve_hpr_target_load(
             H_net_cold=H_cold,
             H_net_hot=H_hot,
             is_heat_pumping=True,
-            config=config,
+            config=period_config,
             period_id=period_id,
             period_idx=index,
         )
@@ -200,7 +204,7 @@ def compute_shared_profile_heat_pump_target(
                 H_hot=np.abs(H_hot) * -1,
                 H_cold=np.abs(H_cold),
                 is_heat_pumping=True,
-                config=config,
+                config=period_config,
                 period_idx=index,
                 search_budget=hpr_search_budget(args),
             ),
