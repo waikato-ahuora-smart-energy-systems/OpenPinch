@@ -253,6 +253,9 @@ def design_and_operate_carnot(
         for point, case in zip(points, cases, strict=True)
     ]
     idle = [_idle(f_obj, point, case.args) for case, point in zip(cases, off)]
+    # The year is its cost over its targeted duty, not an average of each
+    # period's per-kW ratio (decided 2026-12-14).
+    duties = [float(case.args.Q_hpr_target) for case in cases]
 
     def year(machine: CarnotMachine, trial: bool = False):
         """Every period run on ``machine``, each only where that costs less
@@ -273,7 +276,7 @@ def design_and_operate_carnot(
             for index, (case, operation) in enumerate(zip(cases, operated, strict=True))
         }
         weighted, objective = aggregate_hpr_period_results(
-            outputs, weights, idle_weight=args.idle_period_weight
+            outputs, weights, idle_weight=args.idle_period_weight, duties=duties
         )
         return operated, outputs, weighted, objective
 
@@ -300,6 +303,7 @@ def design_and_operate_carnot(
         {str(case.period_id): idle[index] for index, case in enumerate(cases)},
         weights,
         idle_weight=args.idle_period_weight,
+        duties=duties,
     )
     if objective >= without:
         # The year costs no less with the machine than without one.

@@ -329,6 +329,13 @@ problem period set. A successful shared result exposes ``design_vector``,
 through ``hpr_details``. Verify the exact period set, aligned weights, finite
 design and objective values, and successful output for every period.
 
+A shared Carnot objective is the year's cost over its targeted duty: each
+period's objective, per kW of its targeted duty, times that duty, summed at
+the period weights and divided by the weighted targeted duty. It is not an
+average of the periods' per-kW objectives, which would count a low-duty
+period's kilowatts more than a high-duty period's. Periods with no load
+target nothing, so they change neither the cost nor the duty.
+
 Use a fresh ``PinchProblem`` for each technology comparison. Shared-design
 Carnot heat pumping, Carnot refrigeration, CoolProp heat pumping, CoolProp
 refrigeration, and CoolProp VC+MVR are separate optimizations rather than one

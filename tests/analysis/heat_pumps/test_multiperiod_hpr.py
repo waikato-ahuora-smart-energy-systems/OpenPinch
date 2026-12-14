@@ -1018,7 +1018,51 @@ def test_an_idle_periods_weight_counts_in_the_weighted_operation():
     assert with_idle.obj == pytest.approx(625.0)
 
 
-def test_an_idle_periods_weight_counts_without_a_cost_breakdown():
+def test_a_shared_vectors_per_kw_year_is_its_cost_over_its_targeted_duty():
+    # Decided 2026-12-14: the year is its cost (each period's per-kW ratio
+    # times its duty) over its targeted duty. Idle periods target nothing, so
+    # they add to neither. (0.2 x 100 + 0.8 x 10) / (100 + 10).
+    def objective(x, args, debug=False):
+        return HPRBackendResult(
+            obj={0: 0.2, 1: 0.8}[args.period_idx],
+            utility_tot=1.0,
+            w_net=1.0,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+        )
+
+    args = MultiPeriodHPRTargetInputs(
+        period_cases=[
+            HPRPeriodCase(
+                period_id=f"p{idx}",
+                period_idx=idx,
+                weight=1.0,
+                args=_input_args(period_idx=idx, Q_hpr_target=duty),
+            )
+            for idx, duty in ((0, 100.0), (1, 10.0))
+        ],
+        selected_period_id="p0",
+        selected_period_idx=0,
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        max_multi_start=1,
+        bb_minimiser="rbf_surrogate",
+        idle_period_weight=2.0,
+    )
+
+    result = hp_aggregation.evaluate_multiperiod_candidate(
+        np.array([1.0]), args, period_objective=objective
+    )
+
+    assert result.obj == pytest.approx(28.0 / 110.0)
+
+
+def test_an_idle_periods_weight_leaves_a_per_kw_year_unchanged():
+    # A per-kW year is its cost over its targeted duty (decided 2026-12-14).
+    # Idle periods target nothing, so they no longer dilute it; it was
+    # (1 x 10 + 3 x 20) / (1 + 3 + 4) = 8.75, counting idle kilowatts that
+    # are not there.
     def objective(x, args, debug=False):
         return HPRBackendResult(
             obj=10.0 + 10.0 * args.period_idx,
@@ -1036,8 +1080,8 @@ def test_an_idle_periods_weight_counts_without_a_cost_breakdown():
         period_objective=objective,
     )
 
-    # (1 x 10 + 3 x 20) / (1 + 3 + 4)
-    assert result.obj == pytest.approx(8.75)
+    # Both periods target the same duty: (1 x 10 + 3 x 20) / (1 + 3).
+    assert result.obj == pytest.approx(17.5)
 
 
 def test_shared_design_is_given_the_weight_of_periods_without_load(monkeypatch):
