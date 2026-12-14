@@ -201,6 +201,21 @@ def test_weighted_average_output_uses_peak_hpr_capital_and_weighted_operation():
     assert target.Qh.value == pytest.approx(15.0)
 
 
+def test_weighted_average_output_weights_heat_pump_emissions_over_the_year():
+    # 100 and 300 t/y at weights 3 and 1: 150 t/y over the year.
+    def period(period_id, emissions):
+        target = _target(period_id=period_id).model_copy(
+            update={"hpr_emissions": Value(emissions, "t/y")}
+        )
+        return TargetOutput(name="Site", period_id=period_id, targets=[target])
+
+    output = weighted_average_output(
+        [period("base", 100.0), period("peak", 300.0)], [3.0, 1.0]
+    )
+
+    assert getattr(output.targets[0], "hpr_emissions", None) == Value(150.0, "t/y")
+
+
 def test_weighted_average_output_sizes_each_utility_for_its_own_peak():
     def costed(period_id, hot_capital, refrigeration_capital):
         return _target(period_id=period_id, qh=10.0).model_copy(
