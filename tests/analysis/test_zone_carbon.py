@@ -171,6 +171,18 @@ def test_a_direct_target_reports_its_utilities_emissions():
     assert reported == pytest.approx(1245.0, rel=1e-6)
 
 
+def test_a_direct_targets_results_row_reports_its_emissions():
+    problem = _basic()
+    problem.target.direct_heat_integration()
+
+    reported = [
+        getattr(row, "utility_emissions", None) for row in problem.results.targets
+    ]
+    assert [None if r is None else r.to("t/y").value for r in reported] == [
+        pytest.approx(1245.0, rel=1e-6)
+    ]
+
+
 def test_an_area_targets_total_cost_prices_its_carbon():
     # 15 $/h of carbon over the operating year.
     def total(problem):

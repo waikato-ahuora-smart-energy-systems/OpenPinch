@@ -73,6 +73,10 @@ class TargetResults(BaseModel):
     utility_cost: ReportValue | None = report_field(
         "utility_cost", "weighted_mean", None, representation="quantity"
     )
+    # The CO2 its utilities emit over the operating year, t/y.
+    utility_emissions: ReportValue | None = report_field(
+        "utility_emissions", "weighted_mean", None, representation="quantity"
+    )
     row_type: Optional[str] = report_field(
         "row_type", "consensus", None, representation="structured"
     )
