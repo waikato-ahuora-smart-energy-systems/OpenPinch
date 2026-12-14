@@ -77,6 +77,13 @@ Heat pumps and refrigeration
   heat priced at the ambient price is accounted at that sink's factor, as
   it leaves through it. Every target reports ``utility_emissions``, its
   utilities' CO2 in t/y, in its results and the multi-period summary.
+- Heat exchanger network synthesis ranks and costs networks at effective
+  utility prices: the solver arrays (and each segment of a segmented
+  utility), a heaters- or coolers-only network, a network heat pump's
+  electricity, and a retrofit's electricity and machine all carry the
+  carbon price. With the carbon price at 0 every solver model is
+  unchanged. The steam letdown price (``HENS_SITE_LETDOWN_PRICE``) stays a
+  price, as letdown emits nothing itself.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a
