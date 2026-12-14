@@ -516,26 +516,30 @@ def _utility_price(
     return float(sum(float(costs[u]) * share for u, share in shares.items()))
 
 
-def _utility_factors(problem, arrays, side: str) -> list[float]:
+def _utility_factors(problem, arrays, side: str, period: int = 0) -> list[float]:
     """The emission factor (kg/kWh) of each of a side's utilities on the
-    solver arrays' axis, in the first period, as its price accounts it."""
+    solver arrays' axis, in ``period`` (an index), as its price accounts
+    it."""
 
     zone = problem.master_zone
     streams = dict(
         (zone.hot_utilities if side == "hot" else zone.cold_utilities).items()
     )
     return [
-        accounted_emission_factor(streams[key], 0)
+        accounted_emission_factor(streams[key], period)
         for key in arrays.utility_identities[f"{side}_utilities"]
     ]
 
 
-def _utility_factor(problem, arrays, network: HeatExchangerNetwork, side: str) -> float:
-    """A side's emission factor (kg/kWh): its utilities' at their shares
-    (``_utility_shares``), as ``_utility_price`` weights their prices."""
+def _utility_factor(
+    problem, arrays, network: HeatExchangerNetwork, side: str, period: int = 0
+) -> float:
+    """A side's emission factor (kg/kWh) in ``period`` (an index): its
+    utilities' then at their shares (``_utility_shares``), as
+    ``_utility_price`` weights their prices."""
 
-    factors = _utility_factors(problem, arrays, side)
-    shares = _utility_shares(arrays, network, side)
+    factors = _utility_factors(problem, arrays, side, period)
+    shares = _utility_shares(arrays, network, side, period)
     return float(sum(factors[u] * share for u, share in shares.items()))
 
 
