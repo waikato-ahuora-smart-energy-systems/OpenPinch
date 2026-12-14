@@ -712,6 +712,33 @@ def test_a_vapour_design_over_its_capital_budget_is_penalised(monkeypatch):
     assert result.feasibility_penalty > 0.0
 
 
+def test_the_no_heat_pump_baseline_prices_the_process_utilities_alone():
+    # Payback's saving is measured against the operating cost with no heat
+    # pump: here 100 kW of hot utility and 100 kW to cooling water.
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, -100.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([100.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        cooling_water_to_power_ratio=0.5,
+    )
+    expected = hp_shared.calc_simulated_hpr_annualized_costs(
+        work=0.0,
+        Q_ext_heat=100.0,
+        Q_cooling_water=100.0,
+        Q_refrigeration=0.0,
+        machine_capital=[],
+        penalty_weight=0.0,
+        args=args,
+    ).hpr_operating_cost
+
+    baseline = hp_shared.no_heat_pump_operating_cost(args)
+
+    assert baseline.to("$/y").value == pytest.approx(expected.to("$/y").value)
+
+
 def test_vapour_evaluator_penalises_hpr_self_match_without_one_point_cascade():
     args = _base_args(
         T_hot=np.array([100.0, 50.0]),

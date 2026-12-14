@@ -325,6 +325,39 @@ def heating_allowance(args: HeatPumpTargetInputs) -> float:
     return allowance
 
 
+def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
+    """The operating cost ($/y) of the process with no heat pump: its heating
+    and cooling on the same cascades the designs are evaluated on, with no
+    machine streams, priced as a design's operating cost is. Payback's saving
+    is measured against it."""
+    cond = _cascade_air_duties(
+        StreamCollection(),
+        args.bckgrd_cold_streams,
+        args,
+        _process_air_source_temperature(args),
+        _ambient_sink_temperature(args),
+        T_background=args.T_cold,
+    )
+    evap = _cascade_air_duties(
+        args.bckgrd_hot_streams,
+        StreamCollection(),
+        args,
+        _ambient_source_temperature(args),
+        _process_air_sink_temperature(args),
+        _cooling_water_sink_temperature(args),
+        T_background=args.T_hot,
+    )
+    return calc_simulated_hpr_annualized_costs(
+        work=0.0,
+        Q_ext_heat=cond.Q_ext_top,
+        Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+        Q_refrigeration=evap.Q_ext_bottom,
+        machine_capital=[],
+        penalty_weight=0.0,
+        args=args,
+    ).hpr_operating_cost
+
+
 def _air_to_air(cond: CascadeWithAir, evap: CascadeWithAir) -> float:
     """Heat a machine draws from air and rejects to air.
 
