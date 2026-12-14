@@ -120,6 +120,42 @@ def test_a_target_prices_the_heat_it_displaces_with_its_carbon(monkeypatch):
     assert seen[1] - seen[0] == pytest.approx(0.1)
 
 
+def test_a_shared_design_prices_the_heat_it_displaces_with_its_carbon(monkeypatch):
+    import json
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.heat_pumps import service
+
+    class Stop(Exception):
+        pass
+
+    seen = []
+
+    def capture(*, period_cases, **_kwargs):
+        seen.append(
+            [case.solver_case.args.heat_to_power_ratio for case in period_cases]
+        )
+        raise Stop
+
+    monkeypatch.setattr(service, "get_multiperiod_hpr_targets", capture)
+    case = "OpenPinch/tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    for carbon in (0.0, 50.0):
+        with open(case) as handle:
+            data = json.load(handle)
+        for utility in data["utilities"]:
+            utility["emission_factor"] = 0.2
+        with pytest.raises(Stop):
+            PinchProblem(data).target.carnot_heat_pump(
+                period_id="base",
+                options={
+                    "COSTING_CARBON_PRICE": carbon,
+                    "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+                },
+            )
+
+    assert seen[1][0] - seen[0][0] == pytest.approx(0.1)
+
+
 def test_default_refrigeration_is_priced_with_its_own_carbon():
     # Its electricity per kW removed, at 100 $/MWh, plus 50 x 0.3 $/MWh, over
     # electricity's 120 $/MWh.
