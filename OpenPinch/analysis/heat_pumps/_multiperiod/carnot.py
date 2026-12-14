@@ -422,7 +422,16 @@ def design_and_operate_carnot(
     tried = {}
 
     def resized_year(multipliers):
-        tried[multipliers] = year(_scaled(peak, multipliers), trial=True)
+        resized = _scaled(peak, multipliers)
+        if (
+            capital_budget is not None
+            and resized.components is not None
+            and installed_capital(resized.components)
+            > float(capital_budget) * (1.0 + 1e-6)
+        ):
+            # The search may grow sizes past the budget (Codex review of #764).
+            return float("inf")
+        tried[multipliers] = year(resized, trial=True)
         return tried[multipliers][3]
 
     budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)

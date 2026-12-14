@@ -576,3 +576,29 @@ def test_a_shared_carnot_machine_is_scaled_down_within_its_capital_budget(
     capital = float(result.weighted_output.hpr_capital_cost.to("$").value)
     assert capital <= budget
     assert capital == pytest.approx(budget, rel=1e-6)
+
+
+def test_the_size_search_keeps_a_shared_carnot_machine_within_its_budget(
+    monkeypatch,
+):
+    # The size search may grow sizes past the budget (Codex review of #764):
+    # a resized machine over it is no year.
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+
+    def grow(cost, count, *, start_cost, budget):
+        multipliers = (1.5,) * count
+        return multipliers, cost(multipliers)
+
+    monkeypatch.setattr(carnot, "search_sizes", grow)
+    budget = 0.5 * _installed_capital()
+
+    result = _two_period_priced_year(
+        monkeypatch,
+        {
+            "HPR_OBJECTIVE": "total_annualised_cost",
+            "HPR_CAPITAL_BUDGET": budget,
+            "HPR_SIZE_SEARCH_EVALUATIONS": 4,
+        },
+    )
+
+    assert float(result.weighted_output.hpr_capital_cost.to("$").value) <= budget
