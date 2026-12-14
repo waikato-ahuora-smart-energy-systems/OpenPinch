@@ -70,9 +70,12 @@ def operate_installed_machine(
             return float(result.obj)
         if result.hpr_operating_cost is None:
             return None
-        return float(result.hpr_operating_cost.to("$/y").value) + float(
-            result.feasibility_penalty
-        )
+        penalty = float(result.feasibility_penalty)
+        if getattr(args, "objective", "auto") == "payback":
+            # Its penalty is in years at the service life: back to $/y at the
+            # no-heat-pump cost of the service.
+            penalty *= hpr_penalty_cost_scale(args) / float(args.serv_life)
+        return float(result.hpr_operating_cost.to("$/y").value) + penalty
 
     return operate_within(
         objective=objective,
