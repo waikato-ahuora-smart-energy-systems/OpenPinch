@@ -209,3 +209,63 @@ def test_a_period_runs_the_machine_only_where_it_costs_less_than_idling(
 
     assert (chosen is operated) is runs
     assert (chosen is idle) is not runs
+
+
+def test_a_shared_carnot_year_is_its_cost_over_its_targeted_duty(monkeypatch):
+    # Decided 2026-12-14: the year sums each period's cost (its per-kW ratio
+    # times its duty); an average of the ratios let the 10 kW period's
+    # kilowatts count ten times the 100 kW period's.
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+    import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
+    from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
+    from OpenPinch.analysis.heat_pumps.common.bundles import (
+        HPRPeriodCase,
+        MultiPeriodHPRTargetInputs,
+    )
+    from OpenPinch.domain.configuration import Configuration
+
+    def args_for(duty):
+        return hp_pre.construct_HPRTargetInputs(
+            Q_hpr_target=duty,
+            T_vals=np.array([120.0, 80.0, 40.0]),
+            H_hot=np.array([0.0, -50.0, -100.0]),
+            H_cold=np.array([100.0, 50.0, 0.0]),
+            config=Configuration(options={"HPR_N_COND": 1, "HPR_N_EVAP": 1}),
+        )
+
+    def running(duty, obj):
+        return _period([duty], [0.75 * duty], 0.25 * duty).with_updates(obj=obj)
+
+    operated = {100.0: 0.2, 10.0: 0.8}
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, args: (np.array([1.0]), running(args.Q_hpr_target, 0.5)),
+    )
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: running(0.0, 1.0))
+    monkeypatch.setattr(
+        carnot,
+        "operate_installed_carnot",
+        lambda _machine, **kwargs: running(
+            kwargs["args"].Q_hpr_target, operated[kwargs["args"].Q_hpr_target]
+        ),
+    )
+    cases = [
+        HPRPeriodCase(period_id=name, period_idx=idx, weight=0.5, args=args_for(duty))
+        for idx, (name, duty) in enumerate([("big", 100.0), ("small", 10.0)])
+    ]
+    args = MultiPeriodHPRTargetInputs(
+        search_budget=cases[0].args.search_budget,
+        period_cases=cases,
+        selected_period_id="big",
+        selected_period_idx=0,
+        hpr_type=cases[0].args.hpr_type,
+        max_multi_start=1,
+        bb_minimiser=cases[0].args.bb_minimiser,
+    )
+
+    result = carnot.design_and_operate_carnot(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
