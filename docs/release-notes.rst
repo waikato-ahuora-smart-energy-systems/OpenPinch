@@ -145,6 +145,10 @@ Heat pumps and refrigeration
   them) rather than ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``. With no
   carbon price the costs are unchanged. With free electricity the cooling
   ratio is left as configured.
+- A heat pump design case prices each utility it draws at the emission
+  factor its duty is accounted at, period by period: a cold utility that
+  rejects through the ambient sink emits as that sink, as the networks the
+  design ranks cost it. It used the utility's own factor.
 
 0.11.1 (2026-12-13)
 -------------------

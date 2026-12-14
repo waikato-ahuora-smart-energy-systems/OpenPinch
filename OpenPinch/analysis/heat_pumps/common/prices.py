@@ -11,17 +11,21 @@ def drawn_price(utilities, weights=None, carbon_price: float = 0.0) -> float | N
     (``weights``, equal when ``None``), over every utility and period; with
     no duty drawn, the cheapest in the periods ``weights`` selects; with no
     utility, ``None``. Each price is the utility's effective price, its
-    carbon (``carbon_price`` times its emission factor) priced in."""
+    carbon (``carbon_price`` times its emission factor, one value or one per
+    period) priced in."""
     cost = drawn = 0.0
     cheapest = None
     for utility in utilities or ():
         prices = np.atleast_1d(np.asarray(utility.price.to("$/MWh").value, float))
-        carbon = float(carbon_price) * float(getattr(utility, "emission_factor", 0.0))
-        if carbon != 0.0:
-            prices = prices + carbon
+        factors = np.atleast_1d(
+            np.asarray(getattr(utility, "emission_factor", 0.0), float)
+        )
         duties = np.atleast_1d(np.asarray(utility.heat_flow.value, float))
-        periods = max(prices.size, duties.size)
+        periods = max(prices.size, duties.size, factors.size)
         prices, duties = np.resize(prices, periods), np.resize(duties, periods)
+        carbon = float(carbon_price) * np.resize(factors, periods)
+        if np.any(carbon != 0.0):
+            prices = prices + carbon
         each = (
             np.full(periods, 1.0 / periods)
             if weights is None or len(weights) != periods
@@ -44,23 +48,26 @@ def drawn_emission_factor(utilities, weights=None) -> float:
     utility's factor weighted by the duty it draws in each period, at the
     period's weight (``weights``, equal when ``None``), as ``drawn_price``
     weights prices; with no duty drawn, the cheapest utility's; with no
-    utility, 0."""
+    utility, 0. A factor is one value or one per period."""
     emitted = drawn = 0.0
     cheapest = None
     for utility in utilities or ():
-        factor = float(getattr(utility, "emission_factor", 0.0))
+        factors = np.atleast_1d(
+            np.asarray(getattr(utility, "emission_factor", 0.0), float)
+        )
         duties = np.atleast_1d(np.asarray(utility.heat_flow.value, float))
+        factors = np.resize(factors, duties.size)
         each = (
             np.full(duties.size, 1.0 / duties.size)
             if weights is None or len(weights) != duties.size
             else np.asarray(weights, float)
         )
-        duty = float(np.sum(np.maximum(duties, 0.0) * each))
-        emitted += factor * duty
-        drawn += duty
+        duty = np.maximum(duties, 0.0) * each
+        emitted += float(np.sum(factors * duty))
+        drawn += float(np.sum(duty))
         price = float(np.min(utility.price.to("$/MWh").value))
         if cheapest is None or price < cheapest[0]:
-            cheapest = (price, factor)
+            cheapest = (price, float(factors[0]))
     if drawn > 0.0:
         return emitted / drawn
     return 0.0 if cheapest is None else cheapest[1]

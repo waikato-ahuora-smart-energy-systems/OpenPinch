@@ -20,6 +20,7 @@ from ...analysis.heat_exchanger_networks.heat_pump_cost import (
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
+from ...analysis.targeting.utilities import accounted_emission_factor
 from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
 from ...domain.value import Value
 from .case_derivation import (
@@ -232,7 +233,12 @@ def _drawn_in_each_period(targets, side: str) -> list:
             SimpleNamespace(
                 price=utility.price,
                 heat_flow=Value(duties, utility.heat_flow.unit),
-                emission_factor=getattr(utility, "emission_factor", 0.0),
+                # Each period's factor as its duty is accounted: a utility
+                # rejecting through the ambient sink emits as that sink.
+                emission_factor=tuple(
+                    accounted_emission_factor(utility, period)
+                    for period in range(len(targets))
+                ),
             )
         )
     return drawn
