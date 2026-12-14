@@ -124,3 +124,14 @@ def test_compute_annual_energy_cost_clamps_negative_inputs():
 
     assert result.unit == "$/y"
     assert result.value == pytest.approx(0.0)
+
+
+def test_a_utilitys_effective_price_adds_its_carbon_cost():
+    # Decided 2026-12-14: price + carbon price x emission factor. A factor in
+    # kg/kWh is t/MWh, so 50 $/t x 0.2 kg/kWh adds 10 $/MWh. A zero factor or
+    # carbon price leaves the price exactly as it was.
+    from OpenPinch.analysis.economics import effective_price
+
+    assert effective_price(100.0, 0.2, 50.0) == 110.0
+    assert effective_price(73.1, 0.0, 50.0) == 73.1
+    assert effective_price(73.1, 0.2, 0.0) == 73.1

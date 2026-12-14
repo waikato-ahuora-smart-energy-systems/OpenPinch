@@ -316,6 +316,17 @@ def _value_is_missing(value: Value | None) -> bool:
     return bool(np.all(np.isnan(value.period_values.astype(float))))
 
 
+def _emission_factor(utility: UtilitySchema, config: Configuration) -> float:
+    """A utility's emission factor in kg/kWh, or COSTING_UTILITY_EMISSION_FACTOR
+    where it gives none (an empty workbook cell included)."""
+    factor = standardise_input_value(
+        utility.emission_factor, field_name="emission_factor", config=config
+    )
+    if _value_is_missing(factor):
+        return float(config.costing.utility_emission_factor)
+    return float(factor.value)
+
+
 def _shift_temperature_value(value: Value, delta: float) -> Value:
     return value + Value(delta, unit="delta_degC")
 
@@ -747,6 +758,7 @@ def _create_utilities_list(
                 is_process_stream=False,
                 fluid_name=selected.fluid_name,
                 fluid_phase=selected.fluid_phase,
+                emission_factor=_emission_factor(selected, config),
             )
         if any(selected is default for default in defaults):
             mark_default_utility(created)

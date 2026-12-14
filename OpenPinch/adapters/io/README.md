@@ -12,6 +12,7 @@ Readers and writers that turn external problem sources (JSON, Excel workbooks, C
 - `get_problem_from_csv`, `get_results_from_csv` (`csv.py`): CSV equivalents; accept a path or file object.
 - `validate_stream_data`, `validate_utility_data` (`records.py`): normalise stream names and zones, drop unnamed utility rows.
 - `get_column_names_and_units`, `problem_frame_from_sheet`, `summary_frame_from_sheet`, `problem_records_from_frame`, `target_records_from_frame` (`tabular.py`): shared table-to-record conversion.
+- The utility sheet's header aliases include `emission_factor` ("Emission factor", "CO2 factor", "Carbon intensity"); the workbook template's utility sheet has that column in kg/kWh. [tabular.py:_HEADER_ALIASES]
 - `parse_json`, `read_json`, `write_json` (`json.py`): UTF-8 JSON primitives; `read_json` takes a file with or without a byte-order mark (review finding 57).
 - `load_workspace_bundle`, `save_workspace_bundle` (`workspace_bundles.py`): read and write a `PinchWorkspaceBundle` as JSON.
 - `export_files` (`file_exports.py`): run a writer on a temporary directory and return `{name, content_base64}` entries.

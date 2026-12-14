@@ -17,6 +17,7 @@ application layer builds on these models.
 - `TargetResults`, `HeatUtility`, `PinchTemp`, `ReportMetric`, `GraphAvailability`, `ProblemReport` (`reporting.py`): report-facing results.
 - `report_field`, `metric_specifications`, `AggregationPolicy`, `MetricSpecification` (`report_metrics.py`): per-field period aggregation policy metadata.
 - `INPUT_UNIT_RULES`, `OUTPUT_UNIT_RULES`, `standardise_input_value`, `coerce_output_value`, `heat_flow_from_heat_capacity_flowrate` (`units.py`): canonical and display unit rules and coercion.
+- `UtilitySchema.emission_factor` is a scalar value with a unit (kg/kWh canonical, `INPUT_UNIT_RULES["emission_factor"]`), or `None` for `COSTING_UTILITY_EMISSION_FACTOR`; it is one value, not one per period. [input.py:UtilitySchema] [units.py:INPUT_UNIT_RULES]
 - `split_report_value` (`report_units.py`): splits scalar, multiperiod or array report data into value and unit. Scalar and period data resolve through `domain.value_resolution.get_period_value`, so a boolean or period ids without values report no value, and a missing magnitude (NaN) reports `None`.
 - `GraphSet`, `Graph`, `Segment`, `DataPoint` (`graphs.py`): plot data.
 - `ValidationReport`, `ValidationIssue`, `ConfigurationFieldMetadata`, `PinchWorkspaceBundle`, `WorkspaceCaseBundleEntry`, `validate_workspace_case_name` (`workspace.py`): validation reports and persisted workspaces.

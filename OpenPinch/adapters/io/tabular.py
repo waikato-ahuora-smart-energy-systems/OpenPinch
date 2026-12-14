@@ -86,6 +86,7 @@ _HEADER_ALIASES = {
         "price": ("cost", "unit price"),
         "htc": ("heat transfer coefficient",),
         "heat_flow": ("dh", "heat load", "duty", "q"),
+        "emission_factor": ("emission factor", "co2 factor", "carbon intensity"),
     },
 }
 

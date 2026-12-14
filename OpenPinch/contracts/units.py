@@ -63,6 +63,7 @@ INPUT_UNIT_RULES: dict[str, InputUnitRule] = {
         unit_groups=("heat_transfer_coefficient",),
     ),
     "price": InputUnitRule("$/MWh", unit_groups=("price", "utility_price")),
+    "emission_factor": InputUnitRule("kg/kWh", unit_groups=("emission_factor",)),
 }
 
 OUTPUT_UNIT_RULES: dict[str, OutputUnitRule] = {
