@@ -19,7 +19,6 @@ from __future__ import annotations
 import dataclasses
 
 import numpy as np
-import pytest
 
 import OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression as hp_cascade
 from OpenPinch.analysis.heat_pumps._multiperiod.operation import (
@@ -288,14 +287,14 @@ def test_a_period_under_a_per_kw_objective_runs_its_machine_on_that_objective(
     assert seen["cost"](candidate) == 0.3
 
 
-def test_a_payback_operation_prices_its_penalty_in_dollars_a_year(monkeypatch):
+def test_a_payback_period_operates_on_its_costs_with_its_load_fixed(monkeypatch):
     # Under "payback" the capital is sunk in operation, so a period runs its
-    # machine at its cheapest operating cost; its penalty, in years at the
-    # service life, goes back to $/y at the no-heat-pump cost of the service.
+    # machine at its cheapest operating cost. A period that saves nothing on
+    # its own failed its payback, and a design that pays back over the year
+    # was refused (Codex review of #765): it operates on its costs instead,
+    # its load still fixed, and the year is judged on its summed saving.
     from OpenPinch.analysis.heat_pumps._multiperiod import operation
     from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
-    from OpenPinch.analysis.heat_pumps.common.shared import hpr_penalty_cost_scale
-    from OpenPinch.domain.value import Value
 
     seen = {}
     monkeypatch.setattr(
@@ -303,25 +302,18 @@ def test_a_payback_operation_prices_its_penalty_in_dollars_a_year(monkeypatch):
         "operate_within",
         lambda **kwargs: seen.update(kwargs) or HPRBackendResult.failure(reason=""),
     )
-    args = _target_inputs({"HPR_OBJECTIVE": "payback"})
 
     operate_installed_machine(
-        (), objective=None, initial_points=None, bounds=[], args=args
-    )
-    candidate = HPRBackendResult(
-        obj=3.0,
-        utility_tot=0.0,
-        w_net=0.0,
-        Q_ext_heat=0.0,
-        Q_ext_cold=0.0,
-        Q_amb_hot=0.0,
-        Q_amb_cold=0.0,
-        hpr_operating_cost=Value(1000.0, "$/y"),
-        feasibility_penalty=2.0,
+        (),
+        objective=None,
+        initial_points=None,
+        bounds=[],
+        args=_target_inputs({"HPR_OBJECTIVE": "payback"}),
     )
 
-    assert seen["cost"](candidate) == pytest.approx(
-        1000.0 + 2.0 / args.serv_life * hpr_penalty_cost_scale(args)
+    assert (seen["args"].objective, seen["args"].enforce_heating_duty) == (
+        "total_annualised_cost",
+        True,
     )
 
 
