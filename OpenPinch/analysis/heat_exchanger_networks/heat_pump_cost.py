@@ -58,7 +58,11 @@ def heat_pump_record(
     condenser = _duty(target.hpr_hot_streams)
     evaporator = _duty(target.hpr_cold_streams)
     cop = float(target.hpr_cop)
-    outputs = getattr(getattr(target, "hpr_details", None), "period_outputs", None)
+    details = getattr(target, "hpr_details", None)
+    internal = tuple(
+        getattr(details, "hpr_machine_internal_capital_costs", None) or ()
+    )
+    outputs = getattr(details, "period_outputs", None)
     if period_weights and outputs:
         # A shared design over several periods: the target's own fields
         # hold one period, its period outputs every one.
@@ -82,10 +86,16 @@ def heat_pump_record(
             (_duty(output["hpr_cold_streams"]) for output in running.values()),
             default=0.0,
         )
-    details = getattr(target, "hpr_details", None)
-    internal = tuple(
-        getattr(details, "hpr_machine_internal_capital_costs", None) or ()
-    )
+        # Each machine installed for the period that needs it largest: the
+        # target's own costs are one period's alone.
+        each = [internal] + [
+            tuple(output.get("hpr_machine_internal_capital_costs") or ())
+            for output in running.values()
+        ]
+        internal = tuple(
+            max(float(costs[n]) for costs in each if n < len(costs))
+            for n in range(max(map(len, each)))
+        )
     # A target that prices its machine is recorded at that capital (decision
     # 3 of 2026-12-15); one that does not (Carnot under "auto") at the flat
     # $/kW of condenser capacity.
