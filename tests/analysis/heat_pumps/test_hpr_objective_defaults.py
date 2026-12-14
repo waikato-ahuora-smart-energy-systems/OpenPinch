@@ -69,6 +69,25 @@ def test_a_carnot_target_refuses_total_annualised_cost_until_it_has_capital(
         )
 
 
+def test_a_parallel_carnot_target_refuses_total_annualised_cost_too(monkeypatch):
+    import OpenPinch.analysis.heat_pumps.targeting.parallel_carnot as parallel_carnot
+    from OpenPinch import PinchProblem
+
+    monkeypatch.setattr(
+        parallel_carnot,
+        "optimise_parallel_carnot_heat_pump_placement",
+        lambda *_args, **_kwargs: pytest.fail("the Carnot search must not start"),
+    )
+    problem = PinchProblem("OpenPinch/tutorials/sample_cases/basic_pinch.json")
+
+    with pytest.raises(NotImplementedError, match="HPR_OBJECTIVE"):
+        problem.target.heat_pump_and_refrigeration(
+            "carnot",
+            topology="parallel",
+            options={"HPR_OBJECTIVE": "total_annualised_cost"},
+        )
+
+
 def test_the_carnot_objective_flag_is_no_longer_an_option():
     # HPR_OBJECTIVE replaced it before it was released (decided 2026-12-14).
     with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):

@@ -222,7 +222,12 @@ def machine_inputs(
 
 
 # Cycle families with no components, so no capital to price.
-_UNPRICED_CYCLES = frozenset({HeatPumpAndRefrigerationCycle.CascadeCarnot.value})
+_UNPRICED_CYCLES = frozenset(
+    {
+        HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        HeatPumpAndRefrigerationCycle.ParallelCarnot.value,
+    }
+)
 
 
 def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
