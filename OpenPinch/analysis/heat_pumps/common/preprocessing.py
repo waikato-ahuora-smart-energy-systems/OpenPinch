@@ -178,7 +178,11 @@ def _configured_fields(
         allow_integrated_expander=hpr.integrated_expander_enabled,
         initialise_simulated_cycle=hpr.initialise_simulated_cycle,
         heat_to_power_ratio=heat_to_power_ratio(costing, heat_price),
-        cooling_water_to_power_ratio=costing.hpr_price_ratio_cooling_water_to_ele,
+        cooling_water_to_power_ratio=_with_carbon(
+            costing.hpr_price_ratio_cooling_water_to_ele,
+            costing.hpr_cooling_water_emission_factor,
+            costing,
+        ),
         refrigeration_to_power_ratio=default_refrigeration_to_power_ratio(
             T_min=T_min,
             costing=costing,
@@ -287,6 +291,22 @@ def effective_electricity_price(costing) -> float:
     return effective_price(
         costing.hpr_ele_price, costing.ele_emission_factor, costing.carbon_price
     )
+
+
+def _with_carbon(ratio: float, emission_factor: float, costing) -> float:
+    """A price ratio to electricity with both prices' carbon priced in: the
+    utility's effective price (``ratio`` times the electricity price, plus
+    its carbon) over electricity's effective price. With no carbon price
+    (or no electricity price) the ratio is as given."""
+    electricity = effective_electricity_price(costing)
+    if float(costing.carbon_price) == 0.0 or electricity <= 0.0:
+        return ratio
+    price = effective_price(
+        float(ratio) * float(costing.hpr_ele_price),
+        emission_factor,
+        costing.carbon_price,
+    )
+    return price / electricity
 
 
 def heat_to_power_ratio(costing, heat_price: float | None) -> float:

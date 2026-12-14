@@ -8,6 +8,7 @@ takes its effective price and each ratio becomes an effective price over it.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
 from OpenPinch.domain.configuration import Configuration
@@ -31,3 +32,17 @@ def test_heat_pump_electricity_takes_its_carbon_cost():
     )
 
     assert args.ele_price == 120.0
+
+
+def test_cooling_water_is_priced_with_its_carbon_against_electricity():
+    # Cooling water at 0.025 x 100 = 2.5 $/MWh plus 50 x 0.1 = 7.5 $/MWh,
+    # over electricity's 100 + 50 x 0.4 = 120 $/MWh.
+    args = _target_inputs(
+        {
+            "COSTING_CARBON_PRICE": 50.0,
+            "COSTING_ELE_EMISSION_FACTOR": 0.4,
+            "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": 0.1,
+        }
+    )
+
+    assert args.cooling_water_to_power_ratio == pytest.approx(7.5 / 120.0)
