@@ -138,6 +138,67 @@ def test_a_designs_drawn_ratio_prices_carbon_on_both_sides():
     assert options["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == pytest.approx(50 / 140)
 
 
+def test_a_designs_drawn_cooling_carries_its_carbon_once():
+    # Carbon at 100 $/t: CU at 10 $/MWh and 0.1 kg/kWh costs 20, and
+    # electricity at 100 and 0.4 kg/kWh costs 140, so the target prices its
+    # cooling at 20/140. The cooling ratio is one of prices before carbon,
+    # which the target prices at the cooling water factor.
+    from copy import deepcopy
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.heat_pumps.common.preprocessing import (
+        _configured_fields,
+    )
+    from OpenPinch.application.workflows.heat_pump_design import (
+        _at_drawn_utility_prices,
+        _scaled,
+    )
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {
+        "COSTING_CARBON_PRICE": 100.0,
+        "COSTING_ELE_EMISSION_FACTOR": 0.4,
+    }
+    for utility in source["utilities"]:
+        if utility["name"] == "CU":
+            utility["emission_factor"] = 0.1
+    problem = PinchProblem(source=source, project_name="carbon")
+    config = deepcopy(problem._require_prepared_root_zone().config)
+
+    config.update_values(
+        **_at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
+    )
+
+    assert _configured_fields(config, T_min=0.0)[
+        "cooling_water_to_power_ratio"
+    ] == pytest.approx(20 / 140)
+
+
+def test_free_electricity_with_carbon_leaves_the_cooling_ratio_unset():
+    # Electricity at 0 $/MWh with carbon on it: the cooling ratio, one of
+    # prices before carbon, has nothing to be a ratio of, so it is left as
+    # configured rather than divided by zero.
+    from OpenPinch import PinchProblem
+    from OpenPinch.application.workflows.heat_pump_design import (
+        _at_drawn_utility_prices,
+        _scaled,
+    )
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {
+        "COSTING_CARBON_PRICE": 100.0,
+        "COSTING_ELE_EMISSION_FACTOR": 0.4,
+        "COSTING_HPR_ELE_PRICE": 0.0,
+    }
+    problem = PinchProblem(source=source, project_name="carbon")
+
+    options = _at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
+
+    assert "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE" not in options
+
+
 def test_a_utility_credit_is_a_ratio_of_nothing(monkeypatch):
     # A cold utility with a negative price (a credit, such as exported
     # steam) gave a negative ratio, which the configuration refuses: the
