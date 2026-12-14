@@ -384,6 +384,38 @@ def test_the_loop_frees_the_cheapest_network_within_the_exchanger_cap(monkeypatc
     assert outcome.cost == 1000.0 + run.record.annual_cost
 
 
+def test_the_loop_grows_the_machine_no_further_than_its_capital_budget(monkeypatch):
+    # HENS_HEAT_PUMP_SIZE_RANGE (0.25) lets the condenser grow a quarter;
+    # with HPR_CAPITAL_BUDGET at 1.1 times the machine's capital it grows a
+    # tenth at most (decision 3 of 2026-12-15, adoption row 4).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    boxes = []
+
+    def free_point(problem, topology, **kwargs):
+        boxes.append(kwargs["condenser"][2])
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    run = _half_load_run()
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+        capital_budget=1.1 * run.record.capital_cost,
+    )
+
+    assert boxes[0][1] == pytest.approx(1.1, rel=1e-3)
+
+
 def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
     # The case already holds another machine's condenser and evaporator:
     # the loop frees the streams of the machine it was asked about (Codex
