@@ -67,6 +67,7 @@ def create_hpr_residual_case(problem, *, base_target, project_name=None):
                 "htc": scalar(u.heat_transfer_coefficient),
                 # As given: preparing the case prices it for rejection again.
                 "price": scalar(input_price(u)),
+                "emission_factor": u.emission_factor,
                 "active": u.is_active,
                 "maximum_heat_flow": maximum_duty(u.maximum_heat_flow),
                 "fluid_name": u.fluid_name,
