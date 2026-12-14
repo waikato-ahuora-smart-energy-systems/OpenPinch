@@ -100,6 +100,7 @@ class HeatExchangerNetworkDesignView:
             "total_annual_cost",
             "capital_cost",
             "utility_cost",
+            "utility_emissions",
             "units",
             "heat_pump",
             "heat_pump_condenser_kW",
@@ -125,6 +126,7 @@ class HeatExchangerNetworkDesignView:
                     "total_annual_cost": network.total_annual_cost,
                     "capital_cost": network.capital_cost,
                     "utility_cost": network.utility_cost,
+                    "utility_emissions": self._emissions(network),
                     "units": network_units(network),
                     "heat_pump": None if machine is None else machine.machine,
                     "heat_pump_condenser_kW": (
@@ -141,10 +143,14 @@ class HeatExchangerNetworkDesignView:
         each utility exchanger's duty at its utility's accounted emission
         factor, each period at its share of the year, and each heat pump's
         work at the electricity factor, over the operating hours."""
-        from ....domain.enums import HeatExchangerKind
         from ....domain.value import Value
 
-        network = self.network(rank=rank)
+        return Value(self._emissions(self.network(rank=rank)), "t/y")
+
+    def _emissions(self, network) -> float:
+        """``network``'s utility emissions (t/y), as ``utility_emissions``."""
+        from ....domain.enums import HeatExchangerKind
+
         periods = list(self._period_weights) or ["0"]
         total = float(sum(self._period_weights.values())) or 1.0
         share = {
@@ -165,8 +171,9 @@ class HeatExchangerNetworkDesignView:
                 factor = factors[min(n, len(factors) - 1)] if factors else 0.0
                 kg_per_hour += share.get(state.period_id, 1.0) * factor * state.duty
         for machine in network.heat_pumps:
-            kg_per_hour += self._electricity_emission_factor * float(machine.work)
-        return Value(kg_per_hour * self._annual_op_time / 1000.0, "t/y")
+            work = float(getattr(machine, "work", 0.0) or 0.0)
+            kg_per_hour += self._electricity_emission_factor * work
+        return kg_per_hour * self._annual_op_time / 1000.0
 
     def network(self, *, rank: int = 1) -> "HeatExchangerNetwork":
         """Return one ranked network using a one-based rank."""
