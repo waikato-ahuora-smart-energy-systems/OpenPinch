@@ -61,7 +61,7 @@ HENS_SITE_LEVEL_HOLDS_VALUES = frozenset({"fixed", "at_least", "relaxed"})
 # (total annualised cost for vapour compression, operating cost for Carnot
 # and Brayton).
 HPR_OBJECTIVE_VALUES = frozenset(
-    {"auto", "total_annualised_cost", "operating_cost", "least_work"}
+    {"auto", "total_annualised_cost", "operating_cost", "least_work", "payback"}
 )
 # Whether network evolution of a single process keeps the utility levels
 # its pinch design held. There is no "at_least" as for a site: a level held

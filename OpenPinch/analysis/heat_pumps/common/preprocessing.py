@@ -237,6 +237,7 @@ _OBJECTIVE_UNITS = {
     "operating_cost": "kW/kW",
     "total_annualised_cost": "$/y",
     "least_work": "kW/kW",
+    "payback": "y",
 }
 
 

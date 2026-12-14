@@ -61,6 +61,12 @@ def test_the_heat_pump_capital_budget_is_unlimited_unless_set():
     assert _target_inputs({"HPR_CAPITAL_BUDGET": 5e5}).capital_budget == 5e5
 
 
+def test_payback_is_an_objective_reported_in_years():
+    args = _target_inputs({"HPR_OBJECTIVE": "payback"})
+
+    assert hp_pre.objective_label(args) == ("payback", "y")
+
+
 def test_the_carnot_objective_flag_is_no_longer_an_option():
     # HPR_OBJECTIVE replaced it before it was released (decided 2026-12-14).
     with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):
