@@ -725,6 +725,22 @@ def _most_exchangers(network, keys: set[str]) -> int:
     return max(counts.values(), default=0)
 
 
+def network_objective(
+    objective: str,
+    network,
+    record,
+    *,
+    baseline_operating: float,
+) -> float:
+    """A heat pump network's value on ``objective`` (Q2 of the adoption
+    work plan): under "payback" the machine's record capital over the
+    network's annual saving on its operating cost (``utility_cost``, the
+    machine's electricity included) against ``baseline_operating``, the
+    network without a heat pump."""
+    saving = float(baseline_operating) - float(network.utility_cost)
+    return float(record.capital_cost) / saving
+
+
 def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = None):
     """One view ranking the designs without the heat pump and with it.
 
