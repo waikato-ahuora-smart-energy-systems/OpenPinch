@@ -7,7 +7,24 @@ do not change until a user sets them.
 
 from __future__ import annotations
 
+import json
+
 from OpenPinch.domain.configuration import Configuration
+
+_BASIC = "OpenPinch/tutorials/sample_cases/basic_pinch.json"
+
+
+def test_a_utility_row_carries_its_own_emission_factor():
+    from OpenPinch import PinchProblem
+
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    data["utilities"][0]["emission_factor"] = 0.2
+
+    zone = PinchProblem(data)._require_prepared_root_zone()
+
+    (hot_utility,) = [s for s in zone.hot_utilities if s.name == "HU"]
+    assert hot_utility.emission_factor == 0.2
 
 
 def test_the_carbon_price_and_every_emission_factor_default_to_zero():

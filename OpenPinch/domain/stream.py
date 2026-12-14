@@ -284,9 +284,12 @@ class Stream:
         fluid_name: Optional[str] = None,
         fluid_phase: Optional[str | FluidPhase] = None,
         segments: list[object] | tuple[object, ...] | None = None,
+        emission_factor: float = 0.0,
     ):
         """Initialise a stream and infer hot/cold classification."""
         arguments = locals()
+        # CO2 per kWh a utility delivers (kg/kWh); a process stream has none.
+        self._emission_factor = float(emission_factor)
         self._segments: tuple[_StreamSegment, ...] = ()
         self._segment_targeting_fractions: dict[int, tuple[float, ...]] = {}
         self._allow_targeting_segment_duties = False
@@ -354,6 +357,12 @@ class Stream:
     def name(self, value: str):
         """Set the display name used for reporting and graph labels."""
         self._name = value
+
+    @property
+    def emission_factor(self) -> float:
+        """CO2 emitted per kWh a utility delivers (kg/kWh); 0 for a process
+        stream."""
+        return self._emission_factor
 
     @property
     def is_process_stream(self) -> bool:

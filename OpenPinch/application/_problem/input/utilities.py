@@ -747,6 +747,11 @@ def _create_utilities_list(
                 is_process_stream=False,
                 fluid_name=selected.fluid_name,
                 fluid_phase=selected.fluid_phase,
+                emission_factor=(
+                    config.costing.utility_emission_factor
+                    if selected.emission_factor is None
+                    else selected.emission_factor
+                ),
             )
         if any(selected is default for default in defaults):
             mark_default_utility(created)
