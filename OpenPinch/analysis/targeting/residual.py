@@ -70,7 +70,9 @@ def compute_residual_utility_target(zone, data):
         hot_utility_target=float(hot.sum_stream_attribute("heat_flow", idx=0)),
         cold_utility_target=float(cold.sum_stream_attribute("heat_flow", idx=0)),
         heat_recovery_target=0.0,
-        utility_cost=compute_utility_cost(hot, cold, period_idx=0),
+        utility_cost=compute_utility_cost(
+            hot, cold, period_idx=0, carbon_price=zone.config.costing.carbon_price
+        ),
         hot_pinch=hp,
         cold_pinch=cp,
         graphs={GraphType.GCC.value: pt.copy, GraphType.NLP.value: pt.copy},

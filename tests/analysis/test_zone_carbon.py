@@ -89,3 +89,32 @@ def test_a_heat_pump_targets_residual_utility_cost_prices_its_carbon():
     assert priced.utility_cost - base.utility_cost == pytest.approx(
         10.0 * cooling / 1000.0
     )
+
+
+def test_a_residual_utility_targets_cost_prices_its_carbon():
+    # Every utility at 0.1 kg/kWh by default: at 100 $/t each MWh the
+    # residual case draws costs 10 $ more.
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    data["options"] = {
+        "COSTING_UTILITY_EMISSION_FACTOR": 0.1,
+        "COSTING_CARBON_PRICE": 100.0,
+    }
+    problem = PinchProblem(data)
+    hp = problem.target.carnot_heat_pump(
+        # No lift limit, so a one-evaluation search finds a heat pump.
+        options={"HPR_MAX_CARNOT_LIFT": None},
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=1,
+    )
+    residual = problem.residual_utility(base_target=hp)
+
+    target = residual.target.direct_heat_integration()
+    utilities = [*target.hot_utilities, *target.cold_utilities]
+    drawn = sum(float(u.heat_flow.to("kW").value) for u in utilities)
+    at_price = sum(float(u.utility_cost[0]) for u in utilities)
+
+    assert drawn > 0.0
+    assert target.utility_cost - at_price == pytest.approx(10.0 * drawn / 1000.0)
