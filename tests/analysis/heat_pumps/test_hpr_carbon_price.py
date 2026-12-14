@@ -90,6 +90,36 @@ def test_a_periods_heat_price_carries_the_carbon_price():
     assert period_heat_price(base_target, 0, 1, carbon_price=50.0) == 110.0
 
 
+def test_a_target_prices_the_heat_it_displaces_with_its_carbon(monkeypatch):
+    # The case's hot utility at 0.2 kg/kWh and 50 $/t: its heat costs 10
+    # $/MWh more, 0.1 of electricity's 100 $/MWh.
+    import json
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.heat_pumps import service
+
+    class Stop(Exception):
+        pass
+
+    seen = []
+
+    def handler(args, **_kwargs):
+        seen.append(args.heat_to_power_ratio)
+        raise Stop
+
+    monkeypatch.setattr(service, "_placement_handler", lambda _cycle: handler)
+    for carbon in (0.0, 50.0):
+        with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as handle:
+            data = json.load(handle)
+        data["utilities"][0]["emission_factor"] = 0.2
+        with pytest.raises(Stop):
+            PinchProblem(data).target.carnot_heat_pump(
+                options={"COSTING_CARBON_PRICE": carbon}
+            )
+
+    assert seen[1] - seen[0] == pytest.approx(0.1)
+
+
 def test_default_refrigeration_is_priced_with_its_own_carbon():
     # Its electricity per kW removed, at 100 $/MWh, plus 50 x 0.3 $/MWh, over
     # electricity's 120 $/MWh.

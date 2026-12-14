@@ -291,7 +291,12 @@ def _compute_single_period_hpr_target(
         simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
         search_budget=hpr_search_budget(args),
         background_is_utility=not is_direct,
-        heat_price=period_heat_price(base_target, idx, len(zone.period_ids or ())),
+        heat_price=period_heat_price(
+            base_target,
+            idx,
+            len(zone.period_ids or ()),
+            carbon_price=zone.config.costing.carbon_price,
+        ),
     )
     pt = _calc_hpr_cascade(
         pt=pt,
