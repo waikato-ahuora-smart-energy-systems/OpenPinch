@@ -38,3 +38,30 @@ def test_an_orcs_cooling_costs_its_carbon():
     )
 
     assert orc_target_inputs(config).cooling_price == pytest.approx(3.5)
+
+
+@pytest.mark.process_pools
+def test_an_orc_target_reports_its_emissions_change():
+    # Its condenser's cooling less the process cooling it relieves, at the
+    # ORC cooling factor, less the grid CO2 its power displaces, for 8300 h.
+    from OpenPinch import PinchProblem
+    from tests.application.test_carnot_orc_target import _problem
+
+    source = _problem().to_problem_json()
+    source["options"] = {
+        "COSTING_ELE_EMISSION_FACTOR": 0.4,
+        "COSTING_ORC_COOLING_EMISSION_FACTOR": 0.01,
+    }
+    target = PinchProblem(source, project_name="Site").target.carnot_orc(
+        stages=2, maximum_iterations=50
+    )
+
+    change = getattr(target, "orc_emissions_change", None)
+    expected = (
+        (target.orc_condenser_duty - target.orc_heat_in) * 0.01
+        - target.orc_net_power * 0.4
+    ) * 8300.0 / 1000.0
+    assert expected < 0.0
+    assert (None if change is None else change.to("t/y").value) == pytest.approx(
+        expected
+    )

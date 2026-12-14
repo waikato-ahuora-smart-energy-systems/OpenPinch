@@ -19,6 +19,7 @@ from ...domain.enums import GraphType, ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_value_state import resolve_period_weights
 from ...domain.targets import DirectOrcTarget
+from ...domain.value import Value
 from ...domain.value_resolution import get_period_value
 from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor, effective_price
@@ -174,8 +175,22 @@ def compute_direct_orc_target(
             "period_idx": idx,
             **utilities,
             **_orc_summary(result, model=model),
+            "orc_emissions_change": _orc_emissions_change(result, zone.config),
         }
     )
+
+
+def _orc_emissions_change(result: OrcSearchResult, config: Configuration) -> Value:
+    """The CO2 change (t/y) of an ORC against no ORC, as its costs count it:
+    its condenser's cooling less the process cooling it relieves, at
+    ``COSTING_ORC_COOLING_EMISSION_FACTOR``, less the grid electricity its
+    net power displaces, at ``COSTING_ELE_EMISSION_FACTOR``."""
+    design, costing = result.design, config.costing
+    cooling = float(design.Q_out_total) - float(design.Q_in_total)
+    kg_per_hour = cooling * float(costing.orc_cooling_emission_factor) - float(
+        design.W_net_total
+    ) * float(costing.ele_emission_factor)
+    return Value(kg_per_hour * float(costing.annual_op_time) / 1000.0, "t/y")
 
 
 def _idle(installed: OrcDesign) -> OrcDesign:
