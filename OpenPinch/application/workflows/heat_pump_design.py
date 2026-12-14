@@ -732,6 +732,12 @@ def _most_exchangers(network, keys: set[str]) -> int:
 # HPR_OBJECTIVE values a design ranks its heat pump networks on; "auto" and
 # "total_annualised_cost" rank every network on its total annual cost.
 _NETWORK_OBJECTIVES = frozenset({"payback", "operating_cost", "least_work"})
+# The unit of each one's network value.
+_NETWORK_OBJECTIVE_UNITS = {
+    "payback": "y",
+    "operating_cost": "$/(kW y)",
+    "least_work": "kW/kW",
+}
 
 
 def network_objective(
@@ -840,7 +846,11 @@ def heat_pump_design_view(
                                 network,
                                 run.record,
                                 baseline_operating=baseline,
-                            )
+                            ),
+                            "heat_pump_objective_name": objective,
+                            "heat_pump_objective_unit": _NETWORK_OBJECTIVE_UNITS[
+                                objective
+                            ],
                         }
                     }
                 )

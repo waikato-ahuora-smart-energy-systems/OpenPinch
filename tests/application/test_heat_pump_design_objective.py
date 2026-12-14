@@ -201,6 +201,22 @@ def test_a_design_selects_the_heat_pump_network_that_pays_back_soonest(monkeypat
     assert result.network.heat_pumps == (cheap,)
 
 
+@pytest.mark.parametrize(
+    ("objective", "unit"),
+    [("payback", "y"), ("operating_cost", "$/(kW y)"), ("least_work", "kW/kW")],
+)
+def test_a_ranked_heat_pump_network_names_its_objective_and_unit(
+    monkeypatch, objective, unit
+):
+    result = _ranked_view(monkeypatch, objective, [(_record(), 150_000.0, 400_000.0)])
+
+    metrics = result.network.summary_metrics
+    assert (metrics["heat_pump_objective_name"], metrics["heat_pump_objective_unit"]) == (
+        objective,
+        unit,
+    )
+
+
 def test_a_network_without_a_heat_pump_ranks_after_one_that_saves(monkeypatch):
     # A site network's total can be negative where steam credits exceed
     # purchases; its cost is not a work ratio, so it must not outrank the
