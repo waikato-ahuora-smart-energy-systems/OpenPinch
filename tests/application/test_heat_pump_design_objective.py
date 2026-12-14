@@ -217,6 +217,20 @@ def test_a_ranked_heat_pump_network_names_its_objective_and_unit(
     )
 
 
+def test_a_refrigerators_networks_rank_on_its_evaporator_duty(monkeypatch):
+    # 270,000 $/y to run over the refrigerator's 350 kW of evaporator duty.
+    result = _ranked_view(
+        monkeypatch,
+        "operating_cost",
+        [(_record(), 150_000.0, 400_000.0)],
+        refrigeration=True,
+    )
+
+    assert result.network.summary_metrics["heat_pump_objective"] == pytest.approx(
+        270_000.0 / 350.0
+    )
+
+
 def _view_asked(monkeypatch, heat_pump, config_options=None):
     """The keyword arguments a design with ``heat_pump`` hands its view, on
     a problem whose stored configuration takes ``config_options``; no

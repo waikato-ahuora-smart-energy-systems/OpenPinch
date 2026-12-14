@@ -784,6 +784,7 @@ def heat_pump_design_view(
     max_exchangers: int | None = None,
     objective: str = "auto",
     capital_budget: float | None = None,
+    refrigeration: bool = False,
 ):
     """One view ranking the designs without the heat pump and with it.
 
@@ -858,6 +859,7 @@ def heat_pump_design_view(
                                 network,
                                 run.record,
                                 baseline_operating=baseline,
+                                refrigeration=refrigeration,
                             ),
                             "heat_pump_objective_name": objective,
                             "heat_pump_objective_unit": _NETWORK_OBJECTIVE_UNITS[
