@@ -51,6 +51,7 @@ from .common.bundles import (
     HeatPumpTargetOutputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    fixes_heating_load,
 )
 from .common.capital import installed_capital, installed_machine
 from .common.streams import get_ambient_air_stream
@@ -368,10 +369,19 @@ def reject_penalised_design(
     if "Carnot" in str(args.hpr_type):
         if _lifts_past_the_maximum(result):
             return HPRBackendResult.failure(reason=CARNOT_LIFT_REASON)
+        if (
+            fixes_heating_load(args)
+            and getattr(args, "is_heat_pumping", True)
+            and _served_heating(result, args)
+            < float(args.Q_hpr_target) * (1.0 - PENALTY_TOLERANCE)
+        ):
+            # A Carnot design keeps its other penalties, but one short of a
+            # fixed load is no target (Codex review of #762).
+            return _short_of_fixed_load(result, args)
         return _reject_idle_carnot_design(result, args)
     allowed = PENALTY_TOLERANCE * abs(float(result.obj))
     penalty = float(result.feasibility_penalty)
-    if getattr(args, "objective", "auto") == "operating_cost":
+    if getattr(args, "objective", "auto") in ("operating_cost", "least_work"):
         # The Carnot objective is a ratio over the targeted duty and its
         # penalty is in power, as reported_objective takes it: divided by
         # the duty itself, as calc_hpr_obj divides.
@@ -382,18 +392,25 @@ def reject_penalised_design(
         return result
     if not getattr(args, "is_heat_pumping", True):
         return HPRBackendResult.failure(reason=INFEASIBLE_REFRIGERATION_REASON)
-    reason = INFEASIBLE_HEAT_PUMP_REASON
-    if getattr(args, "enforce_heating_duty", False):
-        served = _served_heating(result, args)
-        reason += (
-            f" It serves {served:.4g} of the {float(args.Q_hpr_target):.4g} kW "
-            "heating duty it must meet."
-        )
-        # Kept for the search's failure message (_enforced_duty_shortfall).
-        return HPRBackendResult.failure(reason=reason).with_updates(
-            Q_ext_heat=result.Q_ext_heat
-        )
-    return HPRBackendResult.failure(reason=reason)
+    if fixes_heating_load(args):
+        return _short_of_fixed_load(result, args)
+    return HPRBackendResult.failure(reason=INFEASIBLE_HEAT_PUMP_REASON)
+
+
+def _short_of_fixed_load(
+    result: HPRBackendResult, args: HeatPumpTargetInputs
+) -> HPRBackendResult:
+    """The failure of a heat pump design short of its fixed heating load,
+    saying how much of it the design serves."""
+    served = _served_heating(result, args)
+    reason = (
+        f"{INFEASIBLE_HEAT_PUMP_REASON} It serves {served:.4g} of the "
+        f"{float(args.Q_hpr_target):.4g} kW heating duty it must meet."
+    )
+    # Kept for the search's failure message (_enforced_duty_shortfall).
+    return HPRBackendResult.failure(reason=reason).with_updates(
+        Q_ext_heat=result.Q_ext_heat
+    )
 
 
 CARNOT_LIFT_REASON = (
@@ -631,9 +648,9 @@ def _served_heating(result: HPRBackendResult, args) -> float:
 def _enforced_duty_shortfall(
     stage, failures: Sequence[tuple[int, HPRBackendResult]]
 ) -> str:
-    """The most heating any design served, when the duty was enforced and
+    """The most heating any design served, when the load was fixed and
     designs fell short of it (their rejections keep ``Q_ext_heat``)."""
-    if not getattr(stage, "enforce_heating_duty", False):
+    if not fixes_heating_load(stage):
         return ""
     served = [
         _served_heating(result, stage)
@@ -642,16 +659,20 @@ def _enforced_duty_shortfall(
     ]
     if not served:
         return ""
+    # What fixed the load: the objective, or the enforce key.
+    rule = (
+        "HPR_OBJECTIVE 'least_work'"
+        if getattr(stage, "objective", "auto") == "least_work"
+        else "HPR_ENFORCE_HEATING_DUTY"
+    )
     if max(served) >= float(stage.Q_hpr_target) * (1.0 - PENALTY_TOLERANCE):
         return (
-            " Designs that serve the whole heating duty HPR_ENFORCE_HEATING_DUTY "
-            "requires carry another feasibility penalty, such as a stage "
-            "outside its limits."
+            f" Designs that serve the whole heating duty {rule} requires carry "
+            "another feasibility penalty, such as a stage outside its limits."
         )
     return (
-        " No design serves the whole heating duty HPR_ENFORCE_HEATING_DUTY "
-        f"requires: the most served is {max(served):.4g} of "
-        f"{float(stage.Q_hpr_target):.4g} kW."
+        f" No design serves the whole heating duty {rule} requires: the most "
+        f"served is {max(served):.4g} of {float(stage.Q_hpr_target):.4g} kW."
     )
 
 

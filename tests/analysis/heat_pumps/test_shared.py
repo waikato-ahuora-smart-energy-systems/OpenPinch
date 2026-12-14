@@ -614,6 +614,69 @@ def test_vapour_evaluator_scores_its_operating_cost_when_chosen():
     assert result.obj == pytest.approx(0.95)
 
 
+def test_vapour_evaluator_scores_its_work_alone_under_least_work():
+    # HPR_OBJECTIVE "least_work" ranks a design on its work over the targeted
+    # duty: 40 / 200, where the operating cost adds the 100 kW left to
+    # cooling water at 0.5 (0.45).
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, -100.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([0.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        cooling_water_to_power_ratio=0.5,
+        objective="least_work",
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.obj == pytest.approx(0.2)
+
+
+def test_least_work_penalises_heating_left_to_hot_utility_without_enforcing():
+    # Least work at a free load drifts to no machine, so "least_work" fixes
+    # the load itself (decided 2026-12-14): the 100 kW left to hot utility is
+    # penalised though HPR_ENFORCE_HEATING_DUTY is off.
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, -100.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([100.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        cooling_water_to_power_ratio=0.5,
+        objective="least_work",
+        enforce_heating_duty=False,
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.feasibility_penalty > 0.0
+
+
 def test_vapour_evaluator_penalises_hpr_self_match_without_one_point_cascade():
     args = _base_args(
         T_hot=np.array([100.0, 50.0]),
@@ -775,6 +838,63 @@ def test_a_capital_priced_carnot_refrigerator_is_penalised_for_unserved_cold():
     )
 
     assert result.Q_refrigeration == pytest.approx(157.0)
+    assert result.feasibility_penalty > 0.0
+
+
+def test_a_least_work_carnot_target_scores_its_work_with_its_load_fixed():
+    # 160 of the 200 kW heating is left to hot utility (no allowance): under
+    # "least_work" that is unserved duty, penalised in power, and the
+    # objective is the work and that penalty over the targeted duty.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="least_work",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.feasibility_penalty > 0.0
+    assert result.obj == pytest.approx((10.0 + result.feasibility_penalty) / 200.0)
+
+
+def test_a_carnot_target_meets_its_enforced_heating_duty():
+    # Carnot targets ignored HPR_ENFORCE_HEATING_DUTY; the 160 kW of the 200
+    # kW target left to hot utility is now penalised, as for vapour
+    # compression.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        enforce_heating_duty=True,
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
     assert result.feasibility_penalty > 0.0
 
 

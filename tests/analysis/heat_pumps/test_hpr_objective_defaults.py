@@ -48,6 +48,12 @@ def test_the_heat_pump_objective_is_chosen_by_family_unless_asked():
     )
 
 
+def test_least_work_is_an_objective_reported_per_kw_of_the_target():
+    args = _target_inputs({"HPR_OBJECTIVE": "least_work"})
+
+    assert hp_pre.objective_label(args) == ("least_work", "kW/kW")
+
+
 def test_the_carnot_objective_flag_is_no_longer_an_option():
     # HPR_OBJECTIVE replaced it before it was released (decided 2026-12-14).
     with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):

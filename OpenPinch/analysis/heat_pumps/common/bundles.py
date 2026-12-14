@@ -167,6 +167,15 @@ class MultiPeriodHPRTargetInputs(BaseModel):
     debug: bool = False
 
 
+def fixes_heating_load(args: Any) -> bool:
+    """Whether a heat pump must serve its whole targeted heating:
+    ``HPR_ENFORCE_HEATING_DUTY``, or an objective that fixes the load
+    ("least_work", decided 2026-12-14)."""
+    return bool(getattr(args, "enforce_heating_duty", False)) or (
+        getattr(args, "objective", "auto") == "least_work"
+    )
+
+
 class HeatPumpTargetOutputs(BaseModel):
     """Normalized output contract for HPR targeting routines."""
 
