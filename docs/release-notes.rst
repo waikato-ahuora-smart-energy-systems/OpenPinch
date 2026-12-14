@@ -156,6 +156,11 @@ Heat pumps and refrigeration
   past ``HPR_CAPITAL_BUDGET``. Its moves are still made on the network's
   total annual cost, and the design then picks among the networks on
   ``HPR_OBJECTIVE``.
+- A retrofit of a network of several periods now sizes its shared as-piped
+  heat pump at each period's own network prices: the utilities that
+  period's heaters and coolers use, at that period's prices and emission
+  factors. Every period used the first period's. The relief re-solve and
+  the retrofit heat pump report still take the first period.
 - A retrofit with a heat pump (``design.retrofit(..., heat_pump_cycle=...)``
   with streams) now keeps, at each number of steps, the design best on
   ``HPR_OBJECTIVE``, the call's option or else the problem's. ``"auto"`` and
