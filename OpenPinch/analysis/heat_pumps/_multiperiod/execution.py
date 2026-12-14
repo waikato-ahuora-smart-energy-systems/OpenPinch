@@ -125,6 +125,17 @@ def get_multiperiod_hpr_targets(
             "compression targets only; a shared multi-period design is priced "
             "on its installed capital."
         )
+    if (
+        getattr(selected_case.args, "objective", "auto") == "operating_cost"
+        and args.hpr_type not in _CARNOT_CYCLES
+    ):
+        # The year is priced on the installed machine's capital, which the
+        # operating cost leaves out.
+        raise ValueError(
+            "HPR_OBJECTIVE 'operating_cost' scores single-period vapour "
+            "compression targets only; a shared multi-period design is priced "
+            "on its installed capital."
+        )
     initial_points, bounds, period_objective, operated, own_starts = (
         _setup_over_periods(solver_cases)
     )
