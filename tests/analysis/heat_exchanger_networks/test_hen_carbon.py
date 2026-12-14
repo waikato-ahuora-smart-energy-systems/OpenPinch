@@ -136,3 +136,39 @@ def test_a_retrofits_electricity_price_carries_its_carbon(monkeypatch):
     prices = heat_pump_targets._network_prices(problem, None)
 
     assert prices["electricity_price"] == pytest.approx(140.0)
+
+
+def test_a_retrofit_machines_electricity_prices_its_carbon():
+    # 30 kW of work at 100 $/MWh and 0.4 kg/kWh: 140 $/MWh at 100 $/t.
+    from types import SimpleNamespace
+
+    import pytest
+
+    from OpenPinch.application.workflows.heat_pump_retrofit import heat_pump_machine
+    from OpenPinch.domain.configuration import Configuration
+    from OpenPinch.domain.stream import Stream
+
+    costing = Configuration(
+        options={"COSTING_CARBON_PRICE": 100.0, "COSTING_ELE_EMISSION_FACTOR": 0.4}
+    ).costing
+    solved = SimpleNamespace(
+        hpr_hot_streams={
+            "a": Stream(
+                name="HP_H1",
+                supply_temperature=100.0,
+                target_temperature=99.99,
+                heat_flow=100.0,
+            )
+        },
+        hpr_cold_streams={},
+        w_net=30.0,
+        cop_h=100.0 / 30.0,
+    )
+
+    machine = heat_pump_machine(
+        solved, name="HP", cycle="carnot", cost_per_kw=0.0, costing=costing
+    )
+
+    assert machine.electricity_cost == pytest.approx(
+        30.0 * 140.0 * float(costing.annual_op_time) / 1e3
+    )
