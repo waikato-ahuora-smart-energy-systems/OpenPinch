@@ -37,6 +37,7 @@ from .grand_composite import (
 from .utilities import (
     _calculate_utility_duties_for_load_profiles,
     compute_utility_cost,
+    compute_utility_emissions,
     get_utility_targets,
 )
 
@@ -198,6 +199,12 @@ def compute_direct_integration_targets(
                 zone.cold_utilities,
                 period_idx=idx,
                 carbon_price=zone.config.costing.carbon_price,
+            ),
+            "utility_emissions": compute_utility_emissions(
+                zone.hot_utilities,
+                zone.cold_utilities,
+                period_idx=idx,
+                annual_op_time=zone.config.costing.annual_op_time,
             ),
             "hot_pinch": hot_pinch,
             "cold_pinch": cold_pinch,

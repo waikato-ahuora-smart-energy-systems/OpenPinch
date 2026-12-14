@@ -162,6 +162,15 @@ def test_a_direct_targets_utility_cost_prices_its_carbon():
     assert priced - base == pytest.approx(15.0, rel=1e-6)
 
 
+def test_a_direct_target_reports_its_utilities_emissions():
+    # 750 kW of HU at 0.2 kg/kWh over 8300 h: 1245 t/y.
+    target = _basic().target.direct_heat_integration()
+
+    emissions = getattr(target, "utility_emissions", None)
+    reported = None if emissions is None else emissions.to("t/y").value
+    assert reported == pytest.approx(1245.0, rel=1e-6)
+
+
 def test_an_area_targets_total_cost_prices_its_carbon():
     # 15 $/h of carbon over the operating year.
     def total(problem):
