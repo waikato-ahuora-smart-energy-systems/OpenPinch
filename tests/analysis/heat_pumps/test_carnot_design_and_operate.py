@@ -215,6 +215,16 @@ def test_a_shared_carnot_year_is_its_cost_over_its_targeted_duty(monkeypatch):
     # Decided 2026-12-14: the year sums each period's cost (its per-kW ratio
     # times its duty); an average of the ratios let the 10 kW period's
     # kilowatts count ten times the 100 kW period's.
+    result = _two_period_carnot_year(
+        monkeypatch, operated={100.0: 0.2, 10.0: 0.8}, idle={100.0: 1.0, 10.0: 1.0}
+    )
+
+    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
+
+
+def _two_period_carnot_year(monkeypatch, operated, idle):
+    """A shared Carnot design over a 100 kW and a 10 kW period, each period's
+    operation and idle objective given by its duty."""
     import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
     import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
     from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
@@ -236,13 +246,14 @@ def test_a_shared_carnot_year_is_its_cost_over_its_targeted_duty(monkeypatch):
     def running(duty, obj):
         return _period([duty], [0.75 * duty], 0.25 * duty).with_updates(obj=obj)
 
-    operated = {100.0: 0.2, 10.0: 0.8}
     monkeypatch.setattr(
         dao,
         "_solve_alone",
         lambda _f, _x0, _b, args: (np.array([1.0]), running(args.Q_hpr_target, 0.5)),
     )
-    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: running(0.0, 1.0))
+    monkeypatch.setattr(
+        dao, "_idle", lambda _f, _off, args: running(0.0, idle[args.Q_hpr_target])
+    )
     monkeypatch.setattr(
         carnot,
         "operate_installed_carnot",
@@ -263,9 +274,20 @@ def test_a_shared_carnot_year_is_its_cost_over_its_targeted_duty(monkeypatch):
         max_multi_start=1,
         bb_minimiser=cases[0].args.bb_minimiser,
     )
-
-    result = carnot.design_and_operate_carnot(
+    return carnot.design_and_operate_carnot(
         f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
     )
 
-    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
+
+def test_a_shared_carnot_year_with_every_period_idle_is_no_heat_pump(monkeypatch):
+    # Running costs more than idling in both periods, so every period idles.
+    # The year without a machine was an average of the idle ratios (0.6),
+    # dearer than the same idle year summed over its duty (39 / 110).
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+
+    result = _two_period_carnot_year(
+        monkeypatch, operated={100.0: 0.5, 10.0: 1.0}, idle={100.0: 0.3, 10.0: 0.9}
+    )
+
+    assert not result.success
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON

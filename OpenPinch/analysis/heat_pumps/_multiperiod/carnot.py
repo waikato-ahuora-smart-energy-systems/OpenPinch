@@ -303,6 +303,7 @@ def design_and_operate_carnot(
         {str(case.period_id): idle[index] for index, case in enumerate(cases)},
         weights,
         idle_weight=args.idle_period_weight,
+        duties=duties,
     )
     if objective >= without:
         # The year costs no less with the machine than without one.
