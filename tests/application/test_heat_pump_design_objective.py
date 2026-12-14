@@ -228,3 +228,21 @@ def test_a_heat_pump_network_that_saves_nothing_is_left_out(monkeypatch):
 
     assert result.network.heat_pumps == ()
     assert len(result.ranked_networks) == 1
+
+
+def test_a_heat_pump_over_the_capital_budget_is_not_designed(monkeypatch):
+    # Under any objective, total annual cost included: the 900,000 $ machine
+    # gives the cheapest network (310,000 $/y in all against 360,000, and
+    # 450,000 without a heat pump) but is over a 500,000 $ budget.
+    cheap = _record(capital_cost=400_000.0, annual_capital_cost=40_000.0)
+    dear = _record(capital_cost=900_000.0, annual_capital_cost=90_000.0)
+
+    with pytest.warns(UserWarning, match=r"900,000.*500,000"):
+        result = _ranked_view(
+            monkeypatch,
+            "auto",
+            [(cheap, 150_000.0, 200_000.0), (dear, 100_000.0, 100_000.0)],
+            capital_budget=500_000.0,
+        )
+
+    assert result.network.heat_pumps == (cheap,)

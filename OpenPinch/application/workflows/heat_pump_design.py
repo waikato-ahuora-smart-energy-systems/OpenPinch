@@ -765,6 +765,7 @@ def heat_pump_design_view(
     *,
     max_exchangers: int | None = None,
     objective: str = "auto",
+    capital_budget: float | None = None,
 ):
     """One view ranking the designs without the heat pump and with it.
 
@@ -800,6 +801,20 @@ def heat_pump_design_view(
     )
     kept = dropped = unsaving = 0
     for run, view in runs:
+        if capital_budget is not None and float(run.record.capital_cost) > float(
+            capital_budget
+        ):
+            # Over HPR_CAPITAL_BUDGET under any objective (decision 3 of
+            # 2026-12-15): none of its networks is designed.
+            warnings.warn(
+                f"Heat pump {run.record.machine} costs "
+                f"{float(run.record.capital_cost):,.0f} $, over the capital "
+                f"budget of {float(capital_budget):,.0f} $ "
+                "(HPR_CAPITAL_BUDGET); its networks are left out.",
+                UserWarning,
+                stacklevel=2,
+            )
+            continue
         capped = capped_heat_pump_streams(run.case)
         for outcome in ranked_networks(view.result):
             if (
