@@ -152,6 +152,17 @@ Heat pumps and refrigeration
   that saves nothing to run is left out with a warning. Its summary metrics
   name the objective, its value and its unit. A heat pump over
   ``HPR_CAPITAL_BUDGET`` is left out under every objective, with a warning.
+- A retrofit with a heat pump (``design.retrofit(..., heat_pump_cycle=...)``
+  with streams) now keeps, at each number of steps, the design best on
+  ``HPR_OBJECTIVE``, the call's option or else the problem's. ``"auto"`` and
+  ``"total_annualised_cost"`` keep the best net annual benefit, as before.
+  ``"payback"`` keeps the design with the soonest payback against the
+  existing network. ``"operating_cost"`` and ``"least_work"`` keep the heat
+  pump design with the least utility cost, or work, per kW of condenser duty,
+  among those that cost less to run than the design without a heat pump. The
+  search's own steps are still ranked on net annual benefit. A heat pump size
+  whose machine costs more than ``HPR_CAPITAL_BUDGET`` is left out with a
+  warning.
 - A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
   meet says why. Its message names the most any design served ("the most
   served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that
