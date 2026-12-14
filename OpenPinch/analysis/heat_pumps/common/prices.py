@@ -5,16 +5,20 @@ from __future__ import annotations
 import numpy as np
 
 
-def drawn_price(utilities, weights=None) -> float | None:
+def drawn_price(utilities, weights=None, carbon_price: float = 0.0) -> float | None:
     """The price ($/MWh) of the heat ``utilities`` carry: each period's
     price weighted by the duty drawn in it and the period's weight
     (``weights``, equal when ``None``), over every utility and period; with
     no duty drawn, the cheapest in the periods ``weights`` selects; with no
-    utility, ``None``."""
+    utility, ``None``. Each price is the utility's effective price, its
+    carbon (``carbon_price`` times its emission factor) priced in."""
     cost = drawn = 0.0
     cheapest = None
     for utility in utilities or ():
         prices = np.atleast_1d(np.asarray(utility.price.to("$/MWh").value, float))
+        carbon = float(carbon_price) * float(getattr(utility, "emission_factor", 0.0))
+        if carbon != 0.0:
+            prices = prices + carbon
         duties = np.atleast_1d(np.asarray(utility.heat_flow.value, float))
         periods = max(prices.size, duties.size)
         prices, duties = np.resize(prices, periods), np.resize(duties, periods)
