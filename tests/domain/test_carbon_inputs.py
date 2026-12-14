@@ -69,3 +69,57 @@ def test_the_carbon_price_and_every_emission_factor_default_to_zero():
         costing.hpr_refrigeration_emission_factor,
         costing.orc_cooling_emission_factor,
     ) == (0.0,) * 6
+
+
+def test_a_segmented_utility_carries_its_emission_factor_on_every_segment():
+    # Raised by the Codex review of #766: the segmented path gave 0.
+    from OpenPinch import PinchProblem
+
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    data["utilities"][0] = {
+        "name": "Segmented heating",
+        "type": "Hot",
+        "dt_cont": 1.0,
+        "segments": [
+            {"t_supply": 260.0, "t_target": 259.95, "heat_flow": 1.0},
+            {"t_supply": 259.95, "t_target": 259.9, "heat_flow": 2.0},
+        ],
+        "maximum_heat_flow": 1000.0,
+        "price": 10.0,
+        "emission_factor": 0.2,
+    }
+
+    zone = PinchProblem(data)._require_prepared_root_zone()
+
+    (utility,) = [s for s in zone.hot_utilities if s.name == "Segmented heating"]
+    assert [utility.emission_factor] + [
+        segment.emission_factor for segment in utility.segments
+    ] == [pytest.approx(0.2)] * 3
+
+
+def test_a_profiled_utility_carries_its_emission_factor_on_every_segment():
+    from OpenPinch import PinchProblem
+
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    data["utilities"][0] = {
+        "name": "Profiled heating",
+        "type": "Hot",
+        "dt_cont": 1.0,
+        "profile": {
+            "points": [
+                {"temperature": 260.0, "cumulative_heat": 0.0},
+                {"temperature": 259.9, "cumulative_heat": 3.0},
+            ]
+        },
+        "maximum_heat_flow": 1000.0,
+        "price": 10.0,
+        "emission_factor": 0.2,
+    }
+
+    zone = PinchProblem(data)._require_prepared_root_zone()
+
+    (utility,) = [s for s in zone.hot_utilities if s.name == "Profiled heating"]
+    factors = [segment.emission_factor for segment in utility.segments]
+    assert factors and factors == [pytest.approx(0.2)] * len(factors)

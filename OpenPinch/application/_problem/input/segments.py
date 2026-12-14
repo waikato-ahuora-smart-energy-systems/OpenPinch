@@ -159,6 +159,7 @@ def _segments_from_profile(
             "is_process_stream",
             "fluid_name",
             "fluid_phase",
+            "emission_factor",
         )
         if key in common
     }
@@ -243,10 +244,13 @@ def _create_segmented_utility_stream(
     config,
     dt_cont_multiplier: float,
     maximum_heat_flow: Value | None = None,
+    emission_factor: float = 0.0,
 ) -> Stream:
-    """Create one ordered segmented utility, preserving local segment prices."""
+    """Create one ordered segmented utility, preserving local segment prices.
+    The utility and each of its segments carry ``emission_factor``."""
     _validate_nested_record_semantics(utility, config=config, section="utilities")
     common = {
+        "emission_factor": emission_factor,
         "delta_t_contribution": standardise_input_value(
             utility.dt_cont,
             field_name="dt_cont",
@@ -325,6 +329,7 @@ def _create_segmented_utility_stream(
                 is_process_stream=False,
                 fluid_name=utility.fluid_name,
                 fluid_phase=utility.fluid_phase,
+                emission_factor=emission_factor,
                 segment_index=index,
             )
             for index, segment in enumerate(utility.segments)
