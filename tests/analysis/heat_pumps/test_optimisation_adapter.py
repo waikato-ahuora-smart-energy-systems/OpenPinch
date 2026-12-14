@@ -691,6 +691,21 @@ def test_fallback_shared_objective_is_weighted_when_costs_are_absent():
     assert weighted.obj == pytest.approx(17.5)
 
 
+def test_a_per_kw_shared_objective_is_the_years_cost_over_its_duty():
+    # Decided 2026-12-14: the year is the sum of each period's cost, not an
+    # average of its per-kW ratios, which let a 10 kW period's kilowatts count
+    # ten times a 100 kW period's. (10 x 100 + 20 x 10) / (100 + 10).
+    weighted, objective = adapter.aggregate_hpr_period_results(
+        {"p0": _result(10.0), "p1": _result(20.0)},
+        [1.0, 1.0],
+        idle_weight=2.0,
+        duties=[100.0, 10.0],
+    )
+
+    assert objective == pytest.approx(1200.0 / 110.0)
+    assert weighted.obj == pytest.approx(1200.0 / 110.0)
+
+
 def test_shared_objective_includes_peak_utility_capital():
     def costed(operating, capital, utility_capital):
         return _result(0.0).with_updates(

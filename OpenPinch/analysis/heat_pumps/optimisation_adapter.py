@@ -1322,6 +1322,7 @@ def aggregate_hpr_period_results(
     weights: Sequence[float] | np.ndarray,
     *,
     idle_weight: float = 0.0,
+    duties: Sequence[float] | np.ndarray | None = None,
 ) -> tuple[HPRBackendResult, float]:
     """Apply HPR-specific weighted-operation and peak-capital policies.
 
@@ -1329,6 +1330,10 @@ def aggregate_hpr_period_results(
     have no result: no machine runs there, so they add no operation (duties,
     work, operating cost, penalty) but dilute the loaded periods' share of it.
     Ratios such as the COP and the peak capital do not change.
+
+    ``duties`` are the periods' targeted duties. A per-kW objective (one
+    without a cost breakdown, such as Carnot's) is then the year's cost over
+    the year's targeted duty, not an average of each period's ratio.
     """
     ordered = list(period_outputs.values())
     if not ordered:
@@ -1441,7 +1446,7 @@ def aggregate_hpr_period_results(
         updates["effective_topology"] = topology
 
     shared_objective = _shared_candidate_objective(
-        ordered, weights_array, loaded_share=loaded_share
+        ordered, weights_array, loaded_share=loaded_share, duties=duties
     )
     updates["obj"] = shared_objective
     return ordered[0].with_updates(**updates), shared_objective
@@ -1676,12 +1681,19 @@ def _shared_candidate_objective(
     weights: np.ndarray,
     *,
     loaded_share: float = 1.0,
+    duties: Sequence[float] | np.ndarray | None = None,
 ) -> float:
     has_cost_breakdown = any(
         result.hpr_operating_cost is not None
         or result.hpr_annualized_capital_cost is not None
         for result in results
     )
+    if not has_cost_breakdown and duties is not None:
+        # Each period's cost is its per-kW ratio times its duty; the loaded
+        # share scales the year's cost and duty alike, so it cancels.
+        duty = np.asarray(duties, dtype=float) * weights
+        objectives = np.asarray([float(result.obj) for result in results])
+        return float(np.sum(objectives * duty) / np.sum(duty))
     if not has_cost_breakdown:
         fallback = _aggregate_result_field(
             results,
