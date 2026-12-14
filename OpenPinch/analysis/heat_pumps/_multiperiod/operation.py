@@ -34,6 +34,8 @@ DOES_NOT_FIT_REASON = (
 _OVERSIZE_PENALTY = 10.0
 # The summed relative shortfall an operation may leave and still fit.
 _SHORTFALL_TOLERANCE = 1e-6
+# HPR_OBJECTIVE values whose objective is per kW of the target, with no capital.
+_PER_KW_OBJECTIVES = frozenset({"operating_cost", "least_work"})
 
 
 def operate_installed_machine(
@@ -62,6 +64,10 @@ def operate_installed_machine(
         )
 
     def cost(result: HPRBackendResult) -> float | None:
+        if getattr(args, "objective", "auto") in _PER_KW_OBJECTIVES:
+            # Ranked as a Carnot operation is: on its objective, per kW of
+            # its target, its penalty included.
+            return float(result.obj)
         if result.hpr_operating_cost is None:
             return None
         return float(result.hpr_operating_cost.to("$/y").value) + float(
