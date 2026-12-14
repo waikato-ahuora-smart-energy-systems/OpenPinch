@@ -6,6 +6,7 @@ Core in-memory state of OpenPinch: unit-aware values, streams and stream collect
 ## Interface
 - `Value` (`value.py`): scalar or multiperiod quantity on a Pint registry with unit conversion, arithmetic and `to_dict` / `from_dict`; `ureg` and `Q_` are the registry and quantity factory.
 - `Stream` (`stream.py`): hot, cold or utility stream with supply and target states, derived thermodynamic values, period context and optional ordered segments.
+- `Stream.emission_factor` (`stream.py`): CO2 emitted per kWh a utility delivers, kg/kWh, set at construction (`emission_factor=`, 0 for a process stream) and kept by copies.
 - `StreamCollection` (`stream_collection.py`): ordered, keyed set of streams with lazy sorting, filtered subset getters, numeric views, `to_dict` and its inverse `from_dict` (one period's rows back to streams; segments are not rebuilt).
 - `ProblemTable` (`problem_table.py`): NumPy-backed table with label and enum column access, pinch row search, interval insertion and in-place `update`.
 - `Zone` (`zone.py`): hierarchical analysis boundary owning stream collections, subzones, targets and graphs.

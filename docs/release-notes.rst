@@ -45,6 +45,17 @@ Heat pumps and refrigeration
   multi-period vapour compression design divides its installed capital by
   the year's weighted saving (2.5 years on the crude preheat train at a
   quarter load); a shared Carnot design raises ``NotImplementedError``.
+- New carbon inputs, all defaulting to 0 so results do not change:
+  ``COSTING_CARBON_PRICE`` ($/t CO2), ``COSTING_UTILITY_EMISSION_FACTOR``
+  (kg CO2/kWh, for the default utilities and any utility that gives none),
+  ``COSTING_ELE_EMISSION_FACTOR`` (every electricity price),
+  ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``,
+  ``COSTING_HPR_REFRIGERATION_EMISSION_FACTOR`` and
+  ``COSTING_ORC_COOLING_EMISSION_FACTOR``. A utility takes its own
+  ``emission_factor``, with a unit as a price takes one, also from an
+  "Emission factor" column on the workbook's utility sheet. A utility's
+  cost per kWh will be its price plus the carbon price times its factor;
+  the costing that uses them follows.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a
