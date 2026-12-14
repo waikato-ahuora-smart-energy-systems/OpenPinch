@@ -888,3 +888,13 @@ def test_an_options_sheet_cell_can_hold_json(tmp_path: Path):
     )
 
     assert options == {"HENS_SOLVER_OPTIONS_PDM": {"presolve": True, "time_limit": 30}}
+
+
+def test_the_utility_sheet_reads_an_emission_factor_column():
+    # Each utility's emission factor sits beside its price (decided
+    # 2026-12-14).
+    fields = _tabular._map_header_row(
+        ["Utility", "Type", "Ts", "Tt", "Price", "Emission factor"], "Utility Data"
+    )
+
+    assert fields[-1] == "emission_factor"
