@@ -215,3 +215,16 @@ def test_a_network_without_a_heat_pump_ranks_after_one_that_saves(monkeypatch):
     )
 
     assert result.network.heat_pumps == (machine,)
+
+
+def test_a_heat_pump_network_that_saves_nothing_is_left_out(monkeypatch):
+    # 300,000 $/y of utilities plus 120,000 of electricity against 400,000
+    # without a heat pump: it saves nothing to run, so it does not compete,
+    # and the network without one is designed (row 3, asked 2026-12-15).
+    with pytest.warns(UserWarning, match="save"):
+        result = _ranked_view(
+            monkeypatch, "least_work", [(_record(), 300_000.0, 500_000.0)]
+        )
+
+    assert result.network.heat_pumps == ()
+    assert len(result.ranked_networks) == 1

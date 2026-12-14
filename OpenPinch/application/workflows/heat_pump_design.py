@@ -798,7 +798,7 @@ def heat_pump_design_view(
         ),
         default=float("inf"),
     )
-    kept = dropped = 0
+    kept = dropped = unsaving = 0
     for run, view in runs:
         capped = capped_heat_pump_streams(run.case)
         for outcome in ranked_networks(view.result):
@@ -808,8 +808,13 @@ def heat_pump_design_view(
             ):
                 dropped += 1
                 continue
-            kept += 1
             network = network_with_heat_pumps(outcome.network, (run.record,))
+            if on_objective and float(network.utility_cost) >= baseline:
+                # It saves nothing to run: it does not compete (row 3, asked
+                # 2026-12-15).
+                unsaving += 1
+                continue
+            kept += 1
             if on_objective:
                 network = network.model_copy(
                     update={
@@ -832,6 +837,15 @@ def heat_pump_design_view(
                     }
                 )
             )
+    if unsaving:
+        warnings.warn(
+            f"{unsaving} heat pump network(s) cost no less to run than the "
+            "cheapest network without a heat pump, so they do not save and are "
+            f"left out of the ranking on HPR_OBJECTIVE '{objective}'; {kept} "
+            "are ranked.",
+            UserWarning,
+            stacklevel=2,
+        )
     if on_objective and len(ranked) > plain_count:
         # A network without a heat pump has no value on the objective: it
         # ranks after every heat pump network, on its own cost.
