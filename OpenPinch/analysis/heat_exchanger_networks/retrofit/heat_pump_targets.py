@@ -477,13 +477,15 @@ def _utility_index(arrays, exchanger, side: str):
     return index
 
 
-def _utility_shares(arrays, network: HeatExchangerNetwork, side: str) -> dict:
+def _utility_shares(
+    arrays, network: HeatExchangerNetwork, side: str, period: int = 0
+) -> dict:
     """Each utility's share of a side, by its index on the solver arrays'
-    axis: its heaters' (``"hot"``) or coolers' first-period duties; with
-    none in use, all of it the side's cheapest utility."""
+    axis: its heaters' (``"hot"``) or coolers' duties in ``period`` (an
+    index); with none in use, all of it the side's cheapest utility then."""
 
     hot = side == "hot"
-    costs = arrays.arrays["hu_cost_period" if hot else "cu_cost_period"][0]
+    costs = arrays.arrays["hu_cost_period" if hot else "cu_cost_period"][period]
     kind = HeatExchangerKind.HOT_UTILITY if hot else HeatExchangerKind.COLD_UTILITY
     duty: dict[int, float] = {}
     for exchanger in network.exchangers:
@@ -493,7 +495,7 @@ def _utility_shares(arrays, network: HeatExchangerNetwork, side: str) -> dict:
         if index is None:
             continue
         duty[index] = duty.get(index, 0.0) + max(
-            0.0, float(exchanger.period_states[0].duty)
+            0.0, float(exchanger.period_states[period].duty)
         )
     total = sum(duty.values())
     if total <= 0.0:
@@ -501,12 +503,16 @@ def _utility_shares(arrays, network: HeatExchangerNetwork, side: str) -> dict:
     return {u: q / total for u, q in duty.items()}
 
 
-def _utility_price(arrays, network: HeatExchangerNetwork, side: str) -> float:
-    """A side's utility price, $/kW/y: its utilities at their shares
-    (``_utility_shares``)."""
+def _utility_price(
+    arrays, network: HeatExchangerNetwork, side: str, period: int = 0
+) -> float:
+    """A side's utility price, $/kW/y, in ``period`` (an index): its
+    utilities at that period's prices and shares (``_utility_shares``)."""
 
-    costs = arrays.arrays["hu_cost_period" if side == "hot" else "cu_cost_period"][0]
-    shares = _utility_shares(arrays, network, side)
+    costs = arrays.arrays["hu_cost_period" if side == "hot" else "cu_cost_period"][
+        period
+    ]
+    shares = _utility_shares(arrays, network, side, period)
     return float(sum(float(costs[u]) * share for u, share in shares.items()))
 
 
