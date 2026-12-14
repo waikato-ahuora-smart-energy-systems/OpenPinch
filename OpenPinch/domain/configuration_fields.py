@@ -555,6 +555,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": _spec(bool, False, "hpr", "multiperiod_optimization_enabled"),
     "HPR_ENFORCE_HEATING_DUTY": _spec(bool, False, "hpr", "enforce_heating_duty"),
     "HPR_OBJECTIVE": _spec(str, "auto", "hpr", "objective", validator=partial(_string_choice, choices=HPR_OBJECTIVE_VALUES)),
+    "HPR_CAPITAL_BUDGET": _spec(float | None, None, "hpr", "capital_budget", numeric_min=0.0),
     "HPR_TURNDOWN_DUTY": _spec(float, 0.25, "hpr", "turndown_duty", numeric_min=0.0, numeric_max=1.0),
     "HPR_TURNDOWN_PRESSURE_RATIO": _spec(float, 0.25, "hpr", "turndown_pressure_ratio", numeric_min=0.0, numeric_max=1.0),
     "HPR_SIZE_SEARCH_EVALUATIONS": _spec(int, 24, "hpr", "size_search_evaluations", numeric_min=0.0),

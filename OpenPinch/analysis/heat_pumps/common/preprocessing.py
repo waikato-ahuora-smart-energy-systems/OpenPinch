@@ -156,6 +156,7 @@ def _configured_fields(
         max_carnot_lift=hpr.max_carnot_lift,
         enforce_heating_duty=hpr.enforce_heating_duty,
         objective=hpr.objective,
+        capital_budget=hpr.capital_budget,
         turndown_duty=hpr.turndown_duty,
         turndown_pressure_ratio=hpr.turndown_pressure_ratio,
         size_search_evaluations=hpr.size_search_evaluations,
@@ -262,6 +263,15 @@ def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
             f"HPR_OBJECTIVE 'total_annualised_cost' needs a capital cost, which "
             f"a shared multi-period design of {args.hpr_type} does not price "
             "yet; use 'auto' or 'operating_cost', or target one period."
+        )
+    if (
+        getattr(args, "capital_budget", None) is not None
+        and args.hpr_type in _UNPRICED_CYCLES
+    ):
+        raise NotImplementedError(
+            f"HPR_CAPITAL_BUDGET needs a capital cost, which a shared "
+            f"multi-period design of {args.hpr_type} does not price yet; leave "
+            "it empty, or target one period."
         )
 
 

@@ -293,6 +293,122 @@ def test_the_design_vector_is_the_installed_sizes():
     )
 
 
+def test_a_shared_machine_is_installed_within_its_capital_budget(monkeypatch):
+    # HPR_CAPITAL_BUDGET holds the installed machine: a peak machine over it
+    # is scaled down to fit before the periods run it.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    peak = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_CAPITAL_BUDGET=peak / 2,
+    )
+
+    def period(duty, obj):
+        return HPRBackendResult(
+            obj=obj,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_machine_capital_costs=(peak,),
+            hpr_machine_annualized_capital_costs=(peak / 10,),
+        )
+
+    operated = []
+
+    def operate(machines, **kwargs):
+        operated.append(sum(installed_capital(m) for m in machines))
+        return period(kwargs["args"].Q_hpr_target, 0.1)
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target, 1.0),
+        ),
+    )
+    monkeypatch.setattr(dao, "operate_installed_machine", operate)
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: period(0.0, 1e9))
+
+    dao.design_and_operate(f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args)
+
+    assert max(operated) <= peak / 2 * (1.0 + 1e-6)
+
+
+def test_a_resized_machine_over_its_capital_budget_is_not_kept(monkeypatch):
+    # The size search may grow sizes to 1.5 times the peak machine; a trial
+    # over HPR_CAPITAL_BUDGET was kept when it made a cheaper year (Codex
+    # review of #764).
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    peak = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_CAPITAL_BUDGET=peak / 2,
+    )
+
+    def period(duty, obj):
+        return HPRBackendResult(
+            obj=obj,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_machine_capital_costs=(peak,),
+            hpr_machine_annualized_capital_costs=(peak / 10,),
+        )
+
+    def grow(year, count, *, start_cost, budget):
+        multipliers = (1.5,) * count
+        year(multipliers)
+        return multipliers, 0.0
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target, 1.0),
+        ),
+    )
+    monkeypatch.setattr(
+        dao,
+        "operate_installed_machine",
+        lambda _machines, **kwargs: period(kwargs["args"].Q_hpr_target, 0.1),
+    )
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: period(0.0, 1e9))
+    monkeypatch.setattr(dao, "search_sizes", grow)
+
+    result = dao.design_and_operate(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    installed = float(result.weighted_output.hpr_capital_cost.to("$").value)
+    assert installed <= peak / 2 * (1.0 + 1e-6)
+
+
 def test_a_per_kw_shared_year_is_its_cost_over_its_duty_without_capital(
     monkeypatch,
 ):

@@ -366,6 +366,9 @@ def reject_penalised_design(
         return result
     if _has_air_on_both_sides(result, args):
         return HPRBackendResult.failure(reason=AIR_ON_BOTH_SIDES_REASON)
+    over_budget = _over_capital_budget(result, args)
+    if over_budget:
+        return HPRBackendResult.failure(reason=over_budget)
     if "Carnot" in str(args.hpr_type):
         if _lifts_past_the_maximum(result):
             return HPRBackendResult.failure(reason=CARNOT_LIFT_REASON)
@@ -395,6 +398,22 @@ def reject_penalised_design(
     if fixes_heating_load(args):
         return _short_of_fixed_load(result, args)
     return HPRBackendResult.failure(reason=INFEASIBLE_HEAT_PUMP_REASON)
+
+
+def _over_capital_budget(result: HPRBackendResult, args: HeatPumpTargetInputs) -> str:
+    """Why a design is over ``HPR_CAPITAL_BUDGET``, or ``""`` within it (to
+    the penalty's tolerance) or with no budget."""
+    budget = getattr(args, "capital_budget", None)
+    capital = result.hpr_capital_cost
+    if budget is None or capital is None:
+        return ""
+    installed = float(capital.to("$").value)
+    if installed <= float(budget) * (1.0 + PENALTY_TOLERANCE):
+        return ""
+    return (
+        f"{INFEASIBLE_HEAT_PUMP_REASON} It has {installed:.4g} $ of installed "
+        f"capital, over the {float(budget):.4g} $ HPR_CAPITAL_BUDGET."
+    )
 
 
 def _short_of_fixed_load(

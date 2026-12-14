@@ -650,6 +650,39 @@ def test_a_shared_design_names_the_objective_that_ranked_it(monkeypatch) -> None
     assert (output.objective, output.objective_unit) == ("operating_cost", "kW/kW")
 
 
+def test_a_shared_carnot_design_refuses_a_capital_budget_for_now(monkeypatch) -> None:
+    # Its installed machine is sized level by level, with no components to
+    # price, so it cannot be held to HPR_CAPITAL_BUDGET yet.
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+                capital_budget=1e5,
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "get_multiperiod_hpr_optimisation_setup",
+        lambda *_args, **_kwargs: pytest.fail("optimizer setup must not start"),
+    )
+
+    with pytest.raises(NotImplementedError, match="HPR_CAPITAL_BUDGET"):
+        hp_execution.get_multiperiod_hpr_targets(
+            period_cases=[case],
+            selected_period_id="p0",
+            selected_period_idx=0,
+        )
+
+
 def test_a_shared_carnot_design_refuses_total_annualised_cost_for_now(
     monkeypatch,
 ) -> None:
