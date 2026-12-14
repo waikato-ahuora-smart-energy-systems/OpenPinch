@@ -508,7 +508,7 @@ def evaluate_carnot_hpr_result(
     # and air exchangers on area. The search then builds the streams too.
     machine = None
     if "Carnot" in str(getattr(args, "hpr_type", "")) and (
-        getattr(args, "objective", "auto") == "total_annualised_cost"
+        getattr(args, "objective", "auto") in ("total_annualised_cost", "payback")
         or getattr(args, "capital_budget", None) is not None
     ):
         if hpr_streams is None:

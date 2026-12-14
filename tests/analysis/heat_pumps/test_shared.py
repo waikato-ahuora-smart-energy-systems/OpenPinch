@@ -1068,6 +1068,33 @@ def test_a_carnot_target_over_its_capital_budget_is_penalised():
     assert result.feasibility_penalty > 0.0
 
 
+def test_a_carnot_target_under_payback_prices_its_capital():
+    # Payback needs the heat pump's capital, so a Carnot target prices its
+    # machine under it, as under "total_annualised_cost".
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="payback",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.hpr_capital_cost is not None
+
+
 def test_a_carnot_search_evaluation_builds_no_streams(monkeypatch):
     # The search scores tens of thousands of candidates; building a domain
     # stream for each level was half of each evaluation's time.
