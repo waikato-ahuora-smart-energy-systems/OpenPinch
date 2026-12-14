@@ -17,6 +17,7 @@ from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     network_with_heat_pumps,
 )
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
+from ...analysis.heat_pumps.common.preprocessing import effective_electricity_price
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
 from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
 from ...domain.value import Value
@@ -158,12 +159,15 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     electricity price by default); the design ranks its networks at the
     utilities' own prices. Each side's ratio is its drawn utilities' price,
     weighted by their duties, over the electricity price of ``costing``, the
-    design's own costing group (the problem's when ``None``). A ratio the
+    design's own costing group (the problem's when ``None``). Both prices
+    are effective ones, their carbon at ``costing``'s carbon price priced
+    in, as the target takes a ratio it is given. A ratio the
     call's ``options`` or the problem's own options name is kept, as is
     every ratio when electricity has no price.
     """
     costing = scaled.master_zone.config.costing if costing is None else costing
-    electricity = float(costing.hpr_ele_price)
+    # The ratios are taken as carbon included, so both sides carry it.
+    electricity = effective_electricity_price(costing)
     if electricity <= 0.0:
         return options
     named = set(options or {}) | set((problem.to_problem_json().get("options") or {}))
@@ -179,6 +183,7 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
         price = _drawn_price(
             _drawn_in_each_period(directs, side),
             weights=tuple(scaled.master_zone.config.problem.period_weights),
+            carbon_price=float(costing.carbon_price),
         )
         if price is not None:
             # A credit (a negative price) makes the heat pump's heat or
@@ -210,7 +215,9 @@ def _drawn_in_each_period(targets, side: str) -> list:
             duties.append(float(flow[min(period, flow.size - 1)]))
         drawn.append(
             SimpleNamespace(
-                price=utility.price, heat_flow=Value(duties, utility.heat_flow.unit)
+                price=utility.price,
+                heat_flow=Value(duties, utility.heat_flow.unit),
+                emission_factor=getattr(utility, "emission_factor", 0.0),
             )
         )
     return drawn

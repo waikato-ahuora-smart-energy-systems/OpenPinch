@@ -54,8 +54,13 @@ Heat pumps and refrigeration
   ``COSTING_ORC_COOLING_EMISSION_FACTOR``. A utility takes its own
   ``emission_factor``, with a unit as a price takes one, also from an
   "Emission factor" column on the workbook's utility sheet. A utility's
-  cost per kWh will be its price plus the carbon price times its factor;
-  the costing that uses them follows.
+  cost per kWh is its price plus the carbon price times its factor.
+  Heat pump and refrigeration targets price their electricity, cooling
+  water, default refrigeration and the hot utility they displace that way;
+  an explicit ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` is taken as given,
+  carbon included. A heat pump design case draws its ratios from the
+  utilities' and electricity's effective prices for the same reason. With
+  the carbon price at 0 results do not change.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a

@@ -104,7 +104,10 @@ def build_multiperiod_hpr_cases(
                 search_budget=hpr_search_budget(args),
                 background_is_utility=not is_direct,
                 heat_price=period_heat_price(
-                    case["base_target"], period_idx, len(zone.period_ids or ())
+                    case["base_target"],
+                    period_idx,
+                    len(zone.period_ids or ()),
+                    carbon_price=zone.config.costing.carbon_price,
                 ),
             ),
         )

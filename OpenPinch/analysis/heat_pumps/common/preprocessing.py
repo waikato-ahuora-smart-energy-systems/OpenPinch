@@ -4,6 +4,7 @@ from typing import Tuple
 
 import numpy as np
 
+from ....analysis.economics import effective_price
 from ....analysis.graphs.composite import clean_composite_curve
 from ....analysis.numerics import delta_vals, linear_interpolation
 from ....contracts.hpr import HPRSearchBudget
@@ -177,14 +178,19 @@ def _configured_fields(
         allow_integrated_expander=hpr.integrated_expander_enabled,
         initialise_simulated_cycle=hpr.initialise_simulated_cycle,
         heat_to_power_ratio=heat_to_power_ratio(costing, heat_price),
-        cooling_water_to_power_ratio=costing.hpr_price_ratio_cooling_water_to_ele,
-        refrigeration_to_power_ratio=default_refrigeration_to_power_ratio(
-            T_min=T_min,
-            costing=costing,
+        cooling_water_to_power_ratio=_with_carbon(
+            costing.hpr_price_ratio_cooling_water_to_ele,
+            costing.hpr_cooling_water_emission_factor,
+            costing,
+        ),
+        refrigeration_to_power_ratio=_with_carbon(
+            default_refrigeration_to_power_ratio(T_min=T_min, costing=costing),
+            costing.hpr_refrigeration_emission_factor,
+            costing,
         ),
         T_cooling_water=costing.hpr_cooling_water_temperature,
         dt_cooling_water=costing.hpr_cooling_water_dt_min,
-        ele_price=costing.hpr_ele_price,
+        ele_price=effective_electricity_price(costing),
         annual_op_time=costing.annual_op_time,
         discount_rate=costing.discount_rate,
         serv_life=costing.service_life,
@@ -279,14 +285,40 @@ def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
         )
 
 
+def effective_electricity_price(costing) -> float:
+    """The heat pump's electricity price with its carbon priced in ($/MWh):
+    ``COSTING_HPR_ELE_PRICE`` plus the carbon price times
+    ``COSTING_ELE_EMISSION_FACTOR``."""
+    return effective_price(
+        costing.hpr_ele_price, costing.ele_emission_factor, costing.carbon_price
+    )
+
+
+def _with_carbon(ratio: float, emission_factor: float, costing) -> float:
+    """A price ratio to electricity with both prices' carbon priced in: the
+    utility's effective price (``ratio`` times the electricity price, plus
+    its carbon) over electricity's effective price. With no carbon price
+    (or no electricity price) the ratio is as given."""
+    electricity = effective_electricity_price(costing)
+    if float(costing.carbon_price) == 0.0 or electricity <= 0.0:
+        return ratio
+    price = effective_price(
+        float(ratio) * float(costing.hpr_ele_price),
+        emission_factor,
+        costing.carbon_price,
+    )
+    return price / electricity
+
+
 def heat_to_power_ratio(costing, heat_price: float | None) -> float:
     """The price of the heat a heat pump displaces, over electricity's:
     ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` when set, else ``heat_price``
-    ($/MWh, the zone's drawn hot utility price) over the electricity price,
-    else 1 (no price to draw, or electricity free)."""
+    ($/MWh, the zone's drawn hot utility price, its carbon priced in) over
+    the electricity price with its carbon, else 1 (no price to draw, or
+    electricity free)."""
     if costing.hpr_price_ratio_heat_to_ele is not None:
         return float(costing.hpr_price_ratio_heat_to_ele)
-    electricity = float(costing.hpr_ele_price)
+    electricity = effective_electricity_price(costing)
     if heat_price is None or electricity <= 0.0:
         return 1.0
     return max(float(heat_price), 0.0) / electricity

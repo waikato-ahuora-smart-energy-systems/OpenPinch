@@ -111,6 +111,33 @@ def test_the_drawn_price_weights_the_duty_drawn_in_every_period():
     assert options["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == pytest.approx(0.55)
 
 
+def test_a_designs_drawn_ratio_prices_carbon_on_both_sides():
+    # Carbon at 100 $/t: HU at 30 $/MWh and 0.2 kg/kWh costs 50, and
+    # electricity at 100 and 0.4 kg/kWh costs 140, so the ratio is 50/140.
+    # Base prices gave 0.3, which the target took as carbon included and
+    # priced heat at 0.3 x 140 = 42 $/MWh.
+    from OpenPinch import PinchProblem
+    from OpenPinch.application.workflows.heat_pump_design import (
+        _at_drawn_utility_prices,
+        _scaled,
+    )
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {
+        "COSTING_CARBON_PRICE": 100.0,
+        "COSTING_ELE_EMISSION_FACTOR": 0.4,
+    }
+    for utility in source["utilities"]:
+        if utility["name"] == "HU":
+            utility["emission_factor"] = 0.2
+    problem = PinchProblem(source=source, project_name="carbon")
+
+    options = _at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
+
+    assert options["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == pytest.approx(50 / 140)
+
+
 def test_a_utility_credit_is_a_ratio_of_nothing(monkeypatch):
     # A cold utility with a negative price (a credit, such as exported
     # steam) gave a negative ratio, which the configuration refuses: the
