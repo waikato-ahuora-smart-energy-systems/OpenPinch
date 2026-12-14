@@ -17,8 +17,12 @@ Heat pumps and refrigeration
   the load is fixed and the work is minimised. The Carnot seed then
   optimises what the vapour compression search does. A shared multi-period
   vapour compression design refuses it, since its year is priced on the
-  installed machine's capital. ``"total_annualised_cost"`` raises
-  ``NotImplementedError`` for a Carnot target, which prices no capital yet.
+  installed machine's capital. With ``"total_annualised_cost"`` a Carnot
+  target has capital: its work is priced on the motor cost law and its
+  condensers and evaporators on area, as vapour compression's are, and it
+  is ranked by its total annualised cost in $/y. On ``basic_pinch`` that
+  chooses a 500 kW machine where the operating cost chooses 750 kW. A shared
+  multi-period Carnot design raises ``NotImplementedError`` for it.
   Each target's ``hpr_details`` now names the objective that ranked it and
   the unit of its ``obj`` (``objective``, ``objective_unit``: ``"kW/kW"`` for
   the operating cost, ``"$/y"`` for the total annualised cost).

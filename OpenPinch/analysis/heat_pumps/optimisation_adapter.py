@@ -341,6 +341,9 @@ def reported_objective(
     cost). The penalty itself stays in ``feasibility_penalty``.
     """
     penalty = float(getattr(result, "feasibility_penalty", 0.0) or 0.0)
+    if getattr(args, "objective", "auto") == "total_annualised_cost":
+        # The objective and its penalty are both in $/y.
+        return result.with_updates(obj=float(result.obj) - max(penalty, 0.0))
     duty = float(getattr(args, "Q_hpr_target", 0.0) or 0.0)
     if penalty <= 0.0 or duty <= 0.0:
         return result
