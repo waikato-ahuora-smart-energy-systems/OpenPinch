@@ -808,6 +808,19 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "minimised."
         ),
     ),
+    "HPR_OBJECTIVE": FieldText(
+        "Heat pump objective", None,
+        (
+            "What ranks heat pump and refrigeration designs. "
+            "\"total_annualised_cost\": operating cost plus annualised capital, "
+            "in $/y. \"operating_cost\": the compressor work and the utilities "
+            "left, priced in power at their price ratios, over the targeted "
+            "duty, with no capital; capital and operating costs are still "
+            "reported. \"auto\" (the default) is each cycle family's own: total "
+            "annualised cost for vapour compression, operating cost for Carnot "
+            "and Brayton."
+        ),
+    ),
     "HPR_U_TWO_PHASE": FieldText(
         "HPR two-phase heat transfer coefficient", "W/m2K",
         (

@@ -99,6 +99,8 @@ class HeatPumpTargetInputs(BaseModel):
     # Vapour compression designs scored with the Carnot objective (work and
     # the utilities left, in power, over the targeted duty; no capital).
     carnot_objective_enabled: bool = False
+    # What ranks the designs (HPR_OBJECTIVE): "auto" is the cycle family's own.
+    objective: str = "auto"
     # Heat pumps: the heating outside the targeted coldest Q_hpr_target, which
     # hot utility serves; priced into every design's operating cost so a
     # target's costs cover the whole process at any load fraction.

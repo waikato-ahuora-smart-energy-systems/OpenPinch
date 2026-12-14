@@ -36,6 +36,17 @@ def test_a_heat_pump_meets_its_heating_duty_only_when_asked():
     )
 
 
+def test_the_heat_pump_objective_is_chosen_by_family_unless_asked():
+    # Decided 2026-12-14: one objective key; "auto" keeps each cycle family's
+    # own objective (total annualised cost for vapour compression, operating
+    # cost for Carnot and Brayton).
+    assert _target_inputs({}).objective == "auto"
+    assert (
+        _target_inputs({"HPR_OBJECTIVE": "operating_cost"}).objective
+        == "operating_cost"
+    )
+
+
 def test_vapour_compression_takes_the_carnot_objective_only_when_asked():
     assert _target_inputs({}).carnot_objective_enabled is False
     assert (

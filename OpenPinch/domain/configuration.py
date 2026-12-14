@@ -262,6 +262,7 @@ class HprConfig:
     multiperiod_optimization_enabled: bool
     enforce_heating_duty: bool
     carnot_objective_enabled: bool
+    objective: str
     turndown_duty: float
     turndown_pressure_ratio: float
     size_search_evaluations: int

@@ -156,6 +156,7 @@ def _configured_fields(
         max_carnot_lift=hpr.max_carnot_lift,
         enforce_heating_duty=hpr.enforce_heating_duty,
         carnot_objective_enabled=hpr.carnot_objective_enabled,
+        objective=hpr.objective,
         turndown_duty=hpr.turndown_duty,
         turndown_pressure_ratio=hpr.turndown_pressure_ratio,
         size_search_evaluations=hpr.size_search_evaluations,
