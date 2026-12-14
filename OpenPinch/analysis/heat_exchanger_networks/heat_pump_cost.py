@@ -82,7 +82,18 @@ def heat_pump_record(
             (_duty(output["hpr_cold_streams"]) for output in running.values()),
             default=0.0,
         )
-    capital = float(cost_per_kw) * condenser
+    details = getattr(target, "hpr_details", None)
+    internal = tuple(
+        getattr(details, "hpr_machine_internal_capital_costs", None) or ()
+    )
+    # A target that prices its machine is recorded at that capital (decision
+    # 3 of 2026-12-15); one that does not (Carnot under "auto") at the flat
+    # $/kW of condenser capacity.
+    capital = (
+        sum(float(cost) for cost in internal)
+        if internal
+        else float(cost_per_kw) * condenser
+    )
     return NetworkHeatPump(
         machine=machine,
         cycle=str(target.hpr_cycle),
