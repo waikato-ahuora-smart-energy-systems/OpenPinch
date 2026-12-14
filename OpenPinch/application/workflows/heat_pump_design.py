@@ -201,7 +201,9 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
         # Free electricity leaves it nothing to be a ratio of.
         if float(costing.hpr_ele_price) <= 0.0:
             continue
-        factor = drawn_emission_factor(drawn, weights=weights)
+        factor = drawn_emission_factor(
+            drawn, weights=weights, carbon_price=float(costing.carbon_price)
+        )
         base = price - float(costing.carbon_price) * factor
         out[key] = max(base, 0.0) / float(costing.hpr_ele_price)
         out["COSTING_HPR_COOLING_WATER_EMISSION_FACTOR"] = factor

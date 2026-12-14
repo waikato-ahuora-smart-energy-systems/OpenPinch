@@ -72,6 +72,59 @@ def test_an_orc_target_reports_its_emissions_change():
 
 
 @pytest.mark.process_pools
+def test_an_orc_targets_utility_cost_prices_its_residual_utilities_carbon():
+    # Every utility at 0.1 kg/kWh: at 100 $/t each MWh of residual utility
+    # costs 10 $ more, as a direct integration target's does.
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.targeting.utilities import compute_utility_cost
+    from tests.application.test_carnot_orc_target import _problem
+
+    source = _problem().to_problem_json()
+    source["options"] = {
+        "COSTING_UTILITY_EMISSION_FACTOR": 0.1,
+        "COSTING_CARBON_PRICE": 100.0,
+    }
+    target = PinchProblem(source, project_name="Site").target.carnot_orc(
+        stages=2, maximum_iterations=50
+    )
+
+    expected = compute_utility_cost(
+        target.hot_utilities, target.cold_utilities, period_idx=0, carbon_price=100.0
+    )
+    assert expected > compute_utility_cost(
+        target.hot_utilities, target.cold_utilities, period_idx=0
+    )
+    assert float(target.utility_cost) == pytest.approx(expected)
+
+
+@pytest.mark.process_pools
+def test_an_orc_target_reports_its_residual_utilities_emissions():
+    # Every utility at 0.1 kg/kWh: the residual utilities' duties over
+    # 8300 h, as a direct integration target reports them.
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.targeting.utilities import compute_utility_emissions
+    from tests.application.test_carnot_orc_target import _problem
+
+    source = _problem().to_problem_json()
+    source["options"] = {"COSTING_UTILITY_EMISSION_FACTOR": 0.1}
+    target = PinchProblem(source, project_name="Site").target.carnot_orc(
+        stages=2, maximum_iterations=50
+    )
+
+    expected = compute_utility_emissions(
+        target.hot_utilities,
+        target.cold_utilities,
+        period_idx=0,
+        annual_op_time=8300.0,
+    ).to("t/y")
+    emissions = getattr(target, "utility_emissions", None)
+    assert expected.value > 0.0
+    assert (None if emissions is None else emissions.to("t/y").value) == (
+        pytest.approx(expected.value)
+    )
+
+
+@pytest.mark.process_pools
 def test_an_orc_targets_results_row_reports_its_emissions_change():
     from OpenPinch import PinchProblem
     from tests.application.test_carnot_orc_target import _problem

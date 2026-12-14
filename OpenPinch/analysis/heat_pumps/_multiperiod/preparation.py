@@ -110,7 +110,10 @@ def build_multiperiod_hpr_cases(
                     carbon_price=zone.config.costing.carbon_price,
                 ),
                 heat_emission_factor=period_heat_emission_factor(
-                    case["base_target"], period_idx, len(zone.period_ids or ())
+                    case["base_target"],
+                    period_idx,
+                    len(zone.period_ids or ()),
+                    carbon_price=zone.config.costing.carbon_price,
                 ),
             ),
         )
