@@ -233,6 +233,36 @@ def test_free_electricity_with_carbon_leaves_the_cooling_ratio_unset():
     assert "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE" not in options
 
 
+def test_a_drawn_utility_is_priced_at_the_factor_it_is_accounted_at():
+    # CW2 at 5 $/MWh and 0.3 kg/kWh rejects through the ambient sink, so it
+    # is accounted at the sink's factor: 0 in the first period and 0.2 in
+    # the second. 100 kW drawn in each equally weighted period at 100 $/t:
+    # 5 + 100 x (0 + 0.2) / 2 = 15 $/MWh, not 5 + 30 at its own factor.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.targeting.utilities import ACCOUNTED_EMISSION_FACTOR
+    from OpenPinch.application.workflows.heat_pump_design import (
+        _drawn_in_each_period,
+        _drawn_price,
+    )
+    from OpenPinch.domain.value import Value
+
+    utility = SimpleNamespace(
+        name="CW2",
+        price=Value([5.0, 5.0], "$/MWh"),
+        heat_flow=Value([100.0, 100.0], "kW"),
+        emission_factor=0.3,
+    )
+    setattr(utility, ACCOUNTED_EMISSION_FACTOR, (0.0, 0.2))
+    targets = [SimpleNamespace(cold_utilities=[utility])] * 2
+
+    drawn = _drawn_in_each_period(targets, "cold")
+
+    assert _drawn_price(drawn, weights=(0.5, 0.5), carbon_price=100.0) == (
+        pytest.approx(15.0)
+    )
+
+
 def test_a_utility_credit_is_a_ratio_of_nothing(monkeypatch):
     # A cold utility with a negative price (a credit, such as exported
     # steam) gave a negative ratio, which the configuration refuses: the

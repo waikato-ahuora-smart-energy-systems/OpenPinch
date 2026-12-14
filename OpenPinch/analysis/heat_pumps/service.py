@@ -300,7 +300,10 @@ def _compute_single_period_hpr_target(
             carbon_price=zone.config.costing.carbon_price,
         ),
         heat_emission_factor=period_heat_emission_factor(
-            base_target, idx, len(zone.period_ids or ())
+            base_target,
+            idx,
+            len(zone.period_ids or ()),
+            carbon_price=zone.config.costing.carbon_price,
         ),
     )
     pt = _calc_hpr_cascade(

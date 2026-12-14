@@ -29,6 +29,57 @@ def test_the_hot_utilitys_emission_factor_is_weighted_by_its_duty():
     assert drawn_emission_factor(utilities) == pytest.approx(0.15)
 
 
+def test_with_no_duty_drawn_the_factor_is_the_drawn_prices_fallbacks():
+    # 5 $/MWh in both periods at 0.2 and then 0 kg/kWh, carbon at 100 $/t:
+    # the drawn price falls back to the second period's 5 $/MWh (the first
+    # costs 25), so the factor is that period's 0, not the first period's.
+    from OpenPinch.analysis.heat_pumps.common.prices import (
+        drawn_emission_factor,
+        drawn_price,
+    )
+
+    utilities = [
+        SimpleNamespace(
+            price=Value([5.0, 5.0], "$/MWh"),
+            heat_flow=Value([0.0, 0.0], "kW"),
+            emission_factor=(0.2, 0.0),
+        )
+    ]
+
+    assert drawn_price(utilities, carbon_price=100.0) == pytest.approx(5.0)
+    assert drawn_emission_factor(utilities, carbon_price=100.0) == pytest.approx(0.0)
+
+
+def test_a_periods_heat_factor_falls_back_as_its_heat_price_does():
+    # No duty drawn. Gas at 10 $/MWh and 0.5 kg/kWh costs 60 at 100 $/t,
+    # electric heat at 20 and 0 costs 20: the heat price falls back to the
+    # electric heat, so the factor is its 0, not the gas's 0.5.
+    from OpenPinch.analysis.heat_pumps.common.prices import (
+        period_heat_emission_factor,
+        period_heat_price,
+    )
+
+    target = SimpleNamespace(
+        hot_utilities=[
+            SimpleNamespace(
+                price=Value(10.0, "$/MWh"),
+                heat_flow=Value(0.0, "kW"),
+                emission_factor=0.5,
+            ),
+            SimpleNamespace(
+                price=Value(20.0, "$/MWh"),
+                heat_flow=Value(0.0, "kW"),
+                emission_factor=0.0,
+            ),
+        ]
+    )
+
+    assert period_heat_price(target, 0, 1, carbon_price=100.0) == pytest.approx(20.0)
+    assert period_heat_emission_factor(
+        target, 0, 1, carbon_price=100.0
+    ) == pytest.approx(0.0)
+
+
 def test_a_vapour_result_reports_its_emissions_in_tonnes_a_year():
     # 40 kW of electricity at 0.4, 100 kW of hot utility at 0.2 and 100 kW
     # rejected to air, charged as cooling water, at 0.01 kg/kWh, for 8300 h:

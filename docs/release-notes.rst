@@ -132,6 +132,10 @@ Heat pumps and refrigeration
   can change where the periods' targeted duties differ; single-period
   targets do not. A year in which every period idles is no longer taken
   for a heat pump.
+- An ORC target's ``utility_cost`` prices its residual utilities' carbon, as
+  a direct integration target's does: it summed their prices alone. The
+  target now also reports those utilities' ``utility_emissions``. With no
+  carbon price the cost is unchanged.
 - A retrofit's heat pump targets and a heat pump design case price their
   cooling with its carbon counted once. The cooling price ratio they gave
   the target already had carbon in, and the target priced carbon on it
@@ -156,6 +160,19 @@ Heat pumps and refrigeration
   ``hpr_emissions`` is unchanged. With no carbon price the cost is
   unchanged; with an electricity factor the emissions rise by the work's
   CO2.
+- A utility level that utility placement places from a given utility keeps
+  that utility's ``emission_factor``: it kept only its price and heat
+  transfer coefficient, so it was charged and reported at
+  ``COSTING_UTILITY_EMISSION_FACTOR``. The site level count sweep and level
+  moves now cost each placed main at its own carbon.
+- A heat pump design case prices each utility it draws at the emission
+  factor its duty is accounted at, period by period: a cold utility that
+  rejects through the ambient sink emits as that sink, as the networks the
+  design ranks cost it. It used the utility's own factor.
+  With no duty drawn, a heat pump's heat and cooling factors fall back to
+  the utility and period their drawn price falls back to (the cheapest
+  effective price): they used the first period's factor of the cheapest
+  utility before carbon.
 
 0.11.1 (2026-12-13)
 -------------------
