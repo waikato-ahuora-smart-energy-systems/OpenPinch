@@ -31,6 +31,8 @@ from ..targeting.grand_composite import (
 )
 from ..targeting.utilities import (
     _apply_utility_duties,
+    compute_utility_cost,
+    compute_utility_emissions,
     target_utilities_for_load_profiles,
 )
 from .carnot import OrcDesign
@@ -160,6 +162,7 @@ def compute_direct_orc_target(
         dt_phase_change=inputs.dt_phase_change,
         dt_cont=inputs.dt_cont,
         period_idx=idx,
+        costing=zone.config.costing,
     )
     return DirectOrcTarget.model_validate(
         {
@@ -420,8 +423,11 @@ def _residual_utility_summary(
     dt_phase_change: float,
     dt_cont: float,
     period_idx: int,
+    costing,
 ) -> dict:
-    """Retarget the zone's utilities against the GCC with the ORC in place.
+    """Retarget the zone's utilities against the GCC with the ORC in place,
+    their cost with their carbon at ``costing``'s carbon price priced in and
+    their emissions over its operating hours.
 
     The evaporators take their heat from the cascade, and the condenser puts
     its reject back as a source at its shifted temperature (``T_cond`` less
@@ -466,10 +472,17 @@ def _residual_utility_summary(
         idx=period_idx,
     )
     hot_pinch, cold_pinch = net_pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET)
-    utility_cost = sum(
-        float(utility.utility_cost[period_idx])
-        for utility in hot_utilities + cold_utilities
-        if utility.utility_cost is not None
+    utility_cost = compute_utility_cost(
+        hot_utilities,
+        cold_utilities,
+        period_idx=period_idx,
+        carbon_price=float(costing.carbon_price),
+    )
+    utility_emissions = compute_utility_emissions(
+        hot_utilities,
+        cold_utilities,
+        period_idx=period_idx,
+        annual_op_time=float(costing.annual_op_time),
     )
     return {
         "hot_utilities": hot_utilities,
@@ -484,6 +497,7 @@ def _residual_utility_summary(
         "heat_recovery_limit": base_target.heat_recovery_limit,
         "degree_of_int": base_target.degree_of_int,
         "utility_cost": utility_cost,
+        "utility_emissions": utility_emissions,
         "hot_pinch": hot_pinch,
         "cold_pinch": cold_pinch,
     }
