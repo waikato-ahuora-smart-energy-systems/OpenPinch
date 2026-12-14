@@ -74,7 +74,11 @@ def orc_target_inputs(
         ele_price=effective_price(
             costing.orc_ele_price, costing.ele_emission_factor, costing.carbon_price
         ),
-        cooling_price=float(costing.orc_cooling_price),
+        cooling_price=effective_price(
+            costing.orc_cooling_price,
+            costing.orc_cooling_emission_factor,
+            costing.carbon_price,
+        ),
         annual_hours=float(costing.annual_op_time),
         equipment_cost=float(costing.orc_equipment_cost),
         installation_factor=float(costing.orc_installation_factor),
