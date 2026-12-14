@@ -533,6 +533,10 @@ class _RetrofitDesign:
                     sizes=tuple(float(size) for size in heat_pump_sizes),
                     # A name no machine of the existing network holds.
                     machine=_free_machine_name(existing),
+                    # The call's HPR_OBJECTIVE and HPR_CAPITAL_BUDGET, else
+                    # the problem's (adoption row 5).
+                    objective=isolated.master_zone.config.hpr.objective,
+                    capital_budget=isolated.master_zone.config.hpr.capital_budget,
                 )
             result = search(
                 isolated,
