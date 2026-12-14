@@ -89,6 +89,9 @@ def evaluate_multiperiod_candidate(
         period_outputs,
         weights,
         idle_weight=args.idle_period_weight,
+        # A per-kW year is its cost over its targeted duty (decided
+        # 2026-12-14).
+        duties=[float(case.args.Q_hpr_target) for case in args.period_cases],
     )
     selected = _with_installed_capital(
         period_outputs[str(selected_period_case(args).period_id)], weighted
