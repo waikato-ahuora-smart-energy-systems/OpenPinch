@@ -547,7 +547,7 @@ def _get_hpr_target_summary(
         ),
         "hpr_utility_annualized_capital_cost": res.hpr_utility_annualized_capital_cost,
         "hpr_total_annualized_cost": res.hpr_total_annualized_cost,
-        "hpr_emissions": res.hpr_emissions,
+        "hpr_emissions": getattr(res, "hpr_emissions", None),
         "hpr_machine_capital_costs": getattr(res, "hpr_machine_capital_costs", None),
         "hpr_machine_annualized_capital_costs": getattr(
             res, "hpr_machine_annualized_capital_costs", None
