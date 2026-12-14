@@ -58,9 +58,13 @@ def test_an_orc_target_reports_its_emissions_change():
 
     change = getattr(target, "orc_emissions_change", None)
     expected = (
-        (target.orc_condenser_duty - target.orc_heat_in) * 0.01
-        - target.orc_net_power * 0.4
-    ) * 8300.0 / 1000.0
+        (
+            (target.orc_condenser_duty - target.orc_heat_in) * 0.01
+            - target.orc_net_power * 0.4
+        )
+        * 8300.0
+        / 1000.0
+    )
     assert expected < 0.0
     assert (None if change is None else change.to("t/y").value) == pytest.approx(
         expected
