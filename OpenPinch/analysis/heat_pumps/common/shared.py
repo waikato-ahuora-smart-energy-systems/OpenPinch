@@ -603,6 +603,14 @@ def evaluate_carnot_hpr_result(
     result = HPRBackendResult(
         obj=obj,
         feasibility_penalty=penalty,
+        hpr_emissions=annual_emissions(
+            work=float(w_net),
+            Q_ext_heat=Q_ext_heat,
+            # Heat rejected to air ends at ambient: counted as cooling water.
+            Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+            Q_refrigeration=Q_ext_cold,
+            args=args,
+        ),
         utility_tot=float(w_net + Q_ext_heat + Q_ext_cold + evap.Q_cooling_water),
         w_net=float(w_net),
         w_hpr=w_hpr,

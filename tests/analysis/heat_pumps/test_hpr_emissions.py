@@ -70,6 +70,48 @@ def test_a_vapour_result_reports_its_emissions_in_tonnes_a_year():
     assert result.hpr_emissions.to("t/y").value == pytest.approx(307.1)
 
 
+def test_a_carnot_result_reports_its_emissions_in_tonnes_a_year():
+    import numpy as np
+
+    from OpenPinch.analysis.heat_pumps.common import shared as hp_shared
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRParsedState
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    from .helpers import _base_args
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        ele_emission_factor=0.4,
+        heat_emission_factor=0.2,
+        cooling_water_emission_factor=0.01,
+        refrigeration_emission_factor=0.3,
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    kg_per_hour = (
+        10.0 * 0.4
+        + result.Q_ext_heat * 0.2
+        + (result.Q_cooling_water + result.Q_amb_cold) * 0.01
+        + result.Q_refrigeration * 0.3
+    )
+    assert result.hpr_emissions.to("t/y").value == pytest.approx(
+        kg_per_hour * args.annual_op_time / 1000.0
+    )
+
+
 def test_a_target_output_reports_its_emissions():
     from OpenPinch.analysis.heat_pumps import optimisation_adapter as adapter
     from OpenPinch.domain.stream_collection import StreamCollection
