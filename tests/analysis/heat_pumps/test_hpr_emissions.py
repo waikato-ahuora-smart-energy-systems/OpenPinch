@@ -70,6 +70,21 @@ def test_a_vapour_result_reports_its_emissions_in_tonnes_a_year():
     assert result.hpr_emissions.to("t/y").value == pytest.approx(307.1)
 
 
+def test_a_target_output_reports_its_emissions():
+    from OpenPinch.analysis.heat_pumps import optimisation_adapter as adapter
+    from OpenPinch.domain.stream_collection import StreamCollection
+
+    from .test_optimisation_adapter import _result
+
+    output = adapter.translate_hpr_output(
+        _result(1.0).with_updates(
+            amb_streams=StreamCollection(), hpr_emissions=Value(12.0, "t/y")
+        )
+    )
+
+    assert output.hpr_emissions.to("t/y").value == pytest.approx(12.0)
+
+
 def test_target_inputs_carry_every_utilitys_emission_factor():
     import numpy as np
 

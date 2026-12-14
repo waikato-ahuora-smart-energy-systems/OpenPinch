@@ -202,6 +202,8 @@ class HeatPumpTargetOutputs(BaseModel):
     hpr_refrigeration_annualized_capital_cost: Optional[Any] = None
     hpr_utility_annualized_capital_cost: Optional[Any] = None
     hpr_total_annualized_cost: Optional[Any] = None
+    # The CO2 the design's utilities emit (t/y).
+    hpr_emissions: Optional[Any] = None
     hpr_machine_capital_costs: Optional[tuple[float, ...]] = None
     hpr_machine_annualized_capital_costs: Optional[tuple[float, ...]] = None
     # Each machine without its process and air exchangers, installed ($):
@@ -476,6 +478,7 @@ class HPRBackendResult(BaseModel):
                 self.hpr_utility_annualized_capital_cost
             ),
             "hpr_total_annualized_cost": self.hpr_total_annualized_cost,
+            "hpr_emissions": self.hpr_emissions,
             "hpr_machine_capital_costs": self.hpr_machine_capital_costs,
             "hpr_machine_annualized_capital_costs": (
                 self.hpr_machine_annualized_capital_costs
