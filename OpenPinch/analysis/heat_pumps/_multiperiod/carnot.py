@@ -24,6 +24,7 @@ from ..common.bundles import (
     MultiPeriodHPRTargetInputs,
 )
 from ..common.capital import MachineComponents, installed_machine
+from ..common.shared import hpr_penalty_cost_scale
 from ..optimisation_adapter import aggregate_hpr_period_results
 from .aggregation import selected_period_case
 from .operation import operate_within
@@ -241,22 +242,31 @@ def operate_installed_carnot(
     utilities, power-equivalent per kW of the target, its feasibility
     penalty included) plus a penalty for each level or work over its size
     and each running level inside ``HPR_TURNDOWN_DUTY``, at the objective's
-    no-heat-pump value (``carnot_shortfall``).
+    no-heat-pump value (``carnot_shortfall``). Where the objective prices
+    capital, the installed capital is sunk: candidates are ranked on their
+    operating cost and $/y penalty, at the service's no-heat-pump cost.
     """
     turndown = float(getattr(args, "turndown_duty", 0.0) or 0.0)
-    service = (
-        getattr(args, "heat_to_power_ratio", 0.0)
-        if getattr(args, "is_heat_pumping", True)
-        else getattr(args, "refrigeration_to_power_ratio", 0.0)
-    )
+    if getattr(args, "objective", "auto") in _PRICED_OBJECTIVES:
+        cost, scale = _running_cost, hpr_penalty_cost_scale(args)
+    else:
+        service = (
+            getattr(args, "heat_to_power_ratio", 0.0)
+            if getattr(args, "is_heat_pumping", True)
+            else getattr(args, "refrigeration_to_power_ratio", 0.0)
+        )
+        cost, scale = (
+            (lambda result: float(result.obj)),
+            max(float(service or 0.0), 1.0),
+        )
     return operate_within(
         objective=objective,
         initial_points=initial_points,
         bounds=bounds,
         args=args,
-        cost=lambda result: float(result.obj),
+        cost=cost,
         shortfall=lambda result: carnot_shortfall(result, installed, turndown=turndown),
-        scale=max(float(service or 0.0), 1.0),
+        scale=scale,
         reason=CARNOT_DOES_NOT_FIT_REASON,
     )
 

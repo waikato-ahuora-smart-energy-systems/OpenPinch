@@ -114,6 +114,28 @@ def test_a_period_runs_the_installed_carnot_machine_within_its_sizes():
     assert float(result.Q_cond[0]) == pytest.approx(80.0, abs=20.0 + 1e-6)
 
 
+def test_a_priced_period_ranks_its_operations_on_their_operating_cost(monkeypatch):
+    # Under total annualised cost each candidate's objective carries the
+    # capital its own sizes would need; the installed machine's capital is
+    # sunk, so its operations are ranked on what they cost to run.
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+
+    from .test_hpr_component_capital import _target_inputs
+
+    asked = {}
+    monkeypatch.setattr(carnot, "operate_within", lambda **kwargs: asked.update(kwargs))
+    carnot.operate_installed_carnot(
+        CarnotMachine(condenser_duties=(100.0,), evaporator_duties=(75.0,), work=25.0),
+        objective=None,
+        initial_points=None,
+        bounds=[(0.0, 1.0)],
+        args=_target_inputs({"HPR_OBJECTIVE": "total_annualised_cost"}),
+    )
+
+    running = _costed(100.0, operating=1000.0, components=True)
+    assert asked["cost"](running) == pytest.approx(1000.0)
+
+
 def test_a_shared_carnot_target_is_one_installed_machine_run_in_each_period():
     # Invariants, not numbers: a small search lands differently by platform.
     from OpenPinch import PinchProblem
