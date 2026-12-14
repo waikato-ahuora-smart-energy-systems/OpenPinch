@@ -67,6 +67,14 @@ def test_payback_is_an_objective_reported_in_years():
     assert hp_pre.objective_label(args) == ("payback", "y")
 
 
+def test_payback_fixes_the_heating_load():
+    # Decided 2026-12-14: payback is ranked at the full target load, or ever
+    # smaller machines would pay back sooner.
+    from OpenPinch.analysis.heat_pumps.common.bundles import fixes_heating_load
+
+    assert fixes_heating_load(_target_inputs({"HPR_OBJECTIVE": "payback"}))
+
+
 def test_the_carnot_objective_flag_is_no_longer_an_option():
     # HPR_OBJECTIVE replaced it before it was released (decided 2026-12-14).
     with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):
