@@ -167,6 +167,34 @@ def test_a_heat_pump_size_over_the_capital_budget_is_not_searched(monkeypatch):
     assert searched == [0.5]
 
 
+def test_design_retrofit_holds_the_heat_pump_to_the_calls_objective_and_budget(
+    monkeypatch,
+):
+    from OpenPinch.application.workflows import heat_pump_retrofit
+    from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
+        EXISTING,
+        levels_problem,
+    )
+
+    asked = {}
+
+    def retrofit(problem, existing, settings, **arguments):
+        # No solve: only what reaches the sweep matters here.
+        asked.update(arguments)
+        return object()
+
+    monkeypatch.setattr(heat_pump_retrofit, "retrofit_with_heat_pump", retrofit)
+    levels_problem().design.retrofit(
+        EXISTING,
+        max_modifications=0,
+        heat_pump_cycle="carnot",
+        heat_pump_cost=100.0,
+        options={"HPR_OBJECTIVE": "payback", "HPR_CAPITAL_BUDGET": 1e5},
+    )
+
+    assert (asked["objective"], asked["capital_budget"]) == ("payback", 1e5)
+
+
 def test_a_retrofit_joins_its_searches_on_the_objective_it_is_asked(monkeypatch):
     _searched, asked = _retrofit(monkeypatch, objective="payback")
 
