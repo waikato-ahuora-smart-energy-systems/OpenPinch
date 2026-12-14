@@ -26,7 +26,7 @@ from ..common.bundles import (
 from ..common.capital import MachineComponents, installed_capital, installed_machine
 from ..common.shared import hpr_penalty_cost_scale, no_heat_pump_operating_cost
 from ..optimisation_adapter import aggregate_hpr_period_results
-from .aggregation import selected_period_case
+from .aggregation import _with_installed_capital, selected_period_case
 from .operation import operate_within
 from .size_search import search_sizes, trial_args
 
@@ -466,6 +466,8 @@ def design_and_operate_carnot(
         # The year costs no less with the machine than without one.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
     selected = outputs[str(selected_period_case(args).period_id)]
+    if machine.components is not None:
+        selected = _with_installed_capital(selected, weighted)
     return selected.with_updates(
         obj=objective,
         period_outputs=outputs,
