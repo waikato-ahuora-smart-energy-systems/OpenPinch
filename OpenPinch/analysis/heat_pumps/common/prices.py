@@ -82,4 +82,20 @@ def period_heat_price(
     )
 
 
-__all__ = ["drawn_emission_factor", "drawn_price", "period_heat_price"]
+def period_heat_emission_factor(base_target, period_idx: int, periods: int) -> float:
+    """The emission factor (kg CO2/kWh) of the hot utility ``base_target``
+    draws in its period ``period_idx`` of ``periods``."""
+    weights = None
+    if periods > 1:
+        weights = tuple(1.0 if n == period_idx else 0.0 for n in range(periods))
+    return drawn_emission_factor(
+        getattr(base_target, "hot_utilities", None), weights=weights
+    )
+
+
+__all__ = [
+    "drawn_emission_factor",
+    "drawn_price",
+    "period_heat_emission_factor",
+    "period_heat_price",
+]

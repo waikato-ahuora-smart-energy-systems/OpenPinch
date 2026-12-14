@@ -131,6 +131,32 @@ def test_a_shared_design_weights_its_emissions_over_the_year():
     assert weighted.hpr_emissions.to("t/y").value == pytest.approx(125.0)
 
 
+def test_a_target_takes_its_hot_utilitys_emission_factor_from_the_case(monkeypatch):
+    import json
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.heat_pumps import service
+
+    class Stop(Exception):
+        pass
+
+    seen = []
+
+    def handler(args, **_kwargs):
+        seen.append(args.heat_emission_factor)
+        raise Stop
+
+    monkeypatch.setattr(service, "_placement_handler", lambda _cycle: handler)
+    with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as handle:
+        data = json.load(handle)
+    data["utilities"][0]["emission_factor"] = 0.2
+
+    with pytest.raises(Stop):
+        PinchProblem(data).target.carnot_heat_pump()
+
+    assert seen == [pytest.approx(0.2)]
+
+
 def test_a_target_output_reports_its_emissions():
     from OpenPinch.analysis.heat_pumps import optimisation_adapter as adapter
     from OpenPinch.domain.stream_collection import StreamCollection
