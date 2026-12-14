@@ -204,6 +204,32 @@ def test_a_target_output_reports_its_emissions():
     assert output.hpr_emissions.to("t/y").value == pytest.approx(12.0)
 
 
+def test_a_heat_pump_target_reports_its_emissions(monkeypatch):
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.heat_pumps import service
+
+    placement = service._placement_handler
+
+    def handler(args, **kwargs):
+        result = placement(args.hpr_type)(args, **kwargs)
+        return result.with_updates(hpr_emissions=Value(12.0, "t/y"))
+
+    monkeypatch.setattr(service, "_placement_handler", lambda _cycle: handler)
+
+    target = PinchProblem(
+        "OpenPinch/tutorials/sample_cases/basic_pinch.json"
+    ).target.carnot_heat_pump(
+        # No lift limit, so a one-evaluation search finds a heat pump.
+        options={"HPR_MAX_CARNOT_LIFT": None},
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=1,
+    )
+
+    assert target.hpr_emissions == Value(12.0, "t/y")
+
+
 def test_target_inputs_carry_every_utilitys_emission_factor():
     import numpy as np
 
