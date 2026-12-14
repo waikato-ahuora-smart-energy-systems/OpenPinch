@@ -57,3 +57,23 @@ def test_a_segmented_utilitys_segment_prices_carry_its_carbon():
 
     prices = np.asarray(arrays["hot_utility_segment_price_period"])
     assert prices[prices > 0.0].tolist() == [100.0, 100.0]
+
+
+def test_a_heaters_only_networks_utility_cost_prices_its_carbon():
+    # 230 kW of heating at 0.1 kg/kWh: 10 $/MWh more at 100 $/t, over 8300 h.
+    import pytest
+
+    from tests.analysis.heat_exchanger_networks.test_utility_only_design import (
+        _cold_only,
+    )
+
+    def cost(**options):
+        problem = _cold_only(
+            options={"COSTING_UTILITY_EMISSION_FACTOR": 0.1, **options}
+        )
+        network = problem.design.heat_exchanger_network().selected_network
+        return float(network.utility_cost)
+
+    assert cost(COSTING_CARBON_PRICE=100.0) - cost() == pytest.approx(
+        10.0 * 230.0 / 1000.0 * 8300.0
+    )
