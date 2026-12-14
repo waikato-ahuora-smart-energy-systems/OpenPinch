@@ -39,14 +39,20 @@ def drawn_price(utilities, weights=None, carbon_price: float = 0.0) -> float | N
     return cost / drawn if drawn > 0.0 else cheapest
 
 
-def period_heat_price(base_target, period_idx: int, periods: int) -> float | None:
+def period_heat_price(
+    base_target, period_idx: int, periods: int, carbon_price: float = 0.0
+) -> float | None:
     """The price ($/MWh) of the hot utility ``base_target`` draws in its
     period ``period_idx`` of ``periods``: the heat a heat pump displaces
-    (review finding 28)."""
+    (review finding 28), its carbon at ``carbon_price`` priced in."""
     weights = None
     if periods > 1:
         weights = tuple(1.0 if n == period_idx else 0.0 for n in range(periods))
-    return drawn_price(getattr(base_target, "hot_utilities", None), weights=weights)
+    return drawn_price(
+        getattr(base_target, "hot_utilities", None),
+        weights=weights,
+        carbon_price=carbon_price,
+    )
 
 
 __all__ = ["drawn_price", "period_heat_price"]
