@@ -1221,6 +1221,23 @@ def test_a_carnot_target_short_of_its_fixed_load_is_not_a_target():
     )
 
 
+def test_a_design_over_its_capital_budget_says_by_how_much():
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        capital_budget=500.0,
+        Q_hpr_target=200.0,
+    )
+    design = _result(1.0).with_updates(
+        feasibility_penalty=1.0, hpr_capital_cost=Value(1000.0, "$")
+    )
+
+    failure = adapter.reject_penalised_design(design, args)
+
+    assert "1000 $ of installed capital, over the 500 $ HPR_CAPITAL_BUDGET" in str(
+        failure.failure_reason
+    )
+
+
 def test_a_least_work_heat_pump_short_of_its_duty_says_what_it_serves():
     # "least_work" fixes the load itself, so a design short of it fails as
     # an enforced one does, with HPR_ENFORCE_HEATING_DUTY off.
