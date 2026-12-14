@@ -197,6 +197,21 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "own price."
         ),
     ),
+    "COSTING_CARBON_PRICE": FieldText(
+        "Carbon price", "$/t",
+        (
+            "Price of a tonne of CO2. A utility's cost per kWh is its price plus "
+            "the carbon price times its emission factor; 0 leaves costs as their "
+            "prices."
+        ),
+    ),
+    "COSTING_UTILITY_EMISSION_FACTOR": FieldText(
+        "Default utility emission factor", "kg/kWh",
+        (
+            "CO2 emitted per kWh delivered, for the default utilities and any "
+            "utility that does not give its own emission factor."
+        ),
+    ),
     "COSTING_ANNUAL_OP_TIME": FieldText(
         "Annual operating time", "h/y",
         "Operating hours per year, used to turn duties and prices into annual costs.",
@@ -234,6 +249,13 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             " cooling prices are set relative to it."
         ),
     ),
+    "COSTING_ELE_EMISSION_FACTOR": FieldText(
+        "Electricity emission factor", "kg/kWh",
+        (
+            "CO2 emitted per kWh of electricity, for every electricity price "
+            "(heat pumps and ORC alike)."
+        ),
+    ),
     "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": FieldText(
         "HPR heating to electricity price ratio", None,
         (
@@ -249,6 +271,10 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "Price of cooling water in HPR costing, as a multiple of the HPR "
             "electricity price."
         ),
+    ),
+    "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": FieldText(
+        "HPR cooling water emission factor", "kg/kWh",
+        "CO2 emitted per kWh of cooling water in HPR costing.",
     ),
     "COSTING_HPR_COOLING_WATER_TEMPERATURE": FieldText(
         "HPR cooling water temperature", "degC",
@@ -274,6 +300,10 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "The default refrigeration evaporates this far below the problem's lowest "
             "temperature."
         ),
+    ),
+    "COSTING_HPR_REFRIGERATION_EMISSION_FACTOR": FieldText(
+        "Default refrigeration emission factor", "kg/kWh",
+        "CO2 emitted per kWh of cooling the default refrigeration delivers.",
     ),
     "COSTING_HPR_CAPITAL_RECOVERY_ENABLED": FieldText(
         "Annualise HPR capital", None,
@@ -306,6 +336,10 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "Price of cooling in ORC costing, for both the process cooling saved and "
             "the condenser cooling added."
         ),
+    ),
+    "COSTING_ORC_COOLING_EMISSION_FACTOR": FieldText(
+        "ORC cooling emission factor", "kg/kWh",
+        "CO2 emitted per kWh of cooling in ORC costing.",
     ),
     "COSTING_ORC_EQUIPMENT_COST": FieldText(
         "ORC equipment cost at 1 MW", "$",
