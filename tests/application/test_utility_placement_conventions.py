@@ -200,6 +200,38 @@ def test_period_varying_dt_cont_keeps_the_placed_level_unshifted():
     assert utility["htc"] == raw["htc"]
 
 
+def test_a_placed_level_keeps_its_source_utilitys_emission_factor():
+    # A placed level is the source utility at another temperature: it emits
+    # as that utility does, not at COSTING_UTILITY_EMISSION_FACTOR.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows.utility_placement import _optimized_utility
+    from OpenPinch.contracts.utility_placement import (
+        QuantityValue,
+        UtilityPlacementBaseTarget,
+    )
+
+    level = SimpleNamespace(
+        template_key=SimpleNamespace(name="hot_iso_1"),
+        supply_temperature=QuantityValue(value=150.0, unit="degC"),
+        target_temperature=QuantityValue(value=149.99, unit="degC"),
+    )
+    result = SimpleNamespace(
+        request=SimpleNamespace(
+            base_target=UtilityPlacementBaseTarget.DIRECT, maximum_duties=()
+        ),
+        units=SimpleNamespace(heat_flow="kW", temperature_difference="delta_degC"),
+    )
+    raw = {
+        "price": {"value": 10.0, "unit": "$/MWh"},
+        "emission_factor": {"value": 0.2, "unit": "kg/kWh"},
+    }
+
+    utility = _optimized_utility(level, "Hot", ("HU", 200.0, 1.0, raw), result)
+
+    assert utility.get("emission_factor") == raw["emission_factor"]
+
+
 def test_source_utilities_are_matched_by_side_as_well_as_name():
     # A hot and a cold utility may share a name; each side's placed levels
     # must copy that side's price, htc and dt_cont, not the other side's.

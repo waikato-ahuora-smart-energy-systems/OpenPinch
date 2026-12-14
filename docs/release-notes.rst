@@ -153,6 +153,11 @@ Heat pumps and refrigeration
   ``hpr_emissions`` is unchanged. With no carbon price the cost is
   unchanged; with an electricity factor the emissions rise by the work's
   CO2.
+- A utility level that utility placement places from a given utility keeps
+  that utility's ``emission_factor``: it kept only its price and heat
+  transfer coefficient, so it was charged and reported at
+  ``COSTING_UTILITY_EMISSION_FACTOR``. The site level count sweep and level
+  moves now cost each placed main at its own carbon.
 
 0.11.1 (2026-12-13)
 -------------------
