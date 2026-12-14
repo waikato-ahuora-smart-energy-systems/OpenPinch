@@ -29,7 +29,8 @@ Heat pumps and refrigeration
   ``HPR_ENFORCE_HEATING_DUTY`` asks (reported in ``"kW/kW"``, 1/COP over the
   target); a design short of it fails and says how much it serves. A shared
   multi-period vapour compression design refuses it for now. Carnot targets
-  now hold to ``HPR_ENFORCE_HEATING_DUTY`` too: they ignored it.
+  now hold to ``HPR_ENFORCE_HEATING_DUTY`` too: they ignored it. A Carnot
+  design short of a fixed load is no target, as a vapour compression one is.
   Each target's ``hpr_details`` now names the objective that ranked it and
   the unit of its ``obj`` (``objective``, ``objective_unit``: ``"kW/kW"`` for
   the operating cost, ``"$/y"`` for the total annualised cost).

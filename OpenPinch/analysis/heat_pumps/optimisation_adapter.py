@@ -369,6 +369,15 @@ def reject_penalised_design(
     if "Carnot" in str(args.hpr_type):
         if _lifts_past_the_maximum(result):
             return HPRBackendResult.failure(reason=CARNOT_LIFT_REASON)
+        if (
+            fixes_heating_load(args)
+            and getattr(args, "is_heat_pumping", True)
+            and _served_heating(result, args)
+            < float(args.Q_hpr_target) * (1.0 - PENALTY_TOLERANCE)
+        ):
+            # A Carnot design keeps its other penalties, but one short of a
+            # fixed load is no target (Codex review of #762).
+            return _short_of_fixed_load(result, args)
         return _reject_idle_carnot_design(result, args)
     allowed = PENALTY_TOLERANCE * abs(float(result.obj))
     penalty = float(result.feasibility_penalty)
@@ -383,18 +392,25 @@ def reject_penalised_design(
         return result
     if not getattr(args, "is_heat_pumping", True):
         return HPRBackendResult.failure(reason=INFEASIBLE_REFRIGERATION_REASON)
-    reason = INFEASIBLE_HEAT_PUMP_REASON
     if fixes_heating_load(args):
-        served = _served_heating(result, args)
-        reason += (
-            f" It serves {served:.4g} of the {float(args.Q_hpr_target):.4g} kW "
-            "heating duty it must meet."
-        )
-        # Kept for the search's failure message (_enforced_duty_shortfall).
-        return HPRBackendResult.failure(reason=reason).with_updates(
-            Q_ext_heat=result.Q_ext_heat
-        )
-    return HPRBackendResult.failure(reason=reason)
+        return _short_of_fixed_load(result, args)
+    return HPRBackendResult.failure(reason=INFEASIBLE_HEAT_PUMP_REASON)
+
+
+def _short_of_fixed_load(
+    result: HPRBackendResult, args: HeatPumpTargetInputs
+) -> HPRBackendResult:
+    """The failure of a heat pump design short of its fixed heating load,
+    saying how much of it the design serves."""
+    served = _served_heating(result, args)
+    reason = (
+        f"{INFEASIBLE_HEAT_PUMP_REASON} It serves {served:.4g} of the "
+        f"{float(args.Q_hpr_target):.4g} kW heating duty it must meet."
+    )
+    # Kept for the search's failure message (_enforced_duty_shortfall).
+    return HPRBackendResult.failure(reason=reason).with_updates(
+        Q_ext_heat=result.Q_ext_heat
+    )
 
 
 CARNOT_LIFT_REASON = (

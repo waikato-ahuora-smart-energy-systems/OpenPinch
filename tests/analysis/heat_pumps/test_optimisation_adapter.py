@@ -1198,6 +1198,29 @@ def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
     assert "serves 150 of the 200 kW heating duty it must meet" in failure.summary
 
 
+def test_a_carnot_target_short_of_its_fixed_load_is_not_a_target():
+    # A Carnot design keeps its other penalties, but one that leaves part of
+    # a fixed load to hot utility was accepted and reported its work over the
+    # whole target (Codex review of #762): it serves 150 of 200 kW.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="least_work",
+        Q_hpr_target=200.0,
+    )
+    design = _result(1.0).with_updates(
+        feasibility_penalty=1.0,
+        Q_ext_heat=50.0,
+        Q_cond=np.array([150.0]),
+        Q_evap=np.array([110.0]),
+    )
+
+    failure = adapter.reject_penalised_design(design, args)
+
+    assert "serves 150 of the 200 kW heating duty it must meet" in str(
+        failure.failure_reason
+    )
+
+
 def test_a_least_work_heat_pump_short_of_its_duty_says_what_it_serves():
     # "least_work" fixes the load itself, so a design short of it fails as
     # an enforced one does, with HPR_ENFORCE_HEATING_DUTY off.
