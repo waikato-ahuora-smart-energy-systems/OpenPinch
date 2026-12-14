@@ -414,34 +414,39 @@ def _costed(duty, *, operating, components=None):
     )
 
 
+def _priced_args(duty, options):
+    from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
+    from OpenPinch.domain.configuration import Configuration
+
+    return hp_pre.construct_HPRTargetInputs(
+        Q_hpr_target=duty,
+        T_vals=np.array([120.0, 80.0, 40.0]),
+        H_hot=np.array([0.0, -50.0, -100.0]),
+        H_cold=np.array([100.0, 50.0, 0.0]),
+        config=Configuration(
+            options={
+                "HPR_N_COND": 1,
+                "HPR_N_EVAP": 1,
+                "HPR_SIZE_SEARCH_EVALUATIONS": 0,
+                **options,
+            }
+        ),
+    )
+
+
 def _two_period_priced_year(monkeypatch, options):
     """A shared Carnot design over a 100 kW and a 10 kW period, equally
     weighted, each period's own design and operation priced
     (``_PRICED_PERIODS``), with no size search."""
     import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
     import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
-    from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
     from OpenPinch.analysis.heat_pumps.common.bundles import (
         HPRPeriodCase,
         MultiPeriodHPRTargetInputs,
     )
-    from OpenPinch.domain.configuration import Configuration
 
     def args_for(duty):
-        return hp_pre.construct_HPRTargetInputs(
-            Q_hpr_target=duty,
-            T_vals=np.array([120.0, 80.0, 40.0]),
-            H_hot=np.array([0.0, -50.0, -100.0]),
-            H_cold=np.array([100.0, 50.0, 0.0]),
-            config=Configuration(
-                options={
-                    "HPR_N_COND": 1,
-                    "HPR_N_EVAP": 1,
-                    "HPR_SIZE_SEARCH_EVALUATIONS": 0,
-                    **options,
-                }
-            ),
-        )
+        return _priced_args(duty, options)
 
     def own(duty):
         return _costed(duty, operating=_PRICED_PERIODS[duty][2], components=True)
@@ -509,3 +514,26 @@ def test_a_shared_carnot_year_under_total_annualised_cost_pays_its_installed_cap
     assert float(result.weighted_output.hpr_capital_cost.to("$").value) == (
         pytest.approx(capital)
     )
+
+
+def test_a_shared_carnot_payback_is_its_installed_capital_over_the_years_saving(
+    monkeypatch,
+):
+    # As for vapour compression: each period's saving on its operating cost
+    # with no heat pump, at its weight; it refused payback before.
+    from OpenPinch.analysis.heat_pumps.common.shared import (
+        no_heat_pump_operating_cost,
+    )
+
+    options = {"HPR_OBJECTIVE": "payback"}
+    result = _two_period_priced_year(monkeypatch, options)
+
+    saving = sum(
+        0.5
+        * (
+            float(no_heat_pump_operating_cost(_priced_args(duty, options)).value)
+            - operating
+        )
+        for duty, operating in ((100.0, 1000.0), (10.0, 100.0))
+    )
+    assert float(result.obj) == pytest.approx(_installed_capital() / saving)

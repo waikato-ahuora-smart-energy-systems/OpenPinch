@@ -24,7 +24,7 @@ from ..common.bundles import (
     MultiPeriodHPRTargetInputs,
 )
 from ..common.capital import MachineComponents, installed_machine
-from ..common.shared import hpr_penalty_cost_scale
+from ..common.shared import hpr_penalty_cost_scale, no_heat_pump_operating_cost
 from ..optimisation_adapter import aggregate_hpr_period_results
 from .aggregation import selected_period_case
 from .operation import operate_within
@@ -298,6 +298,8 @@ def design_and_operate_carnot(
         _idle,
         _off_point,
         _own_first,
+        _payback_year,
+        _priced_on,
         _solve_alone,
         _starts,
     )
@@ -330,6 +332,15 @@ def design_and_operate_carnot(
     # its operation costs less than leaving the machine off.
     priced = getattr(cases[0].args, "objective", "auto") in _PRICED_OBJECTIVES
     period_cost = _running_cost if priced else (lambda result: float(result.obj))
+    # Payback: each period's operating cost with no heat pump, which its
+    # saving is measured against.
+    payback = getattr(cases[0].args, "objective", "auto") == "payback"
+    baselines = [
+        float(no_heat_pump_operating_cost(case.args).to("$/y").value)
+        for case in cases
+        if payback
+    ]
+    own = [result for _, result in alone]
 
     def year(machine: CarnotMachine, trial: bool = False):
         """Every period run on ``machine``, each only where that costs less
@@ -352,6 +363,27 @@ def design_and_operate_carnot(
         weighted, objective = aggregate_hpr_period_results(
             outputs, weights, idle_weight=args.idle_period_weight, duties=duties
         )
+        if priced:
+            # The year pays for the machine installed.
+            weighted, objective = _priced_on(
+                (machine.components,), weighted, objective, own
+            )
+        if payback:
+            # The installed capital over the year's saving; a period that
+            # cannot run the machine leaves its fixed load unserved, so the
+            # year does not pay back.
+            objective = (
+                _payback_year(
+                    weighted,
+                    outputs.values(),
+                    weights,
+                    baselines,
+                    args.idle_period_weight,
+                )
+                if all(operation.success for operation in operated)
+                else float("inf")
+            )
+            weighted = weighted.with_updates(obj=objective)
         return operated, outputs, weighted, objective
 
     operated, outputs, weighted, objective = year(peak)
@@ -379,6 +411,9 @@ def design_and_operate_carnot(
         idle_weight=args.idle_period_weight,
         duties=duties,
     )
+    if payback:
+        # No machine never pays back.
+        without = float("inf")
     if objective >= without:
         # The year costs no less with the machine than without one.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
