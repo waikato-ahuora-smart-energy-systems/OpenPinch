@@ -17,11 +17,17 @@ from ...domain.problem_table import ProblemTable
 from ...domain.problem_table_types import ProblemTableUpdateKwargs
 from ...domain.stream_collection import StreamCollection
 from ...domain.targets import IndirectIntegrationTarget, SubzoneAggregateTarget
+from ...domain.value import Value
 from ...domain.zone import Zone
 from ..numerics import get_period_index
 from .cascade import get_process_heat_cascade
 from .direct import _create_net_hot_and_cold_stream_collections_for_site_analysis
-from .utilities import _apply_utility_duties, compute_utility_cost, is_default_utility
+from .utilities import (
+    _apply_utility_duties,
+    compute_utility_cost,
+    compute_utility_emissions,
+    is_default_utility,
+)
 
 __all__ = [
     "compute_subzone_aggregate_target",
@@ -42,6 +48,7 @@ def compute_subzone_aggregate_target(
     idx, sid = get_period_index(period_ids=zone.period_ids, args=args)
     hot_utility_target = cold_utility_target = heat_recovery_target = 0.0
     utility_cost = 0.0
+    utility_emissions = 0.0
 
     hot_totals = [0.0] * len(zone.hot_utilities)
     cold_totals = [0.0] * len(zone.cold_utilities)
@@ -53,6 +60,9 @@ def compute_subzone_aggregate_target(
         cold_utility_target += t.cold_utility_target
         heat_recovery_target += t.heat_recovery_target
         utility_cost += t.utility_cost
+        emitted = getattr(t, "utility_emissions", None)
+        if emitted is not None:
+            utility_emissions += float(emitted.to("t/y").value)
         for j in range(len(hot_totals)):
             hot_totals[j] += float(t.hot_utilities[j].heat_flow[idx])
         for j in range(len(cold_totals)):
@@ -86,6 +96,7 @@ def compute_subzone_aggregate_target(
             else 1.0
         ),
         "utility_cost": utility_cost,
+        "utility_emissions": Value(utility_emissions, "t/y"),
         "period_id": sid,
         "period_idx": idx,
     }
@@ -174,7 +185,16 @@ def compute_indirect_integration_targets(
             else 1.0
         ),
         "utility_cost": compute_utility_cost(
-            hot_utilities, cold_utilities, period_idx=idx
+            hot_utilities,
+            cold_utilities,
+            period_idx=idx,
+            carbon_price=zone.config.costing.carbon_price,
+        ),
+        "utility_emissions": compute_utility_emissions(
+            hot_utilities,
+            cold_utilities,
+            period_idx=idx,
+            annual_op_time=zone.config.costing.annual_op_time,
         ),
         "period_id": sid,
         "period_idx": idx,

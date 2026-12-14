@@ -156,6 +156,8 @@ class UtilitySummaryTarget(BaseTargetModel):
     heat_recovery_limit: Optional[float] = None
     degree_of_int: Optional[float] = None
     utility_cost: float = 0.0
+    # The CO2 its utilities emit over the operating year (t/y).
+    utility_emissions: Any = None
     hot_pinch: Optional[float] = None
     cold_pinch: Optional[float] = None
     process_component_work_target: Optional[float] = None

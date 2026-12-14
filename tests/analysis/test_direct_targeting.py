@@ -284,7 +284,9 @@ def test_balanced_curve_predicate_and_area_cost_payload(monkeypatch):
     assert should_update_balanced_composite_curves(direct_config, True) is True
 
     zone = SimpleNamespace(
-        config=SimpleNamespace(costing=SimpleNamespace(annual_op_time=1000.0)),
+        config=SimpleNamespace(
+            costing=SimpleNamespace(annual_op_time=1000.0, carbon_price=0.0)
+        ),
         hot_streams=StreamCollection(),
         cold_streams=StreamCollection(),
         hot_utilities=StreamCollection(),
@@ -359,6 +361,7 @@ def test_compute_direct_integration_targets_uses_empty_area_payload_when_disable
                 balanced_cc_enabled=False,
             ),
             targeting=SimpleNamespace(area_cost_enabled=False),
+            costing=SimpleNamespace(annual_op_time=8300.0, carbon_price=0.0),
         ),
     )
 
@@ -456,6 +459,7 @@ def test_compute_direct_integration_targets_uses_unshifted_real_table_for_limit(
                 balanced_cc_enabled=False,
             ),
             targeting=SimpleNamespace(area_cost_enabled=False),
+            costing=SimpleNamespace(annual_op_time=8300.0, carbon_price=0.0),
         ),
     )
     monkeypatch.setattr(direct, "get_process_heat_cascade", fake_cascade)

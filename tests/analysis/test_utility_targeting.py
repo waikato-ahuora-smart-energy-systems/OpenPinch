@@ -724,3 +724,17 @@ def test_compute_utility_cost_skips_utilities_without_cost_data():
     assert compute_utility_cost([no_cost], [priced], period_idx=0) == 3.5
     assert compute_utility_cost([priced, no_cost], period_idx=1) == 7.0
     assert compute_utility_cost([no_cost], [], period_idx=0) == 0.0
+
+
+def test_compute_utility_cost_prices_each_utilitys_carbon():
+    # 100 kW at 30 $/MWh is 3 $/h; at 0.2 kg/kWh and 100 $/t its carbon
+    # adds 20 $/MWh, 2 $/h.
+    from OpenPinch.domain.value import Value
+
+    steam = SimpleNamespace(
+        utility_cost=[3.0], heat_flow=Value([100.0], "kW"), emission_factor=0.2
+    )
+
+    assert compute_utility_cost(
+        [steam], period_idx=0, carbon_price=100.0
+    ) == pytest.approx(5.0)

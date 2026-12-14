@@ -11,6 +11,7 @@ from ...domain.configuration import tol
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_collection import StreamCollection
+from ...domain.value import Value
 from .cascade import get_utility_heat_cascade
 from .grand_composite import get_seperated_gcc_heat_load_profiles
 
@@ -443,8 +444,12 @@ def _maximise_utility_duty(
     return q_adj
 
 
-def compute_utility_cost(*utilities, period_idx: int) -> float:
-    """Total cost of the given utility collections in one period.
+def compute_utility_cost(
+    *utilities, period_idx: int, carbon_price: float = 0.0
+) -> float:
+    """Total cost ($/h) of the given utility collections in one period,
+    each utility's carbon (``carbon_price`` in $/t times its emission factor
+    in kg/kWh, so $/MWh, on its duty) priced in.
 
     A utility with no cost data (``utility_cost`` is ``None``) adds nothing,
     in every targeting method.
@@ -455,7 +460,55 @@ def compute_utility_cost(*utilities, period_idx: int) -> float:
             if utility.utility_cost is None:
                 continue
             cost += float(utility.utility_cost[period_idx])
+            if carbon_price:
+                cost += _carbon_cost(utility, period_idx, carbon_price)
     return cost
+
+
+def compute_utility_emissions(
+    *utilities, period_idx: int, annual_op_time: float
+) -> Value:
+    """The CO2 (t/y) the given utility collections emit in one period, run
+    over ``annual_op_time`` hours: each utility's duty at the factor it is
+    accounted at (``accounted_emission_factor``)."""
+    kg_per_hour = 0.0
+    for collection in utilities:
+        for utility in collection:
+            factor = accounted_emission_factor(utility, period_idx)
+            if factor == 0.0:
+                continue
+            kg_per_hour += factor * _duty(utility, period_idx)
+    return Value(kg_per_hour * float(annual_op_time) / 1000.0, "t/y")
+
+
+def _duty(utility, period_idx: int) -> float:
+    """``utility``'s duty (kW) in one period."""
+    duties = np.atleast_1d(np.asarray(utility.heat_flow.to("kW").value, float))
+    return float(duties[min(period_idx, duties.size - 1)])
+
+
+# Where a cold utility's duty is accounted at another factor than its own
+# (heat priced at the ambient price leaves through the ambient sink and
+# emits as it), the utility holds that factor in each period here.
+ACCOUNTED_EMISSION_FACTOR = "_accounted_emission_factor"
+
+
+def accounted_emission_factor(utility, period_idx: int) -> float:
+    """The emission factor (kg/kWh) ``utility``'s duty is accounted at in
+    one period: its own, unless rejection pricing accounted it at another
+    (``ACCOUNTED_EMISSION_FACTOR``)."""
+    accounted = getattr(utility, ACCOUNTED_EMISSION_FACTOR, None)
+    if accounted:
+        return float(accounted[min(period_idx, len(accounted) - 1)])
+    return float(getattr(utility, "emission_factor", 0.0))
+
+
+def _carbon_cost(utility, period_idx: int, carbon_price: float) -> float:
+    """The carbon cost ($/h) of ``utility``'s duty in one period."""
+    factor = accounted_emission_factor(utility, period_idx)
+    if factor == 0.0:
+        return 0.0
+    return float(carbon_price) * factor * _duty(utility, period_idx) / 1000.0
 
 
 def retarget_residual_utilities(

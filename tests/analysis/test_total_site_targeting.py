@@ -281,7 +281,7 @@ def test_compute_indirect_integration_targets_auto_aligns_utility_profile_grids(
     monkeypatch.setattr(
         indirect,
         "compute_utility_cost",
-        lambda *utilities, period_idx: 0.0,
+        lambda *utilities, period_idx, carbon_price=0.0: 0.0,
     )
 
     target = indirect.compute_indirect_integration_targets(zone)
