@@ -23,6 +23,15 @@ Heat pumps and refrigeration
   diagnostics say each period's own shortfall). It said only that targeting
   failed to return an optimal result. The duty a design serves is now the targeted duty less the
   hot utility it leaves, not the cycle's heating, in the diagnostics too.
+- A shared multi-period Carnot target scores its year as the year's cost
+  over its targeted duty: each period's objective times its targeted duty,
+  summed at the period weights, over the weighted targeted duty. It was the
+  weighted average of each period's per-kW objective, so a low-duty
+  period's kilowatts counted more than a high-duty period's, and periods
+  with no load diluted it. Shared Carnot objectives, and the designs chosen,
+  can change where the periods' targeted duties differ; single-period
+  targets do not. A year in which every period idles is no longer taken
+  for a heat pump.
 
 0.11.1 (2026-12-13)
 -------------------
