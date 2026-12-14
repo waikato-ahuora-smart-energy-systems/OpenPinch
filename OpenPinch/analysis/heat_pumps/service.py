@@ -7,6 +7,7 @@ from copy import deepcopy
 
 import numpy as np
 
+from ...analysis.economics import effective_electricity_price
 from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
 from ...contracts.hpr import HPRSearchBudget
@@ -25,6 +26,7 @@ from ...domain.targets import (
     IndirectHeatPumpTarget,
     IndirectRefrigerationTarget,
 )
+from ...domain.value import Value
 from ...domain.zone import Zone
 from ..targeting.cascade import (
     get_process_heat_cascade,
@@ -447,14 +449,24 @@ def _with_machine_electricity(util_results: dict, hpr_results: dict, *, config):
 
     A network's ``utility_cost`` includes its heat pumps' electricity, so a
     heat pump or refrigeration target's does too, at the HPR electricity
-    price.
+    price with its carbon (``effective_electricity_price``), as a network's
+    is.
     """
     work = max(float(hpr_results.get("hpr_work") or 0.0), 0.0)
-    price = float(config.costing.hpr_ele_price)
-    return {
+    price = effective_electricity_price(config.costing)
+    results = {
         **util_results,
         "utility_cost": float(util_results["utility_cost"]) + work * price / 1000.0,
     }
+    if util_results.get("utility_emissions") is not None:
+        # Its emissions (t/y) count that electricity too, over the year.
+        costing = config.costing
+        results["utility_emissions"] = Value(
+            util_results["utility_emissions"].to("t/y").value
+            + work * float(costing.ele_emission_factor) * costing.annual_op_time / 1e3,
+            "t/y",
+        )
+    return results
 
 
 def _hpr_target_type(*, is_direct: bool, is_heat_pumping: bool) -> str:

@@ -30,6 +30,7 @@ from ...heat_pumps.service import (
     compute_shared_profile_heat_pump_target,
 )
 from ...targeting.cascade import get_process_heat_cascade
+from ...targeting.utilities import accounted_emission_factor
 from ..solver.arrays import annual_cost_scales, problem_to_solver_arrays
 from .search import RetrofitSettings, run_retrofit_search
 
@@ -45,11 +46,14 @@ def _relieved_price(
     *,
     dt_cont_multiplier: float = 1.0,
     approach=None,
+    factor: bool = False,
 ) -> float | None:
     """The price ($/kW/y) of the utility the as-piped heat pump ``result``
     relieves on ``side``: ``"hot"``, the heaters its condensers reach,
     ``"cold"``, the coolers its evaporators reach, the dearest relieved
     first, as far as its heat delivered (or process heat absorbed) goes.
+    With ``factor``, the emission factor (kg/kWh) of what it relieves, so
+    weighted, in place of the price.
 
     A condenser level at ``T`` reaches the part of a heater's shifted range
     below ``T - HPR_DT_CONT``; an evaporator at ``T``, the part of a
@@ -68,6 +72,7 @@ def _relieved_price(
         approach, dt_cont_multiplier = float(approach), 0.0
     arrays = problem_to_solver_arrays(problem, 2.0 * config.thermal.dt_cont)
     costs = arrays.arrays["hu_cost_period" if hot else "cu_cost_period"][0]
+    weights = _utility_factors(problem, arrays, side) if factor else costs
     stage = (
         (result.Q_heat if result.Q_cond is None else result.Q_cond)
         if hot
@@ -101,6 +106,7 @@ def _relieved_price(
                     float(segment.shifted_minimum_temperature.value),
                     float(segment.shifted_maximum_temperature.value),
                     float(segment.heat_flow.value),
+                    float(weights[index]),
                 )
             )
 
@@ -122,12 +128,12 @@ def _relieved_price(
         limit = temperature - approach if hot else temperature + approach
         need = duty * process
         for i in sorted(range(len(segments)), key=lambda i: -segments[i][0]):
-            price, lo, hi, segment_duty = segments[i]
+            _price, lo, hi, segment_duty, weight = segments[i]
             part = min(max(reach(lo, hi, segment_duty, limit) - taken[i], 0.0), need)
             taken[i] += part
             need -= part
             relieved += part
-            cost += part * price
+            cost += part * weight
     return cost / relieved if relieved > 0.0 else None
 
 
@@ -146,6 +152,11 @@ def _relieved_prices(
         ),
         "relieved_cooling_price": _relieved_price(
             problem, network, result, "cold", **shifts
+        ),
+        # Not reported: what the machine sized at that relief rejects its
+        # cooling at.
+        "relieved_cooling_emission_factor": _relieved_price(
+            problem, network, result, "cold", factor=True, **shifts
         ),
     }
 
@@ -178,6 +189,7 @@ def _sized_on_relief(prices: dict, solve, relieve):
             for key, blend in (
                 ("relieved_heat_price", "hot_utility_price"),
                 ("relieved_cooling_price", "cold_utility_price"),
+                ("relieved_cooling_emission_factor", "cold_emission_factor"),
             )
             if relieved.get(key) is not None
         }
@@ -335,6 +347,7 @@ def _network_prices(problem, network: HeatExchangerNetwork) -> dict:
     return {
         "hot_utility_price": _utility_price(arrays, network, "hot"),
         "cold_utility_price": _utility_price(arrays, network, "cold"),
+        "cold_emission_factor": _utility_factor(problem, arrays, network, "cold"),
         # Effective, as the arrays' utility prices are.
         "electricity_price": effective_electricity_price(config.costing) * price_scale,
     }
@@ -417,15 +430,31 @@ def _at_network_prices(config, prices: dict):
     """
 
     electricity = prices["electricity_price"]
+    price_scale, _capital = annual_cost_scales(config.costing)
+    base_electricity = float(config.costing.hpr_ele_price) * price_scale
     if electricity <= 0.0:
         return config
     priced = deepcopy(config)
+    # The heat ratio is taken as given, carbon in.
     priced.update_values(
         COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE=prices["hot_utility_price"] / electricity,
-        COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE=(
-            prices["cold_utility_price"] / electricity
-        ),
         COSTING_HPR_REFRIGERATION_ETA_II=0.0,
+    )
+    if base_electricity <= 0.0:
+        # Free electricity leaves the cooling ratio nothing to be a ratio of.
+        return priced
+    # The cooling ratio is a ratio of prices before carbon, which the target
+    # prices at the cooling factor: so the cooling goes in at its price
+    # before carbon, with the cold utilities' own factor (refrigeration's
+    # too, priced as cooling).
+    factor = float(prices.get("cold_emission_factor", 0.0))
+    carbon = float(config.costing.carbon_price) * factor * price_scale
+    priced.update_values(
+        COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE=(
+            (prices["cold_utility_price"] - carbon) / base_electricity
+        ),
+        COSTING_HPR_COOLING_WATER_EMISSION_FACTOR=factor,
+        COSTING_HPR_REFRIGERATION_EMISSION_FACTOR=factor,
     )
     return priced
 
@@ -446,15 +475,15 @@ def _utility_index(arrays, exchanger, side: str):
     return index
 
 
-def _utility_price(arrays, network: HeatExchangerNetwork, side: str) -> float:
-    """A side's utility price, $/kW/y: its heaters' (``"hot"``) or coolers'
-    utilities weighted by their first-period duties; with none in use, the
-    side's cheapest utility."""
+def _utility_shares(arrays, network: HeatExchangerNetwork, side: str) -> dict:
+    """Each utility's share of a side, by its index on the solver arrays'
+    axis: its heaters' (``"hot"``) or coolers' first-period duties; with
+    none in use, all of it the side's cheapest utility."""
 
     hot = side == "hot"
     costs = arrays.arrays["hu_cost_period" if hot else "cu_cost_period"][0]
     kind = HeatExchangerKind.HOT_UTILITY if hot else HeatExchangerKind.COLD_UTILITY
-    duty: dict[str, float] = {}
+    duty: dict[int, float] = {}
     for exchanger in network.exchangers:
         if exchanger.kind != kind:
             continue
@@ -466,8 +495,40 @@ def _utility_price(arrays, network: HeatExchangerNetwork, side: str) -> float:
         )
     total = sum(duty.values())
     if total <= 0.0:
-        return float(min(costs))
-    return float(sum(float(costs[u]) * q for u, q in duty.items()) / total)
+        return {int(np.argmin(costs)): 1.0}
+    return {u: q / total for u, q in duty.items()}
+
+
+def _utility_price(arrays, network: HeatExchangerNetwork, side: str) -> float:
+    """A side's utility price, $/kW/y: its utilities at their shares
+    (``_utility_shares``)."""
+
+    costs = arrays.arrays["hu_cost_period" if side == "hot" else "cu_cost_period"][0]
+    shares = _utility_shares(arrays, network, side)
+    return float(sum(float(costs[u]) * share for u, share in shares.items()))
+
+
+def _utility_factors(problem, arrays, side: str) -> list[float]:
+    """The emission factor (kg/kWh) of each of a side's utilities on the
+    solver arrays' axis, in the first period, as its price accounts it."""
+
+    zone = problem.master_zone
+    streams = dict(
+        (zone.hot_utilities if side == "hot" else zone.cold_utilities).items()
+    )
+    return [
+        accounted_emission_factor(streams[key], 0)
+        for key in arrays.utility_identities[f"{side}_utilities"]
+    ]
+
+
+def _utility_factor(problem, arrays, network: HeatExchangerNetwork, side: str) -> float:
+    """A side's emission factor (kg/kWh): its utilities' at their shares
+    (``_utility_shares``), as ``_utility_price`` weights their prices."""
+
+    factors = _utility_factors(problem, arrays, side)
+    shares = _utility_shares(arrays, network, side)
+    return float(sum(factors[u] * share for u, share in shares.items()))
 
 
 def _solved(network: HeatExchangerNetwork) -> bool:
@@ -494,6 +555,13 @@ def _summary(result, H_hot, H_cold, prices: dict) -> RetrofitHeatPumpTarget:
     """``result`` against the utility its profiles carry, at ``prices``;
     with no result (no load), a heat pump that delivers nothing."""
 
+    # The prices also carry what sizes the machine (the cold side's
+    # emission factor), which the summary does not report.
+    prices = {
+        key: value
+        for key, value in prices.items()
+        if key in RetrofitHeatPumpTarget.model_fields
+    }
     if result is None:
         return RetrofitHeatPumpTarget(
             hot_utility_before=float(np.abs(H_cold).max()),

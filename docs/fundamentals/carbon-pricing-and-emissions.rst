@@ -100,7 +100,9 @@ the carbon price. Across periods each is a weighted mean, as the costs are.
      - Emissions
    * - ``utility_emissions`` (every zone target)
      - Its utilities' duties at the factors they are accounted at; a subzone
-       aggregate sums its children's.
+       aggregate sums its children's. A heat pump or refrigeration target's
+       also counts the machine's work at the electricity factor, as its
+       ``utility_cost`` includes that electricity.
    * - ``hpr_emissions`` (heat pump and refrigeration targets)
      - The work at the electricity factor, the hot utility left at the
        displaced utility's factor, the cooling water and the default
