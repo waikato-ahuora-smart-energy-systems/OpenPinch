@@ -68,6 +68,13 @@ Heat pumps and refrigeration
   at their own factors, over the operating year. A shared multi-period
   design weights them by period. They are on the target, in its results and
   in the multi-period summary, and are 0 while every factor is 0.
+- Zone utility targets price carbon too: direct, area, Total Site,
+  residual and a heat pump's residual utility costs add the carbon price
+  times each utility's emission factor on its duty. The cold utility that
+  rejects to ambient is the cheapest one near ambient with its carbon, and
+  heat priced at the ambient price is accounted at that sink's factor, as
+  it leaves through it. Every target reports ``utility_emissions``, its
+  utilities' CO2 in t/y, in its results and the multi-period summary.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a
