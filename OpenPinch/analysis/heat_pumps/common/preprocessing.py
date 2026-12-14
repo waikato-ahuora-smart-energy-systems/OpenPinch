@@ -233,7 +233,8 @@ def machine_inputs(
     )
 
 
-# Cycle families with no components, so no capital to price.
+# Cycle families with no components, whose "auto" objective is the operating
+# cost; their capital is priced on motor and area only when it counts.
 _UNPRICED_CYCLES = frozenset(
     {
         HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
@@ -263,31 +264,6 @@ def objective_label(args: HeatPumpTargetInputs) -> tuple[str, str]:
             else "total_annualised_cost"
         )
     return objective, _OBJECTIVE_UNITS[objective]
-
-
-def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
-    """Raise ``NotImplementedError`` where a shared multi-period design is
-    asked to price capital its cycle family's installed machine has none of
-    (a Carnot machine is sized level by level, with no components)."""
-    objective = getattr(args, "objective", "auto")
-    if (
-        objective in ("total_annualised_cost", "payback")
-        and args.hpr_type in _UNPRICED_CYCLES
-    ):
-        raise NotImplementedError(
-            f"HPR_OBJECTIVE '{objective}' needs a capital cost, which "
-            f"a shared multi-period design of {args.hpr_type} does not price "
-            "yet; use 'auto' or 'operating_cost', or target one period."
-        )
-    if (
-        getattr(args, "capital_budget", None) is not None
-        and args.hpr_type in _UNPRICED_CYCLES
-    ):
-        raise NotImplementedError(
-            f"HPR_CAPITAL_BUDGET needs a capital cost, which a shared "
-            f"multi-period design of {args.hpr_type} does not price yet; leave "
-            "it empty, or target one period."
-        )
 
 
 def _with_carbon(ratio: float, emission_factor: float, costing) -> float:
