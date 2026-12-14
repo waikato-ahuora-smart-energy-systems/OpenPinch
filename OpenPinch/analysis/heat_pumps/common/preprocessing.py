@@ -313,11 +313,12 @@ def _with_carbon(ratio: float, emission_factor: float, costing) -> float:
 def heat_to_power_ratio(costing, heat_price: float | None) -> float:
     """The price of the heat a heat pump displaces, over electricity's:
     ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` when set, else ``heat_price``
-    ($/MWh, the zone's drawn hot utility price) over the electricity price,
-    else 1 (no price to draw, or electricity free)."""
+    ($/MWh, the zone's drawn hot utility price, its carbon priced in) over
+    the electricity price with its carbon, else 1 (no price to draw, or
+    electricity free)."""
     if costing.hpr_price_ratio_heat_to_ele is not None:
         return float(costing.hpr_price_ratio_heat_to_ele)
-    electricity = float(costing.hpr_ele_price)
+    electricity = effective_electricity_price(costing)
     if heat_price is None or electricity <= 0.0:
         return 1.0
     return max(float(heat_price), 0.0) / electricity

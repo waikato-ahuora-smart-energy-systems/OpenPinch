@@ -156,6 +156,17 @@ def test_a_shared_design_prices_the_heat_it_displaces_with_its_carbon(monkeypatc
     assert seen[1][0] - seen[0][0] == pytest.approx(0.1)
 
 
+def test_the_heat_ratio_is_over_electricitys_effective_price():
+    # The drawn heat price, 110 $/MWh with its carbon, over electricity's
+    # 100 + 50 x 0.4 = 120 $/MWh.
+    args = _target_inputs(
+        {"COSTING_CARBON_PRICE": 50.0, "COSTING_ELE_EMISSION_FACTOR": 0.4},
+        heat_price=110.0,
+    )
+
+    assert args.heat_to_power_ratio == pytest.approx(110.0 / 120.0)
+
+
 def test_default_refrigeration_is_priced_with_its_own_carbon():
     # Its electricity per kW removed, at 100 $/MWh, plus 50 x 0.3 $/MWh, over
     # electricity's 120 $/MWh.
