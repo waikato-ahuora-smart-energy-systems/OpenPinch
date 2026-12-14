@@ -16,7 +16,10 @@ class HprFluidSetRun(BaseModel):
     ``fluids`` holds one fluid per vapour compression stage, hottest first;
     ``layouts`` are the screened layouts that proposed this run. ``target``
     is the solved HPR target, or ``None`` when the run raised ``error``.
-    ``total_annualized_cost`` is in $/y.
+    ``total_annualized_cost`` is in $/y. ``objective_value`` is the target's
+    value on the objective that ranked its designs (``objective``, in
+    ``objective_unit``; ``HPR_OBJECTIVE`` with "auto" resolved), lower being
+    better under every objective.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -29,12 +32,15 @@ class HprFluidSetRun(BaseModel):
     layouts: tuple[RefrigerantScreenLayout, ...] = Field(min_length=1)
     success: bool
     total_annualized_cost: float | None = None
+    objective: str | None = None
+    objective_unit: str | None = None
+    objective_value: float | None = None
     error: str | None = None
     target: Any = Field(default=None, exclude=True, repr=False)
 
 
 class HprFluidSetRunsResult(BaseModel):
-    """Every fluid set run, in screening order, and the cheapest success."""
+    """Every fluid set run, in screening order, and the best success."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -42,12 +48,13 @@ class HprFluidSetRunsResult(BaseModel):
 
     @property
     def best(self) -> HprFluidSetRun | None:
-        """The successful run with the lowest total annualized cost."""
-        solved = [
-            run
-            for run in self.runs
-            if run.success and run.total_annualized_cost is not None
-        ]
+        """The successful run best on the objective its targets ranked on
+        (the lowest ``objective_value``, adoption row 6); where a run has
+        none, the lowest total annualized cost."""
+        succeeded = [run for run in self.runs if run.success]
+        if succeeded and all(run.objective_value is not None for run in succeeded):
+            return min(succeeded, key=lambda run: run.objective_value)
+        solved = [run for run in succeeded if run.total_annualized_cost is not None]
         return min(solved, key=lambda run: run.total_annualized_cost, default=None)
 
     @property

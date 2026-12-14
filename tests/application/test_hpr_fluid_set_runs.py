@@ -186,6 +186,33 @@ def test_the_best_run_has_the_lowest_total_annualized_cost(calls):
     assert runs.best.target is not None
 
 
+def test_the_best_run_is_best_on_the_objective_its_targets_ranked_on(monkeypatch):
+    # Under payback the cheaper machine to run a year can pay back later:
+    # the run kept is the soonest payback, not the lowest total annualized
+    # cost (adoption row 6, gap 9).
+    runs_made = iter(((500.0, 4.0), (900.0, 2.5)))
+
+    def fake_hpr(self, **kwargs):
+        cost, payback = next(runs_made)
+        return SimpleNamespace(
+            hpr_success=True,
+            hpr_total_annualized_cost=Value(cost, "$/y"),
+            hpr_details=SimpleNamespace(
+                obj=payback, objective="payback", objective_unit="y"
+            ),
+        )
+
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
+
+    runs = PinchProblem().target.vapour_compression_heat_pump(
+        refrigerants=_screen(SINGLE_HOT)
+    )
+
+    assert runs.best is runs.runs[1]
+    assert (runs.best.objective, runs.best.objective_unit) == ("payback", "y")
+    assert runs.best.objective_value == 2.5
+
+
 def test_failed_runs_are_recorded_and_never_best(monkeypatch):
     def fake_hpr(self, **kwargs):
         fluids = kwargs["extra_configuration"]["HPR_REFRIGERANTS"]
