@@ -4,6 +4,7 @@ from typing import Tuple
 
 import numpy as np
 
+from ....analysis.economics import effective_price
 from ....analysis.graphs.composite import clean_composite_curve
 from ....analysis.numerics import delta_vals, linear_interpolation
 from ....contracts.hpr import HPRSearchBudget
@@ -184,7 +185,7 @@ def _configured_fields(
         ),
         T_cooling_water=costing.hpr_cooling_water_temperature,
         dt_cooling_water=costing.hpr_cooling_water_dt_min,
-        ele_price=costing.hpr_ele_price,
+        ele_price=effective_electricity_price(costing),
         annual_op_time=costing.annual_op_time,
         discount_rate=costing.discount_rate,
         serv_life=costing.service_life,
@@ -277,6 +278,15 @@ def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
             f"multi-period design of {args.hpr_type} does not price yet; leave "
             "it empty, or target one period."
         )
+
+
+def effective_electricity_price(costing) -> float:
+    """The heat pump's electricity price with its carbon priced in ($/MWh):
+    ``COSTING_HPR_ELE_PRICE`` plus the carbon price times
+    ``COSTING_ELE_EMISSION_FACTOR``."""
+    return effective_price(
+        costing.hpr_ele_price, costing.ele_emission_factor, costing.carbon_price
+    )
 
 
 def heat_to_power_ratio(costing, heat_price: float | None) -> float:
