@@ -97,7 +97,10 @@ def _get_hpr_residual_utility_summary(
             else (1.0 if heat_recovery_limit == 0 else None)
         ),
         "utility_cost": compute_utility_cost(
-            hot_utilities, cold_utilities, period_idx=period_idx
+            hot_utilities,
+            cold_utilities,
+            period_idx=period_idx,
+            carbon_price=_carbon_price(base_target),
         ),
         "hot_pinch": hot_pinch,
         "cold_pinch": cold_pinch,
@@ -115,6 +118,12 @@ def _get_hpr_residual_utility_summary(
 # heat pump and ambient streams, so they carry rounding error that grows with
 # the duties involved. Loads below this fraction of the largest are noise.
 _RESIDUAL_NOISE_FRACTION = 1e-7
+
+
+def _carbon_price(base_target) -> float:
+    """The carbon price ($/t) of ``base_target``'s costing; 0 without one."""
+    config = getattr(base_target, "config", None)
+    return float(getattr(getattr(config, "costing", None), "carbon_price", 0.0))
 
 
 def _residual_noise_floor(net: np.ndarray) -> float:

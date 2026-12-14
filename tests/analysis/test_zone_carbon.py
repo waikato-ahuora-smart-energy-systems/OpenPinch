@@ -62,3 +62,30 @@ def test_a_total_site_targets_utility_cost_prices_its_carbon():
 
     assert base > 0.0
     assert cost(COSTING_CARBON_PRICE=100.0) == pytest.approx(base * 4.0 / 3.0)
+
+
+def test_a_heat_pump_targets_residual_utility_cost_prices_its_carbon():
+    # The cooling utility alone emits, so the heat pump's own prices, and so
+    # its design, do not change; its residual cooling costs 10 $/MWh more.
+    def target(**options):
+        with open(_BASIC) as handle:
+            data = json.load(handle)
+        data["utilities"][1]["emission_factor"] = 0.1
+        data.setdefault("options", {}).update(options)
+        return PinchProblem(data).target.carnot_heat_pump(
+            # No lift limit, so a one-evaluation search finds a heat pump.
+            options={"HPR_MAX_CARNOT_LIFT": None},
+            condensers=1,
+            evaporators=1,
+            maximum_restarts=0,
+            maximum_evaluations=1,
+        )
+
+    base = target()
+    priced = target(COSTING_CARBON_PRICE=100.0)
+    cooling = sum(float(u.heat_flow.to("kW").value) for u in base.cold_utilities)
+
+    assert cooling > 0.0
+    assert priced.utility_cost - base.utility_cost == pytest.approx(
+        10.0 * cooling / 1000.0
+    )
