@@ -221,6 +221,23 @@ def machine_inputs(
     )
 
 
+# Cycle families with no components, so no capital to price.
+_UNPRICED_CYCLES = frozenset({HeatPumpAndRefrigerationCycle.CascadeCarnot.value})
+
+
+def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
+    """Raise ``NotImplementedError`` where ``HPR_OBJECTIVE`` needs the capital
+    of a cycle that has none to price."""
+    if args.objective == "total_annualised_cost" and args.hpr_type in (
+        _UNPRICED_CYCLES
+    ):
+        raise NotImplementedError(
+            f"HPR_OBJECTIVE 'total_annualised_cost' needs a capital cost, which "
+            f"{args.hpr_type} targets do not price yet; use 'auto' or "
+            "'operating_cost'."
+        )
+
+
 def heat_to_power_ratio(costing, heat_price: float | None) -> float:
     """The price of the heat a heat pump displaces, over electricity's:
     ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` when set, else ``heat_price``

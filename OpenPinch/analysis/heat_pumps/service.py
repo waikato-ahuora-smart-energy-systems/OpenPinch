@@ -44,6 +44,7 @@ from .common.load_selection import resolve_hpr_target_load
 from .common.postprocessing import _get_hpr_residual_utility_summary
 from .common.preprocessing import (
     construct_HPRTargetInputs,
+    refuse_unpriced_objective,
 )
 from .common.prices import period_heat_price
 from .cycles.registry import family_handlers, resolve_handler
@@ -488,6 +489,7 @@ def _get_hpr_targets(
         background_is_utility=background_is_utility,
         heat_price=heat_price,
     )
+    refuse_unpriced_objective(args)
     handler = _placement_handler(args.hpr_type)
     if getattr(args, "simulation_backend", normalized_backend) == "tespy":
         prepared_tespy = preflight_tespy_hpr_targeting(args)
