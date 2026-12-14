@@ -162,6 +162,14 @@ Heat pumps and refrigeration
   transfer coefficient, so it was charged and reported at
   ``COSTING_UTILITY_EMISSION_FACTOR``. The site level count sweep and level
   moves now cost each placed main at its own carbon.
+- A heat pump design case prices each utility it draws at the emission
+  factor its duty is accounted at, period by period: a cold utility that
+  rejects through the ambient sink emits as that sink, as the networks the
+  design ranks cost it. It used the utility's own factor.
+  With no duty drawn, a heat pump's heat and cooling factors fall back to
+  the utility and period their drawn price falls back to (the cheapest
+  effective price): they used the first period's factor of the cheapest
+  utility before carbon.
 
 0.11.1 (2026-12-13)
 -------------------
