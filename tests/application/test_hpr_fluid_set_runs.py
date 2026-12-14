@@ -448,6 +448,31 @@ def test_an_unsuccessful_run_leaves_the_last_successful_one(monkeypatch):
     assert problem.results.fluids == ["Ammonia"]
 
 
+def test_the_problem_keeps_the_best_successful_run(monkeypatch):
+    # Both runs succeed; Ammonia's is the better on the objective, so the
+    # problem holds Ammonia's results, not the last run's (adoption row 6).
+    def fake_hpr(self, **kwargs):
+        fluids = kwargs["extra_configuration"]["HPR_REFRIGERANTS"]
+        self._problem._results = SimpleNamespace(fluids=list(fluids))
+        return SimpleNamespace(
+            hpr_success=True,
+            hpr_total_annualized_cost=Value(1.0, "$/y"),
+            hpr_details=SimpleNamespace(
+                obj=1.0 if fluids == ["Ammonia"] else 2.0,
+                objective="operating_cost",
+                objective_unit="kW/kW",
+            ),
+        )
+
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
+    problem = PinchProblem()
+
+    runs = problem.target.vapour_compression_heat_pump(refrigerants=_screen(SINGLE_HOT))
+
+    assert runs.best is runs.runs[0]
+    assert problem.results.fluids == ["Ammonia"]
+
+
 def test_no_successful_run_leaves_the_problem_as_it_was(monkeypatch):
     monkeypatch.setattr(TargetAccessor, "_hpr", _committing_hpr(lambda f: False))
     problem = PinchProblem()
