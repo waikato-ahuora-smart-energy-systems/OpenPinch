@@ -27,3 +27,32 @@ def test_the_hot_utilitys_emission_factor_is_weighted_by_its_duty():
     ]
 
     assert drawn_emission_factor(utilities) == pytest.approx(0.15)
+
+
+def test_target_inputs_carry_every_utilitys_emission_factor():
+    import numpy as np
+
+    from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
+    from OpenPinch.domain.configuration import Configuration
+
+    args = hp_pre.construct_HPRTargetInputs(
+        Q_hpr_target=50.0,
+        T_vals=np.array([120.0, 80.0, 40.0]),
+        H_hot=np.array([0.0, -50.0, -100.0]),
+        H_cold=np.array([100.0, 50.0, 0.0]),
+        config=Configuration(
+            options={
+                "COSTING_ELE_EMISSION_FACTOR": 0.4,
+                "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": 0.01,
+                "COSTING_HPR_REFRIGERATION_EMISSION_FACTOR": 0.3,
+            }
+        ),
+        heat_emission_factor=0.2,
+    )
+
+    assert (
+        args.heat_emission_factor,
+        args.ele_emission_factor,
+        args.cooling_water_emission_factor,
+        args.refrigeration_emission_factor,
+    ) == (0.2, 0.4, 0.01, 0.3)

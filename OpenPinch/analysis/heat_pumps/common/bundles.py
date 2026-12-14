@@ -100,6 +100,12 @@ class HeatPumpTargetInputs(BaseModel):
     objective: str = "auto"
     # The most installed capital the heat pump may have, in $ (None: no limit).
     capital_budget: float | None = None
+    # Emission factors (kg CO2/kWh): the hot utility the target draws, and
+    # the electricity, cooling water and default refrigeration it uses.
+    heat_emission_factor: float = 0.0
+    ele_emission_factor: float = 0.0
+    cooling_water_emission_factor: float = 0.0
+    refrigeration_emission_factor: float = 0.0
     # Heat pumps: the heating outside the targeted coldest Q_hpr_target, which
     # hot utility serves; priced into every design's operating cost so a
     # target's costs cover the whole process at any load fraction.
