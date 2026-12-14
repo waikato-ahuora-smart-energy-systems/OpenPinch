@@ -53,7 +53,9 @@ Heat pumps and refrigeration
   ``COSTING_HPR_REFRIGERATION_EMISSION_FACTOR`` and
   ``COSTING_ORC_COOLING_EMISSION_FACTOR``. A utility takes its own
   ``emission_factor``, with a unit as a price takes one, also from an
-  "Emission factor" column on the workbook's utility sheet. A utility's
+  "Emission factor" column on the workbook's utility sheet. Segmented
+  and profiled utilities carry it on every segment, and a residual case
+  keeps it. A utility's
   cost per kWh will be its price plus the carbon price times its factor;
   the costing that uses them follows.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
