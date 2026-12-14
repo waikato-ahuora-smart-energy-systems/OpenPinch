@@ -98,6 +98,8 @@ class HeatPumpTargetInputs(BaseModel):
     heating_allowance: float | None = None
     # What ranks the designs (HPR_OBJECTIVE): "auto" is the cycle family's own.
     objective: str = "auto"
+    # The most installed capital the heat pump may have, in $ (None: no limit).
+    capital_budget: float | None = None
     # Heat pumps: the heating outside the targeted coldest Q_hpr_target, which
     # hot utility serves; priced into every design's operating cost so a
     # target's costs cover the whole process at any load fraction.

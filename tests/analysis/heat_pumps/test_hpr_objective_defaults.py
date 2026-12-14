@@ -54,6 +54,13 @@ def test_least_work_is_an_objective_reported_per_kw_of_the_target():
     assert hp_pre.objective_label(args) == ("least_work", "kW/kW")
 
 
+def test_the_heat_pump_capital_budget_is_unlimited_unless_set():
+    # Decided 2026-12-14: a separate key caps installed capital, in $,
+    # whatever objective ranks the designs.
+    assert _target_inputs({}).capital_budget is None
+    assert _target_inputs({"HPR_CAPITAL_BUDGET": 5e5}).capital_budget == 5e5
+
+
 def test_the_carnot_objective_flag_is_no_longer_an_option():
     # HPR_OBJECTIVE replaced it before it was released (decided 2026-12-14).
     with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):

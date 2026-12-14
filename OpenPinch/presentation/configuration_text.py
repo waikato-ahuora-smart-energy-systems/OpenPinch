@@ -812,6 +812,15 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "and Brayton."
         ),
     ),
+    "HPR_CAPITAL_BUDGET": FieldText(
+        "Heat pump capital budget", "$",
+        (
+            "The most installed capital a heat pump may have, whatever "
+            "HPR_OBJECTIVE ranks the designs: capital over it is penalised, "
+            "and a final design over it is not a target. Only the heat pump's "
+            "own capital counts. Empty for no limit."
+        ),
+    ),
     "HPR_U_TWO_PHASE": FieldText(
         "HPR two-phase heat transfer coefficient", "W/m2K",
         (
