@@ -98,3 +98,24 @@ def test_a_network_heat_pumps_electricity_prices_its_carbon():
     )
 
     assert electricity == pytest.approx(10.0 * 140.0 / 1000.0 * 8300.0)
+
+
+def test_a_heat_pump_records_electricity_prices_its_carbon():
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks.heat_pump_cost import (
+        heat_pump_record,
+    )
+    from OpenPinch.domain.configuration import Configuration
+    from tests.analysis.heat_exchanger_networks.test_heat_pump_record_load import (
+        _target,
+    )
+
+    costing = Configuration(
+        options={"COSTING_CARBON_PRICE": 100.0, "COSTING_ELE_EMISSION_FACTOR": 0.4}
+    ).costing
+
+    record = heat_pump_record(_target(), machine="HP", costing=costing, cost_per_kw=0.0)
+
+    # 176.9 kW of work at 140 $/MWh over 8300 h.
+    assert record.electricity_cost == pytest.approx(176.9 * 140.0 * 8.3)

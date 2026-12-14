@@ -89,7 +89,9 @@ def effective_electricity_price(costing) -> float:
     ``COSTING_HPR_ELE_PRICE`` plus the carbon price times
     ``COSTING_ELE_EMISSION_FACTOR``."""
     return effective_price(
-        costing.hpr_ele_price, costing.ele_emission_factor, costing.carbon_price
+        costing.hpr_ele_price,
+        getattr(costing, "ele_emission_factor", 0.0),
+        getattr(costing, "carbon_price", 0.0),
     )
 
 
