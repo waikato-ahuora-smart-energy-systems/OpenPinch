@@ -66,3 +66,29 @@ def test_a_heat_pump_retrofit_design_is_scored_on_the_objective(objective, value
     )
 
     assert retrofit_objective(objective, design) == pytest.approx(value)
+
+
+def _result(*frontier):
+    from OpenPinch.contracts.synthesis.retrofit import (
+        HeatExchangerNetworkRetrofitResult,
+    )
+
+    return HeatExchangerNetworkRetrofitResult(
+        frontier=frontier, evaluated_designs=len(frontier), failed_solves=()
+    )
+
+
+def test_a_step_under_payback_keeps_the_design_that_pays_back_soonest():
+    # One step: a match at 120,000 $/y net and 2 years' payback, or the heat
+    # pump at 140,000 net and 3 years'. Net annual benefit took the pump.
+    from OpenPinch.application.workflows.heat_pump_retrofit import joined
+
+    existing = _design(utility=500_000.0, savings=0.0, capital=0.0)
+    match = _design(utility=350_000.0, savings=150_000.0, capital=300_000.0)
+    pumped = _design(
+        utility=300_000.0, savings=200_000.0, capital=600_000.0, machine=_machine()
+    )
+
+    result = joined(_result(existing, match), _result(pumped), objective="payback")
+
+    assert result.frontier[1].network == match.network

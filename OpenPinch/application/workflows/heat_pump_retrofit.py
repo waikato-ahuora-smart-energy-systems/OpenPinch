@@ -355,7 +355,16 @@ def retrofit_objective(objective: str, design) -> float:
     return float(design.utility_cost) / duty
 
 
-def joined(base, *sized) -> HeatExchangerNetworkRetrofitResult:
+def _best(designs, objective: str):
+    """The design one number of steps keeps: under "payback" the one that
+    pays back soonest (a design that saves nothing never does); otherwise
+    the best net annual benefit."""
+    if objective == "payback":
+        return min(designs, key=lambda design: retrofit_objective(objective, design))
+    return max(designs, key=lambda design: design.net_annual_benefit)
+
+
+def joined(base, *sized, objective: str = "auto") -> HeatExchangerNetworkRetrofitResult:
     """One result from the search without the heat pump (``base``) and the
     searches started from a heat pump step (``sized``, one per size).
 
@@ -375,7 +384,7 @@ def joined(base, *sized) -> HeatExchangerNetworkRetrofitResult:
             for result, offset in results
             if step - offset < len(result.frontier)
         ]
-        frontier.append(max(designs, key=lambda design: design.net_annual_benefit))
+        frontier.append(_best(designs, objective))
     # A search that ran out of candidates also counts the failures of the
     # last depth it tried, which gave no design: its failed solves can run
     # one step past its frontier.
