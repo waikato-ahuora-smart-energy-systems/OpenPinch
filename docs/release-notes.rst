@@ -152,6 +152,10 @@ Heat pumps and refrigeration
   that saves nothing to run is left out with a warning. Its summary metrics
   name the objective, its value and its unit. A heat pump over
   ``HPR_CAPITAL_BUDGET`` is left out under every objective, with a warning.
+- The free heat pump (``HENS_HEAT_PUMP_FREE``) no longer grows a machine
+  past ``HPR_CAPITAL_BUDGET``. Its moves are still made on the network's
+  total annual cost, and the design then picks among the networks on
+  ``HPR_OBJECTIVE``.
 - A retrofit with a heat pump (``design.retrofit(..., heat_pump_cycle=...)``
   with streams) now keeps, at each number of steps, the design best on
   ``HPR_OBJECTIVE``, the call's option or else the problem's. ``"auto"`` and

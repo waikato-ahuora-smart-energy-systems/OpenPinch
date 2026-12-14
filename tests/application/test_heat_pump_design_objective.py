@@ -230,10 +230,10 @@ def test_a_refrigerators_networks_rank_on_its_evaporator_duty(monkeypatch):
     )
 
 
-def _view_asked(monkeypatch, heat_pump, config_options=None):
+def _view_asked(monkeypatch, heat_pump, config_options=None, multipliers=None):
     """The keyword arguments a design with ``heat_pump`` hands its view, on
-    a problem whose stored configuration takes ``config_options``; no
-    network is designed."""
+    a problem whose stored configuration takes ``config_options``, at
+    ``multipliers`` (none, so no heat pump network is designed)."""
     from types import SimpleNamespace
 
     import OpenPinch.application.workflows.heat_pump_design as design
@@ -252,7 +252,11 @@ def _view_asked(monkeypatch, heat_pump, config_options=None):
         _require_prepared_root_zone=lambda: SimpleNamespace(config=config),
     )
     design.design_with_heat_pump(
-        problem, heat_pump, cost_per_kw=200.0, multipliers=[], arguments={}
+        problem,
+        heat_pump,
+        cost_per_kw=200.0,
+        multipliers=multipliers or [],
+        arguments={},
     )
     return asked
 
@@ -271,6 +275,31 @@ def test_a_design_ranks_on_the_objective_and_budget_its_heat_pump_asks(monkeypat
         1e5,
         True,
     )
+
+
+def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
+    # The free heat pump grows the machine no further than HPR_CAPITAL_BUDGET
+    # (adoption row 4): the design hands it the budget its heat pump asks.
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    budgets = []
+
+    def freed(run, view, *, arguments, capital_budget=None):
+        budgets.append(capital_budget)
+        return run, view
+
+    monkeypatch.setattr(design, "heat_pump_design_case", lambda *a, **k: object())
+    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, None))
+    monkeypatch.setattr(design, "_freed", freed)
+    monkeypatch.setattr(design, "_scaled", lambda problem, multiplier: problem)
+    monkeypatch.setattr(design, "_load_fractions", lambda *a, **k: [0.5])
+    _view_asked(
+        monkeypatch,
+        {"options": {"HPR_CAPITAL_BUDGET": 2e5}},
+        multipliers=[1.0],
+    )
+
+    assert budgets == [2e5]
 
 
 def test_a_network_without_a_heat_pump_ranks_after_one_that_saves(monkeypatch):
