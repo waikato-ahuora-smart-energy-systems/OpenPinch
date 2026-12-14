@@ -379,6 +379,16 @@ def _stream_count(streams: StreamCollection | StreamCollectionNumericView) -> in
     return len(streams)
 
 
+def _unserved_fixed_heating(Q_ext_heat: float, args: HeatPumpTargetInputs) -> list:
+    """A Carnot heat pump's penalty term for the targeted heating it leaves
+    to hot utility, where "least_work" fixes its load; none otherwise."""
+    if getattr(args, "objective", "auto") != "least_work" or not getattr(
+        args, "is_heat_pumping", True
+    ):
+        return []
+    return [max(float(Q_ext_heat) - heating_allowance(args), 0.0)]
+
+
 def evaluate_carnot_hpr_result(
     *,
     args: HeatPumpTargetInputs,
@@ -460,10 +470,14 @@ def evaluate_carnot_hpr_result(
             cond.Q_ext_bottom,
             evap.Q_ext_top,
             _air_to_air(cond, evap),
+            *_unserved_fixed_heating(cond.Q_ext_top, args),
         ],
         penalise_external_cold_when_refrigerating=True,
         refrigeration_allowance=refrigeration_allowance(args),
     )
+    if getattr(args, "objective", "auto") == "least_work":
+        # The work alone, with the penalty in power, over the targeted duty.
+        obj = (float(w_net) + penalty) / float(args.Q_hpr_target)
     debug_figure = None
     if debug and artifact_mode is HPREvaluationMode.FINAL:
         debug_figure = _plotting.plot_multi_hp_profiles_from_results(

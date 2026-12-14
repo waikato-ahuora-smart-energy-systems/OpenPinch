@@ -841,6 +841,35 @@ def test_a_capital_priced_carnot_refrigerator_is_penalised_for_unserved_cold():
     assert result.feasibility_penalty > 0.0
 
 
+def test_a_least_work_carnot_target_scores_its_work_with_its_load_fixed():
+    # 160 of the 200 kW heating is left to hot utility (no allowance): under
+    # "least_work" that is unserved duty, penalised in power, and the
+    # objective is the work and that penalty over the targeted duty.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="least_work",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.feasibility_penalty > 0.0
+    assert result.obj == pytest.approx((10.0 + result.feasibility_penalty) / 200.0)
+
+
 def test_a_carnot_search_evaluation_builds_no_streams(monkeypatch):
     # The search scores tens of thousands of candidates; building a domain
     # stream for each level was half of each evaluation's time.
