@@ -477,6 +477,38 @@ def test_a_shared_payback_is_its_installed_capital_over_its_years_saving(
     assert float(result.obj) == pytest.approx(capital / (0.5 * 9000 + 0.5 * 6000))
 
 
+def test_an_idle_payback_period_is_priced_on_its_costs_with_its_load_fixed():
+    # A machine off saves nothing, which payback scores as no target: an idle
+    # period is priced on its costs instead, its load still fixed, so the
+    # year can be summed (the crude preheat train's shared design failed
+    # for want of a cost breakdown).
+    from OpenPinch.domain.value import Value
+
+    args = _inputs(evaluations=1, HPR_OBJECTIVE="payback").period_cases[0].args
+    seen = []
+
+    def objective(_x, case_args, **_kwargs):
+        seen.append((case_args.objective, case_args.enforce_heating_duty))
+        if case_args.objective == "payback":
+            return HPRBackendResult.failure(reason="no saving")
+        return HPRBackendResult(
+            obj=1.0,
+            utility_tot=0.0,
+            w_net=0.0,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_operating_cost=Value(5.0, "$/y"),
+            hpr_annualized_capital_cost=Value(0.0, "$/y"),
+        )
+
+    idle = dao._idle(objective, np.zeros(1), args)
+
+    assert idle.hpr_operating_cost.to("$/y").value == pytest.approx(5.0)
+    assert seen[-1] == ("total_annualised_cost", True)
+
+
 def test_a_shared_machine_that_pays_back_is_kept_whatever_the_idle_year_costs(
     monkeypatch,
 ):

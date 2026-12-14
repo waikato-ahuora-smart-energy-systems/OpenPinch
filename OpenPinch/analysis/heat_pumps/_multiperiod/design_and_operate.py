@@ -367,7 +367,13 @@ def _or_idle(
 
 def _idle(f_obj, off: np.ndarray, args: HeatPumpTargetInputs) -> HPRBackendResult:
     """A period with the machine off (the cycle at ``off``, which carries no
-    duty), priced as an idle period on its utilities."""
+    duty), priced as an idle period on its utilities. Under payback, which
+    scores a machine that saves nothing as no target, it is priced on its
+    costs with its load still fixed."""
+    if getattr(args, "objective", "auto") == "payback":
+        args = args.model_copy(
+            update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
+        )
     idle = evaluate_hpr_candidate(
         objective=f_obj,
         point=off,
