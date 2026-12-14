@@ -421,7 +421,12 @@ def build_area_cost_target_data(
         config=zone.config,
     )
     annual_utility_cost = Value(
-        compute_utility_cost(zone.hot_utilities, zone.cold_utilities, period_idx=idx)
+        compute_utility_cost(
+            zone.hot_utilities,
+            zone.cold_utilities,
+            period_idx=idx,
+            carbon_price=zone.config.costing.carbon_price,
+        )
         * float(zone.config.costing.annual_op_time),
         "$/y",
     )

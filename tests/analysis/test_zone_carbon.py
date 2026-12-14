@@ -34,3 +34,14 @@ def test_a_direct_targets_utility_cost_prices_its_carbon():
     )
 
     assert priced - base == pytest.approx(15.0, rel=1e-6)
+
+
+def test_an_area_targets_total_cost_prices_its_carbon():
+    # 15 $/h of carbon over the operating year.
+    def total(problem):
+        return float(problem.target.heat_exchanger_area_and_cost().total_cost)
+
+    base = total(_basic())
+    priced = total(_basic(COSTING_CARBON_PRICE=100.0))
+
+    assert priced - base == pytest.approx(15.0 * 8300.0, rel=1e-6)
