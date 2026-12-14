@@ -211,6 +211,38 @@ def test_a_networks_emissions_count_its_heat_pumps_electricity(monkeypatch):
     assert view.utility_emissions().to("t/y").value == pytest.approx(33.2)
 
 
+def test_a_networks_emissions_weight_each_periods_duty(monkeypatch):
+    # A heater on HPS draws 100 kW in period a and none in b, weighted 3 to
+    # 1, with HPS at 0.2 kg/kWh in a: 0.75 x 100 x 0.2 x 8300 / 1000.
+    from types import SimpleNamespace
+
+    import pytest
+
+    from OpenPinch.application._problem.output.design_view import (
+        HeatExchangerNetworkDesignView,
+    )
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    view = HeatExchangerNetworkDesignView(
+        None,
+        period_weights={"a": 3.0, "b": 1.0},
+        emission_factors={"Hot Utility.HPS": (0.2, 0.5)},
+        annual_op_time=8300.0,
+    )
+    heater = SimpleNamespace(
+        kind=HeatExchangerKind.HOT_UTILITY,
+        source_stream="Hot Utility.HPS",
+        period_states=(
+            SimpleNamespace(period_id="a", duty=100.0),
+            SimpleNamespace(period_id="b", duty=0.0),
+        ),
+    )
+    network = SimpleNamespace(exchangers=(heater,), heat_pumps=())
+    monkeypatch.setattr(view, "network", lambda *, rank=1: network)
+
+    assert view.utility_emissions().to("t/y").value == pytest.approx(124.5)
+
+
 def test_a_designs_ranking_reports_each_networks_emissions():
     import pytest
 
