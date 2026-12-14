@@ -379,6 +379,17 @@ def _stream_count(streams: StreamCollection | StreamCollectionNumericView) -> in
     return len(streams)
 
 
+def _over_capital_budget(capital: float, args: HeatPumpTargetInputs) -> list:
+    """The penalty term for installed capital over ``HPR_CAPITAL_BUDGET``: its
+    relative excess as a share of the targeted duty, so it is penalised as a
+    duty violation of that share is; none within the budget or with none."""
+    budget = getattr(args, "capital_budget", None)
+    if budget is None or capital <= float(budget):
+        return []
+    excess = (capital - float(budget)) / max(float(budget), 1.0)
+    return [excess * _penalty_duty_scale(args)]
+
+
 def _unserved_fixed_heating(Q_ext_heat: float, args: HeatPumpTargetInputs) -> list:
     """A Carnot heat pump's penalty term for the targeted heating it leaves
     to hot utility, where its load is fixed (``fixes_heating_load``); none
@@ -676,6 +687,9 @@ def evaluate_vapour_hpr_result(
         *_normalise_hpr_penalty_terms(penalty_terms),
         cond_wrong_side,
         evap_wrong_side,
+        *_over_capital_budget(
+            sum(installed_capital(machine) for machine in components), args
+        ),
     ]
     if getattr(args, "is_heat_pumping", True):
         # Heat a heat pump's condensers reject to air is heat the process could
