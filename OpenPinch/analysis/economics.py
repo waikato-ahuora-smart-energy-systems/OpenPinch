@@ -84,6 +84,15 @@ def effective_price(
     return float(price_per_mwh) + carbon
 
 
+def effective_electricity_price(costing) -> float:
+    """A heat pump's electricity price with its carbon priced in ($/MWh):
+    ``COSTING_HPR_ELE_PRICE`` plus the carbon price times
+    ``COSTING_ELE_EMISSION_FACTOR``."""
+    return effective_price(
+        costing.hpr_ele_price, costing.ele_emission_factor, costing.carbon_price
+    )
+
+
 def compute_annual_capital_cost(
     capital_cost: Any,
     discount_rate: float,

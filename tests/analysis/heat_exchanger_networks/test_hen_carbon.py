@@ -77,3 +77,24 @@ def test_a_heaters_only_networks_utility_cost_prices_its_carbon():
     assert cost(COSTING_CARBON_PRICE=100.0) - cost() == pytest.approx(
         10.0 * 230.0 / 1000.0 * 8300.0
     )
+
+
+def test_a_network_heat_pumps_electricity_prices_its_carbon():
+    # 10 kW of work at 100 $/MWh and 0.4 kg/kWh costs 140 $/MWh at 100 $/t,
+    # over 8300 h.
+    from types import SimpleNamespace
+
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks.costing import _machine_costs
+    from OpenPinch.domain.configuration import Configuration
+
+    costing = Configuration(
+        options={"COSTING_CARBON_PRICE": 100.0, "COSTING_ELE_EMISSION_FACTOR": 0.4}
+    ).costing
+
+    electricity, _ = _machine_costs(
+        SimpleNamespace(work=10.0, capital_cost=0.0), costing
+    )
+
+    assert electricity == pytest.approx(10.0 * 140.0 / 1000.0 * 8300.0)

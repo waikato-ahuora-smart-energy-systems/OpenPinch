@@ -11,13 +11,13 @@ from typing import Any
 
 import numpy as np
 
+from ...analysis.economics import effective_electricity_price
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
     network_with_heat_pumps,
 )
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
-from ...analysis.heat_pumps.common.preprocessing import effective_electricity_price
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
 from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
 from ...domain.value import Value
