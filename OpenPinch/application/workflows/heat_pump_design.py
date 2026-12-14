@@ -739,11 +739,13 @@ def network_objective(
     machine's electricity included) against ``baseline_operating``, the
     network without a heat pump; under "operating_cost" that operating cost
     over the machine's duty (its condenser's, a refrigerator's
-    evaporator's)."""
+    evaporator's); under "least_work" its work over that duty."""
     operating = float(network.utility_cost)
+    duty = float(record.evaporator_duty if refrigeration else record.condenser_duty)
     if objective == "operating_cost":
-        duty = record.evaporator_duty if refrigeration else record.condenser_duty
-        return operating / float(duty)
+        return operating / duty
+    if objective == "least_work":
+        return float(record.work) / duty
     return float(record.capital_cost) / (float(baseline_operating) - operating)
 
 

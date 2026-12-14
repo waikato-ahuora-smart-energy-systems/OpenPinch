@@ -63,3 +63,13 @@ def test_operating_cost_is_the_networks_over_the_heat_pumps_duty(
     )
 
     assert value == pytest.approx(300_000.0 / duty)
+
+
+def test_least_work_is_the_heat_pumps_work_over_its_duty():
+    network = HeatExchangerNetwork(utility_cost=300_000.0, total_annual_cost=500_000.0)
+
+    value = network_objective(
+        "least_work", network, _record(), baseline_operating=400_000.0
+    )
+
+    assert value == pytest.approx(150.0 / 500.0)
