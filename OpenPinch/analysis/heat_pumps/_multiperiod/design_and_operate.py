@@ -128,8 +128,16 @@ def design_and_operate(
     # (row 10.6).
     tried = {}
 
+    capital_budget = getattr(cases[0].args, "capital_budget", None)
+
     def resized_year(multipliers):
-        result = year(_scaled(peak, multipliers), trial=True)
+        resized = _scaled(peak, multipliers)
+        if capital_budget is not None and sum(
+            installed_capital(machine) for machine in resized
+        ) > float(capital_budget) * (1.0 + 1e-6):
+            # The search may grow sizes past the budget (Codex review of #764).
+            return float("inf")
+        result = year(resized, trial=True)
         if not any(operation.success for operation in result[0]):
             # A machine no period can run is no heat pump.
             return float("inf")
