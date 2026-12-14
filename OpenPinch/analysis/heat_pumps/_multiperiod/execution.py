@@ -14,7 +14,7 @@ from ..common.bundles import (
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
 )
-from ..common.preprocessing import objective_label, refuse_unpriced_objective
+from ..common.preprocessing import objective_label
 from ..optimisation_adapter import (
     _alternative_designs,
     evaluate_hpr_candidate,
@@ -115,7 +115,6 @@ def get_multiperiod_hpr_targets(
     )
     if args.simulation_backend == "tespy":
         preflight_tespy_hpr_targeting(args)
-    refuse_unpriced_objective(selected_case.args)
     initial_points, bounds, period_objective, operated, own_starts = (
         _setup_over_periods(solver_cases)
     )

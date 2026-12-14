@@ -21,7 +21,7 @@ Heat pumps and refrigeration
   condensers and evaporators on area, as vapour compression's are, and it
   is ranked by its total annualised cost in $/y. On ``basic_pinch`` that
   chooses a 500 kW machine where the operating cost chooses 750 kW. A shared
-  multi-period Carnot design raises ``NotImplementedError`` for it.
+  multi-period Carnot design prices its installed machine the same way.
   ``"least_work"`` ranks designs on their compressor work over the
   targeted duty, with the whole target served as
   ``HPR_ENFORCE_HEATING_DUTY`` asks (reported in ``"kW/kW"``, 1/COP over the
@@ -44,7 +44,7 @@ Heat pumps and refrigeration
   is not a target. Carnot targets price their capital for it. A shared
   multi-period vapour compression design divides its installed capital by
   the year's weighted saving (2.5 years on the crude preheat train at a
-  quarter load); a shared Carnot design raises ``NotImplementedError``.
+  quarter load), and so does a shared Carnot design.
 - New carbon inputs, all defaulting to 0 so results do not change:
   ``COSTING_CARBON_PRICE`` ($/t CO2), ``COSTING_UTILITY_EMISSION_FACTOR``
   (kg CO2/kWh, for the default utilities and any utility that gives none),
@@ -112,9 +112,23 @@ Heat pumps and refrigeration
   final design over it is not a target: its message gives its capital and
   the budget. A Carnot target with a budget prices its machine under any
   objective. A shared multi-period vapour compression machine is installed
-  within it, every size scaled down alike where the peak machine is over it.
-  A shared multi-period Carnot design raises ``NotImplementedError`` for it.
-  Only the heat pump's own capital counts.
+  within it, every size scaled down alike where the peak machine is over it,
+  and so is a shared multi-period Carnot machine. Only the heat pump's own
+  capital counts.
+- A shared multi-period Carnot design no longer raises
+  ``NotImplementedError`` under ``"total_annualised_cost"``, ``"payback"``
+  or ``HPR_CAPITAL_BUDGET``. That had stopped whole multiperiod HEN, site
+  and retrofit designs, which default to Carnot. Its installed machine is
+  priced as vapour compression's is: the motor at the peak work and each
+  exchanger at the largest area any period's own design needs. Its capital
+  is sunk once installed, so each period runs where its operating cost is
+  below leaving the machine off, within the installed duties, work and
+  exchanger areas. The year is the summed operation plus the
+  annualised installed capital, or that capital over the year's summed
+  saving. The size search scales the motor with the work and each side's
+  areas with its levels' summed duty. ``"auto"`` and ``"operating_cost"``
+  are unchanged; with a budget their year stays per kW, and the installed
+  capital is reported.
 - A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
   meet says why. Its message names the most any design served ("the most
   served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that

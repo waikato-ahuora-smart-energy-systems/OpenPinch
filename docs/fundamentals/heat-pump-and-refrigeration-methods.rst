@@ -179,8 +179,12 @@ the weighted sum; a payback is the installed capital over the year's
 weighted saving. A period with no heat pump load targets nothing and only
 dilutes the loaded periods' share. Under ``"operating_cost"`` and
 ``"least_work"`` each period runs the installed machine at its best
-operation on that objective. A shared multi-period Carnot design refuses
-``"total_annualised_cost"``, ``"payback"`` and a budget.
+operation on that objective. Under ``"total_annualised_cost"``,
+``"payback"`` or a budget a shared multi-period Carnot machine is priced as
+a vapour compression one is: its motor at the peak work and each exchanger
+at the largest area any period's own design needs. Its capital is sunk once
+installed, so each period runs it only where its operating cost is below
+leaving it off.
 
 A target's details name the objective that ranked it and the unit of its
 objective (``objective``, ``objective_unit``). Heat pump and refrigeration
