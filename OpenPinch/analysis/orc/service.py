@@ -19,9 +19,10 @@ from ...domain.enums import GraphType, ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_value_state import resolve_period_weights
 from ...domain.targets import DirectOrcTarget
+from ...domain.value import Value
 from ...domain.value_resolution import get_period_value
 from ...domain.zone import Zone
-from ..economics import compute_capital_recovery_factor
+from ..economics import compute_capital_recovery_factor, effective_price
 from ..numerics import get_period_index
 from ..targeting.direct import compute_direct_integration_targets
 from ..targeting.grand_composite import (
@@ -70,8 +71,15 @@ def orc_target_inputs(
         min_lift=float(orc.min_lift),
         dt_phase_change=float(config.thermal.dt_phase_change),
         load_fraction=float(orc.load_fraction),
-        ele_price=float(costing.orc_ele_price),
-        cooling_price=float(costing.orc_cooling_price),
+        # Its power displaces grid electricity, credited with its carbon.
+        ele_price=effective_price(
+            costing.orc_ele_price, costing.ele_emission_factor, costing.carbon_price
+        ),
+        cooling_price=effective_price(
+            costing.orc_cooling_price,
+            costing.orc_cooling_emission_factor,
+            costing.carbon_price,
+        ),
         annual_hours=float(costing.annual_op_time),
         equipment_cost=float(costing.orc_equipment_cost),
         installation_factor=float(costing.orc_installation_factor),
@@ -167,8 +175,22 @@ def compute_direct_orc_target(
             "period_idx": idx,
             **utilities,
             **_orc_summary(result, model=model),
+            "orc_emissions_change": _orc_emissions_change(result, zone.config),
         }
     )
+
+
+def _orc_emissions_change(result: OrcSearchResult, config: Configuration) -> Value:
+    """The CO2 change (t/y) of an ORC against no ORC, as its costs count it:
+    its condenser's cooling less the process cooling it relieves, at
+    ``COSTING_ORC_COOLING_EMISSION_FACTOR``, less the grid electricity its
+    net power displaces, at ``COSTING_ELE_EMISSION_FACTOR``."""
+    design, costing = result.design, config.costing
+    cooling = float(design.Q_out_total) - float(design.Q_in_total)
+    kg_per_hour = cooling * float(costing.orc_cooling_emission_factor) - float(
+        design.W_net_total
+    ) * float(costing.ele_emission_factor)
+    return Value(kg_per_hour * float(costing.annual_op_time) / 1000.0, "t/y")
 
 
 def _idle(installed: OrcDesign) -> OrcDesign:

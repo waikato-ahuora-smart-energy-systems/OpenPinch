@@ -426,6 +426,8 @@ class DirectOrcTarget(GraphBackedTarget, UtilitySummaryTarget):
     orc_power_value: float
     orc_cooling_cost_change: float
     orc_total_annualized_cost_change: float
+    # The CO2 change against no ORC (t/y): negative when it saves CO2.
+    orc_emissions_change: Any = None
 
 
 AnyTargetModel = (

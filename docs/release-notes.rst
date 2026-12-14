@@ -94,6 +94,13 @@ Heat pumps and refrigeration
   accounted emission factor and each heat pump's work at
   ``COSTING_ELE_EMISSION_FACTOR``; ``ranking()`` has a
   ``utility_emissions`` column.
+- ORC targets price carbon: the power an ORC generates displaces grid
+  electricity and is credited at ``COSTING_ORC_ELE_PRICE`` plus the carbon
+  price times ``COSTING_ELE_EMISSION_FACTOR``, and its cooling costs
+  ``COSTING_ORC_COOLING_PRICE`` plus the carbon price times
+  ``COSTING_ORC_COOLING_EMISSION_FACTOR``. A target reports
+  ``orc_emissions_change`` (t/y, negative when it saves CO2) on its record
+  and in its results.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a

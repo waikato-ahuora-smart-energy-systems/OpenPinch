@@ -305,6 +305,10 @@ class TargetResults(BaseModel):
         None,
         representation="quantity",
     )
+    # The CO2 change against no ORC, t/y (negative when it saves CO2).
+    orc_emissions_change: ReportValue | None = report_field(
+        "orc_emissions_change", "weighted_mean", None, representation="quantity"
+    )
     # Per-unit design values, hottest unit first; each period has its own.
     orc_evaporating_temperatures: tuple[float, ...] | None = report_field(
         "orc_evaporating_temperatures", "exclude", None, representation="structured"
