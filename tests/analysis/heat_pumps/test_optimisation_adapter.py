@@ -1198,6 +1198,25 @@ def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
     assert "serves 150 of the 200 kW heating duty it must meet" in failure.summary
 
 
+def test_a_least_work_heat_pump_short_of_its_duty_says_what_it_serves():
+    # "least_work" fixes the load itself, so a design short of it fails as
+    # an enforced one does, with HPR_ENFORCE_HEATING_DUTY off.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="least_work",
+        enforce_heating_duty=False,
+        Q_hpr_target=200.0,
+    )
+    # 50 kW of the duty is left to hot utility (no allowance here).
+    design = _result(1.0).with_updates(feasibility_penalty=1.0, Q_ext_heat=50.0)
+
+    failure = adapter.reject_penalised_design(design, args)
+
+    assert "serves 150 of the 200 kW heating duty it must meet" in (
+        failure.failure_reason
+    )
+
+
 def test_a_search_short_of_its_enforced_duty_says_so_in_its_message():
     # Hospital and pulp mill failed as "failed to return an optimal result";
     # how far short the designs were was only in the diagnostics. The

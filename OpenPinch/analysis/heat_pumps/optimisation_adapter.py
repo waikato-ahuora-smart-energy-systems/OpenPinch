@@ -51,6 +51,7 @@ from .common.bundles import (
     HeatPumpTargetOutputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    fixes_heating_load,
 )
 from .common.capital import installed_capital, installed_machine
 from .common.streams import get_ambient_air_stream
@@ -383,7 +384,7 @@ def reject_penalised_design(
     if not getattr(args, "is_heat_pumping", True):
         return HPRBackendResult.failure(reason=INFEASIBLE_REFRIGERATION_REASON)
     reason = INFEASIBLE_HEAT_PUMP_REASON
-    if getattr(args, "enforce_heating_duty", False):
+    if fixes_heating_load(args):
         served = _served_heating(result, args)
         reason += (
             f" It serves {served:.4g} of the {float(args.Q_hpr_target):.4g} kW "
