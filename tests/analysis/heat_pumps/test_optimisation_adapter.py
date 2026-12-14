@@ -1114,6 +1114,17 @@ def test_a_carnot_refrigerator_short_of_its_duty_is_still_a_target():
     assert result.obj == pytest.approx(0.5)
 
 
+def test_a_carnot_payback_is_reported_less_its_penalty_in_years():
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="payback",
+        Q_hpr_target=200.0,
+    )
+    design = _result(5.0).with_updates(feasibility_penalty=1.0)
+
+    assert adapter.reported_objective(design, args).obj == pytest.approx(4.0)
+
+
 def test_a_capital_priced_carnot_target_reports_its_cost_less_its_penalty():
     # Under "total_annualised_cost" a Carnot objective and its penalty are
     # both in $/y, so the reported cost drops the penalty itself, not the
