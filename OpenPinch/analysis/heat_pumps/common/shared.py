@@ -712,6 +712,17 @@ def evaluate_vapour_hpr_result(
             args=args,
             penalty_terms=all_penalty_terms,
         )
+    elif getattr(args, "objective", "auto") == "least_work":
+        # The work alone, with the penalty in power, over the targeted duty.
+        _, _, penalty, _ = _build_hpr_accounting(
+            work=float(work),
+            Q_ext_heat=Q_ext_heat,
+            Q_ext_cold=Q_refrigeration,
+            Q_cooling_water=Q_cooling_water + Q_amb_cold,
+            args=args,
+            penalty_terms=all_penalty_terms,
+        )
+        obj = (float(work) + penalty) / float(args.Q_hpr_target)
 
     debug_figure = None
     if debug and artifact_mode is HPREvaluationMode.FINAL:
