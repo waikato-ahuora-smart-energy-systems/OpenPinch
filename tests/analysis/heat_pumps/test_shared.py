@@ -739,6 +739,47 @@ def test_the_no_heat_pump_baseline_prices_the_process_utilities_alone():
     assert baseline.to("$/y").value == pytest.approx(expected.to("$/y").value)
 
 
+def test_a_vapour_design_under_payback_scores_capital_over_its_saving(
+    monkeypatch,
+):
+    # Simple payback in years: the heat pump's installed capital over its
+    # annual saving on the operating cost with no heat pump.
+    from OpenPinch.analysis.heat_pumps.common.capital import MachineComponents
+
+    monkeypatch.setattr(
+        hp_shared, "machine_components", lambda *_a, **_k: (MachineComponents(),)
+    )
+    monkeypatch.setattr(hp_shared, "installed_capital", lambda _machine: 1000.0)
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(1e6, "$/y")
+    )
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, 0.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([0.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        objective="payback",
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    saving = 1e6 - float(result.hpr_operating_cost.to("$/y").value)
+    assert result.obj == pytest.approx(1000.0 / saving)
+
+
 def test_vapour_evaluator_penalises_hpr_self_match_without_one_point_cascade():
     args = _base_args(
         T_hot=np.array([100.0, 50.0]),

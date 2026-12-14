@@ -793,6 +793,15 @@ def evaluate_vapour_hpr_result(
             penalty_terms=all_penalty_terms,
         )
         obj = (float(work) + penalty) / float(args.Q_hpr_target)
+    elif getattr(args, "objective", "auto") == "payback":
+        # Simple payback in years: installed capital over the annual saving
+        # on the operating cost with no heat pump; the penalty in years at the
+        # service life.
+        saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
+            cost_accounting.hpr_operating_cost.to("$/y").value
+        )
+        penalty = float(penalty_weight) * float(args.serv_life)
+        obj = float(cost_accounting.hpr_capital_cost.to("$").value) / saving + penalty
 
     debug_figure = None
     if debug and artifact_mode is HPREvaluationMode.FINAL:
