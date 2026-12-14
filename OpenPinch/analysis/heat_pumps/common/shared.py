@@ -468,6 +468,47 @@ def evaluate_carnot_hpr_result(
         _cooling_water_sink_temperature(args),
         T_background=args.T_hot,
     )
+    # Priced when its capital counts (total annualised cost, or a budget), as
+    # vapour compression is: the work through the motor law, with no
+    # compressor (a Carnot cycle has no fluid to size one on), and the process
+    # and air exchangers on area. The search then builds the streams too.
+    machine = None
+    if "Carnot" in str(args.hpr_type) and (
+        getattr(args, "objective", "auto") == "total_annualised_cost"
+        or getattr(args, "capital_budget", None) is not None
+    ):
+        if hpr_streams is None:
+            hpr_streams = _streams.get_carnot_hpr_cycle_streams(
+                state.T_cond, Q_cond_total, state.T_evap, Q_evap_total, args
+            )
+        machine = MachineComponents(
+            compressors=(
+                CompressorDuty(
+                    fluid=_CARNOT_MOTOR_FLUID,
+                    volume_flow=0.0,
+                    shaft_power=max(float(w_net), 0.0),
+                ),
+            ),
+            exchanger_areas=process_side_areas(
+                hpr_streams,
+                args,
+                condensing_temperatures=np.atleast_1d(np.asarray(state.T_cond, float)),
+                air_duties=(cond.Q_air_sink, evap.Q_air_source),
+                wrong_side_duties=(cond.Q_ext_bottom, evap.Q_ext_top),
+            ),
+        )
+    cycle_terms = [
+        *_normalise_hpr_penalty_terms(penalty_terms),
+        cond.Q_ext_bottom,
+        evap.Q_ext_top,
+        _air_to_air(cond, evap),
+        *_unserved_fixed_heating(cond.Q_ext_top, args),
+        *(
+            []
+            if machine is None
+            else _over_capital_budget(installed_capital(machine), args)
+        ),
+    ]
     Q_ext_heat, Q_ext_cold, penalty, obj = _build_hpr_accounting(
         work=float(w_net),
         Q_ext_heat=cond.Q_ext_top,
@@ -475,13 +516,7 @@ def evaluate_carnot_hpr_result(
         # Heat rejected to air ends at ambient: charged as cooling water.
         Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
         args=args,
-        penalty_terms=[
-            *_normalise_hpr_penalty_terms(penalty_terms),
-            cond.Q_ext_bottom,
-            evap.Q_ext_top,
-            _air_to_air(cond, evap),
-            *_unserved_fixed_heating(cond.Q_ext_top, args),
-        ],
+        penalty_terms=cycle_terms,
         penalise_external_cold_when_refrigerating=True,
         refrigeration_allowance=refrigeration_allowance(args),
     )
@@ -536,34 +571,8 @@ def evaluate_carnot_hpr_result(
             else None
         ),
     )
-    if not (
-        getattr(args, "objective", "auto") == "total_annualised_cost"
-        and "Carnot" in str(args.hpr_type)
-    ):
+    if machine is None:
         return result
-    # Priced as vapour compression is: the work through the motor law, with no
-    # compressor (a Carnot cycle has no fluid to size one on), and the process
-    # and air exchangers on area. The search then builds the streams too.
-    if hpr_streams is None:
-        hpr_streams = _streams.get_carnot_hpr_cycle_streams(
-            state.T_cond, Q_cond_total, state.T_evap, Q_evap_total, args
-        )
-    machine = MachineComponents(
-        compressors=(
-            CompressorDuty(
-                fluid=_CARNOT_MOTOR_FLUID,
-                volume_flow=0.0,
-                shaft_power=max(float(w_net), 0.0),
-            ),
-        ),
-        exchanger_areas=process_side_areas(
-            hpr_streams,
-            args,
-            condensing_temperatures=np.atleast_1d(np.asarray(state.T_cond, float)),
-            air_duties=(cond.Q_air_sink, evap.Q_air_source),
-            wrong_side_duties=(cond.Q_ext_bottom, evap.Q_ext_top),
-        ),
-    )
     costs = calc_simulated_hpr_annualized_costs(
         work=float(w_net),
         Q_ext_heat=Q_ext_heat,
@@ -573,10 +582,7 @@ def evaluate_carnot_hpr_result(
         penalty_weight=_cycle_penalty(
             args=args,
             cycle_penalty_terms=[
-                *_normalise_hpr_penalty_terms(penalty_terms),
-                cond.Q_ext_bottom,
-                evap.Q_ext_top,
-                _air_to_air(cond, evap),
+                *cycle_terms,
                 # A refrigerator's default refrigeration beyond what the
                 # untargeted rest needs on its own is cooling it leaves
                 # unserved, as under the operating cost.
@@ -587,10 +593,13 @@ def evaluate_carnot_hpr_result(
         ),
         args=args,
     )
-    penalty_cost = float(costs.feasibility_penalty.to("$/y").value)
+    if getattr(args, "objective", "auto") == "total_annualised_cost":
+        penalty_cost = float(costs.feasibility_penalty.to("$/y").value)
+        result = result.with_updates(
+            obj=float(costs.hpr_total_annualized_cost.to("$/y").value) + penalty_cost,
+            feasibility_penalty=penalty_cost,
+        )
     return result.with_updates(
-        obj=float(costs.hpr_total_annualized_cost.to("$/y").value) + penalty_cost,
-        feasibility_penalty=penalty_cost,
         hpr_operating_cost=costs.hpr_operating_cost,
         hpr_capital_cost=costs.hpr_capital_cost,
         hpr_annualized_capital_cost=costs.hpr_annualized_capital_cost,
