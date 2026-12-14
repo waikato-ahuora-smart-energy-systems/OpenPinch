@@ -149,6 +149,14 @@ Heat pumps and refrigeration
   them) rather than ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``. With no
   carbon price the costs are unchanged. With free electricity the cooling
   ratio is left as configured.
+- A heat pump or refrigeration target's ``utility_cost`` prices the
+  machine's electricity with its carbon (``COSTING_ELE_EMISSION_FACTOR`` at
+  ``COSTING_CARBON_PRICE``), as a network's heat pump electricity is: it used
+  the base ``COSTING_HPR_ELE_PRICE``. Its ``utility_emissions`` now count
+  that electricity too, so cost and emissions are on one basis;
+  ``hpr_emissions`` is unchanged. With no carbon price the cost is
+  unchanged; with an electricity factor the emissions rise by the work's
+  CO2.
 
 0.11.1 (2026-12-13)
 -------------------
