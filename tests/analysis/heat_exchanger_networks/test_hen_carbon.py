@@ -189,6 +189,22 @@ def test_a_network_reports_its_utilities_emissions():
     assert view.utility_emissions().to("t/y").value == pytest.approx(190.9)
 
 
+def test_a_networks_emissions_use_the_calls_operating_hours():
+    # Raised by the Codex review of #772: 230 kW at 0.1 kg/kWh over the
+    # call's 1000 h is 23 t/y, not 190.9 over the stored 8300 h.
+    import pytest
+
+    from tests.analysis.heat_exchanger_networks.test_utility_only_design import (
+        _cold_only,
+    )
+
+    view = _cold_only(
+        options={"COSTING_UTILITY_EMISSION_FACTOR": 0.1}
+    ).design.heat_exchanger_network(options={"COSTING_ANNUAL_OP_TIME": 1000.0})
+
+    assert view.utility_emissions().to("t/y").value == pytest.approx(23.0)
+
+
 def test_a_networks_emissions_count_its_heat_pumps_electricity(monkeypatch):
     # 10 kW of work at 0.4 kg/kWh over 8300 h, with two equal periods.
     from types import SimpleNamespace
