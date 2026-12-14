@@ -443,8 +443,12 @@ def _maximise_utility_duty(
     return q_adj
 
 
-def compute_utility_cost(*utilities, period_idx: int) -> float:
-    """Total cost of the given utility collections in one period.
+def compute_utility_cost(
+    *utilities, period_idx: int, carbon_price: float = 0.0
+) -> float:
+    """Total cost ($/h) of the given utility collections in one period,
+    each utility's carbon (``carbon_price`` in $/t times its emission factor
+    in kg/kWh, so $/MWh, on its duty) priced in.
 
     A utility with no cost data (``utility_cost`` is ``None``) adds nothing,
     in every targeting method.
@@ -455,7 +459,19 @@ def compute_utility_cost(*utilities, period_idx: int) -> float:
             if utility.utility_cost is None:
                 continue
             cost += float(utility.utility_cost[period_idx])
+            if carbon_price:
+                cost += _carbon_cost(utility, period_idx, carbon_price)
     return cost
+
+
+def _carbon_cost(utility, period_idx: int, carbon_price: float) -> float:
+    """The carbon cost ($/h) of ``utility``'s duty in one period."""
+    factor = float(getattr(utility, "emission_factor", 0.0))
+    if factor == 0.0:
+        return 0.0
+    duties = np.atleast_1d(np.asarray(utility.heat_flow.to("kW").value, float))
+    duty = float(duties[min(period_idx, duties.size - 1)])
+    return float(carbon_price) * factor * duty / 1000.0
 
 
 def retarget_residual_utilities(

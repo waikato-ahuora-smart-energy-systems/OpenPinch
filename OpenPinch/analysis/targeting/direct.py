@@ -194,7 +194,10 @@ def compute_direct_integration_targets(
             "hot_utilities": zone.hot_utilities,
             "cold_utilities": zone.cold_utilities,
             "utility_cost": compute_utility_cost(
-                zone.hot_utilities, zone.cold_utilities, period_idx=idx
+                zone.hot_utilities,
+                zone.cold_utilities,
+                period_idx=idx,
+                carbon_price=zone.config.costing.carbon_price,
             ),
             "hot_pinch": hot_pinch,
             "cold_pinch": cold_pinch,
