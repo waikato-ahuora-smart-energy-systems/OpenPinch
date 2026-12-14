@@ -624,7 +624,9 @@ def evaluate_vapour_hpr_result(
     )
     penalty = float(cost_accounting.feasibility_penalty.to("$/y").value)
     obj = float(cost_accounting.hpr_total_annualized_cost.to("$/y").value) + penalty
-    if getattr(args, "carnot_objective_enabled", False):
+    if getattr(args, "carnot_objective_enabled", False) or (
+        getattr(args, "objective", "auto") == "operating_cost"
+    ):
         # Scored as a Carnot design is: work and the utilities left, in
         # power, over the targeted duty, with no capital. The costs above
         # are still reported.
