@@ -230,6 +230,24 @@ _UNPRICED_CYCLES = frozenset(
 )
 
 
+# The unit of each objective's reported value: the operating cost is in
+# power-equivalent kW per kW of the target, the total annualised cost in $/y.
+_OBJECTIVE_UNITS = {"operating_cost": "kW/kW", "total_annualised_cost": "$/y"}
+
+
+def objective_label(args: HeatPumpTargetInputs) -> tuple[str, str]:
+    """The objective that ranks ``args``' designs, "auto" resolved to the
+    cycle family's own, and the unit of its reported value."""
+    objective = args.objective
+    if objective == "auto":
+        objective = (
+            "operating_cost"
+            if args.hpr_type in _UNPRICED_CYCLES
+            else "total_annualised_cost"
+        )
+    return objective, _OBJECTIVE_UNITS[objective]
+
+
 def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
     """Raise ``NotImplementedError`` where ``HPR_OBJECTIVE`` needs the capital
     of a cycle that has none to price."""

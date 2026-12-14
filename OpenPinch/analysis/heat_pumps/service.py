@@ -44,6 +44,7 @@ from .common.load_selection import resolve_hpr_target_load
 from .common.postprocessing import _get_hpr_residual_utility_summary
 from .common.preprocessing import (
     construct_HPRTargetInputs,
+    objective_label,
     refuse_unpriced_objective,
 )
 from .common.prices import period_heat_price
@@ -499,7 +500,10 @@ def _get_hpr_targets(
         )
     else:
         result = handler(args)
-    return translate_hpr_output(result)
+    objective, unit = objective_label(args)
+    return translate_hpr_output(result).model_copy(
+        update={"objective": objective, "objective_unit": unit}
+    )
 
 
 def _get_hpr_target_summary(

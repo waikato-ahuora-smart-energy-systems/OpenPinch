@@ -198,6 +198,10 @@ class HeatPumpTargetOutputs(BaseModel):
     cop_h: Optional[float | list | np.ndarray] = None
     eta_he: Optional[float | list | np.ndarray] = None
     obj: float
+    # The objective that ranked the design (HPR_OBJECTIVE, "auto" resolved)
+    # and the unit of ``obj``.
+    objective: Optional[str] = None
+    objective_unit: Optional[str] = None
     success: bool
     # The search stopped at its evaluation budget, so the design may be short
     # of the best one in the search space (review finding 27).

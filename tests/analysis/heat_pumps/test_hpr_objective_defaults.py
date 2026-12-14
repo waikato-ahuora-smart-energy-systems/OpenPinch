@@ -100,3 +100,41 @@ def test_the_heating_allowance_is_computed_once_on_the_target_inputs():
     allowance = heating_allowance(args)
 
     assert args.heating_allowance == allowance
+
+
+def test_a_target_names_the_objective_that_ranked_it_and_its_unit(monkeypatch):
+    # Decided 2026-12-14: the reported objective's unit differs by objective,
+    # so the output says which one ranked the design. A Carnot target under
+    # "auto" is ranked on its operating cost, per kW of the target.
+    from OpenPinch.analysis.heat_pumps import service
+    from OpenPinch.domain.stream_collection import StreamCollection
+
+    from .test_optimisation_adapter import _result
+
+    monkeypatch.setattr(
+        service,
+        "_placement_handler",
+        lambda _cycle: lambda _args, **_kwargs: _result(0.5).with_updates(
+            amb_streams=StreamCollection()
+        ),
+    )
+
+    output = service._get_hpr_targets(
+        Q_hpr_target=50.0,
+        T_vals=np.array([120.0, 80.0, 40.0]),
+        H_hot=np.array([0.0, -50.0, -100.0]),
+        H_cold=np.array([100.0, 50.0, 0.0]),
+        config=Configuration(options={}),
+        is_heat_pumping=True,
+    )
+
+    assert (output.objective, output.objective_unit) == ("operating_cost", "kW/kW")
+
+
+def test_vapour_compression_under_auto_is_ranked_on_total_annualised_cost():
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _target_inputs({})
+    args.hpr_type = HeatPumpAndRefrigerationCycle.CascadeVapourComp.value
+
+    assert hp_pre.objective_label(args) == ("total_annualised_cost", "$/y")
