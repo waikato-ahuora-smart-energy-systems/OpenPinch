@@ -805,7 +805,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "in $/y. \"operating_cost\": the compressor work and the utilities "
             "left, priced in power at their price ratios, over the targeted "
             "duty, with no capital; capital and operating costs are still "
-            "reported. \"auto\" (the default) is each cycle family's own: total "
+            "reported. \"least_work\": the compressor work over the targeted "
+            "duty with the whole target served, as HPR_ENFORCE_HEATING_DUTY "
+            "asks. \"auto\" (the default) is each cycle family's own: total "
             "annualised cost for vapour compression, operating cost for Carnot "
             "and Brayton."
         ),
