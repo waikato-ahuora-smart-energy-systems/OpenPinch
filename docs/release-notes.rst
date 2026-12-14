@@ -56,8 +56,20 @@ Heat pumps and refrigeration
   "Emission factor" column on the workbook's utility sheet. Segmented
   and profiled utilities carry it on every segment, and a residual case
   keeps it. A utility's
-  cost per kWh will be its price plus the carbon price times its factor;
-  the costing that uses them follows.
+  cost per kWh is its price plus the carbon price times its factor.
+  Heat pump and refrigeration targets price their electricity, cooling
+  water, default refrigeration and the hot utility they displace that way;
+  an explicit ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` is taken as given,
+  carbon included. A heat pump design case draws its ratios from the
+  utilities' and electricity's effective prices for the same reason. With
+  the carbon price at 0 results do not change.
+- Heat pump and refrigeration targets report their emissions,
+  ``hpr_emissions``, in t CO2/y: the work at ``COSTING_ELE_EMISSION_FACTOR``,
+  the hot utility left at the factor of the hot utility displaced (weighted
+  by the duty each draws), the cooling water and the default refrigeration
+  at their own factors, over the operating year. A shared multi-period
+  design weights them by period. They are on the target, in its results and
+  in the multi-period summary, and are 0 while every factor is 0.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a

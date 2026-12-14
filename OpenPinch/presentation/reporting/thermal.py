@@ -100,6 +100,7 @@ def hpr_result(target, *, is_total=False):
                 target,
                 "hpr_total_annualized_cost",
             ),
+            "hpr_emissions": _metric(target, "hpr_emissions"),
             "hpr_machine_capital_costs": getattr(
                 target, "hpr_machine_capital_costs", None
             ),

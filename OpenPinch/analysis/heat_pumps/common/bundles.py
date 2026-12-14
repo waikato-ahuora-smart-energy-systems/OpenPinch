@@ -100,6 +100,12 @@ class HeatPumpTargetInputs(BaseModel):
     objective: str = "auto"
     # The most installed capital the heat pump may have, in $ (None: no limit).
     capital_budget: float | None = None
+    # Emission factors (kg CO2/kWh): the hot utility the target draws, and
+    # the electricity, cooling water and default refrigeration it uses.
+    heat_emission_factor: float = 0.0
+    ele_emission_factor: float = 0.0
+    cooling_water_emission_factor: float = 0.0
+    refrigeration_emission_factor: float = 0.0
     # Heat pumps: the heating outside the targeted coldest Q_hpr_target, which
     # hot utility serves; priced into every design's operating cost so a
     # target's costs cover the whole process at any load fraction.
@@ -196,6 +202,8 @@ class HeatPumpTargetOutputs(BaseModel):
     hpr_refrigeration_annualized_capital_cost: Optional[Any] = None
     hpr_utility_annualized_capital_cost: Optional[Any] = None
     hpr_total_annualized_cost: Optional[Any] = None
+    # The CO2 the design's utilities emit (t/y).
+    hpr_emissions: Optional[Any] = None
     hpr_machine_capital_costs: Optional[tuple[float, ...]] = None
     hpr_machine_annualized_capital_costs: Optional[tuple[float, ...]] = None
     # Each machine without its process and air exchangers, installed ($):
@@ -349,6 +357,9 @@ class HPRBackendResult(BaseModel):
     hpr_capital_cost: Any = None
     hpr_annualized_capital_cost: Any = None
     hpr_total_annualized_cost: Any = None
+    # The CO2 the design's utilities emit, t/y (electricity, the hot utility
+    # left, cooling water and default refrigeration).
+    hpr_emissions: Any = None
     hpr_hot_utility_annualized_capital_cost: Any = None
     hpr_refrigeration_annualized_capital_cost: Any = None
     hpr_utility_annualized_capital_cost: Any = None
@@ -467,6 +478,7 @@ class HPRBackendResult(BaseModel):
                 self.hpr_utility_annualized_capital_cost
             ),
             "hpr_total_annualized_cost": self.hpr_total_annualized_cost,
+            "hpr_emissions": self.hpr_emissions,
             "hpr_machine_capital_costs": self.hpr_machine_capital_costs,
             "hpr_machine_annualized_capital_costs": (
                 self.hpr_machine_annualized_capital_costs

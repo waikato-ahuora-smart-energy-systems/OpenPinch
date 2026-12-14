@@ -46,7 +46,7 @@ from .common.preprocessing import (
     construct_HPRTargetInputs,
     objective_label,
 )
-from .common.prices import period_heat_price
+from .common.prices import period_heat_emission_factor, period_heat_price
 from .cycles.registry import family_handlers, resolve_handler
 from .optimisation_adapter import translate_hpr_output
 from .performance_maps.targeting import (
@@ -291,7 +291,15 @@ def _compute_single_period_hpr_target(
         simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
         search_budget=hpr_search_budget(args),
         background_is_utility=not is_direct,
-        heat_price=period_heat_price(base_target, idx, len(zone.period_ids or ())),
+        heat_price=period_heat_price(
+            base_target,
+            idx,
+            len(zone.period_ids or ()),
+            carbon_price=zone.config.costing.carbon_price,
+        ),
+        heat_emission_factor=period_heat_emission_factor(
+            base_target, idx, len(zone.period_ids or ())
+        ),
     )
     pt = _calc_hpr_cascade(
         pt=pt,
@@ -473,6 +481,7 @@ def _get_hpr_targets(
     search_budget: HPRSearchBudget | None = None,
     background_is_utility: bool = False,
     heat_price: float | None = None,
+    heat_emission_factor: float = 0.0,
 ) -> HeatPumpTargetOutputs:
     normalized_backend = normalize_hpr_simulation_backend(simulation_backend)
     args = construct_HPRTargetInputs(
@@ -488,6 +497,7 @@ def _get_hpr_targets(
         search_budget=search_budget,
         background_is_utility=background_is_utility,
         heat_price=heat_price,
+        heat_emission_factor=heat_emission_factor,
     )
     handler = _placement_handler(args.hpr_type)
     if getattr(args, "simulation_backend", normalized_backend) == "tespy":
@@ -537,6 +547,7 @@ def _get_hpr_target_summary(
         ),
         "hpr_utility_annualized_capital_cost": res.hpr_utility_annualized_capital_cost,
         "hpr_total_annualized_cost": res.hpr_total_annualized_cost,
+        "hpr_emissions": getattr(res, "hpr_emissions", None),
         "hpr_machine_capital_costs": getattr(res, "hpr_machine_capital_costs", None),
         "hpr_machine_annualized_capital_costs": getattr(
             res, "hpr_machine_annualized_capital_costs", None

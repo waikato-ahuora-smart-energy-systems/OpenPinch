@@ -231,6 +231,10 @@ class TargetResults(BaseModel):
     hpr_total_annualized_cost: ReportValue | None = report_field(
         "hpr_total_annualized_cost", "derived", None, representation="structured"
     )
+    # CO2 from the heat pump's electricity and the utilities it leaves, t/y.
+    hpr_emissions: ReportValue | None = report_field(
+        "hpr_emissions", "weighted_mean", None, representation="quantity"
+    )
     # Installed and annualized capital of each heat-pump machine, in $ and $/y.
     # Across periods each machine takes its own peak, and the HPR capital
     # fields become the sum of those peaks.
