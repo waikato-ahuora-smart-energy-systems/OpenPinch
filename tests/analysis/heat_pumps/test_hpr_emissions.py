@@ -112,6 +112,25 @@ def test_a_carnot_result_reports_its_emissions_in_tonnes_a_year():
     )
 
 
+def test_a_shared_design_weights_its_emissions_over_the_year():
+    # 100 and 300 t/y at weights 1 and 3, with idle periods weighing 4 more
+    # that emit nothing from the machine: (100 + 900) / 8.
+    from OpenPinch.analysis.heat_pumps import optimisation_adapter as adapter
+
+    from .test_optimisation_adapter import _result
+
+    weighted, _ = adapter.aggregate_hpr_period_results(
+        {
+            "p0": _result(1.0).with_updates(hpr_emissions=Value(100.0, "t/y")),
+            "p1": _result(1.0).with_updates(hpr_emissions=Value(300.0, "t/y")),
+        },
+        [1.0, 3.0],
+        idle_weight=4.0,
+    )
+
+    assert weighted.hpr_emissions.to("t/y").value == pytest.approx(125.0)
+
+
 def test_a_target_output_reports_its_emissions():
     from OpenPinch.analysis.heat_pumps import optimisation_adapter as adapter
     from OpenPinch.domain.stream_collection import StreamCollection
