@@ -142,14 +142,16 @@ def design_and_operate(
         if multipliers in tried:
             machines = _scaled(peak, multipliers)
             operated, outputs, weighted, objective = tried[multipliers]
+    idle = {
+        str(case.period_id): _idle(f_obj, point, case.args)
+        for case, point in zip(cases, off, strict=True)
+    }
     _, without = aggregate_hpr_period_results(
-        {
-            str(case.period_id): _idle(f_obj, point, case.args)
-            for case, point in zip(cases, off, strict=True)
-        },
-        weights,
-        idle_weight=args.idle_period_weight,
+        idle, weights, idle_weight=args.idle_period_weight
     )
+    if per_kw:
+        # On the year's own basis: its cost over its targeted duty.
+        without = _per_kw_year(idle.values(), weights, duties)
     if objective >= without:
         # The year costs no less with the machine than without one.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
