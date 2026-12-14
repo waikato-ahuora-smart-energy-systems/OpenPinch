@@ -57,6 +57,10 @@ HENS_DESIGN_BASIS_VALUES = frozenset({"all", "period", "median"})
 # placed by utility placement over a sweep of level counts.
 HENS_SITE_LEVELS_VALUES = frozenset({"given", "placed"})
 HENS_SITE_LEVEL_HOLDS_VALUES = frozenset({"fixed", "at_least", "relaxed"})
+# What ranks heat pump designs: "auto" is each cycle family's own objective
+# (total annualised cost for vapour compression, operating cost for Carnot
+# and Brayton).
+HPR_OBJECTIVE_VALUES = frozenset({"auto", "total_annualised_cost", "operating_cost"})
 # Whether network evolution of a single process keeps the utility levels
 # its pinch design held. There is no "at_least" as for a site: a level held
 # at or above its target does not bind, so the networks are those of "none".
@@ -548,7 +552,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HPR_LOAD_PERIOD_VALUES": _spec(dict[str, float], {}, "hpr", "load_period_values", validator=partial(_float_mapping, numeric_min=0.0)),
     "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": _spec(bool, False, "hpr", "multiperiod_optimization_enabled"),
     "HPR_ENFORCE_HEATING_DUTY": _spec(bool, False, "hpr", "enforce_heating_duty"),
-    "HPR_CARNOT_OBJECTIVE_ENABLED": _spec(bool, False, "hpr", "carnot_objective_enabled"),
+    "HPR_OBJECTIVE": _spec(str, "auto", "hpr", "objective", validator=partial(_string_choice, choices=HPR_OBJECTIVE_VALUES)),
     "HPR_TURNDOWN_DUTY": _spec(float, 0.25, "hpr", "turndown_duty", numeric_min=0.0, numeric_max=1.0),
     "HPR_TURNDOWN_PRESSURE_RATIO": _spec(float, 0.25, "hpr", "turndown_pressure_ratio", numeric_min=0.0, numeric_max=1.0),
     "HPR_SIZE_SEARCH_EVALUATIONS": _spec(int, 24, "hpr", "size_search_evaluations", numeric_min=0.0),

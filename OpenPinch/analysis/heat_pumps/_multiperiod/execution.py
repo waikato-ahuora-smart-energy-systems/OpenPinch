@@ -14,6 +14,7 @@ from ..common.bundles import (
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
 )
+from ..common.preprocessing import objective_label, refuse_unpriced_objective
 from ..optimisation_adapter import (
     _alternative_designs,
     evaluate_hpr_candidate,
@@ -114,14 +115,15 @@ def get_multiperiod_hpr_targets(
     )
     if args.simulation_backend == "tespy":
         preflight_tespy_hpr_targeting(args)
+    refuse_unpriced_objective(selected_case.args)
     if (
-        getattr(selected_case.args, "carnot_objective_enabled", False)
+        getattr(selected_case.args, "objective", "auto") == "operating_cost"
         and args.hpr_type not in _CARNOT_CYCLES
     ):
         # The year is priced on the installed machine's capital, which the
-        # Carnot objective leaves out.
+        # operating cost leaves out.
         raise ValueError(
-            "HPR_CARNOT_OBJECTIVE_ENABLED scores single-period vapour "
+            "HPR_OBJECTIVE 'operating_cost' scores single-period vapour "
             "compression targets only; a shared multi-period design is priced "
             "on its installed capital."
         )
@@ -148,7 +150,7 @@ def get_multiperiod_hpr_targets(
         result = solve_hpr_multiperiod_placement(
             f_obj=period_objective, x0_ls=initial_points, bnds=bounds, args=args
         )
-    return translate_hpr_output(result)
+    return translate_hpr_output(result, objective=objective_label(selected_case.args))
 
 
 def solve_design_and_operate(

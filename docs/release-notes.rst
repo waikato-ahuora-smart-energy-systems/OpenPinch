@@ -7,14 +7,21 @@ Unreleased
 Heat pumps and refrigeration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- New ``HPR_CARNOT_OBJECTIVE_ENABLED`` (default ``False``): vapour compression
-  designs are ranked as Carnot ones are, by the compressor work and the
-  utilities left, priced in power at their price ratios, over the targeted
-  duty, with no capital. Their capital and operating costs are still
-  reported. With ``HPR_ENFORCE_HEATING_DUTY`` the load is fixed and the work
-  is minimised. The Carnot seed then optimises what the vapour compression
-  search does. A shared multi-period vapour compression design refuses it,
-  since its year is priced on the installed machine's capital.
+- New ``HPR_OBJECTIVE`` sets what ranks heat pump and refrigeration designs:
+  ``"auto"`` (the default, each cycle family's own objective, so results do
+  not change), ``"total_annualised_cost"`` or ``"operating_cost"``. With
+  ``"operating_cost"`` vapour compression designs are ranked as Carnot ones
+  are, by the compressor work and the utilities left, priced in power at
+  their price ratios, over the targeted duty, with no capital. Their capital
+  and operating costs are still reported. With ``HPR_ENFORCE_HEATING_DUTY``
+  the load is fixed and the work is minimised. The Carnot seed then
+  optimises what the vapour compression search does. A shared multi-period
+  vapour compression design refuses it, since its year is priced on the
+  installed machine's capital. ``"total_annualised_cost"`` raises
+  ``NotImplementedError`` for a Carnot target, which prices no capital yet.
+  Each target's ``hpr_details`` now names the objective that ranked it and
+  the unit of its ``obj`` (``objective``, ``objective_unit``: ``"kW/kW"`` for
+  the operating cost, ``"$/y"`` for the total annualised cost).
 - A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
   meet says why. Its message names the most any design served ("the most
   served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that

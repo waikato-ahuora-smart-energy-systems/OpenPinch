@@ -96,9 +96,8 @@ class HeatPumpTargetInputs(BaseModel):
     # the hot utility the untargeted heating needs on its own.
     enforce_heating_duty: bool = False
     heating_allowance: float | None = None
-    # Vapour compression designs scored with the Carnot objective (work and
-    # the utilities left, in power, over the targeted duty; no capital).
-    carnot_objective_enabled: bool = False
+    # What ranks the designs (HPR_OBJECTIVE): "auto" is the cycle family's own.
+    objective: str = "auto"
     # Heat pumps: the heating outside the targeted coldest Q_hpr_target, which
     # hot utility serves; priced into every design's operating cost so a
     # target's costs cover the whole process at any load fraction.
@@ -199,6 +198,10 @@ class HeatPumpTargetOutputs(BaseModel):
     cop_h: Optional[float | list | np.ndarray] = None
     eta_he: Optional[float | list | np.ndarray] = None
     obj: float
+    # The objective that ranked the design (HPR_OBJECTIVE, "auto" resolved)
+    # and the unit of ``obj``.
+    objective: Optional[str] = None
+    objective_unit: Optional[str] = None
     success: bool
     # The search stopped at its evaluation budget, so the design may be short
     # of the best one in the search space (review finding 27).

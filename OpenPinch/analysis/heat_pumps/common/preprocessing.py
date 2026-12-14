@@ -155,7 +155,7 @@ def _configured_fields(
         min_stage_lift=hpr.min_stage_lift,
         max_carnot_lift=hpr.max_carnot_lift,
         enforce_heating_duty=hpr.enforce_heating_duty,
-        carnot_objective_enabled=hpr.carnot_objective_enabled,
+        objective=hpr.objective,
         turndown_duty=hpr.turndown_duty,
         turndown_pressure_ratio=hpr.turndown_pressure_ratio,
         size_search_evaluations=hpr.size_search_evaluations,
@@ -219,6 +219,45 @@ def machine_inputs(
         simulation_backend=normalize_hpr_simulation_backend(simulation_backend),
         **_configured_fields(config, T_min=0.0),
     )
+
+
+# Cycle families with no components, so no capital to price.
+_UNPRICED_CYCLES = frozenset(
+    {
+        HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        HeatPumpAndRefrigerationCycle.ParallelCarnot.value,
+    }
+)
+
+
+# The unit of each objective's reported value: the operating cost is in
+# power-equivalent kW per kW of the target, the total annualised cost in $/y.
+_OBJECTIVE_UNITS = {"operating_cost": "kW/kW", "total_annualised_cost": "$/y"}
+
+
+def objective_label(args: HeatPumpTargetInputs) -> tuple[str, str]:
+    """The objective that ranks ``args``' designs, "auto" resolved to the
+    cycle family's own, and the unit of its reported value."""
+    objective = getattr(args, "objective", "auto")
+    if objective == "auto":
+        objective = (
+            "operating_cost"
+            if args.hpr_type in _UNPRICED_CYCLES
+            else "total_annualised_cost"
+        )
+    return objective, _OBJECTIVE_UNITS[objective]
+
+
+def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
+    """Raise ``NotImplementedError`` where ``HPR_OBJECTIVE`` needs the capital
+    of a cycle that has none to price."""
+    objective = getattr(args, "objective", "auto")
+    if objective == "total_annualised_cost" and args.hpr_type in _UNPRICED_CYCLES:
+        raise NotImplementedError(
+            f"HPR_OBJECTIVE 'total_annualised_cost' needs a capital cost, which "
+            f"{args.hpr_type} targets do not price yet; use 'auto' or "
+            "'operating_cost'."
+        )
 
 
 def heat_to_power_ratio(costing, heat_price: float | None) -> float:

@@ -577,9 +577,7 @@ def test_shared_vector_tespy_rejects_before_optimizer_setup(monkeypatch) -> None
         )
 
 
-def test_a_shared_vapour_design_refuses_the_carnot_objective(monkeypatch) -> None:
-    # A shared design prices its year on the installed machine's capital,
-    # which the Carnot objective leaves out; it is refused, not mixed.
+def test_a_shared_design_names_the_objective_that_ranked_it(monkeypatch) -> None:
     case = _PreparedHPRPeriodCase(
         period_id="p0",
         period_idx=0,
@@ -589,8 +587,47 @@ def test_a_shared_vapour_design_refuses_the_carnot_objective(monkeypatch) -> Non
             period_idx=0,
             weight=1.0,
             args=_input_args(
-                hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
-                carnot_objective_enabled=True,
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+                objective="auto",
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "_setup_over_periods",
+        lambda _cases: (None, [(0.0, 1.0)], None, True, {}),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "solve_design_and_operate",
+        lambda **_kwargs: _backend_result(obj=0.5, utility_tot=1.0, period_idx=0),
+    )
+
+    output = hp_execution.get_multiperiod_hpr_targets(
+        period_cases=[case], selected_period_id="p0", selected_period_idx=0
+    )
+
+    assert (output.objective, output.objective_unit) == ("operating_cost", "kW/kW")
+
+
+def test_a_shared_carnot_design_refuses_total_annualised_cost_for_now(
+    monkeypatch,
+) -> None:
+    # A Carnot cycle has no capital to price until row 3 of the 2026-12-14
+    # plan, so it refuses before the optimiser setup.
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+                objective="total_annualised_cost",
             ),
         ),
         base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
@@ -602,7 +639,43 @@ def test_a_shared_vapour_design_refuses_the_carnot_objective(monkeypatch) -> Non
         lambda *_args, **_kwargs: pytest.fail("optimizer setup must not start"),
     )
 
-    with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):
+    with pytest.raises(NotImplementedError, match="HPR_OBJECTIVE"):
+        hp_execution.get_multiperiod_hpr_targets(
+            period_cases=[case],
+            selected_period_id="p0",
+            selected_period_idx=0,
+        )
+
+
+def test_a_shared_vapour_design_refuses_its_operating_cost_for_now(
+    monkeypatch,
+) -> None:
+    # A shared vapour compression design prices its year on the installed
+    # machine's capital; until it can be operated on its operating cost
+    # (row 5 of the 2026-12-14 plan) it is refused, not mixed.
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                objective="operating_cost",
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "get_multiperiod_hpr_optimisation_setup",
+        lambda *_args, **_kwargs: pytest.fail("optimizer setup must not start"),
+    )
+
+    with pytest.raises(ValueError, match="HPR_OBJECTIVE"):
         hp_execution.get_multiperiod_hpr_targets(
             period_cases=[case],
             selected_period_id="p0",
