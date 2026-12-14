@@ -165,3 +165,9 @@ def test_a_heat_pump_size_over_the_capital_budget_is_not_searched(monkeypatch):
         searched, _asked = _retrofit(monkeypatch, capital_budget=500_000.0)
 
     assert searched == [0.5]
+
+
+def test_a_retrofit_joins_its_searches_on_the_objective_it_is_asked(monkeypatch):
+    _searched, asked = _retrofit(monkeypatch, objective="payback")
+
+    assert asked == {"objective": "payback"}

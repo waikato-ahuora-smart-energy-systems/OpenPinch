@@ -51,7 +51,7 @@ def test_each_size_is_searched_and_one_that_fails_is_left_out(monkeypatch):
     monkeypatch.setattr(
         heat_pump_retrofit,
         "joined",
-        lambda first, *rest: joined.append((first, rest)) or "joined",
+        lambda first, *rest, **_held: joined.append((first, rest)) or "joined",
     )
 
     with pytest.warns(UserWarning, match="size 0.5.*left out.*no heater"):

@@ -424,6 +424,7 @@ def retrofit_with_heat_pump(
     machine: str = "HP",
     sizes=(None,),
     capital_budget: float | None = None,
+    objective: str = "auto",
 ) -> HeatExchangerNetworkRetrofitResult:
     """The retrofit search of ``existing``, and a second search started
     from its as-piped heat pump added as streams, as one result.
@@ -536,4 +537,4 @@ def retrofit_with_heat_pump(
                 UserWarning,
                 stacklevel=2,
             )
-    return joined(base, *sized) if sized else base
+    return joined(base, *sized, objective=objective) if sized else base
