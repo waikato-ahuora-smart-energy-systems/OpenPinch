@@ -14,7 +14,7 @@ from ....domain.stream_value_state import resolve_period_weights
 from ....domain.value import Value
 from ....domain.zone import Zone
 from ...economics import compute_capital_recovery_factor
-from ...targeting.utilities import is_default_utility
+from ...targeting.utilities import accounted_emission_factor, is_default_utility
 from ..indexing import ordered_mapping_keys
 from ..prepared_problem import PreparedProblem
 
@@ -515,8 +515,15 @@ def _solver_array_mapping(
 
     price_scale, capital_scale = annual_cost_scales(costing)
 
+    carbon_price = float(getattr(costing, "carbon_price", 0.0))
+
     def annual_price(stream: Stream, _record, n: int) -> float:
-        return _value(stream.price, price_unit, period_idx=n) * price_scale
+        price = _value(stream.price, price_unit, period_idx=n)
+        if carbon_price:
+            # Its effective price: kg/kWh times $/t is $/MWh. At no carbon
+            # price the price, and so every solver model, is unchanged.
+            price += carbon_price * accounted_emission_factor(stream, n)
+        return price * price_scale
 
     area_coeff = float(costing.hx_area_coeff) * capital_scale
     unit_cost = float(costing.hx_unit_cost) * capital_scale
