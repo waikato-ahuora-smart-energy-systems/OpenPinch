@@ -116,14 +116,15 @@ def get_multiperiod_hpr_targets(
     if args.simulation_backend == "tespy":
         preflight_tespy_hpr_targeting(args)
     refuse_unpriced_objective(selected_case.args)
+    objective = getattr(selected_case.args, "objective", "auto")
     if (
-        getattr(selected_case.args, "objective", "auto") == "operating_cost"
+        objective in ("operating_cost", "least_work")
         and args.hpr_type not in _CARNOT_CYCLES
     ):
-        # The year is priced on the installed machine's capital, which the
-        # operating cost leaves out.
+        # The year is priced on the installed machine's capital, which these
+        # objectives leave out.
         raise ValueError(
-            "HPR_OBJECTIVE 'operating_cost' scores single-period vapour "
+            f"HPR_OBJECTIVE '{objective}' scores single-period vapour "
             "compression targets only; a shared multi-period design is priced "
             "on its installed capital."
         )

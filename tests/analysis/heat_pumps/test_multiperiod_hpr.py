@@ -683,6 +683,37 @@ def test_a_shared_vapour_design_refuses_its_operating_cost_for_now(
         )
 
 
+def test_a_shared_vapour_design_refuses_least_work_for_now(monkeypatch) -> None:
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                objective="least_work",
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "get_multiperiod_hpr_optimisation_setup",
+        lambda *_args, **_kwargs: pytest.fail("optimizer setup must not start"),
+    )
+
+    with pytest.raises(ValueError, match="HPR_OBJECTIVE 'least_work'"):
+        hp_execution.get_multiperiod_hpr_targets(
+            period_cases=[case],
+            selected_period_id="p0",
+            selected_period_idx=0,
+        )
+
+
 def test_hpr_multiperiod_flag_false_uses_selected_period_path(monkeypatch):
     zone = Zone(
         config=Configuration(
