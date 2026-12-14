@@ -264,6 +264,15 @@ def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
             f"a shared multi-period design of {args.hpr_type} does not price "
             "yet; use 'auto' or 'operating_cost', or target one period."
         )
+    if (
+        getattr(args, "capital_budget", None) is not None
+        and args.hpr_type in _UNPRICED_CYCLES
+    ):
+        raise NotImplementedError(
+            f"HPR_CAPITAL_BUDGET needs a capital cost, which a shared "
+            f"multi-period design of {args.hpr_type} does not price yet; leave "
+            "it empty, or target one period."
+        )
 
 
 def heat_to_power_ratio(costing, heat_price: float | None) -> float:
