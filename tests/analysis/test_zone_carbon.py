@@ -352,3 +352,14 @@ def test_a_residual_utility_target_reports_its_emissions():
     reported = None if emissions is None else emissions.to("t/y").value
     assert drawn > 0.0
     assert reported == pytest.approx(drawn * 0.1 * 8300.0 / 1000.0)
+
+
+@pytest.mark.parametrize(
+    "key", ["COSTING_CARBON_PRICE", "COSTING_UTILITY_EMISSION_FACTOR"]
+)
+def test_a_per_call_carbon_option_is_refused(key):
+    # Raised by the Codex review of #770: the ambient rejector is ranked,
+    # and given factors filled in, when the problem is loaded, so a per-call
+    # override left a stale rejector and factors.
+    with pytest.raises(ValueError, match="update_options"):
+        _basic().target.direct_heat_integration(options={key: 0.5})

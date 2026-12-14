@@ -84,6 +84,10 @@ Heat pumps and refrigeration
   carbon price. With the carbon price at 0 every solver model is
   unchanged. The steam letdown price (``HENS_SITE_LETDOWN_PRICE``) stays a
   price, as letdown emits nothing itself.
+- ``COSTING_CARBON_PRICE`` and ``COSTING_UTILITY_EMISSION_FACTOR`` are set
+  on the problem (its options, ``update_options`` or a workspace
+  scenario), not per call: they shape the prepared utilities, so a per-call
+  ``options`` value is refused with a ``ValueError``.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a
