@@ -296,6 +296,17 @@ _FLAT_HPR_FIELDS = {
 }
 
 
+def _fluid_set_value(target) -> float:
+    """What a fluid set run ranks on: its target's value on the objective
+    that ranked its designs, else its total annualized cost ($/y), else
+    infinity."""
+    value = getattr(getattr(target, "hpr_details", None), "obj", None)
+    if value is not None:
+        return float(value)
+    cost = getattr(target, "hpr_total_annualized_cost", None)
+    return float("inf") if cost is None else float(cost.to("$/y").value)
+
+
 def _hpr_models(
     load,
     levels,
@@ -1023,17 +1034,24 @@ class TargetAccessor:
 
     def _run_fluid_sets(self, plan, run):
         """Run each planned fluid set with ``run(fluids, condensers,
-        evaporators, mvr_stages)``, keeping the last successful run's state."""
+        evaporators, mvr_stages)``, keeping the best successful run's state
+        (the lowest value on the objective its target ranked on, else the
+        lowest total annualized cost; adoption row 6)."""
+        best = [float("inf")]
 
         def solve(item):
-            # A run that raises commits nothing; one that reports failure has
-            # committed, so the problem goes back to the last successful run.
+            # A run that raises commits nothing; one that reports failure, or
+            # is no better than the best so far, has committed, so the problem
+            # goes back to the best run's state.
             before = snapshot_problem(self._problem)
             period_states = dict(self._problem._period_states)
             target = run(
                 list(item.fluids), item.condensers, item.evaporators, item.mvr_stages
             )
-            if not target.hpr_success:
+            value = _fluid_set_value(target)
+            if target.hpr_success and value < best[0]:
+                best[0] = value
+            else:
                 commit_problem(self._problem, before)
                 self._problem._period_states = period_states
             return target

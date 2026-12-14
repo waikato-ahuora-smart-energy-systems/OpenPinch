@@ -285,7 +285,9 @@ MVR stages from its layout, so a split layout runs one condenser on each of its
 ``added_levels``; pass ``condensers`` or ``evaporators`` to run only the layouts
 with those counts. Layouts asking for the same counts and fluids
 share one run. A run that fails is kept with its error, and ``best`` is the
-successful run with the lowest total annualized cost. One fluid set from
+successful run best on the objective its target ranked on (``HPR_OBJECTIVE``;
+each run's ``objective``, ``objective_value`` and ``objective_unit``), or
+with none, the lowest total annualized cost. One fluid set from
 ``fluid_sets()``, like a refrigerant list, runs once and returns the target.
 
 .. code-block:: python
@@ -297,8 +299,8 @@ successful run with the lowest total annualized cost. One fluid set from
        run.fluids, run.success, run.total_annualized_cost, run.error
    best = runs.best.target
 
-Every run commits like a single target call, so afterwards the problem holds
-the last successful run; each run's ``target`` can still be passed on as
+Every run commits like a single target call; afterwards the problem holds
+the best run, a run no better than the best so far being rolled back; each run's ``target`` can still be passed on as
 ``target=``.
 
 .. autoclass:: OpenPinch.contracts.hpr_fluid_set_runs.HprFluidSetRunsResult
