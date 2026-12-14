@@ -21,7 +21,12 @@ from ...domain.zone import Zone
 from ..numerics import get_period_index
 from .cascade import get_process_heat_cascade
 from .direct import _create_net_hot_and_cold_stream_collections_for_site_analysis
-from .utilities import _apply_utility_duties, compute_utility_cost, is_default_utility
+from .utilities import (
+    _apply_utility_duties,
+    compute_utility_cost,
+    compute_utility_emissions,
+    is_default_utility,
+)
 
 __all__ = [
     "compute_subzone_aggregate_target",
@@ -178,6 +183,12 @@ def compute_indirect_integration_targets(
             cold_utilities,
             period_idx=idx,
             carbon_price=zone.config.costing.carbon_price,
+        ),
+        "utility_emissions": compute_utility_emissions(
+            hot_utilities,
+            cold_utilities,
+            period_idx=idx,
+            annual_op_time=zone.config.costing.annual_op_time,
         ),
         "period_id": sid,
         "period_idx": idx,

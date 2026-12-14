@@ -199,6 +199,22 @@ def test_a_total_site_targets_utility_cost_prices_its_carbon():
     assert cost(COSTING_CARBON_PRICE=100.0) == pytest.approx(base * 4.0 / 3.0)
 
 
+def test_a_total_site_target_reports_its_utilities_emissions():
+    # Every utility at 30 $/MWh and 0.1 kg/kWh: the duty drawn is the
+    # cost over 30 $/MWh, emitting 0.1 kg/kWh for 8300 h.
+    with open("OpenPinch/tutorials/sample_cases/zonal_site.json") as handle:
+        data = json.load(handle)
+    for utility in data["utilities"]:
+        utility["emission_factor"] = 0.1
+
+    target = PinchProblem(data).target.total_site_heat_integration()
+
+    drawn = target.utility_cost * 1000.0 / 30.0
+    emissions = getattr(target, "utility_emissions", None)
+    reported = None if emissions is None else emissions.to("t/y").value
+    assert reported == pytest.approx(drawn * 0.1 * 8300.0 / 1000.0)
+
+
 def test_a_heat_pump_targets_residual_utility_cost_prices_its_carbon():
     # The cooling utility alone emits, so the heat pump's own prices, and so
     # its design, do not change; its residual cooling costs 10 $/MWh more.
