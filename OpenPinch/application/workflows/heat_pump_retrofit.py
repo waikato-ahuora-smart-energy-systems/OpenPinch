@@ -338,6 +338,23 @@ def heat_pump_step(
     return step, solved
 
 
+def retrofit_objective(objective: str, design) -> float:
+    """A heat pump retrofit design's value on ``objective`` (adoption row
+    5): under "payback" its own payback, its capital over its savings
+    against the existing network (infinite where it saves nothing); under
+    "operating_cost" its utility cost (the machine's electricity included)
+    over its heat pumps' condenser duty; under "least_work" their work over
+    that duty."""
+    if objective == "payback":
+        years = design.payback_years
+        return float("inf") if years is None else float(years)
+    machines = design.network.heat_pumps
+    duty = sum(float(machine.condenser_duty) for machine in machines)
+    if objective == "least_work":
+        return sum(float(machine.work) for machine in machines) / duty
+    return float(design.utility_cost) / duty
+
+
 def joined(base, *sized) -> HeatExchangerNetworkRetrofitResult:
     """One result from the search without the heat pump (``base``) and the
     searches started from a heat pump step (``sized``, one per size).
