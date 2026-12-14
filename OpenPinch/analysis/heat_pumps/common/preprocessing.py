@@ -232,7 +232,11 @@ _UNPRICED_CYCLES = frozenset(
 
 # The unit of each objective's reported value: the operating cost is in
 # power-equivalent kW per kW of the target, the total annualised cost in $/y.
-_OBJECTIVE_UNITS = {"operating_cost": "kW/kW", "total_annualised_cost": "$/y"}
+_OBJECTIVE_UNITS = {
+    "operating_cost": "kW/kW",
+    "total_annualised_cost": "$/y",
+    "least_work": "kW/kW",
+}
 
 
 def objective_label(args: HeatPumpTargetInputs) -> tuple[str, str]:
