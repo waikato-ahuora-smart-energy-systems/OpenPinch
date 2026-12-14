@@ -45,3 +45,20 @@ def test_an_area_targets_total_cost_prices_its_carbon():
     priced = total(_basic(COSTING_CARBON_PRICE=100.0))
 
     assert priced - base == pytest.approx(15.0 * 8300.0, rel=1e-6)
+
+
+def test_a_total_site_targets_utility_cost_prices_its_carbon():
+    # Every zonal site utility costs 30 $/MWh; at 0.1 kg/kWh and 100 $/t
+    # each MWh drawn costs 10 $ more, a third of its price.
+    def cost(**options):
+        with open("OpenPinch/tutorials/sample_cases/zonal_site.json") as handle:
+            data = json.load(handle)
+        for utility in data["utilities"]:
+            utility["emission_factor"] = 0.1
+        data.setdefault("options", {}).update(options)
+        return PinchProblem(data).target.total_site_heat_integration().utility_cost
+
+    base = cost()
+
+    assert base > 0.0
+    assert cost(COSTING_CARBON_PRICE=100.0) == pytest.approx(base * 4.0 / 3.0)

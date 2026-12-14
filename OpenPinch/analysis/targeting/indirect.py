@@ -174,7 +174,10 @@ def compute_indirect_integration_targets(
             else 1.0
         ),
         "utility_cost": compute_utility_cost(
-            hot_utilities, cold_utilities, period_idx=idx
+            hot_utilities,
+            cold_utilities,
+            period_idx=idx,
+            carbon_price=zone.config.costing.carbon_price,
         ),
         "period_id": sid,
         "period_idx": idx,
