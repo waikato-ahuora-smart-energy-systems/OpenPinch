@@ -285,3 +285,27 @@ def test_a_period_under_a_per_kw_objective_runs_its_machine_on_that_objective(
     )
 
     assert seen["cost"](candidate) == 0.3
+
+
+def test_a_per_kw_operation_prices_its_oversize_in_power_per_kw(monkeypatch):
+    # The oversize penalty is scaled at the objective's no-heat-pump value,
+    # in its own units: the service's price ratio, at least 1, as for Carnot,
+    # not the no-heat-pump cost in $/y.
+    from OpenPinch.analysis.heat_pumps._multiperiod import operation
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
+
+    seen = {}
+    monkeypatch.setattr(
+        operation,
+        "operate_within",
+        lambda **kwargs: seen.update(kwargs) or HPRBackendResult.failure(reason=""),
+    )
+    args = _target_inputs(
+        {"HPR_OBJECTIVE": "operating_cost", "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 2.5}
+    )
+
+    operate_installed_machine(
+        (), objective=None, initial_points=None, bounds=[], args=args
+    )
+
+    assert seen["scale"] == 2.5

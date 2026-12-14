@@ -81,9 +81,23 @@ def operate_installed_machine(
         args=args,
         cost=cost,
         shortfall=shortfall,
-        scale=hpr_penalty_cost_scale(args),
+        scale=_oversize_scale(args),
         reason=DOES_NOT_FIT_REASON,
     )
+
+
+def _oversize_scale(args: HeatPumpTargetInputs) -> float:
+    """The no-heat-pump value of the service in the ranking's units: its
+    price ratio (at least 1) for a per-kW objective, as for Carnot, else its
+    annual cost in $/y."""
+    if getattr(args, "objective", "auto") not in _PER_KW_OBJECTIVES:
+        return hpr_penalty_cost_scale(args)
+    service = (
+        getattr(args, "heat_to_power_ratio", 0.0)
+        if getattr(args, "is_heat_pumping", True)
+        else getattr(args, "refrigeration_to_power_ratio", 0.0)
+    )
+    return max(float(service or 0.0), 1.0)
 
 
 def operate_within(
