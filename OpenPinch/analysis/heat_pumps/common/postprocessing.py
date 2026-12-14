@@ -10,6 +10,7 @@ from ....analysis.targeting.grand_composite import (
 )
 from ....analysis.targeting.utilities import (
     compute_utility_cost,
+    compute_utility_emissions,
     retarget_residual_utilities,
 )
 from ....domain.configuration import tol
@@ -102,6 +103,12 @@ def _get_hpr_residual_utility_summary(
             period_idx=period_idx,
             carbon_price=_carbon_price(base_target),
         ),
+        "utility_emissions": compute_utility_emissions(
+            hot_utilities,
+            cold_utilities,
+            period_idx=period_idx,
+            annual_op_time=_annual_op_time(base_target),
+        ),
         "hot_pinch": hot_pinch,
         "cold_pinch": cold_pinch,
         "residual_profile": HPRResidualProfile(
@@ -122,8 +129,16 @@ _RESIDUAL_NOISE_FRACTION = 1e-7
 
 def _carbon_price(base_target) -> float:
     """The carbon price ($/t) of ``base_target``'s costing; 0 without one."""
-    config = getattr(base_target, "config", None)
-    return float(getattr(getattr(config, "costing", None), "carbon_price", 0.0))
+    return float(getattr(_costing(base_target), "carbon_price", 0.0))
+
+
+def _annual_op_time(base_target) -> float:
+    """The operating hours of ``base_target``'s costing; 0 without one."""
+    return float(getattr(_costing(base_target), "annual_op_time", 0.0))
+
+
+def _costing(base_target):
+    return getattr(getattr(base_target, "config", None), "costing", None)
 
 
 def _residual_noise_floor(net: np.ndarray) -> float:

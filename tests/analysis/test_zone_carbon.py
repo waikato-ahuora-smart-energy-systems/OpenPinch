@@ -266,6 +266,27 @@ def test_a_heat_pump_targets_residual_utility_cost_prices_its_carbon():
     )
 
 
+def test_a_heat_pump_target_reports_its_residual_utilities_emissions():
+    # CU at 0.1 kg/kWh: its residual cooling over 8300 h.
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    data["utilities"][1]["emission_factor"] = 0.1
+    target = PinchProblem(data).target.carnot_heat_pump(
+        # No lift limit, so a one-evaluation search finds a heat pump.
+        options={"HPR_MAX_CARNOT_LIFT": None},
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=1,
+    )
+
+    cooling = sum(float(u.heat_flow.to("kW").value) for u in target.cold_utilities)
+    emissions = getattr(target, "utility_emissions", None)
+    reported = None if emissions is None else emissions.to("t/y").value
+    assert cooling > 0.0
+    assert reported == pytest.approx(cooling * 0.1 * 8300.0 / 1000.0)
+
+
 def test_a_residual_utility_targets_cost_prices_its_carbon():
     # Every utility at 0.1 kg/kWh by default: at 100 $/t each MWh the
     # residual case draws costs 10 $ more.
