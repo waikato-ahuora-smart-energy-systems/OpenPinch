@@ -870,6 +870,34 @@ def test_a_least_work_carnot_target_scores_its_work_with_its_load_fixed():
     assert result.obj == pytest.approx((10.0 + result.feasibility_penalty) / 200.0)
 
 
+def test_a_carnot_target_meets_its_enforced_heating_duty():
+    # Carnot targets ignored HPR_ENFORCE_HEATING_DUTY; the 160 kW of the 200
+    # kW target left to hot utility is now penalised, as for vapour
+    # compression.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        enforce_heating_duty=True,
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.feasibility_penalty > 0.0
+
+
 def test_a_carnot_search_evaluation_builds_no_streams(monkeypatch):
     # The search scores tens of thousands of candidates; building a domain
     # stream for each level was half of each evaluation's time.

@@ -381,10 +381,9 @@ def _stream_count(streams: StreamCollection | StreamCollectionNumericView) -> in
 
 def _unserved_fixed_heating(Q_ext_heat: float, args: HeatPumpTargetInputs) -> list:
     """A Carnot heat pump's penalty term for the targeted heating it leaves
-    to hot utility, where "least_work" fixes its load; none otherwise."""
-    if getattr(args, "objective", "auto") != "least_work" or not getattr(
-        args, "is_heat_pumping", True
-    ):
+    to hot utility, where its load is fixed (``fixes_heating_load``); none
+    otherwise."""
+    if not fixes_heating_load(args) or not getattr(args, "is_heat_pumping", True):
         return []
     return [max(float(Q_ext_heat) - heating_allowance(args), 0.0)]
 
