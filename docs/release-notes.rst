@@ -152,6 +152,10 @@ Heat pumps and refrigeration
   that saves nothing to run is left out with a warning. Its summary metrics
   name the objective, its value and its unit. A heat pump over
   ``HPR_CAPITAL_BUDGET`` is left out under every objective, with a warning.
+- The free heat pump (``HENS_HEAT_PUMP_FREE``) no longer grows a machine
+  past ``HPR_CAPITAL_BUDGET``. Its moves are still made on the network's
+  total annual cost, and the design then picks among the networks on
+  ``HPR_OBJECTIVE``.
 - A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
   meet says why. Its message names the most any design served ("the most
   served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that
