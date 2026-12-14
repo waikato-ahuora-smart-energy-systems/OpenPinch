@@ -112,10 +112,10 @@ def test_a_target_prices_the_heat_it_displaces_with_its_carbon(monkeypatch):
         with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as handle:
             data = json.load(handle)
         data["utilities"][0]["emission_factor"] = 0.2
+        # The carbon price is a load-time option.
+        data.setdefault("options", {})["COSTING_CARBON_PRICE"] = carbon
         with pytest.raises(Stop):
-            PinchProblem(data).target.carnot_heat_pump(
-                options={"COSTING_CARBON_PRICE": carbon}
-            )
+            PinchProblem(data).target.carnot_heat_pump()
 
     assert seen[1] - seen[0] == pytest.approx(0.1)
 
@@ -144,13 +144,12 @@ def test_a_shared_design_prices_the_heat_it_displaces_with_its_carbon(monkeypatc
             data = json.load(handle)
         for utility in data["utilities"]:
             utility["emission_factor"] = 0.2
+        # The carbon price is a load-time option.
+        data.setdefault("options", {})["COSTING_CARBON_PRICE"] = carbon
         with pytest.raises(Stop):
             PinchProblem(data).target.carnot_heat_pump(
                 period_id="base",
-                options={
-                    "COSTING_CARBON_PRICE": carbon,
-                    "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
-                },
+                options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
             )
 
     assert seen[1][0] - seen[0][0] == pytest.approx(0.1)

@@ -24,7 +24,7 @@ at this level, `arguments.py`, resolves public workflow arguments against option
 - Precedence is named argument, then `options` (by public name, then option key), then configuration value, then default. [arguments.py:resolve_effective_arguments]
 - Resolved values and provenance are read-only mappings. [arguments.py:EffectiveArguments]
 - An option that selects a descriptive workflow method cannot be passed through `options`. [arguments.py:split_runtime_and_configuration_options]
-- Load-time options cannot be overridden per call; use `update_options(...)` or a workspace scenario. [arguments.py:temporary_zone_configuration]
+- Load-time options cannot be overridden per call; use `update_options(...)` or a workspace scenario. `COSTING_CARBON_PRICE` and `COSTING_UTILITY_EMISSION_FACTOR` are load-time options: the utilities' factors are filled in, and the ambient rejector ranked on its carbon, when the utilities are prepared. [arguments.py:temporary_zone_configuration, LOAD_TIME_OPTION_KEYS]
 - Zone configurations are restored after the override scope, including on error. [arguments.py:temporary_zone_configuration]
 
 ## Side Effects

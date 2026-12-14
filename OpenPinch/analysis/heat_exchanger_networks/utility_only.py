@@ -30,7 +30,11 @@ from ...domain.enums import (
 from ...domain.heat_exchanger import HeatExchanger
 from ...domain.heat_exchanger_network import HeatExchangerNetwork
 from ...domain.zone import Zone
-from ..targeting.utilities import _calculate_assigned_utility_duties, is_default_utility
+from ..targeting.utilities import (
+    _calculate_assigned_utility_duties,
+    accounted_emission_factor,
+    is_default_utility,
+)
 from .costing import area_cost, utility_cost, weighted_mean
 from .execution.settings import SynthesisWorkflowSettings
 from .prepared_problem import PreparedProblem
@@ -379,8 +383,7 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
             sum(
                 utility_cost(
                     duty,
-                    price=_value(utilities[u][1].price, "$/MW/h", period_idx=n)
-                    * price_scale,
+                    price=_effective_price(utilities[u][1], n, costing) * price_scale,
                 )
                 for u, duty in enumerate(levels)
             )
@@ -451,6 +454,15 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
             ],
         },
     )
+
+
+def _effective_price(utility, n: int, costing) -> float:
+    """``utility``'s price ($/MWh) in period ``n``, its carbon priced in."""
+    price = _value(utility.price, "$/MW/h", period_idx=n)
+    carbon = float(getattr(costing, "carbon_price", 0.0))
+    if carbon:
+        price += carbon * accounted_emission_factor(utility, n)
+    return price
 
 
 def _pieces(key: str, stream, n: int) -> list[_Piece]:

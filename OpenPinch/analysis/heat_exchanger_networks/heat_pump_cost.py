@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ...domain.heat_exchanger_network import HeatExchangerNetwork, NetworkHeatPump
-from ..economics import compute_capital_recovery_factor
+from ..economics import compute_capital_recovery_factor, effective_electricity_price
 
 
 def network_with_heat_pumps(
@@ -91,7 +91,10 @@ def heat_pump_record(
         work=work,
         cop=cop,
         electricity_cost=(
-            work * float(costing.hpr_ele_price) * float(costing.annual_op_time) / 1e3
+            work
+            * effective_electricity_price(costing)
+            * float(costing.annual_op_time)
+            / 1e3
         ),
         capital_cost=capital,
         annual_capital_cost=capital

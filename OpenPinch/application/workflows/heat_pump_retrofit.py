@@ -6,6 +6,7 @@ import warnings
 from dataclasses import replace
 from types import SimpleNamespace
 
+from ...analysis.economics import effective_electricity_price
 from ...analysis.heat_exchanger_networks.retrofit.frontier import mark_dominated
 from ...analysis.heat_exchanger_networks.retrofit.heat_pump_streams import HeatPumpStep
 from ...analysis.heat_exchanger_networks.retrofit.heat_pump_targets import (
@@ -107,7 +108,7 @@ def heat_pump_machine(
         evaporator_duty=evaporator,
         work=work,
         cop=cop,
-        electricity_cost=work * float(costing.hpr_ele_price) * price_scale,
+        electricity_cost=work * effective_electricity_price(costing) * price_scale,
         capital_cost=capital,
         annual_capital_cost=capital * capital_scale,
     )

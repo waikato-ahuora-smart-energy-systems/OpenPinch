@@ -23,7 +23,9 @@ class _MissingArgument:
 MISSING = _MissingArgument()
 
 # Options consumed while the zone tree and its streams are built: input units,
-# problem structure, and the defaults filled into streams and utilities.
+# problem structure, and the defaults filled into streams and utilities. The
+# carbon price also ranks the cold utility that rejects to ambient, and the
+# factors heat is accounted at, when the utilities are prepared.
 LOAD_TIME_OPTION_KEYS = frozenset(
     name
     for name, spec in CONFIG_FIELD_SPECS.items()
@@ -33,6 +35,8 @@ LOAD_TIME_OPTION_KEYS = frozenset(
     "THERMAL_DT_PHASE_CHANGE",
     "THERMAL_HTC",
     "COSTING_UTILITY_PRICE",
+    "COSTING_UTILITY_EMISSION_FACTOR",
+    "COSTING_CARBON_PRICE",
 }
 
 
