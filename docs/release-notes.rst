@@ -144,7 +144,10 @@ Heat pumps and refrigeration
   utilities a retrofit's as-piped machine relieves, once it is sized on
   them) rather than ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``. With no
   carbon price the costs are unchanged. With free electricity the cooling
-  ratio is left as configured.
+  ratio is left as configured. A design case's cooling credit (a negative
+  price) with carbon on it keeps its effective price, and a retrofit's
+  machine is solved again where only the relieved coolers' factor differs
+  from the blend's.
 - A heat pump or refrigeration target's ``utility_cost`` prices the
   machine's electricity with its carbon (``COSTING_ELE_EMISSION_FACTOR`` at
   ``COSTING_CARBON_PRICE``), as a network's heat pump electricity is: it used

@@ -175,6 +175,40 @@ def test_a_designs_drawn_cooling_carries_its_carbon_once():
     ] == pytest.approx(20 / 140)
 
 
+def test_a_cooling_credit_keeps_its_effective_price_with_carbon():
+    # Carbon at 100 $/t: CU at -5 $/MWh and 0.1 kg/kWh costs 5, against
+    # electricity at 100. Its price before carbon (-5) cannot be a ratio, so
+    # flooring it at 0 and adding 10 of carbon back priced it at 10.
+    from copy import deepcopy
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.heat_pumps.common.preprocessing import (
+        _configured_fields,
+    )
+    from OpenPinch.application.workflows.heat_pump_design import (
+        _at_drawn_utility_prices,
+        _scaled,
+    )
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {"COSTING_CARBON_PRICE": 100.0}
+    for utility in source["utilities"]:
+        if utility["name"] == "CU":
+            utility["price"] = {"value": -5.0, "unit": "$/MWh"}
+            utility["emission_factor"] = 0.1
+    problem = PinchProblem(source=source, project_name="credit")
+    config = deepcopy(problem._require_prepared_root_zone().config)
+
+    config.update_values(
+        **_at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
+    )
+
+    assert _configured_fields(config, T_min=0.0)[
+        "cooling_water_to_power_ratio"
+    ] == pytest.approx(5 / 100)
+
+
 def test_free_electricity_with_carbon_leaves_the_cooling_ratio_unset():
     # Electricity at 0 $/MWh with carbon on it: the cooling ratio, one of
     # prices before carbon, has nothing to be a ratio of, so it is left as
