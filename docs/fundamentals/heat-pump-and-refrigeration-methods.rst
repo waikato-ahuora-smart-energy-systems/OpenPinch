@@ -133,6 +133,14 @@ prices its penalty in years at ``COSTING_SERVICE_LIFE``, and a design that
 saves nothing is not a target. A shared multi-period vapour compression
 design's payback is its installed capital over the year's weighted saving.
 
+``COSTING_CARBON_PRICE`` ($/t CO2) prices each utility's emissions into its
+cost: a kWh costs its price plus the carbon price times its emission
+factor (kg CO2/kWh). Heat pump targets price electricity, cooling water,
+the default refrigeration and the hot utility they displace this way, so
+every objective sees the carbon. An explicit
+``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` is taken as given, carbon
+included.
+
 ``HPR_CAPITAL_BUDGET`` caps a heat pump's installed capital, in $, whatever
 the objective: capital over it is a feasibility penalty, its relative excess
 counted as a duty violation of the same share of the target, and a final
