@@ -48,46 +48,6 @@ def test_the_heat_pump_objective_is_chosen_by_family_unless_asked():
     )
 
 
-def test_a_carnot_target_refuses_total_annualised_cost_until_it_has_capital(
-    monkeypatch,
-):
-    # A Carnot cycle has no components to price yet (row 3 of the 2026-12-14
-    # plan gives it capital), so it refuses before any search starts.
-    import OpenPinch.analysis.heat_pumps.targeting.cascade_carnot as cascade_carnot
-    from OpenPinch import PinchProblem
-
-    monkeypatch.setattr(
-        cascade_carnot,
-        "optimise_cascade_carnot_heat_pump_placement",
-        lambda *_args, **_kwargs: pytest.fail("the Carnot search must not start"),
-    )
-    problem = PinchProblem("OpenPinch/tutorials/sample_cases/basic_pinch.json")
-
-    with pytest.raises(NotImplementedError, match="HPR_OBJECTIVE"):
-        problem.target.carnot_heat_pump(
-            options={"HPR_OBJECTIVE": "total_annualised_cost"}
-        )
-
-
-def test_a_parallel_carnot_target_refuses_total_annualised_cost_too(monkeypatch):
-    import OpenPinch.analysis.heat_pumps.targeting.parallel_carnot as parallel_carnot
-    from OpenPinch import PinchProblem
-
-    monkeypatch.setattr(
-        parallel_carnot,
-        "optimise_parallel_carnot_heat_pump_placement",
-        lambda *_args, **_kwargs: pytest.fail("the Carnot search must not start"),
-    )
-    problem = PinchProblem("OpenPinch/tutorials/sample_cases/basic_pinch.json")
-
-    with pytest.raises(NotImplementedError, match="HPR_OBJECTIVE"):
-        problem.target.heat_pump_and_refrigeration(
-            "carnot",
-            topology="parallel",
-            options={"HPR_OBJECTIVE": "total_annualised_cost"},
-        )
-
-
 def test_the_carnot_objective_flag_is_no_longer_an_option():
     # HPR_OBJECTIVE replaced it before it was released (decided 2026-12-14).
     with pytest.raises(ValueError, match="HPR_CARNOT_OBJECTIVE_ENABLED"):
@@ -131,6 +91,39 @@ def test_a_target_names_the_objective_that_ranked_it_and_its_unit(monkeypatch):
     )
 
     assert (output.objective, output.objective_unit) == ("operating_cost", "kW/kW")
+
+
+def test_a_carnot_target_takes_total_annualised_cost_now_it_has_capital(
+    monkeypatch,
+):
+    from OpenPinch.analysis.heat_pumps import service
+    from OpenPinch.domain.stream_collection import StreamCollection
+
+    from .test_optimisation_adapter import _result
+
+    monkeypatch.setattr(
+        service,
+        "_placement_handler",
+        lambda _cycle: (
+            lambda _args, **_kwargs: _result(0.5).with_updates(
+                amb_streams=StreamCollection()
+            )
+        ),
+    )
+
+    output = service._get_hpr_targets(
+        Q_hpr_target=50.0,
+        T_vals=np.array([120.0, 80.0, 40.0]),
+        H_hot=np.array([0.0, -50.0, -100.0]),
+        H_cold=np.array([100.0, 50.0, 0.0]),
+        config=Configuration(options={"HPR_OBJECTIVE": "total_annualised_cost"}),
+        is_heat_pumping=True,
+    )
+
+    assert (output.objective, output.objective_unit) == (
+        "total_annualised_cost",
+        "$/y",
+    )
 
 
 def test_vapour_compression_under_auto_is_ranked_on_total_annualised_cost():

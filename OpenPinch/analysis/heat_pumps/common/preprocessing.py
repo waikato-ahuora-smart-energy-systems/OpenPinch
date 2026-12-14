@@ -249,14 +249,15 @@ def objective_label(args: HeatPumpTargetInputs) -> tuple[str, str]:
 
 
 def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
-    """Raise ``NotImplementedError`` where ``HPR_OBJECTIVE`` needs the capital
-    of a cycle that has none to price."""
+    """Raise ``NotImplementedError`` where a shared multi-period design is
+    asked to price capital its cycle family's installed machine has none of
+    (a Carnot machine is sized level by level, with no components)."""
     objective = getattr(args, "objective", "auto")
     if objective == "total_annualised_cost" and args.hpr_type in _UNPRICED_CYCLES:
         raise NotImplementedError(
             f"HPR_OBJECTIVE 'total_annualised_cost' needs a capital cost, which "
-            f"{args.hpr_type} targets do not price yet; use 'auto' or "
-            "'operating_cost'."
+            f"a shared multi-period design of {args.hpr_type} does not price "
+            "yet; use 'auto' or 'operating_cost', or target one period."
         )
 
 
