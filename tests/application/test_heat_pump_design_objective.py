@@ -73,3 +73,46 @@ def test_least_work_is_the_heat_pumps_work_over_its_duty():
     )
 
     assert value == pytest.approx(150.0 / 500.0)
+
+
+def test_heat_pump_networks_rank_on_their_objective_ahead_of_plain_ones():
+    # Under "payback" a heat pump network ranks on its payback, a site
+    # network's site cost notwithstanding; the networks without a heat pump
+    # rank after every heat pump network that saves (row 3, asked
+    # 2026-12-15), among themselves on their cost.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
+        outcome_ranking_key,
+    )
+
+    def outcome(task_id, **metrics):
+        network = HeatExchangerNetwork(
+            total_annual_cost=metrics.pop("cost"), summary_metrics=metrics
+        )
+        return SimpleNamespace(
+            network=network,
+            objective_value=network.total_annual_cost,
+            task=SimpleNamespace(task_id=task_id),
+        )
+
+    outcomes = [
+        outcome("plain-dear", cost=200_000.0, ranked_after_heat_pumps=True),
+        outcome("plain-cheap", cost=100_000.0, ranked_after_heat_pumps=True),
+        outcome(
+            "pump-slow",
+            cost=300_000.0,
+            heat_pump_objective=6.0,
+            site_total_annual_cost=250_000.0,
+        ),
+        outcome("pump-fast", cost=500_000.0, heat_pump_objective=4.0),
+    ]
+
+    ranked = sorted(outcomes, key=outcome_ranking_key)
+
+    assert [o.task.task_id for o in ranked] == [
+        "pump-fast",
+        "pump-slow",
+        "plain-cheap",
+        "plain-dear",
+    ]
