@@ -44,12 +44,8 @@ def test_payback_is_the_machines_capital_over_the_networks_saving():
     assert value == pytest.approx(4.0)
 
 
-@pytest.mark.parametrize(
-    ("refrigeration", "duty"), [(False, 500.0), (True, 350.0)]
-)
-def test_operating_cost_is_the_networks_over_the_heat_pumps_duty(
-    refrigeration, duty
-):
+@pytest.mark.parametrize(("refrigeration", "duty"), [(False, 500.0), (True, 350.0)])
+def test_operating_cost_is_the_networks_over_the_heat_pumps_duty(refrigeration, duty):
     # A heat pump's duty is its condenser's; a refrigerator's, its
     # evaporator's.
     network = HeatExchangerNetwork(utility_cost=300_000.0, total_annual_cost=500_000.0)
@@ -211,7 +207,10 @@ def test_a_ranked_heat_pump_network_names_its_objective_and_unit(
     result = _ranked_view(monkeypatch, objective, [(_record(), 150_000.0, 400_000.0)])
 
     metrics = result.network.summary_metrics
-    assert (metrics["heat_pump_objective_name"], metrics["heat_pump_objective_unit"]) == (
+    assert (
+        metrics["heat_pump_objective_name"],
+        metrics["heat_pump_objective_unit"],
+    ) == (
         objective,
         unit,
     )
