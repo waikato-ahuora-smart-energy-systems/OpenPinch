@@ -357,10 +357,23 @@ def retrofit_objective(objective: str, design) -> float:
 
 def _best(designs, objective: str):
     """The design one number of steps keeps: under "payback" the one that
-    pays back soonest (a design that saves nothing never does); otherwise
-    the best net annual benefit."""
+    pays back soonest (a design that saves nothing never does); under
+    "operating_cost" and "least_work", which a design without a heat pump
+    has no value on, the heat pump design best on it among those that cost
+    less to run than every design without one (row 3's rule, asked
+    2026-12-15); otherwise, or with none, the best net annual benefit."""
     if objective == "payback":
         return min(designs, key=lambda design: retrofit_objective(objective, design))
+    if objective in ("operating_cost", "least_work"):
+        plain = [d for d in designs if not d.network.heat_pumps]
+        cheapest = min((float(d.utility_cost) for d in plain), default=float("inf"))
+        saving = [
+            d
+            for d in designs
+            if d.network.heat_pumps and float(d.utility_cost) < cheapest
+        ]
+        if saving:
+            return min(saving, key=lambda design: retrofit_objective(objective, design))
     return max(designs, key=lambda design: design.net_annual_benefit)
 
 

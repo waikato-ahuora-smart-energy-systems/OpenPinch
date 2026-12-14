@@ -38,9 +38,7 @@ def _machine(**fields) -> NetworkHeatPump:
 def _design(*, utility, savings, capital, machine=None):
     annualised = 0.1 * capital
     return HeatExchangerNetworkRetrofitDesign(
-        network=HeatExchangerNetwork(
-            heat_pumps=() if machine is None else (machine,)
-        ),
+        network=HeatExchangerNetwork(heat_pumps=() if machine is None else (machine,)),
         hot_utility=0.0,
         cold_utility=0.0,
         utility_cost=utility,
@@ -92,3 +90,20 @@ def test_a_step_under_payback_keeps_the_design_that_pays_back_soonest():
     result = joined(_result(existing, match), _result(pumped), objective="payback")
 
     assert result.frontier[1].network == match.network
+
+
+def test_a_step_under_least_work_keeps_the_heat_pump_that_saves():
+    # A design without a heat pump has no work per kW; a heat pump design
+    # that costs less to run than it competes on its own (row 3's rule,
+    # asked 2026-12-15). The match's net annual benefit is the better.
+    from OpenPinch.application.workflows.heat_pump_retrofit import joined
+
+    existing = _design(utility=500_000.0, savings=0.0, capital=0.0)
+    match = _design(utility=350_000.0, savings=150_000.0, capital=100_000.0)
+    pumped = _design(
+        utility=300_000.0, savings=200_000.0, capital=900_000.0, machine=_machine()
+    )
+
+    result = joined(_result(existing, match), _result(pumped), objective="least_work")
+
+    assert result.frontier[1].network == pumped.network
