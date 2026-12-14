@@ -24,6 +24,112 @@ def _basic(**options):
     return PinchProblem(data)
 
 
+def test_the_ambient_rejector_is_the_cheapest_with_its_carbon():
+    # CW at 10 $/MWh and 0.5 kg/kWh against air at 15 and none: at 100 $/t
+    # CW costs 60, so air rejects to ambient and sets the cooling price.
+    from OpenPinch.application._problem.input.utilities import ambient_sinks
+
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    cooling = data["utilities"][1]
+    cooling["emission_factor"] = 0.5
+    data["utilities"].append(
+        {**cooling, "name": "Air", "price": 15.0, "emission_factor": 0.0}
+    )
+    data["options"] = {"ENV_TEMPERATURE": 5.0, "COSTING_CARBON_PRICE": 100.0}
+
+    zone = PinchProblem(data)._require_prepared_root_zone()
+
+    assert ambient_sinks(zone.cold_utilities)[0]["utility"] == "Air"
+
+
+def test_heat_priced_at_ambient_is_accounted_at_the_sinks_emission_factor():
+    # Hot water raised at 50 to 60 C costs the ambient price: its heat
+    # leaves through CW, so it emits as CW does, 0.5 kg/kWh.
+    from OpenPinch.analysis.targeting.utilities import accounted_emission_factor
+
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    cooling = data["utilities"][1]
+    cooling["emission_factor"] = 0.5
+    data["utilities"].append(
+        {
+            **cooling,
+            "name": "HW",
+            "t_supply": 50.0,
+            "t_target": 60.0,
+            "price": 5.0,
+            "emission_factor": 0.0,
+        }
+    )
+    data["options"] = {"ENV_TEMPERATURE": 5.0}
+
+    zone = PinchProblem(data)._require_prepared_root_zone()
+
+    (raised,) = [u for u in zone.cold_utilities if u.name == "HW"]
+    assert accounted_emission_factor(raised, 0) == pytest.approx(0.5)
+
+
+def test_refrigeration_is_accounted_with_the_heat_it_rejects_at_ambient():
+    # Refrigeration at 20 $/MWh against electricity at 100 takes 0.2 kWh
+    # of work per kWh; that heat and work leave through CW at 0.5 kg/kWh:
+    # 0.5 x 1.2 = 0.6 kg/kWh, its own work emitting nothing more here.
+    from OpenPinch.analysis.targeting.utilities import accounted_emission_factor
+
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    cooling = data["utilities"][1]
+    cooling["emission_factor"] = 0.5
+    data["utilities"].append(
+        {
+            **cooling,
+            "name": "R",
+            "t_supply": -10.0,
+            "t_target": -9.9,
+            "price": 20.0,
+            "emission_factor": 0.0,
+        }
+    )
+    data["options"] = {"ENV_TEMPERATURE": 5.0}
+
+    zone = PinchProblem(data)._require_prepared_root_zone()
+
+    (refrigeration,) = [u for u in zone.cold_utilities if u.name == "R"]
+    assert accounted_emission_factor(refrigeration, 0) == pytest.approx(0.6)
+
+
+def test_heat_priced_at_ambient_carries_the_rejectors_carbon():
+    # Hot water raised at 50 to 60 C, emitting nothing itself, costs the
+    # ambient price: its heat leaves through CW, at 0.5 kg/kWh. At 100 $/t
+    # every kW of cooling then carries 50 $/MWh of carbon.
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    cooling = data["utilities"][1]
+    cooling["emission_factor"] = 0.5
+    data["utilities"].append(
+        {
+            **cooling,
+            "name": "HW",
+            "t_supply": 50.0,
+            "t_target": 60.0,
+            "price": 5.0,
+            "emission_factor": 0.0,
+        }
+    )
+    data["options"] = {"ENV_TEMPERATURE": 5.0, "COSTING_CARBON_PRICE": 100.0}
+
+    target = PinchProblem(data).target.direct_heat_integration()
+
+    (raised,) = [u for u in target.cold_utilities if u.name == "HW"]
+    cooled = sum(float(u.heat_flow.to("kW").value) for u in target.cold_utilities)
+    at_price = sum(
+        float(u.utility_cost[0])
+        for u in [*target.hot_utilities, *target.cold_utilities]
+    )
+    assert float(raised.heat_flow.to("kW").value) > 0.0
+    assert target.utility_cost - at_price == pytest.approx(50.0 * cooled / 1000.0)
+
+
 def test_a_direct_targets_utility_cost_prices_its_carbon():
     # HU draws 750 kW at 0.2 kg/kWh: at 100 $/t its carbon is 20 $/MWh,
     # 15 $/h more.
