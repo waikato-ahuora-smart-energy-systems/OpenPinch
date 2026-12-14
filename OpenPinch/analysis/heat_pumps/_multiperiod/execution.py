@@ -14,6 +14,7 @@ from ..common.bundles import (
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
 )
+from ..common.preprocessing import refuse_unpriced_objective
 from ..optimisation_adapter import (
     _alternative_designs,
     evaluate_hpr_candidate,
@@ -114,6 +115,7 @@ def get_multiperiod_hpr_targets(
     )
     if args.simulation_backend == "tespy":
         preflight_tespy_hpr_targeting(args)
+    refuse_unpriced_objective(selected_case.args)
     if (
         getattr(selected_case.args, "objective", "auto") == "operating_cost"
         and args.hpr_type not in _CARNOT_CYCLES

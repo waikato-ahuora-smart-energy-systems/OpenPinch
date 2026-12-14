@@ -577,6 +577,41 @@ def test_shared_vector_tespy_rejects_before_optimizer_setup(monkeypatch) -> None
         )
 
 
+def test_a_shared_carnot_design_refuses_total_annualised_cost_for_now(
+    monkeypatch,
+) -> None:
+    # A Carnot cycle has no capital to price until row 3 of the 2026-12-14
+    # plan, so it refuses before the optimiser setup.
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+                objective="total_annualised_cost",
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "get_multiperiod_hpr_optimisation_setup",
+        lambda *_args, **_kwargs: pytest.fail("optimizer setup must not start"),
+    )
+
+    with pytest.raises(NotImplementedError, match="HPR_OBJECTIVE"):
+        hp_execution.get_multiperiod_hpr_targets(
+            period_cases=[case],
+            selected_period_id="p0",
+            selected_period_idx=0,
+        )
+
+
 def test_a_shared_vapour_design_refuses_its_operating_cost_for_now(
     monkeypatch,
 ) -> None:
