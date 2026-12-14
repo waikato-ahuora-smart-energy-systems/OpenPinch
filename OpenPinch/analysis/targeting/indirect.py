@@ -17,6 +17,7 @@ from ...domain.problem_table import ProblemTable
 from ...domain.problem_table_types import ProblemTableUpdateKwargs
 from ...domain.stream_collection import StreamCollection
 from ...domain.targets import IndirectIntegrationTarget, SubzoneAggregateTarget
+from ...domain.value import Value
 from ...domain.zone import Zone
 from ..numerics import get_period_index
 from .cascade import get_process_heat_cascade
@@ -47,6 +48,7 @@ def compute_subzone_aggregate_target(
     idx, sid = get_period_index(period_ids=zone.period_ids, args=args)
     hot_utility_target = cold_utility_target = heat_recovery_target = 0.0
     utility_cost = 0.0
+    utility_emissions = 0.0
 
     hot_totals = [0.0] * len(zone.hot_utilities)
     cold_totals = [0.0] * len(zone.cold_utilities)
@@ -58,6 +60,9 @@ def compute_subzone_aggregate_target(
         cold_utility_target += t.cold_utility_target
         heat_recovery_target += t.heat_recovery_target
         utility_cost += t.utility_cost
+        emitted = getattr(t, "utility_emissions", None)
+        if emitted is not None:
+            utility_emissions += float(emitted.to("t/y").value)
         for j in range(len(hot_totals)):
             hot_totals[j] += float(t.hot_utilities[j].heat_flow[idx])
         for j in range(len(cold_totals)):
@@ -91,6 +96,7 @@ def compute_subzone_aggregate_target(
             else 1.0
         ),
         "utility_cost": utility_cost,
+        "utility_emissions": Value(utility_emissions, "t/y"),
         "period_id": sid,
         "period_idx": idx,
     }

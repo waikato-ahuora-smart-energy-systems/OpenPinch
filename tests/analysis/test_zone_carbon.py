@@ -215,6 +215,30 @@ def test_a_total_site_target_reports_its_utilities_emissions():
     assert reported == pytest.approx(drawn * 0.1 * 8300.0 / 1000.0)
 
 
+def test_a_subzone_aggregate_sums_its_childrens_emissions():
+    # Every utility at 0.1 kg/kWh: the children's emissions are the duty
+    # the aggregate holds at 0.1 kg/kWh over 8300 h.
+    from OpenPinch.domain.enums import TargetType
+
+    with open("OpenPinch/tutorials/sample_cases/zonal_site.json") as handle:
+        data = json.load(handle)
+    for utility in data["utilities"]:
+        utility["emission_factor"] = 0.1
+    problem = PinchProblem(data)
+    problem.target.total_site_heat_integration()
+    zone = problem._require_prepared_root_zone()
+
+    aggregate = zone.targets[TargetType.SA.value]
+    drawn = sum(
+        float(u.heat_flow.to("kW").value)
+        for u in [*aggregate.hot_utilities, *aggregate.cold_utilities]
+    )
+    emissions = aggregate.utility_emissions
+    reported = None if emissions is None else emissions.to("t/y").value
+    assert drawn > 0.0
+    assert reported == pytest.approx(drawn * 0.1 * 8300.0 / 1000.0)
+
+
 def test_a_heat_pump_targets_residual_utility_cost_prices_its_carbon():
     # The cooling utility alone emits, so the heat pump's own prices, and so
     # its design, do not change; its residual cooling costs 10 $/MWh more.
