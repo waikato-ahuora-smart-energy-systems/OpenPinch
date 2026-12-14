@@ -42,3 +42,24 @@ def test_payback_is_the_machines_capital_over_the_networks_saving():
     )
 
     assert value == pytest.approx(4.0)
+
+
+@pytest.mark.parametrize(
+    ("refrigeration", "duty"), [(False, 500.0), (True, 350.0)]
+)
+def test_operating_cost_is_the_networks_over_the_heat_pumps_duty(
+    refrigeration, duty
+):
+    # A heat pump's duty is its condenser's; a refrigerator's, its
+    # evaporator's.
+    network = HeatExchangerNetwork(utility_cost=300_000.0, total_annual_cost=500_000.0)
+
+    value = network_objective(
+        "operating_cost",
+        network,
+        _record(),
+        baseline_operating=400_000.0,
+        refrigeration=refrigeration,
+    )
+
+    assert value == pytest.approx(300_000.0 / duty)

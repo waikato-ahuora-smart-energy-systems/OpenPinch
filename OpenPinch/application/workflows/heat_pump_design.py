@@ -731,14 +731,20 @@ def network_objective(
     record,
     *,
     baseline_operating: float,
+    refrigeration: bool = False,
 ) -> float:
     """A heat pump network's value on ``objective`` (Q2 of the adoption
     work plan): under "payback" the machine's record capital over the
     network's annual saving on its operating cost (``utility_cost``, the
     machine's electricity included) against ``baseline_operating``, the
-    network without a heat pump."""
-    saving = float(baseline_operating) - float(network.utility_cost)
-    return float(record.capital_cost) / saving
+    network without a heat pump; under "operating_cost" that operating cost
+    over the machine's duty (its condenser's, a refrigerator's
+    evaporator's)."""
+    operating = float(network.utility_cost)
+    if objective == "operating_cost":
+        duty = record.evaporator_duty if refrigeration else record.condenser_duty
+        return operating / float(duty)
+    return float(record.capital_cost) / (float(baseline_operating) - operating)
 
 
 def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = None):
