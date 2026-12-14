@@ -477,6 +477,70 @@ def test_a_shared_payback_is_its_installed_capital_over_its_years_saving(
     assert float(result.obj) == pytest.approx(capital / (0.5 * 9000 + 0.5 * 6000))
 
 
+def test_a_payback_year_with_a_period_that_cannot_run_is_no_heat_pump(monkeypatch):
+    # Under payback every period serves its fixed load; a machine one period
+    # cannot run leaves that load unserved. Its year was scored on its saving
+    # alone, so a resized trial abandoning a period could win (Codex review
+    # of #765); it scores infinity instead.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+    from OpenPinch.domain.value import Value
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    capital = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_OBJECTIVE="payback",
+        HPR_SIZE_SEARCH_EVALUATIONS=0,
+    )
+
+    def period(duty, operating):
+        return HPRBackendResult(
+            obj=1.0,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_operating_cost=Value(operating, "$/y"),
+            hpr_annualized_capital_cost=Value(capital / 10, "$/y"),
+            hpr_machine_capital_costs=(capital,),
+            hpr_machine_annualized_capital_costs=(capital / 10,),
+        )
+
+    def operate(_machines, **kwargs):
+        if kwargs["args"].Q_hpr_target == 100.0:
+            return period(100.0, 1000.0)
+        return HPRBackendResult.failure(reason="does not fit")
+
+    monkeypatch.setattr(
+        dao, "no_heat_pump_operating_cost", lambda _args: Value(10000.0, "$/y")
+    )
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target, 1000.0),
+        ),
+    )
+    monkeypatch.setattr(dao, "operate_installed_machine", operate)
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: period(0.0, 10000.0))
+
+    result = dao.design_and_operate(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
 def test_an_idle_payback_period_is_priced_on_its_costs_with_its_load_fixed():
     # A machine off saves nothing, which payback scores as no target: an idle
     # period is priced on its costs instead, its load still fixed, so the

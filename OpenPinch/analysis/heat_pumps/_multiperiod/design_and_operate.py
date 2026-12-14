@@ -126,9 +126,19 @@ def design_and_operate(
             objective = _per_kw_year(outputs.values(), weights, duties)
             weighted = weighted.with_updates(obj=objective)
         elif payback:
-            # The installed machine's capital over the year's saving.
-            objective = _payback_year(
-                weighted, outputs.values(), weights, baselines, args.idle_period_weight
+            # The installed machine's capital over the year's saving; a period
+            # that cannot run it leaves its fixed load unserved, so the year
+            # does not pay back (Codex review of #765).
+            objective = (
+                _payback_year(
+                    weighted,
+                    outputs.values(),
+                    weights,
+                    baselines,
+                    args.idle_period_weight,
+                )
+                if all(operation.success for operation in operated)
+                else float("inf")
             )
             weighted = weighted.with_updates(obj=objective)
         else:
