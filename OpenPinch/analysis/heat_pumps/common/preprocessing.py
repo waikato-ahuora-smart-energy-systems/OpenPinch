@@ -237,6 +237,7 @@ _OBJECTIVE_UNITS = {
     "operating_cost": "kW/kW",
     "total_annualised_cost": "$/y",
     "least_work": "kW/kW",
+    "payback": "y",
 }
 
 
@@ -258,9 +259,12 @@ def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
     asked to price capital its cycle family's installed machine has none of
     (a Carnot machine is sized level by level, with no components)."""
     objective = getattr(args, "objective", "auto")
-    if objective == "total_annualised_cost" and args.hpr_type in _UNPRICED_CYCLES:
+    if (
+        objective in ("total_annualised_cost", "payback")
+        and args.hpr_type in _UNPRICED_CYCLES
+    ):
         raise NotImplementedError(
-            f"HPR_OBJECTIVE 'total_annualised_cost' needs a capital cost, which "
+            f"HPR_OBJECTIVE '{objective}' needs a capital cost, which "
             f"a shared multi-period design of {args.hpr_type} does not price "
             "yet; use 'auto' or 'operating_cost', or target one period."
         )

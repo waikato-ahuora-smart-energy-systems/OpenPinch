@@ -172,9 +172,9 @@ class MultiPeriodHPRTargetInputs(BaseModel):
 def fixes_heating_load(args: Any) -> bool:
     """Whether a heat pump must serve its whole targeted heating:
     ``HPR_ENFORCE_HEATING_DUTY``, or an objective that fixes the load
-    ("least_work", decided 2026-12-14)."""
+    ("least_work" and "payback", decided 2026-12-14)."""
     return bool(getattr(args, "enforce_heating_duty", False)) or (
-        getattr(args, "objective", "auto") == "least_work"
+        getattr(args, "objective", "auto") in ("least_work", "payback")
     )
 
 

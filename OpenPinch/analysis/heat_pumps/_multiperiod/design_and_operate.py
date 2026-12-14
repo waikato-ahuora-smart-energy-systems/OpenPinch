@@ -23,6 +23,7 @@ from ..common.bundles import (
     MultiPeriodHPRTargetInputs,
 )
 from ..common.capital import MachineComponents, installed_capital, installed_machine
+from ..common.shared import no_heat_pump_operating_cost
 from ..optimisation_adapter import (
     aggregate_hpr_period_results,
     evaluate_hpr_candidate,
@@ -88,6 +89,14 @@ def design_and_operate(
     # periods' targeted duties and leaves capital out.
     per_kw = getattr(cases[0].args, "objective", "auto") in _PER_KW_OBJECTIVES
     duties = [float(case.args.Q_hpr_target) for case in cases]
+    # Payback: each period's operating cost with no heat pump, which its
+    # saving is measured against.
+    payback = getattr(cases[0].args, "objective", "auto") == "payback"
+    baselines = [
+        float(no_heat_pump_operating_cost(case.args).to("$/y").value)
+        for case in cases
+        if payback
+    ]
 
     def year(machines, trial: bool = False):
         """Every period run on ``machines`` or idle where none fits, and the
@@ -115,6 +124,22 @@ def design_and_operate(
             # Ranked as a Carnot year is: the year's cost over its targeted
             # duty, with no capital; the installed capital is still reported.
             objective = _per_kw_year(outputs.values(), weights, duties)
+            weighted = weighted.with_updates(obj=objective)
+        elif payback:
+            # The installed machine's capital over the year's saving; a period
+            # that cannot run it leaves its fixed load unserved, so the year
+            # does not pay back (Codex review of #765).
+            objective = (
+                _payback_year(
+                    weighted,
+                    outputs.values(),
+                    weights,
+                    baselines,
+                    args.idle_period_weight,
+                )
+                if all(operation.success for operation in operated)
+                else float("inf")
+            )
             weighted = weighted.with_updates(obj=objective)
         else:
             objective = priced
@@ -163,6 +188,9 @@ def design_and_operate(
     if per_kw:
         # On the year's own basis: its cost over its targeted duty.
         without = _per_kw_year(idle.values(), weights, duties)
+    elif payback:
+        # No machine never pays back; a year with no saving is infinite.
+        without = float("inf")
     if objective >= without:
         # The year costs no less with the machine than without one.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
@@ -217,6 +245,27 @@ def _within_budget(
         else:
             high = middle
     return _scaled(machines, [low] * count)
+
+
+def _payback_year(
+    weighted: HPRBackendResult,
+    results,
+    weights: np.ndarray,
+    baselines: Sequence[float],
+    idle_weight: float,
+) -> float:
+    """The simple payback of a shared machine, in years: its installed
+    capital (``weighted``) over the year's saving, each period's saving on
+    its operating cost with no heat pump at its weight (periods with no load
+    save nothing); infinite when the year saves nothing."""
+    weights = np.asarray(weights, dtype=float)
+    savings = np.asarray(baselines, dtype=float) - np.asarray(
+        [float(result.hpr_operating_cost.to("$/y").value) for result in results]
+    )
+    saving = float(np.sum(weights * savings) / (np.sum(weights) + float(idle_weight)))
+    if saving <= 0.0:
+        return float("inf")
+    return float(weighted.hpr_capital_cost.to("$").value) / saving
 
 
 def _per_kw_year(results, weights: np.ndarray, duties: Sequence[float]) -> float:
@@ -328,7 +377,13 @@ def _or_idle(
 
 def _idle(f_obj, off: np.ndarray, args: HeatPumpTargetInputs) -> HPRBackendResult:
     """A period with the machine off (the cycle at ``off``, which carries no
-    duty), priced as an idle period on its utilities."""
+    duty), priced as an idle period on its utilities. Under payback, which
+    scores a machine that saves nothing as no target, it is priced on its
+    costs with its load still fixed."""
+    if getattr(args, "objective", "auto") == "payback":
+        args = args.model_copy(
+            update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
+        )
     idle = evaluate_hpr_candidate(
         objective=f_obj,
         point=off,

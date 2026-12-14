@@ -125,6 +125,14 @@ its reported objective is the work per kW of the target, one over the COP
 across the whole target. Carnot targets hold to ``HPR_ENFORCE_HEATING_DUTY``
 as vapour compression ones do.
 
+``"payback"`` ranks designs on their simple payback in years: the heat
+pump's installed capital over its annual saving, the operating cost with no
+heat pump (the process's utilities on the same cascades, priced as a
+design's are) less the design's. It fixes the load as ``"least_work"`` does,
+prices its penalty in years at ``COSTING_SERVICE_LIFE``, and a design that
+saves nothing is not a target. A shared multi-period vapour compression
+design's payback is its installed capital over the year's weighted saving.
+
 ``HPR_CAPITAL_BUDGET`` caps a heat pump's installed capital, in $, whatever
 the objective: capital over it is a feasibility penalty, its relative excess
 counted as a duty violation of the same share of the target, and a final

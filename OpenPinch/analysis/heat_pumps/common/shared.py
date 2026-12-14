@@ -56,6 +56,7 @@ from .air import (
     utility_bands as _utility_bands,
 )
 from .bundles import (
+    ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HPRBackendResult,
     HPRParsedState,
@@ -325,6 +326,39 @@ def heating_allowance(args: HeatPumpTargetInputs) -> float:
     return allowance
 
 
+def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
+    """The operating cost ($/y) of the process with no heat pump: its heating
+    and cooling on the same cascades the designs are evaluated on, with no
+    machine streams, priced as a design's operating cost is. Payback's saving
+    is measured against it."""
+    cond = _cascade_air_duties(
+        StreamCollection(),
+        args.bckgrd_cold_streams,
+        args,
+        _process_air_source_temperature(args),
+        _ambient_sink_temperature(args),
+        T_background=args.T_cold,
+    )
+    evap = _cascade_air_duties(
+        args.bckgrd_hot_streams,
+        StreamCollection(),
+        args,
+        _ambient_source_temperature(args),
+        _process_air_sink_temperature(args),
+        _cooling_water_sink_temperature(args),
+        T_background=args.T_hot,
+    )
+    return calc_simulated_hpr_annualized_costs(
+        work=0.0,
+        Q_ext_heat=cond.Q_ext_top,
+        Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+        Q_refrigeration=evap.Q_ext_bottom,
+        machine_capital=[],
+        penalty_weight=0.0,
+        args=args,
+    ).hpr_operating_cost
+
+
 def _air_to_air(cond: CascadeWithAir, evap: CascadeWithAir) -> float:
     """Heat a machine draws from air and rejects to air.
 
@@ -474,7 +508,7 @@ def evaluate_carnot_hpr_result(
     # and air exchangers on area. The search then builds the streams too.
     machine = None
     if "Carnot" in str(getattr(args, "hpr_type", "")) and (
-        getattr(args, "objective", "auto") == "total_annualised_cost"
+        getattr(args, "objective", "auto") in ("total_annualised_cost", "payback")
         or getattr(args, "capital_budget", None) is not None
     ):
         if hpr_streams is None:
@@ -573,31 +607,46 @@ def evaluate_carnot_hpr_result(
     )
     if machine is None:
         return result
+    penalty_weight = _cycle_penalty(
+        args=args,
+        cycle_penalty_terms=[
+            *cycle_terms,
+            # A refrigerator's default refrigeration beyond what the
+            # untargeted rest needs on its own is cooling it leaves
+            # unserved, as under the operating cost.
+            0.0
+            if getattr(args, "is_heat_pumping", True)
+            else max(Q_ext_cold - refrigeration_allowance(args), 0.0),
+        ],
+    )
     costs = calc_simulated_hpr_annualized_costs(
         work=float(w_net),
         Q_ext_heat=Q_ext_heat,
         Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
         Q_refrigeration=Q_ext_cold,
         machine_capital=[installed_capital(machine)],
-        penalty_weight=_cycle_penalty(
-            args=args,
-            cycle_penalty_terms=[
-                *cycle_terms,
-                # A refrigerator's default refrigeration beyond what the
-                # untargeted rest needs on its own is cooling it leaves
-                # unserved, as under the operating cost.
-                0.0
-                if getattr(args, "is_heat_pumping", True)
-                else max(Q_ext_cold - refrigeration_allowance(args), 0.0),
-            ],
-        ),
+        penalty_weight=penalty_weight,
         args=args,
     )
-    if getattr(args, "objective", "auto") == "total_annualised_cost":
+    objective = getattr(args, "objective", "auto")
+    if objective == "total_annualised_cost":
         penalty_cost = float(costs.feasibility_penalty.to("$/y").value)
         result = result.with_updates(
             obj=float(costs.hpr_total_annualized_cost.to("$/y").value) + penalty_cost,
             feasibility_penalty=penalty_cost,
+        )
+    elif objective == "payback":
+        # Simple payback in years, as for vapour compression.
+        saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
+            costs.hpr_operating_cost.to("$/y").value
+        )
+        if saving <= 0.0:
+            # It never pays back: no heat pump target (decided 2026-12-14).
+            return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        penalty_years = float(penalty_weight) * float(args.serv_life)
+        result = result.with_updates(
+            obj=float(costs.hpr_capital_cost.to("$").value) / saving + penalty_years,
+            feasibility_penalty=penalty_years,
         )
     return result.with_updates(
         hpr_operating_cost=costs.hpr_operating_cost,
@@ -760,6 +809,18 @@ def evaluate_vapour_hpr_result(
             penalty_terms=all_penalty_terms,
         )
         obj = (float(work) + penalty) / float(args.Q_hpr_target)
+    elif getattr(args, "objective", "auto") == "payback":
+        # Simple payback in years: installed capital over the annual saving
+        # on the operating cost with no heat pump; the penalty in years at the
+        # service life.
+        saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
+            cost_accounting.hpr_operating_cost.to("$/y").value
+        )
+        if saving <= 0.0:
+            # It never pays back: no heat pump target (decided 2026-12-14).
+            return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        penalty = float(penalty_weight) * float(args.serv_life)
+        obj = float(cost_accounting.hpr_capital_cost.to("$").value) / saving + penalty
 
     debug_figure = None
     if debug and artifact_mode is HPREvaluationMode.FINAL:
