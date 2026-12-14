@@ -46,3 +46,20 @@ def test_cooling_water_is_priced_with_its_carbon_against_electricity():
     )
 
     assert args.cooling_water_to_power_ratio == pytest.approx(7.5 / 120.0)
+
+
+def test_default_refrigeration_is_priced_with_its_own_carbon():
+    # Its electricity per kW removed, at 100 $/MWh, plus 50 x 0.3 $/MWh, over
+    # electricity's 120 $/MWh.
+    base = _target_inputs({}).refrigeration_to_power_ratio
+    args = _target_inputs(
+        {
+            "COSTING_CARBON_PRICE": 50.0,
+            "COSTING_ELE_EMISSION_FACTOR": 0.4,
+            "COSTING_HPR_REFRIGERATION_EMISSION_FACTOR": 0.3,
+        }
+    )
+
+    assert args.refrigeration_to_power_ratio == pytest.approx(
+        (base * 100.0 + 50.0 * 0.3) / 120.0
+    )

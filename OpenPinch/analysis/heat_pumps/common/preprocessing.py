@@ -183,9 +183,10 @@ def _configured_fields(
             costing.hpr_cooling_water_emission_factor,
             costing,
         ),
-        refrigeration_to_power_ratio=default_refrigeration_to_power_ratio(
-            T_min=T_min,
-            costing=costing,
+        refrigeration_to_power_ratio=_with_carbon(
+            default_refrigeration_to_power_ratio(T_min=T_min, costing=costing),
+            costing.hpr_refrigeration_emission_factor,
+            costing,
         ),
         T_cooling_water=costing.hpr_cooling_water_temperature,
         dt_cooling_water=costing.hpr_cooling_water_dt_min,
