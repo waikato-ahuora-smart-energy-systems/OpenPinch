@@ -49,7 +49,8 @@ def heat_pump_machine(
     at without its process and air exchangers instead
     (``hpr_machine_internal_capital_costs``: compressors, motors, cascade
     exchangers and IHXs): its condensers and evaporators are the
-    network's exchangers, priced there.
+    network's exchangers, priced there. So does a Carnot machine whose
+    target priced it (its motor).
 
     With ``period_weights`` (by period id) and a shared design's
     ``period_outputs``, the duties are the largest of any period, the work
@@ -96,9 +97,11 @@ def heat_pump_machine(
             max(float(costs[n]) for costs in each if n < len(costs))
             for n in range(max(map(len, each)))
         )
+    # A priced Carnot machine (under "total_annualised_cost", "payback" or a
+    # budget) costs its motor too; one unpriced, its capacity at $/kW.
     capital = (
         sum(float(c) for c in internal)
-        if cycle == "vapour_compression"
+        if cycle == "vapour_compression" or internal
         else float(cost_per_kw) * capacity
     )
     return NetworkHeatPump(

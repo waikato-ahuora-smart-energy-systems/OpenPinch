@@ -129,6 +129,17 @@ Heat pumps and refrigeration
   areas with its levels' summed duty. ``"auto"`` and ``"operating_cost"``
   are unchanged; with a budget their year stays per kW, and the installed
   capital is reported.
+- A heat pump on a heat exchanger network (HEN and site design) is now
+  recorded at its target's own machine capital where the target prices
+  one: its compressors, motors and internal exchangers, without the
+  condenser and evaporator, which the network prices as its exchangers.
+  It used to be ``heat_pump_cost`` per kW of condenser capacity whatever
+  the cycle. A shared design installs each machine at the largest capital
+  any period needs. A Carnot target prices its machine (its motor) only
+  under ``"total_annualised_cost"``, ``"payback"`` or a budget; under
+  ``"auto"`` and ``"operating_cost"`` it keeps ``heat_pump_cost`` per kW.
+  A retrofit's Carnot machine follows the same rule. Vapour compression
+  network designs and their costs change.
 - A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
   meet says why. Its message names the most any design served ("the most
   served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that

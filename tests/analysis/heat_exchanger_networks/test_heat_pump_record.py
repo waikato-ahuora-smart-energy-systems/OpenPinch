@@ -64,3 +64,18 @@ def test_a_target_is_priced_at_its_work_and_its_condenser_capacity():
     # 200 $/kW of 750 kW, at a capital recovery factor of 0.09439.
     assert record.capital_cost == pytest.approx(150_000.0)
     assert record.annual_capital_cost == pytest.approx(14_158.9, abs=0.1)
+
+
+def test_a_priced_target_is_recorded_at_its_own_machine_capital():
+    # Decision 3 of 2026-12-15: a target that prices its machine is recorded
+    # at that capital, its compressors, motors and internal exchangers
+    # without its process and air exchangers, which the network prices; not
+    # at the flat $/kW of condenser capacity (gap 6).
+    target = _target()
+    target.hpr_details = SimpleNamespace(
+        hpr_machine_internal_capital_costs=(40_000.0, 15_000.0)
+    )
+
+    record = heat_pump_record(target, machine="HP", costing=COSTING, cost_per_kw=200.0)
+
+    assert record.capital_cost == pytest.approx(55_000.0)

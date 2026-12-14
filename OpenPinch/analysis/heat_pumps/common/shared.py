@@ -690,6 +690,11 @@ def evaluate_carnot_hpr_result(
             costs.hpr_machine_annualized_capital_costs
         ),
         hpr_machine_components=(machine,),
+        # Without its process and air exchangers, which a network prices:
+        # the motor alone.
+        hpr_machine_internal_capital_costs=(
+            installed_capital(MachineComponents(compressors=machine.compressors)),
+        ),
         hpr_hot_utility_annualized_capital_cost=(
             costs.hpr_hot_utility_annualized_capital_cost
         ),

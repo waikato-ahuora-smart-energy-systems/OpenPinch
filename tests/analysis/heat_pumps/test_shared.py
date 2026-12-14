@@ -950,6 +950,44 @@ def test_a_carnot_target_prices_its_motor_and_exchangers_when_asked():
     )
 
 
+def test_a_priced_carnot_target_reports_its_motor_as_its_internal_capital():
+    # A network records a priced machine at its capital without its process
+    # and air exchangers, which the network prices (decision 3 of
+    # 2026-12-15): for a Carnot machine, its motor alone.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+        installed_capital,
+    )
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="total_annualised_cost",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    motor = MachineComponents(
+        compressors=(CompressorDuty(fluid="R134a", volume_flow=0.0, shaft_power=10.0),)
+    )
+    assert result.hpr_machine_internal_capital_costs == pytest.approx(
+        (installed_capital(motor),)
+    )
+
+
 def test_a_capital_priced_carnot_refrigerator_is_penalised_for_unserved_cold():
     # A refrigerator must serve its targeted coldest cooling under every
     # objective: here 157 of 160 kW is left to default refrigeration.
