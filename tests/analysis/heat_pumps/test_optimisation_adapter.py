@@ -1128,6 +1128,19 @@ def test_a_capital_priced_carnot_target_reports_its_cost_less_its_penalty():
     assert adapter.reported_objective(design, args).obj == pytest.approx(900.0)
 
 
+def test_a_least_work_vapour_design_holds_its_penalty_per_unit_of_duty():
+    # "least_work" is a ratio over the targeted duty with its penalty in
+    # power: 1e-4 kW over 200 kW is 5e-7 of a unit objective, inside 1e-6.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="least_work",
+        Q_hpr_target=200.0,
+    )
+    design = _result(1.0).with_updates(feasibility_penalty=1e-4)
+
+    assert adapter.reject_penalised_design(design, args).success
+
+
 def test_an_operating_cost_vapour_design_holds_its_penalty_per_unit_of_duty():
     # HPR_OBJECTIVE "operating_cost" is a ratio over the targeted duty with
     # the penalty in power: 1e-4 kW over 200 kW is 5e-7 of a unit
