@@ -732,6 +732,7 @@ def _create_utilities_list(
                 config=config,
                 dt_cont_multiplier=dt_cont_multiplier,
                 maximum_heat_flow=maximum_heat_flow,
+                emission_factor=_emission_factor(selected, config),
             )
         else:
             created = Stream(
