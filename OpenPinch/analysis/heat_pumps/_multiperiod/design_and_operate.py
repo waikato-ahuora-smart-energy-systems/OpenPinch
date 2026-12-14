@@ -74,7 +74,10 @@ def design_and_operate(
     ]
     if not sized:
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    peak = tuple(installed_machine(periods) for periods in zip(*sized))
+    peak = _within_budget(
+        tuple(installed_machine(periods) for periods in zip(*sized)),
+        getattr(cases[0].args, "capital_budget", None),
+    )
     points = [point for point, _ in alone]
     off = [
         _off_point(point, bnds, case.args, idle_point)
@@ -185,6 +188,27 @@ def design_and_operate(
             for result in [*(result for _, result in alone), *operated]
         ),
     )
+
+
+def _within_budget(
+    machines: tuple[MachineComponents, ...], budget: float | None
+) -> tuple[MachineComponents, ...]:
+    """``machines``, every size scaled down alike until their installed
+    capital is within ``budget`` (HPR_CAPITAL_BUDGET, $); as they are when
+    already within it or with no budget."""
+    if budget is None or sum(installed_capital(m) for m in machines) <= budget:
+        return machines
+    count = _size_count(machines)
+    low, high = 0.0, 1.0
+    # Capital rises with every size, so bisect on one factor for them all.
+    for _ in range(60):
+        middle = 0.5 * (low + high)
+        scaled = _scaled(machines, [middle] * count)
+        if sum(installed_capital(m) for m in scaled) <= budget:
+            low = middle
+        else:
+            high = middle
+    return _scaled(machines, [low] * count)
 
 
 def _per_kw_year(results, weights: np.ndarray, duties: Sequence[float]) -> float:
