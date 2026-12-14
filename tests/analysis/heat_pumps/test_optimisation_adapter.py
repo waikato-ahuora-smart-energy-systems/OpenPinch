@@ -1114,6 +1114,20 @@ def test_a_carnot_refrigerator_short_of_its_duty_is_still_a_target():
     assert result.obj == pytest.approx(0.5)
 
 
+def test_a_capital_priced_carnot_target_reports_its_cost_less_its_penalty():
+    # Under "total_annualised_cost" a Carnot objective and its penalty are
+    # both in $/y, so the reported cost drops the penalty itself, not the
+    # penalty per kW of the target.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="total_annualised_cost",
+        Q_hpr_target=200.0,
+    )
+    design = _result(1000.0).with_updates(feasibility_penalty=100.0)
+
+    assert adapter.reported_objective(design, args).obj == pytest.approx(900.0)
+
+
 def test_an_operating_cost_vapour_design_holds_its_penalty_per_unit_of_duty():
     # HPR_OBJECTIVE "operating_cost" is a ratio over the targeted duty with
     # the penalty in power: 1e-4 kW over 200 kW is 5e-7 of a unit
