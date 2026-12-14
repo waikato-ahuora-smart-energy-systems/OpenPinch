@@ -456,10 +456,11 @@ def _priced_args(duty, options):
     )
 
 
-def _two_period_priced_year(monkeypatch, options):
+def _two_period_priced_year(monkeypatch, options, per_kw=None):
     """A shared Carnot design over a 100 kW and a 10 kW period, equally
     weighted, each period's own design and operation priced
-    (``_PRICED_PERIODS``), with no size search."""
+    (``_PRICED_PERIODS``), with no size search. ``per_kw`` gives, by duty,
+    a per-kW objective's (operated, idle) values."""
     import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
     import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
     from OpenPinch.analysis.heat_pumps.common.bundles import (
@@ -471,20 +472,19 @@ def _two_period_priced_year(monkeypatch, options):
         return _priced_args(duty, options)
 
     def own(duty):
-        return _costed(duty, operating=_PRICED_PERIODS[duty][2], components=True)
+        result = _costed(duty, operating=_PRICED_PERIODS[duty][2], components=True)
+        return result if per_kw is None else result.with_updates(obj=per_kw[duty][0])
+
+    def off(duty):
+        result = _costed(0.0, operating=_PRICED_PERIODS[duty][3])
+        return result if per_kw is None else result.with_updates(obj=per_kw[duty][1])
 
     monkeypatch.setattr(
         dao,
         "_solve_alone",
         lambda _f, _x0, _b, args: (np.array([1.0]), own(args.Q_hpr_target)),
     )
-    monkeypatch.setattr(
-        dao,
-        "_idle",
-        lambda _f, _off, args: _costed(
-            0.0, operating=_PRICED_PERIODS[args.Q_hpr_target][3]
-        ),
-    )
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, args: off(args.Q_hpr_target))
     monkeypatch.setattr(
         carnot,
         "operate_installed_carnot",
@@ -602,3 +602,16 @@ def test_the_size_search_keeps_a_shared_carnot_machine_within_its_budget(
     )
 
     assert float(result.weighted_output.hpr_capital_cost.to("$").value) <= budget
+
+
+def test_a_budget_on_a_per_kw_carnot_year_keeps_the_year_per_kw(monkeypatch):
+    # Under "auto" (operating cost) a budget prices the machine only to hold
+    # it; each period then carries a cost breakdown too, but the year is still
+    # its cost over its targeted duty, not its $/y.
+    result = _two_period_priced_year(
+        monkeypatch,
+        {"HPR_CAPITAL_BUDGET": 2.0 * _installed_capital()},
+        per_kw={100.0: (0.2, 1.0), 10.0: (0.8, 1.0)},
+    )
+
+    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)

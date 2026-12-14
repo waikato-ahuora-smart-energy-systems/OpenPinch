@@ -327,6 +327,7 @@ def design_and_operate_carnot(
         _off_point,
         _own_first,
         _payback_year,
+        _per_kw_year,
         _priced_on,
         _solve_alone,
         _starts,
@@ -397,6 +398,12 @@ def design_and_operate_carnot(
             weighted, objective = _priced_on(
                 (machine.components,), weighted, objective, own
             )
+        elif machine.components is not None:
+            # Priced only to hold a budget: the installed capital is
+            # reported, and the year stays its cost over its targeted duty.
+            weighted, _ = _priced_on((machine.components,), weighted, objective, own)
+            objective = _per_kw_year(outputs.values(), weights, duties)
+            weighted = weighted.with_updates(obj=objective)
         if payback:
             # The installed capital over the year's saving; a period that
             # cannot run the machine leaves its fixed load unserved, so the
