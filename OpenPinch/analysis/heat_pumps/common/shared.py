@@ -552,6 +552,12 @@ def evaluate_carnot_hpr_result(
                 cond.Q_ext_bottom,
                 evap.Q_ext_top,
                 _air_to_air(cond, evap),
+                # A refrigerator's default refrigeration beyond what the
+                # untargeted rest needs on its own is cooling it leaves
+                # unserved, as under the operating cost.
+                0.0
+                if getattr(args, "is_heat_pumping", True)
+                else max(Q_ext_cold - refrigeration_allowance(args), 0.0),
             ],
         ),
         args=args,
