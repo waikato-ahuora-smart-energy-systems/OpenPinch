@@ -157,6 +157,38 @@ def test_a_target_takes_its_hot_utilitys_emission_factor_from_the_case(monkeypat
     assert seen == [pytest.approx(0.2)]
 
 
+def test_a_shared_design_takes_its_hot_utility_emission_factor_from_the_case(
+    monkeypatch,
+):
+    import json
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.heat_pumps import service
+
+    class Stop(Exception):
+        pass
+
+    seen = []
+
+    def capture(*, period_cases, **_kwargs):
+        seen.extend(case.solver_case.args.heat_emission_factor for case in period_cases)
+        raise Stop
+
+    monkeypatch.setattr(service, "get_multiperiod_hpr_targets", capture)
+    case = "OpenPinch/tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    with open(case) as handle:
+        data = json.load(handle)
+    for utility in data["utilities"]:
+        utility["emission_factor"] = 0.2
+
+    with pytest.raises(Stop):
+        PinchProblem(data).target.carnot_heat_pump(
+            period_id="base", options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}
+        )
+
+    assert seen and all(factor == pytest.approx(0.2) for factor in seen)
+
+
 def test_a_target_output_reports_its_emissions():
     from OpenPinch.analysis.heat_pumps import optimisation_adapter as adapter
     from OpenPinch.domain.stream_collection import StreamCollection
