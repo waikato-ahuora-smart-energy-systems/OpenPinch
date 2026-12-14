@@ -48,9 +48,14 @@ def heat_pump_record(
     """A heat pump target as the machine a network records.
 
     Electricity is the target's work at ``COSTING_HPR_ELE_PRICE`` over
-    ``COSTING_ANNUAL_OP_TIME``. Capital is ``cost_per_kw`` ($ per kW of
-    condenser capacity) for the compressor and its motor, annualised at
-    the capital recovery factor of ``COSTING_DISCOUNT_RATE`` and
+    ``COSTING_ANNUAL_OP_TIME``. Capital is the target's own machine capital
+    without its process and air exchangers
+    (``hpr_machine_internal_capital_costs``: compressors, motors, cascade
+    exchangers and IHXs; a Carnot machine's motor), each machine of a
+    shared design at the largest any period needs; a target that prices no
+    machine (Carnot under "auto" or "operating_cost") costs ``cost_per_kw``
+    ($ per kW of condenser capacity). It is annualised at the capital
+    recovery factor of ``COSTING_DISCOUNT_RATE`` and
     ``COSTING_SERVICE_LIFE``. The condenser and evaporator are exchangers
     of the network, priced there.
     """
@@ -59,9 +64,7 @@ def heat_pump_record(
     evaporator = _duty(target.hpr_cold_streams)
     cop = float(target.hpr_cop)
     details = getattr(target, "hpr_details", None)
-    internal = tuple(
-        getattr(details, "hpr_machine_internal_capital_costs", None) or ()
-    )
+    internal = tuple(getattr(details, "hpr_machine_internal_capital_costs", None) or ())
     outputs = getattr(details, "period_outputs", None)
     if period_weights and outputs:
         # A shared design over several periods: the target's own fields
