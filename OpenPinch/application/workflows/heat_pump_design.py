@@ -19,6 +19,7 @@ from ...analysis.heat_exchanger_networks.heat_pump_cost import (
 )
 from ...analysis.heat_exchanger_networks.reporting.ranking import (
     HEAT_PUMP_OBJECTIVE,
+    RANKED_AFTER_HEAT_PUMPS,
 )
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
@@ -785,6 +786,7 @@ def heat_pump_design_view(
 
     result = plain.result
     ranked = list(ranked_networks(result))
+    plain_count = len(ranked)
     # Under payback, operating cost or least work, a heat pump network ranks
     # on that value against the cheapest network to run without one.
     on_objective = objective in _NETWORK_OBJECTIVES
@@ -830,6 +832,22 @@ def heat_pump_design_view(
                     }
                 )
             )
+    if on_objective and len(ranked) > plain_count:
+        # A network without a heat pump has no value on the objective: it
+        # ranks after every heat pump network, on its own cost.
+        ranked[:plain_count] = [
+            outcome.model_copy(
+                update={
+                    "network": outcome.network.model_copy(
+                        update={
+                            "summary_metrics": dict(outcome.network.summary_metrics)
+                            | {RANKED_AFTER_HEAT_PUMPS: True}
+                        }
+                    )
+                }
+            )
+            for outcome in ranked[:plain_count]
+        ]
     if dropped:
         warnings.warn(
             f"{dropped} heat pump network(s) put more than {max_exchangers} "

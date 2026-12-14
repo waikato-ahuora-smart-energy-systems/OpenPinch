@@ -133,14 +133,16 @@ def _outcome(task_id, *, utility, total):
             return dataclasses.replace(self, **update)
 
     network = HeatExchangerNetwork(utility_cost=utility, total_annual_cost=total)
-    return Outcome(network=network, task=SimpleNamespace(task_id=task_id))
+    return Outcome(
+        network=network, task=SimpleNamespace(task_id=task_id), objective_value=total
+    )
 
 
-def _ranked_view(monkeypatch, objective, runs, **kwargs):
+def _ranked_view(monkeypatch, objective, runs, plain_total=450_000.0, **kwargs):
     """The view of a design without a heat pump (400,000 $/y to run, at a
-    total of 450,000) and ``runs``' heat pump networks, each a (record,
-    utility, total) before its machine, ranked on ``objective``; with
-    ranking and selection by the real ranking key."""
+    total of ``plain_total``) and ``runs``' heat pump networks, each a
+    (record, utility, total) before its machine, ranked on ``objective``;
+    with ranking and selection by the real ranking key."""
     from types import SimpleNamespace
 
     import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
@@ -161,7 +163,7 @@ def _ranked_view(monkeypatch, objective, runs, **kwargs):
     monkeypatch.setattr(design, "capped_heat_pump_streams", lambda case: set())
     plain = SimpleNamespace(
         result=SimpleNamespace(
-            ranked_networks=(_outcome("plain", utility=400_000.0, total=450_000.0),)
+            ranked_networks=(_outcome("plain", utility=400_000.0, total=plain_total),)
         )
     )
     pairs = [
@@ -197,3 +199,19 @@ def test_a_design_selects_the_heat_pump_network_that_pays_back_soonest(monkeypat
     )
 
     assert result.network.heat_pumps == (cheap,)
+
+
+def test_a_network_without_a_heat_pump_ranks_after_one_that_saves(monkeypatch):
+    # A site network's total can be negative where steam credits exceed
+    # purchases; its cost is not a work ratio, so it must not outrank the
+    # heat pump network that saves on least work (row 3, asked 2026-12-15).
+    machine = _record()
+
+    result = _ranked_view(
+        monkeypatch,
+        "least_work",
+        [(machine, 150_000.0, 400_000.0)],
+        plain_total=-10_000.0,
+    )
+
+    assert result.network.heat_pumps == (machine,)
