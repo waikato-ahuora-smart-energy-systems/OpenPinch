@@ -217,6 +217,49 @@ def test_a_ranked_heat_pump_network_names_its_objective_and_unit(
     )
 
 
+def _view_asked(monkeypatch, heat_pump, config_options=None):
+    """The keyword arguments a design with ``heat_pump`` hands its view, on
+    a problem whose stored configuration takes ``config_options``; no
+    network is designed."""
+    from types import SimpleNamespace
+
+    import OpenPinch.application.workflows.heat_pump_design as design
+    from OpenPinch.domain.configuration import Configuration
+
+    asked = {}
+    monkeypatch.setattr(design, "_require_heat_pump_stream_support", lambda p: None)
+    monkeypatch.setattr(
+        design,
+        "heat_pump_design_view",
+        lambda problem, plain, runs, **kwargs: asked.update(kwargs),
+    )
+    config = Configuration(options=config_options or {})
+    problem = SimpleNamespace(
+        design=SimpleNamespace(heat_exchanger_network=lambda **_kwargs: None),
+        _require_prepared_root_zone=lambda: SimpleNamespace(config=config),
+    )
+    design.design_with_heat_pump(
+        problem, heat_pump, cost_per_kw=200.0, multipliers=[], arguments={}
+    )
+    return asked
+
+
+def test_a_design_ranks_on_the_objective_and_budget_its_heat_pump_asks(monkeypatch):
+    asked = _view_asked(
+        monkeypatch,
+        {
+            "duty": "refrigeration",
+            "options": {"HPR_OBJECTIVE": "payback", "HPR_CAPITAL_BUDGET": 1e5},
+        },
+    )
+
+    assert (asked["objective"], asked["capital_budget"], asked["refrigeration"]) == (
+        "payback",
+        1e5,
+        True,
+    )
+
+
 def test_a_network_without_a_heat_pump_ranks_after_one_that_saves(monkeypatch):
     # A site network's total can be negative where steam credits exceed
     # purchases; its cost is not a work ratio, so it must not outrank the

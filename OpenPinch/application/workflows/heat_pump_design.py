@@ -574,7 +574,19 @@ def design_with_heat_pump(
             UserWarning,
             stacklevel=2,
         )
-    return heat_pump_design_view(problem, plain, runs, max_exchangers=max_exchangers)
+    # The objective and budget the heat pump was targeted on: its own
+    # options', else the problem's.
+    hpr = problem._require_prepared_root_zone().config.hpr
+    asked = dict(request.get("options") or {})
+    return heat_pump_design_view(
+        problem,
+        plain,
+        runs,
+        max_exchangers=max_exchangers,
+        objective=asked.get("HPR_OBJECTIVE", hpr.objective),
+        capital_budget=asked.get("HPR_CAPITAL_BUDGET", hpr.capital_budget),
+        refrigeration=request.get("duty") == "refrigeration",
+    )
 
 
 HEAT_PUMP_TRIM = 1e-4
