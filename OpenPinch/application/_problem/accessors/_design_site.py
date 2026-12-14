@@ -537,6 +537,7 @@ class _SiteDesign:
                 for utility in utilities
             ],
             period_weights=self._period_weights(),
+            **self._emission_inputs(),
         )
 
     def _process_zones(self) -> list[str]:

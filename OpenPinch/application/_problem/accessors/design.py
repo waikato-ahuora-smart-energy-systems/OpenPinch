@@ -115,6 +115,8 @@ class DesignAccessor(
         stored_configs = {zone.address: zone.config for zone in walk_zone_tree(root)}
         with temporary_zone_configuration(root, configuration):
             result = service(isolated, options=runtime, **service_kwargs)
+            # The call's own costing, which its emissions are reported at.
+            costing = root.config.costing
         # A specialized service may prepare thermal targets transactionally and
         # replace the tree. Restore stored configuration on the committed tree too.
         for zone in walk_zone_tree(isolated._master_zone):
@@ -146,9 +148,36 @@ class DesignAccessor(
                 for utility in utilities
             ],
             period_weights=self._period_weights(),
+            **self._emission_inputs(costing),
         )
         commit_problem(self._problem, isolated)
         return view
+
+    def _emission_inputs(self, costing=None) -> dict:
+        """What a design view needs for its emissions: each utility's
+        accounted emission factor in each period, by its network name, the
+        electricity factor and the operating hours, at ``costing`` (the
+        design call's own; the problem's when ``None``)."""
+        from ....analysis.targeting.utilities import accounted_emission_factor
+        from ....domain.enums import StreamLoc
+
+        if costing is None:
+            costing = self._problem._require_prepared_root_zone().config.costing
+        periods = range(max(1, len(self._problem.period_ids)))
+        return {
+            "emission_factors": {
+                f"{location.value}.{utility.name}": tuple(
+                    accounted_emission_factor(utility, n) for n in periods
+                )
+                for location, utilities in (
+                    (StreamLoc.HotU, self._problem.hot_utilities),
+                    (StreamLoc.ColdU, self._problem.cold_utilities),
+                )
+                for utility in utilities
+            },
+            "electricity_emission_factor": costing.ele_emission_factor,
+            "annual_op_time": costing.annual_op_time,
+        }
 
     def _period_weights(self) -> dict[str, float]:
         """Each period's share of the year, by period id, as the zone

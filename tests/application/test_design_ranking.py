@@ -60,6 +60,7 @@ def test_a_designs_ranking_as_a_table(monkeypatch):
         "total_annual_cost",
         "capital_cost",
         "utility_cost",
+        "utility_emissions",
         "units",
         "heat_pump",
         "heat_pump_condenser_kW",

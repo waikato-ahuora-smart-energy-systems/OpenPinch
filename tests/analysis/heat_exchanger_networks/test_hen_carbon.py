@@ -172,3 +172,105 @@ def test_a_retrofit_machines_electricity_prices_its_carbon():
     assert machine.electricity_cost == pytest.approx(
         30.0 * 140.0 * float(costing.annual_op_time) / 1e3
     )
+
+
+def test_a_network_reports_its_utilities_emissions():
+    # 230 kW of heating at 0.1 kg/kWh over 8300 h: 190.9 t/y.
+    import pytest
+
+    from tests.analysis.heat_exchanger_networks.test_utility_only_design import (
+        _cold_only,
+    )
+
+    view = _cold_only(
+        options={"COSTING_UTILITY_EMISSION_FACTOR": 0.1}
+    ).design.heat_exchanger_network()
+
+    assert view.utility_emissions().to("t/y").value == pytest.approx(190.9)
+
+
+def test_a_networks_emissions_use_the_calls_operating_hours():
+    # Raised by the Codex review of #772: 230 kW at 0.1 kg/kWh over the
+    # call's 1000 h is 23 t/y, not 190.9 over the stored 8300 h.
+    import pytest
+
+    from tests.analysis.heat_exchanger_networks.test_utility_only_design import (
+        _cold_only,
+    )
+
+    view = _cold_only(
+        options={"COSTING_UTILITY_EMISSION_FACTOR": 0.1}
+    ).design.heat_exchanger_network(options={"COSTING_ANNUAL_OP_TIME": 1000.0})
+
+    assert view.utility_emissions().to("t/y").value == pytest.approx(23.0)
+
+
+def test_a_networks_emissions_count_its_heat_pumps_electricity(monkeypatch):
+    # 10 kW of work at 0.4 kg/kWh over 8300 h, with two equal periods.
+    from types import SimpleNamespace
+
+    import pytest
+
+    from OpenPinch.application._problem.output.design_view import (
+        HeatExchangerNetworkDesignView,
+    )
+
+    view = HeatExchangerNetworkDesignView(
+        None,
+        period_weights={"a": 1.0, "b": 1.0},
+        electricity_emission_factor=0.4,
+        annual_op_time=8300.0,
+    )
+    network = SimpleNamespace(exchangers=(), heat_pumps=(SimpleNamespace(work=10.0),))
+    monkeypatch.setattr(view, "network", lambda *, rank=1: network)
+
+    assert view.utility_emissions().to("t/y").value == pytest.approx(33.2)
+
+
+def test_a_networks_emissions_weight_each_periods_duty(monkeypatch):
+    # A heater on HPS draws 100 kW in period a and none in b, weighted 3 to
+    # 1, with HPS at 0.2 kg/kWh in a: 0.75 x 100 x 0.2 x 8300 / 1000.
+    from types import SimpleNamespace
+
+    import pytest
+
+    from OpenPinch.application._problem.output.design_view import (
+        HeatExchangerNetworkDesignView,
+    )
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    view = HeatExchangerNetworkDesignView(
+        None,
+        period_weights={"a": 3.0, "b": 1.0},
+        emission_factors={"Hot Utility.HPS": (0.2, 0.5)},
+        annual_op_time=8300.0,
+    )
+    heater = SimpleNamespace(
+        kind=HeatExchangerKind.HOT_UTILITY,
+        source_stream="Hot Utility.HPS",
+        period_states=(
+            SimpleNamespace(period_id="a", duty=100.0),
+            SimpleNamespace(period_id="b", duty=0.0),
+        ),
+    )
+    network = SimpleNamespace(exchangers=(heater,), heat_pumps=())
+    monkeypatch.setattr(view, "network", lambda *, rank=1: network)
+
+    assert view.utility_emissions().to("t/y").value == pytest.approx(124.5)
+
+
+def test_a_designs_ranking_reports_each_networks_emissions():
+    import pytest
+
+    from tests.analysis.heat_exchanger_networks.test_utility_only_design import (
+        _cold_only,
+    )
+
+    view = _cold_only(
+        options={"COSTING_UTILITY_EMISSION_FACTOR": 0.1}
+    ).design.heat_exchanger_network()
+
+    frame = view.ranking()
+
+    assert "utility_emissions" in frame.columns
+    assert frame["utility_emissions"].tolist() == [pytest.approx(190.9)]
