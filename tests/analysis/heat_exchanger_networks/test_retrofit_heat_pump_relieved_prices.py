@@ -340,6 +340,37 @@ def test_at_a_given_approach_the_heaters_reach_is_taken_unshifted(monkeypatch):
     assert asked[-1] == pytest.approx(0.2)
 
 
+def test_a_relieved_cooling_factor_alone_solves_the_machine_again():
+    # The relieved coolers cost what the blend does but emit 0.1 kg/kWh
+    # against the blend's 0.2: the machine is solved again at 0.1, so its
+    # cooling is accounted at the coolers it relieves.
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
+        heat_pump_targets,
+    )
+
+    prices = {
+        "hot_utility_price": 30.0,
+        "cold_utility_price": 10.0,
+        "cold_emission_factor": 0.2,
+    }
+    solved = []
+
+    def solve(basis):
+        solved.append(basis["cold_emission_factor"])
+        return object()
+
+    def relieve(_result):
+        return {
+            "relieved_heat_price": None,
+            "relieved_cooling_price": 10.0,
+            "relieved_cooling_emission_factor": 0.1,
+        }
+
+    heat_pump_targets._sized_on_relief(prices, solve, relieve)
+
+    assert solved[-1] == pytest.approx(0.1)
+
+
 def test_the_as_piped_machines_cooling_factor_is_the_relieved_coolers(monkeypatch):
     from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
         heat_pump_targets,

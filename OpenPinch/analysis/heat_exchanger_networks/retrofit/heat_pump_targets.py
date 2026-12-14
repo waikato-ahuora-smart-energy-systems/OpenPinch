@@ -193,9 +193,11 @@ def _sized_on_relief(prices: dict, solve, relieve):
             )
             if relieved.get(key) is not None
         }
+        # The cooling factor too: relieved coolers at the blend's price may
+        # emit otherwise, and the machine is accounted at what it relieves.
         if all(
             agree(nxt[k], basis[k]) for k in ("hot_utility_price", "cold_utility_price")
-        ):
+        ) and nxt.get("cold_emission_factor") == basis.get("cold_emission_factor"):
             break
         basis = nxt
         result = solve(basis)
