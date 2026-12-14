@@ -338,18 +338,20 @@ _CYCLE_TYPES = {
 }
 
 
-def _network_prices(problem, network: HeatExchangerNetwork) -> dict:
+def _network_prices(problem, network: HeatExchangerNetwork, period: int = 0) -> dict:
     """Prices in $/kW/y as the retrofit's: each side at the utilities the
-    network's heaters (or coolers) use, duty-weighted, in the first period;
-    and the HPR electricity price."""
+    network's heaters (or coolers) use, duty-weighted, in ``period`` (an
+    index, the first by default); and the HPR electricity price."""
 
     config = problem.master_zone.config
     arrays = problem_to_solver_arrays(problem, 2.0 * config.thermal.dt_cont)
     price_scale, _capital = annual_cost_scales(config.costing)
     return {
-        "hot_utility_price": _utility_price(arrays, network, "hot"),
-        "cold_utility_price": _utility_price(arrays, network, "cold"),
-        "cold_emission_factor": _utility_factor(problem, arrays, network, "cold"),
+        "hot_utility_price": _utility_price(arrays, network, "hot", period),
+        "cold_utility_price": _utility_price(arrays, network, "cold", period),
+        "cold_emission_factor": _utility_factor(
+            problem, arrays, network, "cold", period
+        ),
         # Effective, as the arrays' utility prices are.
         "electricity_price": effective_electricity_price(config.costing) * price_scale,
     }

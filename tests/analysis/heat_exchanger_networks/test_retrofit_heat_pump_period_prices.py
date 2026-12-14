@@ -70,6 +70,37 @@ def test_a_sides_emission_factor_in_a_period_is_its_accounted_one_then():
     )
 
 
+def test_a_networks_prices_in_a_period_are_that_periods(monkeypatch):
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
+        heat_pump_targets,
+    )
+    from OpenPinch.domain.configuration import Configuration
+
+    arrays = SimpleNamespace(
+        arrays={
+            "hu_cost_period": [[10.0], [100.0]],
+            "cu_cost_period": [[5.0], [5.0]],
+        },
+        axis_maps={"hot_utilities": {"HU": 0}, "cold_utilities": {"CW": 0}},
+        utility_identities={"hot_utilities": ["HU"], "cold_utilities": ["CW"]},
+    )
+    monkeypatch.setattr(
+        heat_pump_targets, "problem_to_solver_arrays", lambda *a, **k: arrays
+    )
+    problem = SimpleNamespace(
+        master_zone=SimpleNamespace(
+            config=Configuration(),
+            hot_utilities={"HU": SimpleNamespace(emission_factor=0.0)},
+            cold_utilities={"CW": SimpleNamespace(emission_factor=0.0)},
+        )
+    )
+    network = SimpleNamespace(exchangers=[_heater("HU", (50.0, 50.0))])
+
+    prices = heat_pump_targets._network_prices(problem, network, period=1)
+
+    assert prices["hot_utility_price"] == pytest.approx(100.0)
+
+
 def test_a_shared_profile_target_prices_each_period_at_its_own_configuration(
     monkeypatch,
 ):
