@@ -750,7 +750,13 @@ def _create_utilities_list(
                 emission_factor=(
                     config.costing.utility_emission_factor
                     if selected.emission_factor is None
-                    else selected.emission_factor
+                    else float(
+                        standardise_input_value(
+                            selected.emission_factor,
+                            field_name="emission_factor",
+                            config=config,
+                        ).value
+                    )
                 ),
             )
         if any(selected is default for default in defaults):

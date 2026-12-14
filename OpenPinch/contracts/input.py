@@ -249,7 +249,7 @@ class UtilitySchema(BaseModel):
     # None means COSTING_UTILITY_PRICE, filled in when the problem is built.
     price: Optional[ScalarOrVU] = None
     # CO2 per kWh delivered (kg/kWh); None means COSTING_UTILITY_EMISSION_FACTOR.
-    emission_factor: Optional[float] = None
+    emission_factor: Optional[ScalarOrVU] = None
     fluid_name: Optional[str] = None
     fluid_phase: Optional[FluidPhase] = None
     active: bool = True
