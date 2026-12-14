@@ -110,8 +110,11 @@ utilities left, priced in power, over the targeted duty. With
 ``"operating_cost"`` vapour compression designs are ranked as Carnot ones are,
 with no capital, and their costs are still reported; with
 ``HPR_ENFORCE_HEATING_DUTY`` as well the load is fixed and the compressor
-work is minimised. Single-period targets only: a shared multi-period vapour
-compression design refuses it. ``"total_annualised_cost"`` ranks vapour
+work is minimised. A shared multi-period vapour compression design under
+``"operating_cost"`` or ``"least_work"`` is scored as a shared Carnot design
+is: the year's cost over its targeted duty, with no capital, each period
+running the installed machine at its best operation on that objective.
+``"total_annualised_cost"`` ranks vapour
 compression designs by their total annualised cost, and Carnot designs too:
 a Carnot machine has no fluid to size a compressor on, so its work is priced
 on the motor cost law alone, and its condensers and evaporators on area. A
