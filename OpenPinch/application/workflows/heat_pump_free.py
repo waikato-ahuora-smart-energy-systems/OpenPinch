@@ -117,7 +117,7 @@ def freeable(run: HeatPumpDesignCase) -> bool:
 
 
 def free_heat_pump(
-    run: HeatPumpDesignCase, view, *, arguments
+    run: HeatPumpDesignCase, view, *, arguments, capital_budget: float | None = None
 ) -> tuple[HeatPumpDesignCase, object, OuterLoopOutcome | None]:
     """``run``'s machine freed on the topology of ``view``'s best network
     within the cap on exchangers per heat pump stream
@@ -197,6 +197,13 @@ def free_heat_pump(
         if record.load_fraction:
             # Never above the full load.
             upper = min(upper, 1.0 / record.load_fraction)
+        if capital_budget is not None and record.capital_cost > 0.0:
+            # Never over HPR_CAPITAL_BUDGET (decision 3 of 2026-12-15): the
+            # record's capital scales with the condenser's size.
+            upper = min(upper, float(capital_budget) / float(record.capital_cost))
+            # Below its smallest size the box closes there; the design leaves
+            # out a machine still over the budget.
+            upper = max(upper, 1.0 - size_range)
         # The evaporator follows the condenser less the work, whose share
         # of the heat moves with the temperatures as the local model says.
         spread = max(
