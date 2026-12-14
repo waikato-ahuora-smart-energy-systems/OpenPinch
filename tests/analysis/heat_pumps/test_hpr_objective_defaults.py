@@ -114,8 +114,10 @@ def test_a_target_names_the_objective_that_ranked_it_and_its_unit(monkeypatch):
     monkeypatch.setattr(
         service,
         "_placement_handler",
-        lambda _cycle: lambda _args, **_kwargs: _result(0.5).with_updates(
-            amb_streams=StreamCollection()
+        lambda _cycle: (
+            lambda _args, **_kwargs: _result(0.5).with_updates(
+                amb_streams=StreamCollection()
+            )
         ),
     )
 

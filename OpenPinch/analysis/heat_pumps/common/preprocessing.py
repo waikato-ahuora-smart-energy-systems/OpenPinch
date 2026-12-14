@@ -238,7 +238,7 @@ _OBJECTIVE_UNITS = {"operating_cost": "kW/kW", "total_annualised_cost": "$/y"}
 def objective_label(args: HeatPumpTargetInputs) -> tuple[str, str]:
     """The objective that ranks ``args``' designs, "auto" resolved to the
     cycle family's own, and the unit of its reported value."""
-    objective = args.objective
+    objective = getattr(args, "objective", "auto")
     if objective == "auto":
         objective = (
             "operating_cost"
@@ -251,9 +251,8 @@ def objective_label(args: HeatPumpTargetInputs) -> tuple[str, str]:
 def refuse_unpriced_objective(args: HeatPumpTargetInputs) -> None:
     """Raise ``NotImplementedError`` where ``HPR_OBJECTIVE`` needs the capital
     of a cycle that has none to price."""
-    if args.objective == "total_annualised_cost" and args.hpr_type in (
-        _UNPRICED_CYCLES
-    ):
+    objective = getattr(args, "objective", "auto")
+    if objective == "total_annualised_cost" and args.hpr_type in _UNPRICED_CYCLES:
         raise NotImplementedError(
             f"HPR_OBJECTIVE 'total_annualised_cost' needs a capital cost, which "
             f"{args.hpr_type} targets do not price yet; use 'auto' or "

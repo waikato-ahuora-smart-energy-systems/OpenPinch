@@ -150,10 +150,7 @@ def get_multiperiod_hpr_targets(
         result = solve_hpr_multiperiod_placement(
             f_obj=period_objective, x0_ls=initial_points, bnds=bounds, args=args
         )
-    objective, unit = objective_label(selected_case.args)
-    return translate_hpr_output(result).model_copy(
-        update={"objective": objective, "objective_unit": unit}
-    )
+    return translate_hpr_output(result, objective=objective_label(selected_case.args))
 
 
 def solve_design_and_operate(

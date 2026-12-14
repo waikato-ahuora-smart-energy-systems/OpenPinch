@@ -17,7 +17,11 @@ Heat pumps and refrigeration
   the load is fixed and the work is minimised. The Carnot seed then
   optimises what the vapour compression search does. A shared multi-period
   vapour compression design refuses it, since its year is priced on the
-  installed machine's capital.
+  installed machine's capital. ``"total_annualised_cost"`` raises
+  ``NotImplementedError`` for a Carnot target, which prices no capital yet.
+  Each target's ``hpr_details`` now names the objective that ranked it and
+  the unit of its ``obj`` (``objective``, ``objective_unit``: ``"kW/kW"`` for
+  the operating cost, ``"$/y"`` for the total annualised cost).
 - A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
   meet says why. Its message names the most any design served ("the most
   served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that

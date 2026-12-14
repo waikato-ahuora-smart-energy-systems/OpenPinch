@@ -500,10 +500,7 @@ def _get_hpr_targets(
         )
     else:
         result = handler(args)
-    objective, unit = objective_label(args)
-    return translate_hpr_output(result).model_copy(
-        update={"objective": objective, "objective_unit": unit}
-    )
+    return translate_hpr_output(result, objective=objective_label(args))
 
 
 def _get_hpr_target_summary(

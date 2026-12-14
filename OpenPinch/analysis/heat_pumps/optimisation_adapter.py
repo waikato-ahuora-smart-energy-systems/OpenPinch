@@ -1250,9 +1250,20 @@ def translate_hpr_result(
     )
 
 
-def translate_hpr_output(result: HPRBackendResult) -> HeatPumpTargetOutputs:
-    """Validate one internal backend result as the caller-facing HPR contract."""
-    output = HeatPumpTargetOutputs.model_validate(result.to_output_fields())
+def translate_hpr_output(
+    result: HPRBackendResult,
+    *,
+    objective: tuple[str, str] | None = None,
+) -> HeatPumpTargetOutputs:
+    """Validate one internal backend result as the caller-facing HPR contract.
+
+    ``objective`` is the name of the objective that ranked the design and the
+    unit of its ``obj``, as ``objective_label`` gives them.
+    """
+    fields = result.to_output_fields()
+    if objective is not None:
+        fields["objective"], fields["objective_unit"] = objective
+    output = HeatPumpTargetOutputs.model_validate(fields)
     _validate_hpr_public_value(output, active=set())
     try:
         output = deepcopy(output)

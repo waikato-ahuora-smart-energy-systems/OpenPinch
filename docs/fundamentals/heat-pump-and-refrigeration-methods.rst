@@ -111,8 +111,11 @@ utilities left, priced in power, over the targeted duty. With
 with no capital, and their costs are still reported; with
 ``HPR_ENFORCE_HEATING_DUTY`` as well the load is fixed and the compressor
 work is minimised. Single-period targets only: a shared multi-period vapour
-compression design refuses it. ``"total_annualised_cost"`` ranks every design
-by its total annualised cost.
+compression design refuses it. ``"total_annualised_cost"`` ranks vapour
+compression designs by their total annualised cost; a Carnot target refuses
+it, since it prices no capital yet. A target's details name the objective
+that ranked it and the unit of its objective (``objective``,
+``objective_unit``).
 
 Ambient air supplies heat for free to heat pumps and takes heat from
 refrigeration at the cooling water price (heat rejected to air ends at
