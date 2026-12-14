@@ -1125,6 +1125,35 @@ def test_a_carnot_target_under_payback_scores_capital_over_its_saving(monkeypatc
     assert result.obj == pytest.approx(capital / saving + result.feasibility_penalty)
 
 
+def test_a_carnot_payback_design_with_no_saving_is_no_target(monkeypatch):
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(0.0, "$/y")
+    )
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="payback",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
 def test_a_carnot_search_evaluation_builds_no_streams(monkeypatch):
     # The search scores tens of thousands of candidates; building a domain
     # stream for each level was half of each evaluation's time.

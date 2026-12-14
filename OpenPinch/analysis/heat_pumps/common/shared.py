@@ -640,6 +640,9 @@ def evaluate_carnot_hpr_result(
         saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
             costs.hpr_operating_cost.to("$/y").value
         )
+        if saving <= 0.0:
+            # It never pays back: no heat pump target (decided 2026-12-14).
+            return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
         penalty_years = float(penalty_weight) * float(args.serv_life)
         result = result.with_updates(
             obj=float(costs.hpr_capital_cost.to("$").value) / saving + penalty_years,
