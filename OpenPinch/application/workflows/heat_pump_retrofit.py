@@ -423,6 +423,7 @@ def retrofit_with_heat_pump(
     limits=None,
     machine: str = "HP",
     sizes=(None,),
+    capital_budget: float | None = None,
 ) -> HeatExchangerNetworkRetrofitResult:
     """The retrofit search of ``existing``, and a second search started
     from its as-piped heat pump added as streams, as one result.
@@ -470,6 +471,20 @@ def retrofit_with_heat_pump(
                 taken=taken,
             )
             if step is None:
+                continue
+            if capital_budget is not None and float(step.record.capital_cost) > float(
+                capital_budget
+            ):
+                # Over HPR_CAPITAL_BUDGET (adoption row 5): not searched.
+                label = "" if size is None else f" at size {size:g}"
+                warnings.warn(
+                    f"the heat pump step{label} costs "
+                    f"{float(step.record.capital_cost):,.0f} $, over the capital "
+                    f"budget of {float(capital_budget):,.0f} $ "
+                    "(HPR_CAPITAL_BUDGET); it was left out of the retrofit.",
+                    UserWarning,
+                    stacklevel=2,
+                )
                 continue
             derived = heat_pump_case(
                 problem,

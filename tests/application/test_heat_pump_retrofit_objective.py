@@ -107,3 +107,61 @@ def test_a_step_under_least_work_keeps_the_heat_pump_that_saves():
     result = joined(_result(existing, match), _result(pumped), objective="least_work")
 
     assert result.frontier[1].network == pumped.network
+
+
+def _retrofit(monkeypatch, **held):
+    """A retrofit at heat pump sizes 1.0 and 0.5, whose machines cost
+    800,000 and 400,000 $, held to ``held`` (its objective and budget): the
+    sizes searched and what the join was asked."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
+        RetrofitSettings,
+    )
+    from OpenPinch.application.workflows import heat_pump_retrofit
+    from tests.application.heat_pump_stream_cases import step_of_no_size
+
+    base = SimpleNamespace(frontier=(SimpleNamespace(network=object()),))
+    searched, asked = [], {}
+
+    def search(problem, existing, settings, **arguments):
+        if "heat_pump" in arguments:
+            searched.append(arguments["heat_pump"].record.load_fraction)
+        return base
+
+    def step(*args, load_fraction=None, **kwargs):
+        plain = step_of_no_size(load_fraction)
+        record = plain.record.model_copy(
+            update={"capital_cost": 800_000.0 * load_fraction}
+        )
+        return replace(plain, record=record), object()
+
+    case = SimpleNamespace(
+        _build_execution_master_zone=lambda: object(),
+        to_problem_json=lambda: {"streams": []},
+    )
+    monkeypatch.setattr(heat_pump_retrofit, "run_retrofit_search", search)
+    monkeypatch.setattr(heat_pump_retrofit, "heat_pump_step", step)
+    monkeypatch.setattr(heat_pump_retrofit, "heat_pump_case", lambda *a, **k: case)
+    monkeypatch.setattr(heat_pump_retrofit, "snapshot_problem", lambda p: p)
+    monkeypatch.setattr(
+        heat_pump_retrofit,
+        "joined",
+        lambda first, *rest, **kwargs: asked.update(kwargs),
+    )
+    heat_pump_retrofit.retrofit_with_heat_pump(
+        SimpleNamespace(period_ids={"0": 0}),
+        object(),
+        RetrofitSettings(heat_pump_cycle="carnot"),
+        sizes=(1.0, 0.5),
+        **held,
+    )
+    return searched, asked
+
+
+def test_a_heat_pump_size_over_the_capital_budget_is_not_searched(monkeypatch):
+    with pytest.warns(UserWarning, match=r"800,000.*500,000"):
+        searched, _asked = _retrofit(monkeypatch, capital_budget=500_000.0)
+
+    assert searched == [0.5]
