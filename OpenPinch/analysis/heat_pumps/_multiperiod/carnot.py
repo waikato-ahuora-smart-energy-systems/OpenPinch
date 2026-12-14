@@ -223,7 +223,8 @@ def carnot_shortfall(
     excesses (1 plus the need where nothing is installed); and each running
     level inside its turndown, as its distance, in shares of its installed
     duty, to the nearer of off and ``turndown``, so a level switched off is
-    never penalised.
+    never penalised; and, for a priced machine, each exchanger area over its
+    installed area (``_area_excess``).
     """
     pairs = [
         *zip(
@@ -247,7 +248,25 @@ def carnot_shortfall(
         share = need / have
         if 0.0 < share < turndown:
             gap += min(share, turndown - share)
-    return float(gap)
+    return float(gap + _area_excess(result, installed))
+
+
+def _area_excess(result: HPRBackendResult, installed: CarnotMachine) -> float:
+    """A priced machine's exchanger areas the operation needs over those
+    installed, as relative excesses: at another period's temperatures an
+    operation within the duties and work can need more area (Codex review
+    of #781)."""
+    if installed.components is None or not result.hpr_machine_components:
+        return 0.0
+    gap = 0.0
+    for need, have in zip(
+        result.hpr_machine_components[0].exchanger_areas,
+        installed.components.exchanger_areas,
+        strict=True,
+    ):
+        if need > have:
+            gap += need / have - 1.0 if have > 0.0 else 1.0 + need
+    return gap
 
 
 def operate_installed_carnot(

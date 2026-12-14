@@ -158,6 +158,43 @@ def test_a_payback_period_operates_on_its_costs_with_its_load_fixed(monkeypatch)
     assert asked["args"].enforce_heating_duty
 
 
+def test_a_priced_operation_needing_more_area_than_installed_does_not_fit(
+    monkeypatch,
+):
+    # At another period's temperatures an operation within the installed
+    # duties and work can need more area: 12 m2 of condenser against 7.5
+    # installed is 60 % over, and the capital priced is the installed area's
+    # (Codex review of #781).
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    from .test_hpr_component_capital import _target_inputs
+
+    asked = {}
+    monkeypatch.setattr(carnot, "operate_within", lambda **kwargs: asked.update(kwargs))
+    carnot.operate_installed_carnot(
+        CarnotMachine(
+            condenser_duties=(100.0,),
+            evaporator_duties=(75.0,),
+            work=25.0,
+            components=MachineComponents(
+                compressors=(CompressorDuty("R134a", 0.0, 25.0),),
+                exchanger_areas=(7.5, 5.0, 0.0, 0.0),
+            ),
+        ),
+        objective=None,
+        initial_points=None,
+        bounds=[(0.0, 1.0)],
+        args=_target_inputs({"HPR_OBJECTIVE": "total_annualised_cost"}),
+    )
+
+    operation = _priced([100.0], [75.0], 25.0, (12.0, 5.0, 0.0, 0.0))
+    assert asked["shortfall"](operation) == pytest.approx(0.6)
+
+
 def test_a_shared_carnot_target_is_one_installed_machine_run_in_each_period():
     # Invariants, not numbers: a small search lands differently by platform.
     from OpenPinch import PinchProblem

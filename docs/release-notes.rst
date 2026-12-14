@@ -122,7 +122,8 @@ Heat pumps and refrigeration
   priced as vapour compression's is: the motor at the peak work and each
   exchanger at the largest area any period's own design needs. Its capital
   is sunk once installed, so each period runs where its operating cost is
-  below leaving the machine off. The year is the summed operation plus the
+  below leaving the machine off, within the installed duties, work and
+  exchanger areas. The year is the summed operation plus the
   annualised installed capital, or that capital over the year's summed
   saving. The size search scales the motor with the work and each side's
   areas with its levels' summed duty. ``"auto"`` and ``"operating_cost"``
