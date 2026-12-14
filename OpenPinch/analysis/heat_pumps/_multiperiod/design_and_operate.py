@@ -30,7 +30,7 @@ from ..optimisation_adapter import (
     search_exhausted,
 )
 from .aggregation import _as_idle_period, _with_installed_capital, selected_period_case
-from .operation import operate_installed_machine
+from .operation import _PER_KW_OBJECTIVES, operate_installed_machine
 from .size_search import search_sizes, trial_args
 
 __all__ = ["design_and_operate"]
@@ -81,6 +81,10 @@ def design_and_operate(
         for point, case in zip(points, cases, strict=True)
     ]
     own = [result for _, result in alone]
+    # A per-kW objective (decided 2026-12-14): the year is summed over the
+    # periods' targeted duties and leaves capital out.
+    per_kw = getattr(cases[0].args, "objective", "auto") in _PER_KW_OBJECTIVES
+    duties = [float(case.args.Q_hpr_target) for case in cases]
 
     def year(machines, trial: bool = False):
         """Every period run on ``machines`` or idle where none fits, and the
@@ -103,7 +107,14 @@ def design_and_operate(
         weighted, objective = aggregate_hpr_period_results(
             outputs, weights, idle_weight=args.idle_period_weight
         )
-        weighted, objective = _priced_on(machines, weighted, objective, own)
+        weighted, priced = _priced_on(machines, weighted, objective, own)
+        if per_kw:
+            # Ranked as a Carnot year is: the year's cost over its targeted
+            # duty, with no capital; the installed capital is still reported.
+            objective = _per_kw_year(outputs.values(), weights, duties)
+            weighted = weighted.with_updates(obj=objective)
+        else:
+            objective = priced
         return operated, outputs, weighted, objective
 
     operated, outputs, weighted, objective = year(peak)
@@ -172,6 +183,14 @@ def design_and_operate(
             for result in [*(result for _, result in alone), *operated]
         ),
     )
+
+
+def _per_kw_year(results, weights: np.ndarray, duties: Sequence[float]) -> float:
+    """The year of a per-kW objective: each period's objective times its
+    targeted duty, at its weight, over the weighted targeted duty."""
+    duty = np.asarray(duties, dtype=float) * np.asarray(weights, dtype=float)
+    objectives = np.asarray([float(result.obj) for result in results])
+    return float(np.sum(objectives * duty) / np.sum(duty))
 
 
 def _size_count(machines: Sequence[MachineComponents]) -> int:
