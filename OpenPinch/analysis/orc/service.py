@@ -21,7 +21,7 @@ from ...domain.stream_value_state import resolve_period_weights
 from ...domain.targets import DirectOrcTarget
 from ...domain.value_resolution import get_period_value
 from ...domain.zone import Zone
-from ..economics import compute_capital_recovery_factor
+from ..economics import compute_capital_recovery_factor, effective_price
 from ..numerics import get_period_index
 from ..targeting.direct import compute_direct_integration_targets
 from ..targeting.grand_composite import (
@@ -70,7 +70,10 @@ def orc_target_inputs(
         min_lift=float(orc.min_lift),
         dt_phase_change=float(config.thermal.dt_phase_change),
         load_fraction=float(orc.load_fraction),
-        ele_price=float(costing.orc_ele_price),
+        # Its power displaces grid electricity, credited with its carbon.
+        ele_price=effective_price(
+            costing.orc_ele_price, costing.ele_emission_factor, costing.carbon_price
+        ),
         cooling_price=float(costing.orc_cooling_price),
         annual_hours=float(costing.annual_op_time),
         equipment_cost=float(costing.orc_equipment_cost),
