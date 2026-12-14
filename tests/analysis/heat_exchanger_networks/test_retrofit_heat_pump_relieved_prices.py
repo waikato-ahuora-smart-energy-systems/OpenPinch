@@ -49,11 +49,20 @@ def _utility(name, kind, supply, target, price):
     }
 
 
-def _problem() -> PinchProblem:
+def _problem(factors=None, options=None) -> PinchProblem:
     from OpenPinch.analysis.heat_exchanger_networks.context import (
         ensure_target_results,
     )
 
+    utilities = [
+        _utility("HPS", "Hot", 250.0, 249.0, 40.0),
+        _utility("LPS", "Hot", 150.0, 149.0, 20.0),
+        _utility("CW", "Cold", 10.0, 15.0, 5.0),
+        _utility("ChW", "Cold", 2.0, 6.0, 30.0),
+    ]
+    for utility in utilities:
+        if utility["name"] in (factors or {}):
+            utility["emission_factor"] = factors[utility["name"]]
     problem = PinchProblem(
         source={
             "streams": [
@@ -62,17 +71,13 @@ def _problem() -> PinchProblem:
                 _stream("H1", 90.0, 40.0, 1500.0),
                 _stream("H2", 35.0, 25.0, 200.0),
             ],
-            "utilities": [
-                _utility("HPS", "Hot", 250.0, 249.0, 40.0),
-                _utility("LPS", "Hot", 150.0, 149.0, 20.0),
-                _utility("CW", "Cold", 10.0, 15.0, 5.0),
-                _utility("ChW", "Cold", 2.0, 6.0, 30.0),
-            ],
+            "utilities": utilities,
             "zone_tree": {
                 "name": "Site",
                 "type": "Site",
                 "children": [{"name": "A", "type": "Process Zone"}],
             },
+            **({"options": options} if options else {}),
         }
     )
     ensure_target_results(problem, {}, None)
@@ -333,3 +338,38 @@ def test_at_a_given_approach_the_heaters_reach_is_taken_unshifted(monkeypatch):
     heat_pump_targets.as_piped_heat_pump(problem, _network(problem), approach=10.0)
 
     assert asked[-1] == pytest.approx(0.2)
+
+
+def test_the_as_piped_machines_cooling_factor_is_the_relieved_coolers(monkeypatch):
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
+        heat_pump_targets,
+    )
+
+    factors = []
+
+    def target(**arguments):
+        factors.append(arguments["config"].costing.hpr_cooling_water_emission_factor)
+        return SimpleNamespace(
+            Q_cond=np.array([1000.0]),
+            Q_evap=np.array([800.0]),
+            Q_heat=None,
+            Q_cool=None,
+            Q_amb_hot=0.0,
+            w_net=200.0,
+            cop_h=5.0,
+            T_cond=np.array([116.0]),
+            T_evap=np.array([30.0]),
+            hpr_total_annualized_cost=None,
+        )
+
+    monkeypatch.setattr(heat_pump_targets, "compute_profile_heat_pump_target", target)
+    problem = _problem(
+        factors={"CW": 0.1, "ChW": 0.3}, options={"COSTING_CARBON_PRICE": 100.0}
+    )
+
+    heat_pump_targets.retrofit_heat_pumps(problem, _network(problem))
+
+    # The evaporator relieves CW alone (H2 ends below it), so the machine
+    # sized at that relief rejects its cooling at CW's 0.1 kg/kWh, not the
+    # coolers' blend with ChW.
+    assert factors[-1] == pytest.approx(0.1)

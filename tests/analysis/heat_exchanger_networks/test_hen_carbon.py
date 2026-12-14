@@ -131,11 +131,69 @@ def test_a_retrofits_electricity_price_carries_its_carbon(monkeypatch):
     )
 
     monkeypatch.setattr(heat_pump_targets, "_utility_price", lambda *_a: 0.0)
+    monkeypatch.setattr(heat_pump_targets, "_utility_factor", lambda *_a: 0.0)
     problem = _yee(COSTING_CARBON_PRICE=100.0, COSTING_ELE_EMISSION_FACTOR=0.4)
 
     prices = heat_pump_targets._network_prices(problem, None)
 
     assert prices["electricity_price"] == pytest.approx(140.0)
+
+
+def test_a_retrofits_cooling_carries_its_carbon_once():
+    # CW at 15 $/MWh and 0.1 kg/kWh costs 25 at 100 $/t, electricity at 100
+    # $/MWh and 0.4 kg/kWh costs 140: the target prices cooling, and the
+    # refrigeration it stands in for, at 25 / 140.
+    from types import SimpleNamespace
+
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
+        heat_pump_targets,
+    )
+    from OpenPinch.analysis.heat_pumps.common.preprocessing import (
+        _configured_fields,
+    )
+
+    source = json.loads(_YEE.read_text())
+    for utility in source["utilities"]:
+        if utility["name"] == "CW":
+            utility["emission_factor"] = 0.1
+    source["options"].update(
+        COSTING_CARBON_PRICE=100.0, COSTING_ELE_EMISSION_FACTOR=0.4
+    )
+    problem = PinchProblem(source=source)
+    prices = heat_pump_targets._network_prices(problem, SimpleNamespace(exchangers=[]))
+
+    fields = _configured_fields(
+        heat_pump_targets._target_config(problem, prices), T_min=0.0
+    )
+
+    assert fields["cooling_water_to_power_ratio"] == pytest.approx(25.0 / 140.0)
+    assert fields["refrigeration_to_power_ratio"] == pytest.approx(25.0 / 140.0)
+
+
+def test_a_retrofit_on_free_electricity_with_carbon_keeps_its_heat_ratio():
+    # Electricity at 0 $/MWh and 0.4 kg/kWh costs 40 at 100 $/t, HPS 100:
+    # heat goes in at 100/40, carbon in. The cooling ratio, one of prices
+    # before carbon, has nothing to be a ratio of and is left as it is.
+    from types import SimpleNamespace
+
+    import pytest
+
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
+        heat_pump_targets,
+    )
+
+    problem = _yee(
+        COSTING_CARBON_PRICE=100.0,
+        COSTING_ELE_EMISSION_FACTOR=0.4,
+        COSTING_HPR_ELE_PRICE=0.0,
+    )
+    prices = heat_pump_targets._network_prices(problem, SimpleNamespace(exchangers=[]))
+
+    config = heat_pump_targets._target_config(problem, prices)
+
+    assert config.costing.hpr_price_ratio_heat_to_ele == pytest.approx(100.0 / 40.0)
 
 
 def test_a_retrofit_machines_electricity_prices_its_carbon():

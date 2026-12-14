@@ -132,6 +132,19 @@ Heat pumps and refrigeration
   can change where the periods' targeted duties differ; single-period
   targets do not. A year in which every period idles is no longer taken
   for a heat pump.
+- A retrofit's heat pump targets and a heat pump design case price their
+  cooling with its carbon counted once. The cooling price ratio they gave
+  the target already had carbon in, and the target priced carbon on it
+  again at the cooling water factor while shrinking it by electricity's
+  carbon: with carbon at 100 $/t, cooling at 20 $/MWh (10 of it carbon)
+  went in at 14.3 against electricity at 140. A retrofit's refrigeration,
+  priced as its cooling, was off the same way. Both now give the cooling at
+  its price before carbon with the cold utilities' own emission factor, so
+  their ``hpr_emissions`` count the cooling at that factor (the cold
+  utilities a retrofit's as-piped machine relieves, once it is sized on
+  them) rather than ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``. With no
+  carbon price the costs are unchanged. With free electricity the cooling
+  ratio is left as configured.
 
 0.11.1 (2026-12-13)
 -------------------

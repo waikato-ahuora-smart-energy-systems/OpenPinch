@@ -18,6 +18,7 @@ from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     network_with_heat_pumps,
 )
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
+from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
 from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
 from ...domain.value import Value
@@ -177,18 +178,32 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
         for period_id in scaled.period_ids
     ]
     out = dict(options or {})
+    weights = tuple(scaled.master_zone.config.problem.period_weights)
     for side, key in _PRICE_RATIO_KEYS.items():
         if key in named:
             continue
+        drawn = _drawn_in_each_period(directs, side)
         price = _drawn_price(
-            _drawn_in_each_period(directs, side),
-            weights=tuple(scaled.master_zone.config.problem.period_weights),
-            carbon_price=float(costing.carbon_price),
+            drawn, weights=weights, carbon_price=float(costing.carbon_price)
         )
-        if price is not None:
-            # A credit (a negative price) makes the heat pump's heat or
-            # cooling on that side worth nothing to it, not a cost.
-            out[key] = max(price, 0.0) / electricity
+        if price is None:
+            continue
+        # A credit (a negative price) makes the heat pump's heat or
+        # cooling on that side worth nothing to it, not a cost.
+        price = max(price, 0.0)
+        if side == "hot":
+            out[key] = price / electricity
+            continue
+        # The cooling ratio is one of prices before carbon, which the
+        # target prices at the cooling water factor: so the cooling goes in
+        # at its price before carbon, with the drawn utilities' own factor.
+        # Free electricity leaves it nothing to be a ratio of.
+        if float(costing.hpr_ele_price) <= 0.0:
+            continue
+        factor = drawn_emission_factor(drawn, weights=weights)
+        base = price - float(costing.carbon_price) * factor
+        out[key] = max(base, 0.0) / float(costing.hpr_ele_price)
+        out["COSTING_HPR_COOLING_WATER_EMISSION_FACTOR"] = factor
     return out
 
 
