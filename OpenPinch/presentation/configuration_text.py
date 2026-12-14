@@ -807,7 +807,11 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "duty, with no capital; capital and operating costs are still "
             "reported. \"least_work\": the compressor work over the targeted "
             "duty with the whole target served, as HPR_ENFORCE_HEATING_DUTY "
-            "asks. \"auto\" (the default) is each cycle family's own: total "
+            "asks. \"payback\": simple payback in years, the heat pump's "
+            "installed capital over its annual saving on the operating cost "
+            "with no heat pump, with the whole target served; a design that "
+            "saves nothing is not a target. \"auto\" (the default) is each "
+            "cycle family's own: total "
             "annualised cost for vapour compression, operating cost for Carnot "
             "and Brayton."
         ),

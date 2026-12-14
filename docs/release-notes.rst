@@ -9,8 +9,8 @@ Heat pumps and refrigeration
 
 - New ``HPR_OBJECTIVE`` sets what ranks heat pump and refrigeration designs:
   ``"auto"`` (the default, each cycle family's own objective, so results do
-  not change), ``"total_annualised_cost"``, ``"operating_cost"`` or
-  ``"least_work"``. With
+  not change), ``"total_annualised_cost"``, ``"operating_cost"``,
+  ``"least_work"`` or ``"payback"``. With
   ``"operating_cost"`` vapour compression designs are ranked as Carnot ones
   are, by the compressor work and the utilities left, priced in power at
   their price ratios, over the targeted duty, with no capital. Their capital
@@ -37,6 +37,14 @@ Heat pumps and refrigeration
   Each target's ``hpr_details`` now names the objective that ranked it and
   the unit of its ``obj`` (``objective``, ``objective_unit``: ``"kW/kW"`` for
   the operating cost, ``"$/y"`` for the total annualised cost).
+- ``HPR_OBJECTIVE`` ``"payback"`` ranks designs on their simple payback in
+  years: the heat pump's installed capital over its annual saving on the
+  operating cost with no heat pump, with the whole target served, its
+  penalty in years at ``COSTING_SERVICE_LIFE``. A design that saves nothing
+  is not a target. Carnot targets price their capital for it. A shared
+  multi-period vapour compression design divides its installed capital by
+  the year's weighted saving (2.5 years on the crude preheat train at a
+  quarter load); a shared Carnot design raises ``NotImplementedError``.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a
