@@ -37,6 +37,15 @@ Heat pumps and refrigeration
   Each target's ``hpr_details`` now names the objective that ranked it and
   the unit of its ``obj`` (``objective``, ``objective_unit``: ``"kW/kW"`` for
   the operating cost, ``"$/y"`` for the total annualised cost).
+- New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
+  installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
+  over it is penalised, as a duty violation of the same share is, and a
+  final design over it is not a target: its message gives its capital and
+  the budget. A Carnot target with a budget prices its machine under any
+  objective. A shared multi-period vapour compression machine is installed
+  within it, every size scaled down alike where the peak machine is over it.
+  A shared multi-period Carnot design raises ``NotImplementedError`` for it.
+  Only the heat pump's own capital counts.
 - A heat pump target with ``HPR_ENFORCE_HEATING_DUTY`` that no design can
   meet says why. Its message names the most any design served ("the most
   served is 13.9 of 15.21 kW" on ``zonal_site``'s Hospital), or says that

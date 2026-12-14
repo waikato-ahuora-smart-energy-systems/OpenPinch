@@ -123,7 +123,19 @@ on their compressor work over the targeted duty and fixes the load as
 ``HPR_ENFORCE_HEATING_DUTY`` does, for vapour compression and Carnot alike;
 its reported objective is the work per kW of the target, one over the COP
 across the whole target. Carnot targets hold to ``HPR_ENFORCE_HEATING_DUTY``
-as vapour compression ones do. A target's details name the objective
+as vapour compression ones do.
+
+``HPR_CAPITAL_BUDGET`` caps a heat pump's installed capital, in $, whatever
+the objective: capital over it is a feasibility penalty, its relative excess
+counted as a duty violation of the same share of the target, and a final
+design over it is not a target. A Carnot target with a budget prices its
+machine as under ``"total_annualised_cost"``. A shared multi-period vapour
+compression machine is installed within the budget, every size scaled down
+alike where its peak machine is over it; a shared Carnot design refuses a
+budget. Only the heat pump's own capital counts, not the hot utility or
+refrigeration plant.
+
+A target's details name the objective
 that ranked it and the unit of its objective (``objective``,
 ``objective_unit``).
 
