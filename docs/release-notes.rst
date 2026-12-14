@@ -88,6 +88,12 @@ Heat pumps and refrigeration
   on the problem (its options, ``update_options`` or a workspace
   scenario), not per call: they shape the prepared utilities, so a per-call
   ``options`` value is refused with a ``ValueError``.
+- A designed network reports its emissions: ``design.heat_exchanger_network()``
+  and the Total Site design return a view whose ``utility_emissions(rank=)``
+  is the CO2 (t/y) its utilities emit over the year, each utility at its
+  accounted emission factor and each heat pump's work at
+  ``COSTING_ELE_EMISSION_FACTOR``; ``ranking()`` has a
+  ``utility_emissions`` column.
 - New ``HPR_CAPITAL_BUDGET`` (in $, empty for no limit) caps a heat pump's
   installed capital whatever ``HPR_OBJECTIVE`` ranks the designs. Capital
   over it is penalised, as a duty violation of the same share is, and a
