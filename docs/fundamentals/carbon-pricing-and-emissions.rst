@@ -115,7 +115,10 @@ the carbon price. Across periods each is a weighted mean, as the costs are.
    * - ``utility_emissions(rank=)`` (a designed network)
      - Each utility exchanger's duty at its utility's factor, each period at
        its share of the year, plus each heat pump's work at the electricity
-       factor.
+       factor. A site network counts its site utility balance instead, as it
+       is costed: what it imports into each level at that level's hot
+       utility factor and what it dumps at its cold utility factor. Steam it
+       raises and reuses, or lets down to a lower main, counts nothing.
    * - ``orc_emissions_change`` (ORC targets)
      - The change against no ORC: its condenser's cooling less the process
        cooling it relieves, less the grid CO2 its power displaces. Negative

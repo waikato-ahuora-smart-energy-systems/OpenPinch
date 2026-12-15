@@ -142,13 +142,22 @@ class HeatExchangerNetworkDesignView:
         """The CO2 (t/y) one ranked network's utilities emit over the year:
         each utility exchanger's duty at its utility's accounted emission
         factor, each period at its share of the year, and each heat pump's
-        work at the electricity factor, over the operating hours."""
+        work at the electricity factor, over the operating hours. A site
+        network (one holding a site utility balance) counts instead what it
+        imports into each level at the level's hot utility factor and what it
+        dumps at its cold utility factor, as it is costed: steam it raises
+        and reuses or lets down counts nothing."""
         from ....domain.value import Value
 
         return Value(self._emissions(self.network(rank=rank)), "t/y")
 
     def _emissions(self, network) -> float:
         """``network``'s utility emissions (t/y), as ``utility_emissions``."""
+        from ....analysis.heat_exchanger_networks.site.levels import (
+            COLD_PREFIX,
+            HOT_PREFIX,
+            level_utility,
+        )
         from ....domain.enums import HeatExchangerKind
 
         periods = list(self._period_weights) or ["0"]
@@ -161,7 +170,25 @@ class HeatExchangerNetworkDesignView:
             HeatExchangerKind.COLD_UTILITY: "sink_stream",
         }
         kg_per_hour = 0.0
-        for exchanger in network.exchangers:
+        balance = self._balance_of(network)
+        if balance is not None:
+            # A site network emits for what it buys into each level and
+            # dumps from it, net of steam it raises and reuses or lets down:
+            # the basis it is costed on (``site/levels.py:priced_by_site_balance``).
+            for row in balance.balances:
+                period = (
+                    periods[row.period_idx] if row.period_idx < len(periods) else None
+                )
+                for prefix, flow in (
+                    (HOT_PREFIX, row.imported),
+                    (COLD_PREFIX, row.dump),
+                ):
+                    utility = level_utility(row.level, prefix, self._emission_factors)
+                    factors = self._emission_factors.get(utility, ())
+                    n = min(row.period_idx, len(factors) - 1)
+                    factor = factors[n] if factors else 0.0
+                    kg_per_hour += share.get(period, 1.0) * factor * flow
+        for exchanger in network.exchangers if balance is None else ():
             end = utility_ends.get(exchanger.kind)
             if end is None:
                 continue
@@ -281,13 +308,18 @@ class HeatExchangerNetworkDesignView:
         return self._total_duty(HeatExchangerKind.COLD_UTILITY)
 
     def _site_balance(self):
-        """The selected network's site utility balance, or None.
+        """The selected network's site utility balance, or None."""
+        return self._balance_of(self.selected_network)
+
+    @staticmethod
+    def _balance_of(network):
+        """``network``'s site utility balance, or None.
 
         A network reloaded from JSON holds it as a dict.
         """
         from ....contracts.synthesis.site import UtilitySystemBalance
 
-        balance = (self.selected_network.source_metadata or {}).get(
+        balance = (getattr(network, "source_metadata", None) or {}).get(
             "site_utility_balance"
         )
         if balance is None or isinstance(balance, UtilitySystemBalance):
