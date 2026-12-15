@@ -662,8 +662,8 @@ def test_a_per_kw_shared_year_is_its_cost_over_its_duty_without_capital(
     assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
 
 
-def _per_kw_shared_year(monkeypatch, operated, idle):
-    """A shared "least_work" design over a 100 kW and a 10 kW period, each
+def _per_kw_shared_year(monkeypatch, operated, idle, objective="least_work"):
+    """A shared ``objective`` design over a 100 kW and a 10 kW period, each
     period's operation and idle objective given by its duty."""
     from OpenPinch.analysis.heat_pumps.common.capital import (
         CompressorDuty,
@@ -673,7 +673,7 @@ def _per_kw_shared_year(monkeypatch, operated, idle):
     args = _inputs(
         evaluations=1,
         scales={"big": 2.0, "small": 0.2},
-        HPR_OBJECTIVE="least_work",
+        HPR_OBJECTIVE=objective,
     )
     machine = MachineComponents(
         compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
@@ -721,6 +721,35 @@ def test_a_per_kw_shared_machine_dearer_than_idling_is_no_heat_pump(monkeypatch)
     # (30 + 9) / 110 idle; the average of the idle ratios (0.6) let it pass.
     result = _per_kw_shared_year(
         monkeypatch, operated={100.0: 0.5, 10.0: 1.0}, idle={100.0: 0.3, 10.0: 0.9}
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
+def test_a_shared_year_with_no_cost_breakdown_sums_over_its_duty(monkeypatch):
+    # Under "auto" a period result with no cost breakdown is scored per kW,
+    # as the shared-vector path scores it: the year is each period's
+    # objective times its targeted duty, over the year's duty (gap 14). The
+    # plain average of the periods' objectives gave 0.5.
+    result = _per_kw_shared_year(
+        monkeypatch,
+        operated={100.0: 0.2, 10.0: 0.8},
+        idle={100.0: 1.0, 10.0: 1.0},
+        objective="auto",
+    )
+
+    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
+
+
+def test_a_shared_year_with_no_cost_breakdown_idles_on_its_duty(monkeypatch):
+    # The machine's year is 0.5 per kW; idle, (30 + 9) / 110 over the
+    # year's duty, so the machine is dearer. The average of the idle
+    # objectives (0.6) let it pass.
+    result = _per_kw_shared_year(
+        monkeypatch,
+        operated={100.0: 0.5, 10.0: 0.5},
+        idle={100.0: 0.3, 10.0: 0.9},
+        objective="auto",
     )
 
     assert result.failure_reason == ZERO_USEFUL_DUTY_REASON

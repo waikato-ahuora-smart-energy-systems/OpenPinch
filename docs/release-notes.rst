@@ -242,6 +242,11 @@ Heat pumps and refrigeration
   every period alike (steam at 10 and 100 $/MWh priced at 55 in both). It
   prices that heat against the design's own electricity price and factor,
   as the networks are ranked, where the problem stores others.
+- A shared multi-period vapour compression design whose period results
+  carry no cost breakdown is scored over its targeted duty, as a shared
+  Carnot design is, and compared against idling on the same basis. Its
+  installed capital in $/y was added to a per-kW objective. No built-in
+  cycle reports such results today.
 
 0.11.1 (2026-12-13)
 -------------------
