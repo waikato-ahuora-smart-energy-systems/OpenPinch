@@ -370,7 +370,7 @@ def as_piped_heat_pump(
                 period: _relieved_prices(
                     problem,
                     network,
-                    SimpleNamespace(**output),
+                    _period_result(output),
                     dt_cont_multiplier=dt_cont_multiplier,
                     approach=approach,
                     period=int(problem.period_ids[period]),
@@ -409,6 +409,17 @@ def as_piped_heat_pump(
         ),
     )
     return result
+
+
+# A detached period output leaves out its fields that are None: a vapour
+# compression one has Q_heat and Q_cool, its Q_cond and Q_evap None.
+_OPTIONAL_PERIOD_FIELDS = ("Q_cond", "Q_evap", "Q_heat", "Q_cool")
+
+
+def _period_result(output) -> SimpleNamespace:
+    """A shared design's period output (a detached mapping) read as a
+    result, its optional duty fields ``None`` where it leaves them out."""
+    return SimpleNamespace(**(dict.fromkeys(_OPTIONAL_PERIOD_FIELDS) | dict(output)))
 
 
 # The cycle model a retrofit heat pump's cycle name solves.
