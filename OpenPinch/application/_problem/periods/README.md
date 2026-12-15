@@ -30,6 +30,7 @@ module and its `_TargetRunSpec`.
 - The weighted row leaves pinch temperatures empty; `hpr_success` is true only if every run that reports it succeeded, and is `None` when no run reports it. [aggregation.py:_weighted_average_target]
 - Partially missing fields cannot be aggregated. [aggregation.py:_weighted_report_value]
 - Shared-design heat-pump machines take their own peak capital; otherwise the per-machine fields are cleared. [aggregation.py:_apply_peak_machine_capital]
+- Per-period heat pump designs (every row's `hpr_shared_design` false) get a year objective, `hpr_weighted_objective`, summed on the rows' `hpr_objective_name` as a shared design's year is: under "total_annualised_cost" the row's own total annualised cost (weighted operation plus peak capital); under "payback" its peak capital over the year's saving, each period's its capital over its payback at its weight (`None` when the year saves nothing); under "operating_cost" and "least_work" each period's objective times its `hpr_selected_load`, at its weight, over the weighted load. A zero-load period counts at its weight with no saving and no duty. Shared designs keep their own. [aggregation.py:_per_period_year_objective]
 - Values are converted to the first period's unit before aggregation. [aggregation.py:_collect_report_values]
 
 ## Side Effects

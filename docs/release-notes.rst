@@ -256,6 +256,14 @@ Heat pumps and refrigeration
   cold utility's was silently replaced by the ambient sink's. A heat pump
   design case that draws an export as its cooling prices that cooling at
   nothing, as it prices a credit; it raised on the negative factor.
+- Per-period multi-period heat pump designs (each period its own machine)
+  report a summed year on their weighted row, ``hpr_weighted_objective``,
+  as a shared design does: the row's total annualised cost, its peak
+  capital over the year's weighted saving under ``"payback"``, or the
+  year's work or cost over its targeted duty under ``"least_work"`` and
+  ``"operating_cost"``. It was empty. Each heat pump row now names its
+  objective and unit (``hpr_objective_name``, ``hpr_objective_unit``).
+  ``HPR_CAPITAL_BUDGET`` still holds per machine.
 
 Cogeneration
 ~~~~~~~~~~~~

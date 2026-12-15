@@ -120,6 +120,8 @@ def _hpr_summary_values(target: HeatPumpTargetBase) -> dict:
             config=target.config,
         ),
         "hpr_objective": None if objective is None else float(objective),
+        "hpr_objective_name": _detail(details, "objective"),
+        "hpr_objective_unit": _detail(details, "objective_unit"),
         **_hpr_shared_design_values(details),
     }
 
