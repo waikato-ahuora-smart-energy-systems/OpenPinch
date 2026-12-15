@@ -189,6 +189,14 @@ class TargetResults(BaseModel):
     hpr_objective: Optional[float] = report_field(
         "hpr_objective", "consensus", None, representation="scalar"
     )
+    # The objective that ranked the design (HPR_OBJECTIVE, "auto" resolved)
+    # and the unit of ``hpr_objective``.
+    hpr_objective_name: Optional[str] = report_field(
+        "hpr_objective_name", "consensus", None, representation="structured"
+    )
+    hpr_objective_unit: Optional[str] = report_field(
+        "hpr_objective_unit", "consensus", None, representation="structured"
+    )
     # One shared multi-period design: its decision vector, the periods it
     # covers with their weights, whether each period's evaluation succeeded,
     # and the weighted objective over the periods.
