@@ -29,6 +29,10 @@ class OrcTargetInputs:
     installation_factor: float = 1.3
     cost_exp: float = 0.75
     capital_recovery_factor: float = 0.0944
+    # The objective that ranks designs (ORC_OBJECTIVE) and the most
+    # installed capital ($) a design may have (ORC_CAPITAL_BUDGET).
+    objective: str = "auto"
+    capital_budget: float | None = None
     max_multistart: int = 5
     bb_minimiser: str = "dual_annealing"
     maximum_iterations: int = 300

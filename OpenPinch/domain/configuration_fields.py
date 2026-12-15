@@ -63,6 +63,11 @@ HENS_SITE_LEVEL_HOLDS_VALUES = frozenset({"fixed", "at_least", "relaxed"})
 HPR_OBJECTIVE_VALUES = frozenset(
     {"auto", "total_annualised_cost", "operating_cost", "least_work", "payback"}
 )
+# ORC_OBJECTIVE: what ranks ORC designs ("auto" is the total annualised
+# cost change); an ORC uses no work, so there is no "least_work".
+ORC_OBJECTIVE_VALUES = frozenset(
+    {"auto", "total_annualised_cost", "operating_cost", "payback"}
+)
 # Whether network evolution of a single process keeps the utility levels
 # its pinch design held. There is no "at_least" as for a site: a level held
 # at or above its target does not bind, so the networks are those of "none".
@@ -628,6 +633,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "ORC_RECUPERATOR_ENABLED": _spec(bool, False, "orc", "recuperator_enabled"),
     "ORC_DT_RECUPERATOR": _spec(float, 10.0, "orc", "dt_recuperator", numeric_min=0.0),
     "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": _spec(bool, False, "orc", "multiperiod_optimization_enabled"),
+    "ORC_OBJECTIVE": _spec(str, "auto", "orc", "objective", validator=partial(_string_choice, choices=ORC_OBJECTIVE_VALUES)),
+    "ORC_CAPITAL_BUDGET": _spec(float | None, None, "orc", "capital_budget", numeric_min=0.0),
 
     # Direct process MVR and power cogeneration.
     "PROCESS_MVR_ETA_COMP": _spec(float, 0.7, "process_mvr", "eta_comp", numeric_min=0.0, numeric_max=1.0, positive=True),

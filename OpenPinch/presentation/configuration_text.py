@@ -1250,6 +1250,25 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "period weights. Off, each period is a machine of its own."
         ),
     ),
+    "ORC_OBJECTIVE": FieldText(
+        "ORC objective", None,
+        (
+            "What ranks ORC designs. \"auto\" and \"total_annualised_cost\": the "
+            "annual cost change, annualised capital less the power's value plus "
+            "the cooling's cost, in $/y. \"operating_cost\": the power's value "
+            "less the cooling, with no capital. \"payback\": installed capital "
+            "over that annual saving, in years. An ORC is a target only if it "
+            "saves at least 1 $/y on that basis."
+        ),
+    ),
+    "ORC_CAPITAL_BUDGET": FieldText(
+        "ORC capital budget", "$",
+        (
+            "The most installed capital an ORC may have, whatever ORC_OBJECTIVE "
+            "ranks the designs: a design over it is never picked, and with none "
+            "within it there is no ORC target. Empty for no limit."
+        ),
+    ),
     "PROCESS_MVR_ETA_COMP": FieldText(
         "Process MVR compressor efficiency", None,
         (

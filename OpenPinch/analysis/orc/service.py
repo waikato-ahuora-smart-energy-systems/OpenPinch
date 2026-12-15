@@ -87,6 +87,10 @@ def orc_target_inputs(
         installation_factor=float(costing.orc_installation_factor),
         cost_exp=float(costing.orc_cost_exp),
         capital_recovery_factor=float(crf),
+        objective=str(orc.objective),
+        capital_budget=(
+            None if orc.capital_budget is None else float(orc.capital_budget)
+        ),
         max_multistart=int(orc.max_multistart),
         bb_minimiser=str(orc.bb_minimiser),
         maximum_iterations=int(runtime.get("maximum_iterations", 300)),
