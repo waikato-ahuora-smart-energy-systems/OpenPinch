@@ -46,7 +46,8 @@ Each factor sits beside the price it applies to.
      - The default utilities, and any utility that gives none.
    * - ``COSTING_ELE_EMISSION_FACTOR``
      - Every electricity price: a heat pump's work, a network heat pump's
-       electricity, and the grid electricity an ORC's power displaces.
+       electricity, and the grid electricity an ORC's or a steam turbine's
+       power displaces.
    * - ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``
      - The cooling water a heat pump or refrigeration target rejects heat
        to, ambient air included.
@@ -85,6 +86,10 @@ Where It Is Priced
   letdown emits nothing itself.
 - **ORC targets** credit their net power at electricity's effective price
   and charge their cooling at its own.
+- **Cogeneration targets** credit the turbine's power at
+  ``POWER_ELE_PRICE``'s effective price and charge its extra boiler fuel
+  (the work over ``POWER_BOILER_EFFICIENCY``) at the effective price of the
+  hottest steam the turbine feeds.
 
 Reported Emissions
 ------------------
@@ -119,3 +124,7 @@ the carbon price. Across periods each is a weighted mean, as the costs are.
      - The change against no ORC: its condenser's cooling less the process
        cooling it relieves, less the grid CO2 its power displaces. Negative
        when it saves CO2.
+   * - ``power_emissions_change`` (cogeneration targets)
+     - The change against no turbine: its extra boiler fuel at the factor of
+       the hottest steam it feeds, less the grid CO2 its power displaces.
+       Negative when it saves CO2.

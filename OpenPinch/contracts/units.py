@@ -200,6 +200,11 @@ OUTPUT_UNIT_RULES: dict[str, OutputUnitRule] = {
         "$/y",
         unit_groups=("annual_cost", "currency"),
     ),
+    "power_value_change": OutputUnitRule(
+        "$/y",
+        "$/y",
+        unit_groups=("annual_cost", "currency"),
+    ),
     "orc_power_value": OutputUnitRule(
         "$/y",
         "$/y",

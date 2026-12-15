@@ -248,6 +248,20 @@ Heat pumps and refrigeration
   installed capital in $/y was added to a per-kW objective. No built-in
   cycle reports such results today.
 
+Cogeneration
+~~~~~~~~~~~~
+
+- A cogeneration target reports the turbine's economics against no
+  turbine: ``power_value_change`` ($/y, positive when it earns) and
+  ``power_emissions_change`` (t/y, negative when it saves CO2). The shaft
+  work is credited at the new ``POWER_ELE_PRICE`` (100 $/MWh by default)
+  with its carbon at ``COSTING_ELE_EMISSION_FACTOR``, as ORC power is. The
+  extra boiler fuel, the work over the new ``POWER_BOILER_EFFICIENCY``
+  (0.85 by default), is charged by default at the effective price and
+  factor of the hottest steam the turbine feeds. Across periods each is
+  summed over the year at the period weights. Turbine work and efficiency
+  are unchanged.
+
 0.11.1 (2026-12-13)
 -------------------
 

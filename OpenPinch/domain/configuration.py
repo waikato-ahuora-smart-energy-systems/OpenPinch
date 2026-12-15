@@ -382,6 +382,8 @@ class PowerConfig:
     eta_mech: float
     turb_model: str
     high_p_cond_flash_enabled: bool
+    ele_price: float
+    boiler_efficiency: float
 
 
 _GROUP_TYPES: dict[str, type] = {

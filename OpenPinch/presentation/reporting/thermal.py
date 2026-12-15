@@ -23,14 +23,7 @@ def direct_result(target, *, is_total=False):
     result = _utility_summary_result(target, is_total=is_total)
     return result.model_copy(
         update={
-            "work_target": _metric(target, "work_target"),
-            "turbine_efficiency_target": _metric(
-                target,
-                "turbine_efficiency_target",
-            ),
-            "turbine_converged": target.turbine_converged,
-            "turbine_diagnostics": list(target.turbine_diagnostics),
-            "turbine_result": _turbine_result(target),
+            **_turbine_values(target),
             "area": _metric(target, "area"),
             "num_units": target.num_units,
             "capital_cost": _metric(target, "capital_cost"),
@@ -43,14 +36,7 @@ def indirect_result(target, *, is_total=False):
     result = _utility_summary_result(target, is_total=is_total)
     return result.model_copy(
         update={
-            "work_target": _metric(target, "work_target"),
-            "turbine_efficiency_target": _metric(
-                target,
-                "turbine_efficiency_target",
-            ),
-            "turbine_converged": target.turbine_converged,
-            "turbine_diagnostics": list(target.turbine_diagnostics),
-            "turbine_result": _turbine_result(target),
+            **_turbine_values(target),
         }
     )
 
@@ -59,14 +45,7 @@ def hpr_result(target, *, is_total=False):
     result = _utility_summary_result(target, is_total=is_total)
     return result.model_copy(
         update={
-            "work_target": _metric(target, "work_target"),
-            "turbine_efficiency_target": _metric(
-                target,
-                "turbine_efficiency_target",
-            ),
-            "turbine_converged": target.turbine_converged,
-            "turbine_diagnostics": list(target.turbine_diagnostics),
-            "turbine_result": _turbine_result(target),
+            **_turbine_values(target),
             "hpr_cycle": target.hpr_cycle,
             "hpr_simulation_backend": target.hpr_simulation_backend,
             "hpr_target_simulation_record": _target_simulation_record(target),
@@ -229,6 +208,20 @@ def _utility_summary_result(
         exergy_req_min=_metric(target, "exergy_req_min"),
         exergy_des_min=_metric(target, "exergy_des_min"),
     )
+
+
+def _turbine_values(target) -> dict:
+    """A cogeneration target's turbine results: its work, efficiency and
+    solve, and its value and CO2 change against no turbine."""
+    return {
+        "work_target": _metric(target, "work_target"),
+        "turbine_efficiency_target": _metric(target, "turbine_efficiency_target"),
+        "turbine_converged": target.turbine_converged,
+        "turbine_diagnostics": list(target.turbine_diagnostics),
+        "turbine_result": _turbine_result(target),
+        "power_value_change": _metric(target, "power_value_change"),
+        "power_emissions_change": _metric(target, "power_emissions_change"),
+    }
 
 
 def _metric(
