@@ -155,6 +155,12 @@ _PRICE_RATIO_KEYS = {
     "cold": "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE",
 }
 
+# The costing fields a target prices a period's drawn heat against.
+_HEAT_PRICE_BASIS_KEYS = {
+    "COSTING_HPR_ELE_PRICE": "hpr_ele_price",
+    "COSTING_ELE_EMISSION_FACTOR": "ele_emission_factor",
+}
+
 
 def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     """``options`` with the heat pump's price ratios at the utilities the
@@ -170,6 +176,12 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     in, as the target takes a ratio it is given. A ratio the
     call's ``options`` or the problem's own options name is kept, as is
     every ratio when electricity has no price.
+
+    Over more than one period the heat ratio is left unset: the multiperiod
+    target prices each period's heat at the hot utility drawn in it, and one
+    year-blended ratio would price every period alike. Its electricity price
+    and emission factor are then ``costing``'s, unless the call's
+    ``options`` name them.
     """
     costing = scaled.master_zone.config.costing if costing is None else costing
     # The ratios are taken as carbon included, so both sides carry it.
@@ -183,9 +195,26 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
         for period_id in scaled.period_ids
     ]
     out = dict(options or {})
+    if len(directs) > 1:
+        # Each period's heat is priced by the target itself, against its
+        # own electricity price and carbon: those of the design's costing.
+        # (The carbon price is fixed when a problem loads.)
+        stored = scaled.master_zone.config.costing
+        for key, field in _HEAT_PRICE_BASIS_KEYS.items():
+            # Only the heat pump call's own options outrank the design's:
+            # the problem's stored ones are what the design's costing
+            # already overrides.
+            asked = key in (options or {})
+            if not asked and getattr(costing, field) != getattr(stored, field):
+                out[key] = float(getattr(costing, field))
     weights = tuple(scaled.master_zone.config.problem.period_weights)
     for side, key in _PRICE_RATIO_KEYS.items():
         if key in named:
+            continue
+        if side == "hot" and len(directs) > 1:
+            # The multiperiod target prices each period's heat at the hot
+            # utility drawn in that period: one year-blended ratio would
+            # price every period alike.
             continue
         drawn = _drawn_in_each_period(directs, side)
         price = _drawn_price(

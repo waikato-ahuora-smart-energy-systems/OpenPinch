@@ -235,6 +235,11 @@ Heat pumps and refrigeration
   the utility and period their drawn price falls back to (the cheapest
   effective price): they used the first period's factor of the cheapest
   utility before carbon.
+- A multi-period heat pump design case prices each period's heat at the
+  hot utility drawn in that period: one ratio blended over the year priced
+  every period alike (steam at 10 and 100 $/MWh priced at 55 in both). It
+  prices that heat against the design's own electricity price and factor,
+  as the networks are ranked, where the problem stores others.
 
 0.11.1 (2026-12-13)
 -------------------
