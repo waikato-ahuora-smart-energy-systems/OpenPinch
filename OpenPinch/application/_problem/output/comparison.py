@@ -6,7 +6,11 @@ from typing import Any, Mapping
 
 import pandas as pd
 
-from ....domain.targets import HeatPumpTargetBase, UtilitySummaryTarget
+from ....domain.targets import (
+    DirectOrcTarget,
+    HeatPumpTargetBase,
+    UtilitySummaryTarget,
+)
 from .design_view import HeatExchangerNetworkDesignView, network_units
 
 
@@ -18,6 +22,7 @@ def _metrics(result: Any) -> dict[str, Any]:
             "total_annual_cost": network.total_annual_cost,
             "capital_cost": network.capital_cost,
             "utility_cost": network.utility_cost,
+            "utility_emissions": result.utility_emissions(),
             "units": network_units(network),
             "hot_utility": result.total_hot_utility,
             "cold_utility": result.total_cold_utility,
@@ -28,12 +33,16 @@ def _metrics(result: Any) -> dict[str, Any]:
             "cold_utility": result.cold_utility_target,
             "heat_recovery": result.heat_recovery_target,
             "utility_cost": result.utility_cost,
+            "utility_emissions": result.utility_emissions,
         }
         if getattr(result, "work_target", None) is not None:
-            # A cogeneration target: its turbines' work and efficiency.
+            # A cogeneration target: its turbines' work and efficiency, and
+            # their value and CO2 change against no turbine.
             metrics |= {
                 "work": result.work_target,
                 "turbine_efficiency": result.turbine_efficiency_target,
+                "power_value_change": result.power_value_change,
+                "power_emissions_change": result.power_emissions_change,
             }
         if isinstance(result, HeatPumpTargetBase):
             # The summary's single values; its lists stay with the target.
@@ -42,6 +51,10 @@ def _metrics(result: Any) -> dict[str, Any]:
                 for key, value in result.summary().items()
                 if key != "name" and not isinstance(value, list)
             }
+            metrics["hpr_emissions"] = result.hpr_emissions
+        if isinstance(result, DirectOrcTarget):
+            # Its CO2 change against no ORC, negative when it saves CO2.
+            metrics["orc_emissions_change"] = result.orc_emissions_change
         return metrics
     raise TypeError(f"cannot compare a {type(result).__name__}.")
 
