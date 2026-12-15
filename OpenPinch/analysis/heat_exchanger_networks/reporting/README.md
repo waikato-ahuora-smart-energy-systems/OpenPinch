@@ -10,7 +10,7 @@ Checks, ranks and exports synthesis designs. Feasibility checks work on service-
 - `rank_unique_network_outcomes` (`ranking.py`): ranked feasible successful outcomes with duplicate structures removed.
 - `network_structure_signature` (`ranking.py`): sorted topology signature of a network.
 - `outcome_ranking_key` (`ranking.py`): `(tier, objective, task_id)` key used for both acceptance and ranking; `HEAT_PUMP_OBJECTIVE` and `RANKED_AFTER_HEAT_PUMPS`, the summary metrics a heat pump design sets for it.
-- `export_heat_exchanger_network_synthesis_results` (`exports.py`): writes JSON and CSV views and a manifest from a problem's cached design; the run summary CSV carries the accepted network's `utility_emissions` (t/y) beside its costs, at the problem's zone's factors.
+- `export_heat_exchanger_network_synthesis_results` (`exports.py`): writes JSON and CSV views and a manifest from a problem's cached design; the run summary CSV carries the accepted network's `utility_emissions` (t/y) beside its costs, at the zone's utility factors and the design call's own costing (operating hours, electricity factor), read back from the design's provenance, as the design view's are.
 - `NetworkEmissions` (`emissions.py`): a network's utility emissions (t/y, `of(network)`) from each utility's per-period accounted factor by identity, the electricity factor, the operating hours and the period weights; `NetworkEmissions.of_zone(zone)` builds it from a zone's utilities and costing. `site_balance_of(network)` reads a network's site utility balance, a dict from JSON validated back.
 
 ## Invariants

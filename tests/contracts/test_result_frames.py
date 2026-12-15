@@ -117,6 +117,7 @@ def test_a_retrofit_frontier_as_a_table():
         "hot_utility_kW",
         "cold_utility_kW",
         "utility_cost",
+        "utility_emissions",
         "annual_savings",
         "capital_cost",
         "annualised_capital_cost",

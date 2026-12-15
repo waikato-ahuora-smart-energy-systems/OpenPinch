@@ -13,6 +13,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
     EXISTING,
     levels_problem,
 )
+from tests.support.retrofit import empty_retrofit_result
 
 
 def _levels_seen(monkeypatch, problem, **arguments):
@@ -24,7 +25,7 @@ def _levels_seen(monkeypatch, problem, **arguments):
         seen.append(
             (case.master_zone.config.hpr.n_cond, case.master_zone.config.hpr.n_evap)
         )
-        return object()
+        return empty_retrofit_result()
 
     monkeypatch.setattr(heat_pump_retrofit, "retrofit_with_heat_pump", streams)
     problem.design.retrofit(EXISTING, heat_pump_cycle="vapour_compression", **arguments)

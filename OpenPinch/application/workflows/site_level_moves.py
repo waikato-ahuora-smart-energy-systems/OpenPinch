@@ -17,7 +17,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from .site_levels import _PLACED, _values, select_level_count, site_cost
+from .site_levels import (
+    _PLACED,
+    _values,
+    select_level_count,
+    site_cost,
+    site_emissions,
+)
 
 if TYPE_CHECKING:
     from ..problem import PinchProblem
@@ -43,6 +49,8 @@ class LevelMove:
     total_annual_cost: float | None
     status: str
     message: str | None = None
+    # The design's utility emissions (t/y), beside its cost.
+    utility_emissions: float | None = None
 
     def row(self) -> dict[str, Any]:
         """The move as a JSON-safe record."""
@@ -50,6 +58,7 @@ class LevelMove:
             "level": self.level,
             "shift": self.shift,
             "total_annual_cost": self.total_annual_cost,
+            "utility_emissions": self.utility_emissions,
             "status": self.status,
             "message": self.message,
         }
@@ -262,8 +271,9 @@ def refine_levels(
 
     if stopped():
         return case, view, tuple(log)
-    # Each designed level position: its site cost, or the failure message.
-    designed: dict[tuple, tuple[float | None, str | None]] = {}
+    # Each designed level position: its site cost and emissions, or the
+    # failure message.
+    designed: dict[tuple, tuple[float | None, str | None, float | None]] = {}
     # The start's network may come from a seed no move builds, so moves are
     # judged against the unshifted levels evaluated the way a move is.
     try:
@@ -272,15 +282,16 @@ def refine_levels(
         raise
     except (ValueError, RuntimeError) as exc:
         log.append(LevelMove("", 0.0, None, "failed", str(exc)))
-        designed[_level_key(case)] = (None, str(exc))
+        designed[_level_key(case)] = (None, str(exc), None)
         cost = start[2]
     else:
         cost = site_cost(baseline.selected_network)
-        log.append(LevelMove("", 0.0, cost, "baseline"))
+        emissions = site_emissions(baseline)
+        log.append(LevelMove("", 0.0, cost, "baseline", utility_emissions=emissions))
         # The re-design stands for the unshifted levels from here: it is
         # returned when nothing beats it, and moves are seeded from it.
         view = baseline
-        designed[_level_key(case)] = (cost, None)
+        designed[_level_key(case)] = (cost, None, emissions)
     halted = False
     while step > 0 and step >= step_min and not halted:
         best = None
@@ -292,13 +303,22 @@ def refine_levels(
                     continue
                 key = _level_key(shifted)
                 if key in designed:
-                    cached, failure = designed[key]
+                    cached, failure, emitted = designed[key]
                     message = (
                         "already designed"
                         if failure is None
                         else f"already failed: {failure}"
                     )
-                    log.append(LevelMove(level, shift, cached, "skipped", message))
+                    log.append(
+                        LevelMove(
+                            level,
+                            shift,
+                            cached,
+                            "skipped",
+                            message,
+                            utility_emissions=emitted,
+                        )
+                    )
                     continue
                 if stopped():
                     halted = True
@@ -309,11 +329,20 @@ def refine_levels(
                     raise
                 except (ValueError, RuntimeError) as exc:
                     log.append(LevelMove(level, shift, None, "failed", str(exc)))
-                    designed[key] = (None, str(exc))
+                    designed[key] = (None, str(exc), None)
                     continue
                 moved_cost = site_cost(moved.selected_network)
-                designed[key] = (moved_cost, None)
-                log.append(LevelMove(level, shift, moved_cost, "rejected"))
+                emissions = site_emissions(moved)
+                designed[key] = (moved_cost, None, emissions)
+                log.append(
+                    LevelMove(
+                        level,
+                        shift,
+                        moved_cost,
+                        "rejected",
+                        utility_emissions=emissions,
+                    )
+                )
                 if best is None or moved_cost < best[2]:
                     best = (len(log) - 1, shifted, moved_cost, moved)
             if halted:
@@ -325,7 +354,15 @@ def refine_levels(
             step /= 2
     if start[2] <= cost:
         if any(move.status == "adopted" for move in log):
-            log.append(LevelMove("", 0.0, start[2], "start kept"))
+            log.append(
+                LevelMove(
+                    "",
+                    0.0,
+                    start[2],
+                    "start kept",
+                    utility_emissions=site_emissions(start[1]),
+                )
+            )
         return start[0], start[1], tuple(log)
     return case, view, tuple(log)
 
@@ -354,6 +391,7 @@ def refine_selected(runs, *, evaluate, step: float, step_min: float, expired=Non
         case=case,
         view=view,
         total_annual_cost=site_cost(view.selected_network),
+        utility_emissions=site_emissions(view),
     )
     return tuple(refined if run is selected else run for run in runs), log
 

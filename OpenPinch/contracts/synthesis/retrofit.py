@@ -99,6 +99,9 @@ class HeatExchangerNetworkRetrofitDesign(BaseModel):
     net_annual_benefit: float
     payback_years: float | None = None
     dominated: bool = False
+    # The network's utility emissions (t/y), beside its utility cost; None
+    # when the search was run without the problem's emission factors.
+    utility_emissions: float | None = None
 
     @property
     def modification_count(self) -> int:
@@ -141,9 +144,9 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
         """One row per frontier step (0 is the existing network): its
         structural changes (modifications other than area additions and
         enhancements), its modifications as "kind exchanger" in order,
-        utilities (kW), utility cost, savings, capital, annualised capital
-        and net annual benefit ($/y; capital in $), payback (years) and
-        whether it is dominated."""
+        utilities (kW), utility cost, utility emissions (t/y), savings,
+        capital, annualised capital and net annual benefit ($/y; capital in
+        $), payback (years) and whether it is dominated."""
         columns = [
             "steps",
             "structural_changes",
@@ -151,6 +154,7 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
             "hot_utility_kW",
             "cold_utility_kW",
             "utility_cost",
+            "utility_emissions",
             "annual_savings",
             "capital_cost",
             "annualised_capital_cost",
@@ -171,6 +175,7 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
                     "hot_utility_kW": design.hot_utility,
                     "cold_utility_kW": design.cold_utility,
                     "utility_cost": design.utility_cost,
+                    "utility_emissions": design.utility_emissions,
                     "annual_savings": design.annual_savings,
                     "capital_cost": design.capital_cost,
                     "annualised_capital_cost": design.annualised_capital_cost,

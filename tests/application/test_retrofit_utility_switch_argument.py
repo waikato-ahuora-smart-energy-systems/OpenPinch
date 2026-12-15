@@ -10,6 +10,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
     EXISTING,
     levels_problem,
 )
+from tests.support.retrofit import empty_retrofit_result
 
 
 def test_design_retrofit_passes_the_utility_switch_cost(monkeypatch):
@@ -19,7 +20,7 @@ def test_design_retrofit_passes_the_utility_switch_cost(monkeypatch):
 
     def run(problem, existing, settings, **arguments):
         seen.append(settings.utility_switch_cost)
-        return object()
+        return empty_retrofit_result()
 
     monkeypatch.setattr(search, "run_retrofit_search", run)
 

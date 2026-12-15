@@ -48,6 +48,8 @@ class LevelCountRun:
     status: str
     view: Any = None
     total_annual_cost: float | None = None
+    # The selected network's utility emissions (t/y), beside its cost.
+    utility_emissions: float | None = None
     message: str | None = None
     # The case the count was designed on, for level moves.
     case: Any = None
@@ -63,6 +65,7 @@ class LevelCountRun:
             "sensible": self.sensible,
             "status": self.status,
             "total_annual_cost": self.total_annual_cost,
+            "utility_emissions": self.utility_emissions,
             "message": self.message,
         }
 
@@ -328,6 +331,12 @@ def site_cost(network) -> float:
     return float(network.total_annual_cost if site is None else site)
 
 
+def site_emissions(view) -> float:
+    """A site design's utility emissions (t/y): its selected network's, the
+    network ``site_cost`` is taken from."""
+    return view._emissions(view.selected_network)
+
+
 def run_level_counts(
     problem: "PinchProblem",
     counts: Sequence[int],
@@ -385,6 +394,7 @@ def run_level_counts(
                 status="designed",
                 view=view,
                 total_annual_cost=cost,
+                utility_emissions=site_emissions(view),
                 case=case,
             )
         )
@@ -419,6 +429,7 @@ def given_levels_run(
         status="designed",
         view=view,
         total_annual_cost=site_cost(view.selected_network),
+        utility_emissions=site_emissions(view),
         message="the case's given levels",
     )
 

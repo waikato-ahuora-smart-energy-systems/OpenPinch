@@ -15,6 +15,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
     designed_existing,
     levels_problem,
 )
+from tests.support.retrofit import empty_retrofit_result
 
 
 def _tolerances(monkeypatch, existing_of):
@@ -24,7 +25,7 @@ def _tolerances(monkeypatch, existing_of):
 
     def run(problem, existing, settings, **arguments):
         seen.append(settings.area_tolerance)
-        return object()
+        return empty_retrofit_result()
 
     monkeypatch.setattr(search, "run_retrofit_search", run)
     problem = levels_problem()

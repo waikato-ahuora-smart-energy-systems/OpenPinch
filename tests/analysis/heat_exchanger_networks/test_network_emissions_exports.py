@@ -63,3 +63,25 @@ def test_the_run_summary_reports_the_accepted_networks_emissions():
     )
 
     assert row.get("utility_emissions") == pytest.approx(30.0)
+
+
+def test_the_run_summary_reports_emissions_at_the_design_calls_hours(tmp_path):
+    # Codex review of #796: 230 kW at 0.1 kg/kWh over the call's 1000 h is
+    # 23 t/y, as the design view reports, not 190.9 over the stored 8300 h.
+    import csv
+
+    from tests.analysis.heat_exchanger_networks.test_utility_only_design import (
+        _cold_only,
+    )
+
+    problem = _cold_only(options={"COSTING_UTILITY_EMISSION_FACTOR": 0.1})
+    view = problem.design.heat_exchanger_network(
+        options={"COSTING_ANNUAL_OP_TIME": 1000.0}
+    )
+
+    exports.export_heat_exchanger_network_synthesis_results(problem, tmp_path)
+
+    with (tmp_path / "metrics" / "run_summary.csv").open() as handle:
+        (row,) = csv.DictReader(handle)
+    assert view.utility_emissions().to("t/y").value == pytest.approx(23.0)
+    assert float(row["utility_emissions"]) == pytest.approx(23.0)

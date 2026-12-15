@@ -175,13 +175,14 @@ def test_design_retrofit_holds_the_heat_pump_to_the_calls_objective_and_budget(
         EXISTING,
         levels_problem,
     )
+    from tests.support.retrofit import empty_retrofit_result
 
     asked = {}
 
     def retrofit(problem, existing, settings, **arguments):
         # No solve: only what reaches the sweep matters here.
         asked.update(arguments)
-        return object()
+        return empty_retrofit_result()
 
     monkeypatch.setattr(heat_pump_retrofit, "retrofit_with_heat_pump", retrofit)
     levels_problem().design.retrofit(
