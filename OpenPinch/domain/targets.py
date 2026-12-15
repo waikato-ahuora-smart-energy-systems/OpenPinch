@@ -332,7 +332,8 @@ class HeatPumpTargetBase(GraphBackedTarget, UtilitySummaryTarget):
 def heat_pump_summary(target: Any, label: str | None = None) -> dict[str, Any]:
     """A heat pump or refrigeration target's headline results as plain JSON
     values: ``label`` (as ``name``), the backend, cycle, selected and
-    achieved load, objective, period ids and weights, design vector,
+    achieved load, objective with its name and unit, period ids and
+    weights, design vector,
     simulated loop count, the effective topology's label and each
     alternative design's label and objective gap."""
     details = target.hpr_details
@@ -350,6 +351,8 @@ def heat_pump_summary(target: Any, label: str | None = None) -> dict[str, Any]:
         "selected_load": None if load is None else float(load.selected),
         "achieved_load": None if load is None else float(load.achieved),
         "objective": float(details.obj),
+        "objective_name": getattr(details, "objective", None),
+        "objective_unit": getattr(details, "objective_unit", None),
         "period_ids": [] if details.period_ids is None else list(details.period_ids),
         "period_weights": floats(details.period_weights),
         "design_vector": floats(details.design_vector),

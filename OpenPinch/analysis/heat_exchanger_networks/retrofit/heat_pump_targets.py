@@ -629,8 +629,15 @@ def _summary(result, H_hot, H_cold, prices: dict) -> RetrofitHeatPumpTarget:
         evaporating_temperatures=tuple(float(t) for t in np.atleast_1d(result.T_evap)),
         evaporator_duties=tuple(float(q) for q in evaporator),
         total_annualized_cost=result.hpr_total_annualized_cost,
+        objective=_objective_value(getattr(result, "obj", None)),
+        objective_name=getattr(result, "objective", None),
+        objective_unit=getattr(result, "objective_unit", None),
         **prices,
     )
+
+
+def _objective_value(value) -> float | None:
+    return None if value is None else float(value)
 
 
 def as_piped_profiles(

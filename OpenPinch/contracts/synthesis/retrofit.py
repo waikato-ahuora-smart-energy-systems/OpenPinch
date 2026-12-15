@@ -220,6 +220,11 @@ class RetrofitHeatPumpTarget(BaseModel):
     cold_utility_price: float
     electricity_price: float
     total_annualized_cost: float | None = None
+    # The objective that ranked the machine (HPR_OBJECTIVE, "auto"
+    # resolved), its value and its unit.
+    objective: float | None = None
+    objective_name: str | None = None
+    objective_unit: str | None = None
     # The price of the heat delivered and of the process heat absorbed: the
     # utilities the machine relieves, dearest first, where it relieves only
     # some ($/kW/y); ``None`` prices them at the side's blend.
@@ -372,6 +377,9 @@ class RetrofitHeatPumpTargets(BaseModel):
                     "operating_cost_after": target.operating_cost_after,
                     "emissions_before": target.emissions_before,
                     "emissions_after": target.emissions_after,
+                    "objective": target.objective,
+                    "objective_name": target.objective_name,
+                    "objective_unit": target.objective_unit,
                 }
                 for name, target in (("ideal", self.ideal), ("as_piped", self.as_piped))
             ]

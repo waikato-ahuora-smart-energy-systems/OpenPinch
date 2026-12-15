@@ -325,6 +325,11 @@ Heat exchanger networks
   costs: the utilities it relieves at their own emission factors, as they
   are priced, and its work at the electricity factor. ``frame()`` lists
   both.
+- A retrofit heat pump target and a heat pump target's ``summary()`` name
+  the objective that ranked them and its unit (``objective_name``,
+  ``objective_unit``, ``HPR_OBJECTIVE`` with ``"auto"`` resolved); the
+  retrofit target also carries the ``objective`` value, and its ``frame()``
+  lists all three.
 
 0.11.1 (2026-12-13)
 -------------------

@@ -177,6 +177,9 @@ def test_retrofit_heat_pump_targets_as_a_table():
         "operating_cost_after",
         "emissions_before",
         "emissions_after",
+        "objective",
+        "objective_name",
+        "objective_unit",
     ]
     assert frame.loc[1, "hot_utility_after_kW"] == 800.0
     assert frame.loc[0, "operating_cost_after"] == pytest.approx(
