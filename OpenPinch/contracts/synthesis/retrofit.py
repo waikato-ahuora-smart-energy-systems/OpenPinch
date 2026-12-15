@@ -225,6 +225,52 @@ class RetrofitHeatPumpTarget(BaseModel):
     # some ($/kW/y); ``None`` prices them at the side's blend.
     relieved_heat_price: float | None = None
     relieved_cooling_price: float | None = None
+    # Emission factors (kg/kWh), as the prices: each side's blend, what the
+    # machine relieves (``None``: the blend) and electricity's; with the
+    # operating hours, the emissions before and after. No hours, no
+    # emissions.
+    hot_emission_factor: float = 0.0
+    cold_emission_factor: float = 0.0
+    relieved_heat_emission_factor: float | None = None
+    relieved_cooling_emission_factor: float | None = None
+    electricity_emission_factor: float = 0.0
+    annual_op_time: float | None = None
+
+    @property
+    def emissions_before(self) -> float | None:
+        """The utility emissions without the heat pump, t/y."""
+
+        if self.annual_op_time is None:
+            return None
+        return (
+            self.hot_utility_before * self.hot_emission_factor
+            + self.cold_utility_before * self.cold_emission_factor
+        ) * (self.annual_op_time / 1000.0)
+
+    @property
+    def emissions_after(self) -> float | None:
+        """The utility and electricity emissions with the heat pump, t/y:
+        the emissions before, less the heat delivered and the process heat
+        absorbed at the factors of the utilities they relieve, plus the
+        work's, as ``operating_cost_after`` prices them."""
+
+        if self.annual_op_time is None:
+            return None
+        heat = (
+            self.hot_emission_factor
+            if self.relieved_heat_emission_factor is None
+            else self.relieved_heat_emission_factor
+        )
+        cooling = (
+            self.cold_emission_factor
+            if self.relieved_cooling_emission_factor is None
+            else self.relieved_cooling_emission_factor
+        )
+        return self.emissions_before + (
+            -self.heat_delivered * heat
+            - self.process_heat_absorbed * cooling
+            + self.work * self.electricity_emission_factor
+        ) * (self.annual_op_time / 1000.0)
 
     @property
     def hot_utility_after(self) -> float:
@@ -307,7 +353,8 @@ class RetrofitHeatPumpTargets(BaseModel):
     def frame(self) -> pd.DataFrame:
         """A row for the ideal and one for the as-piped target: utilities
         before and after, heat delivered, process and ambient heat absorbed,
-        work (kW), COP, and operating cost before and after ($/y)."""
+        work (kW), COP, operating cost before and after ($/y), and
+        emissions before and after (t/y)."""
         return pd.DataFrame(
             [
                 {
@@ -323,6 +370,8 @@ class RetrofitHeatPumpTargets(BaseModel):
                     "cop": target.cop,
                     "operating_cost_before": target.operating_cost_before,
                     "operating_cost_after": target.operating_cost_after,
+                    "emissions_before": target.emissions_before,
+                    "emissions_after": target.emissions_after,
                 }
                 for name, target in (("ideal", self.ideal), ("as_piped", self.as_piped))
             ]

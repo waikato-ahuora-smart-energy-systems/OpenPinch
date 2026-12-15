@@ -320,6 +320,11 @@ Heat exchanger networks
   its network's at the call's operating hours and electricity factor, an
   existing heat pump's work included, and ``frame()`` lists it beside
   ``utility_cost``.
+- A retrofit heat pump target (``design.retrofit_heat_pumps``) reports
+  ``emissions_before`` and ``emissions_after`` (t/y) beside its operating
+  costs: the utilities it relieves at their own emission factors, as they
+  are priced, and its work at the electricity factor. ``frame()`` lists
+  both.
 
 0.11.1 (2026-12-13)
 -------------------

@@ -153,10 +153,12 @@ def _relieved_prices(
         "relieved_cooling_price": _relieved_price(
             problem, network, result, "cold", **shifts
         ),
-        # Not reported: what the machine sized at that relief rejects its
-        # cooling at.
+        # Also what the machine sized at that relief rejects its cooling at.
         "relieved_cooling_emission_factor": _relieved_price(
             problem, network, result, "cold", factor=True, **shifts
+        ),
+        "relieved_heat_emission_factor": _relieved_price(
+            problem, network, result, "hot", factor=True, **shifts
         ),
     }
 
@@ -353,11 +355,14 @@ def _network_prices(problem, network: HeatExchangerNetwork, period: int = 0) -> 
     return {
         "hot_utility_price": _utility_price(arrays, network, "hot", period),
         "cold_utility_price": _utility_price(arrays, network, "cold", period),
+        "hot_emission_factor": _utility_factor(problem, arrays, network, "hot", period),
         "cold_emission_factor": _utility_factor(
             problem, arrays, network, "cold", period
         ),
         # Effective, as the arrays' utility prices are.
         "electricity_price": effective_electricity_price(config.costing) * price_scale,
+        "electricity_emission_factor": float(config.costing.ele_emission_factor),
+        "annual_op_time": float(config.costing.annual_op_time),
     }
 
 
