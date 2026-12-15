@@ -70,16 +70,19 @@ def _objective_scale(source: OrcHeatSource, inputs: OrcTargetInputs) -> float:
 def _objective(x, evaluate, source, inputs, scale, extra) -> float:
     """The value the search minimises: ``orc_score``, a $/y objective over
     ``scale`` and a payback (y, O(1) already) as it is."""
+    # No ORC: 0 $/y, or under "payback" _NO_PAYBACK years, so a point with
+    # no design never beats one that pays (Codex review of #794).
+    no_orc = _NO_PAYBACK if inputs.objective == "payback" else 0.0
     evaluated = evaluate(x, source, inputs, *extra)
     if evaluated is None:
-        return 0.0
+        return no_orc
     costs = evaluated[1]
     score = orc_score(costs, inputs)
     if not math.isfinite(score):
-        # No ORC (0 $/y, or a payback design that saves nothing at
-        # _NO_PAYBACK years), less good over the budget by its relative
-        # excess, so the search has a finite slope back within it.
-        value = _NO_PAYBACK if inputs.objective == "payback" else 0.0
+        # No ORC (or a payback design that saves nothing), less good over
+        # the budget by its relative excess, so the search has a finite
+        # slope back within it.
+        value = no_orc
         budget = inputs.capital_budget
         if budget is not None:
             value += max(costs.capital_cost - float(budget), 0.0) / max(budget, 1.0)
@@ -160,7 +163,7 @@ def _best(
 def orc_score(costs: OrcCosts, inputs: OrcTargetInputs) -> float:
     """A design's value on ``ORC_OBJECTIVE``, lower being better: under
     "payback" its installed capital over its annual saving (y, infinite
-    when it saves nothing); under "operating_cost" its operating cost
+    when it saves under 1 $/y); under "operating_cost" its operating cost
     change, the cooling less the power ($/y, no capital); otherwise
     ("auto", "total_annualised_cost") its total annualised cost change
     ($/y). A design whose installed capital is over ``ORC_CAPITAL_BUDGET``
@@ -170,7 +173,9 @@ def orc_score(costs: OrcCosts, inputs: OrcTargetInputs) -> float:
         return math.inf
     saving = costs.power_value - costs.cooling_cost_change
     if inputs.objective == "payback":
-        return costs.capital_cost / saving if saving > 0.0 else math.inf
+        # A design saving under _MIN_BENEFIT is not beneficial, however
+        # quickly its (perhaps zero) capital pays back (Codex review of #794).
+        return costs.capital_cost / saving if saving >= _MIN_BENEFIT else math.inf
     if inputs.objective == "operating_cost":
         return -saving
     return costs.total_annualized_cost_change

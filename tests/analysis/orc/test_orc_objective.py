@@ -94,6 +94,41 @@ def test_the_search_sees_a_design_saving_nothing_as_a_long_payback():
     assert value == 1000.0
 
 
+def test_the_search_sees_no_design_as_a_long_payback():
+    # A point with no design (a cycle that cannot be solved) is no ORC: at
+    # 0 years it would beat every design that pays (Codex review of #794).
+    value = search._objective(
+        np.array([0.0]),
+        lambda *_a: None,
+        None,
+        OrcTargetInputs(objective="payback"),
+        1e3,
+        (),
+    )
+
+    assert value == 1000.0
+
+
+def test_payback_never_picks_a_design_that_saves_under_a_dollar_a_year(
+    monkeypatch,
+):
+    # A unit too small to cost anything (zero capital) saving 0.000425 $/y
+    # pays back in 0 years, but is not beneficial: payback must not pick it
+    # over a design that pays (Codex review of #794).
+    tiny = OrcCosts(
+        machine_capital_costs=(0.0,),
+        capital_cost=0.0,
+        annualized_capital_cost=0.0,
+        power_value=4.25e-4,
+        cooling_cost_change=0.0,
+        total_annualized_cost_change=-4.25e-4,
+    )
+    monkeypatch.setitem(_DESIGNS, "large", tiny)
+    monkeypatch.setitem(_DESIGNS, "small", _costs(2.0e5, 6.0e4))
+
+    assert _picked(objective="payback") == "small"
+
+
 def test_a_design_over_the_capital_budget_is_refused():
     # The large design's 1 M$ is over a 500 k$ budget, so the cheaper
     # total annualised cost change cannot pick it.
