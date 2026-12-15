@@ -19,6 +19,7 @@ Converts solved targets and tables into external forms: report contracts and JSO
 ## Invariants
 - Reporting does no numerical execution; a non-reportable target, or one with no registered family, raises `NotImplementedError`. [adapters.py:adapt_analysis_result]
 - Scalar metrics pass through `coerce_output_value` with the target's configuration, so those with an output-unit rule appear in the configured units; per-machine and per-stage tuples, the HPR objective, the design vector and the scalar `orc_condensing_temperature` are passed through unchanged. [thermal.py:_metric] [thermal.py:orc_result]
+- A heat pump or refrigeration row carries `hpr_objective` (the target's `obj`), `hpr_objective_name` and `hpr_objective_unit`, the objective that ranked the design (`HPR_OBJECTIVE`, "auto" resolved) and its unit, read from the target's `hpr_details` (`objective`, `objective_unit`); each is `None` when the details lack it. [thermal.py:_hpr_summary_values]
 - For a multiperiod target a utility's duty is reduced to the target's own period. [thermal.py:_period_duty]
 - Summary rows are footer rows for totals and content rows otherwise. [thermal.py:_utility_summary_result]
 - Text starting with `=`, `+`, `-`, `@`, tab or carriage return is stored as a string with a quote prefix. [excel_text.py:write_text_as_plain_strings]

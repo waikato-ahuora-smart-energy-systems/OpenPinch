@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from ....contracts.synthesis.retrofit import (
+    RetrofitHeatPumpPeriodTargets,
     RetrofitHeatPumpTarget,
     RetrofitHeatPumpTargets,
 )
@@ -27,6 +28,7 @@ from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ...economics import effective_electricity_price
 from ...heat_pumps.service import (
+    aligned_direct_profiles,
     compute_profile_heat_pump_target,
     compute_shared_profile_heat_pump_target,
 )
@@ -274,6 +276,8 @@ def retrofit_heat_pumps(
             .frontier[0]
             .network
         )
+    if len(problem.period_ids) > 1:
+        return _shared_targets(problem, network, args)
     zone = problem.master_zone
     pt = zone.targets[TargetType.DI.value].pt
     profiles = {
@@ -301,6 +305,149 @@ def retrofit_heat_pumps(
             results["as_piped"], *profiles["as_piped"][1:], prices | relieved
         ),
     )
+
+
+def _shared_targets(problem, network, args) -> RetrofitHeatPumpTargets:
+    """``retrofit_heat_pumps`` over a network's several periods: the ideal
+    and the as-piped target each one machine shared by every period, each
+    period's operation at its own network prices (and the as-piped one at
+    what it relieves then), and the year of each on top (``_year``)."""
+
+    zone = problem.master_zone
+    weights = {
+        period: float(zone.weights[index])
+        for period, index in problem.period_ids.items()
+    }
+    prices = {
+        period: _network_prices(problem, network, int(index))
+        for period, index in problem.period_ids.items()
+    }
+    ideal_profiles = aligned_direct_profiles(zone)
+    # The ideal's heat could go anywhere a new design puts it: the blends.
+    ideal = compute_shared_profile_heat_pump_target(
+        profiles=ideal_profiles,
+        period_ids=problem.period_ids,
+        weights=weights,
+        config={
+            period: _target_config(problem, blends) for period, blends in prices.items()
+        },
+        args=args,
+    )
+    as_piped, relieved, as_piped_profiles_ = _shared_as_piped(
+        problem, network, args=args
+    )
+    periods = {
+        period: RetrofitHeatPumpPeriodTargets(
+            ideal=_summary(
+                _period_output(ideal, period),
+                *ideal_profiles[period][1:],
+                prices[period],
+            ),
+            as_piped=_summary(
+                _period_output(as_piped, period),
+                *as_piped_profiles_[period][1:],
+                prices[period] | relieved.get(period, {}),
+            ),
+        )
+        for period in problem.period_ids
+    }
+    return RetrofitHeatPumpTargets(
+        ideal=_shared_year(ideal, {p: t.ideal for p, t in periods.items()}, weights),
+        as_piped=_shared_year(
+            as_piped, {p: t.as_piped for p, t in periods.items()}, weights
+        ),
+        periods=periods,
+    )
+
+
+def _shared_year(result, targets: dict, weights: dict) -> RetrofitHeatPumpTarget:
+    """The year (``_year``) of the shared design ``result``, whose period
+    targets are ``targets``, with its objective over the year (``obj``),
+    that objective's name and unit and its total annualised cost."""
+    weighted = getattr(result, "weighted_output", None) or {}
+    return _year(targets, weights).model_copy(
+        update={
+            "objective": _objective_value(getattr(result, "obj", None)),
+            "objective_name": getattr(result, "objective", None),
+            "objective_unit": getattr(result, "objective_unit", None),
+            "total_annualized_cost": weighted.get("hpr_total_annualized_cost"),
+        }
+    )
+
+
+def _period_output(result, period: str):
+    """``period``'s operation of the shared design ``result``, read as a
+    result, named by the design's objective and unit; ``None`` where there
+    is no design or it does not run then."""
+    outputs = getattr(result, "period_outputs", None) or {}
+    if period not in outputs:
+        return None
+    named = {
+        "objective": getattr(result, "objective", None),
+        "objective_unit": getattr(result, "objective_unit", None),
+    }
+    return _period_result(named | dict(outputs[period]))
+
+
+def _shared_as_piped(
+    problem,
+    network: HeatExchangerNetwork,
+    *,
+    args=None,
+    load_fraction=None,
+    cycle: str | None = None,
+    dt_cont_multiplier: float = 1.0,
+    approach: float | None = None,
+):
+    """``as_piped_heat_pump``'s machine shared by ``network``'s periods,
+    with what each period's operation relieves (by period id) and each
+    period's as-piped profiles."""
+
+    profiles = as_piped_period_profiles(
+        problem, network, dt_cont_multiplier=dt_cont_multiplier
+    )
+    weights = {
+        period: float(problem.master_zone.weights[index])
+        for period, index in problem.period_ids.items()
+    }
+
+    def solve(basis: dict):
+        # Each period sized at its own prices (adoption row 7).
+        return compute_shared_profile_heat_pump_target(
+            profiles=profiles,
+            period_ids=problem.period_ids,
+            weights=weights,
+            config={
+                period: _target_config(problem, prices, load_fraction, cycle, approach)
+                for period, prices in basis.items()
+            },
+            args=args,
+        )
+
+    def relieve(result) -> dict:
+        # Each period's operation relieves its own heaters and coolers.
+        outputs = getattr(result, "period_outputs", None) or {}
+        return {
+            period: _relieved_prices(
+                problem,
+                network,
+                _period_result(output),
+                dt_cont_multiplier=dt_cont_multiplier,
+                approach=approach,
+                period=int(problem.period_ids[period]),
+            )
+            for period, output in outputs.items()
+        }
+
+    result, relieved = _sized_on_period_relief(
+        {
+            period: _network_prices(problem, network, int(index))
+            for period, index in problem.period_ids.items()
+        },
+        solve,
+        relieve,
+    )
+    return result, relieved, profiles
 
 
 def as_piped_heat_pump(
@@ -340,51 +487,14 @@ def as_piped_heat_pump(
         # they are and the heat pump stands the whole approach off them.
         dt_cont_multiplier = 0.0
     if len(problem.period_ids) > 1:
-        profiles = as_piped_period_profiles(
-            problem, network, dt_cont_multiplier=dt_cont_multiplier
-        )
-        weights = {
-            period: float(problem.master_zone.weights[index])
-            for period, index in problem.period_ids.items()
-        }
-
-        def solve(basis: dict):
-            # Each period sized at its own prices (adoption row 7).
-            return compute_shared_profile_heat_pump_target(
-                profiles=profiles,
-                period_ids=problem.period_ids,
-                weights=weights,
-                config={
-                    period: _target_config(
-                        problem, prices, load_fraction, cycle, approach
-                    )
-                    for period, prices in basis.items()
-                },
-                args=args,
-            )
-
-        def relieve(result) -> dict:
-            # Each period's operation relieves its own heaters and coolers.
-            outputs = getattr(result, "period_outputs", None) or {}
-            return {
-                period: _relieved_prices(
-                    problem,
-                    network,
-                    _period_result(output),
-                    dt_cont_multiplier=dt_cont_multiplier,
-                    approach=approach,
-                    period=int(problem.period_ids[period]),
-                )
-                for period, output in outputs.items()
-            }
-
-        result, _relieved = _sized_on_period_relief(
-            {
-                period: _network_prices(problem, network, int(index))
-                for period, index in problem.period_ids.items()
-            },
-            solve,
-            relieve,
+        result, _relieved, _profiles = _shared_as_piped(
+            problem,
+            network,
+            args=args,
+            load_fraction=load_fraction,
+            cycle=cycle,
+            dt_cont_multiplier=dt_cont_multiplier,
+            approach=approach,
         )
         return result
     profile = as_piped_profiles(problem, network, dt_cont_multiplier=dt_cont_multiplier)
@@ -412,8 +522,15 @@ def as_piped_heat_pump(
 
 
 # A detached period output leaves out its fields that are None: a vapour
-# compression one has Q_heat and Q_cool, its Q_cond and Q_evap None.
-_OPTIONAL_PERIOD_FIELDS = ("Q_cond", "Q_evap", "Q_heat", "Q_cool")
+# compression one has Q_heat and Q_cool, its Q_cond and Q_evap None, and
+# a machine without capital no total annualised cost.
+_OPTIONAL_PERIOD_FIELDS = (
+    "Q_cond",
+    "Q_evap",
+    "Q_heat",
+    "Q_cool",
+    "hpr_total_annualized_cost",
+)
 
 
 def _period_result(output) -> SimpleNamespace:
@@ -718,6 +835,92 @@ def _summary(result, H_hot, H_cold, prices: dict) -> RetrofitHeatPumpTarget:
         objective_name=getattr(result, "objective", None),
         objective_unit=getattr(result, "objective_unit", None),
         **prices,
+    )
+
+
+def _year(periods: dict, weights: dict) -> RetrofitHeatPumpTarget:
+    """The year of one machine over ``periods`` (each period's target, by
+    period id), at the shares of ``weights``. Each duty and the work are
+    their means over the year, and each price and emission factor the mean
+    weighted by what it prices, so the year costs and emits each period's
+    at its share. The levels and their duties are those of the period the
+    machine delivers most in, its design point."""
+
+    total = float(sum(weights[period] for period in periods))
+    share = {period: float(weights[period]) / total for period in periods}
+
+    def mean(duty) -> float:
+        return sum(share[p] * duty(t) for p, t in periods.items())
+
+    def priced(duty, price) -> float:
+        # A price weighted by the duty it prices; with no duty, its mean.
+        weight = mean(duty)
+        if weight <= 0.0:
+            return mean(price)
+        return mean(lambda t: duty(t) * price(t)) / weight
+
+    def relieved(duty, relief, blend) -> float | None:
+        # What the machine relieves, at its own price where it has one.
+        if mean(duty) <= 0.0:
+            return None
+        return priced(duty, lambda t: blend(t) if relief(t) is None else relief(t))
+
+    def hot(t):
+        return t.hot_utility_before
+
+    def cold(t):
+        return t.cold_utility_before
+
+    def delivered(t):
+        return t.heat_delivered
+
+    def absorbed(t):
+        return t.process_heat_absorbed
+
+    def work(t):
+        return t.work
+
+    design = max(periods.values(), key=delivered)
+    heat, power = mean(delivered), mean(work)
+    return RetrofitHeatPumpTarget(
+        hot_utility_before=mean(hot),
+        cold_utility_before=mean(cold),
+        heat_delivered=heat,
+        process_heat_absorbed=mean(absorbed),
+        ambient_heat=mean(lambda t: t.ambient_heat),
+        work=power,
+        cop=heat / power if power > 0.0 else 0.0,
+        condensing_temperatures=design.condensing_temperatures,
+        condenser_duties=design.condenser_duties,
+        evaporating_temperatures=design.evaporating_temperatures,
+        evaporator_duties=design.evaporator_duties,
+        hot_utility_price=priced(hot, lambda t: t.hot_utility_price),
+        cold_utility_price=priced(cold, lambda t: t.cold_utility_price),
+        electricity_price=priced(work, lambda t: t.electricity_price),
+        relieved_heat_price=relieved(
+            delivered, lambda t: t.relieved_heat_price, lambda t: t.hot_utility_price
+        ),
+        relieved_cooling_price=relieved(
+            absorbed,
+            lambda t: t.relieved_cooling_price,
+            lambda t: t.cold_utility_price,
+        ),
+        hot_emission_factor=priced(hot, lambda t: t.hot_emission_factor),
+        cold_emission_factor=priced(cold, lambda t: t.cold_emission_factor),
+        relieved_heat_emission_factor=relieved(
+            delivered,
+            lambda t: t.relieved_heat_emission_factor,
+            lambda t: t.hot_emission_factor,
+        ),
+        relieved_cooling_emission_factor=relieved(
+            absorbed,
+            lambda t: t.relieved_cooling_emission_factor,
+            lambda t: t.cold_emission_factor,
+        ),
+        electricity_emission_factor=priced(
+            work, lambda t: t.electricity_emission_factor
+        ),
+        annual_op_time=design.annual_op_time,
     )
 
 

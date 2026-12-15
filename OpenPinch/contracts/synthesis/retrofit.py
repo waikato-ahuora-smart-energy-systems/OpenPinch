@@ -318,6 +318,16 @@ class RetrofitHeatPumpTarget(BaseModel):
         )
 
 
+class RetrofitHeatPumpPeriodTargets(BaseModel):
+    """One period's ideal and as-piped target, in a network of several:
+    each machine's operation that period, at that period's prices."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ideal: RetrofitHeatPumpTarget
+    as_piped: RetrofitHeatPumpTarget
+
+
 class RetrofitHeatPumpTargets(BaseModel):
     """The ideal and the as-piped heat pump target of an existing network.
 
@@ -339,6 +349,9 @@ class RetrofitHeatPumpTargets(BaseModel):
 
     ideal: RetrofitHeatPumpTarget
     as_piped: RetrofitHeatPumpTarget
+    # A network of several periods: each period's targets, by period id, of
+    # the machines ``ideal`` and ``as_piped`` are the year of.
+    periods: dict[str, RetrofitHeatPumpPeriodTargets] = Field(default_factory=dict)
 
     @property
     def network_gap(self) -> float:
@@ -359,10 +372,15 @@ class RetrofitHeatPumpTargets(BaseModel):
         """A row for the ideal and one for the as-piped target: utilities
         before and after, heat delivered, process and ambient heat absorbed,
         work (kW), COP, operating cost before and after ($/y), and
-        emissions before and after (t/y)."""
+        emissions before and after (t/y). With ``periods``, the year's
+        rows (``period`` "year") and then each period's; otherwise
+        ``period`` is ``None``."""
+        top = "year" if self.periods else None
+        rows = [(top, self), *self.periods.items()]
         return pd.DataFrame(
             [
                 {
+                    "period": period,
                     "target": name,
                     "hot_utility_before_kW": target.hot_utility_before,
                     "hot_utility_after_kW": target.hot_utility_after,
@@ -381,6 +399,10 @@ class RetrofitHeatPumpTargets(BaseModel):
                     "objective_name": target.objective_name,
                     "objective_unit": target.objective_unit,
                 }
-                for name, target in (("ideal", self.ideal), ("as_piped", self.as_piped))
+                for period, targets in rows
+                for name, target in (
+                    ("ideal", targets.ideal),
+                    ("as_piped", targets.as_piped),
+                )
             ]
         )

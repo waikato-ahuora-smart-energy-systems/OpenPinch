@@ -32,6 +32,7 @@ from ..targeting.cascade import (
     get_process_heat_cascade,
     get_utility_heat_cascade,
 )
+from ._multiperiod import preparation as _preparation
 from ._multiperiod.execution import get_multiperiod_hpr_targets
 from ._multiperiod.preparation import (
     build_multiperiod_hpr_cases,
@@ -60,6 +61,7 @@ __all__ = [
     "compute_direct_heat_pump_or_refrigeration_target",
     "compute_indirect_heat_pump_or_refrigeration_target",
     "compute_profile_heat_pump_target",
+    "aligned_direct_profiles",
     "compute_shared_profile_heat_pump_target",
 ]
 
@@ -153,6 +155,16 @@ def compute_profile_heat_pump_target(
         search_budget=hpr_search_budget(args),
         background_is_utility=False,
     )
+
+
+def aligned_direct_profiles(
+    zone: Zone,
+) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Each period's direct-integration cascade of ``zone`` by period id,
+    on one temperature grid, as ``compute_shared_profile_heat_pump_target``
+    takes its profiles (a retrofit's ideal heat pump over several
+    periods); the zone keeps its targets."""
+    return _preparation.aligned_direct_profiles(zone)
 
 
 def compute_shared_profile_heat_pump_target(
