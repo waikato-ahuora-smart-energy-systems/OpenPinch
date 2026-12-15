@@ -168,8 +168,15 @@ Heat pumps and refrigeration
   period's heaters and coolers use, at that period's prices and emission
   factors. Every period used the first period's. The machine is then
   solved again at the prices of what each period's operation relieves, as
-  a one-period machine is; that re-solve read only the first period. The
-  retrofit heat pump report still takes the first period.
+  a one-period machine is; that re-solve read only the first period.
+- ``design.retrofit_heat_pumps`` over a network of several periods reports
+  each target as one machine shared by every period, as the retrofit's heat
+  pump step installs it. It reported the first period only. ``periods``
+  holds each period's ideal and as-piped operation at that period's prices,
+  and ``ideal`` and ``as_piped`` are the year's: each period's cost and
+  emissions at its weight, with the shared design's objective over the year.
+  ``frame()`` gains a ``period`` column: the year's rows, then each
+  period's.
 - A retrofit with a heat pump (``design.retrofit(..., heat_pump_cycle=...)``
   with streams) now keeps, at each number of steps, the design best on
   ``HPR_OBJECTIVE``, the call's option or else the problem's. ``"auto"`` and

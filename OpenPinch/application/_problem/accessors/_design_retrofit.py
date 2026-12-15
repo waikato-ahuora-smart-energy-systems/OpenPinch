@@ -681,14 +681,21 @@ class _RetrofitDesign:
         target's search. The ideal target serves the process's heating
         target from its cooling target, as a new design could; the as-piped
         target serves only ``existing``'s heaters from only its coolers, at
-        their solved temperatures and duties (first period), so it needs no
-        process-side repiping.
+        their solved temperatures and duties, so it needs no process-side
+        repiping.
+
+        With several periods each target is one machine shared by every
+        period, as the retrofit's heat pump step installs it: ``periods``
+        holds each period's operation at that period's prices, and the
+        targets on top are the year, each period's at its weight (its
+        objective the shared design's over the year).
 
         Returns a ``RetrofitHeatPumpTargets``: each target's heat, work,
         levels and operating cost before and after, at ``COSTING_HPR_ELE_PRICE``
         and, on each side, at the price of the utility the heat pump relieves.
         The as-piped heat pump is sized first at the blend of the heaters'
-        (or coolers') utility prices, weighted by their first-period duties,
+        (or coolers') utility prices, weighted by their duties (each
+        period's own),
         then again at the price of the heaters (coolers) its levels reach,
         dearest first, until the two agree within 1 % (three passes at most);
         a side it relieves nothing on keeps the blend. The HPR search sizes

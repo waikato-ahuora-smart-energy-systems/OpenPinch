@@ -6,6 +6,7 @@ Private helpers that solve one shared heat pump or refrigeration (HPR) design ve
 ## Interface
 Imported by `service.py`:
 - `get_multiperiod_hpr_targets` (`execution.py`): build `MultiPeriodHPRTargetInputs` from prepared cases, design and operate one installed machine (the setup's flag; every registered cycle sets it): component by component for vapour compression (`design_and_operate`), level by level for a Carnot cycle (`design_and_operate_carnot`); a setup that does not set it (a cycle registered without one) runs the shared-vector search; translate the result to `HeatPumpTargetOutputs`.
+- `aligned_direct_profiles(zone)` (`preparation.py`): each period's direct-integration cascade of `zone` by period id, as `(T, H_net_hot, H_net_cold)` arrays on one temperature grid, the zone's targets kept; a retrofit's ideal heat pump over several periods is targeted on it.
 - `build_multiperiod_hpr_cases` (`preparation.py`): compute base targets and aligned problem tables per period and return `_PreparedHPRPeriodCase` records (periods with no HPR load are dropped). For a utility heat pump, each period rebuilds every Direct target below the zone and then, innermost first, the Total Site target of every Site, Community or Region below it, which its parent takes part through [preparation.py:_refresh_site_targets_for_subtree].
 - `idle_period_weight` (`preparation.py`): total weight of the zone's periods that have no prepared case.
 - `period_case_by_id`, `period_id_for_index` (`preparation.py`): look up a prepared case by id, or a period id from an index.

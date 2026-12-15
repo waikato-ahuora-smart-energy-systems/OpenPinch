@@ -16,29 +16,28 @@ from OpenPinch.analysis.heat_exchanger_networks.retrofit import heat_pump_target
 from OpenPinch.domain.configuration import Configuration
 
 
-def test_a_networks_targets_over_its_periods_are_its_years(monkeypatch):
-    # One machine over two periods: 400 kW delivered a quarter of the year
-    # at steam's 10 $/kW/y, 900 kW the rest at 20. Each period is priced at
-    # its own, and the targets on top are the year's at those shares.
+def _output(delivered):
+    return {
+        "Q_cond": np.array([delivered]),
+        "Q_evap": np.array([0.8 * delivered]),
+        "Q_amb_hot": 0.0,
+        "w_net": 0.2 * delivered,
+        "cop_h": 5.0,
+        "T_cond": np.array([90.0]),
+        "T_evap": np.array([20.0]),
+        "obj": 1.0,
+    }
+
+
+def _targets(monkeypatch, shared):
+    """``retrofit_heat_pumps`` over two periods, a quarter and three
+    quarters of the year, its heaters on steam at 10 and 20 $/kW/y, both
+    shared designs ``shared``."""
     profile = (
         np.array([120.0, 80.0, 40.0]),
         np.array([0.0, -500.0, -1000.0]),
         np.array([1500.0, 800.0, 0.0]),
     )
-
-    def output(delivered):
-        return {
-            "Q_cond": np.array([delivered]),
-            "Q_evap": np.array([0.8 * delivered]),
-            "Q_amb_hot": 0.0,
-            "w_net": 0.2 * delivered,
-            "cop_h": 5.0,
-            "T_cond": np.array([90.0]),
-            "T_evap": np.array([20.0]),
-            "obj": 1.0,
-        }
-
-    shared = SimpleNamespace(period_outputs={"a": output(400.0), "b": output(900.0)})
     monkeypatch.setattr(heat_pump_targets, "_solved", lambda network: True)
     monkeypatch.setattr(
         heat_pump_targets,
@@ -72,10 +71,41 @@ def test_a_networks_targets_over_its_periods_are_its_years(monkeypatch):
             config=Configuration(), weights=[0.25, 0.75], targets={}
         ),
     )
-
-    targets = heat_pump_targets.retrofit_heat_pumps(
+    return heat_pump_targets.retrofit_heat_pumps(
         problem, SimpleNamespace(exchangers=[])
     )
+
+
+def test_the_years_objective_and_cost_are_the_shared_designs(monkeypatch):
+    # A payback-ranked shared design: 3 years over the year, and 50,000 $/y
+    # in all.
+    shared = SimpleNamespace(
+        period_outputs={"a": _output(400.0), "b": _output(900.0)},
+        obj=3.0,
+        objective="payback",
+        objective_unit="y",
+        weighted_output={"hpr_total_annualized_cost": 5e4},
+    )
+
+    targets = _targets(monkeypatch, shared)
+
+    year, summer = targets.as_piped, targets.periods["a"].as_piped
+    assert (
+        year.objective,
+        year.objective_name,
+        year.objective_unit,
+        year.total_annualized_cost,
+        (summer.objective_name, summer.objective_unit),
+    ) == (3.0, "payback", "y", 5e4, ("payback", "y"))
+
+
+def test_a_networks_targets_over_its_periods_are_its_years(monkeypatch):
+    # One machine over two periods: 400 kW delivered a quarter of the year
+    # at steam's 10 $/kW/y, 900 kW the rest at 20. Each period is priced at
+    # its own, and the targets on top are the year's at those shares.
+    shared = SimpleNamespace(period_outputs={"a": _output(400.0), "b": _output(900.0)})
+
+    targets = _targets(monkeypatch, shared)
 
     periods = targets.periods
     assert (

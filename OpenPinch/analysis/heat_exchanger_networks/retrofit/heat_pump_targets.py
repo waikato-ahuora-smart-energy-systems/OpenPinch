@@ -27,8 +27,8 @@ from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ...economics import effective_electricity_price
-from ...heat_pumps._multiperiod.preparation import aligned_direct_profiles
 from ...heat_pumps.service import (
+    aligned_direct_profiles,
     compute_profile_heat_pump_target,
     compute_shared_profile_heat_pump_target,
 )
@@ -352,17 +352,41 @@ def _shared_targets(problem, network, args) -> RetrofitHeatPumpTargets:
         for period in problem.period_ids
     }
     return RetrofitHeatPumpTargets(
-        ideal=_year({p: t.ideal for p, t in periods.items()}, weights),
-        as_piped=_year({p: t.as_piped for p, t in periods.items()}, weights),
+        ideal=_shared_year(ideal, {p: t.ideal for p, t in periods.items()}, weights),
+        as_piped=_shared_year(
+            as_piped, {p: t.as_piped for p, t in periods.items()}, weights
+        ),
         periods=periods,
+    )
+
+
+def _shared_year(result, targets: dict, weights: dict) -> RetrofitHeatPumpTarget:
+    """The year (``_year``) of the shared design ``result``, whose period
+    targets are ``targets``, with its objective over the year (``obj``),
+    that objective's name and unit and its total annualised cost."""
+    weighted = getattr(result, "weighted_output", None) or {}
+    return _year(targets, weights).model_copy(
+        update={
+            "objective": _objective_value(getattr(result, "obj", None)),
+            "objective_name": getattr(result, "objective", None),
+            "objective_unit": getattr(result, "objective_unit", None),
+            "total_annualized_cost": weighted.get("hpr_total_annualized_cost"),
+        }
     )
 
 
 def _period_output(result, period: str):
     """``period``'s operation of the shared design ``result``, read as a
-    result; ``None`` where there is no design or it does not run then."""
+    result, named by the design's objective and unit; ``None`` where there
+    is no design or it does not run then."""
     outputs = getattr(result, "period_outputs", None) or {}
-    return None if period not in outputs else _period_result(outputs[period])
+    if period not in outputs:
+        return None
+    named = {
+        "objective": getattr(result, "objective", None),
+        "objective_unit": getattr(result, "objective_unit", None),
+    }
+    return _period_result(named | dict(outputs[period]))
 
 
 def _shared_as_piped(
