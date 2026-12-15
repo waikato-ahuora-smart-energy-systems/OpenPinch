@@ -120,7 +120,7 @@ def design_and_operate(
             outputs, weights, idle_weight=args.idle_period_weight
         )
         weighted, priced = _priced_on(machines, weighted, objective, own)
-        if per_kw:
+        if per_kw or not _costed(outputs.values()):
             # Ranked as a Carnot year is: the year's cost over its targeted
             # duty, with no capital; the installed capital is still reported.
             objective = _per_kw_year(outputs.values(), weights, duties)
@@ -266,6 +266,16 @@ def _payback_year(
     if saving <= 0.0:
         return float("inf")
     return float(weighted.hpr_capital_cost.to("$").value) / saving
+
+
+def _costed(results) -> bool:
+    """Whether any of ``results`` carries a cost breakdown; a year without
+    one is scored per kW, as the shared-vector path scores it (gap 14)."""
+    return any(
+        result.hpr_operating_cost is not None
+        or result.hpr_annualized_capital_cost is not None
+        for result in results
+    )
 
 
 def _per_kw_year(results, weights: np.ndarray, duties: Sequence[float]) -> float:
