@@ -178,6 +178,68 @@ def test_each_period_of_a_design_case_is_priced_at_the_designs_costing(monkeypat
     assert ratios == pytest.approx([0.05, 0.5])
 
 
+def _multiperiod_ratios(monkeypatch, problem, costing):
+    """The heat ratio each period of ``problem``'s design case is prepared
+    with, the search left unrun."""
+    from OpenPinch.analysis.heat_pumps._multiperiod import preparation
+
+    ratios = []
+    original = preparation.construct_HPRTargetInputs
+
+    class _Prepared(Exception):
+        """Every period is prepared: the search need not run."""
+
+    def recording(**kwargs):
+        inputs = original(**kwargs)
+        ratios.append(inputs.heat_to_power_ratio)
+        if len(ratios) == len(problem.period_ids):
+            raise _Prepared
+        return inputs
+
+    monkeypatch.setattr(preparation, "construct_HPRTargetInputs", recording)
+    with pytest.raises(_Prepared):
+        heat_pump_design_case(
+            problem,
+            1.0,
+            load={"fraction": 1.0},
+            levels={"condensers": 1, "evaporators": 1},
+            search={"restarts": 0, "evaluations": 1},
+            costing=costing,
+        )
+    return ratios
+
+
+def test_each_period_of_a_design_case_carries_the_designs_electricity_carbon(
+    monkeypatch,
+):
+    # Carbon at 100 $/t; the design's costing has electricity at 0.4
+    # kg/kWh, the problem's at none: HU at 10 and 100 $/MWh and 0.2 kg/kWh
+    # costs 30 and 120, electricity at 100 and 0.4 kg/kWh costs 140. (The
+    # carbon price is fixed when a problem loads: a call cannot change it.)
+    from copy import deepcopy
+
+    from OpenPinch import PinchProblem
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {
+        "PROBLEM_PERIOD_IDS": ["a", "b"],
+        "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+        "COSTING_CARBON_PRICE": 100.0,
+    }
+    for utility in source["utilities"]:
+        if utility["name"] == "HU":
+            utility["price"] = {"values": [10.0, 100.0], "unit": "$/MWh"}
+            utility["emission_factor"] = 0.2
+    problem = PinchProblem(source=source, project_name="periods")
+    config = deepcopy(problem._require_prepared_root_zone().config)
+    config.update_values(COSTING_ELE_EMISSION_FACTOR=0.4)
+
+    ratios = _multiperiod_ratios(monkeypatch, problem, config.costing)
+
+    assert ratios == pytest.approx([30 / 140, 120 / 140])
+
+
 def test_a_designs_drawn_ratio_prices_carbon_on_both_sides():
     # Carbon at 100 $/t: HU at 30 $/MWh and 0.2 kg/kWh costs 50, and
     # electricity at 100 and 0.4 kg/kWh costs 140, so the ratio is 50/140.

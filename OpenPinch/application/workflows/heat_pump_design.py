@@ -158,6 +158,7 @@ _PRICE_RATIO_KEYS = {
 # The costing fields a target prices a period's drawn heat against.
 _HEAT_PRICE_BASIS_KEYS = {
     "COSTING_HPR_ELE_PRICE": "hpr_ele_price",
+    "COSTING_ELE_EMISSION_FACTOR": "ele_emission_factor",
 }
 
 
@@ -190,7 +191,8 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     out = dict(options or {})
     if len(directs) > 1:
         # Each period's heat is priced by the target itself, against its
-        # own electricity price: that of the design's costing.
+        # own electricity price and carbon: those of the design's costing.
+        # (The carbon price is fixed when a problem loads.)
         stored = scaled.master_zone.config.costing
         for key, field in _HEAT_PRICE_BASIS_KEYS.items():
             if key not in named and getattr(costing, field) != getattr(stored, field):
