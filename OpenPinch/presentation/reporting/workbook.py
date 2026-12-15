@@ -199,6 +199,11 @@ def _make_summary_row(t) -> dict:
 
     tail_columns = {
         **_value_unit_columns("Utility Cost", t.utility_cost, period_idx=period_idx),
+        **_value_unit_columns(
+            "Utility Emissions",
+            getattr(t, "utility_emissions", None),
+            period_idx=period_idx,
+        ),
         **_value_unit_columns("Area", t.area, period_idx=period_idx),
         "Num Units": t.num_units,
         **_value_unit_columns("Capital Cost", t.capital_cost, period_idx=period_idx),
@@ -215,6 +220,16 @@ def _make_summary_row(t) -> dict:
             period_idx=period_idx,
         ),
         "Turbine Converged": getattr(t, "turbine_converged", None),
+        **_value_unit_columns(
+            "Power Value Change",
+            getattr(t, "power_value_change", None),
+            period_idx=period_idx,
+        ),
+        **_value_unit_columns(
+            "Power Emissions Change",
+            getattr(t, "power_emissions_change", None),
+            period_idx=period_idx,
+        ),
         **_value_unit_columns("ETE", t.ETE, period_idx=period_idx),
         **_value_unit_columns(
             "Exergy Sources", t.exergy_sources, period_idx=period_idx
@@ -298,6 +313,11 @@ def _make_summary_row(t) -> dict:
             getattr(t, "hpr_total_annualized_cost", None),
             period_idx=period_idx,
         ),
+        **_value_unit_columns(
+            "HPR Emissions",
+            getattr(t, "hpr_emissions", None),
+            period_idx=period_idx,
+        ),
         "ORC Model": getattr(t, "orc_model", None),
         "ORC Fluid": getattr(t, "orc_fluid", None),
         **{
@@ -315,6 +335,7 @@ def _make_summary_row(t) -> dict:
                     "ORC Total Annualized Cost Change",
                     "orc_total_annualized_cost_change",
                 ),
+                ("ORC Emissions Change", "orc_emissions_change"),
             )
             for column, value in _value_unit_columns(
                 label, getattr(t, field, None), period_idx=period_idx
