@@ -84,15 +84,12 @@ def test_a_utilitys_price_is_weighted_by_the_duty_drawn_in_each_period():
     assert _drawn_price([steam], weights=(0.5, 0.5)) == pytest.approx(10.0)
 
 
-def test_the_drawn_price_weights_the_duty_drawn_in_every_period():
+def test_each_period_of_a_design_case_is_priced_at_its_own_drawn_heat(monkeypatch):
     # Steam at 10 $/MWh in one period and 100 in the other, weighted
-    # equally, and the same 750 kW drawn in each: 55 $/MWh. Targeting the
-    # first period alone drew nothing in the second and priced heat at 10.
+    # equally, and the same 750 kW drawn in each. One year-blended ratio
+    # priced heat at 55 in both; each period's machine now sees its own.
     from OpenPinch import PinchProblem
-    from OpenPinch.application.workflows.heat_pump_design import (
-        _at_drawn_utility_prices,
-        _scaled,
-    )
+    from OpenPinch.analysis.heat_pumps._multiperiod import preparation
     from tests.application.heat_pump_stream_cases import basic_source
 
     source = basic_source()
@@ -104,11 +101,32 @@ def test_the_drawn_price_weights_the_duty_drawn_in_every_period():
         if utility["name"] == "HU":
             utility["price"] = {"values": [10.0, 100.0], "unit": "$/MWh"}
     problem = PinchProblem(source=source, project_name="periods")
+    ratios = []
+    original = preparation.construct_HPRTargetInputs
 
-    options = _at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
+    class _Prepared(Exception):
+        """Both periods are prepared: the search need not run."""
+
+    def recording(**kwargs):
+        inputs = original(**kwargs)
+        ratios.append(inputs.heat_to_power_ratio)
+        if len(ratios) == 2:
+            raise _Prepared
+        return inputs
+
+    monkeypatch.setattr(preparation, "construct_HPRTargetInputs", recording)
+
+    with pytest.raises(_Prepared):
+        heat_pump_design_case(
+            problem,
+            1.0,
+            load={"fraction": 1.0},
+            levels={"condensers": 1, "evaporators": 1},
+            search={"restarts": 0, "evaluations": 1},
+        )
 
     # Electricity at its default 100 $/MWh.
-    assert options["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == pytest.approx(0.55)
+    assert ratios == pytest.approx([0.1, 1.0])
 
 
 def test_a_designs_drawn_ratio_prices_carbon_on_both_sides():

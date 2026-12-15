@@ -187,6 +187,11 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     for side, key in _PRICE_RATIO_KEYS.items():
         if key in named:
             continue
+        if side == "hot" and len(directs) > 1:
+            # The multiperiod target prices each period's heat at the hot
+            # utility drawn in that period: one year-blended ratio would
+            # price every period alike.
+            continue
         drawn = _drawn_in_each_period(directs, side)
         price = _drawn_price(
             drawn, weights=weights, carbon_price=float(costing.carbon_price)
