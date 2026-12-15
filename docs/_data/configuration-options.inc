@@ -271,6 +271,8 @@ Organic Rankine Cycle
    "``ORC_RECUPERATOR_ENABLED``","boolean","``False``","","","Add a recuperator to the simulated ORC."
    "``ORC_DT_RECUPERATOR``","number","``10.0``","delta_degC",">= 0","Minimum approach temperature of the ORC recuperator, when it is enabled."
    "``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED``","boolean","``False``","","","Design one ORC (Carnot or simulated) for every period of a multiperiod problem: each unit at one evaporating temperature (and, simulated, one fluid and superheat), sized to its peak duty, its capital paid once and the year's power and cooling weighted by the period weights. Off, each period is a machine of its own."
+   "``ORC_OBJECTIVE``","string","``auto``","","","What ranks ORC designs. ""auto"" and ""total_annualised_cost"": the annual cost change, annualised capital less the power's value plus the cooling's cost, in $/y. ""operating_cost"": the power's value less the cooling, with no capital. ""payback"": installed capital over that annual saving, in years. An ORC is a target only if it saves at least 1 $/y on that basis."
+   "``ORC_CAPITAL_BUDGET``","number","``None``","$",">= 0","The most installed capital an ORC may have, whatever ORC_OBJECTIVE ranks the designs: a design over it is never picked, and with none within it there is no ORC target. Empty for no limit."
 
 Process MVR
 ~~~~~~~~~~~

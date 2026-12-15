@@ -360,6 +360,8 @@ class OrcConfig:
     recuperator_enabled: bool
     dt_recuperator: float
     multiperiod_optimization_enabled: bool
+    objective: str
+    capital_budget: float | None
 
 
 @_frozen_group
