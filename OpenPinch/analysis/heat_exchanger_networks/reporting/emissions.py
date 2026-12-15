@@ -35,14 +35,16 @@ class NetworkEmissions:
     period_weights: Mapping[str, float] = field(default_factory=dict)
 
     @classmethod
-    def of_zone(cls, zone) -> "NetworkEmissions":
+    def of_zone(cls, zone, *, costing=None) -> "NetworkEmissions":
         """A zone's network emission inputs: each of its utilities'
-        accounted factor in each period, by identity, with its costing's
-        electricity factor and operating hours and each period's weight."""
+        accounted factor in each period, by identity, with the electricity
+        factor and operating hours of ``costing`` (the zone's when ``None``)
+        and each period's weight."""
         from ...targeting.utilities import accounted_emission_factor
 
         period_ids = dict(getattr(zone, "period_ids", None) or {"0": 0})
-        costing = zone.config.costing
+        if costing is None:
+            costing = zone.config.costing
         return cls(
             emission_factors={
                 identity: tuple(
