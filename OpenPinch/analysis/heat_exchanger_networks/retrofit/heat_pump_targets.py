@@ -8,6 +8,7 @@ each evaporator goes in series with a cooler, each condenser with a heater.
 from __future__ import annotations
 
 from copy import deepcopy
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -47,13 +48,15 @@ def _relieved_price(
     dt_cont_multiplier: float = 1.0,
     approach=None,
     factor: bool = False,
+    period: int = 0,
 ) -> float | None:
     """The price ($/kW/y) of the utility the as-piped heat pump ``result``
     relieves on ``side``: ``"hot"``, the heaters its condensers reach,
     ``"cold"``, the coolers its evaporators reach, the dearest relieved
     first, as far as its heat delivered (or process heat absorbed) goes.
     With ``factor``, the emission factor (kg/kWh) of what it relieves, so
-    weighted, in place of the price.
+    weighted, in place of the price. The heaters, coolers, prices and
+    factors are those of the period of index ``period``.
 
     A condenser level at ``T`` reaches the part of a heater's shifted range
     below ``T - HPR_DT_CONT``; an evaporator at ``T``, the part of a
@@ -71,8 +74,8 @@ def _relieved_price(
     else:
         approach, dt_cont_multiplier = float(approach), 0.0
     arrays = problem_to_solver_arrays(problem, 2.0 * config.thermal.dt_cont)
-    costs = arrays.arrays["hu_cost_period" if hot else "cu_cost_period"][0]
-    weights = _utility_factors(problem, arrays, side) if factor else costs
+    costs = arrays.arrays["hu_cost_period" if hot else "cu_cost_period"][period]
+    weights = _utility_factors(problem, arrays, side, period) if factor else costs
     stage = (
         (result.Q_heat if result.Q_cond is None else result.Q_cond)
         if hot
@@ -93,7 +96,7 @@ def _relieved_price(
     # The process part of each level's duty: evaporators draw the air's
     # share pro rata.
     process = (total - (0.0 if hot else float(result.Q_amb_hot))) / total
-    sources, sinks = _as_piped_segments(problem, network, 0, dt_cont_multiplier)
+    sources, sinks = _as_piped_segments(problem, network, period, dt_cont_multiplier)
     by_id = {str(e.exchanger_id): e for e in network.exchangers}
     segments = []
     for _key, segment in (sinks if hot else sources).items():
@@ -138,14 +141,24 @@ def _relieved_price(
 
 
 def _relieved_prices(
-    problem, network, result, *, dt_cont_multiplier: float = 1.0, approach=None
+    problem,
+    network,
+    result,
+    *,
+    dt_cont_multiplier: float = 1.0,
+    approach=None,
+    period: int = 0,
 ) -> dict:
     """``RetrofitHeatPumpTarget``'s relieved prices for ``result``, on the
-    coolers and heaters shifted as the target saw them; none for no
-    result."""
+    coolers and heaters shifted as the target saw them, in the period of
+    index ``period``; none for no result."""
     if result is None:
         return {}
-    shifts = {"dt_cont_multiplier": dt_cont_multiplier, "approach": approach}
+    shifts = {
+        "dt_cont_multiplier": dt_cont_multiplier,
+        "approach": approach,
+        "period": period,
+    }
     return {
         "relieved_heat_price": _relieved_price(
             problem, network, result, "hot", **shifts
@@ -178,33 +191,67 @@ def _sized_on_relief(prices: dict, solve, relieve):
     ``_RELIEVED_PRICE_PASSES`` times. Returns the last result and what it
     relieves."""
 
-    def agree(a: float, b: float) -> bool:
-        return abs(a - b) <= _RELIEVED_PRICE_SHARE * abs(b)
-
     basis = prices
     result = solve(basis)
     relieved = relieve(result)
     for _pass in range(_RELIEVED_PRICE_PASSES):
-        # A side the machine relieves nothing on keeps its blend.
-        nxt = prices | {
-            blend: relieved[key]
-            for key, blend in (
-                ("relieved_heat_price", "hot_utility_price"),
-                ("relieved_cooling_price", "cold_utility_price"),
-                ("relieved_cooling_emission_factor", "cold_emission_factor"),
-            )
-            if relieved.get(key) is not None
-        }
-        # The cooling factor too: relieved coolers at the blend's price may
-        # emit otherwise, and the machine is accounted at what it relieves.
-        if all(
-            agree(nxt[k], basis[k]) for k in ("hot_utility_price", "cold_utility_price")
-        ) and nxt.get("cold_emission_factor") == basis.get("cold_emission_factor"):
+        nxt = _relieved_basis(prices, relieved)
+        if _agrees(nxt, basis):
             break
         basis = nxt
         result = solve(basis)
         relieved = relieve(result)
     return result, relieved
+
+
+def _sized_on_period_relief(prices: dict, solve, relieve):
+    """``_sized_on_relief`` for a shared design: ``prices`` and what
+    ``relieve(result)`` gives are by period id, and the machine is solved
+    again until every period's relieved prices agree with its own."""
+
+    basis = prices
+    result = solve(basis)
+    relieved = relieve(result)
+    for _pass in range(_RELIEVED_PRICE_PASSES):
+        # A period the machine does not run in keeps its blends.
+        nxt = {
+            period: _relieved_basis(blends, relieved.get(period, {}))
+            for period, blends in prices.items()
+        }
+        if all(_agrees(nxt[period], basis[period]) for period in prices):
+            break
+        basis = nxt
+        result = solve(basis)
+        relieved = relieve(result)
+    return result, relieved
+
+
+def _relieved_basis(prices: dict, relieved: dict) -> dict:
+    """``prices`` with each blend the machine relieves something of in
+    place of the blend; a side it relieves nothing on keeps its blend."""
+    return prices | {
+        blend: relieved[key]
+        for key, blend in (
+            ("relieved_heat_price", "hot_utility_price"),
+            ("relieved_cooling_price", "cold_utility_price"),
+            ("relieved_cooling_emission_factor", "cold_emission_factor"),
+        )
+        if relieved.get(key) is not None
+    }
+
+
+def _agrees(nxt: dict, basis: dict) -> bool:
+    """Whether the prices ``nxt`` agree with those solved at, ``basis``,
+    to ``_RELIEVED_PRICE_SHARE``. The cooling factor too: relieved coolers
+    at the blend's price may emit otherwise, and the machine is accounted
+    at what it relieves."""
+
+    def agree(a: float, b: float) -> bool:
+        return abs(a - b) <= _RELIEVED_PRICE_SHARE * abs(b)
+
+    return all(
+        agree(nxt[k], basis[k]) for k in ("hot_utility_price", "cold_utility_price")
+    ) and nxt.get("cold_emission_factor") == basis.get("cold_emission_factor")
 
 
 def retrofit_heat_pumps(
@@ -283,7 +330,9 @@ def as_piped_heat_pump(
     heaters of every period (``as_piped_period_profiles``), each period's
     load its own heaters', weighted by the period's share of the year; its
     ``period_outputs`` hold each period's streams and work. Each period is
-    priced at its own network prices (``_network_prices`` in that period)."""
+    priced at its own network prices (``_network_prices`` in that period),
+    and the machine is solved again at what each period's operation
+    relieves there (``_sized_on_period_relief``), as one period's is."""
 
     if approach is not None:
         # The retrofit holds every match to the approach in place of the
@@ -291,28 +340,53 @@ def as_piped_heat_pump(
         # they are and the heat pump stands the whole approach off them.
         dt_cont_multiplier = 0.0
     if len(problem.period_ids) > 1:
-        return compute_shared_profile_heat_pump_target(
-            profiles=as_piped_period_profiles(
-                problem, network, dt_cont_multiplier=dt_cont_multiplier
-            ),
-            period_ids=problem.period_ids,
-            weights={
-                period: float(problem.master_zone.weights[index])
-                for period, index in problem.period_ids.items()
-            },
-            # Each period sized at its own network prices (adoption row 7).
-            config={
-                period: _target_config(
-                    problem,
-                    _network_prices(problem, network, int(index)),
-                    load_fraction,
-                    cycle,
-                    approach,
-                )
-                for period, index in problem.period_ids.items()
-            },
-            args=args,
+        profiles = as_piped_period_profiles(
+            problem, network, dt_cont_multiplier=dt_cont_multiplier
         )
+        weights = {
+            period: float(problem.master_zone.weights[index])
+            for period, index in problem.period_ids.items()
+        }
+
+        def solve(basis: dict):
+            # Each period sized at its own prices (adoption row 7).
+            return compute_shared_profile_heat_pump_target(
+                profiles=profiles,
+                period_ids=problem.period_ids,
+                weights=weights,
+                config={
+                    period: _target_config(
+                        problem, prices, load_fraction, cycle, approach
+                    )
+                    for period, prices in basis.items()
+                },
+                args=args,
+            )
+
+        def relieve(result) -> dict:
+            # Each period's operation relieves its own heaters and coolers.
+            outputs = getattr(result, "period_outputs", None) or {}
+            return {
+                period: _relieved_prices(
+                    problem,
+                    network,
+                    SimpleNamespace(**output),
+                    dt_cont_multiplier=dt_cont_multiplier,
+                    approach=approach,
+                    period=int(problem.period_ids[period]),
+                )
+                for period, output in outputs.items()
+            }
+
+        result, _relieved = _sized_on_period_relief(
+            {
+                period: _network_prices(problem, network, int(index))
+                for period, index in problem.period_ids.items()
+            },
+            solve,
+            relieve,
+        )
+        return result
     profile = as_piped_profiles(problem, network, dt_cont_multiplier=dt_cont_multiplier)
     # Sized on what it saves: solved again at the utilities it relieves.
     result, _relieved = _sized_on_relief(
