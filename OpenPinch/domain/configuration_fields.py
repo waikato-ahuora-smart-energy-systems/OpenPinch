@@ -640,6 +640,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "POWER_ETA_MECH": _spec(float, 1.0, "power", "eta_mech", numeric_min=0.0, positive=True),
     "POWER_TURB_MODEL": _spec(str, TurbineModel.MEDINA_FLORES.value, "power", "turb_model", enum_cls=TurbineModel),
     "POWER_HIGH_P_COND_FLASH_ENABLED": _spec(bool, False, "power", "high_p_cond_flash_enabled"),
+    "POWER_ELE_PRICE": _spec(float, 100.0, "power", "ele_price", numeric_min=0.0),
+    "POWER_BOILER_EFFICIENCY": _spec(float, 0.85, "power", "boiler_efficiency", numeric_min=0.0, numeric_max=1.0, positive=True),
 }
 # fmt: on
 

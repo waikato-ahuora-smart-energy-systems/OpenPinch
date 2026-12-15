@@ -11,6 +11,8 @@ import numpy as np
 from ...contracts.turbine import TurbineSolveResult
 from ...domain.configuration import T_CRIT, Configuration, tol
 from ...domain.enums import CogenerationTarget, TargetType
+from ...domain.value import Value
+from ..economics import effective_price
 from ..numerics import get_period_index
 from ..targeting.context import (
     clone_target_with_zone_settings,
@@ -19,6 +21,7 @@ from ..targeting.context import (
     prepare_enrichment_run,
     target_matches_requested_period,
 )
+from ..targeting.utilities import accounted_emission_factor
 from ..thermodynamics.water import psat_T
 from .steam_turbine import MultiStageSteamTurbine
 
@@ -65,6 +68,8 @@ def get_power_cogeneration_above_pinch(
         target.turbine_converged = None
         target.turbine_diagnostics = []
         target.turbine_result = None
+        target.power_value_change = None
+        target.power_emissions_change = None
         return target
 
     turbine = MultiStageSteamTurbine()
@@ -87,6 +92,9 @@ def get_power_cogeneration_above_pinch(
     target.turbine_diagnostics = details["diagnostics"]
     target.turbine_result = _result_with_utility_indices(
         turbine.result, utility_data["source_indices"]
+    )
+    target.power_value_change, target.power_emissions_change = _power_economics(
+        target, total_work, utility_data, idx=idx
     )
     for message in details["diagnostics"]:
         warnings.warn(
@@ -232,6 +240,41 @@ def _prepare_turbine_parameters(config: Configuration) -> dict:
         "mech_eff": min(max(float(power.eta_mech), 0.0), 1.0),
         "is_high_p_cond_flash": bool(power.high_p_cond_flash_enabled),
     }
+
+
+def _power_economics(
+    target: CogenerationTarget,
+    work: float,
+    utility_data: dict,
+    *,
+    idx: int,
+) -> tuple[Value, Value]:
+    """The turbine's value ($/y) and CO2 change (t/y) against no turbine.
+
+    Its shaft work is worth ``POWER_ELE_PRICE`` with its carbon at
+    ``COSTING_ELE_EMISSION_FACTOR`` (as ORC power is); the extra boiler fuel,
+    the work over ``POWER_BOILER_EFFICIENCY``, is charged at the effective
+    price of the steam the turbine feeds at its top (its hottest stage's
+    utility) and emits at that utility's factor. The value is positive when
+    the turbine earns; the CO2 change is negative when it saves CO2.
+    """
+    costing, power = target.config.costing, target.config.power
+    hottest = int(np.argmax(utility_data["stage_temperatures"]))
+    steam = list(target.hot_utilities)[int(utility_data["source_indices"][hottest])]
+    steam_price = 0.0 if steam.price is None else float(steam.price[idx])
+    steam_factor = accounted_emission_factor(steam, idx)
+    carbon = float(costing.carbon_price)
+    ele_factor = float(costing.ele_emission_factor)
+    fuel = float(work) / float(power.boiler_efficiency)
+    per_hour = float(work) * effective_price(
+        power.ele_price, ele_factor, carbon
+    ) - fuel * effective_price(steam_price, steam_factor, carbon)
+    kg_per_hour = fuel * steam_factor - float(work) * ele_factor
+    hours = float(costing.annual_op_time)
+    return (
+        Value(per_hour * hours / 1000.0, "$/y"),
+        Value(kg_per_hour * hours / 1000.0, "t/y"),
+    )
 
 
 def _result_with_utility_indices(

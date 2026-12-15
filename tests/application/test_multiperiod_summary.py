@@ -216,6 +216,24 @@ def test_weighted_average_output_weights_heat_pump_emissions_over_the_year():
     assert getattr(output.targets[0], "hpr_emissions", None) == Value(150.0, "t/y")
 
 
+def test_weighted_average_output_sums_a_turbines_value_over_the_year():
+    # A turbine worth 1000 and 5000 $/y in periods weighted 3 and 1 is
+    # worth 2000 $/y over the year (adoption plan row 13).
+    def period(period_id, value):
+        target = _target(period_id=period_id).model_copy(
+            update={"power_value_change": Value(value, "$/y")}
+        )
+        return TargetOutput(name="Site", period_id=period_id, targets=[target])
+
+    output = weighted_average_output(
+        [period("base", 1000.0), period("peak", 5000.0)], [3.0, 1.0]
+    )
+
+    assert getattr(output.targets[0], "power_value_change", None) == Value(
+        2000.0, "$/y"
+    )
+
+
 def test_weighted_average_output_sizes_each_utility_for_its_own_peak():
     def costed(period_id, hot_capital, refrigeration_capital):
         return _target(period_id=period_id, qh=10.0).model_copy(

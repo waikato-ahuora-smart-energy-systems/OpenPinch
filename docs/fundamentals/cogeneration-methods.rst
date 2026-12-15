@@ -18,6 +18,20 @@ workflow estimates:
 - turbine work target
 - turbine efficiency target
 - stage-level extraction details, as ``turbine_result``
+- the turbine's value against no turbine, as ``power_value_change`` ($/y)
+- its CO2 change against no turbine, as ``power_emissions_change`` (t/y)
+
+The turbine's shaft work is worth ``POWER_ELE_PRICE`` at its effective
+price, with its carbon at ``COSTING_ELE_EMISSION_FACTOR``, as ORC power is.
+Raising the turbine's steam burns extra boiler fuel, the shaft work over
+``POWER_BOILER_EFFICIENCY`` (0.85 by default). It is charged at the
+effective price of the steam the turbine feeds at its top, its hottest
+stage's utility, and emits at that utility's factor. So
+``power_value_change`` is the power credit less the fuel charge, positive
+when the turbine earns, and ``power_emissions_change`` is the fuel's CO2
+less the grid CO2 the power displaces, negative when it saves CO2. Both are
+over ``COSTING_ANNUAL_OP_TIME``; across periods each is summed over the year
+at the period weights.
 
 This is a thermodynamic screening and targeting workflow, not a full plant
 equipment design package.
@@ -44,6 +58,8 @@ from ``zone.config.power`` (for example ``zone.config.power.turb_t_in``):
 - ``POWER_LOAD_FRACTION``
 - ``POWER_ETA_MECH``
 - ``POWER_HIGH_P_COND_FLASH_ENABLED``
+- ``POWER_ELE_PRICE``
+- ``POWER_BOILER_EFFICIENCY``
 
 The turbine model is selected by the target method name, not by an option:
 
