@@ -89,7 +89,7 @@ Where It Is Priced
   The steam letdown price (``HENS_SITE_LETDOWN_PRICE``) stays a price, as
   letdown emits nothing itself.
 - **ORC targets** credit their net power at electricity's effective price
-  and charge their cooling at its own.
+  and charge their cooling at its own, under every ``ORC_OBJECTIVE``.
 - **Cogeneration targets** credit the turbine's power at
   ``POWER_ELE_PRICE``'s effective price and charge its extra boiler fuel
   (the work over ``POWER_BOILER_EFFICIENCY``) at the effective price of the

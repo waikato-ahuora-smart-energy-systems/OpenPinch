@@ -21,7 +21,13 @@ from .costing import OrcCosts, orc_machine_capital_costs
 from .cycle import OrcCycleError, solve_orc_cycle
 from .inputs import OrcTargetInputs
 from .profile import OrcHeatSource
-from .search import OrcTargetingError, initial_points, require_beneficial, search_orc
+from .search import (
+    OrcTargetingError,
+    initial_points,
+    orc_score,
+    require_beneficial,
+    search_orc,
+)
 from .simulated import _is_known_fluid, _seed_from_carnot, simulated_orc_window
 
 __all__ = [
@@ -348,7 +354,8 @@ def optimise_shared_carnot_orc(
             inputs,
             n_vars=2 * n,
             starts=initial_points(n),
-        )
+        ),
+        inputs,
     )
     installed, operation, costs = shared_carnot_orc(np.asarray(best.x), periods, inputs)
     return SharedOrcResult(design=installed, operation=operation, costs=costs, x=best.x)
@@ -407,8 +414,7 @@ def optimise_shared_simulated_orc(
         )
         if result is not None and (
             best is None
-            or result.costs.total_annualized_cost_change
-            < best.costs.total_annualized_cost_change
+            or orc_score(result.costs, inputs) < orc_score(best.costs, inputs)
         ):
             best, best_fluid = result, fluid
     if best_fluid is None:
@@ -417,7 +423,7 @@ def optimise_shared_simulated_orc(
             f"{inputs.T_cond:g} degC condensing temperature plus the minimum "
             "lift and any period's pinch."
         )
-    best = require_beneficial(best)
+    best = require_beneficial(best, inputs)
     installed, operation, costs = shared_simulated_orc(
         np.asarray(best.x), periods, inputs, best_fluid
     )

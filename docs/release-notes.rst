@@ -279,6 +279,19 @@ Cogeneration
   summed over the year at the period weights. Turbine work and efficiency
   are unchanged.
 
+Organic Rankine cycles
+~~~~~~~~~~~~~~~~~~~~~~
+
+- ``ORC_OBJECTIVE`` chooses what ranks ORC designs: ``"auto"`` and
+  ``"total_annualised_cost"`` keep the total annual cost change,
+  ``"operating_cost"`` ranks on the power's value less the cooling with no
+  capital, and ``"payback"`` on installed capital over that annual saving.
+  An ORC is a target only if it saves at least 1 $/y on that basis. The new
+  ``ORC_CAPITAL_BUDGET`` ($) caps the installed capital under any
+  objective: a design over it is never picked, and with none within it
+  there is no ORC target. Carnot, simulated and shared multi-period ORCs
+  all follow both; at the defaults the results are unchanged.
+
 Reporting
 ~~~~~~~~~
 

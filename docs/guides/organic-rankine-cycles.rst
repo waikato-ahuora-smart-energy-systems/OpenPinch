@@ -54,10 +54,19 @@ starting from the Carnot design, and the cheapest is kept; evaporation stays
 5 K below the fluid's critical temperature. ``maximum_restarts`` and
 ``maximum_iterations`` bound the search.
 
-Each design minimises the total annual cost change: the annualised ORC
-capital, less the value of the power, plus the change in cooling. The two
-plots draw the last ORC target on the grand composite curve and on the net
-load profiles.
+By default each design minimises the total annual cost change: the
+annualised ORC capital, less the value of the power, plus the change in
+cooling. ``ORC_OBJECTIVE`` (in ``options``) chooses another ranking:
+``"operating_cost"`` ranks on the power's value less the cooling, with no
+capital, and ``"payback"`` on the installed capital over that annual saving,
+in years; ``"auto"`` and ``"total_annualised_cost"`` keep the annual cost
+change. An ORC is a target only if it saves at least 1 $/y on that basis: on
+the annual cost change, or on its operation under ``"operating_cost"`` and
+``"payback"``. ``ORC_CAPITAL_BUDGET`` ($) caps the installed capital under any
+objective: a design over it is never picked, and with none within it there is
+no ORC target. A shared multi-period ORC is ranked the same way on the
+year's costs. The two plots draw the last ORC target on the grand composite
+curve and on the net load profiles.
 
 On a problem with several periods, ``problem.target.all_periods.carnot_orc()``
 targets each period as a machine of its own. With

@@ -13,6 +13,7 @@ from .search import (
     OrcSearchResult,
     OrcTargetingError,
     initial_points,
+    orc_score,
     require_beneficial,
     search_orc,
 )
@@ -210,8 +211,7 @@ def optimise_simulated_orc(
         )
         if result is not None and (
             best is None
-            or result.costs.total_annualized_cost_change
-            < best.costs.total_annualized_cost_change
+            or orc_score(result.costs, inputs) < orc_score(best.costs, inputs)
         ):
             best = result
     if not usable:
@@ -220,4 +220,4 @@ def optimise_simulated_orc(
             f"{inputs.T_cond:g} degC condensing temperature plus the minimum "
             "lift and the pinch."
         )
-    return require_beneficial(best)
+    return require_beneficial(best, inputs)
