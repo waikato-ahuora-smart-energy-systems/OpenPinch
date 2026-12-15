@@ -14,6 +14,7 @@ from ..common.bundles import (
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
 )
+from ..common.preprocessing import objective_label
 from ..optimisation_adapter import (
     _alternative_designs,
     evaluate_hpr_candidate,
@@ -137,7 +138,7 @@ def get_multiperiod_hpr_targets(
         result = solve_hpr_multiperiod_placement(
             f_obj=period_objective, x0_ls=initial_points, bnds=bounds, args=args
         )
-    return translate_hpr_output(result)
+    return translate_hpr_output(result, objective=objective_label(selected_case.args))
 
 
 def solve_design_and_operate(

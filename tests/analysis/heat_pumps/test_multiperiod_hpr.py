@@ -577,6 +577,130 @@ def test_shared_vector_tespy_rejects_before_optimizer_setup(monkeypatch) -> None
         )
 
 
+@pytest.mark.parametrize("objective", ["operating_cost", "least_work"])
+def test_a_shared_vapour_design_takes_a_per_kw_objective(monkeypatch, objective):
+    # Row 5 of the 2026-12-14 plan: a shared vapour compression design is
+    # designed and operated on a per-kW objective, as a Carnot one is.
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                objective=objective,
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "_setup_over_periods",
+        lambda _cases: (None, [(0.0, 1.0)], None, True, {}),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "solve_design_and_operate",
+        lambda **_kwargs: _backend_result(obj=0.5, utility_tot=1.0, period_idx=0),
+    )
+
+    output = hp_execution.get_multiperiod_hpr_targets(
+        period_cases=[case], selected_period_id="p0", selected_period_idx=0
+    )
+
+    assert (output.objective, output.objective_unit) == (objective, "kW/kW")
+
+
+def test_a_shared_design_names_the_objective_that_ranked_it(monkeypatch) -> None:
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+                objective="auto",
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "_setup_over_periods",
+        lambda _cases: (None, [(0.0, 1.0)], None, True, {}),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "solve_design_and_operate",
+        lambda **_kwargs: _backend_result(obj=0.5, utility_tot=1.0, period_idx=0),
+    )
+
+    output = hp_execution.get_multiperiod_hpr_targets(
+        period_cases=[case], selected_period_id="p0", selected_period_idx=0
+    )
+
+    assert (output.objective, output.objective_unit) == ("operating_cost", "kW/kW")
+
+
+@pytest.mark.parametrize(
+    "priced",
+    [
+        {"objective": "payback"},
+        {"objective": "total_annualised_cost"},
+        {"capital_budget": 1e5},
+    ],
+)
+def test_a_shared_carnot_design_prices_its_capital(monkeypatch, priced) -> None:
+    # Decided 2026-12-15 (decision 6): a shared Carnot design prices its
+    # installed machine, so payback, total annualised cost and a budget are
+    # designed, not refused, and the whole design no longer aborts.
+    from OpenPinch.analysis.heat_pumps._multiperiod.carnot import (
+        design_and_operate_carnot,
+    )
+
+    case = _PreparedHPRPeriodCase(
+        period_id="p0",
+        period_idx=0,
+        weight=1.0,
+        solver_case=HPRPeriodCase(
+            period_id="p0",
+            period_idx=0,
+            weight=1.0,
+            args=_input_args(
+                hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value, **priced
+            ),
+        ),
+        base_target=_base_target(_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0])),
+        optimizer_pt=_pt([120.0, 60.0], [100.0, 0.0], [0.0, -50.0]),
+    )
+    monkeypatch.setattr(
+        hp_execution,
+        "_setup_over_periods",
+        lambda _cases: (None, [(0.0, 1.0)], None, True, {}),
+    )
+    designers = []
+
+    def designed(**kwargs):
+        designers.append(kwargs["designer"])
+        return _backend_result(obj=0.5, utility_tot=1.0, period_idx=0)
+
+    monkeypatch.setattr(hp_execution, "solve_design_and_operate", designed)
+
+    hp_execution.get_multiperiod_hpr_targets(
+        period_cases=[case], selected_period_id="p0", selected_period_idx=0
+    )
+
+    assert designers == [design_and_operate_carnot]
+
+
 def test_hpr_multiperiod_flag_false_uses_selected_period_path(monkeypatch):
     zone = Zone(
         config=Configuration(
@@ -985,7 +1109,51 @@ def test_an_idle_periods_weight_counts_in_the_weighted_operation():
     assert with_idle.obj == pytest.approx(625.0)
 
 
-def test_an_idle_periods_weight_counts_without_a_cost_breakdown():
+def test_a_shared_vectors_per_kw_year_is_its_cost_over_its_targeted_duty():
+    # Decided 2026-12-14: the year is its cost (each period's per-kW ratio
+    # times its duty) over its targeted duty. Idle periods target nothing, so
+    # they add to neither. (0.2 x 100 + 0.8 x 10) / (100 + 10).
+    def objective(x, args, debug=False):
+        return HPRBackendResult(
+            obj={0: 0.2, 1: 0.8}[args.period_idx],
+            utility_tot=1.0,
+            w_net=1.0,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+        )
+
+    args = MultiPeriodHPRTargetInputs(
+        period_cases=[
+            HPRPeriodCase(
+                period_id=f"p{idx}",
+                period_idx=idx,
+                weight=1.0,
+                args=_input_args(period_idx=idx, Q_hpr_target=duty),
+            )
+            for idx, duty in ((0, 100.0), (1, 10.0))
+        ],
+        selected_period_id="p0",
+        selected_period_idx=0,
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        max_multi_start=1,
+        bb_minimiser="rbf_surrogate",
+        idle_period_weight=2.0,
+    )
+
+    result = hp_aggregation.evaluate_multiperiod_candidate(
+        np.array([1.0]), args, period_objective=objective
+    )
+
+    assert result.obj == pytest.approx(28.0 / 110.0)
+
+
+def test_an_idle_periods_weight_leaves_a_per_kw_year_unchanged():
+    # A per-kW year is its cost over its targeted duty (decided 2026-12-14).
+    # Idle periods target nothing, so they no longer dilute it; it was
+    # (1 x 10 + 3 x 20) / (1 + 3 + 4) = 8.75, counting idle kilowatts that
+    # are not there.
     def objective(x, args, debug=False):
         return HPRBackendResult(
             obj=10.0 + 10.0 * args.period_idx,
@@ -1003,8 +1171,8 @@ def test_an_idle_periods_weight_counts_without_a_cost_breakdown():
         period_objective=objective,
     )
 
-    # (1 x 10 + 3 x 20) / (1 + 3 + 4)
-    assert result.obj == pytest.approx(8.75)
+    # Both periods target the same duty: (1 x 10 + 3 x 20) / (1 + 3).
+    assert result.obj == pytest.approx(17.5)
 
 
 def test_shared_design_is_given_the_weight_of_periods_without_load(monkeypatch):
@@ -1343,11 +1511,12 @@ def test_an_unserved_heating_duty_is_reported_for_its_own_period(monkeypatch):
     mp_args.period_cases[1].args.Q_hpr_target = 200.0
 
     def objective(x, args, debug=False):
-        served = 100.0 if args.period_idx == 0 else 50.0
+        # The duty a period does not serve is left to hot utility.
+        unserved = 0.0 if args.period_idx == 0 else 150.0
         return _backend_result(
             obj=100.0, utility_tot=1.0, period_idx=args.period_idx
         ).with_updates(
-            Q_heat=np.array([served]),
+            Q_ext_heat=unserved,
             feasibility_penalty=0.0 if args.period_idx == 0 else 10.0,
         )
 
@@ -1360,6 +1529,25 @@ def test_an_unserved_heating_duty_is_reported_for_its_own_period(monkeypatch):
         failure.summary for failure in raised.value.diagnostics.representative_failures
     ]
     assert any("serves 50 of the 200 kW" in summary for summary in summaries)
+
+
+def test_a_shared_design_does_not_summarise_a_period_shortfall_on_another():
+    # A rejection may come from any period, but the message's inputs are the
+    # first period's (Codex review on #758): p1's 50 of 200 kW was summed up
+    # as "the most served is 0 of 100 kW". Each rejection says its own.
+    import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
+
+    mp_args = _vapour_period_args(weights=(1.0, 1.0), enforce_heating_duty=True)
+    mp_args.period_cases[0].args.Q_hpr_target = 100.0
+    mp_args.period_cases[1].args.Q_hpr_target = 200.0
+    rejected = HPRBackendResult.failure(
+        reason=INFEASIBLE_HEAT_PUMP_REASON
+        + " It serves 50 of the 200 kW heating duty it must meet."
+    ).with_updates(Q_ext_heat=150.0)
+
+    message = adapter.no_design_message(mp_args, [(0, rejected)], multiperiod=True)
+
+    assert "the most served" not in message
 
 
 def test_a_shared_design_reports_its_alternatives(monkeypatch):

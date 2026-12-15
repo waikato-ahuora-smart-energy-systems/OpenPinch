@@ -19,9 +19,10 @@ from ...domain.enums import GraphType, ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_value_state import resolve_period_weights
 from ...domain.targets import DirectOrcTarget
+from ...domain.value import Value
 from ...domain.value_resolution import get_period_value
 from ...domain.zone import Zone
-from ..economics import compute_capital_recovery_factor
+from ..economics import compute_capital_recovery_factor, effective_price
 from ..numerics import get_period_index
 from ..targeting.direct import compute_direct_integration_targets
 from ..targeting.grand_composite import (
@@ -30,6 +31,8 @@ from ..targeting.grand_composite import (
 )
 from ..targeting.utilities import (
     _apply_utility_duties,
+    compute_utility_cost,
+    compute_utility_emissions,
     target_utilities_for_load_profiles,
 )
 from .carnot import OrcDesign
@@ -70,13 +73,24 @@ def orc_target_inputs(
         min_lift=float(orc.min_lift),
         dt_phase_change=float(config.thermal.dt_phase_change),
         load_fraction=float(orc.load_fraction),
-        ele_price=float(costing.orc_ele_price),
-        cooling_price=float(costing.orc_cooling_price),
+        # Its power displaces grid electricity, credited with its carbon.
+        ele_price=effective_price(
+            costing.orc_ele_price, costing.ele_emission_factor, costing.carbon_price
+        ),
+        cooling_price=effective_price(
+            costing.orc_cooling_price,
+            costing.orc_cooling_emission_factor,
+            costing.carbon_price,
+        ),
         annual_hours=float(costing.annual_op_time),
         equipment_cost=float(costing.orc_equipment_cost),
         installation_factor=float(costing.orc_installation_factor),
         cost_exp=float(costing.orc_cost_exp),
         capital_recovery_factor=float(crf),
+        objective=str(orc.objective),
+        capital_budget=(
+            None if orc.capital_budget is None else float(orc.capital_budget)
+        ),
         max_multistart=int(orc.max_multistart),
         bb_minimiser=str(orc.bb_minimiser),
         maximum_iterations=int(runtime.get("maximum_iterations", 300)),
@@ -152,6 +166,7 @@ def compute_direct_orc_target(
         dt_phase_change=inputs.dt_phase_change,
         dt_cont=inputs.dt_cont,
         period_idx=idx,
+        costing=zone.config.costing,
     )
     return DirectOrcTarget.model_validate(
         {
@@ -167,8 +182,22 @@ def compute_direct_orc_target(
             "period_idx": idx,
             **utilities,
             **_orc_summary(result, model=model),
+            "orc_emissions_change": _orc_emissions_change(result, zone.config),
         }
     )
+
+
+def _orc_emissions_change(result: OrcSearchResult, config: Configuration) -> Value:
+    """The CO2 change (t/y) of an ORC against no ORC, as its costs count it:
+    its condenser's cooling less the process cooling it relieves, at
+    ``COSTING_ORC_COOLING_EMISSION_FACTOR``, less the grid electricity its
+    net power displaces, at ``COSTING_ELE_EMISSION_FACTOR``."""
+    design, costing = result.design, config.costing
+    cooling = float(design.Q_out_total) - float(design.Q_in_total)
+    kg_per_hour = cooling * float(costing.orc_cooling_emission_factor) - float(
+        design.W_net_total
+    ) * float(costing.ele_emission_factor)
+    return Value(kg_per_hour * float(costing.annual_op_time) / 1000.0, "t/y")
 
 
 def _idle(installed: OrcDesign) -> OrcDesign:
@@ -398,8 +427,11 @@ def _residual_utility_summary(
     dt_phase_change: float,
     dt_cont: float,
     period_idx: int,
+    costing,
 ) -> dict:
-    """Retarget the zone's utilities against the GCC with the ORC in place.
+    """Retarget the zone's utilities against the GCC with the ORC in place,
+    their cost with their carbon at ``costing``'s carbon price priced in and
+    their emissions over its operating hours.
 
     The evaporators take their heat from the cascade, and the condenser puts
     its reject back as a source at its shifted temperature (``T_cond`` less
@@ -444,10 +476,17 @@ def _residual_utility_summary(
         idx=period_idx,
     )
     hot_pinch, cold_pinch = net_pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET)
-    utility_cost = sum(
-        float(utility.utility_cost[period_idx])
-        for utility in hot_utilities + cold_utilities
-        if utility.utility_cost is not None
+    utility_cost = compute_utility_cost(
+        hot_utilities,
+        cold_utilities,
+        period_idx=period_idx,
+        carbon_price=float(costing.carbon_price),
+    )
+    utility_emissions = compute_utility_emissions(
+        hot_utilities,
+        cold_utilities,
+        period_idx=period_idx,
+        annual_op_time=float(costing.annual_op_time),
     )
     return {
         "hot_utilities": hot_utilities,
@@ -462,6 +501,7 @@ def _residual_utility_summary(
         "heat_recovery_limit": base_target.heat_recovery_limit,
         "degree_of_int": base_target.degree_of_int,
         "utility_cost": utility_cost,
+        "utility_emissions": utility_emissions,
         "hot_pinch": hot_pinch,
         "cold_pinch": cold_pinch,
     }

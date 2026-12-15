@@ -42,3 +42,41 @@ def test_the_as_piped_heat_pump_of_two_periods_holds_each_periods_outputs():
     machine = as_piped_heat_pump(problem, case.two_period_network(), args=BUDGET)
 
     assert set(machine.period_outputs or {}) == set(case.PERIODS)
+
+
+def test_the_retrofit_heat_pump_targets_of_two_periods_are_their_year():
+    # One machine per target over both periods (row 7b): each period is
+    # reported, and the year costs each period's at its share.
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit.heat_pump_targets import (
+        retrofit_heat_pumps,
+    )
+
+    problem = _two_periods_with_cheap_electricity()
+    ensure_target_results(problem, {}, None)
+
+    targets = retrofit_heat_pumps(problem, case.two_period_network(), args=BUDGET)
+
+    weights = problem.master_zone.weights
+    share = {
+        period: float(weights[index]) / float(sum(weights))
+        for period, index in problem.period_ids.items()
+    }
+    assert (
+        set(targets.periods),
+        targets.as_piped.operating_cost_after,
+        targets.ideal.operating_cost_before,
+    ) == (
+        set(case.PERIODS),
+        pytest.approx(
+            sum(
+                share[p] * t.as_piped.operating_cost_after
+                for p, t in targets.periods.items()
+            )
+        ),
+        pytest.approx(
+            sum(
+                share[p] * t.ideal.operating_cost_before
+                for p, t in targets.periods.items()
+            )
+        ),
+    )

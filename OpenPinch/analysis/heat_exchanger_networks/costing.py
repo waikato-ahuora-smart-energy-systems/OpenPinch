@@ -21,6 +21,7 @@ import numpy as np
 from ...domain.configuration import tol
 from ...domain.enums import HeatExchangerKind
 from ...domain.heat_exchanger_network import HeatExchangerNetwork, NetworkHeatPump
+from ..economics import effective_electricity_price
 from .models.thermal_profiles import ThermalProfile
 from .solver.arrays import PreparedSolverArrays, annual_cost_scales
 from .solver.piecewise import PiecewiseThermalProfile, profile_from_solver_arrays
@@ -223,11 +224,11 @@ def network_costs(
 
 def _machine_costs(machine: NetworkHeatPump, costing: Any) -> tuple[float, float]:
     """A heat pump's electricity and annualised capital ($/y) at ``costing``:
-    its work at ``COSTING_HPR_ELE_PRICE`` over the annual operating time, and
-    its capital at the capital recovery factor."""
+    its work at ``COSTING_HPR_ELE_PRICE``, its carbon priced in, over the
+    annual operating time, and its capital at the capital recovery factor."""
     price_scale, capital_scale = annual_cost_scales(costing)
     return (
-        machine.work * float(costing.hpr_ele_price) * price_scale,
+        machine.work * effective_electricity_price(costing) * price_scale,
         machine.capital_cost * capital_scale,
     )
 

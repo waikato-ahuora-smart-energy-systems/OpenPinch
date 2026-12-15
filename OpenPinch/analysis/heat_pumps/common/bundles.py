@@ -96,6 +96,16 @@ class HeatPumpTargetInputs(BaseModel):
     # the hot utility the untargeted heating needs on its own.
     enforce_heating_duty: bool = False
     heating_allowance: float | None = None
+    # What ranks the designs (HPR_OBJECTIVE): "auto" is the cycle family's own.
+    objective: str = "auto"
+    # The most installed capital the heat pump may have, in $ (None: no limit).
+    capital_budget: float | None = None
+    # Emission factors (kg CO2/kWh): the hot utility the target draws, and
+    # the electricity, cooling water and default refrigeration it uses.
+    heat_emission_factor: float = 0.0
+    ele_emission_factor: float = 0.0
+    cooling_water_emission_factor: float = 0.0
+    refrigeration_emission_factor: float = 0.0
     # Heat pumps: the heating outside the targeted coldest Q_hpr_target, which
     # hot utility serves; priced into every design's operating cost so a
     # target's costs cover the whole process at any load fraction.
@@ -165,6 +175,15 @@ class MultiPeriodHPRTargetInputs(BaseModel):
     debug: bool = False
 
 
+def fixes_heating_load(args: Any) -> bool:
+    """Whether a heat pump must serve its whole targeted heating:
+    ``HPR_ENFORCE_HEATING_DUTY``, or an objective that fixes the load
+    ("least_work" and "payback", decided 2026-12-14)."""
+    return bool(getattr(args, "enforce_heating_duty", False)) or (
+        getattr(args, "objective", "auto") in ("least_work", "payback")
+    )
+
+
 class HeatPumpTargetOutputs(BaseModel):
     """Normalized output contract for HPR targeting routines."""
 
@@ -183,6 +202,8 @@ class HeatPumpTargetOutputs(BaseModel):
     hpr_refrigeration_annualized_capital_cost: Optional[Any] = None
     hpr_utility_annualized_capital_cost: Optional[Any] = None
     hpr_total_annualized_cost: Optional[Any] = None
+    # The CO2 the design's utilities emit (t/y).
+    hpr_emissions: Optional[Any] = None
     hpr_machine_capital_costs: Optional[tuple[float, ...]] = None
     hpr_machine_annualized_capital_costs: Optional[tuple[float, ...]] = None
     # Each machine without its process and air exchangers, installed ($):
@@ -196,6 +217,10 @@ class HeatPumpTargetOutputs(BaseModel):
     cop_h: Optional[float | list | np.ndarray] = None
     eta_he: Optional[float | list | np.ndarray] = None
     obj: float
+    # The objective that ranked the design (HPR_OBJECTIVE, "auto" resolved)
+    # and the unit of ``obj``.
+    objective: Optional[str] = None
+    objective_unit: Optional[str] = None
     success: bool
     # The search stopped at its evaluation budget, so the design may be short
     # of the best one in the search space (review finding 27).
@@ -332,6 +357,9 @@ class HPRBackendResult(BaseModel):
     hpr_capital_cost: Any = None
     hpr_annualized_capital_cost: Any = None
     hpr_total_annualized_cost: Any = None
+    # The CO2 the design's utilities emit, t/y (electricity, the hot utility
+    # left, cooling water and default refrigeration).
+    hpr_emissions: Any = None
     hpr_hot_utility_annualized_capital_cost: Any = None
     hpr_refrigeration_annualized_capital_cost: Any = None
     hpr_utility_annualized_capital_cost: Any = None
@@ -450,6 +478,7 @@ class HPRBackendResult(BaseModel):
                 self.hpr_utility_annualized_capital_cost
             ),
             "hpr_total_annualized_cost": self.hpr_total_annualized_cost,
+            "hpr_emissions": self.hpr_emissions,
             "hpr_machine_capital_costs": self.hpr_machine_capital_costs,
             "hpr_machine_annualized_capital_costs": (
                 self.hpr_machine_annualized_capital_costs

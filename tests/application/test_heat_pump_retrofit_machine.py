@@ -81,6 +81,26 @@ def test_a_vapour_compression_machine_costs_all_but_its_process_exchangers():
     assert machine.capital_cost == pytest.approx(55_000.0)
 
 
+def test_a_priced_carnot_machine_costs_its_motor_not_its_capacity():
+    # Under "total_annualised_cost", "payback" or a budget a Carnot target
+    # prices its machine, its motor without its exchangers; it is recorded
+    # at that, as the network design's record is (decision 3 of 2026-12-15).
+    costing = Configuration().costing
+    solved = SimpleNamespace(
+        hpr_hot_streams={"a": _stream("HP_H1", 100.0)},
+        hpr_cold_streams={"c": _stream("HP_C1", 70.0)},
+        w_net=30.0,
+        cop_h=100.0 / 30.0,
+        hpr_machine_internal_capital_costs=(12_000.0,),
+    )
+
+    machine = heat_pump_machine(
+        solved, name="HP", cycle="carnot", cost_per_kw=300.0, costing=costing
+    )
+
+    assert machine.capital_cost == pytest.approx(12_000.0)
+
+
 def test_a_machine_of_several_periods_is_sized_on_its_largest_and_run_on_each():
     # A shared design: the solve's own fields hold one period, its period
     # outputs every one. The machine is sized for the period it delivers

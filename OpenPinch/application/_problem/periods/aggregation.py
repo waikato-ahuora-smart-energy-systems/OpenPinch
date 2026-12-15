@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
@@ -467,6 +468,10 @@ def _weighted_average_target(
     )
     _apply_peak_machine_capital(targets, data)
     data["hpr_total_annualized_cost"] = _total_hpr_annualized_cost(data)
+    if data.get("hpr_weighted_objective") is None:
+        data["hpr_weighted_objective"] = _per_period_year_objective(
+            targets, weights, data
+        )
     # Turbine efficiency is work over isentropic work, so the yearly value is
     # total work over total isentropic work; an idle period adds neither.
     data["turbine_efficiency_target"] = _ratio_of_totals(
@@ -744,6 +749,79 @@ def _total_orc_annualized_cost_change(
     if any(isinstance(part, Value) for part in parts):
         raise ValueError("ORC annual cost fields must use compatible units.")
     return float(capital) - float(power) + float(cooling)
+
+
+def _per_period_year_objective(
+    targets: Sequence[TargetResults],
+    weights: np.ndarray,
+    data: Mapping[str, Any],
+) -> float | None:
+    """The year objective of per-period heat pump designs (each period its
+    own machine, not one shared design), as a shared design's is summed
+    (adoption plan row 16, gap 15):
+
+    - "total_annualised_cost": the row's own total annualised cost, its
+      weighted operation plus its peak capital;
+    - "payback": the row's peak capital over the year's saving, each
+      period's (its capital over its payback) at its weight, a period with
+      no heat pump saving nothing; none when the year saves nothing;
+    - "operating_cost" and "least_work": each period's per-kW objective times
+      its targeted duty, at its weight, over the weighted targeted duty (not
+      a mean of the periods' ratios, decided 2026-12-14).
+    """
+    if any(getattr(t, "hpr_shared_design", None) is not False for t in targets):
+        return None
+    objective = data.get("hpr_objective_name")
+    if objective == "total_annualised_cost":
+        return _dollars_per_year(data.get("hpr_total_annualized_cost"))
+    if objective == "payback":
+        shares = np.asarray(weights, dtype=float) / float(np.sum(weights))
+        saving = sum(
+            float(share) * _saving(target) for target, share in zip(targets, shares)
+        )
+        capital = _dollars(data.get("hpr_capital_cost"))
+        if capital is None:
+            return None
+        # Report values are finite (decided 2026-12-05): a year that saves
+        # nothing has no payback to report.
+        return capital / saving if saving > 0.0 else None
+    if objective in ("operating_cost", "least_work"):
+        duty = obj = 0.0
+        for target, weight in zip(targets, np.asarray(weights, dtype=float)):
+            ratio = getattr(target, "hpr_objective", None)
+            load = getattr(target, "hpr_selected_load", None)
+            if ratio is None or load is None:
+                continue
+            kw = float(load.to("kW").value) if isinstance(load, Value) else float(load)
+            duty += float(weight) * kw
+            obj += float(weight) * kw * float(ratio)
+        return obj / duty if duty > 0.0 else None
+    return None
+
+
+def _saving(target: TargetResults) -> float:
+    """A payback design's annual saving ($/y): its capital over its payback."""
+    payback = getattr(target, "hpr_objective", None)
+    capital = _dollars(getattr(target, "hpr_capital_cost", None))
+    if payback is None or capital is None or not 0.0 < float(payback) < math.inf:
+        return 0.0
+    return capital / float(payback)
+
+
+def _dollars(value: Value | float | None) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, Value):
+        return float(value.to("$").value)
+    return float(value)
+
+
+def _dollars_per_year(value: Value | float | None) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, Value):
+        return float(value.to("$/y").value)
+    return float(value)
 
 
 def _total_hpr_annualized_cost(data: Mapping[str, Any]) -> Value | float | None:

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,7 @@ from ....contracts.synthesis.common import (
     HeatExchangerNetworkSynthesisManifest,
 )
 from ..prepared_problem import PreparedProblem
+from .emissions import NetworkEmissions
 
 
 def export_heat_exchanger_network_synthesis_results(
@@ -82,6 +85,7 @@ def export_heat_exchanger_network_synthesis_results(
                 design,
                 problem_id=design.problem_id or problem.project_name,
                 workspace_variant=workspace_variant or design.workspace_variant,
+                emissions=_call_emissions(problem.master_zone, design),
             )
         ],
     )
@@ -116,6 +120,21 @@ def export_heat_exchanger_network_synthesis_results(
     )
     manifest_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
     return manifest
+
+
+def _call_emissions(zone, design) -> NetworkEmissions:
+    """``zone``'s network emission inputs at the design call's own costing,
+    read back from the design's provenance, so the run summary's emissions
+    agree with its costs and the design view (Codex review of #796)."""
+    provenance = getattr(design, "provenance", None)
+    if provenance is None:
+        return NetworkEmissions.of_zone(zone)
+    settings = json.loads(provenance.effective_settings_json)
+    config = deepcopy(zone.config)
+    config.update_values(
+        **{key: value for key, value in settings.items() if key.startswith("COSTING_")}
+    )
+    return NetworkEmissions.of_zone(zone, costing=config.costing)
 
 
 def _manifest_with_export_records(
@@ -194,6 +213,7 @@ def _run_summary_row(
     *,
     problem_id: str | None,
     workspace_variant: str | None,
+    emissions: NetworkEmissions,
 ) -> dict[str, Any]:
     solved = [
         outcome for outcome in design.ranked_networks if outcome.status == "success"
@@ -208,6 +228,8 @@ def _run_summary_row(
         "total_annual_cost": design.objective_values.get("total_annual_cost"),
         "utility_cost": design.objective_values.get("utility_cost"),
         "capital_cost": design.objective_values.get("capital_cost"),
+        # The accepted network's emissions (t/y), beside its cost.
+        "utility_emissions": emissions.of(design.network),
     }
 
 

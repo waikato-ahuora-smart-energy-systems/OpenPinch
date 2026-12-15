@@ -250,8 +250,20 @@ def test_export_ranking_and_result_summary_edge_paths(monkeypatch, tmp_path: Pat
     with pytest.raises(TypeError, match="live PinchProblem"):
         exports.export_heat_exchanger_network_synthesis_results(object(), tmp_path)
 
+    from OpenPinch.domain.configuration import Configuration
+    from OpenPinch.domain.stream_collection import StreamCollection
+
     problem = object.__new__(PinchProblem)
     problem._results = None
+    # The zone the design ran on, whose utilities price the run summary's
+    # emissions; this one has none.
+    problem._master_zone = SimpleNamespace(
+        hot_utilities=StreamCollection(),
+        cold_utilities=StreamCollection(),
+        config=Configuration(),
+        period_ids={"base": 0, "peak": 1},
+        weights=[1.0, 1.0],
+    )
     with pytest.raises(RuntimeError, match="Run problem.design"):
         exports.export_heat_exchanger_network_synthesis_results(problem, tmp_path)
 

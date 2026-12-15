@@ -71,3 +71,35 @@ def test_electricity_follows_the_period_weights_and_capital_the_largest_duty():
     assert record.capital_cost == pytest.approx(200.0 * 600.0)
     # Heat delivered over work drawn, both weighted over the periods.
     assert record.cop == pytest.approx((0.25 * 300.0 + 0.75 * 600.0) / 175.0)
+
+
+def test_a_priced_machine_over_several_periods_is_bought_at_its_largest_capital():
+    # Each machine is installed for the period that needs it largest, as a
+    # retrofit's machine is: the target's own costs are one period's alone.
+    low = _period(300.0, 200.0, 100.0) | {
+        "hpr_machine_internal_capital_costs": (30_000.0, 9_000.0)
+    }
+    high = _period(600.0, 400.0, 200.0) | {
+        "hpr_machine_internal_capital_costs": (50_000.0, 6_000.0)
+    }
+    target = SimpleNamespace(
+        hpr_cycle="Vapour compression",
+        hpr_work=100.0,
+        hpr_cop=3.0,
+        hpr_hot_streams=low["hpr_hot_streams"],
+        hpr_cold_streams=low["hpr_cold_streams"],
+        hpr_details=SimpleNamespace(
+            period_outputs={"low": low, "high": high},
+            hpr_machine_internal_capital_costs=(30_000.0, 9_000.0),
+        ),
+    )
+
+    record = heat_pump_record(
+        target,
+        machine="HP",
+        costing=COSTING,
+        cost_per_kw=200.0,
+        period_weights={"low": 0.25, "high": 0.75},
+    )
+
+    assert record.capital_cost == pytest.approx(50_000.0 + 9_000.0)

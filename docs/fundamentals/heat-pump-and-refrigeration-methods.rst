@@ -103,6 +103,104 @@ pump serves as much of its target as pays, unless ``HPR_ENFORCE_HEATING_DUTY``
 is set: then heating it leaves unserved is penalised as a refrigerator's
 unserved cooling is.
 
+Objectives
+----------
+
+``HPR_OBJECTIVE`` sets what ranks the designs. Every value prices the same
+utilities at the same effective prices (see :doc:`carbon-pricing-and-emissions`);
+they differ in what is weighed against what, and in whether the load is
+fixed.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 12 40 26
+
+   * - Value
+     - Unit
+     - Ranks designs by
+     - Load
+   * - ``"auto"`` (default)
+     - per cycle
+     - Total annualised cost for vapour compression; operating cost for
+       Carnot cycles, so results match earlier releases.
+     - As configured
+   * - ``"total_annualised_cost"``
+     - $/y
+     - Annualised capital plus the year's operating cost.
+     - As configured
+   * - ``"operating_cost"``
+     - kW/kW
+     - Compressor work and the utilities left, priced in power at their
+       price ratios, over the targeted duty; no capital.
+     - As configured
+   * - ``"least_work"``
+     - kW/kW
+     - Compressor work over the targeted duty: one over the COP across the
+       whole target.
+     - Fixed
+   * - ``"payback"``
+     - y
+     - The heat pump's installed capital over its annual saving against no
+       heat pump.
+     - Fixed
+
+**What fixes the load.** ``"least_work"`` and ``"payback"`` fix the load
+themselves; any objective does with ``HPR_ENFORCE_HEATING_DUTY``. Heating a
+design leaves unserved is then penalised, as a refrigerator's unserved
+cooling is, and a final design short of the target fails and says how much
+it serves. With the load free, a heat pump serves as much of its target as
+pays.
+
+**Payback.** The saving is the operating cost with no heat pump (the
+process's utilities on the same cascades, priced as a design's are) less the
+design's. A design that saves nothing is not a target. The penalty is priced
+in years at ``COSTING_SERVICE_LIFE``, and only the heat pump's own capital
+counts, not the hot utility or refrigeration plant.
+
+**Carnot capital.** A Carnot machine has no working fluid to size a
+compressor on. Under ``"total_annualised_cost"`` or ``"payback"``, or with a
+capital budget, its work is priced on the motor cost law alone (the R134a
+family, at no suction volume) and its condensers and evaporators on area, as
+vapour compression's are. Otherwise it carries no capital. On ``basic_pinch``
+``"total_annualised_cost"`` chooses a 500 kW Carnot machine where
+``"operating_cost"`` chooses 750 kW.
+
+**Capital budget.** ``HPR_CAPITAL_BUDGET`` caps a heat pump's installed
+capital, in $, under any objective: capital over it is a feasibility penalty,
+its relative excess counted as a duty violation of the same share of the
+target, and a final design over it is not a target. A shared multi-period
+vapour compression machine is installed within the budget, every size
+scaled down alike where its peak machine is over it.
+
+**The summed year.** A shared multi-period design's year is never an average
+of per-period ratios. A per-kW objective is the year's cost over the year's
+targeted duty, each period's cost and duty at its weight; a $/y objective is
+the weighted sum; a payback is the installed capital over the year's
+weighted saving. A period with no heat pump load targets nothing and only
+dilutes the loaded periods' share. Under ``"operating_cost"`` and
+``"least_work"`` each period runs the installed machine at its best
+operation on that objective. Under ``"total_annualised_cost"``,
+``"payback"`` or a budget a shared multi-period Carnot machine is priced as
+a vapour compression one is: its motor at the peak work and each exchanger
+at the largest area any period's own design needs. Its capital is sunk once
+installed, so each period runs it only where its operating cost is below
+leaving it off.
+
+Per-period designs, where each period targets its own machine
+(``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED`` off), report the same summed year
+on their weighted row (``hpr_weighted_objective``): the row's total
+annualised cost, its peak capital over the year's weighted saving, or the
+year's work or cost over its targeted duty. ``HPR_CAPITAL_BUDGET`` holds per
+machine, in each period on its own.
+
+A target's details name the objective that ranked it and the unit of its
+objective (``objective``, ``objective_unit``), as its results row does
+(``hpr_objective_name``, ``hpr_objective_unit``). Heat pump and refrigeration
+targets also report their emissions; see :doc:`carbon-pricing-and-emissions`.
+
+Utilities and Ambient Air
+-------------------------
+
 Ambient air supplies heat for free to heat pumps and takes heat from
 refrigeration at the cooling water price (heat rejected to air ends at
 ambient, so it is charged as cooling water is), unless
@@ -320,6 +418,13 @@ problem period set. A successful shared result exposes ``design_vector``,
 ``period_ids``, ``period_weights``, ``period_outputs``, and ``weighted_output``
 through ``hpr_details``. Verify the exact period set, aligned weights, finite
 design and objective values, and successful output for every period.
+
+A shared Carnot objective is the year's cost over its targeted duty: each
+period's objective, per kW of its targeted duty, times that duty, summed at
+the period weights and divided by the weighted targeted duty. It is not an
+average of the periods' per-kW objectives, which would count a low-duty
+period's kilowatts more than a high-duty period's. Periods with no load
+target nothing, so they change neither the cost nor the duty.
 
 Use a fresh ``PinchProblem`` for each technology comparison. Shared-design
 Carnot heat pumping, Carnot refrigeration, CoolProp heat pumping, CoolProp

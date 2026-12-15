@@ -22,7 +22,7 @@ from ...targeting.cascade import get_process_heat_cascade
 from ..common.bundles import HPRPeriodCase
 from ..common.load_selection import resolve_hpr_target_load
 from ..common.preprocessing import construct_HPRTargetInputs
-from ..common.prices import period_heat_price
+from ..common.prices import period_heat_emission_factor, period_heat_price
 from .state import _PreparedHPRPeriodCase
 
 
@@ -104,7 +104,16 @@ def build_multiperiod_hpr_cases(
                 search_budget=hpr_search_budget(args),
                 background_is_utility=not is_direct,
                 heat_price=period_heat_price(
-                    case["base_target"], period_idx, len(zone.period_ids or ())
+                    case["base_target"],
+                    period_idx,
+                    len(zone.period_ids or ()),
+                    carbon_price=zone.config.costing.carbon_price,
+                ),
+                heat_emission_factor=period_heat_emission_factor(
+                    case["base_target"],
+                    period_idx,
+                    len(zone.period_ids or ()),
+                    carbon_price=zone.config.costing.carbon_price,
                 ),
             ),
         )
@@ -119,6 +128,35 @@ def build_multiperiod_hpr_cases(
             )
         )
     return period_cases
+
+
+def aligned_direct_profiles(
+    zone: Zone,
+) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Each period's direct-integration cascade of ``zone`` by period id:
+    its shifted temperatures (degC, hottest first) and net hot and cold
+    heat flows, every period on one temperature grid, as a profile target
+    shared by the periods takes them. The zone keeps its targets."""
+    tables = {}
+    with _preserved_zone_targets(zone):
+        for period_id, period_idx in _canonical_period_items(zone):
+            base_target = _compute_hpr_base_target_for_period(
+                zone=zone,
+                period_args=_period_args(
+                    None, period_id=period_id, period_idx=period_idx
+                ),
+                is_direct=True,
+            )
+            tables[period_id] = deepcopy(base_target.pt)
+    _align_hpr_problem_tables(list(tables.values()))
+    return {
+        period_id: (
+            np.asarray(pt[ProblemTableLabel.T], dtype=float),
+            np.asarray(pt[ProblemTableLabel.H_NET_HOT], dtype=float),
+            np.asarray(pt[ProblemTableLabel.H_NET_COLD], dtype=float),
+        )
+        for period_id, pt in tables.items()
+    }
 
 
 def hpr_search_budget(args: dict | None) -> HPRSearchBudget:

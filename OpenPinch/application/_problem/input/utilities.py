@@ -9,7 +9,11 @@ from typing import List, Sequence, Tuple
 
 import numpy as np
 
-from ....analysis.targeting.utilities import is_default_utility, mark_default_utility
+from ....analysis.targeting.utilities import (
+    ACCOUNTED_EMISSION_FACTOR,
+    is_default_utility,
+    mark_default_utility,
+)
 from ....contracts.input import UtilitySchema
 from ....contracts.units import standardise_input_value
 from ....domain.configuration import Configuration
@@ -186,22 +190,28 @@ def _price_rejection_at_ambient(
     periods = max(1, len(config.problem.period_ids))
     t_env = float(config.environment.temperature)
     electricity = float(config.costing.hpr_ele_price)
+    carbon = float(config.costing.carbon_price)
 
     at = _at
 
     priced: dict[int, list[float]] = {id(u): [] for u in utilities}
+    factors: dict[int, list[float]] = {id(u): [] for u in utilities}
     notes: list[str] = []
     for u in utilities:
         setattr(u, _AMBIENT_SINK, {})
     for n in range(periods):
         supply = {id(u): at(u.supply_temperature, "degC", n) for u in utilities}
         own = {id(u): at(u.price, "$/MW/h", n) for u in utilities}
+        # The rejectors are ranked on their effective prices, carbon in.
+        effective = {
+            id(u): own[id(u)] + carbon * float(u.emission_factor) for u in utilities
+        }
         given = [u for u in utilities if not is_default_utility(u)]
         above = [u for u in given if supply[id(u)] >= t_env]
         # With none above ambient, the warmest given cold utility is taken
         # to reject to it (cooling water colder than the ambient given).
         rejector = (
-            _cheapest_rejector(above, supply, own, n)
+            _cheapest_rejector(above, supply, effective, n)
             if above
             else max(given, key=lambda u: supply[id(u)], default=None)
         )
@@ -211,7 +221,7 @@ def _price_rejection_at_ambient(
         # near ambient (raised by the review of #605).
         backup = next((u for u in utilities if is_default_utility(u)), None)
         if backup is None and rejector is not None and above:
-            backup = _cheapest_rejector(above, supply, own, n, uncapped=True)
+            backup = _cheapest_rejector(above, supply, effective, n, uncapped=True)
         marginal = (
             backup
             if backup is not None and (rejector is None or _capped(rejector, n))
@@ -231,6 +241,7 @@ def _price_rejection_at_ambient(
                 "set ENV_TEMPERATURE if it is refrigeration."
             )
         ambient = own[id(marginal)]
+        ambient_factor = float(marginal.emission_factor)
         getattr(marginal, _AMBIENT_SINK).update({n: ambient})
         if rejector is not None and marginal is not rejector:
             notes.append(
@@ -240,23 +251,31 @@ def _price_rejection_at_ambient(
                 "margin."
             )
         for u in utilities:
+            factor = float(u.emission_factor)
             if u is rejector or u is marginal:
                 priced[id(u)].append(own[id(u)])
+                factors[id(u)].append(factor)
             elif supply[id(u)] < t_env:
                 # Refrigeration: its work, then its heat and work rejected.
                 work = own[id(u)] / electricity if electricity > 0.0 else 0.0
                 priced[id(u)].append(own[id(u)] + ambient * (1.0 + work))
+                factors[id(u)].append(factor + ambient_factor * (1.0 + work))
             elif own[id(u)] < 0.0:
                 # An export: a neighbour pays its price for the steam raised
                 # (user, 2026-12-08). Alone at its level all of it is
                 # exported; the site balance credits only dumps of raised
                 # steam, net of the level's use.
                 priced[id(u)].append(own[id(u)])
+                factors[id(u)].append(factor)
             else:
+                # Its heat leaves through the ambient sink, and emits as it.
                 priced[id(u)].append(ambient)
+                factors[id(u)].append(ambient_factor)
     for note in dict.fromkeys(notes):
         warnings.warn(note, UserWarning, stacklevel=2)
     for u in utilities:
+        if not np.allclose(factors[id(u)], float(u.emission_factor), rtol=0.0):
+            setattr(u, ACCOUNTED_EMISSION_FACTOR, tuple(factors[id(u)]))
         costs = priced[id(u)]
         own = [at(u.price, "$/MW/h", n) for n in range(periods)]
         if np.allclose(costs, own, rtol=0.0, atol=1e-12):
@@ -314,6 +333,34 @@ def _value_is_missing(value: Value | None) -> bool:
     if value is None:
         return True
     return bool(np.all(np.isnan(value.period_values.astype(float))))
+
+
+def _emission_factor(utility: UtilitySchema, config: Configuration) -> float:
+    """A utility's emission factor in kg/kWh, or COSTING_UTILITY_EMISSION_FACTOR
+    where it gives none (an empty workbook cell included)."""
+    factor = standardise_input_value(
+        utility.emission_factor, field_name="emission_factor", config=config
+    )
+    if _value_is_missing(factor):
+        return float(config.costing.utility_emission_factor)
+    return float(factor.value)
+
+
+def _refuse_a_credit_off_an_export(utility: Stream) -> None:
+    """Refuse a negative emission factor on ``utility`` unless its price is a
+    credit (negative) in every period: only an export, steam a neighbour
+    buys, earns a carbon credit (decision 5)."""
+    if utility.emission_factor >= 0.0:
+        return
+    prices = utility.price.period_values.astype(float)
+    if np.all(prices < 0.0):
+        return
+    raise ValueError(
+        f"Utility {utility.name} has a negative emission factor "
+        f"({utility.emission_factor:g} kg/kWh), but its price is not a credit "
+        "in every period. Only an export (a negative price) earns a carbon "
+        "credit; give it a factor of 0 or more."
+    )
 
 
 def _shift_temperature_value(value: Value, delta: float) -> Value:
@@ -702,6 +749,7 @@ def _create_utilities_list(
                 config=config,
                 dt_cont_multiplier=dt_cont_multiplier,
                 maximum_heat_flow=maximum_heat_flow,
+                emission_factor=_emission_factor(selected, config),
             )
         else:
             created = Stream(
@@ -747,7 +795,9 @@ def _create_utilities_list(
                 is_process_stream=False,
                 fluid_name=selected.fluid_name,
                 fluid_phase=selected.fluid_phase,
+                emission_factor=_emission_factor(selected, config),
             )
+        _refuse_a_credit_off_an_export(created)
         if any(selected is default for default in defaults):
             mark_default_utility(created)
         created_utilities.add(created, key)

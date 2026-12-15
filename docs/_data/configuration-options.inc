@@ -94,6 +94,8 @@ Costing
    :widths: 22, 8, 12, 8, 10, 40
 
    "``COSTING_UTILITY_PRICE``","number","``100.0``","$/MWh",">= 0","Price of the default utilities and of any utility that does not give its own price."
+   "``COSTING_CARBON_PRICE``","number","``0.0``","$/t",">= 0","Price of a tonne of CO2. A utility's cost per kWh is its price plus the carbon price times its emission factor; 0 leaves costs as their prices."
+   "``COSTING_UTILITY_EMISSION_FACTOR``","number","``0.0``","kg/kWh",">= 0","CO2 emitted per kWh delivered, for the default utilities and any utility that does not give its own emission factor."
    "``COSTING_ANNUAL_OP_TIME``","number","``8300.0``","h/y","> 0 to 8784","Operating hours per year, used to turn duties and prices into annual costs."
    "``COSTING_HX_UNIT_COST``","number","``0.0``","$",">= 0","Fixed installed cost per heat exchanger in area-based capital costs."
    "``COSTING_HX_AREA_COEFF``","number","``10000.0``","$",">= 0","Multiplies (area per exchanger in m^2) raised to the area exponent, per exchanger, in capital costs."
@@ -101,18 +103,22 @@ Costing
    "``COSTING_DISCOUNT_RATE``","number","``0.07``","",">= 0","Annual discount rate as a fraction (0.07 is 7 %), used with the service life to annualise capital."
    "``COSTING_SERVICE_LIFE``","number","``20.0``","year",">= 1","Equipment life in years, used with the discount rate to annualise capital."
    "``COSTING_HPR_ELE_PRICE``","number","``100.0``","$/MWh",">= 0","Electricity price for heat pump and refrigeration costing. HPR heating and cooling prices are set relative to it."
+   "``COSTING_ELE_EMISSION_FACTOR``","number","``0.0``","kg/kWh",">= 0","CO2 emitted per kWh of electricity, for every electricity price (heat pumps and ORC alike)."
    "``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``","number","``None``","",">= 0","Price of external heating in HPR costing, as a multiple of the HPR electricity price. Unset (the default), it is the price of the hot utility the zone's direct integration target draws, over the electricity price; set, it overrides that."
    "``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``","number","``0.025``","",">= 0","Price of cooling water in HPR costing, as a multiple of the HPR electricity price."
+   "``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``","number","``0.0``","kg/kWh",">= 0","CO2 emitted per kWh of cooling water in HPR costing."
    "``COSTING_HPR_COOLING_WATER_TEMPERATURE``","number","``25.0``","degC","","Supply temperature of the default cooling water in HPR costing."
    "``COSTING_HPR_COOLING_WATER_DT_MIN``","number","``5.0``","delta_degC",">= 0","Minimum approach to the cooling water; heat is rejected at its temperature plus this difference."
    "``COSTING_HPR_REFRIGERATION_ETA_II``","number","``0.4``","","> 0","Fraction of the Carnot COP achieved by the default refrigeration utility in HPR costing."
    "``COSTING_HPR_REFRIGERATION_DT``","number","``5.0``","delta_degC",">= 0","The default refrigeration evaporates this far below the problem's lowest temperature."
+   "``COSTING_HPR_REFRIGERATION_EMISSION_FACTOR``","number","``0.0``","kg/kWh",">= 0","CO2 emitted per kWh of cooling the default refrigeration delivers."
    "``COSTING_HPR_CAPITAL_RECOVERY_ENABLED``","boolean","``True``","","","Include the annualised heat pump capital in the HPR total annual cost."
    "``COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED``","boolean","``False``","","","Include the annualised capital of the default hot utility and refrigeration still needed in the HPR annual cost, so a heat pump is credited for the plant it displaces. Off by default: a retrofit keeps its existing plant."
    "``COSTING_HPR_HOT_UTILITY_CAPITAL_COST``","number","``750.0``","$/kW",">= 0","Installed capital per kW of default hot utility capacity in HPR costing."
    "``COSTING_HPR_REFRIGERATION_CAPITAL_COST``","number","``1500.0``","$/kW",">= 0","Installed capital per kW of default refrigeration capacity in HPR costing."
    "``COSTING_ORC_ELE_PRICE``","number","``100.0``","$/MWh",">= 0","Value of the net power an ORC generates."
    "``COSTING_ORC_COOLING_PRICE``","number","``2.5``","$/MWh",">= 0","Price of cooling in ORC costing, for both the process cooling saved and the condenser cooling added."
+   "``COSTING_ORC_COOLING_EMISSION_FACTOR``","number","``0.0``","kg/kWh",">= 0","CO2 emitted per kWh of cooling in ORC costing."
    "``COSTING_ORC_EQUIPMENT_COST``","number","``2300000.0``","$",">= 0","Equipment cost of a 1 MW ORC unit, scaled by each unit's net power with the cost exponent."
    "``COSTING_ORC_INSTALLATION_FACTOR``","number","``1.3``","",">= 0","Multiplies the ORC equipment cost to give the installed capital cost."
    "``COSTING_ORC_COST_EXP``","number","``0.75``","",">= 0","Exponent on each unit's net power (in MW) in ORC capital costs."
@@ -196,6 +202,8 @@ Heat Pump and Refrigeration
    "``HPR_LOAD_PERIOD_VALUES``","object","``{}``","kW","","Duty for each period ID in period_values mode, capped at that period's available duty."
    "``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED``","boolean","``False``","","","Optimise one heat pump or refrigeration design across all periods, weighted by period, instead of one period."
    "``HPR_ENFORCE_HEATING_DUTY``","boolean","``False``","","","Require a vapour compression heat pump to serve its whole targeted heating duty regardless of economics, as a refrigerator must serve its cooling: heating it leaves unserved is penalised, and a final design still short of it is not a target."
+   "``HPR_OBJECTIVE``","string","``auto``","","","What ranks heat pump and refrigeration designs. ""total_annualised_cost"": operating cost plus annualised capital, in $/y. ""operating_cost"": the compressor work and the utilities left, priced in power at their price ratios, over the targeted duty, with no capital; capital and operating costs are still reported. ""least_work"": the compressor work over the targeted duty with the whole target served, as HPR_ENFORCE_HEATING_DUTY asks. ""payback"": simple payback in years, the heat pump's installed capital over its annual saving on the operating cost with no heat pump, with the whole target served; a design that saves nothing is not a target. ""auto"" (the default) is each cycle family's own: total annualised cost for vapour compression, operating cost for Carnot and Brayton."
+   "``HPR_CAPITAL_BUDGET``","number","``None``","$",">= 0","The most installed capital a heat pump may have, whatever HPR_OBJECTIVE ranks the designs: capital over it is penalised, and a final design over it is not a target. Only the heat pump's own capital counts. Empty for no limit."
    "``HPR_TURNDOWN_DUTY``","number","``0.25``","","0 to 1","On a heat pump installed for several periods, a running compressor moves at least this share of its installed suction volume flow; below it the compressor is off."
    "``HPR_TURNDOWN_PRESSURE_RATIO``","number","``0.25``","","0 to 1","On a heat pump installed for several periods, a running compressor keeps at least this share of its design pressure ratio (its highest in any period)."
    "``HPR_SIZE_SEARCH_EVALUATIONS``","number","``24``","",">= 0","On a heat pump installed for several periods, how many resized machines the search tries after installing each size at its peak: each trial operates every period on the resized machine, and the machine kept is never dearer over the year than the peak one. 0 keeps the peak machine."
@@ -263,6 +271,8 @@ Organic Rankine Cycle
    "``ORC_RECUPERATOR_ENABLED``","boolean","``False``","","","Add a recuperator to the simulated ORC."
    "``ORC_DT_RECUPERATOR``","number","``10.0``","delta_degC",">= 0","Minimum approach temperature of the ORC recuperator, when it is enabled."
    "``ORC_MULTIPERIOD_OPTIMIZATION_ENABLED``","boolean","``False``","","","Design one ORC (Carnot or simulated) for every period of a multiperiod problem: each unit at one evaporating temperature (and, simulated, one fluid and superheat), sized to its peak duty, its capital paid once and the year's power and cooling weighted by the period weights. Off, each period is a machine of its own."
+   "``ORC_OBJECTIVE``","string","``auto``","","","What ranks ORC designs. ""auto"" and ""total_annualised_cost"": the annual cost change, annualised capital less the power's value plus the cooling's cost, in $/y. ""operating_cost"": the power's value less the cooling, with no capital. ""payback"": installed capital over that annual saving, in years. An ORC is a target only if it saves at least 1 $/y on that basis."
+   "``ORC_CAPITAL_BUDGET``","number","``None``","$",">= 0","The most installed capital an ORC may have, whatever ORC_OBJECTIVE ranks the designs: a design over it is never picked, and with none within it there is no ORC target. Empty for no limit."
 
 Process MVR
 ~~~~~~~~~~~
@@ -288,4 +298,6 @@ Power and Cogeneration
    "``POWER_LOAD_FRACTION``","number","``1.0``","",">= 0","Operating flow as a fraction of turbine capacity. Only the Sun and Smith model reads it; the Medina-Flores, Varbanov and fixed-efficiency models ignore it. A fraction from 0 to 1: a larger value is taken as 1 with a warning."
    "``POWER_ETA_MECH``","number","``1.0``","","> 0","Mechanical efficiency applied to turbine work. A fraction: a value above 1 is taken as 1 with a warning."
    "``POWER_HIGH_P_COND_FLASH_ENABLED``","boolean","``False``","","","Let condensate from higher-pressure steam levels flash at lower levels, reducing the steam they need."
+   "``POWER_ELE_PRICE``","number","``100.0``","$/MWh",">= 0","Value of the shaft power a steam turbine generates, credited with its carbon at COSTING_ELE_EMISSION_FACTOR."
+   "``POWER_BOILER_EFFICIENCY``","number","``0.85``","","> 0 to 1","Efficiency of the boiler that raises a turbine's extra steam: the turbine's shaft work over this is the extra fuel, charged at the price and factor of the hottest steam the turbine feeds."
 

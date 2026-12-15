@@ -582,6 +582,243 @@ def test_vapour_evaluator_keeps_background_profiles_out_of_one_point_match():
     assert result.Q_amb_cold == pytest.approx(100.0)
 
 
+def test_vapour_evaluator_scores_its_operating_cost_when_chosen():
+    # 100 kW of heating is left to hot utility and air takes 100 kW of hot
+    # process heat; the machine draws 40 kW. HPR_OBJECTIVE "operating_cost"
+    # prices these in power over the targeted 200 kW, with no capital:
+    # (40 + 100 x 1.0 + 100 x 0.5) / 200.
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, -100.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([100.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        cooling_water_to_power_ratio=0.5,
+        objective="operating_cost",
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.obj == pytest.approx(0.95)
+
+
+def test_vapour_evaluator_scores_its_work_alone_under_least_work():
+    # HPR_OBJECTIVE "least_work" ranks a design on its work over the targeted
+    # duty: 40 / 200, where the operating cost adds the 100 kW left to
+    # cooling water at 0.5 (0.45).
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, -100.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([0.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        cooling_water_to_power_ratio=0.5,
+        objective="least_work",
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.obj == pytest.approx(0.2)
+
+
+def test_least_work_penalises_heating_left_to_hot_utility_without_enforcing():
+    # Least work at a free load drifts to no machine, so "least_work" fixes
+    # the load itself (decided 2026-12-14): the 100 kW left to hot utility is
+    # penalised though HPR_ENFORCE_HEATING_DUTY is off.
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, -100.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([100.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        cooling_water_to_power_ratio=0.5,
+        objective="least_work",
+        enforce_heating_duty=False,
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.feasibility_penalty > 0.0
+
+
+def test_a_vapour_design_over_its_capital_budget_is_penalised(monkeypatch):
+    # HPR_CAPITAL_BUDGET caps installed capital whatever the objective: a
+    # 1000 $ machine against a 500 $ budget is 100 % over it.
+    from OpenPinch.analysis.heat_pumps.common.capital import MachineComponents
+
+    monkeypatch.setattr(
+        hp_shared, "machine_components", lambda *_a, **_k: (MachineComponents(),)
+    )
+    monkeypatch.setattr(hp_shared, "installed_capital", lambda _machine: 1000.0)
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, 0.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([0.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        capital_budget=500.0,
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.feasibility_penalty > 0.0
+
+
+def test_the_no_heat_pump_baseline_prices_the_process_utilities_alone():
+    # Payback's saving is measured against the operating cost with no heat
+    # pump: here 100 kW of hot utility and 100 kW to cooling water.
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, -100.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([100.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        cooling_water_to_power_ratio=0.5,
+    )
+    expected = hp_shared.calc_simulated_hpr_annualized_costs(
+        work=0.0,
+        Q_ext_heat=100.0,
+        Q_cooling_water=100.0,
+        Q_refrigeration=0.0,
+        machine_capital=[],
+        penalty_weight=0.0,
+        args=args,
+    ).hpr_operating_cost
+
+    baseline = hp_shared.no_heat_pump_operating_cost(args)
+
+    assert baseline.to("$/y").value == pytest.approx(expected.to("$/y").value)
+
+
+def test_a_vapour_design_under_payback_scores_capital_over_its_saving(
+    monkeypatch,
+):
+    # Simple payback in years: the heat pump's installed capital over its
+    # annual saving on the operating cost with no heat pump.
+    from OpenPinch.analysis.heat_pumps.common.capital import MachineComponents
+
+    monkeypatch.setattr(
+        hp_shared, "machine_components", lambda *_a, **_k: (MachineComponents(),)
+    )
+    monkeypatch.setattr(hp_shared, "installed_capital", lambda _machine: 1000.0)
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(1e6, "$/y")
+    )
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, 0.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([0.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        objective="payback",
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    saving = 1e6 - float(result.hpr_operating_cost.to("$/y").value)
+    assert result.obj == pytest.approx(1000.0 / saving)
+
+
+def test_a_payback_design_with_no_saving_is_no_target(monkeypatch):
+    # Decided 2026-12-14: a design that saves nothing on the operating cost
+    # with no heat pump never pays back, so it is no heat pump target.
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+    from OpenPinch.analysis.heat_pumps.common.capital import MachineComponents
+
+    monkeypatch.setattr(
+        hp_shared, "machine_components", lambda *_a, **_k: (MachineComponents(),)
+    )
+    monkeypatch.setattr(hp_shared, "installed_capital", lambda _machine: 1000.0)
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(0.0, "$/y")
+    )
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, 0.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([0.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        objective="payback",
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
 def test_vapour_evaluator_penalises_hpr_self_match_without_one_point_cascade():
     args = _base_args(
         T_hot=np.array([100.0, 50.0]),
@@ -675,6 +912,284 @@ def test_carnot_debug_plot_uses_unmodified_background_profiles(monkeypatch):
     )
 
     assert result.artifacts.debug_figure == "figure"
+
+
+def test_a_carnot_target_prices_its_motor_and_exchangers_when_asked():
+    # Decided 2026-12-14: under "total_annualised_cost" a Carnot machine has
+    # capital: its work through the motor law (no compressor, since a Carnot
+    # cycle has no fluid to size one on) and its exchangers on area.
+    from OpenPinch.analysis.heat_pumps.common.capital import CompressorDuty
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="total_annualised_cost",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    (machine,) = result.hpr_machine_components
+    assert machine.compressors == (
+        CompressorDuty(fluid="R134a", volume_flow=0.0, shaft_power=10.0),
+    )
+    assert result.obj == pytest.approx(
+        float(result.hpr_total_annualized_cost.to("$/y").value)
+        + result.feasibility_penalty
+    )
+
+
+def test_a_priced_carnot_target_reports_its_motor_as_its_internal_capital():
+    # A network records a priced machine at its capital without its process
+    # and air exchangers, which the network prices (decision 3 of
+    # 2026-12-15): for a Carnot machine, its motor alone.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+        installed_capital,
+    )
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="total_annualised_cost",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    motor = MachineComponents(
+        compressors=(CompressorDuty(fluid="R134a", volume_flow=0.0, shaft_power=10.0),)
+    )
+    assert result.hpr_machine_internal_capital_costs == pytest.approx(
+        (installed_capital(motor),)
+    )
+
+
+def test_a_capital_priced_carnot_refrigerator_is_penalised_for_unserved_cold():
+    # A refrigerator must serve its targeted coldest cooling under every
+    # objective: here 157 of 160 kW is left to default refrigeration.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="total_annualised_cost",
+        is_heat_pumping=False,
+        T_hot=np.array([10.0, 0.0, -10.0]),
+        H_hot=np.array([0.0, -80.0, -160.0]),
+        Q_hpr_target=160.0,
+        refrigeration_to_power_ratio=0.5,
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([40.0]),
+            T_evap=np.array([-15.0]),
+        ),
+        w_net=1.0,
+        w_hpr=np.array([1.0]),
+        Q_cond_total=np.array([4.0]),
+        Q_evap_total=np.array([3.0]),
+    )
+
+    assert result.Q_refrigeration == pytest.approx(157.0)
+    assert result.feasibility_penalty > 0.0
+
+
+def test_a_least_work_carnot_target_scores_its_work_with_its_load_fixed():
+    # 160 of the 200 kW heating is left to hot utility (no allowance): under
+    # "least_work" that is unserved duty, penalised in power, and the
+    # objective is the work and that penalty over the targeted duty.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="least_work",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.feasibility_penalty > 0.0
+    assert result.obj == pytest.approx((10.0 + result.feasibility_penalty) / 200.0)
+
+
+def test_a_carnot_target_meets_its_enforced_heating_duty():
+    # Carnot targets ignored HPR_ENFORCE_HEATING_DUTY; the 160 kW of the 200
+    # kW target left to hot utility is now penalised, as for vapour
+    # compression.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        enforce_heating_duty=True,
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.feasibility_penalty > 0.0
+
+
+def test_a_carnot_target_over_its_capital_budget_is_penalised():
+    # The budget caps capital whatever the objective, so a Carnot target
+    # with one prices its machine even under its own operating cost.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        capital_budget=1.0,
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.hpr_capital_cost.to("$").value > 1.0
+    assert result.feasibility_penalty > 0.0
+
+
+def test_a_carnot_target_under_payback_prices_its_capital():
+    # Payback needs the heat pump's capital, so a Carnot target prices its
+    # machine under it, as under "total_annualised_cost".
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="payback",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.hpr_capital_cost is not None
+
+
+def test_a_carnot_target_under_payback_scores_capital_over_its_saving(monkeypatch):
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(1e7, "$/y")
+    )
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="payback",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    capital = float(result.hpr_capital_cost.to("$").value)
+    saving = 1e7 - float(result.hpr_operating_cost.to("$/y").value)
+    assert result.obj == pytest.approx(capital / saving + result.feasibility_penalty)
+
+
+def test_a_carnot_payback_design_with_no_saving_is_no_target(monkeypatch):
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    monkeypatch.setattr(
+        hp_shared, "no_heat_pump_operating_cost", lambda _args: Value(0.0, "$/y")
+    )
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="payback",
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
 
 
 def test_a_carnot_search_evaluation_builds_no_streams(monkeypatch):

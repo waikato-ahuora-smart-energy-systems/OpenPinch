@@ -95,6 +95,20 @@ def test_view_ranking_follows_the_duplicate_free_ranking(design):
         assert row.unit_count == len(outcome.network.exchangers)
 
 
+def test_view_reports_each_networks_emissions_beside_its_cost(design):
+    # Emissions sit beside cost in the view and its ranking (adoption plan
+    # row 14b, gap 18).
+    view = design.view()
+
+    assert getattr(view, "utility_emissions", None) == pytest.approx(
+        design.utility_emissions().value
+    )
+    assert [getattr(row, "utility_emissions", None) for row in view.ranking] == [
+        pytest.approx(design.utility_emissions(rank=row.rank).value)
+        for row in view.ranking
+    ]
+
+
 @pytest.mark.parametrize("rank", [0, True, 1.0])
 def test_view_rejects_a_rank_that_is_not_one_based(design, rank):
     with pytest.raises(ValueError, match="rank must be a positive one-based integer"):

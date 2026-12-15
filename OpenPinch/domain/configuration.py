@@ -162,6 +162,8 @@ class CostingConfig:
     """Utility, heat exchanger, HPR and ORC costing parameters."""
 
     utility_price: float
+    carbon_price: float
+    utility_emission_factor: float
     annual_op_time: float
     hx_unit_cost: float
     hx_area_coeff: float
@@ -169,18 +171,22 @@ class CostingConfig:
     discount_rate: float
     service_life: float
     hpr_ele_price: float
+    ele_emission_factor: float
     hpr_price_ratio_heat_to_ele: float | None
     hpr_price_ratio_cooling_water_to_ele: float
+    hpr_cooling_water_emission_factor: float
     hpr_cooling_water_temperature: float
     hpr_cooling_water_dt_min: float
     hpr_refrigeration_eta_ii: float
     hpr_refrigeration_dt: float
+    hpr_refrigeration_emission_factor: float
     hpr_capital_recovery_enabled: bool
     hpr_utility_capital_recovery_enabled: bool
     hpr_hot_utility_capital_cost: float
     hpr_refrigeration_capital_cost: float
     orc_ele_price: float
     orc_cooling_price: float
+    orc_cooling_emission_factor: float
     orc_equipment_cost: float
     orc_installation_factor: float
     orc_cost_exp: float
@@ -261,6 +267,8 @@ class HprConfig:
     load_period_values: dict[str, float]
     multiperiod_optimization_enabled: bool
     enforce_heating_duty: bool
+    objective: str
+    capital_budget: float | None
     turndown_duty: float
     turndown_pressure_ratio: float
     size_search_evaluations: int
@@ -352,6 +360,8 @@ class OrcConfig:
     recuperator_enabled: bool
     dt_recuperator: float
     multiperiod_optimization_enabled: bool
+    objective: str
+    capital_budget: float | None
 
 
 @_frozen_group
@@ -374,6 +384,8 @@ class PowerConfig:
     eta_mech: float
     turb_model: str
     high_p_cond_flash_enabled: bool
+    ele_price: float
+    boiler_efficiency: float
 
 
 _GROUP_TYPES: dict[str, type] = {

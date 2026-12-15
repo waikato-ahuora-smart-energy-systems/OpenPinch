@@ -20,6 +20,7 @@ Builds the energy transfer diagram and its surplus/deficit table for a zone. Eac
 - Stack order is by mode (`C`, then `R`, then `H`; `H` when the hot utility target exceeds the tolerance, else `C` when the cold utility target does, else `R`), then descending sort key, then name. [cascade.py:stack_order]
 - A source's own `ProblemTable` is preferred over its saved GCC graph, which is rounded for plotting. [diagram.py:get_source_problem_table]
 - A base target without a `ProblemTable` raises `TypeError`. [diagram.py:get_base_problem_table]
+- The target keeps its base target's utility summary: utilities, targets, recovery, `utility_cost` and `utility_emissions`, and pinch temperatures. [diagram.py:compute_energy_transfer_target]
 - Values within `tol` of zero are cleaned to exactly 0.0 in the payload. [serialization.py:_clean_value]
 
 ## Side Effects

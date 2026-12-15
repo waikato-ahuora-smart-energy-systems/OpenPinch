@@ -250,3 +250,92 @@ def test_an_operation_outside_the_cycle_limits_is_no_operation():
     )
 
     assert not operated.success
+
+
+def test_a_period_under_a_per_kw_objective_runs_its_machine_on_that_objective(
+    monkeypatch,
+):
+    # Under "least_work" (or "operating_cost") a period's operation is ranked
+    # as a Carnot one is: on its objective, per kW of its target, with its
+    # penalty, not on its operating cost in $/y (decided 2026-12-14).
+    from OpenPinch.analysis.heat_pumps._multiperiod import operation
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
+    from OpenPinch.domain.value import Value
+
+    seen = {}
+    monkeypatch.setattr(
+        operation,
+        "operate_within",
+        lambda **kwargs: seen.update(kwargs) or HPRBackendResult.failure(reason=""),
+    )
+    args = _target_inputs({"HPR_OBJECTIVE": "least_work"})
+
+    operate_installed_machine(
+        (), objective=None, initial_points=None, bounds=[], args=args
+    )
+    candidate = HPRBackendResult(
+        obj=0.3,
+        utility_tot=0.0,
+        w_net=0.0,
+        Q_ext_heat=0.0,
+        Q_ext_cold=0.0,
+        Q_amb_hot=0.0,
+        Q_amb_cold=0.0,
+        hpr_operating_cost=Value(1000.0, "$/y"),
+    )
+
+    assert seen["cost"](candidate) == 0.3
+
+
+def test_a_payback_period_operates_on_its_costs_with_its_load_fixed(monkeypatch):
+    # Under "payback" the capital is sunk in operation, so a period runs its
+    # machine at its cheapest operating cost. A period that saves nothing on
+    # its own failed its payback, and a design that pays back over the year
+    # was refused (Codex review of #765): it operates on its costs instead,
+    # its load still fixed, and the year is judged on its summed saving.
+    from OpenPinch.analysis.heat_pumps._multiperiod import operation
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
+
+    seen = {}
+    monkeypatch.setattr(
+        operation,
+        "operate_within",
+        lambda **kwargs: seen.update(kwargs) or HPRBackendResult.failure(reason=""),
+    )
+
+    operate_installed_machine(
+        (),
+        objective=None,
+        initial_points=None,
+        bounds=[],
+        args=_target_inputs({"HPR_OBJECTIVE": "payback"}),
+    )
+
+    assert (seen["args"].objective, seen["args"].enforce_heating_duty) == (
+        "total_annualised_cost",
+        True,
+    )
+
+
+def test_a_per_kw_operation_prices_its_oversize_in_power_per_kw(monkeypatch):
+    # The oversize penalty is scaled at the objective's no-heat-pump value,
+    # in its own units: the service's price ratio, at least 1, as for Carnot,
+    # not the no-heat-pump cost in $/y.
+    from OpenPinch.analysis.heat_pumps._multiperiod import operation
+    from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
+
+    seen = {}
+    monkeypatch.setattr(
+        operation,
+        "operate_within",
+        lambda **kwargs: seen.update(kwargs) or HPRBackendResult.failure(reason=""),
+    )
+    args = _target_inputs(
+        {"HPR_OBJECTIVE": "operating_cost", "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 2.5}
+    )
+
+    operate_installed_machine(
+        (), objective=None, initial_points=None, bounds=[], args=args
+    )
+
+    assert seen["scale"] == 2.5

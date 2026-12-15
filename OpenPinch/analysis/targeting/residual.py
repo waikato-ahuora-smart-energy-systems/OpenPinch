@@ -7,7 +7,11 @@ from ...domain.enums import ProblemTableLabel as L
 from ...domain.problem_table import ProblemTable
 from ...domain.targets import ResidualUtilityTarget
 from .cascade import get_utility_heat_cascade
-from .utilities import compute_utility_cost, retarget_residual_utilities
+from .utilities import (
+    compute_utility_cost,
+    compute_utility_emissions,
+    retarget_residual_utilities,
+)
 
 
 def allocate_residual_utilities(data, hot_utilities, cold_utilities, *, period_idx=0):
@@ -70,7 +74,12 @@ def compute_residual_utility_target(zone, data):
         hot_utility_target=float(hot.sum_stream_attribute("heat_flow", idx=0)),
         cold_utility_target=float(cold.sum_stream_attribute("heat_flow", idx=0)),
         heat_recovery_target=0.0,
-        utility_cost=compute_utility_cost(hot, cold, period_idx=0),
+        utility_cost=compute_utility_cost(
+            hot, cold, period_idx=0, carbon_price=zone.config.costing.carbon_price
+        ),
+        utility_emissions=compute_utility_emissions(
+            hot, cold, period_idx=0, annual_op_time=zone.config.costing.annual_op_time
+        ),
         hot_pinch=hp,
         cold_pinch=cp,
         graphs={GraphType.GCC.value: pt.copy, GraphType.NLP.value: pt.copy},

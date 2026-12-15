@@ -165,9 +165,11 @@ def test_a_move_seed_keeps_the_networks_staged_heaters_and_coolers():
     }
 
 
-def _view(cost):
+def _view(cost, emissions=0.0):
+    network = SimpleNamespace(total_annual_cost=cost, summary_metrics={})
     return SimpleNamespace(
-        selected_network=SimpleNamespace(total_annual_cost=cost, summary_metrics={})
+        selected_network=network,
+        _emissions=lambda n: emissions if n is network else None,
     )
 
 
@@ -225,6 +227,28 @@ def test_moves_are_judged_against_the_unshifted_levels_designed_the_same_way():
     assert log[0].total_annual_cost == pytest.approx(1015.0)
     assert _hot_supply(case, "iso_1") == pytest.approx(195.0)
     assert view.selected_network.total_annual_cost == pytest.approx(1000.0)
+
+
+def test_each_designed_move_records_its_emissions_beside_its_cost():
+    # Emissions sit beside cost in the move log (adoption plan row 14).
+    def evaluate(case, view):
+        cost = _cost_by_level(case)
+        return _view(cost, emissions=cost / 100.0)
+
+    _, _, log = moves.refine_levels(
+        _mains_site(),
+        _view(1001.0),
+        evaluate=evaluate,
+        step=5.0,
+        step_min=5.0,
+        levels=("iso_1",),
+    )
+
+    designed = [m for m in log if m.status in ("baseline", "adopted", "rejected")]
+    assert designed
+    for move in designed:
+        row = move.row()
+        assert row.get("utility_emissions") == row["total_annual_cost"] / 100.0
 
 
 def test_the_start_is_kept_when_no_move_beats_it():
@@ -300,9 +324,28 @@ def test_the_sweep_refines_the_cheapest_counts_design(monkeypatch):
         "level": "iso_1",
         "shift": 5.0,
         "total_annual_cost": 10.0,
+        "utility_emissions": None,
         "status": "adopted",
         "message": None,
     }
+
+
+def test_the_refined_run_records_its_moved_designs_emissions(monkeypatch):
+    from OpenPinch.application.workflows import site_levels
+
+    def refine(case, view, *, evaluate, step, step_min, expired=None):
+        return "case", _view(10.0, emissions=4.0), ()
+
+    monkeypatch.setattr(moves, "refine_levels", refine)
+    runs = (
+        site_levels.LevelCountRun(
+            2, 2, 0, "designed", _view(30.0), 30.0, utility_emissions=9.0, case="c"
+        ),
+    )
+
+    (refined,), _ = moves.refine_selected(runs, evaluate=None, step=5.0, step_min=1.0)
+
+    assert refined.row()["utility_emissions"] == 4.0
 
 
 def test_no_designed_count_leaves_the_runs_for_the_given_levels():
@@ -406,6 +449,26 @@ def test_no_level_position_is_designed_twice():
     assert skipped[0].total_annual_cost == pytest.approx(1015.0)
 
 
+def test_a_skipped_move_logs_the_cached_emissions_beside_the_cached_cost():
+    def evaluate(case, view):
+        cost = _cost_by_level(case)
+        return _view(cost, emissions=cost / 100.0)
+
+    _, _, log = moves.refine_levels(
+        _mains_site(),
+        _view(_cost_by_level(_mains_site())),
+        evaluate=evaluate,
+        step=5.0,
+        step_min=1.0,
+        levels=("iso_1",),
+    )
+
+    skipped = [move for move in log if move.status == "skipped"]
+    assert skipped
+    for move in skipped:
+        assert move.utility_emissions == move.total_annual_cost / 100.0
+
+
 def test_the_moves_stop_when_the_time_runs_out():
     evaluated = []
 
@@ -469,7 +532,8 @@ def _seeded_view(cost, tag):
     return SimpleNamespace(
         selected_network=SimpleNamespace(
             total_annual_cost=cost, summary_metrics={}, exchangers=(recovery,)
-        )
+        ),
+        _emissions=lambda network: 0.0,
     )
 
 
@@ -568,3 +632,22 @@ def test_the_log_says_when_the_start_is_kept_over_an_adopted_move():
     assert "adopted" in [move.status for move in log]
     assert log[-1].status == "start kept"
     assert log[-1].total_annual_cost == pytest.approx(100.0)
+
+
+def test_the_start_kept_entry_records_the_starts_emissions():
+    start = _view(100.0, emissions=3.0)
+
+    def evaluate(case, view):
+        return _view(120.0 if _hot_supply(case, "iso_1") == 180.0 else 110.0)
+
+    _, _, log = moves.refine_levels(
+        _mains_site(),
+        start,
+        evaluate=evaluate,
+        step=5.0,
+        step_min=5.0,
+        levels=("iso_1",),
+    )
+
+    assert log[-1].status == "start kept"
+    assert log[-1].row()["utility_emissions"] == 3.0

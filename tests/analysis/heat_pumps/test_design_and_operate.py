@@ -293,6 +293,468 @@ def test_the_design_vector_is_the_installed_sizes():
     )
 
 
+def test_a_shared_machine_is_installed_within_its_capital_budget(monkeypatch):
+    # HPR_CAPITAL_BUDGET holds the installed machine: a peak machine over it
+    # is scaled down to fit before the periods run it.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    peak = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_CAPITAL_BUDGET=peak / 2,
+    )
+
+    def period(duty, obj):
+        return HPRBackendResult(
+            obj=obj,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_machine_capital_costs=(peak,),
+            hpr_machine_annualized_capital_costs=(peak / 10,),
+        )
+
+    operated = []
+
+    def operate(machines, **kwargs):
+        operated.append(sum(installed_capital(m) for m in machines))
+        return period(kwargs["args"].Q_hpr_target, 0.1)
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target, 1.0),
+        ),
+    )
+    monkeypatch.setattr(dao, "operate_installed_machine", operate)
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: period(0.0, 1e9))
+
+    dao.design_and_operate(f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args)
+
+    assert max(operated) <= peak / 2 * (1.0 + 1e-6)
+
+
+def test_a_resized_machine_over_its_capital_budget_is_not_kept(monkeypatch):
+    # The size search may grow sizes to 1.5 times the peak machine; a trial
+    # over HPR_CAPITAL_BUDGET was kept when it made a cheaper year (Codex
+    # review of #764).
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    peak = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_CAPITAL_BUDGET=peak / 2,
+    )
+
+    def period(duty, obj):
+        return HPRBackendResult(
+            obj=obj,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_machine_capital_costs=(peak,),
+            hpr_machine_annualized_capital_costs=(peak / 10,),
+        )
+
+    def grow(year, count, *, start_cost, budget):
+        multipliers = (1.5,) * count
+        year(multipliers)
+        return multipliers, 0.0
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target, 1.0),
+        ),
+    )
+    monkeypatch.setattr(
+        dao,
+        "operate_installed_machine",
+        lambda _machines, **kwargs: period(kwargs["args"].Q_hpr_target, 0.1),
+    )
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: period(0.0, 1e9))
+    monkeypatch.setattr(dao, "search_sizes", grow)
+
+    result = dao.design_and_operate(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    installed = float(result.weighted_output.hpr_capital_cost.to("$").value)
+    assert installed <= peak / 2 * (1.0 + 1e-6)
+
+
+def test_a_shared_payback_is_its_installed_capital_over_its_years_saving(
+    monkeypatch,
+):
+    # Under "payback" the year divides the installed machine's capital by the
+    # year's saving on the operating cost with no heat pump: the periods'
+    # savings, 9000 and 6000 $/y, at their weights.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+    from OpenPinch.domain.value import Value
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    capital = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_OBJECTIVE="payback",
+        HPR_SIZE_SEARCH_EVALUATIONS=0,
+    )
+    operating = {100.0: 1000.0, 10.0: 4000.0, 0.0: 10000.0}
+
+    def period(duty):
+        return HPRBackendResult(
+            obj=1.0,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_operating_cost=Value(operating[duty], "$/y"),
+            hpr_annualized_capital_cost=Value(capital / 10, "$/y"),
+            hpr_machine_capital_costs=(capital,),
+            hpr_machine_annualized_capital_costs=(capital / 10,),
+        )
+
+    monkeypatch.setattr(
+        dao,
+        "no_heat_pump_operating_cost",
+        lambda _args: Value(10000.0, "$/y"),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target),
+        ),
+    )
+    monkeypatch.setattr(
+        dao,
+        "operate_installed_machine",
+        lambda _machines, **kwargs: period(kwargs["args"].Q_hpr_target),
+    )
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: period(0.0))
+
+    result = dao.design_and_operate(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    assert float(result.obj) == pytest.approx(capital / (0.5 * 9000 + 0.5 * 6000))
+
+
+def test_a_payback_year_with_a_period_that_cannot_run_is_no_heat_pump(monkeypatch):
+    # Under payback every period serves its fixed load; a machine one period
+    # cannot run leaves that load unserved. Its year was scored on its saving
+    # alone, so a resized trial abandoning a period could win (Codex review
+    # of #765); it scores infinity instead.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+    from OpenPinch.domain.value import Value
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    capital = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_OBJECTIVE="payback",
+        HPR_SIZE_SEARCH_EVALUATIONS=0,
+    )
+
+    def period(duty, operating):
+        return HPRBackendResult(
+            obj=1.0,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_operating_cost=Value(operating, "$/y"),
+            hpr_annualized_capital_cost=Value(capital / 10, "$/y"),
+            hpr_machine_capital_costs=(capital,),
+            hpr_machine_annualized_capital_costs=(capital / 10,),
+        )
+
+    def operate(_machines, **kwargs):
+        if kwargs["args"].Q_hpr_target == 100.0:
+            return period(100.0, 1000.0)
+        return HPRBackendResult.failure(reason="does not fit")
+
+    monkeypatch.setattr(
+        dao, "no_heat_pump_operating_cost", lambda _args: Value(10000.0, "$/y")
+    )
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target, 1000.0),
+        ),
+    )
+    monkeypatch.setattr(dao, "operate_installed_machine", operate)
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: period(0.0, 10000.0))
+
+    result = dao.design_and_operate(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
+def test_an_idle_payback_period_is_priced_on_its_costs_with_its_load_fixed():
+    # A machine off saves nothing, which payback scores as no target: an idle
+    # period is priced on its costs instead, its load still fixed, so the
+    # year can be summed (the crude preheat train's shared design failed
+    # for want of a cost breakdown).
+    from OpenPinch.domain.value import Value
+
+    args = _inputs(evaluations=1, HPR_OBJECTIVE="payback").period_cases[0].args
+    seen = []
+
+    def objective(_x, case_args, **_kwargs):
+        seen.append((case_args.objective, case_args.enforce_heating_duty))
+        if case_args.objective == "payback":
+            return HPRBackendResult.failure(reason="no saving")
+        return HPRBackendResult(
+            obj=1.0,
+            utility_tot=0.0,
+            w_net=0.0,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_operating_cost=Value(5.0, "$/y"),
+            hpr_annualized_capital_cost=Value(0.0, "$/y"),
+        )
+
+    idle = dao._idle(objective, np.zeros(1), args)
+
+    assert idle.hpr_operating_cost.to("$/y").value == pytest.approx(5.0)
+    assert seen[-1] == ("total_annualised_cost", True)
+
+
+def test_a_shared_machine_that_pays_back_is_kept_whatever_the_idle_year_costs(
+    monkeypatch,
+):
+    # A payback, in years, is not compared with the idle year's cost in $/y:
+    # a machine that saves money pays back, however cheap the idle year.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+    from OpenPinch.domain.value import Value
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    capital = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_OBJECTIVE="payback",
+        HPR_SIZE_SEARCH_EVALUATIONS=0,
+    )
+
+    def period(duty, operating, annualised):
+        return HPRBackendResult(
+            obj=1.0,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_operating_cost=Value(operating, "$/y"),
+            hpr_annualized_capital_cost=Value(annualised, "$/y"),
+            hpr_machine_capital_costs=(capital,),
+            hpr_machine_annualized_capital_costs=(capital / 10,),
+        )
+
+    monkeypatch.setattr(
+        dao, "no_heat_pump_operating_cost", lambda _args: Value(10000.0, "$/y")
+    )
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target, 1000.0, capital / 10),
+        ),
+    )
+    monkeypatch.setattr(
+        dao,
+        "operate_installed_machine",
+        lambda _machines, **kwargs: period(
+            kwargs["args"].Q_hpr_target, 1000.0, capital / 10
+        ),
+    )
+    idle = HPRBackendResult(
+        obj=1.0,
+        utility_tot=0.0,
+        w_net=0.0,
+        Q_ext_heat=0.0,
+        Q_ext_cold=0.0,
+        Q_amb_hot=0.0,
+        Q_amb_cold=0.0,
+        hpr_operating_cost=Value(1.0, "$/y"),
+        hpr_annualized_capital_cost=Value(0.0, "$/y"),
+    )
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: idle)
+
+    result = dao.design_and_operate(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    assert result.success
+
+
+def test_a_per_kw_shared_year_is_its_cost_over_its_duty_without_capital(
+    monkeypatch,
+):
+    # Under "least_work" (or "operating_cost") the year is ranked as a
+    # Carnot one is (decided 2026-12-14): each period's objective times its
+    # targeted duty, over the year's targeted duty, with no capital.
+    result = _per_kw_shared_year(
+        monkeypatch, operated={100.0: 0.2, 10.0: 0.8}, idle={100.0: 1.0, 10.0: 1.0}
+    )
+
+    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
+
+
+def _per_kw_shared_year(monkeypatch, operated, idle, objective="least_work"):
+    """A shared ``objective`` design over a 100 kW and a 10 kW period, each
+    period's operation and idle objective given by its duty."""
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_OBJECTIVE=objective,
+    )
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+
+    def period(duty, obj):
+        return HPRBackendResult(
+            obj=obj,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_machine_capital_costs=(1000.0,),
+            hpr_machine_annualized_capital_costs=(100.0,),
+        )
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (
+            np.array([1.0]),
+            period(case_args.Q_hpr_target, 0.5),
+        ),
+    )
+    monkeypatch.setattr(
+        dao,
+        "operate_installed_machine",
+        lambda _machines, **kwargs: period(
+            kwargs["args"].Q_hpr_target, operated[kwargs["args"].Q_hpr_target]
+        ),
+    )
+    monkeypatch.setattr(
+        dao,
+        "_idle",
+        lambda _f, _off, case_args: period(0.0, idle[case_args.Q_hpr_target]),
+    )
+    return dao.design_and_operate(f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args)
+
+
+def test_a_per_kw_shared_machine_dearer_than_idling_is_no_heat_pump(monkeypatch):
+    # Over the year's duty the machine costs (50 + 10) / 110 against
+    # (30 + 9) / 110 idle; the average of the idle ratios (0.6) let it pass.
+    result = _per_kw_shared_year(
+        monkeypatch, operated={100.0: 0.5, 10.0: 1.0}, idle={100.0: 0.3, 10.0: 0.9}
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
+def test_a_shared_year_with_no_cost_breakdown_sums_over_its_duty(monkeypatch):
+    # Under "auto" a period result with no cost breakdown is scored per kW,
+    # as the shared-vector path scores it: the year is each period's
+    # objective times its targeted duty, over the year's duty (gap 14). The
+    # plain average of the periods' objectives gave 0.5.
+    result = _per_kw_shared_year(
+        monkeypatch,
+        operated={100.0: 0.2, 10.0: 0.8},
+        idle={100.0: 1.0, 10.0: 1.0},
+        objective="auto",
+    )
+
+    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
+
+
+def test_a_shared_year_with_no_cost_breakdown_idles_on_its_duty(monkeypatch):
+    # The machine's year is 0.5 per kW; idle, (30 + 9) / 110 over the
+    # year's duty, so the machine is dearer. The average of the idle
+    # objectives (0.6) let it pass.
+    result = _per_kw_shared_year(
+        monkeypatch,
+        operated={100.0: 0.5, 10.0: 0.5},
+        idle={100.0: 0.3, 10.0: 0.9},
+        objective="auto",
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
 def _halved(machine):
     return dataclasses.replace(
         machine,

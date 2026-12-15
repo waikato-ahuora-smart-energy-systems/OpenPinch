@@ -147,6 +147,10 @@ def held_utility_levels(network: HeatExchangerNetwork) -> dict[str, list[float]]
 # (``../models/_stagewise/site_utilities.py``): the site pays only for its
 # net utility use.
 SITE_TOTAL_ANNUAL_COST = "site_total_annual_cost"
+# A heat pump network's value on HPR_OBJECTIVE, which it ranks on; and the
+# mark of a network without a heat pump that ranks after the heat pump ones.
+HEAT_PUMP_OBJECTIVE = "heat_pump_objective"
+RANKED_AFTER_HEAT_PUMPS = "ranked_after_heat_pumps"
 
 
 def ranking_cost(network: HeatExchangerNetwork | None, fallback):
@@ -162,18 +166,25 @@ def ranking_cost(network: HeatExchangerNetwork | None, fallback):
 
 def outcome_ranking_key(
     outcome: "HeatExchangerNetworkSynthesisTaskOutcome",
-) -> tuple[float, str]:
+) -> tuple[int, float, str]:
     """Return the one key used both to accept and to rank outcomes.
 
     Lowest objective (a site network's site total annual cost,
     ``ranking_cost``) first, whether or not the network holds its utility
     levels (``holds_utility_levels`` is reported, not ranked on); ties go to
     the task id, so the choice never depends on the order in which tasks
-    finished.
+    finished. A heat pump network a design ranks on ``HPR_OBJECTIVE``
+    ranks on that value (``HEAT_PUMP_OBJECTIVE``), and a network the design
+    marks ``RANKED_AFTER_HEAT_PUMPS`` (one without a heat pump) after every
+    other.
     """
     network = getattr(outcome, "network", None)
-    objective = ranking_cost(network, outcome.objective_value)
+    metrics = network.summary_metrics if network is not None else {}
+    objective = metrics.get(HEAT_PUMP_OBJECTIVE)
+    if objective is None:
+        objective = ranking_cost(network, outcome.objective_value)
     return (
+        1 if metrics.get(RANKED_AFTER_HEAT_PUMPS) else 0,
         float("inf") if objective is None else float(objective),
         outcome.task.task_id or "",
     )
@@ -194,7 +205,9 @@ def _ranked_candidate_outcomes(
 
 
 __all__ = [
+    "HEAT_PUMP_OBJECTIVE",
     "LEVEL_TOLERANCE",
+    "RANKED_AFTER_HEAT_PUMPS",
     "held_utility_levels",
     "holds_utility_levels",
     "network_structure_signature",

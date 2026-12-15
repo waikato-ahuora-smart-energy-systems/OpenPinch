@@ -1376,7 +1376,11 @@ def _optimized_utility(level, utility_type, source, result) -> dict[str, object]
             if keeps_shift
             else {"value": 0.0, "unit": result.units.temperature_difference}
         ),
-        **{key: raw[key] for key in ("htc", "price") if raw.get(key) is not None},
+        **{
+            key: raw[key]
+            for key in ("htc", "price", "emission_factor")
+            if raw.get(key) is not None
+        },
     }
 
 

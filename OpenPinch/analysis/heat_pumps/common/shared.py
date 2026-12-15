@@ -56,14 +56,20 @@ from .air import (
     utility_bands as _utility_bands,
 )
 from .bundles import (
+    ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HPRBackendResult,
     HPRParsedState,
     HPRThermoArtifacts,
     SimulatedHPRAnnualizedCostAccounting,
+    fixes_heating_load,
 )
-from .capital import installed_capital
+from .capital import CompressorDuty, MachineComponents, installed_capital
 from .machine_capital import machine_components, process_side_areas
+
+# The family whose motor law prices a Carnot machine's work: water and
+# hydrocarbon compressor prices include their motors.
+_CARNOT_MOTOR_FLUID = "R134a"
 
 __all__ = [
     "SUBCRITICAL_CONDENSING_MARGIN_K",
@@ -320,6 +326,64 @@ def heating_allowance(args: HeatPumpTargetInputs) -> float:
     return allowance
 
 
+def annual_emissions(
+    *,
+    work: float,
+    Q_ext_heat: float,
+    Q_cooling_water: float,
+    Q_refrigeration: float,
+    args: HeatPumpTargetInputs,
+) -> Value:
+    """The CO2 (t/y) a design's utilities emit over the operating year: its
+    electricity, the hot utility it leaves (with the untargeted heating, as
+    its costs count it), its cooling water and default refrigeration, each
+    at its emission factor (kg/kWh)."""
+    heating = float(Q_ext_heat) + float(getattr(args, "untargeted_heating", 0.0))
+    kg_per_hour = (
+        max(float(work), 0.0) * float(getattr(args, "ele_emission_factor", 0.0))
+        + max(heating, 0.0) * float(getattr(args, "heat_emission_factor", 0.0))
+        + max(float(Q_cooling_water), 0.0)
+        * float(getattr(args, "cooling_water_emission_factor", 0.0))
+        + max(float(Q_refrigeration), 0.0)
+        * float(getattr(args, "refrigeration_emission_factor", 0.0))
+    )
+    hours = max(float(getattr(args, "annual_op_time", 0.0)), 0.0)
+    return Value(kg_per_hour * hours / 1000.0, "t/y")
+
+
+def no_heat_pump_operating_cost(args: HeatPumpTargetInputs) -> Value:
+    """The operating cost ($/y) of the process with no heat pump: its heating
+    and cooling on the same cascades the designs are evaluated on, with no
+    machine streams, priced as a design's operating cost is. Payback's saving
+    is measured against it."""
+    cond = _cascade_air_duties(
+        StreamCollection(),
+        args.bckgrd_cold_streams,
+        args,
+        _process_air_source_temperature(args),
+        _ambient_sink_temperature(args),
+        T_background=args.T_cold,
+    )
+    evap = _cascade_air_duties(
+        args.bckgrd_hot_streams,
+        StreamCollection(),
+        args,
+        _ambient_source_temperature(args),
+        _process_air_sink_temperature(args),
+        _cooling_water_sink_temperature(args),
+        T_background=args.T_hot,
+    )
+    return calc_simulated_hpr_annualized_costs(
+        work=0.0,
+        Q_ext_heat=cond.Q_ext_top,
+        Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+        Q_refrigeration=evap.Q_ext_bottom,
+        machine_capital=[],
+        penalty_weight=0.0,
+        args=args,
+    ).hpr_operating_cost
+
+
 def _air_to_air(cond: CascadeWithAir, evap: CascadeWithAir) -> float:
     """Heat a machine draws from air and rejects to air.
 
@@ -372,6 +436,26 @@ def _stream_count(streams: StreamCollection | StreamCollectionNumericView) -> in
     if isinstance(streams, StreamCollectionNumericView):
         return int(streams.cp.size)
     return len(streams)
+
+
+def _over_capital_budget(capital: float, args: HeatPumpTargetInputs) -> list:
+    """The penalty term for installed capital over ``HPR_CAPITAL_BUDGET``: its
+    relative excess as a share of the targeted duty, so it is penalised as a
+    duty violation of that share is; none within the budget or with none."""
+    budget = getattr(args, "capital_budget", None)
+    if budget is None or capital <= float(budget):
+        return []
+    excess = (capital - float(budget)) / max(float(budget), 1.0)
+    return [excess * _penalty_duty_scale(args)]
+
+
+def _unserved_fixed_heating(Q_ext_heat: float, args: HeatPumpTargetInputs) -> list:
+    """A Carnot heat pump's penalty term for the targeted heating it leaves
+    to hot utility, where its load is fixed (``fixes_heating_load``); none
+    otherwise."""
+    if not fixes_heating_load(args) or not getattr(args, "is_heat_pumping", True):
+        return []
+    return [max(float(Q_ext_heat) - heating_allowance(args), 0.0)]
 
 
 def evaluate_carnot_hpr_result(
@@ -443,6 +527,47 @@ def evaluate_carnot_hpr_result(
         _cooling_water_sink_temperature(args),
         T_background=args.T_hot,
     )
+    # Priced when its capital counts (total annualised cost, or a budget), as
+    # vapour compression is: the work through the motor law, with no
+    # compressor (a Carnot cycle has no fluid to size one on), and the process
+    # and air exchangers on area. The search then builds the streams too.
+    machine = None
+    if "Carnot" in str(getattr(args, "hpr_type", "")) and (
+        getattr(args, "objective", "auto") in ("total_annualised_cost", "payback")
+        or getattr(args, "capital_budget", None) is not None
+    ):
+        if hpr_streams is None:
+            hpr_streams = _streams.get_carnot_hpr_cycle_streams(
+                state.T_cond, Q_cond_total, state.T_evap, Q_evap_total, args
+            )
+        machine = MachineComponents(
+            compressors=(
+                CompressorDuty(
+                    fluid=_CARNOT_MOTOR_FLUID,
+                    volume_flow=0.0,
+                    shaft_power=max(float(w_net), 0.0),
+                ),
+            ),
+            exchanger_areas=process_side_areas(
+                hpr_streams,
+                args,
+                condensing_temperatures=np.atleast_1d(np.asarray(state.T_cond, float)),
+                air_duties=(cond.Q_air_sink, evap.Q_air_source),
+                wrong_side_duties=(cond.Q_ext_bottom, evap.Q_ext_top),
+            ),
+        )
+    cycle_terms = [
+        *_normalise_hpr_penalty_terms(penalty_terms),
+        cond.Q_ext_bottom,
+        evap.Q_ext_top,
+        _air_to_air(cond, evap),
+        *_unserved_fixed_heating(cond.Q_ext_top, args),
+        *(
+            []
+            if machine is None
+            else _over_capital_budget(installed_capital(machine), args)
+        ),
+    ]
     Q_ext_heat, Q_ext_cold, penalty, obj = _build_hpr_accounting(
         work=float(w_net),
         Q_ext_heat=cond.Q_ext_top,
@@ -450,15 +575,13 @@ def evaluate_carnot_hpr_result(
         # Heat rejected to air ends at ambient: charged as cooling water.
         Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
         args=args,
-        penalty_terms=[
-            *_normalise_hpr_penalty_terms(penalty_terms),
-            cond.Q_ext_bottom,
-            evap.Q_ext_top,
-            _air_to_air(cond, evap),
-        ],
+        penalty_terms=cycle_terms,
         penalise_external_cold_when_refrigerating=True,
         refrigeration_allowance=refrigeration_allowance(args),
     )
+    if getattr(args, "objective", "auto") == "least_work":
+        # The work alone, with the penalty in power, over the targeted duty.
+        obj = (float(w_net) + penalty) / float(args.Q_hpr_target)
     debug_figure = None
     if debug and artifact_mode is HPREvaluationMode.FINAL:
         debug_figure = _plotting.plot_multi_hp_profiles_from_results(
@@ -477,9 +600,17 @@ def evaluate_carnot_hpr_result(
             period_idx=args.period_idx,
         )
 
-    return HPRBackendResult(
+    result = HPRBackendResult(
         obj=obj,
         feasibility_penalty=penalty,
+        hpr_emissions=annual_emissions(
+            work=float(w_net),
+            Q_ext_heat=Q_ext_heat,
+            # Heat rejected to air ends at ambient: counted as cooling water.
+            Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+            Q_refrigeration=Q_ext_cold,
+            args=args,
+        ),
         utility_tot=float(w_net + Q_ext_heat + Q_ext_cold + evap.Q_cooling_water),
         w_net=float(w_net),
         w_hpr=w_hpr,
@@ -506,6 +637,72 @@ def evaluate_carnot_hpr_result(
             if artifact_mode is HPREvaluationMode.FINAL
             else None
         ),
+    )
+    if machine is None:
+        return result
+    penalty_weight = _cycle_penalty(
+        args=args,
+        cycle_penalty_terms=[
+            *cycle_terms,
+            # A refrigerator's default refrigeration beyond what the
+            # untargeted rest needs on its own is cooling it leaves
+            # unserved, as under the operating cost.
+            0.0
+            if getattr(args, "is_heat_pumping", True)
+            else max(Q_ext_cold - refrigeration_allowance(args), 0.0),
+        ],
+    )
+    costs = calc_simulated_hpr_annualized_costs(
+        work=float(w_net),
+        Q_ext_heat=Q_ext_heat,
+        Q_cooling_water=evap.Q_cooling_water + cond.Q_air_sink + evap.Q_air_sink,
+        Q_refrigeration=Q_ext_cold,
+        machine_capital=[installed_capital(machine)],
+        penalty_weight=penalty_weight,
+        args=args,
+    )
+    objective = getattr(args, "objective", "auto")
+    if objective == "total_annualised_cost":
+        penalty_cost = float(costs.feasibility_penalty.to("$/y").value)
+        result = result.with_updates(
+            obj=float(costs.hpr_total_annualized_cost.to("$/y").value) + penalty_cost,
+            feasibility_penalty=penalty_cost,
+        )
+    elif objective == "payback":
+        # Simple payback in years, as for vapour compression.
+        saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
+            costs.hpr_operating_cost.to("$/y").value
+        )
+        if saving <= 0.0:
+            # It never pays back: no heat pump target (decided 2026-12-14).
+            return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        penalty_years = float(penalty_weight) * float(args.serv_life)
+        result = result.with_updates(
+            obj=float(costs.hpr_capital_cost.to("$").value) / saving + penalty_years,
+            feasibility_penalty=penalty_years,
+        )
+    return result.with_updates(
+        hpr_operating_cost=costs.hpr_operating_cost,
+        hpr_capital_cost=costs.hpr_capital_cost,
+        hpr_annualized_capital_cost=costs.hpr_annualized_capital_cost,
+        hpr_machine_capital_costs=costs.hpr_machine_capital_costs,
+        hpr_machine_annualized_capital_costs=(
+            costs.hpr_machine_annualized_capital_costs
+        ),
+        hpr_machine_components=(machine,),
+        # Without its process and air exchangers, which a network prices:
+        # the motor alone.
+        hpr_machine_internal_capital_costs=(
+            installed_capital(MachineComponents(compressors=machine.compressors)),
+        ),
+        hpr_hot_utility_annualized_capital_cost=(
+            costs.hpr_hot_utility_annualized_capital_cost
+        ),
+        hpr_refrigeration_annualized_capital_cost=(
+            costs.hpr_refrigeration_annualized_capital_cost
+        ),
+        hpr_utility_annualized_capital_cost=costs.hpr_utility_annualized_capital_cost,
+        hpr_total_annualized_cost=costs.hpr_total_annualized_cost,
     )
 
 
@@ -586,13 +783,16 @@ def evaluate_vapour_hpr_result(
         *_normalise_hpr_penalty_terms(penalty_terms),
         cond_wrong_side,
         evap_wrong_side,
+        *_over_capital_budget(
+            sum(installed_capital(machine) for machine in components), args
+        ),
     ]
     if getattr(args, "is_heat_pumping", True):
         # Heat a heat pump's condensers reject to air is heat the process could
         # not use: wrong-side heat, whatever air charges for it. A refrigerator
         # rejecting to air is an ordinary air-cooled condenser.
         all_penalty_terms.append(cond.Q_air_sink)
-        if getattr(args, "enforce_heating_duty", False):
+        if fixes_heating_load(args):
             # Hot utility beyond what the untargeted heating needs on its own
             # is targeted heating the heat pump leaves unserved.
             all_penalty_terms.append(max(Q_ext_heat - heating_allowance(args), 0.0))
@@ -624,6 +824,41 @@ def evaluate_vapour_hpr_result(
     )
     penalty = float(cost_accounting.feasibility_penalty.to("$/y").value)
     obj = float(cost_accounting.hpr_total_annualized_cost.to("$/y").value) + penalty
+    if getattr(args, "objective", "auto") == "operating_cost":
+        # Scored as a Carnot design is: work and the utilities left, in
+        # power, over the targeted duty, with no capital. The costs above
+        # are still reported.
+        _, _, penalty, obj = _build_hpr_accounting(
+            work=float(work),
+            Q_ext_heat=Q_ext_heat,
+            Q_ext_cold=Q_refrigeration,
+            Q_cooling_water=Q_cooling_water + Q_amb_cold,
+            args=args,
+            penalty_terms=all_penalty_terms,
+        )
+    elif getattr(args, "objective", "auto") == "least_work":
+        # The work alone, with the penalty in power, over the targeted duty.
+        _, _, penalty, _ = _build_hpr_accounting(
+            work=float(work),
+            Q_ext_heat=Q_ext_heat,
+            Q_ext_cold=Q_refrigeration,
+            Q_cooling_water=Q_cooling_water + Q_amb_cold,
+            args=args,
+            penalty_terms=all_penalty_terms,
+        )
+        obj = (float(work) + penalty) / float(args.Q_hpr_target)
+    elif getattr(args, "objective", "auto") == "payback":
+        # Simple payback in years: installed capital over the annual saving
+        # on the operating cost with no heat pump; the penalty in years at the
+        # service life.
+        saving = float(no_heat_pump_operating_cost(args).to("$/y").value) - float(
+            cost_accounting.hpr_operating_cost.to("$/y").value
+        )
+        if saving <= 0.0:
+            # It never pays back: no heat pump target (decided 2026-12-14).
+            return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        penalty = float(penalty_weight) * float(args.serv_life)
+        obj = float(cost_accounting.hpr_capital_cost.to("$").value) / saving + penalty
 
     debug_figure = None
     if debug and artifact_mode is HPREvaluationMode.FINAL:
@@ -677,6 +912,14 @@ def evaluate_vapour_hpr_result(
             cost_accounting.hpr_utility_annualized_capital_cost
         ),
         hpr_total_annualized_cost=cost_accounting.hpr_total_annualized_cost,
+        hpr_emissions=annual_emissions(
+            work=float(work),
+            Q_ext_heat=Q_ext_heat,
+            # Heat rejected to air ends at ambient: counted as cooling water.
+            Q_cooling_water=Q_cooling_water + Q_amb_cold,
+            Q_refrigeration=Q_refrigeration,
+            args=args,
+        ),
         feasibility_penalty=penalty,
         Q_amb_hot=Q_amb_hot,
         Q_amb_cold=Q_amb_cold,

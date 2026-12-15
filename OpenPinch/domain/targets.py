@@ -156,6 +156,8 @@ class UtilitySummaryTarget(BaseTargetModel):
     heat_recovery_limit: Optional[float] = None
     degree_of_int: Optional[float] = None
     utility_cost: float = 0.0
+    # The CO2 its utilities emit over the operating year (t/y).
+    utility_emissions: Any = None
     hot_pinch: Optional[float] = None
     cold_pinch: Optional[float] = None
     process_component_work_target: Optional[float] = None
@@ -199,6 +201,10 @@ class DirectIntegrationTarget(GraphBackedTarget, UtilitySummaryTarget):
     turbine_converged: Optional[bool] = None
     turbine_diagnostics: list[str] = Field(default_factory=list)
     turbine_result: Any = None
+    # The turbine's value ($/y, positive when it earns) and CO2 change (t/y,
+    # negative when it saves CO2) against no turbine (``analysis/power``).
+    power_value_change: Any = None
+    power_emissions_change: Any = None
 
 
 class ResidualUtilityTarget(DirectIntegrationTarget):
@@ -231,6 +237,10 @@ class IndirectIntegrationTarget(GraphBackedTarget, UtilitySummaryTarget):
     turbine_converged: Optional[bool] = None
     turbine_diagnostics: list[str] = Field(default_factory=list)
     turbine_result: Any = None
+    # The turbine's value ($/y, positive when it earns) and CO2 change (t/y,
+    # negative when it saves CO2) against no turbine (``analysis/power``).
+    power_value_change: Any = None
+    power_emissions_change: Any = None
 
 
 class EnergyTransferTarget(GraphBackedTarget, UtilitySummaryTarget):
@@ -276,6 +286,10 @@ class HeatPumpTargetBase(GraphBackedTarget, UtilitySummaryTarget):
     turbine_converged: Optional[bool] = None
     turbine_diagnostics: list[str] = Field(default_factory=list)
     turbine_result: Any = None
+    # The turbine's value ($/y, positive when it earns) and CO2 change (t/y,
+    # negative when it saves CO2) against no turbine (``analysis/power``).
+    power_value_change: Any = None
+    power_emissions_change: Any = None
     hpr_cycle: str
     hpr_simulation_backend: Literal["coolprop", "tespy"] = "coolprop"
     hpr_utility_total: Any
@@ -292,6 +306,7 @@ class HeatPumpTargetBase(GraphBackedTarget, UtilitySummaryTarget):
     hpr_refrigeration_annualized_capital_cost: Any = None
     hpr_utility_annualized_capital_cost: Any = None
     hpr_total_annualized_cost: Any = None
+    hpr_emissions: Any = None
     hpr_machine_capital_costs: tuple[float, ...] | None = None
     hpr_machine_annualized_capital_costs: tuple[float, ...] | None = None
     hpr_success: bool
@@ -317,7 +332,8 @@ class HeatPumpTargetBase(GraphBackedTarget, UtilitySummaryTarget):
 def heat_pump_summary(target: Any, label: str | None = None) -> dict[str, Any]:
     """A heat pump or refrigeration target's headline results as plain JSON
     values: ``label`` (as ``name``), the backend, cycle, selected and
-    achieved load, objective, period ids and weights, design vector,
+    achieved load, objective with its name and unit, period ids and
+    weights, design vector,
     simulated loop count, the effective topology's label and each
     alternative design's label and objective gap."""
     details = target.hpr_details
@@ -335,6 +351,8 @@ def heat_pump_summary(target: Any, label: str | None = None) -> dict[str, Any]:
         "selected_load": None if load is None else float(load.selected),
         "achieved_load": None if load is None else float(load.achieved),
         "objective": float(details.obj),
+        "objective_name": getattr(details, "objective", None),
+        "objective_unit": getattr(details, "objective_unit", None),
         "period_ids": [] if details.period_ids is None else list(details.period_ids),
         "period_weights": floats(details.period_weights),
         "design_vector": floats(details.design_vector),
@@ -423,6 +441,8 @@ class DirectOrcTarget(GraphBackedTarget, UtilitySummaryTarget):
     orc_power_value: float
     orc_cooling_cost_change: float
     orc_total_annualized_cost_change: float
+    # The CO2 change against no ORC (t/y): negative when it saves CO2.
+    orc_emissions_change: Any = None
 
 
 AnyTargetModel = (

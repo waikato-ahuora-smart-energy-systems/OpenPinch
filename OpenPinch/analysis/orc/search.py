@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -19,12 +20,15 @@ __all__ = [
     "OrcTargetingError",
     "initial_points",
     "optimise_carnot_orc",
+    "orc_score",
     "require_beneficial",
     "search_orc",
 ]
 
 # An ORC must save at least this much ($/y) to count as beneficial.
 _MIN_BENEFIT = 1.0
+# The payback (y) the search sees for a design that saves nothing.
+_NO_PAYBACK = 1000.0
 
 
 class OrcTargetingError(ValueError):
@@ -64,10 +68,26 @@ def _objective_scale(source: OrcHeatSource, inputs: OrcTargetInputs) -> float:
 
 
 def _objective(x, evaluate, source, inputs, scale, extra) -> float:
+    """The value the search minimises: ``orc_score``, a $/y objective over
+    ``scale`` and a payback (y, O(1) already) as it is."""
+    # No ORC: 0 $/y, or under "payback" _NO_PAYBACK years, so a point with
+    # no design never beats one that pays (Codex review of #794).
+    no_orc = _NO_PAYBACK if inputs.objective == "payback" else 0.0
     evaluated = evaluate(x, source, inputs, *extra)
     if evaluated is None:
-        return 0.0
-    return evaluated[1].total_annualized_cost_change / scale
+        return no_orc
+    costs = evaluated[1]
+    score = orc_score(costs, inputs)
+    if not math.isfinite(score):
+        # No ORC (or a payback design that saves nothing), less good over
+        # the budget by its relative excess, so the search has a finite
+        # slope back within it.
+        value = no_orc
+        budget = inputs.capital_budget
+        if budget is not None:
+            value += max(costs.capital_cost - float(budget), 0.0) / max(budget, 1.0)
+        return value
+    return score if inputs.objective == "payback" else score / scale
 
 
 def initial_points(n: int, *, extra_per_unit: int = 0) -> tuple[tuple[float, ...], ...]:
@@ -117,15 +137,21 @@ def search_orc(
     except NoOptimisationCandidatesError:
         pass
 
+    return _best(candidates, evaluate, source, inputs, tuple(extra))
+
+
+def _best(
+    candidates, evaluate, source: OrcHeatSource, inputs: OrcTargetInputs, extra
+) -> OrcSearchResult | None:
+    """The best of the evaluated ``candidates``, or ``None`` if none is a
+    design."""
     best: OrcSearchResult | None = None
     for x in candidates:
         evaluated = evaluate(x, source, inputs, *extra)
         if evaluated is None:
             continue
         design, costs = evaluated
-        if best is None or (
-            costs.total_annualized_cost_change < best.costs.total_annualized_cost_change
-        ):
+        if best is None or orc_score(costs, inputs) < orc_score(best.costs, inputs):
             best = OrcSearchResult(
                 design=design,
                 costs=costs,
@@ -134,8 +160,52 @@ def search_orc(
     return best
 
 
-def require_beneficial(best: OrcSearchResult | None) -> OrcSearchResult:
-    """Return ``best`` if it saves money, else raise ``OrcTargetingError``."""
+def orc_score(costs: OrcCosts, inputs: OrcTargetInputs) -> float:
+    """A design's value on ``ORC_OBJECTIVE``, lower being better: under
+    "payback" its installed capital over its annual saving (y, infinite
+    when it saves under 1 $/y); under "operating_cost" its operating cost
+    change, the cooling less the power ($/y, no capital); otherwise
+    ("auto", "total_annualised_cost") its total annualised cost change
+    ($/y). A design whose installed capital is over ``ORC_CAPITAL_BUDGET``
+    scores infinity, so it is never picked."""
+    budget = inputs.capital_budget
+    if budget is not None and costs.capital_cost > float(budget):
+        return math.inf
+    saving = costs.power_value - costs.cooling_cost_change
+    if inputs.objective == "payback":
+        # A design saving under _MIN_BENEFIT is not beneficial, however
+        # quickly its (perhaps zero) capital pays back (Codex review of #794).
+        return costs.capital_cost / saving if saving >= _MIN_BENEFIT else math.inf
+    if inputs.objective == "operating_cost":
+        return -saving
+    return costs.total_annualized_cost_change
+
+
+def require_beneficial(
+    best: OrcSearchResult | None, inputs: OrcTargetInputs
+) -> OrcSearchResult:
+    """Return ``best`` if it saves money within ``ORC_CAPITAL_BUDGET``,
+    else raise ``OrcTargetingError``: at least 1 $/y on its total annualised
+    cost change, or, under "operating_cost" and "payback", on its operation
+    (power less cooling)."""
+    budget = inputs.capital_budget
+    if best is not None and budget is not None and best.costs.capital_cost > budget:
+        raise OrcTargetingError(
+            f"No ORC within ORC_CAPITAL_BUDGET ({float(budget):g} $): every "
+            "design found costs more to install."
+        )
+    if inputs.objective in ("operating_cost", "payback"):
+        # Capital does not count against what operation saves.
+        saving = (
+            None
+            if best is None
+            else best.costs.power_value - best.costs.cooling_cost_change
+        )
+        if saving is None or saving < _MIN_BENEFIT:
+            raise OrcTargetingError(
+                "No beneficial ORC: no design's power is worth more than its cooling."
+            )
+        return best
     if best is None or best.costs.total_annualized_cost_change > -_MIN_BENEFIT:
         raise OrcTargetingError(
             "No beneficial ORC: no design's power is worth more than its "
@@ -166,4 +236,4 @@ def optimise_carnot_orc(
         n_vars=2 * n,
         starts=initial_points(n),
     )
-    return require_beneficial(best)
+    return require_beneficial(best, inputs)

@@ -691,6 +691,21 @@ def test_fallback_shared_objective_is_weighted_when_costs_are_absent():
     assert weighted.obj == pytest.approx(17.5)
 
 
+def test_a_per_kw_shared_objective_is_the_years_cost_over_its_duty():
+    # Decided 2026-12-14: the year is the sum of each period's cost, not an
+    # average of its per-kW ratios, which let a 10 kW period's kilowatts count
+    # ten times a 100 kW period's. (10 x 100 + 20 x 10) / (100 + 10).
+    weighted, objective = adapter.aggregate_hpr_period_results(
+        {"p0": _result(10.0), "p1": _result(20.0)},
+        [1.0, 1.0],
+        idle_weight=2.0,
+        duties=[100.0, 10.0],
+    )
+
+    assert objective == pytest.approx(1200.0 / 110.0)
+    assert weighted.obj == pytest.approx(1200.0 / 110.0)
+
+
 def test_shared_objective_includes_peak_utility_capital():
     def costed(operating, capital, utility_capital):
         return _result(0.0).with_updates(
@@ -1099,6 +1114,72 @@ def test_a_carnot_refrigerator_short_of_its_duty_is_still_a_target():
     assert result.obj == pytest.approx(0.5)
 
 
+def test_a_carnot_payback_is_reported_less_its_penalty_in_years():
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="payback",
+        Q_hpr_target=200.0,
+    )
+    design = _result(5.0).with_updates(feasibility_penalty=1.0)
+
+    assert adapter.reported_objective(design, args).obj == pytest.approx(4.0)
+
+
+def test_a_capital_priced_carnot_target_reports_its_cost_less_its_penalty():
+    # Under "total_annualised_cost" a Carnot objective and its penalty are
+    # both in $/y, so the reported cost drops the penalty itself, not the
+    # penalty per kW of the target.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="total_annualised_cost",
+        Q_hpr_target=200.0,
+    )
+    design = _result(1000.0).with_updates(feasibility_penalty=100.0)
+
+    assert adapter.reported_objective(design, args).obj == pytest.approx(900.0)
+
+
+def test_a_least_work_vapour_design_holds_its_penalty_per_unit_of_duty():
+    # "least_work" is a ratio over the targeted duty with its penalty in
+    # power: 1e-4 kW over 200 kW is 5e-7 of a unit objective, inside 1e-6.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="least_work",
+        Q_hpr_target=200.0,
+    )
+    design = _result(1.0).with_updates(feasibility_penalty=1e-4)
+
+    assert adapter.reject_penalised_design(design, args).success
+
+
+def test_an_operating_cost_vapour_design_holds_its_penalty_per_unit_of_duty():
+    # HPR_OBJECTIVE "operating_cost" is a ratio over the targeted duty with
+    # the penalty in power: 1e-4 kW over 200 kW is 5e-7 of a unit
+    # objective, inside the 1e-6 tolerance.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="operating_cost",
+        Q_hpr_target=200.0,
+    )
+    design = _result(1.0).with_updates(feasibility_penalty=1e-4)
+
+    assert adapter.reject_penalised_design(design, args).success
+
+
+def test_an_operating_cost_vapour_design_below_one_kw_holds_its_true_penalty():
+    # The objective divides by the targeted duty itself (Codex review on
+    # #758): 5e-7 kW over 0.001 kW is 5e-4 of a unit objective, 500 times
+    # the tolerance, which a divisor held to 1 kW let through.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="operating_cost",
+        Q_hpr_target=0.001,
+    )
+    design = _result(1.0).with_updates(feasibility_penalty=5e-7)
+
+    assert not adapter.reject_penalised_design(design, args).success
+
+
 def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
     args = _base_args(
         hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
@@ -1108,8 +1189,9 @@ def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
 
     with pytest.raises(HPRTargetingError) as raised:
         adapter.solve_hpr_placement(
+            # 50 kW of the duty is left to hot utility (no allowance here).
             f_obj=lambda point, _args, debug=False: _result(100.0).with_updates(
-                feasibility_penalty=1.0, Q_heat=np.array([100.0, 50.0])
+                feasibility_penalty=1.0, Q_ext_heat=50.0
             ),
             x0_ls=None,
             bnds=[(0.0, 1.0)],
@@ -1125,6 +1207,151 @@ def test_a_heat_pump_short_of_its_enforced_duty_says_what_it_serves():
         if f.summary.startswith(INFEASIBLE_HEAT_PUMP_REASON)
     ]
     assert "serves 150 of the 200 kW heating duty it must meet" in failure.summary
+
+
+def test_a_carnot_target_short_of_its_fixed_load_is_not_a_target():
+    # A Carnot design keeps its other penalties, but one that leaves part of
+    # a fixed load to hot utility was accepted and reported its work over the
+    # whole target (Codex review of #762): it serves 150 of 200 kW.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="least_work",
+        Q_hpr_target=200.0,
+    )
+    design = _result(1.0).with_updates(
+        feasibility_penalty=1.0,
+        Q_ext_heat=50.0,
+        Q_cond=np.array([150.0]),
+        Q_evap=np.array([110.0]),
+    )
+
+    failure = adapter.reject_penalised_design(design, args)
+
+    assert "serves 150 of the 200 kW heating duty it must meet" in str(
+        failure.failure_reason
+    )
+
+
+def test_a_design_over_its_capital_budget_says_by_how_much():
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        capital_budget=500.0,
+        Q_hpr_target=200.0,
+    )
+    design = _result(1.0).with_updates(
+        feasibility_penalty=1.0, hpr_capital_cost=Value(1000.0, "$")
+    )
+
+    failure = adapter.reject_penalised_design(design, args)
+
+    assert "1000 $ of installed capital, over the 500 $ HPR_CAPITAL_BUDGET" in str(
+        failure.failure_reason
+    )
+
+
+def test_a_least_work_heat_pump_short_of_its_duty_says_what_it_serves():
+    # "least_work" fixes the load itself, so a design short of it fails as
+    # an enforced one does, with HPR_ENFORCE_HEATING_DUTY off.
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="least_work",
+        enforce_heating_duty=False,
+        Q_hpr_target=200.0,
+    )
+    # 50 kW of the duty is left to hot utility (no allowance here).
+    design = _result(1.0).with_updates(feasibility_penalty=1.0, Q_ext_heat=50.0)
+
+    failure = adapter.reject_penalised_design(design, args)
+
+    assert "serves 150 of the 200 kW heating duty it must meet" in (
+        failure.failure_reason
+    )
+
+
+def test_a_search_short_of_its_enforced_duty_says_so_in_its_message():
+    # Hospital and pulp mill failed as "failed to return an optimal result";
+    # how far short the designs were was only in the diagnostics. The
+    # message names the most any design served (150 kW here, not 120): the
+    # targeted duty less the hot utility left beyond the allowance (0 here).
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        enforce_heating_duty=True,
+        Q_hpr_target=200.0,
+    )
+    hot_utility_left = {0.5: 50.0, 0.7: 80.0}
+
+    with pytest.raises(HPRTargetingError) as raised:
+        adapter.solve_hpr_placement(
+            f_obj=lambda point, _args, debug=False: _result(100.0).with_updates(
+                feasibility_penalty=1.0,
+                Q_ext_heat=hot_utility_left[float(point[0])],
+            ),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=args,
+            candidate_search=lambda **_kwargs: (
+                OptimisationCandidate(objective=100.0, point=(0.7,)),
+                OptimisationCandidate(objective=101.0, point=(0.5,)),
+            ),
+        )
+
+    assert "the most served is 150 of 200 kW" in str(raised.value)
+
+
+def test_a_least_work_search_short_of_its_duty_names_least_work():
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="least_work",
+        enforce_heating_duty=False,
+        Q_hpr_target=200.0,
+    )
+
+    with pytest.raises(HPRTargetingError) as raised:
+        adapter.solve_hpr_placement(
+            f_obj=lambda point, _args, debug=False: _result(1.0).with_updates(
+                feasibility_penalty=1.0, Q_ext_heat=50.0
+            ),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=args,
+            candidate_search=lambda **_kwargs: (
+                OptimisationCandidate(objective=1.0, point=(0.5,)),
+            ),
+        )
+
+    assert (
+        "No design serves the whole heating duty HPR_OBJECTIVE 'least_work' "
+        "requires: the most served is 150 of 200 kW"
+    ) in str(raised.value)
+
+
+def test_a_design_meeting_its_enforced_duty_is_not_called_short_of_it():
+    # Pulp mill: designs that left no hot utility were rejected for another
+    # penalty, and the message read "the most served is 1.555e+05 of
+    # 1.555e+05 kW".
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        enforce_heating_duty=True,
+        Q_hpr_target=200.0,
+    )
+
+    with pytest.raises(HPRTargetingError) as raised:
+        adapter.solve_hpr_placement(
+            f_obj=lambda point, _args, debug=False: _result(100.0).with_updates(
+                feasibility_penalty=1.0, Q_ext_heat=0.0
+            ),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=args,
+            candidate_search=lambda **_kwargs: (
+                OptimisationCandidate(objective=100.0, point=(0.5,)),
+            ),
+        )
+
+    message = str(raised.value)
+    assert "the most served" not in message
+    assert "serve the whole heating duty" in message
+    assert "outside its limits" in message
 
 
 def test_a_search_whose_fluid_cannot_work_says_so():

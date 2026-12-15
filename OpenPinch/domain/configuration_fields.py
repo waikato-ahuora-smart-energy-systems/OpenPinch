@@ -57,6 +57,17 @@ HENS_DESIGN_BASIS_VALUES = frozenset({"all", "period", "median"})
 # placed by utility placement over a sweep of level counts.
 HENS_SITE_LEVELS_VALUES = frozenset({"given", "placed"})
 HENS_SITE_LEVEL_HOLDS_VALUES = frozenset({"fixed", "at_least", "relaxed"})
+# What ranks heat pump designs: "auto" is each cycle family's own objective
+# (total annualised cost for vapour compression, operating cost for Carnot
+# and Brayton).
+HPR_OBJECTIVE_VALUES = frozenset(
+    {"auto", "total_annualised_cost", "operating_cost", "least_work", "payback"}
+)
+# ORC_OBJECTIVE: what ranks ORC designs ("auto" is the total annualised
+# cost change); an ORC uses no work, so there is no "least_work".
+ORC_OBJECTIVE_VALUES = frozenset(
+    {"auto", "total_annualised_cost", "operating_cost", "payback"}
+)
 # Whether network evolution of a single process keeps the utility levels
 # its pinch design held. There is no "at_least" as for a site: a level held
 # at or above its target does not bind, so the networks are those of "none".
@@ -448,6 +459,10 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
 
     # Costing and economics.
     "COSTING_UTILITY_PRICE": _spec(float, 100.0, "costing", "utility_price", numeric_min=0.0),
+    # Carbon pricing: a utility's cost per kWh is its price plus the carbon
+    # price ($/t CO2) times its emission factor (kg CO2/kWh, so t/MWh).
+    "COSTING_CARBON_PRICE": _spec(float, 0.0, "costing", "carbon_price", numeric_min=0.0),
+    "COSTING_UTILITY_EMISSION_FACTOR": _spec(float, 0.0, "costing", "utility_emission_factor", numeric_min=0.0),
     # A leap year's hours at most (review finding 78).
     "COSTING_ANNUAL_OP_TIME": _spec(float, 8300.0, "costing", "annual_op_time", numeric_min=0.0, numeric_max=8784.0, positive=True),
     "COSTING_HX_UNIT_COST": _spec(float, 0.0, "costing", "hx_unit_cost", numeric_min=0.0),
@@ -456,14 +471,18 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "COSTING_DISCOUNT_RATE": _spec(float, 0.07, "costing", "discount_rate", numeric_min=0.0),
     "COSTING_SERVICE_LIFE": _spec(float, 20.0, "costing", "service_life", numeric_min=1.0),
     "COSTING_HPR_ELE_PRICE": _spec(float, 100.0, "costing", "hpr_ele_price", numeric_min=0.0),
+    # Every electricity price's emission factor: the grid is one grid.
+    "COSTING_ELE_EMISSION_FACTOR": _spec(float, 0.0, "costing", "ele_emission_factor", numeric_min=0.0),
     # HPR prices, relative to the electricity price.
     "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": _spec(float | None, None, "costing", "hpr_price_ratio_heat_to_ele", numeric_min=0.0),
     "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": _spec(float, 0.025, "costing", "hpr_price_ratio_cooling_water_to_ele", numeric_min=0.0),
+    "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": _spec(float, 0.0, "costing", "hpr_cooling_water_emission_factor", numeric_min=0.0),
     # Default cold utilities: cooling water, then refrigeration below it.
     "COSTING_HPR_COOLING_WATER_TEMPERATURE": _spec(float, 25.0, "costing", "hpr_cooling_water_temperature"),
     "COSTING_HPR_COOLING_WATER_DT_MIN": _spec(float, 5.0, "costing", "hpr_cooling_water_dt_min", numeric_min=0.0),
     "COSTING_HPR_REFRIGERATION_ETA_II": _spec(float, 0.4, "costing", "hpr_refrigeration_eta_ii", numeric_min=0.0, positive=True),
     "COSTING_HPR_REFRIGERATION_DT": _spec(float, 5.0, "costing", "hpr_refrigeration_dt", numeric_min=0.0),
+    "COSTING_HPR_REFRIGERATION_EMISSION_FACTOR": _spec(float, 0.0, "costing", "hpr_refrigeration_emission_factor", numeric_min=0.0),
     # Installed HPR capital is priced from its components (Ommen et al. 2015,
     # scaled to the IEA HPT Annex 68 level); see heat_pumps/common/capital.py.
     "COSTING_HPR_CAPITAL_RECOVERY_ENABLED": _spec(bool, True, "costing", "hpr_capital_recovery_enabled"),
@@ -476,6 +495,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     # per unit, about $3,000/kW installed at 1 MW (2025 USD, +/-30 %).
     "COSTING_ORC_ELE_PRICE": _spec(float, 100.0, "costing", "orc_ele_price", numeric_min=0.0),
     "COSTING_ORC_COOLING_PRICE": _spec(float, 2.5, "costing", "orc_cooling_price", numeric_min=0.0),
+    "COSTING_ORC_COOLING_EMISSION_FACTOR": _spec(float, 0.0, "costing", "orc_cooling_emission_factor", numeric_min=0.0),
     "COSTING_ORC_EQUIPMENT_COST": _spec(float, 2.3e6, "costing", "orc_equipment_cost", numeric_min=0.0),
     "COSTING_ORC_INSTALLATION_FACTOR": _spec(float, 1.3, "costing", "orc_installation_factor", numeric_min=0.0),
     "COSTING_ORC_COST_EXP": _spec(float, 0.75, "costing", "orc_cost_exp", numeric_min=0.0),
@@ -548,6 +568,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HPR_LOAD_PERIOD_VALUES": _spec(dict[str, float], {}, "hpr", "load_period_values", validator=partial(_float_mapping, numeric_min=0.0)),
     "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": _spec(bool, False, "hpr", "multiperiod_optimization_enabled"),
     "HPR_ENFORCE_HEATING_DUTY": _spec(bool, False, "hpr", "enforce_heating_duty"),
+    "HPR_OBJECTIVE": _spec(str, "auto", "hpr", "objective", validator=partial(_string_choice, choices=HPR_OBJECTIVE_VALUES)),
+    "HPR_CAPITAL_BUDGET": _spec(float | None, None, "hpr", "capital_budget", numeric_min=0.0),
     "HPR_TURNDOWN_DUTY": _spec(float, 0.25, "hpr", "turndown_duty", numeric_min=0.0, numeric_max=1.0),
     "HPR_TURNDOWN_PRESSURE_RATIO": _spec(float, 0.25, "hpr", "turndown_pressure_ratio", numeric_min=0.0, numeric_max=1.0),
     "HPR_SIZE_SEARCH_EVALUATIONS": _spec(int, 24, "hpr", "size_search_evaluations", numeric_min=0.0),
@@ -611,6 +633,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "ORC_RECUPERATOR_ENABLED": _spec(bool, False, "orc", "recuperator_enabled"),
     "ORC_DT_RECUPERATOR": _spec(float, 10.0, "orc", "dt_recuperator", numeric_min=0.0),
     "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": _spec(bool, False, "orc", "multiperiod_optimization_enabled"),
+    "ORC_OBJECTIVE": _spec(str, "auto", "orc", "objective", validator=partial(_string_choice, choices=ORC_OBJECTIVE_VALUES)),
+    "ORC_CAPITAL_BUDGET": _spec(float | None, None, "orc", "capital_budget", numeric_min=0.0),
 
     # Direct process MVR and power cogeneration.
     "PROCESS_MVR_ETA_COMP": _spec(float, 0.7, "process_mvr", "eta_comp", numeric_min=0.0, numeric_max=1.0, positive=True),
@@ -623,6 +647,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "POWER_ETA_MECH": _spec(float, 1.0, "power", "eta_mech", numeric_min=0.0, positive=True),
     "POWER_TURB_MODEL": _spec(str, TurbineModel.MEDINA_FLORES.value, "power", "turb_model", enum_cls=TurbineModel),
     "POWER_HIGH_P_COND_FLASH_ENABLED": _spec(bool, False, "power", "high_p_cond_flash_enabled"),
+    "POWER_ELE_PRICE": _spec(float, 100.0, "power", "ele_price", numeric_min=0.0),
+    "POWER_BOILER_EFFICIENCY": _spec(float, 0.85, "power", "boiler_efficiency", numeric_min=0.0, numeric_max=1.0, positive=True),
 }
 # fmt: on
 

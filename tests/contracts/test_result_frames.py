@@ -117,6 +117,7 @@ def test_a_retrofit_frontier_as_a_table():
         "hot_utility_kW",
         "cold_utility_kW",
         "utility_cost",
+        "utility_emissions",
         "annual_savings",
         "capital_cost",
         "annualised_capital_cost",
@@ -162,6 +163,7 @@ def test_retrofit_heat_pump_targets_as_a_table():
 
     assert frame["target"].tolist() == ["ideal", "as_piped"]
     assert list(frame.columns) == [
+        "period",
         "target",
         "hot_utility_before_kW",
         "hot_utility_after_kW",
@@ -174,6 +176,11 @@ def test_retrofit_heat_pump_targets_as_a_table():
         "cop",
         "operating_cost_before",
         "operating_cost_after",
+        "emissions_before",
+        "emissions_after",
+        "objective",
+        "objective_name",
+        "objective_unit",
     ]
     assert frame.loc[1, "hot_utility_after_kW"] == 800.0
     assert frame.loc[0, "operating_cost_after"] == pytest.approx(

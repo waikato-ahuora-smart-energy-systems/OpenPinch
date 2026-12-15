@@ -14,7 +14,7 @@ from ....domain.stream_value_state import resolve_period_weights
 from ....domain.value import Value
 from ....domain.zone import Zone
 from ...economics import compute_capital_recovery_factor
-from ...targeting.utilities import is_default_utility
+from ...targeting.utilities import accounted_emission_factor, is_default_utility
 from ..indexing import ordered_mapping_keys
 from ..prepared_problem import PreparedProblem
 
@@ -189,6 +189,7 @@ def problem_to_solver_arrays(
                 dTmin,
                 reference_dt_cont,
                 price_scale=annual_cost_scales(costing)[0],
+                carbon_price=float(getattr(costing, "carbon_price", 0.0)),
             )
         )
     arrays.update(
@@ -515,8 +516,15 @@ def _solver_array_mapping(
 
     price_scale, capital_scale = annual_cost_scales(costing)
 
+    carbon_price = float(getattr(costing, "carbon_price", 0.0))
+
     def annual_price(stream: Stream, _record, n: int) -> float:
-        return _value(stream.price, price_unit, period_idx=n) * price_scale
+        price = _value(stream.price, price_unit, period_idx=n)
+        if carbon_price:
+            # Its effective price: kg/kWh times $/t is $/MWh. At no carbon
+            # price the price, and so every solver model, is unchanged.
+            price += carbon_price * accounted_emission_factor(stream, n)
+        return price * price_scale
 
     area_coeff = float(costing.hx_area_coeff) * capital_scale
     unit_cost = float(costing.hx_unit_cost) * capital_scale
@@ -671,10 +679,12 @@ def _segment_profile_arrays(
     reference_dt_cont: float | None = None,
     *,
     price_scale: float = 1.0,
+    carbon_price: float = 0.0,
 ) -> dict[str, np.ndarray]:
     """Build padded segment tensors while keeping the solver parent axes intact.
 
-    Segment prices are scaled by ``price_scale`` so price times duty is $/y.
+    Segment prices are effective prices, their carbon at ``carbon_price``
+    priced in, scaled by ``price_scale`` so price times duty is $/y.
     """
     segment_rows = [_segments_for_solver(stream) for _, stream, _ in items]
     max_segments = max(len(row) for row in segment_rows)
@@ -725,10 +735,14 @@ def _segment_profile_arrays(
                     "kW/m^2/delta_degC",
                     period_idx=period_index,
                 )
-                prices[period_index, parent_index, segment_index] = (
-                    _value(segment.price, "$/MW/h", period_idx=period_index)
-                    * price_scale
-                )
+                price = _value(segment.price, "$/MW/h", period_idx=period_index)
+                if carbon_price:
+                    # The parent's accounted factor: a repriced utility's
+                    # segments take its price, and so its carbon.
+                    price += carbon_price * accounted_emission_factor(
+                        parent, period_index
+                    )
+                prices[period_index, parent_index, segment_index] = price * price_scale
                 temperature_contributions[period_index, parent_index, segment_index] = (
                     _temperature_contribution(
                         segment,

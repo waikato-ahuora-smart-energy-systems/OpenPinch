@@ -114,6 +114,87 @@ def test_a_period_runs_the_installed_carnot_machine_within_its_sizes():
     assert float(result.Q_cond[0]) == pytest.approx(80.0, abs=20.0 + 1e-6)
 
 
+def test_a_priced_period_ranks_its_operations_on_their_operating_cost(monkeypatch):
+    # Under total annualised cost each candidate's objective carries the
+    # capital its own sizes would need; the installed machine's capital is
+    # sunk, so its operations are ranked on what they cost to run.
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+
+    from .test_hpr_component_capital import _target_inputs
+
+    asked = {}
+    monkeypatch.setattr(carnot, "operate_within", lambda **kwargs: asked.update(kwargs))
+    carnot.operate_installed_carnot(
+        CarnotMachine(condenser_duties=(100.0,), evaporator_duties=(75.0,), work=25.0),
+        objective=None,
+        initial_points=None,
+        bounds=[(0.0, 1.0)],
+        args=_target_inputs({"HPR_OBJECTIVE": "total_annualised_cost"}),
+    )
+
+    running = _costed(100.0, operating=1000.0, components=True)
+    assert asked["cost"](running) == pytest.approx(1000.0)
+
+
+def test_a_payback_period_operates_on_its_costs_with_its_load_fixed(monkeypatch):
+    # Its own payback fails a period that saves nothing alone; as for vapour
+    # compression the year is judged on its summed saving, and each period
+    # runs on its costs (Codex review of #765).
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+
+    from .test_hpr_component_capital import _target_inputs
+
+    asked = {}
+    monkeypatch.setattr(carnot, "operate_within", lambda **kwargs: asked.update(kwargs))
+    carnot.operate_installed_carnot(
+        CarnotMachine(condenser_duties=(100.0,), evaporator_duties=(75.0,), work=25.0),
+        objective=None,
+        initial_points=None,
+        bounds=[(0.0, 1.0)],
+        args=_target_inputs({"HPR_OBJECTIVE": "payback"}),
+    )
+
+    assert asked["args"].objective == "total_annualised_cost"
+    assert asked["args"].enforce_heating_duty
+
+
+def test_a_priced_operation_needing_more_area_than_installed_does_not_fit(
+    monkeypatch,
+):
+    # At another period's temperatures an operation within the installed
+    # duties and work can need more area: 12 m2 of condenser against 7.5
+    # installed is 60 % over, and the capital priced is the installed area's
+    # (Codex review of #781).
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    from .test_hpr_component_capital import _target_inputs
+
+    asked = {}
+    monkeypatch.setattr(carnot, "operate_within", lambda **kwargs: asked.update(kwargs))
+    carnot.operate_installed_carnot(
+        CarnotMachine(
+            condenser_duties=(100.0,),
+            evaporator_duties=(75.0,),
+            work=25.0,
+            components=MachineComponents(
+                compressors=(CompressorDuty("R134a", 0.0, 25.0),),
+                exchanger_areas=(7.5, 5.0, 0.0, 0.0),
+            ),
+        ),
+        objective=None,
+        initial_points=None,
+        bounds=[(0.0, 1.0)],
+        args=_target_inputs({"HPR_OBJECTIVE": "total_annualised_cost"}),
+    )
+
+    operation = _priced([100.0], [75.0], 25.0, (12.0, 5.0, 0.0, 0.0))
+    assert asked["shortfall"](operation) == pytest.approx(0.6)
+
+
 def test_a_shared_carnot_target_is_one_installed_machine_run_in_each_period():
     # Invariants, not numbers: a small search lands differently by platform.
     from OpenPinch import PinchProblem
@@ -209,3 +290,399 @@ def test_a_period_runs_the_machine_only_where_it_costs_less_than_idling(
 
     assert (chosen is operated) is runs
     assert (chosen is idle) is not runs
+
+
+def test_a_shared_carnot_year_is_its_cost_over_its_targeted_duty(monkeypatch):
+    # Decided 2026-12-14: the year sums each period's cost (its per-kW ratio
+    # times its duty); an average of the ratios let the 10 kW period's
+    # kilowatts count ten times the 100 kW period's.
+    result = _two_period_carnot_year(
+        monkeypatch, operated={100.0: 0.2, 10.0: 0.8}, idle={100.0: 1.0, 10.0: 1.0}
+    )
+
+    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
+
+
+def _two_period_carnot_year(monkeypatch, operated, idle):
+    """A shared Carnot design over a 100 kW and a 10 kW period, each period's
+    operation and idle objective given by its duty."""
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+    import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
+    from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
+    from OpenPinch.analysis.heat_pumps.common.bundles import (
+        HPRPeriodCase,
+        MultiPeriodHPRTargetInputs,
+    )
+    from OpenPinch.domain.configuration import Configuration
+
+    def args_for(duty):
+        return hp_pre.construct_HPRTargetInputs(
+            Q_hpr_target=duty,
+            T_vals=np.array([120.0, 80.0, 40.0]),
+            H_hot=np.array([0.0, -50.0, -100.0]),
+            H_cold=np.array([100.0, 50.0, 0.0]),
+            config=Configuration(options={"HPR_N_COND": 1, "HPR_N_EVAP": 1}),
+        )
+
+    def running(duty, obj):
+        return _period([duty], [0.75 * duty], 0.25 * duty).with_updates(obj=obj)
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, args: (np.array([1.0]), running(args.Q_hpr_target, 0.5)),
+    )
+    monkeypatch.setattr(
+        dao, "_idle", lambda _f, _off, args: running(0.0, idle[args.Q_hpr_target])
+    )
+    monkeypatch.setattr(
+        carnot,
+        "operate_installed_carnot",
+        lambda _machine, **kwargs: running(
+            kwargs["args"].Q_hpr_target, operated[kwargs["args"].Q_hpr_target]
+        ),
+    )
+    cases = [
+        HPRPeriodCase(period_id=name, period_idx=idx, weight=0.5, args=args_for(duty))
+        for idx, (name, duty) in enumerate([("big", 100.0), ("small", 10.0)])
+    ]
+    args = MultiPeriodHPRTargetInputs(
+        search_budget=cases[0].args.search_budget,
+        period_cases=cases,
+        selected_period_id="big",
+        selected_period_idx=0,
+        hpr_type=cases[0].args.hpr_type,
+        max_multi_start=1,
+        bb_minimiser=cases[0].args.bb_minimiser,
+    )
+    return carnot.design_and_operate_carnot(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+
+def test_a_shared_carnot_year_with_every_period_idle_is_no_heat_pump(monkeypatch):
+    # Running costs more than idling in both periods, so every period idles.
+    # The year without a machine was an average of the idle ratios (0.6),
+    # dearer than the same idle year summed over its duty (39 / 110).
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+
+    result = _two_period_carnot_year(
+        monkeypatch, operated={100.0: 0.5, 10.0: 1.0}, idle={100.0: 0.3, 10.0: 0.9}
+    )
+
+    assert not result.success
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
+def _priced(q_cond, q_evap, work, areas) -> HPRBackendResult:
+    """A period whose Carnot design is priced: its motor at its work and its
+    condenser, evaporator, air cooler and air heater areas (m2)."""
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    return _period(q_cond, q_evap, work).with_updates(
+        hpr_machine_components=(
+            MachineComponents(
+                compressors=(CompressorDuty("R134a", 0.0, work),),
+                exchanger_areas=areas,
+            ),
+        )
+    )
+
+
+def test_a_priced_carnot_machine_installs_its_peak_motor_and_areas():
+    # Decided 2026-12-15 (decision 6): a shared Carnot design prices its
+    # machine as vapour compression's is, its motor at the peak work and
+    # each exchanger at the largest area any period's own design needs.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    machine = installed_carnot_machine(
+        [
+            _priced([100.0], [60.0], 60.0, (10.0, 5.0, 0.0, 1.0)),
+            _priced([80.0], [90.0], 40.0, (8.0, 7.0, 2.0, 0.0)),
+        ]
+    )
+
+    assert machine.components == MachineComponents(
+        compressors=(CompressorDuty("R134a", 0.0, 60.0),),
+        exchanger_areas=(10.0, 7.0, 2.0, 1.0),
+    )
+
+
+def test_a_resized_carnot_machine_scales_its_motor_and_areas_with_its_duties():
+    # The size search resizes each level and the work. Its motor follows the
+    # work, and each side's exchangers follow that side's installed duty:
+    # condenser levels 100 + 50 kW resized to 50 + 50 are 2/3 of the duty.
+    from OpenPinch.analysis.heat_pumps._multiperiod.carnot import _scaled
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    machine = CarnotMachine(
+        condenser_duties=(100.0, 50.0),
+        evaporator_duties=(90.0,),
+        work=60.0,
+        components=MachineComponents(
+            compressors=(CompressorDuty("R134a", 0.0, 60.0),),
+            exchanger_areas=(10.0, 9.0, 2.0, 3.0),
+        ),
+    )
+
+    resized = _scaled(machine, (0.5, 1.0, 0.5, 0.5)).components
+
+    assert resized.compressors[0].shaft_power == pytest.approx(30.0)
+    assert resized.exchanger_areas == pytest.approx((20.0 / 3.0, 4.5, 4.0 / 3.0, 1.5))
+
+
+# Each period's design: its duty (kW), work (kW), areas (m2), the operating
+# cost of running the installed machine and of leaving it off ($/y).
+_PRICED_PERIODS = {
+    100.0: (25.0, (10.0, 5.0, 0.0, 0.0), 1000.0, 50_000.0),
+    # Off costs less than running plus this period's own capital (about
+    # 2,800 $/y), more than running alone.
+    10.0: (2.5, (1.0, 0.5, 0.0, 0.0), 100.0, 1_000.0),
+}
+# Annualised over installed capital.
+_ANNUALISING = 0.1
+
+
+def _costed(duty, *, operating, components=None):
+    """A Carnot period priced under its capital: its operating cost and, when
+    it has components, their capital."""
+    from OpenPinch.analysis.heat_pumps.common.capital import installed_capital
+    from OpenPinch.domain.value import Value
+
+    work, areas, _, _ = _PRICED_PERIODS.get(duty, (0.0, (0.0,) * 4, 0.0, 0.0))
+    result = _priced([duty], [0.75 * duty], work if components else 0.0, areas)
+    capital = installed_capital(result.hpr_machine_components[0]) if components else 0
+    return result.with_updates(
+        obj=operating + _ANNUALISING * capital,
+        feasibility_penalty=0.0,
+        hpr_operating_cost=Value(operating, "$/y"),
+        hpr_capital_cost=Value(capital, "$"),
+        hpr_annualized_capital_cost=Value(_ANNUALISING * capital, "$/y"),
+        hpr_machine_capital_costs=(capital,),
+        hpr_machine_annualized_capital_costs=(_ANNUALISING * capital,),
+        hpr_total_annualized_cost=Value(operating + _ANNUALISING * capital, "$/y"),
+    )
+
+
+def _priced_args(duty, options):
+    from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
+    from OpenPinch.domain.configuration import Configuration
+
+    return hp_pre.construct_HPRTargetInputs(
+        Q_hpr_target=duty,
+        T_vals=np.array([120.0, 80.0, 40.0]),
+        H_hot=np.array([0.0, -50.0, -100.0]),
+        H_cold=np.array([100.0, 50.0, 0.0]),
+        config=Configuration(
+            options={
+                "HPR_N_COND": 1,
+                "HPR_N_EVAP": 1,
+                "HPR_SIZE_SEARCH_EVALUATIONS": 0,
+                **options,
+            }
+        ),
+    )
+
+
+def _two_period_priced_year(monkeypatch, options, per_kw=None):
+    """A shared Carnot design over a 100 kW and a 10 kW period, equally
+    weighted, each period's own design and operation priced
+    (``_PRICED_PERIODS``), with no size search. ``per_kw`` gives, by duty,
+    a per-kW objective's (operated, idle) values."""
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+    import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
+    from OpenPinch.analysis.heat_pumps.common.bundles import (
+        HPRPeriodCase,
+        MultiPeriodHPRTargetInputs,
+    )
+
+    def args_for(duty):
+        return _priced_args(duty, options)
+
+    def own(duty):
+        result = _costed(duty, operating=_PRICED_PERIODS[duty][2], components=True)
+        return result if per_kw is None else result.with_updates(obj=per_kw[duty][0])
+
+    def off(duty):
+        result = _costed(0.0, operating=_PRICED_PERIODS[duty][3])
+        return result if per_kw is None else result.with_updates(obj=per_kw[duty][1])
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, args: (np.array([1.0]), own(args.Q_hpr_target)),
+    )
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, args: off(args.Q_hpr_target))
+    monkeypatch.setattr(
+        carnot,
+        "operate_installed_carnot",
+        lambda _machine, **kwargs: own(kwargs["args"].Q_hpr_target),
+    )
+    cases = [
+        HPRPeriodCase(period_id=name, period_idx=idx, weight=0.5, args=args_for(duty))
+        for idx, (name, duty) in enumerate([("big", 100.0), ("small", 10.0)])
+    ]
+    args = MultiPeriodHPRTargetInputs(
+        search_budget=cases[0].args.search_budget,
+        period_cases=cases,
+        selected_period_id="big",
+        selected_period_idx=0,
+        hpr_type=cases[0].args.hpr_type,
+        max_multi_start=1,
+        bb_minimiser=cases[0].args.bb_minimiser,
+    )
+    return carnot.design_and_operate_carnot(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+
+def _installed_capital() -> float:
+    """The capital of the machine both periods' designs fit: the 100 kW
+    period's motor and areas."""
+    from OpenPinch.analysis.heat_pumps.common.capital import installed_capital
+
+    return installed_capital(
+        _costed(100.0, operating=0.0, components=True).hpr_machine_components[0]
+    )
+
+
+def test_a_shared_carnot_year_under_total_annualised_cost_pays_its_installed_capital(
+    monkeypatch,
+):
+    # The year's operation at the period weights plus the installed
+    # machine's annualised capital; it refused this objective before. The
+    # capital is sunk once installed, so the small period runs (100 against
+    # 1,000 $/y off), not idles for its own design's capital.
+    result = _two_period_priced_year(
+        monkeypatch, {"HPR_OBJECTIVE": "total_annualised_cost"}
+    )
+
+    capital = _installed_capital()
+    assert float(result.obj) == pytest.approx(
+        0.5 * 1000.0 + 0.5 * 100.0 + _ANNUALISING * capital
+    )
+    assert float(result.weighted_output.hpr_capital_cost.to("$").value) == (
+        pytest.approx(capital)
+    )
+
+
+def test_a_shared_carnot_payback_is_its_installed_capital_over_the_years_saving(
+    monkeypatch,
+):
+    # As for vapour compression: each period's saving on its operating cost
+    # with no heat pump, at its weight; it refused payback before.
+    from OpenPinch.analysis.heat_pumps.common.shared import (
+        no_heat_pump_operating_cost,
+    )
+
+    options = {"HPR_OBJECTIVE": "payback"}
+    result = _two_period_priced_year(monkeypatch, options)
+
+    saving = sum(
+        0.5
+        * (
+            float(no_heat_pump_operating_cost(_priced_args(duty, options)).value)
+            - operating
+        )
+        for duty, operating in ((100.0, 1000.0), (10.0, 100.0))
+    )
+    assert float(result.obj) == pytest.approx(_installed_capital() / saving)
+
+
+def test_a_shared_carnot_machine_is_scaled_down_within_its_capital_budget(
+    monkeypatch,
+):
+    # As vapour compression's: every size scaled alike until the installed
+    # capital is within HPR_CAPITAL_BUDGET; it refused a budget before.
+    budget = 0.5 * _installed_capital()
+
+    result = _two_period_priced_year(
+        monkeypatch,
+        {"HPR_OBJECTIVE": "total_annualised_cost", "HPR_CAPITAL_BUDGET": budget},
+    )
+
+    capital = float(result.weighted_output.hpr_capital_cost.to("$").value)
+    assert capital <= budget
+    assert capital == pytest.approx(budget, rel=1e-6)
+
+
+def test_the_selected_period_reports_the_installed_carnot_machines_capital(
+    monkeypatch,
+):
+    # The period's operation stays its own; its capital is the machine's
+    # installed for every period, here scaled within the budget (review
+    # finding 19, as for vapour compression).
+    budget = 0.5 * _installed_capital()
+
+    result = _two_period_priced_year(
+        monkeypatch,
+        {"HPR_OBJECTIVE": "total_annualised_cost", "HPR_CAPITAL_BUDGET": budget},
+    )
+
+    assert float(result.hpr_capital_cost.to("$").value) == pytest.approx(
+        budget, rel=1e-6
+    )
+
+
+def test_the_size_search_keeps_a_shared_carnot_machine_within_its_budget(
+    monkeypatch,
+):
+    # The size search may grow sizes past the budget (Codex review of #764):
+    # a resized machine over it is no year.
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+
+    def grow(cost, count, *, start_cost, budget):
+        multipliers = (1.5,) * count
+        return multipliers, cost(multipliers)
+
+    monkeypatch.setattr(carnot, "search_sizes", grow)
+    budget = 0.5 * _installed_capital()
+
+    result = _two_period_priced_year(
+        monkeypatch,
+        {
+            "HPR_OBJECTIVE": "total_annualised_cost",
+            "HPR_CAPITAL_BUDGET": budget,
+            "HPR_SIZE_SEARCH_EVALUATIONS": 4,
+        },
+    )
+
+    assert float(result.weighted_output.hpr_capital_cost.to("$").value) <= budget
+
+
+def test_a_budget_on_a_per_kw_carnot_year_keeps_the_year_per_kw(monkeypatch):
+    # Under "auto" (operating cost) a budget prices the machine only to hold
+    # it; each period then carries a cost breakdown too, but the year is still
+    # its cost over its targeted duty, not its $/y.
+    result = _two_period_priced_year(
+        monkeypatch,
+        {"HPR_CAPITAL_BUDGET": 2.0 * _installed_capital()},
+        per_kw={100.0: (0.2, 1.0), 10.0: (0.8, 1.0)},
+    )
+
+    assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
+
+
+def test_a_budgeted_per_kw_carnot_year_dearer_than_idle_is_no_heat_pump(
+    monkeypatch,
+):
+    # Running costs more than idling in both periods, so every period idles:
+    # the year with every period idle is compared per kW too, not in $/y.
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+
+    result = _two_period_priced_year(
+        monkeypatch,
+        {"HPR_CAPITAL_BUDGET": 2.0 * _installed_capital()},
+        per_kw={100.0: (1.5, 1.0), 10.0: (1.5, 1.0)},
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON

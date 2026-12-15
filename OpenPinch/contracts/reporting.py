@@ -73,6 +73,10 @@ class TargetResults(BaseModel):
     utility_cost: ReportValue | None = report_field(
         "utility_cost", "weighted_mean", None, representation="quantity"
     )
+    # The CO2 its utilities emit over the operating year, t/y.
+    utility_emissions: ReportValue | None = report_field(
+        "utility_emissions", "weighted_mean", None, representation="quantity"
+    )
     row_type: Optional[str] = report_field(
         "row_type", "consensus", None, representation="structured"
     )
@@ -108,6 +112,15 @@ class TargetResults(BaseModel):
     )
     turbine_result: TurbineSolveResult | None = report_field(
         "turbine_result", "exclude", None, representation="structured"
+    )
+    # A turbine's value ($/y, positive when it earns) and CO2 change (t/y,
+    # negative when it saves CO2) against no turbine; across periods each
+    # is summed over the year at the period weights.
+    power_value_change: ReportValue | None = report_field(
+        "power_value_change", "weighted_mean", None, representation="quantity"
+    )
+    power_emissions_change: ReportValue | None = report_field(
+        "power_emissions_change", "weighted_mean", None, representation="quantity"
     )
     area: ReportValue | None = report_field(
         "area", "maximum", None, representation="quantity"
@@ -176,6 +189,14 @@ class TargetResults(BaseModel):
     hpr_objective: Optional[float] = report_field(
         "hpr_objective", "consensus", None, representation="scalar"
     )
+    # The objective that ranked the design (HPR_OBJECTIVE, "auto" resolved)
+    # and the unit of ``hpr_objective``.
+    hpr_objective_name: Optional[str] = report_field(
+        "hpr_objective_name", "consensus", None, representation="structured"
+    )
+    hpr_objective_unit: Optional[str] = report_field(
+        "hpr_objective_unit", "consensus", None, representation="structured"
+    )
     # One shared multi-period design: its decision vector, the periods it
     # covers with their weights, whether each period's evaluation succeeded,
     # and the weighted objective over the periods.
@@ -230,6 +251,10 @@ class TargetResults(BaseModel):
     )
     hpr_total_annualized_cost: ReportValue | None = report_field(
         "hpr_total_annualized_cost", "derived", None, representation="structured"
+    )
+    # CO2 from the heat pump's electricity and the utilities it leaves, t/y.
+    hpr_emissions: ReportValue | None = report_field(
+        "hpr_emissions", "weighted_mean", None, representation="quantity"
     )
     # Installed and annualized capital of each heat-pump machine, in $ and $/y.
     # Across periods each machine takes its own peak, and the HPR capital
@@ -296,6 +321,10 @@ class TargetResults(BaseModel):
         "derived",
         None,
         representation="quantity",
+    )
+    # The CO2 change against no ORC, t/y (negative when it saves CO2).
+    orc_emissions_change: ReportValue | None = report_field(
+        "orc_emissions_change", "weighted_mean", None, representation="quantity"
     )
     # Per-unit design values, hottest unit first; each period has its own.
     orc_evaporating_temperatures: tuple[float, ...] | None = report_field(

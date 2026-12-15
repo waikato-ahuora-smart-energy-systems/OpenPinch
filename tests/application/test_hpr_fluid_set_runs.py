@@ -186,6 +186,33 @@ def test_the_best_run_has_the_lowest_total_annualized_cost(calls):
     assert runs.best.target is not None
 
 
+def test_the_best_run_is_best_on_the_objective_its_targets_ranked_on(monkeypatch):
+    # Under payback the cheaper machine to run a year can pay back later:
+    # the run kept is the soonest payback, not the lowest total annualized
+    # cost (adoption row 6, gap 9).
+    runs_made = iter(((500.0, 4.0), (900.0, 2.5)))
+
+    def fake_hpr(self, **kwargs):
+        cost, payback = next(runs_made)
+        return SimpleNamespace(
+            hpr_success=True,
+            hpr_total_annualized_cost=Value(cost, "$/y"),
+            hpr_details=SimpleNamespace(
+                obj=payback, objective="payback", objective_unit="y"
+            ),
+        )
+
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
+
+    runs = PinchProblem().target.vapour_compression_heat_pump(
+        refrigerants=_screen(SINGLE_HOT)
+    )
+
+    assert runs.best is runs.runs[1]
+    assert (runs.best.objective, runs.best.objective_unit) == ("payback", "y")
+    assert runs.best.objective_value == 2.5
+
+
 def test_failed_runs_are_recorded_and_never_best(monkeypatch):
     def fake_hpr(self, **kwargs):
         fluids = kwargs["extra_configuration"]["HPR_REFRIGERANTS"]
@@ -419,6 +446,61 @@ def test_an_unsuccessful_run_leaves_the_last_successful_one(monkeypatch):
 
     assert [run.success for run in runs.runs] == [True, False]
     assert problem.results.fluids == ["Ammonia"]
+
+
+def test_the_problem_keeps_the_best_successful_run(monkeypatch):
+    # Both runs succeed; Ammonia's is the better on the objective, so the
+    # problem holds Ammonia's results, not the last run's (adoption row 6).
+    def fake_hpr(self, **kwargs):
+        fluids = kwargs["extra_configuration"]["HPR_REFRIGERANTS"]
+        self._problem._results = SimpleNamespace(fluids=list(fluids))
+        return SimpleNamespace(
+            hpr_success=True,
+            hpr_total_annualized_cost=Value(1.0, "$/y"),
+            hpr_details=SimpleNamespace(
+                obj=1.0 if fluids == ["Ammonia"] else 2.0,
+                objective="operating_cost",
+                objective_unit="kW/kW",
+            ),
+        )
+
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
+    problem = PinchProblem()
+
+    runs = problem.target.vapour_compression_heat_pump(refrigerants=_screen(SINGLE_HOT))
+
+    assert runs.best is runs.runs[0]
+    assert problem.results.fluids == ["Ammonia"]
+
+
+def test_the_problem_keeps_the_run_best_reports_when_objectives_are_mixed(
+    monkeypatch,
+):
+    # Ammonia reports a payback of 4 at 500 $/y, n-Butane no objective at
+    # 100 $/y: best falls back to total annualized cost for every run and
+    # takes n-Butane, so the problem must hold n-Butane's results too
+    # (Codex review of #786).
+    def fake_hpr(self, **kwargs):
+        fluids = kwargs["extra_configuration"]["HPR_REFRIGERANTS"]
+        self._problem._results = SimpleNamespace(fluids=list(fluids))
+        ammonia = fluids == ["Ammonia"]
+        return SimpleNamespace(
+            hpr_success=True,
+            hpr_total_annualized_cost=Value(500.0 if ammonia else 100.0, "$/y"),
+            hpr_details=SimpleNamespace(
+                obj=4.0 if ammonia else None,
+                objective="payback" if ammonia else None,
+                objective_unit="y" if ammonia else None,
+            ),
+        )
+
+    monkeypatch.setattr(TargetAccessor, "_hpr", fake_hpr)
+    problem = PinchProblem()
+
+    runs = problem.target.vapour_compression_heat_pump(refrigerants=_screen(SINGLE_HOT))
+
+    assert runs.best is runs.runs[1]
+    assert problem.results.fluids == ["n-Butane"]
 
 
 def test_no_successful_run_leaves_the_problem_as_it_was(monkeypatch):

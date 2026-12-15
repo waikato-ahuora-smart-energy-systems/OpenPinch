@@ -1023,22 +1023,32 @@ class TargetAccessor:
 
     def _run_fluid_sets(self, plan, run):
         """Run each planned fluid set with ``run(fluids, condensers,
-        evaporators, mvr_stages)``, keeping the last successful run's state."""
+        evaporators, mvr_stages)``, then hold the state of the run the
+        result reports ``best`` (adoption row 6), or the state before any
+        run when none succeeded."""
+        start = (snapshot_problem(self._problem), dict(self._problem._period_states))
+        # Each successful run's state, by its target, to go back to the best.
+        states = {}
 
         def solve(item):
-            # A run that raises commits nothing; one that reports failure has
-            # committed, so the problem goes back to the last successful run.
-            before = snapshot_problem(self._problem)
-            period_states = dict(self._problem._period_states)
             target = run(
                 list(item.fluids), item.condensers, item.evaporators, item.mvr_stages
             )
-            if not target.hpr_success:
-                commit_problem(self._problem, before)
-                self._problem._period_states = period_states
+            if target.hpr_success:
+                states[id(target)] = (
+                    snapshot_problem(self._problem),
+                    dict(self._problem._period_states),
+                )
             return target
 
-        return run_fluid_sets(plan, solve)
+        result = run_fluid_sets(plan, solve)
+        best = result.best
+        snapshot, period_states = (
+            start if best is None else states.get(id(best.target), start)
+        )
+        commit_problem(self._problem, snapshot)
+        self._problem._period_states = period_states
+        return result
 
     def heat_pump_and_refrigeration(
         self,

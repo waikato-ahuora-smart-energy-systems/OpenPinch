@@ -7,6 +7,9 @@ from typing import TYPE_CHECKING, Mapping, Sequence
 import pandas as pd
 
 if TYPE_CHECKING:
+    from ....analysis.heat_exchanger_networks.reporting.emissions import (
+        NetworkEmissions,
+    )
     from ....contracts.synthesis.result import HeatExchangerNetworkSynthesisResult
     from ....contracts.synthesis.task import HeatExchangerNetworkSynthesisTaskOutcome
     from ....contracts.synthesis.view import (
@@ -14,6 +17,7 @@ if TYPE_CHECKING:
         HeatExchangerNetworkView,
     )
     from ....domain.heat_exchanger_network import HeatExchangerNetwork
+    from ....domain.value import Value
     from ....presentation.network_grid.results import HeatExchangerNetworkGridDiagram
 
 
@@ -35,8 +39,20 @@ class HeatExchangerNetworkDesignView:
         *,
         utility_names: Sequence[str] | None = None,
         period_weights: Mapping[str, float] | None = None,
+        emission_factors: Mapping[str, Sequence[float]] | None = None,
+        electricity_emission_factor: float = 0.0,
+        annual_op_time: float = 0.0,
     ) -> None:
         self._result = result
+        # Each utility's accounted emission factor (kg/kWh) in each period, by
+        # its network name, with the heat pumps' electricity factor and the
+        # year's operating hours: what ``utility_emissions`` needs.
+        self._emission_factors = {
+            name: tuple(float(f) for f in factors)
+            for name, factors in (emission_factors or {}).items()
+        }
+        self._electricity_emission_factor = float(electricity_emission_factor)
+        self._annual_op_time = float(annual_op_time)
         # Each period's share of the year, by period id, for the totals of a
         # design over several periods; equal shares when not given.
         self._period_weights = dict(period_weights or {})
@@ -87,6 +103,7 @@ class HeatExchangerNetworkDesignView:
             "total_annual_cost",
             "capital_cost",
             "utility_cost",
+            "utility_emissions",
             "units",
             "heat_pump",
             "heat_pump_condenser_kW",
@@ -112,6 +129,7 @@ class HeatExchangerNetworkDesignView:
                     "total_annual_cost": network.total_annual_cost,
                     "capital_cost": network.capital_cost,
                     "utility_cost": network.utility_cost,
+                    "utility_emissions": self._emissions(network),
                     "units": network_units(network),
                     "heat_pump": None if machine is None else machine.machine,
                     "heat_pump_condenser_kW": (
@@ -122,6 +140,39 @@ class HeatExchangerNetworkDesignView:
                 }
             )
         return pd.DataFrame(rows, columns=columns)
+
+    def utility_emissions(self, *, rank: int = 1) -> "Value":
+        """The CO2 (t/y) one ranked network's utilities emit over the year:
+        each utility exchanger's duty at its utility's accounted emission
+        factor, each period at its share of the year, and each heat pump's
+        work at the electricity factor, over the operating hours. A site
+        network (one holding a site utility balance) counts instead what it
+        imports into each level at the level's hot utility factor and what it
+        dumps at its cold utility factor, as it is costed: steam it raises
+        and reuses or lets down counts nothing."""
+        from ....domain.value import Value
+
+        return Value(self._emissions(self.network(rank=rank)), "t/y")
+
+    def _emissions(self, network) -> float:
+        """``network``'s utility emissions (t/y), as ``utility_emissions``."""
+        return self._network_emissions.of(network)
+
+    @property
+    def _network_emissions(self) -> "NetworkEmissions":
+        """What this view's network emissions are computed from: each
+        utility's factor, the electricity factor, the operating hours and
+        the period shares (``reporting/emissions.py``)."""
+        from ....analysis.heat_exchanger_networks.reporting.emissions import (
+            NetworkEmissions,
+        )
+
+        return NetworkEmissions(
+            emission_factors=self._emission_factors,
+            electricity_emission_factor=self._electricity_emission_factor,
+            annual_op_time=self._annual_op_time,
+            period_weights=self._period_weights,
+        )
 
     def network(self, *, rank: int = 1) -> "HeatExchangerNetwork":
         """Return one ranked network using a one-based rank."""
@@ -174,7 +225,12 @@ class HeatExchangerNetworkDesignView:
             raise ValueError("rank must be a positive one-based integer.")
         from ....presentation.network_grid.view import build_network_view
 
-        return build_network_view(self.result, rank=rank, period_id=period_id)
+        return build_network_view(
+            self.result,
+            rank=rank,
+            period_id=period_id,
+            emissions=self._network_emissions,
+        )
 
     def views(self, *, rank: int = 1) -> tuple["HeatExchangerNetworkView", ...]:
         """Return ``view`` for each period of one ranked network, in period order.
@@ -229,18 +285,18 @@ class HeatExchangerNetworkDesignView:
         return self._total_duty(HeatExchangerKind.COLD_UTILITY)
 
     def _site_balance(self):
-        """The selected network's site utility balance, or None.
+        """The selected network's site utility balance, or None."""
+        return self._balance_of(self.selected_network)
 
-        A network reloaded from JSON holds it as a dict.
-        """
-        from ....contracts.synthesis.site import UtilitySystemBalance
-
-        balance = (self.selected_network.source_metadata or {}).get(
-            "site_utility_balance"
+    @staticmethod
+    def _balance_of(network):
+        """``network``'s site utility balance, or None
+        (``reporting/emissions.py:site_balance_of``)."""
+        from ....analysis.heat_exchanger_networks.reporting.emissions import (
+            site_balance_of,
         )
-        if balance is None or isinstance(balance, UtilitySystemBalance):
-            return balance
-        return UtilitySystemBalance.model_validate(balance)
+
+        return site_balance_of(network)
 
     def _total_duty(self, kind) -> float:
         """The selected network's duty of ``kind`` (kW): over several

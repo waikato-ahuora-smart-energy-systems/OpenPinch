@@ -12,6 +12,7 @@ __all__ = [
     "compute_capital_cost",
     "compute_annual_capital_cost",
     "compute_annual_energy_cost",
+    "effective_price",
 ]
 
 
@@ -68,6 +69,30 @@ def compute_annual_energy_cost(
     price = Value(max(float(price_per_mwh), 0.0), "$/MW/h").to("$/MW/h").value
     hours = max(float(annual_hours), 0.0)
     return Value(power_mw * price * hours, "$/y")
+
+
+def effective_price(
+    price_per_mwh: float, emission_factor: float, carbon_price: float
+) -> float:
+    """A utility's cost per MWh delivered with its carbon priced in: its
+    price plus the carbon price ($/t CO2) times its emission factor (kg
+    CO2/kWh, which is t/MWh). A zero factor or carbon price returns the price
+    exactly."""
+    carbon = float(carbon_price) * float(emission_factor)
+    if carbon == 0.0:
+        return float(price_per_mwh)
+    return float(price_per_mwh) + carbon
+
+
+def effective_electricity_price(costing) -> float:
+    """A heat pump's electricity price with its carbon priced in ($/MWh):
+    ``COSTING_HPR_ELE_PRICE`` plus the carbon price times
+    ``COSTING_ELE_EMISSION_FACTOR``."""
+    return effective_price(
+        costing.hpr_ele_price,
+        getattr(costing, "ele_emission_factor", 0.0),
+        getattr(costing, "carbon_price", 0.0),
+    )
 
 
 def compute_annual_capital_cost(

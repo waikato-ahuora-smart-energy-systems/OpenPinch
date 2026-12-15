@@ -4,6 +4,118 @@ Pre-Release Notes
 Unreleased
 ----------
 
+0.12.0 (2026-12-16)
+-------------------
+
+Objectives and capital budgets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- New ``HPR_OBJECTIVE`` sets what ranks heat pump and refrigeration designs:
+  ``"auto"`` (the default, each cycle family's own objective, so results do
+  not change), ``"total_annualised_cost"``, ``"operating_cost"``,
+  ``"least_work"`` or ``"payback"``. Each target names the objective that
+  ranked it and its unit: ``objective`` and ``objective_unit`` in
+  ``hpr_details``, ``hpr_objective_name`` and ``hpr_objective_unit`` on its
+  report row, and both in ``summary()``.
+- Under ``"total_annualised_cost"`` and ``"payback"`` a Carnot target has
+  capital: its motor and its exchangers' area. On ``basic_pinch`` the total
+  annualised cost picks a 500 kW machine where the operating cost picks
+  750 kW. ``"least_work"`` serves the whole target and reports the work per
+  kW of duty. Carnot targets now hold to ``HPR_ENFORCE_HEATING_DUTY``, which
+  they ignored.
+- New ``HPR_CAPITAL_BUDGET`` ($, empty for no limit) caps a heat pump's
+  installed capital under any objective. It applies to targets, shared
+  multi-period machines, HEN and site design, the free heat pump and
+  retrofits. New ``ORC_OBJECTIVE`` and ``ORC_CAPITAL_BUDGET`` do the same
+  for ORC targets.
+- HEN and site design rank their heat pump variants on ``HPR_OBJECTIVE``,
+  and a retrofit with a heat pump keeps the best design on it at each
+  number of steps. Fluid set runs pick ``best`` on it, and the problem
+  keeps that run's state. ``"auto"`` and ``"total_annualised_cost"`` rank
+  as before.
+- A shared multi-period Carnot design no longer raises
+  ``NotImplementedError`` under ``"total_annualised_cost"``, ``"payback"``
+  or a capital budget. That error stopped whole multiperiod HEN, site and
+  retrofit designs. Its installed machine is now priced as vapour
+  compression's is.
+- A shared multi-period design scores its year as the year's cost over its
+  targeted duty, summed at the period weights. Per-period designs report a
+  summed year in ``hpr_weighted_objective``, which was empty.
+
+Carbon pricing and emissions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- New carbon inputs, all 0 by default so results do not change:
+  ``COSTING_CARBON_PRICE`` ($/t CO2), ``COSTING_UTILITY_EMISSION_FACTOR``,
+  ``COSTING_ELE_EMISSION_FACTOR``,
+  ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``,
+  ``COSTING_HPR_REFRIGERATION_EMISSION_FACTOR`` and
+  ``COSTING_ORC_COOLING_EMISSION_FACTOR``. A utility can carry its own
+  ``emission_factor``, also from an "Emission factor" workbook column. Its
+  effective price is its price plus the carbon price times its factor. The
+  carbon price and the utility factor are set on the problem; a per-call
+  value raises ``ValueError``.
+- Carbon is priced everywhere cost is: zone targets, heat pump and
+  refrigeration targets, ORC and cogeneration targets, HEN synthesis, site
+  levels and retrofits. With the carbon price at 0, every solver model is
+  unchanged.
+- Emissions are reported beside cost:
+
+  - ``utility_emissions`` on every target and designed network (net for a
+    site network);
+  - ``hpr_emissions``, ``orc_emissions_change`` and a cogeneration target's
+    ``power_emissions_change``;
+  - in the Summary workbook, ``PinchProblem.compare``, the HEN export's
+    ``run_summary.csv``, site level records, retrofit frontiers and
+    retrofit heat pump targets (``emissions_before``, ``emissions_after``).
+
+- Exported steam may carry a negative ``emission_factor``, a carbon
+  credit. A negative factor on any other utility now raises ``ValueError``.
+- New fundamentals page, *Carbon Pricing and Emissions*. The heat pump
+  methods page gains an *Objectives* section.
+
+Cogeneration
+~~~~~~~~~~~~
+
+- A cogeneration target reports ``power_value_change`` ($/y) and
+  ``power_emissions_change`` (t/y) against no turbine. The shaft work is
+  credited at the new ``POWER_ELE_PRICE`` (100 $/MWh). The extra boiler
+  fuel, the work over the new ``POWER_BOILER_EFFICIENCY`` (0.85), is
+  charged by default.
+
+Retrofit heat pumps over several periods
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A shared as-piped retrofit heat pump is sized at each period's own
+  network prices and at what each period's operation relieves. Every
+  period used the first period's.
+- ``design.retrofit_heat_pumps`` reports each target as one machine shared
+  by every period. ``periods`` holds each period's operation, and
+  ``ideal`` and ``as_piped`` are the year's. ``frame()`` gains a ``period``
+  column. It reported the first period only.
+
+Changed results
+~~~~~~~~~~~~~~~
+
+- A vapour compression heat pump on a heat exchanger network is costed at
+  its target's own machine capital, not ``heat_pump_cost`` per kW, so
+  vapour compression network designs and their costs change.
+- Shared multi-period Carnot objectives, and the designs chosen, can change
+  where the periods' targeted duties differ.
+- A heat pump design case prices each period's heat at the hot utility
+  drawn in that period, and each utility at the factor its duty is
+  accounted at.
+- With a carbon price, these are fixed:
+
+  - a retrofit's and a design case's cooling counted carbon twice;
+  - a heat pump target's ``utility_cost`` priced its electricity without
+    carbon;
+  - an ORC's residual utilities were priced without carbon;
+  - a placed site level lost its utility's emission factor.
+
+- A heat pump target that cannot meet ``HPR_ENFORCE_HEATING_DUTY`` names
+  the most any design served.
+
 0.11.1 (2026-12-13)
 -------------------
 

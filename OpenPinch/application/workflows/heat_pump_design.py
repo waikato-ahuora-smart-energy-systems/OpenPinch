@@ -11,13 +11,20 @@ from typing import Any
 
 import numpy as np
 
+from ...analysis.economics import effective_electricity_price
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.heat_pump_cost import (
     heat_pump_record,
     network_with_heat_pumps,
 )
+from ...analysis.heat_exchanger_networks.reporting.ranking import (
+    HEAT_PUMP_OBJECTIVE,
+    RANKED_AFTER_HEAT_PUMPS,
+)
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
+from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
+from ...analysis.targeting.utilities import accounted_emission_factor
 from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
 from ...domain.value import Value
 from .case_derivation import (
@@ -148,6 +155,12 @@ _PRICE_RATIO_KEYS = {
     "cold": "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE",
 }
 
+# The costing fields a target prices a period's drawn heat against.
+_HEAT_PRICE_BASIS_KEYS = {
+    "COSTING_HPR_ELE_PRICE": "hpr_ele_price",
+    "COSTING_ELE_EMISSION_FACTOR": "ele_emission_factor",
+}
+
 
 def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     """``options`` with the heat pump's price ratios at the utilities the
@@ -158,12 +171,21 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     electricity price by default); the design ranks its networks at the
     utilities' own prices. Each side's ratio is its drawn utilities' price,
     weighted by their duties, over the electricity price of ``costing``, the
-    design's own costing group (the problem's when ``None``). A ratio the
+    design's own costing group (the problem's when ``None``). Both prices
+    are effective ones, their carbon at ``costing``'s carbon price priced
+    in, as the target takes a ratio it is given. A ratio the
     call's ``options`` or the problem's own options name is kept, as is
     every ratio when electricity has no price.
+
+    Over more than one period the heat ratio is left unset: the multiperiod
+    target prices each period's heat at the hot utility drawn in it, and one
+    year-blended ratio would price every period alike. Its electricity price
+    and emission factor are then ``costing``'s, unless the call's
+    ``options`` name them.
     """
     costing = scaled.master_zone.config.costing if costing is None else costing
-    electricity = float(costing.hpr_ele_price)
+    # The ratios are taken as carbon included, so both sides carry it.
+    electricity = effective_electricity_price(costing)
     if electricity <= 0.0:
         return options
     named = set(options or {}) | set((problem.to_problem_json().get("options") or {}))
@@ -173,17 +195,60 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
         for period_id in scaled.period_ids
     ]
     out = dict(options or {})
+    if len(directs) > 1:
+        # Each period's heat is priced by the target itself, against its
+        # own electricity price and carbon: those of the design's costing.
+        # (The carbon price is fixed when a problem loads.)
+        stored = scaled.master_zone.config.costing
+        for key, field in _HEAT_PRICE_BASIS_KEYS.items():
+            # Only the heat pump call's own options outrank the design's:
+            # the problem's stored ones are what the design's costing
+            # already overrides.
+            asked = key in (options or {})
+            if not asked and getattr(costing, field) != getattr(stored, field):
+                out[key] = float(getattr(costing, field))
+    weights = tuple(scaled.master_zone.config.problem.period_weights)
     for side, key in _PRICE_RATIO_KEYS.items():
         if key in named:
             continue
+        if side == "hot" and len(directs) > 1:
+            # The multiperiod target prices each period's heat at the hot
+            # utility drawn in that period: one year-blended ratio would
+            # price every period alike.
+            continue
+        drawn = _drawn_in_each_period(directs, side)
         price = _drawn_price(
-            _drawn_in_each_period(directs, side),
-            weights=tuple(scaled.master_zone.config.problem.period_weights),
+            drawn, weights=weights, carbon_price=float(costing.carbon_price)
         )
-        if price is not None:
-            # A credit (a negative price) makes the heat pump's heat or
-            # cooling on that side worth nothing to it, not a cost.
-            out[key] = max(price, 0.0) / electricity
+        if price is None:
+            continue
+        # A credit (a negative price) makes the heat pump's heat or
+        # cooling on that side worth nothing to it, not a cost.
+        price = max(price, 0.0)
+        if side == "hot":
+            out[key] = price / electricity
+            continue
+        # The cooling ratio is one of prices before carbon, which the
+        # target prices at the cooling water factor: so the cooling goes in
+        # at its price before carbon, with the drawn utilities' own factor.
+        # Free electricity leaves it nothing to be a ratio of.
+        if float(costing.hpr_ele_price) <= 0.0:
+            continue
+        factor = drawn_emission_factor(
+            drawn, weights=weights, carbon_price=float(costing.carbon_price)
+        )
+        base = price - float(costing.carbon_price) * factor
+        if factor < 0.0:
+            # An export's carbon credit (decision 5) floors with its price:
+            # the cooling is priced at the floored price, with no carbon.
+            base, factor = price, 0.0
+        elif base < 0.0:
+            # A credit before carbon cannot be a ratio: the ratio is 0 and
+            # the factor the one that carbon prices the cooling at its
+            # effective price with.
+            base, factor = 0.0, price / float(costing.carbon_price)
+        out[key] = base / float(costing.hpr_ele_price)
+        out["COSTING_HPR_COOLING_WATER_EMISSION_FACTOR"] = factor
     return out
 
 
@@ -210,7 +275,14 @@ def _drawn_in_each_period(targets, side: str) -> list:
             duties.append(float(flow[min(period, flow.size - 1)]))
         drawn.append(
             SimpleNamespace(
-                price=utility.price, heat_flow=Value(duties, utility.heat_flow.unit)
+                price=utility.price,
+                heat_flow=Value(duties, utility.heat_flow.unit),
+                # Each period's factor as its duty is accounted: a utility
+                # rejecting through the ambient sink emits as that sink.
+                emission_factor=tuple(
+                    accounted_emission_factor(utility, period)
+                    for period in range(len(targets))
+                ),
             )
         )
     return drawn
@@ -451,6 +523,12 @@ def design_with_heat_pump(
         )
 
     request = heat_pump_request(heat_pump)
+    # The objective and budget the heat pump is targeted on: its own
+    # options', else the problem's.
+    hpr = problem._require_prepared_root_zone().config.hpr
+    asked_options = dict(request.get("options") or {})
+    objective = asked_options.get("HPR_OBJECTIVE", hpr.objective)
+    capital_budget = asked_options.get("HPR_CAPITAL_BUDGET", hpr.capital_budget)
     # Before any design runs its solvers or replaces the stored design.
     _require_heat_pump_stream_support(problem)
     if not cost_per_kw:
@@ -514,7 +592,12 @@ def design_with_heat_pump(
                         view = design(run.case, multiplier)
                     else:
                         run, view = _design_or_trimmed(design, run, multiplier)
-                        run, view = _freed(run, view, arguments=arguments)
+                        run, view = _freed(
+                            run,
+                            view,
+                            arguments=arguments,
+                            capital_budget=capital_budget,
+                        )
                 except (HPRTargetingError, WorkflowContractError, *refused) as error:
                     # No target at this multiplier and size, no network
                     # around its streams, or (on a site) a case that would
@@ -535,7 +618,15 @@ def design_with_heat_pump(
             UserWarning,
             stacklevel=2,
         )
-    return heat_pump_design_view(problem, plain, runs, max_exchangers=max_exchangers)
+    return heat_pump_design_view(
+        problem,
+        plain,
+        runs,
+        max_exchangers=max_exchangers,
+        objective=objective,
+        capital_budget=capital_budget,
+        refrigeration=request.get("duty") == "refrigeration",
+    )
 
 
 HEAT_PUMP_TRIM = 1e-4
@@ -555,7 +646,7 @@ def _design_or_trimmed(design, run, multiplier):
         return trimmed, design(trimmed.case, multiplier)
 
 
-def _freed(run, view, *, arguments):
+def _freed(run, view, *, arguments, capital_budget=None):
     """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on (the default) in
     the design's ``arguments`` the run and view the free heat pump's outer
     loop keeps (``heat_pump_free.free_heat_pump``). A machine the loop
@@ -598,7 +689,7 @@ def _freed(run, view, *, arguments):
             )
         return run, view
     freed_run, freed_view, _outcome = heat_pump_free.free_heat_pump(
-        run, view, arguments=arguments
+        run, view, arguments=arguments, capital_budget=capital_budget
     )
     return freed_run, freed_view
 
@@ -690,7 +781,51 @@ def _most_exchangers(network, keys: set[str]) -> int:
     return max(counts.values(), default=0)
 
 
-def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = None):
+# HPR_OBJECTIVE values a design ranks its heat pump networks on; "auto" and
+# "total_annualised_cost" rank every network on its total annual cost.
+_NETWORK_OBJECTIVES = frozenset({"payback", "operating_cost", "least_work"})
+# The unit of each one's network value.
+_NETWORK_OBJECTIVE_UNITS = {
+    "payback": "y",
+    "operating_cost": "$/(kW y)",
+    "least_work": "kW/kW",
+}
+
+
+def network_objective(
+    objective: str,
+    network,
+    record,
+    *,
+    baseline_operating: float,
+    refrigeration: bool = False,
+) -> float:
+    """A heat pump network's value on ``objective`` (Q2 of the adoption
+    work plan): under "payback" the machine's record capital over the
+    network's annual saving on its operating cost (``utility_cost``, the
+    machine's electricity included) against ``baseline_operating``, the
+    network without a heat pump; under "operating_cost" that operating cost
+    over the machine's duty (its condenser's, a refrigerator's
+    evaporator's); under "least_work" its work over that duty."""
+    operating = float(network.utility_cost)
+    duty = float(record.evaporator_duty if refrigeration else record.condenser_duty)
+    if objective == "operating_cost":
+        return operating / duty
+    if objective == "least_work":
+        return float(record.work) / duty
+    return float(record.capital_cost) / (float(baseline_operating) - operating)
+
+
+def heat_pump_design_view(
+    problem,
+    plain,
+    runs,
+    *,
+    max_exchangers: int | None = None,
+    objective: str = "auto",
+    capital_budget: float | None = None,
+    refrigeration: bool = False,
+):
     """One view ranking the designs without the heat pump and with it.
 
     ``plain`` is the problem's design without a heat pump and ``runs`` pairs
@@ -711,8 +846,34 @@ def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = 
 
     result = plain.result
     ranked = list(ranked_networks(result))
-    kept = dropped = 0
+    plain_count = len(ranked)
+    # Under payback, operating cost or least work, a heat pump network ranks
+    # on that value against the cheapest network to run without one.
+    on_objective = objective in _NETWORK_OBJECTIVES
+    baseline = min(
+        (
+            float(outcome.network.utility_cost)
+            for outcome in ranked
+            if outcome.network.utility_cost is not None
+        ),
+        default=float("inf"),
+    )
+    kept = dropped = unsaving = 0
     for run, view in runs:
+        if capital_budget is not None and float(run.record.capital_cost) > float(
+            capital_budget
+        ):
+            # Over HPR_CAPITAL_BUDGET under any objective (decision 3 of
+            # 2026-12-15): none of its networks is designed.
+            warnings.warn(
+                f"Heat pump {run.record.machine} costs "
+                f"{float(run.record.capital_cost):,.0f} $, over the capital "
+                f"budget of {float(capital_budget):,.0f} $ "
+                "(HPR_CAPITAL_BUDGET); its networks are left out.",
+                UserWarning,
+                stacklevel=2,
+            )
+            continue
         capped = capped_heat_pump_streams(run.case)
         for outcome in ranked_networks(view.result):
             if (
@@ -721,8 +882,32 @@ def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = 
             ):
                 dropped += 1
                 continue
-            kept += 1
             network = network_with_heat_pumps(outcome.network, (run.record,))
+            if on_objective and float(network.utility_cost) >= baseline:
+                # It saves nothing to run: it does not compete (row 3, asked
+                # 2026-12-15).
+                unsaving += 1
+                continue
+            kept += 1
+            if on_objective:
+                network = network.model_copy(
+                    update={
+                        "summary_metrics": dict(network.summary_metrics)
+                        | {
+                            HEAT_PUMP_OBJECTIVE: network_objective(
+                                objective,
+                                network,
+                                run.record,
+                                baseline_operating=baseline,
+                                refrigeration=refrigeration,
+                            ),
+                            "heat_pump_objective_name": objective,
+                            "heat_pump_objective_unit": _NETWORK_OBJECTIVE_UNITS[
+                                objective
+                            ],
+                        }
+                    }
+                )
             ranked.append(
                 outcome.model_copy(
                     update={
@@ -731,6 +916,31 @@ def heat_pump_design_view(problem, plain, runs, *, max_exchangers: int | None = 
                     }
                 )
             )
+    if unsaving:
+        warnings.warn(
+            f"{unsaving} heat pump network(s) cost no less to run than the "
+            "cheapest network without a heat pump, so they do not save and are "
+            f"left out of the ranking on HPR_OBJECTIVE '{objective}'; {kept} "
+            "are ranked.",
+            UserWarning,
+            stacklevel=2,
+        )
+    if on_objective and len(ranked) > plain_count:
+        # A network without a heat pump has no value on the objective: it
+        # ranks after every heat pump network, on its own cost.
+        ranked[:plain_count] = [
+            outcome.model_copy(
+                update={
+                    "network": outcome.network.model_copy(
+                        update={
+                            "summary_metrics": dict(outcome.network.summary_metrics)
+                            | {RANKED_AFTER_HEAT_PUMPS: True}
+                        }
+                    )
+                }
+            )
+            for outcome in ranked[:plain_count]
+        ]
     if dropped:
         warnings.warn(
             f"{dropped} heat pump network(s) put more than {max_exchangers} "

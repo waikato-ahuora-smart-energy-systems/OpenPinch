@@ -7,6 +7,7 @@ from copy import deepcopy
 
 import numpy as np
 
+from ...analysis.economics import effective_electricity_price
 from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
 from ...contracts.hpr import HPRSearchBudget
@@ -25,11 +26,13 @@ from ...domain.targets import (
     IndirectHeatPumpTarget,
     IndirectRefrigerationTarget,
 )
+from ...domain.value import Value
 from ...domain.zone import Zone
 from ..targeting.cascade import (
     get_process_heat_cascade,
     get_utility_heat_cascade,
 )
+from ._multiperiod import preparation as _preparation
 from ._multiperiod.execution import get_multiperiod_hpr_targets
 from ._multiperiod.preparation import (
     build_multiperiod_hpr_cases,
@@ -44,8 +47,9 @@ from .common.load_selection import resolve_hpr_target_load
 from .common.postprocessing import _get_hpr_residual_utility_summary
 from .common.preprocessing import (
     construct_HPRTargetInputs,
+    objective_label,
 )
-from .common.prices import period_heat_price
+from .common.prices import period_heat_emission_factor, period_heat_price
 from .cycles.registry import family_handlers, resolve_handler
 from .optimisation_adapter import translate_hpr_output
 from .performance_maps.targeting import (
@@ -57,6 +61,7 @@ __all__ = [
     "compute_direct_heat_pump_or_refrigeration_target",
     "compute_indirect_heat_pump_or_refrigeration_target",
     "compute_profile_heat_pump_target",
+    "aligned_direct_profiles",
     "compute_shared_profile_heat_pump_target",
 ]
 
@@ -152,16 +157,27 @@ def compute_profile_heat_pump_target(
     )
 
 
+def aligned_direct_profiles(
+    zone: Zone,
+) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Each period's direct-integration cascade of ``zone`` by period id,
+    on one temperature grid, as ``compute_shared_profile_heat_pump_target``
+    takes its profiles (a retrofit's ideal heat pump over several
+    periods); the zone keeps its targets."""
+    return _preparation.aligned_direct_profiles(zone)
+
+
 def compute_shared_profile_heat_pump_target(
     *,
     profiles: Mapping[str, tuple[np.ndarray, np.ndarray, np.ndarray]],
     period_ids: Mapping[str, int],
     weights: Mapping[str, float],
-    config: Configuration,
+    config: Configuration | Mapping[str, Configuration],
     args: dict | None = None,
 ) -> HeatPumpTargetOutputs | None:
     """``compute_profile_heat_pump_target`` designed once for several
-    periods, each with its own ``profiles`` (by period id).
+    periods, each with its own ``profiles`` (by period id) and, where
+    ``config`` maps period ids to configurations, its own configuration.
 
     The profiles lie on one temperature grid. Each period's load is its
     sink's, capped by ``config``'s HPR load in that period, and counts by
@@ -174,11 +190,14 @@ def compute_shared_profile_heat_pump_target(
     idle = 0.0
     for period_id, (T_vals, H_hot, H_cold) in profiles.items():
         index = int(period_ids[period_id])
+        # One configuration for every period, or each period its own (a
+        # retrofit's network prices, period by period; adoption row 7).
+        period_config = config[period_id] if isinstance(config, Mapping) else config
         load = resolve_hpr_target_load(
             H_net_cold=H_cold,
             H_net_hot=H_hot,
             is_heat_pumping=True,
-            config=config,
+            config=period_config,
             period_id=period_id,
             period_idx=index,
         )
@@ -197,7 +216,7 @@ def compute_shared_profile_heat_pump_target(
                 H_hot=np.abs(H_hot) * -1,
                 H_cold=np.abs(H_cold),
                 is_heat_pumping=True,
-                config=config,
+                config=period_config,
                 period_idx=index,
                 search_budget=hpr_search_budget(args),
             ),
@@ -290,7 +309,18 @@ def _compute_single_period_hpr_target(
         simulation_backend=(args or {}).get("simulation_backend", "coolprop"),
         search_budget=hpr_search_budget(args),
         background_is_utility=not is_direct,
-        heat_price=period_heat_price(base_target, idx, len(zone.period_ids or ())),
+        heat_price=period_heat_price(
+            base_target,
+            idx,
+            len(zone.period_ids or ()),
+            carbon_price=zone.config.costing.carbon_price,
+        ),
+        heat_emission_factor=period_heat_emission_factor(
+            base_target,
+            idx,
+            len(zone.period_ids or ()),
+            carbon_price=zone.config.costing.carbon_price,
+        ),
     )
     pt = _calc_hpr_cascade(
         pt=pt,
@@ -438,14 +468,24 @@ def _with_machine_electricity(util_results: dict, hpr_results: dict, *, config):
 
     A network's ``utility_cost`` includes its heat pumps' electricity, so a
     heat pump or refrigeration target's does too, at the HPR electricity
-    price.
+    price with its carbon (``effective_electricity_price``), as a network's
+    is.
     """
     work = max(float(hpr_results.get("hpr_work") or 0.0), 0.0)
-    price = float(config.costing.hpr_ele_price)
-    return {
+    price = effective_electricity_price(config.costing)
+    results = {
         **util_results,
         "utility_cost": float(util_results["utility_cost"]) + work * price / 1000.0,
     }
+    if util_results.get("utility_emissions") is not None:
+        # Its emissions (t/y) count that electricity too, over the year.
+        costing = config.costing
+        results["utility_emissions"] = Value(
+            util_results["utility_emissions"].to("t/y").value
+            + work * float(costing.ele_emission_factor) * costing.annual_op_time / 1e3,
+            "t/y",
+        )
+    return results
 
 
 def _hpr_target_type(*, is_direct: bool, is_heat_pumping: bool) -> str:
@@ -472,6 +512,7 @@ def _get_hpr_targets(
     search_budget: HPRSearchBudget | None = None,
     background_is_utility: bool = False,
     heat_price: float | None = None,
+    heat_emission_factor: float = 0.0,
 ) -> HeatPumpTargetOutputs:
     normalized_backend = normalize_hpr_simulation_backend(simulation_backend)
     args = construct_HPRTargetInputs(
@@ -487,6 +528,7 @@ def _get_hpr_targets(
         search_budget=search_budget,
         background_is_utility=background_is_utility,
         heat_price=heat_price,
+        heat_emission_factor=heat_emission_factor,
     )
     handler = _placement_handler(args.hpr_type)
     if getattr(args, "simulation_backend", normalized_backend) == "tespy":
@@ -497,7 +539,7 @@ def _get_hpr_targets(
         )
     else:
         result = handler(args)
-    return translate_hpr_output(result)
+    return translate_hpr_output(result, objective=objective_label(args))
 
 
 def _get_hpr_target_summary(
@@ -536,6 +578,7 @@ def _get_hpr_target_summary(
         ),
         "hpr_utility_annualized_capital_cost": res.hpr_utility_annualized_capital_cost,
         "hpr_total_annualized_cost": res.hpr_total_annualized_cost,
+        "hpr_emissions": getattr(res, "hpr_emissions", None),
         "hpr_machine_capital_costs": getattr(res, "hpr_machine_capital_costs", None),
         "hpr_machine_annualized_capital_costs": getattr(
             res, "hpr_machine_annualized_capital_costs", None

@@ -61,7 +61,9 @@ def test_the_heat_pump_streams_carry_hpr_dt_cont_over_the_networks_multiplier(
         "heat_pump_step",
         lambda *a, **k: (step_of_no_size(), solved),
     )
-    monkeypatch.setattr(heat_pump_retrofit, "joined", lambda first, *rest: rest)
+    monkeypatch.setattr(
+        heat_pump_retrofit, "joined", lambda first, *rest, **_held: rest
+    )
 
     heat_pump_retrofit.retrofit_with_heat_pump(
         problem,

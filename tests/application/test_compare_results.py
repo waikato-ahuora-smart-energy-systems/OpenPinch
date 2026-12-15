@@ -27,6 +27,48 @@ def test_heat_integration_targets_compare_by_utility_and_recovery():
         assert row["utility_cost"] == target.utility_cost
 
 
+def test_a_target_compares_by_its_emissions_beside_its_cost():
+    # Emissions sit beside cost in a comparison (adoption plan row 14).
+    target = PinchProblem("basic_pinch.json").target.direct_heat_integration()
+
+    row = PinchProblem.compare({"Basic": target}).loc["Basic"]
+
+    assert target.utility_emissions is not None
+    assert row.get("utility_emissions") == target.utility_emissions
+
+
+def test_a_cogeneration_target_compares_by_its_turbines_value_and_co2():
+    from OpenPinch.domain.configuration import Configuration
+    from OpenPinch.domain.enums import ProblemTableLabel, TargetType
+    from OpenPinch.domain.problem_table import ProblemTable
+    from OpenPinch.domain.stream_collection import StreamCollection
+    from OpenPinch.domain.targets import IndirectIntegrationTarget
+    from OpenPinch.domain.value import Value
+
+    target = IndirectIntegrationTarget(
+        zone_name="Site",
+        type=TargetType.II.value,
+        parent_zone=None,
+        config=Configuration(),
+        pt=ProblemTable({ProblemTableLabel.T: [180.0, 140.0]}),
+        hot_utilities=StreamCollection(),
+        cold_utilities=StreamCollection(),
+        hot_utility_target=0.0,
+        cold_utility_target=0.0,
+        heat_recovery_target=0.0,
+        work_target=100.0,
+        power_value_change=Value(500.0, "$/y"),
+        power_emissions_change=Value(-3.0, "t/y"),
+    )
+
+    row = PinchProblem.compare({"Turbine": target}).loc["Turbine"]
+
+    assert (row.get("power_value_change"), row.get("power_emissions_change")) == (
+        Value(500.0, "$/y"),
+        Value(-3.0, "t/y"),
+    )
+
+
 def test_a_heat_pump_target_adds_its_summary_values():
     target = PinchProblem("basic_pinch.json").target.carnot_heat_pump(
         condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=1
@@ -41,6 +83,61 @@ def test_a_heat_pump_target_adds_its_summary_values():
     assert "design_vector" not in row.index
 
 
+def test_a_heat_pump_target_compares_by_its_emissions():
+    target = PinchProblem("basic_pinch.json").target.carnot_heat_pump(
+        condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=1
+    )
+
+    row = PinchProblem.compare({"Carnot": target}).loc["Carnot"]
+
+    assert target.hpr_emissions is not None
+    assert row.get("hpr_emissions") == target.hpr_emissions
+
+
+def test_an_orc_target_compares_by_its_emissions_change():
+    from OpenPinch.domain.targets import DirectOrcTarget
+    from OpenPinch.domain.value import Value
+
+    target = DirectOrcTarget.model_construct(
+        hot_utility_target=0.0,
+        cold_utility_target=50.0,
+        heat_recovery_target=0.0,
+        orc_emissions_change=Value(-4.0, "t/y"),
+    )
+
+    row = PinchProblem.compare({"ORC": target}).loc["ORC"]
+
+    assert row.get("orc_emissions_change") == Value(-4.0, "t/y")
+
+
+def test_a_design_compares_by_its_emissions():
+    # A 150 kW heater on LPS at 0.2 kg/kWh over 1000 h emits 30 t/y.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.output.design_view import (
+        HeatExchangerNetworkDesignView,
+    )
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+
+    structure = HeatExchangerNetwork.from_structure(
+        recovery=[], heaters=[("C1", "Hot Utility.LPS")], coolers=[]
+    )
+    (heater,) = structure.exchangers
+    state = heater.period_states[0].model_copy(update={"duty": 150.0, "active": True})
+    network = structure.model_copy(
+        update={"exchangers": (heater.model_copy(update={"period_states": (state,)}),)}
+    )
+    design = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=network, ranked_networks=()),
+        emission_factors={"Hot Utility.LPS": (0.2,)},
+        annual_op_time=1000.0,
+    )
+
+    row = PinchProblem.compare({"Design": design}).loc["Design"]
+
+    assert row.get("utility_emissions") == design.utility_emissions()
+
+
 def test_a_design_compares_by_its_costs_units_and_utility():
     from types import SimpleNamespace
 
@@ -51,7 +148,10 @@ def test_a_design_compares_by_its_costs_units_and_utility():
 
     def exchanger(kind, duty):
         return SimpleNamespace(
-            kind=kind, period_states=[SimpleNamespace(duty=duty, active=True)]
+            kind=kind,
+            source_stream="Hot Utility.HU",
+            sink_stream="Cold Utility.CW",
+            period_states=[SimpleNamespace(duty=duty, active=True, period_id="0")],
         )
 
     network = SimpleNamespace(
@@ -60,6 +160,7 @@ def test_a_design_compares_by_its_costs_units_and_utility():
         utility_cost=180.0,
         period_ids=("0",),
         source_metadata={},
+        heat_pumps=(),
         exchangers=[
             exchanger(HeatExchangerKind.RECOVERY, 50.0),
             exchanger(HeatExchangerKind.HOT_UTILITY, 20.0),
@@ -70,7 +171,9 @@ def test_a_design_compares_by_its_costs_units_and_utility():
             HeatExchangerKind.COLD_UTILITY: 0.0,
         }[kind],
     )
-    design = HeatExchangerNetworkDesignView(SimpleNamespace(network=network))
+    design = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=network, ranked_networks=())
+    )
 
     row = PinchProblem.compare({"Design": design}).loc["Design"]
 
@@ -78,6 +181,7 @@ def test_a_design_compares_by_its_costs_units_and_utility():
         "total_annual_cost": 300.0,
         "capital_cost": 120.0,
         "utility_cost": 180.0,
+        "utility_emissions": design.utility_emissions(),
         "units": 2,
         "hot_utility": 20.0,
         "cold_utility": 0.0,

@@ -71,7 +71,9 @@ def test_a_second_machine_of_the_same_name_carries_its_own_streams(monkeypatch):
         "heat_pump_step",
         lambda *a, **k: (step, _solved(condenser, evaporator)),
     )
-    monkeypatch.setattr(heat_pump_retrofit, "joined", lambda first, *rest: rest)
+    monkeypatch.setattr(
+        heat_pump_retrofit, "joined", lambda first, *rest, **_held: rest
+    )
 
     heat_pump_retrofit.retrofit_with_heat_pump(
         existing_case, object(), RetrofitSettings(heat_pump_cycle="carnot")

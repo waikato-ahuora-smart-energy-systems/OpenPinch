@@ -99,6 +99,9 @@ class HeatExchangerNetworkRetrofitDesign(BaseModel):
     net_annual_benefit: float
     payback_years: float | None = None
     dominated: bool = False
+    # The network's utility emissions (t/y), beside its utility cost; None
+    # when the search was run without the problem's emission factors.
+    utility_emissions: float | None = None
 
     @property
     def modification_count(self) -> int:
@@ -141,9 +144,9 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
         """One row per frontier step (0 is the existing network): its
         structural changes (modifications other than area additions and
         enhancements), its modifications as "kind exchanger" in order,
-        utilities (kW), utility cost, savings, capital, annualised capital
-        and net annual benefit ($/y; capital in $), payback (years) and
-        whether it is dominated."""
+        utilities (kW), utility cost, utility emissions (t/y), savings,
+        capital, annualised capital and net annual benefit ($/y; capital in
+        $), payback (years) and whether it is dominated."""
         columns = [
             "steps",
             "structural_changes",
@@ -151,6 +154,7 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
             "hot_utility_kW",
             "cold_utility_kW",
             "utility_cost",
+            "utility_emissions",
             "annual_savings",
             "capital_cost",
             "annualised_capital_cost",
@@ -171,6 +175,7 @@ class HeatExchangerNetworkRetrofitResult(BaseModel):
                     "hot_utility_kW": design.hot_utility,
                     "cold_utility_kW": design.cold_utility,
                     "utility_cost": design.utility_cost,
+                    "utility_emissions": design.utility_emissions,
                     "annual_savings": design.annual_savings,
                     "capital_cost": design.capital_cost,
                     "annualised_capital_cost": design.annualised_capital_cost,
@@ -215,11 +220,62 @@ class RetrofitHeatPumpTarget(BaseModel):
     cold_utility_price: float
     electricity_price: float
     total_annualized_cost: float | None = None
+    # The objective that ranked the machine (HPR_OBJECTIVE, "auto"
+    # resolved), its value and its unit.
+    objective: float | None = None
+    objective_name: str | None = None
+    objective_unit: str | None = None
     # The price of the heat delivered and of the process heat absorbed: the
     # utilities the machine relieves, dearest first, where it relieves only
     # some ($/kW/y); ``None`` prices them at the side's blend.
     relieved_heat_price: float | None = None
     relieved_cooling_price: float | None = None
+    # Emission factors (kg/kWh), as the prices: each side's blend, what the
+    # machine relieves (``None``: the blend) and electricity's; with the
+    # operating hours, the emissions before and after. No hours, no
+    # emissions.
+    hot_emission_factor: float = 0.0
+    cold_emission_factor: float = 0.0
+    relieved_heat_emission_factor: float | None = None
+    relieved_cooling_emission_factor: float | None = None
+    electricity_emission_factor: float = 0.0
+    annual_op_time: float | None = None
+
+    @property
+    def emissions_before(self) -> float | None:
+        """The utility emissions without the heat pump, t/y."""
+
+        if self.annual_op_time is None:
+            return None
+        return (
+            self.hot_utility_before * self.hot_emission_factor
+            + self.cold_utility_before * self.cold_emission_factor
+        ) * (self.annual_op_time / 1000.0)
+
+    @property
+    def emissions_after(self) -> float | None:
+        """The utility and electricity emissions with the heat pump, t/y:
+        the emissions before, less the heat delivered and the process heat
+        absorbed at the factors of the utilities they relieve, plus the
+        work's, as ``operating_cost_after`` prices them."""
+
+        if self.annual_op_time is None:
+            return None
+        heat = (
+            self.hot_emission_factor
+            if self.relieved_heat_emission_factor is None
+            else self.relieved_heat_emission_factor
+        )
+        cooling = (
+            self.cold_emission_factor
+            if self.relieved_cooling_emission_factor is None
+            else self.relieved_cooling_emission_factor
+        )
+        return self.emissions_before + (
+            -self.heat_delivered * heat
+            - self.process_heat_absorbed * cooling
+            + self.work * self.electricity_emission_factor
+        ) * (self.annual_op_time / 1000.0)
 
     @property
     def hot_utility_after(self) -> float:
@@ -262,6 +318,16 @@ class RetrofitHeatPumpTarget(BaseModel):
         )
 
 
+class RetrofitHeatPumpPeriodTargets(BaseModel):
+    """One period's ideal and as-piped target, in a network of several:
+    each machine's operation that period, at that period's prices."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ideal: RetrofitHeatPumpTarget
+    as_piped: RetrofitHeatPumpTarget
+
+
 class RetrofitHeatPumpTargets(BaseModel):
     """The ideal and the as-piped heat pump target of an existing network.
 
@@ -283,6 +349,9 @@ class RetrofitHeatPumpTargets(BaseModel):
 
     ideal: RetrofitHeatPumpTarget
     as_piped: RetrofitHeatPumpTarget
+    # A network of several periods: each period's targets, by period id, of
+    # the machines ``ideal`` and ``as_piped`` are the year of.
+    periods: dict[str, RetrofitHeatPumpPeriodTargets] = Field(default_factory=dict)
 
     @property
     def network_gap(self) -> float:
@@ -302,10 +371,16 @@ class RetrofitHeatPumpTargets(BaseModel):
     def frame(self) -> pd.DataFrame:
         """A row for the ideal and one for the as-piped target: utilities
         before and after, heat delivered, process and ambient heat absorbed,
-        work (kW), COP, and operating cost before and after ($/y)."""
+        work (kW), COP, operating cost before and after ($/y), and
+        emissions before and after (t/y). With ``periods``, the year's
+        rows (``period`` "year") and then each period's; otherwise
+        ``period`` is ``None``."""
+        top = "year" if self.periods else None
+        rows = [(top, self), *self.periods.items()]
         return pd.DataFrame(
             [
                 {
+                    "period": period,
                     "target": name,
                     "hot_utility_before_kW": target.hot_utility_before,
                     "hot_utility_after_kW": target.hot_utility_after,
@@ -318,7 +393,16 @@ class RetrofitHeatPumpTargets(BaseModel):
                     "cop": target.cop,
                     "operating_cost_before": target.operating_cost_before,
                     "operating_cost_after": target.operating_cost_after,
+                    "emissions_before": target.emissions_before,
+                    "emissions_after": target.emissions_after,
+                    "objective": target.objective,
+                    "objective_name": target.objective_name,
+                    "objective_unit": target.objective_unit,
                 }
-                for name, target in (("ideal", self.ideal), ("as_piped", self.as_piped))
+                for period, targets in rows
+                for name, target in (
+                    ("ideal", targets.ideal),
+                    ("as_piped", targets.as_piped),
+                )
             ]
         )

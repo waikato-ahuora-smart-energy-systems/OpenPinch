@@ -57,3 +57,43 @@ def test_a_targets_utility_cost_includes_the_machines_electricity() -> None:
     )
 
     assert results["utility_cost"] == pytest.approx(5.0 + 200.0 * 120.0 / 1000.0)
+
+
+def test_a_targets_machine_electricity_carries_its_carbon() -> None:
+    # Electricity at 100 $/MWh and 0.4 kg/kWh costs 140 at 100 $/t, as a
+    # network's heat pump electricity is priced.
+    from OpenPinch.analysis.heat_pumps.service import _with_machine_electricity
+
+    config = Configuration(
+        options={
+            "COSTING_HPR_ELE_PRICE": 100.0,
+            "COSTING_CARBON_PRICE": 100.0,
+            "COSTING_ELE_EMISSION_FACTOR": 0.4,
+        }
+    )
+
+    results = _with_machine_electricity(
+        {"utility_cost": 5.0}, {"hpr_work": 200.0}, config=config
+    )
+
+    assert results["utility_cost"] == pytest.approx(5.0 + 200.0 * 140.0 / 1000.0)
+
+
+def test_a_targets_utility_emissions_include_the_machines_electricity() -> None:
+    # As its utility_cost includes the machine's electricity, so do its
+    # emissions: 200 kW at 0.4 kg/kWh over 1000 h is 80 t/y.
+    from OpenPinch.analysis.heat_pumps.service import _with_machine_electricity
+
+    config = Configuration(
+        options={"COSTING_ELE_EMISSION_FACTOR": 0.4, "COSTING_ANNUAL_OP_TIME": 1000.0}
+    )
+
+    from OpenPinch.domain.value import Value
+
+    results = _with_machine_electricity(
+        {"utility_cost": 5.0, "utility_emissions": Value(2.0, "t/y")},
+        {"hpr_work": 200.0},
+        config=config,
+    )
+
+    assert results["utility_emissions"].to("t/y").value == pytest.approx(2.0 + 80.0)

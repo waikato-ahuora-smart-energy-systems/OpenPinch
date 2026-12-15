@@ -201,6 +201,39 @@ def test_weighted_average_output_uses_peak_hpr_capital_and_weighted_operation():
     assert target.Qh.value == pytest.approx(15.0)
 
 
+def test_weighted_average_output_weights_heat_pump_emissions_over_the_year():
+    # 100 and 300 t/y at weights 3 and 1: 150 t/y over the year.
+    def period(period_id, emissions):
+        target = _target(period_id=period_id).model_copy(
+            update={"hpr_emissions": Value(emissions, "t/y")}
+        )
+        return TargetOutput(name="Site", period_id=period_id, targets=[target])
+
+    output = weighted_average_output(
+        [period("base", 100.0), period("peak", 300.0)], [3.0, 1.0]
+    )
+
+    assert getattr(output.targets[0], "hpr_emissions", None) == Value(150.0, "t/y")
+
+
+def test_weighted_average_output_sums_a_turbines_value_over_the_year():
+    # A turbine worth 1000 and 5000 $/y in periods weighted 3 and 1 is
+    # worth 2000 $/y over the year (adoption plan row 13).
+    def period(period_id, value):
+        target = _target(period_id=period_id).model_copy(
+            update={"power_value_change": Value(value, "$/y")}
+        )
+        return TargetOutput(name="Site", period_id=period_id, targets=[target])
+
+    output = weighted_average_output(
+        [period("base", 1000.0), period("peak", 5000.0)], [3.0, 1.0]
+    )
+
+    assert getattr(output.targets[0], "power_value_change", None) == Value(
+        2000.0, "$/y"
+    )
+
+
 def test_weighted_average_output_sizes_each_utility_for_its_own_peak():
     def costed(period_id, hot_capital, refrigeration_capital):
         return _target(period_id=period_id, qh=10.0).model_copy(
@@ -306,6 +339,77 @@ def test_independent_period_designs_use_the_peak_of_totals():
 
     assert target.hpr_machine_capital_costs is None
     assert target.hpr_capital_cost.value == pytest.approx(110.0)
+
+
+def _per_period_design(period_id, objective, **values):
+    """One period's own heat pump design (not shared), ranked on
+    ``objective`` (adoption plan row 16, gap 15)."""
+    fields = {
+        "hpr_shared_design": False,
+        "hpr_objective_name": objective,
+        "hpr_utility_annualized_capital_cost": Value(0.0, "$/y"),
+    }
+    for field, value in values.items():
+        unit = {"op": "$/y", "capital": "$", "annualized": "$/y", "load": "kW"}
+        name = {
+            "op": "hpr_operating_cost",
+            "capital": "hpr_capital_cost",
+            "annualized": "hpr_annualized_capital_cost",
+            "load": "hpr_selected_load",
+            "obj": "hpr_objective",
+        }[field]
+        fields[name] = value if field == "obj" else Value(value, unit[field])
+    target = _target(period_id=period_id).model_copy(update=fields)
+    return TargetOutput(name="Site", period_id=period_id, targets=[target])
+
+
+def test_per_period_designs_report_a_year_total_annualised_cost():
+    # Operation 1000 and 3000 $/y at weights 3 and 1 is 1500 $/y over the
+    # year; the peak machine's 800 $/y capital is added, as the row's total
+    # annualised cost adds it.
+    output = weighted_average_output(
+        [
+            _per_period_design(
+                "base", "total_annualised_cost", op=1000.0, annualized=500.0
+            ),
+            _per_period_design(
+                "peak", "total_annualised_cost", op=3000.0, annualized=800.0
+            ),
+        ],
+        [3.0, 1.0],
+    )
+
+    assert output.targets[0].hpr_weighted_objective == pytest.approx(2300.0)
+
+
+def test_per_period_designs_report_a_year_payback():
+    # Each period's saving is its capital over its payback: 6000 / 3 = 2000
+    # and 8000 / 2 = 4000 $/y, 2500 over the year at weights 3 and 1. The
+    # peak machine's 8000 $ over that saving pays back in 3.2 years.
+    output = weighted_average_output(
+        [
+            _per_period_design("base", "payback", capital=6000.0, obj=3.0),
+            _per_period_design("peak", "payback", capital=8000.0, obj=2.0),
+        ],
+        [3.0, 1.0],
+    )
+
+    assert output.targets[0].hpr_weighted_objective == pytest.approx(3.2)
+
+
+@pytest.mark.parametrize("objective", ["least_work", "operating_cost"])
+def test_per_period_designs_report_a_year_per_kw_objective(objective):
+    # 0.3 kW/kW on 100 kW and 0.5 on 300 kW at weights 3 and 1: the year's
+    # 90 + 150 kW over its 300 + 300 kW is 0.4, not the mean ratio's 0.35.
+    output = weighted_average_output(
+        [
+            _per_period_design("base", objective, obj=0.3, load=100.0),
+            _per_period_design("peak", objective, obj=0.5, load=300.0),
+        ],
+        [3.0, 1.0],
+    )
+
+    assert output.targets[0].hpr_weighted_objective == pytest.approx(0.4)
 
 
 def test_machine_peaks_keep_the_configured_cost_units():

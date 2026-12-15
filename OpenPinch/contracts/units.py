@@ -63,6 +63,7 @@ INPUT_UNIT_RULES: dict[str, InputUnitRule] = {
         unit_groups=("heat_transfer_coefficient",),
     ),
     "price": InputUnitRule("$/MWh", unit_groups=("price", "utility_price")),
+    "emission_factor": InputUnitRule("kg/kWh", unit_groups=("emission_factor",)),
 }
 
 OUTPUT_UNIT_RULES: dict[str, OutputUnitRule] = {
@@ -195,6 +196,11 @@ OUTPUT_UNIT_RULES: dict[str, OutputUnitRule] = {
         unit_groups=("capital_cost", "currency"),
     ),
     "orc_annualized_capital_cost": OutputUnitRule(
+        "$/y",
+        "$/y",
+        unit_groups=("annual_cost", "currency"),
+    ),
+    "power_value_change": OutputUnitRule(
         "$/y",
         "$/y",
         unit_groups=("annual_cost", "currency"),

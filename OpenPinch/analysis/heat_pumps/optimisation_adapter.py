@@ -51,6 +51,7 @@ from .common.bundles import (
     HeatPumpTargetOutputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
+    fixes_heating_load,
 )
 from .common.capital import installed_capital, installed_machine
 from .common.streams import get_ambient_air_stream
@@ -341,6 +342,9 @@ def reported_objective(
     cost). The penalty itself stays in ``feasibility_penalty``.
     """
     penalty = float(getattr(result, "feasibility_penalty", 0.0) or 0.0)
+    if getattr(args, "objective", "auto") in ("total_annualised_cost", "payback"):
+        # The objective and its penalty are in the same units ($/y, years).
+        return result.with_updates(obj=float(result.obj) - max(penalty, 0.0))
     duty = float(getattr(args, "Q_hpr_target", 0.0) or 0.0)
     if penalty <= 0.0 or duty <= 0.0:
         return result
@@ -362,23 +366,70 @@ def reject_penalised_design(
         return result
     if _has_air_on_both_sides(result, args):
         return HPRBackendResult.failure(reason=AIR_ON_BOTH_SIDES_REASON)
+    over_budget = _over_capital_budget(result, args)
+    if over_budget:
+        return HPRBackendResult.failure(reason=over_budget)
     if "Carnot" in str(args.hpr_type):
         if _lifts_past_the_maximum(result):
             return HPRBackendResult.failure(reason=CARNOT_LIFT_REASON)
+        if (
+            fixes_heating_load(args)
+            and getattr(args, "is_heat_pumping", True)
+            and _served_heating(result, args)
+            < float(args.Q_hpr_target) * (1.0 - PENALTY_TOLERANCE)
+        ):
+            # A Carnot design keeps its other penalties, but one short of a
+            # fixed load is no target (Codex review of #762).
+            return _short_of_fixed_load(result, args)
         return _reject_idle_carnot_design(result, args)
     allowed = PENALTY_TOLERANCE * abs(float(result.obj))
-    if float(result.feasibility_penalty) <= allowed:
+    penalty = float(result.feasibility_penalty)
+    if getattr(args, "objective", "auto") in ("operating_cost", "least_work"):
+        # The Carnot objective is a ratio over the targeted duty and its
+        # penalty is in power, as reported_objective takes it: divided by
+        # the duty itself, as calc_hpr_obj divides.
+        duty = abs(float(args.Q_hpr_target))
+        if duty > 0.0:
+            penalty /= duty
+    if penalty <= allowed:
         return result
     if not getattr(args, "is_heat_pumping", True):
         return HPRBackendResult.failure(reason=INFEASIBLE_REFRIGERATION_REASON)
-    reason = INFEASIBLE_HEAT_PUMP_REASON
-    if getattr(args, "enforce_heating_duty", False):
-        served = float(np.sum(result.Q_heat)) if result.Q_heat is not None else 0.0
-        reason += (
-            f" It serves {served:.4g} of the {float(args.Q_hpr_target):.4g} kW "
-            "heating duty it must meet."
-        )
-    return HPRBackendResult.failure(reason=reason)
+    if fixes_heating_load(args):
+        return _short_of_fixed_load(result, args)
+    return HPRBackendResult.failure(reason=INFEASIBLE_HEAT_PUMP_REASON)
+
+
+def _over_capital_budget(result: HPRBackendResult, args: HeatPumpTargetInputs) -> str:
+    """Why a design is over ``HPR_CAPITAL_BUDGET``, or ``""`` within it (to
+    the penalty's tolerance) or with no budget."""
+    budget = getattr(args, "capital_budget", None)
+    capital = result.hpr_capital_cost
+    if budget is None or capital is None:
+        return ""
+    installed = float(capital.to("$").value)
+    if installed <= float(budget) * (1.0 + PENALTY_TOLERANCE):
+        return ""
+    return (
+        f"{INFEASIBLE_HEAT_PUMP_REASON} It has {installed:.4g} $ of installed "
+        f"capital, over the {float(budget):.4g} $ HPR_CAPITAL_BUDGET."
+    )
+
+
+def _short_of_fixed_load(
+    result: HPRBackendResult, args: HeatPumpTargetInputs
+) -> HPRBackendResult:
+    """The failure of a heat pump design short of its fixed heating load,
+    saying how much of it the design serves."""
+    served = _served_heating(result, args)
+    reason = (
+        f"{INFEASIBLE_HEAT_PUMP_REASON} It serves {served:.4g} of the "
+        f"{float(args.Q_hpr_target):.4g} kW heating duty it must meet."
+    )
+    # Kept for the search's failure message (_enforced_duty_shortfall).
+    return HPRBackendResult.failure(reason=reason).with_updates(
+        Q_ext_heat=result.Q_ext_heat
+    )
 
 
 CARNOT_LIFT_REASON = (
@@ -578,7 +629,14 @@ def no_design_message(
     head = f"{scope} and refrigeration targeting ({args.hpr_type})"
     stage = args.period_cases[0].args if multiperiod and args.period_cases else args
     if not _is_no_beneficial_heat_pump(failures):
-        return f"{head} failed to return an optimal result." + _no_air_hint(stage)
+        # A shared design's rejection may come from any period, and ``stage``
+        # is the first one's: each rejection states its own shortfall.
+        shortfall = "" if multiperiod else _enforced_duty_shortfall(stage, failures)
+        return (
+            f"{head} failed to return an optimal result."
+            + shortfall
+            + _no_air_hint(stage)
+        )
     kind = "heat pump" if getattr(stage, "is_heat_pumping", True) else "refrigeration"
     message = (
         f"{head} found no {kind} design that improves on the baseline without one."
@@ -595,6 +653,46 @@ def no_design_message(
             f" (for example: {reason}); the fluid may not suit this lift."
         )
     return message
+
+
+def _served_heating(result: HPRBackendResult, args) -> float:
+    """The targeted heating a design serves: the duty less the hot utility
+    it leaves beyond the heating allowance (what the penalty charges)."""
+    target = float(args.Q_hpr_target)
+    allowance = float(getattr(args, "heating_allowance", None) or 0.0)
+    unserved = max(float(result.Q_ext_heat) - allowance, 0.0)
+    return min(max(target - unserved, 0.0), target)
+
+
+def _enforced_duty_shortfall(
+    stage, failures: Sequence[tuple[int, HPRBackendResult]]
+) -> str:
+    """The most heating any design served, when the load was fixed and
+    designs fell short of it (their rejections keep ``Q_ext_heat``)."""
+    if not fixes_heating_load(stage):
+        return ""
+    served = [
+        _served_heating(result, stage)
+        for _index, result in failures
+        if str(result.failure_reason or "").startswith(INFEASIBLE_HEAT_PUMP_REASON)
+    ]
+    if not served:
+        return ""
+    # What fixed the load: the objective, or the enforce key.
+    rule = (
+        "HPR_OBJECTIVE 'least_work'"
+        if getattr(stage, "objective", "auto") == "least_work"
+        else "HPR_ENFORCE_HEATING_DUTY"
+    )
+    if max(served) >= float(stage.Q_hpr_target) * (1.0 - PENALTY_TOLERANCE):
+        return (
+            f" Designs that serve the whole heating duty {rule} requires carry "
+            "another feasibility penalty, such as a stage outside its limits."
+        )
+    return (
+        f" No design serves the whole heating duty {rule} requires: the most "
+        f"served is {max(served):.4g} of {float(stage.Q_hpr_target):.4g} kW."
+    )
 
 
 def _no_air_hint(stage) -> str:
@@ -1195,9 +1293,20 @@ def translate_hpr_result(
     )
 
 
-def translate_hpr_output(result: HPRBackendResult) -> HeatPumpTargetOutputs:
-    """Validate one internal backend result as the caller-facing HPR contract."""
-    output = HeatPumpTargetOutputs.model_validate(result.to_output_fields())
+def translate_hpr_output(
+    result: HPRBackendResult,
+    *,
+    objective: tuple[str, str] | None = None,
+) -> HeatPumpTargetOutputs:
+    """Validate one internal backend result as the caller-facing HPR contract.
+
+    ``objective`` is the name of the objective that ranked the design and the
+    unit of its ``obj``, as ``objective_label`` gives them.
+    """
+    fields = result.to_output_fields()
+    if objective is not None:
+        fields["objective"], fields["objective_unit"] = objective
+    output = HeatPumpTargetOutputs.model_validate(fields)
     _validate_hpr_public_value(output, active=set())
     try:
         output = deepcopy(output)
@@ -1267,13 +1376,20 @@ def aggregate_hpr_period_results(
     weights: Sequence[float] | np.ndarray,
     *,
     idle_weight: float = 0.0,
+    duties: Sequence[float] | np.ndarray | None = None,
 ) -> tuple[HPRBackendResult, float]:
     """Apply HPR-specific weighted-operation and peak-capital policies.
 
     ``idle_weight`` is the schedule share of periods with no HPR load, which
     have no result: no machine runs there, so they add no operation (duties,
-    work, operating cost, penalty) but dilute the loaded periods' share of it.
+    work, operating cost, emissions, penalty) but dilute the loaded periods'
+    share of it. The utilities such a period draws are the zone's, in its
+    targets' ``utility_emissions``.
     Ratios such as the COP and the peak capital do not change.
+
+    ``duties`` are the periods' targeted duties. A per-kW objective (one
+    without a cost breakdown, such as Carnot's) is then the year's cost over
+    the year's targeted duty, not an average of each period's ratio.
     """
     ordered = list(period_outputs.values())
     if not ordered:
@@ -1314,6 +1430,7 @@ def aggregate_hpr_period_results(
         "Q_heat",
         "Q_cool",
         "hpr_operating_cost",
+        "hpr_emissions",
     ):
         weighted = _aggregate_result_field(
             ordered,
@@ -1386,7 +1503,7 @@ def aggregate_hpr_period_results(
         updates["effective_topology"] = topology
 
     shared_objective = _shared_candidate_objective(
-        ordered, weights_array, loaded_share=loaded_share
+        ordered, weights_array, loaded_share=loaded_share, duties=duties
     )
     updates["obj"] = shared_objective
     return ordered[0].with_updates(**updates), shared_objective
@@ -1621,12 +1738,19 @@ def _shared_candidate_objective(
     weights: np.ndarray,
     *,
     loaded_share: float = 1.0,
+    duties: Sequence[float] | np.ndarray | None = None,
 ) -> float:
     has_cost_breakdown = any(
         result.hpr_operating_cost is not None
         or result.hpr_annualized_capital_cost is not None
         for result in results
     )
+    if not has_cost_breakdown and duties is not None:
+        # Each period's cost is its per-kW ratio times its duty; the loaded
+        # share scales the year's cost and duty alike, so it cancels.
+        duty = np.asarray(duties, dtype=float) * weights
+        objectives = np.asarray([float(result.obj) for result in results])
+        return float(np.sum(objectives * duty) / np.sum(duty))
     if not has_cost_breakdown:
         fallback = _aggregate_result_field(
             results,

@@ -4,6 +4,7 @@ from typing import Tuple
 
 import numpy as np
 
+from ....analysis.economics import effective_electricity_price, effective_price
 from ....analysis.graphs.composite import clean_composite_curve
 from ....analysis.numerics import delta_vals, linear_interpolation
 from ....contracts.hpr import HPRSearchBudget
@@ -52,6 +53,7 @@ def construct_HPRTargetInputs(
     search_budget: HPRSearchBudget | None = None,
     background_is_utility: bool = False,
     heat_price: float | None = None,
+    heat_emission_factor: float = 0.0,
 ) -> HeatPumpTargetInputs:
     """Prepare normalised background cascades and solver arguments for HPR targeting."""
     T_vals, H_hot, H_cold = T_vals.copy(), H_hot.copy(), H_cold.copy()
@@ -101,6 +103,7 @@ def construct_HPRTargetInputs(
         debug=debug,
         period_idx=period_idx,
         simulation_backend=normalize_hpr_simulation_backend(simulation_backend),
+        heat_emission_factor=float(heat_emission_factor),
         **_configured_fields(
             config, T_min=float(np.min(T_vals)), heat_price=heat_price
         ),
@@ -155,6 +158,8 @@ def _configured_fields(
         min_stage_lift=hpr.min_stage_lift,
         max_carnot_lift=hpr.max_carnot_lift,
         enforce_heating_duty=hpr.enforce_heating_duty,
+        objective=hpr.objective,
+        capital_budget=hpr.capital_budget,
         turndown_duty=hpr.turndown_duty,
         turndown_pressure_ratio=hpr.turndown_pressure_ratio,
         size_search_evaluations=hpr.size_search_evaluations,
@@ -175,14 +180,22 @@ def _configured_fields(
         allow_integrated_expander=hpr.integrated_expander_enabled,
         initialise_simulated_cycle=hpr.initialise_simulated_cycle,
         heat_to_power_ratio=heat_to_power_ratio(costing, heat_price),
-        cooling_water_to_power_ratio=costing.hpr_price_ratio_cooling_water_to_ele,
-        refrigeration_to_power_ratio=default_refrigeration_to_power_ratio(
-            T_min=T_min,
-            costing=costing,
+        cooling_water_to_power_ratio=_with_carbon(
+            costing.hpr_price_ratio_cooling_water_to_ele,
+            costing.hpr_cooling_water_emission_factor,
+            costing,
+        ),
+        refrigeration_to_power_ratio=_with_carbon(
+            default_refrigeration_to_power_ratio(T_min=T_min, costing=costing),
+            costing.hpr_refrigeration_emission_factor,
+            costing,
         ),
         T_cooling_water=costing.hpr_cooling_water_temperature,
         dt_cooling_water=costing.hpr_cooling_water_dt_min,
-        ele_price=costing.hpr_ele_price,
+        ele_price=effective_electricity_price(costing),
+        ele_emission_factor=costing.ele_emission_factor,
+        cooling_water_emission_factor=costing.hpr_cooling_water_emission_factor,
+        refrigeration_emission_factor=costing.hpr_refrigeration_emission_factor,
         annual_op_time=costing.annual_op_time,
         discount_rate=costing.discount_rate,
         serv_life=costing.service_life,
@@ -220,14 +233,64 @@ def machine_inputs(
     )
 
 
+# Cycle families with no components, whose "auto" objective is the operating
+# cost; their capital is priced on motor and area only when it counts.
+_UNPRICED_CYCLES = frozenset(
+    {
+        HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        HeatPumpAndRefrigerationCycle.ParallelCarnot.value,
+    }
+)
+
+
+# The unit of each objective's reported value: the operating cost is in
+# power-equivalent kW per kW of the target, the total annualised cost in $/y.
+_OBJECTIVE_UNITS = {
+    "operating_cost": "kW/kW",
+    "total_annualised_cost": "$/y",
+    "least_work": "kW/kW",
+    "payback": "y",
+}
+
+
+def objective_label(args: HeatPumpTargetInputs) -> tuple[str, str]:
+    """The objective that ranks ``args``' designs, "auto" resolved to the
+    cycle family's own, and the unit of its reported value."""
+    objective = getattr(args, "objective", "auto")
+    if objective == "auto":
+        objective = (
+            "operating_cost"
+            if args.hpr_type in _UNPRICED_CYCLES
+            else "total_annualised_cost"
+        )
+    return objective, _OBJECTIVE_UNITS[objective]
+
+
+def _with_carbon(ratio: float, emission_factor: float, costing) -> float:
+    """A price ratio to electricity with both prices' carbon priced in: the
+    utility's effective price (``ratio`` times the electricity price, plus
+    its carbon) over electricity's effective price. With no carbon price
+    (or no electricity price) the ratio is as given."""
+    electricity = effective_electricity_price(costing)
+    if float(costing.carbon_price) == 0.0 or electricity <= 0.0:
+        return ratio
+    price = effective_price(
+        float(ratio) * float(costing.hpr_ele_price),
+        emission_factor,
+        costing.carbon_price,
+    )
+    return price / electricity
+
+
 def heat_to_power_ratio(costing, heat_price: float | None) -> float:
     """The price of the heat a heat pump displaces, over electricity's:
     ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE`` when set, else ``heat_price``
-    ($/MWh, the zone's drawn hot utility price) over the electricity price,
-    else 1 (no price to draw, or electricity free)."""
+    ($/MWh, the zone's drawn hot utility price, its carbon priced in) over
+    the electricity price with its carbon, else 1 (no price to draw, or
+    electricity free)."""
     if costing.hpr_price_ratio_heat_to_ele is not None:
         return float(costing.hpr_price_ratio_heat_to_ele)
-    electricity = float(costing.hpr_ele_price)
+    electricity = effective_electricity_price(costing)
     if heat_price is None or electricity <= 0.0:
         return 1.0
     return max(float(heat_price), 0.0) / electricity

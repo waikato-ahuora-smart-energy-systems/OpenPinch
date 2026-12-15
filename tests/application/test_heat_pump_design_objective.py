@@ -1,0 +1,349 @@
+"""A design's heat pump networks are ranked on HPR_OBJECTIVE.
+
+Decision 3 of 2026-12-15 and Q2 of the adoption work plan: total annual
+cost ranks on the network's total annual cost; "operating_cost" on the
+network's operating cost over the heat pump's duty; "least_work" on its
+work over its duty; "payback" on its record capital over the network's
+annual saving against the network without a heat pump.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from OpenPinch.application.workflows.heat_pump_design import network_objective
+from OpenPinch.domain.heat_exchanger_network import (
+    HeatExchangerNetwork,
+    NetworkHeatPump,
+)
+
+
+def _record(**fields) -> NetworkHeatPump:
+    return NetworkHeatPump(
+        machine="HP",
+        cycle="vapour_compression",
+        condenser_duty=500.0,
+        evaporator_duty=350.0,
+        work=150.0,
+        cop=500.0 / 150.0,
+        electricity_cost=120_000.0,
+        capital_cost=400_000.0,
+        annual_capital_cost=40_000.0,
+    ).model_copy(update=fields)
+
+
+def test_payback_is_the_machines_capital_over_the_networks_saving():
+    # The network runs at 300,000 $/y against 400,000 without a heat pump:
+    # 400,000 $ of machine pays back in 4 years.
+    network = HeatExchangerNetwork(utility_cost=300_000.0, total_annual_cost=500_000.0)
+
+    value = network_objective(
+        "payback", network, _record(), baseline_operating=400_000.0
+    )
+
+    assert value == pytest.approx(4.0)
+
+
+@pytest.mark.parametrize(("refrigeration", "duty"), [(False, 500.0), (True, 350.0)])
+def test_operating_cost_is_the_networks_over_the_heat_pumps_duty(refrigeration, duty):
+    # A heat pump's duty is its condenser's; a refrigerator's, its
+    # evaporator's.
+    network = HeatExchangerNetwork(utility_cost=300_000.0, total_annual_cost=500_000.0)
+
+    value = network_objective(
+        "operating_cost",
+        network,
+        _record(),
+        baseline_operating=400_000.0,
+        refrigeration=refrigeration,
+    )
+
+    assert value == pytest.approx(300_000.0 / duty)
+
+
+def test_least_work_is_the_heat_pumps_work_over_its_duty():
+    network = HeatExchangerNetwork(utility_cost=300_000.0, total_annual_cost=500_000.0)
+
+    value = network_objective(
+        "least_work", network, _record(), baseline_operating=400_000.0
+    )
+
+    assert value == pytest.approx(150.0 / 500.0)
+
+
+def test_heat_pump_networks_rank_on_their_objective_ahead_of_plain_ones():
+    # Under "payback" a heat pump network ranks on its payback, a site
+    # network's site cost notwithstanding; the networks without a heat pump
+    # rank after every heat pump network that saves (row 3, asked
+    # 2026-12-15), among themselves on their cost.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
+        outcome_ranking_key,
+    )
+
+    def outcome(task_id, **metrics):
+        network = HeatExchangerNetwork(
+            total_annual_cost=metrics.pop("cost"), summary_metrics=metrics
+        )
+        return SimpleNamespace(
+            network=network,
+            objective_value=network.total_annual_cost,
+            task=SimpleNamespace(task_id=task_id),
+        )
+
+    outcomes = [
+        outcome("plain-dear", cost=200_000.0, ranked_after_heat_pumps=True),
+        outcome("plain-cheap", cost=100_000.0, ranked_after_heat_pumps=True),
+        outcome(
+            "pump-slow",
+            cost=300_000.0,
+            heat_pump_objective=6.0,
+            site_total_annual_cost=250_000.0,
+        ),
+        outcome("pump-fast", cost=500_000.0, heat_pump_objective=4.0),
+    ]
+
+    ranked = sorted(outcomes, key=outcome_ranking_key)
+
+    assert [o.task.task_id for o in ranked] == [
+        "pump-fast",
+        "pump-slow",
+        "plain-cheap",
+        "plain-dear",
+    ]
+
+
+def _outcome(task_id, *, utility, total):
+    import dataclasses
+    from types import SimpleNamespace
+
+    @dataclasses.dataclass
+    class Outcome:
+        network: HeatExchangerNetwork
+        task: SimpleNamespace
+        objective_value: float | None = None
+        status: str = "success"
+
+        def model_copy(self, update):
+            return dataclasses.replace(self, **update)
+
+    network = HeatExchangerNetwork(utility_cost=utility, total_annual_cost=total)
+    return Outcome(
+        network=network, task=SimpleNamespace(task_id=task_id), objective_value=total
+    )
+
+
+def _ranked_view(monkeypatch, objective, runs, plain_total=450_000.0, **kwargs):
+    """The view of a design without a heat pump (400,000 $/y to run, at a
+    total of ``plain_total``) and ``runs``' heat pump networks, each a
+    (record, utility, total) before its machine, ranked on ``objective``;
+    with ranking and selection by the real ranking key."""
+    from types import SimpleNamespace
+
+    import OpenPinch.analysis.heat_exchanger_networks.results.selection as selection
+    import OpenPinch.application.workflows.heat_pump_design as design
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
+        outcome_ranking_key,
+    )
+
+    def ranked(result, n=None):
+        return tuple(sorted(result.ranked_networks, key=outcome_ranking_key))
+
+    def select(result, solution_rank=1):
+        result.network = ranked(result)[0].network
+        return result
+
+    monkeypatch.setattr(selection, "ranked_networks", ranked)
+    monkeypatch.setattr(selection, "select_network", select)
+    monkeypatch.setattr(design, "capped_heat_pump_streams", lambda case: set())
+    plain = SimpleNamespace(
+        result=SimpleNamespace(
+            ranked_networks=(_outcome("plain", utility=400_000.0, total=plain_total),)
+        )
+    )
+    pairs = [
+        (
+            SimpleNamespace(case=None, record=record),
+            SimpleNamespace(
+                result=SimpleNamespace(
+                    ranked_networks=(
+                        _outcome(f"pump-{index}", utility=utility, total=total),
+                    )
+                )
+            ),
+        )
+        for index, (record, utility, total) in enumerate(runs)
+    ]
+    return design.heat_pump_design_view(
+        None, plain, pairs, objective=objective, **kwargs
+    ).result
+
+
+def test_a_design_selects_the_heat_pump_network_that_pays_back_soonest(monkeypatch):
+    # Each machine draws 120,000 $/y of electricity. The first runs its
+    # network at 270,000 $/y for 400,000 $ of machine (3.1 years, 560,000
+    # $/y in all); the second at 220,000 for 900,000 $ (5 years, 460,000 in
+    # all). Ranked on total annual cost the design took the second.
+    cheap = _record(capital_cost=400_000.0, annual_capital_cost=40_000.0)
+    dear = _record(capital_cost=900_000.0, annual_capital_cost=90_000.0)
+
+    result = _ranked_view(
+        monkeypatch,
+        "payback",
+        [(cheap, 150_000.0, 400_000.0), (dear, 100_000.0, 250_000.0)],
+    )
+
+    assert result.network.heat_pumps == (cheap,)
+
+
+@pytest.mark.parametrize(
+    ("objective", "unit"),
+    [("payback", "y"), ("operating_cost", "$/(kW y)"), ("least_work", "kW/kW")],
+)
+def test_a_ranked_heat_pump_network_names_its_objective_and_unit(
+    monkeypatch, objective, unit
+):
+    result = _ranked_view(monkeypatch, objective, [(_record(), 150_000.0, 400_000.0)])
+
+    metrics = result.network.summary_metrics
+    assert (
+        metrics["heat_pump_objective_name"],
+        metrics["heat_pump_objective_unit"],
+    ) == (
+        objective,
+        unit,
+    )
+
+
+def test_a_refrigerators_networks_rank_on_its_evaporator_duty(monkeypatch):
+    # 270,000 $/y to run over the refrigerator's 350 kW of evaporator duty.
+    result = _ranked_view(
+        monkeypatch,
+        "operating_cost",
+        [(_record(), 150_000.0, 400_000.0)],
+        refrigeration=True,
+    )
+
+    assert result.network.summary_metrics["heat_pump_objective"] == pytest.approx(
+        270_000.0 / 350.0
+    )
+
+
+def _view_asked(monkeypatch, heat_pump, config_options=None, multipliers=None):
+    """The keyword arguments a design with ``heat_pump`` hands its view, on
+    a problem whose stored configuration takes ``config_options``, at
+    ``multipliers`` (none, so no heat pump network is designed)."""
+    from types import SimpleNamespace
+
+    import OpenPinch.application.workflows.heat_pump_design as design
+    from OpenPinch.domain.configuration import Configuration
+
+    asked = {}
+    monkeypatch.setattr(design, "_require_heat_pump_stream_support", lambda p: None)
+    monkeypatch.setattr(
+        design,
+        "heat_pump_design_view",
+        lambda problem, plain, runs, **kwargs: asked.update(kwargs),
+    )
+    config = Configuration(options=config_options or {})
+    problem = SimpleNamespace(
+        design=SimpleNamespace(heat_exchanger_network=lambda **_kwargs: None),
+        _require_prepared_root_zone=lambda: SimpleNamespace(config=config),
+    )
+    design.design_with_heat_pump(
+        problem,
+        heat_pump,
+        cost_per_kw=200.0,
+        multipliers=multipliers or [],
+        arguments={},
+    )
+    return asked
+
+
+def test_a_design_ranks_on_the_objective_and_budget_its_heat_pump_asks(monkeypatch):
+    asked = _view_asked(
+        monkeypatch,
+        {
+            "duty": "refrigeration",
+            "options": {"HPR_OBJECTIVE": "payback", "HPR_CAPITAL_BUDGET": 1e5},
+        },
+    )
+
+    assert (asked["objective"], asked["capital_budget"], asked["refrigeration"]) == (
+        "payback",
+        1e5,
+        True,
+    )
+
+
+def test_a_design_frees_each_heat_pump_within_the_budget_it_asks(monkeypatch):
+    # The free heat pump grows the machine no further than HPR_CAPITAL_BUDGET
+    # (adoption row 4): the design hands it the budget its heat pump asks.
+    import OpenPinch.application.workflows.heat_pump_design as design
+
+    budgets = []
+
+    def freed(run, view, *, arguments, capital_budget=None):
+        budgets.append(capital_budget)
+        return run, view
+
+    monkeypatch.setattr(design, "heat_pump_design_case", lambda *a, **k: object())
+    monkeypatch.setattr(design, "_design_or_trimmed", lambda d, run, m: (run, None))
+    monkeypatch.setattr(design, "_freed", freed)
+    monkeypatch.setattr(design, "_scaled", lambda problem, multiplier: problem)
+    monkeypatch.setattr(design, "_load_fractions", lambda *a, **k: [0.5])
+    _view_asked(
+        monkeypatch,
+        {"options": {"HPR_CAPITAL_BUDGET": 2e5}},
+        multipliers=[1.0],
+    )
+
+    assert budgets == [2e5]
+
+
+def test_a_network_without_a_heat_pump_ranks_after_one_that_saves(monkeypatch):
+    # A site network's total can be negative where steam credits exceed
+    # purchases; its cost is not a work ratio, so it must not outrank the
+    # heat pump network that saves on least work (row 3, asked 2026-12-15).
+    machine = _record()
+
+    result = _ranked_view(
+        monkeypatch,
+        "least_work",
+        [(machine, 150_000.0, 400_000.0)],
+        plain_total=-10_000.0,
+    )
+
+    assert result.network.heat_pumps == (machine,)
+
+
+def test_a_heat_pump_network_that_saves_nothing_is_left_out(monkeypatch):
+    # 300,000 $/y of utilities plus 120,000 of electricity against 400,000
+    # without a heat pump: it saves nothing to run, so it does not compete,
+    # and the network without one is designed (row 3, asked 2026-12-15).
+    with pytest.warns(UserWarning, match="save"):
+        result = _ranked_view(
+            monkeypatch, "least_work", [(_record(), 300_000.0, 500_000.0)]
+        )
+
+    assert result.network.heat_pumps == ()
+    assert len(result.ranked_networks) == 1
+
+
+def test_a_heat_pump_over_the_capital_budget_is_not_designed(monkeypatch):
+    # Under any objective, total annual cost included: the 900,000 $ machine
+    # gives the cheapest network (310,000 $/y in all against 360,000, and
+    # 450,000 without a heat pump) but is over a 500,000 $ budget.
+    cheap = _record(capital_cost=400_000.0, annual_capital_cost=40_000.0)
+    dear = _record(capital_cost=900_000.0, annual_capital_cost=90_000.0)
+
+    with pytest.warns(UserWarning, match=r"900,000.*500,000"):
+        result = _ranked_view(
+            monkeypatch,
+            "auto",
+            [(cheap, 150_000.0, 200_000.0), (dear, 100_000.0, 100_000.0)],
+            capital_budget=500_000.0,
+        )
+
+    assert result.network.heat_pumps == (cheap,)
