@@ -161,7 +161,20 @@ class HeatExchangerNetworkDesignView:
             HeatExchangerKind.COLD_UTILITY: "sink_stream",
         }
         kg_per_hour = 0.0
-        for exchanger in network.exchangers:
+        balance = self._balance_of(network)
+        if balance is not None:
+            # A site network emits for what it buys into each level, net of
+            # steam it raises and reuses or lets down: the basis it is
+            # costed on (``site/levels.py:priced_by_site_balance``).
+            for row in balance.balances:
+                period = (
+                    periods[row.period_idx] if row.period_idx < len(periods) else None
+                )
+                factors = self._emission_factors.get(f"Hot Utility.{row.level}", ())
+                n = min(row.period_idx, len(factors) - 1)
+                factor = factors[n] if factors else 0.0
+                kg_per_hour += share.get(period, 1.0) * factor * row.imported
+        for exchanger in network.exchangers if balance is None else ():
             end = utility_ends.get(exchanger.kind)
             if end is None:
                 continue
@@ -281,15 +294,18 @@ class HeatExchangerNetworkDesignView:
         return self._total_duty(HeatExchangerKind.COLD_UTILITY)
 
     def _site_balance(self):
-        """The selected network's site utility balance, or None.
+        """The selected network's site utility balance, or None."""
+        return self._balance_of(self.selected_network)
+
+    @staticmethod
+    def _balance_of(network):
+        """``network``'s site utility balance, or None.
 
         A network reloaded from JSON holds it as a dict.
         """
         from ....contracts.synthesis.site import UtilitySystemBalance
 
-        balance = (self.selected_network.source_metadata or {}).get(
-            "site_utility_balance"
-        )
+        balance = (network.source_metadata or {}).get("site_utility_balance")
         if balance is None or isinstance(balance, UtilitySystemBalance):
             return balance
         return UtilitySystemBalance.model_validate(balance)
