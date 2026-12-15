@@ -93,3 +93,22 @@ def test_a_site_networks_emissions_count_only_its_net_import():
     )
 
     assert view.utility_emissions().value == pytest.approx(10.0)
+
+
+def test_a_site_networks_dump_emits_at_its_cold_utilitys_factor():
+    # LPS raises 100 kW and uses 30: the 70 kW surplus is dumped to the
+    # LPS cold utility, at 0.1 kg/kWh over 1000 h: 7 t/y.
+    balance = UtilitySystemBalance(
+        balances=(_row("LPS", use=30.0, generation=100.0, dump=70.0),),
+        period_costs=(0.0,),
+        operating_cost=0.0,
+        hot_utility=(0.0,),
+        cold_utility=(70.0,),
+    )
+    view = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=_site_network(balance), ranked_networks=()),
+        emission_factors=_FACTORS,
+        annual_op_time=1000.0,
+    )
+
+    assert view.utility_emissions().value == pytest.approx(7.0)

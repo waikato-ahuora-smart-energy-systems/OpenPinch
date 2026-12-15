@@ -163,17 +163,21 @@ class HeatExchangerNetworkDesignView:
         kg_per_hour = 0.0
         balance = self._balance_of(network)
         if balance is not None:
-            # A site network emits for what it buys into each level, net of
-            # steam it raises and reuses or lets down: the basis it is
-            # costed on (``site/levels.py:priced_by_site_balance``).
+            # A site network emits for what it buys into each level and
+            # dumps from it, net of steam it raises and reuses or lets down:
+            # the basis it is costed on (``site/levels.py:priced_by_site_balance``).
             for row in balance.balances:
                 period = (
                     periods[row.period_idx] if row.period_idx < len(periods) else None
                 )
-                factors = self._emission_factors.get(f"Hot Utility.{row.level}", ())
-                n = min(row.period_idx, len(factors) - 1)
-                factor = factors[n] if factors else 0.0
-                kg_per_hour += share.get(period, 1.0) * factor * row.imported
+                for prefix, flow in (
+                    ("Hot Utility.", row.imported),
+                    ("Cold Utility.", row.dump),
+                ):
+                    factors = self._emission_factors.get(prefix + row.level, ())
+                    n = min(row.period_idx, len(factors) - 1)
+                    factor = factors[n] if factors else 0.0
+                    kg_per_hour += share.get(period, 1.0) * factor * flow
         for exchanger in network.exchangers if balance is None else ():
             end = utility_ends.get(exchanger.kind)
             if end is None:
