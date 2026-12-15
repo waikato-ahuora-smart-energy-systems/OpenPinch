@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +85,7 @@ def export_heat_exchanger_network_synthesis_results(
                 design,
                 problem_id=design.problem_id or problem.project_name,
                 workspace_variant=workspace_variant or design.workspace_variant,
-                emissions=NetworkEmissions.of_zone(problem.master_zone),
+                emissions=_call_emissions(problem.master_zone, design),
             )
         ],
     )
@@ -118,6 +120,21 @@ def export_heat_exchanger_network_synthesis_results(
     )
     manifest_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
     return manifest
+
+
+def _call_emissions(zone, design) -> NetworkEmissions:
+    """``zone``'s network emission inputs at the design call's own costing,
+    read back from the design's provenance, so the run summary's emissions
+    agree with its costs and the design view (Codex review of #796)."""
+    provenance = getattr(design, "provenance", None)
+    if provenance is None:
+        return NetworkEmissions.of_zone(zone)
+    settings = json.loads(provenance.effective_settings_json)
+    config = deepcopy(zone.config)
+    config.update_values(
+        **{key: value for key, value in settings.items() if key.startswith("COSTING_")}
+    )
+    return NetworkEmissions.of_zone(zone, costing=config.costing)
 
 
 def _manifest_with_export_records(
