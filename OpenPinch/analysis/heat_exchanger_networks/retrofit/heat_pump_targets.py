@@ -280,8 +280,8 @@ def as_piped_heat_pump(
     With several periods the machine is designed once for the coolers and
     heaters of every period (``as_piped_period_profiles``), each period's
     load its own heaters', weighted by the period's share of the year; its
-    ``period_outputs`` hold each period's streams and work. The prices are
-    the first period's."""
+    ``period_outputs`` hold each period's streams and work. Each period is
+    priced at its own network prices (``_network_prices`` in that period)."""
 
     if approach is not None:
         # The retrofit holds every match to the approach in place of the
@@ -298,13 +298,17 @@ def as_piped_heat_pump(
                 period: float(problem.master_zone.weights[index])
                 for period, index in problem.period_ids.items()
             },
-            config=_target_config(
-                problem,
-                _network_prices(problem, network),
-                load_fraction,
-                cycle,
-                approach,
-            ),
+            # Each period sized at its own network prices (adoption row 7).
+            config={
+                period: _target_config(
+                    problem,
+                    _network_prices(problem, network, int(index)),
+                    load_fraction,
+                    cycle,
+                    approach,
+                )
+                for period, index in problem.period_ids.items()
+            },
             args=args,
         )
     profile = as_piped_profiles(problem, network, dt_cont_multiplier=dt_cont_multiplier)
@@ -338,18 +342,20 @@ _CYCLE_TYPES = {
 }
 
 
-def _network_prices(problem, network: HeatExchangerNetwork) -> dict:
+def _network_prices(problem, network: HeatExchangerNetwork, period: int = 0) -> dict:
     """Prices in $/kW/y as the retrofit's: each side at the utilities the
-    network's heaters (or coolers) use, duty-weighted, in the first period;
-    and the HPR electricity price."""
+    network's heaters (or coolers) use, duty-weighted, in ``period`` (an
+    index, the first by default); and the HPR electricity price."""
 
     config = problem.master_zone.config
     arrays = problem_to_solver_arrays(problem, 2.0 * config.thermal.dt_cont)
     price_scale, _capital = annual_cost_scales(config.costing)
     return {
-        "hot_utility_price": _utility_price(arrays, network, "hot"),
-        "cold_utility_price": _utility_price(arrays, network, "cold"),
-        "cold_emission_factor": _utility_factor(problem, arrays, network, "cold"),
+        "hot_utility_price": _utility_price(arrays, network, "hot", period),
+        "cold_utility_price": _utility_price(arrays, network, "cold", period),
+        "cold_emission_factor": _utility_factor(
+            problem, arrays, network, "cold", period
+        ),
         # Effective, as the arrays' utility prices are.
         "electricity_price": effective_electricity_price(config.costing) * price_scale,
     }
@@ -477,13 +483,15 @@ def _utility_index(arrays, exchanger, side: str):
     return index
 
 
-def _utility_shares(arrays, network: HeatExchangerNetwork, side: str) -> dict:
+def _utility_shares(
+    arrays, network: HeatExchangerNetwork, side: str, period: int = 0
+) -> dict:
     """Each utility's share of a side, by its index on the solver arrays'
-    axis: its heaters' (``"hot"``) or coolers' first-period duties; with
-    none in use, all of it the side's cheapest utility."""
+    axis: its heaters' (``"hot"``) or coolers' duties in ``period`` (an
+    index); with none in use, all of it the side's cheapest utility then."""
 
     hot = side == "hot"
-    costs = arrays.arrays["hu_cost_period" if hot else "cu_cost_period"][0]
+    costs = arrays.arrays["hu_cost_period" if hot else "cu_cost_period"][period]
     kind = HeatExchangerKind.HOT_UTILITY if hot else HeatExchangerKind.COLD_UTILITY
     duty: dict[int, float] = {}
     for exchanger in network.exchangers:
@@ -493,7 +501,7 @@ def _utility_shares(arrays, network: HeatExchangerNetwork, side: str) -> dict:
         if index is None:
             continue
         duty[index] = duty.get(index, 0.0) + max(
-            0.0, float(exchanger.period_states[0].duty)
+            0.0, float(exchanger.period_states[period].duty)
         )
     total = sum(duty.values())
     if total <= 0.0:
@@ -501,35 +509,43 @@ def _utility_shares(arrays, network: HeatExchangerNetwork, side: str) -> dict:
     return {u: q / total for u, q in duty.items()}
 
 
-def _utility_price(arrays, network: HeatExchangerNetwork, side: str) -> float:
-    """A side's utility price, $/kW/y: its utilities at their shares
-    (``_utility_shares``)."""
+def _utility_price(
+    arrays, network: HeatExchangerNetwork, side: str, period: int = 0
+) -> float:
+    """A side's utility price, $/kW/y, in ``period`` (an index): its
+    utilities at that period's prices and shares (``_utility_shares``)."""
 
-    costs = arrays.arrays["hu_cost_period" if side == "hot" else "cu_cost_period"][0]
-    shares = _utility_shares(arrays, network, side)
+    costs = arrays.arrays["hu_cost_period" if side == "hot" else "cu_cost_period"][
+        period
+    ]
+    shares = _utility_shares(arrays, network, side, period)
     return float(sum(float(costs[u]) * share for u, share in shares.items()))
 
 
-def _utility_factors(problem, arrays, side: str) -> list[float]:
+def _utility_factors(problem, arrays, side: str, period: int = 0) -> list[float]:
     """The emission factor (kg/kWh) of each of a side's utilities on the
-    solver arrays' axis, in the first period, as its price accounts it."""
+    solver arrays' axis, in ``period`` (an index), as its price accounts
+    it."""
 
     zone = problem.master_zone
     streams = dict(
         (zone.hot_utilities if side == "hot" else zone.cold_utilities).items()
     )
     return [
-        accounted_emission_factor(streams[key], 0)
+        accounted_emission_factor(streams[key], period)
         for key in arrays.utility_identities[f"{side}_utilities"]
     ]
 
 
-def _utility_factor(problem, arrays, network: HeatExchangerNetwork, side: str) -> float:
-    """A side's emission factor (kg/kWh): its utilities' at their shares
-    (``_utility_shares``), as ``_utility_price`` weights their prices."""
+def _utility_factor(
+    problem, arrays, network: HeatExchangerNetwork, side: str, period: int = 0
+) -> float:
+    """A side's emission factor (kg/kWh) in ``period`` (an index): its
+    utilities' then at their shares (``_utility_shares``), as
+    ``_utility_price`` weights their prices."""
 
-    factors = _utility_factors(problem, arrays, side)
-    shares = _utility_shares(arrays, network, side)
+    factors = _utility_factors(problem, arrays, side, period)
+    shares = _utility_shares(arrays, network, side, period)
     return float(sum(factors[u] * share for u, share in shares.items()))
 
 
