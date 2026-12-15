@@ -129,6 +129,55 @@ def test_each_period_of_a_design_case_is_priced_at_its_own_drawn_heat(monkeypatc
     assert ratios == pytest.approx([0.1, 1.0])
 
 
+def test_each_period_of_a_design_case_is_priced_at_the_designs_costing(monkeypatch):
+    # The design's own costing group has electricity at 200 $/MWh, the
+    # problem's stored one at 100: the periods' heat at 10 and 100 $/MWh is
+    # a ratio of the design's electricity, as the networks are ranked.
+    from copy import deepcopy
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.analysis.heat_pumps._multiperiod import preparation
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {
+        "PROBLEM_PERIOD_IDS": ["a", "b"],
+        "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+    }
+    for utility in source["utilities"]:
+        if utility["name"] == "HU":
+            utility["price"] = {"values": [10.0, 100.0], "unit": "$/MWh"}
+    problem = PinchProblem(source=source, project_name="periods")
+    config = deepcopy(problem._require_prepared_root_zone().config)
+    config.update_values(COSTING_HPR_ELE_PRICE=200.0)
+    ratios = []
+    original = preparation.construct_HPRTargetInputs
+
+    class _Prepared(Exception):
+        """Both periods are prepared: the search need not run."""
+
+    def recording(**kwargs):
+        inputs = original(**kwargs)
+        ratios.append(inputs.heat_to_power_ratio)
+        if len(ratios) == 2:
+            raise _Prepared
+        return inputs
+
+    monkeypatch.setattr(preparation, "construct_HPRTargetInputs", recording)
+
+    with pytest.raises(_Prepared):
+        heat_pump_design_case(
+            problem,
+            1.0,
+            load={"fraction": 1.0},
+            levels={"condensers": 1, "evaporators": 1},
+            search={"restarts": 0, "evaluations": 1},
+            costing=config.costing,
+        )
+
+    assert ratios == pytest.approx([0.05, 0.5])
+
+
 def test_a_designs_drawn_ratio_prices_carbon_on_both_sides():
     # Carbon at 100 $/t: HU at 30 $/MWh and 0.2 kg/kWh costs 50, and
     # electricity at 100 and 0.4 kg/kWh costs 140, so the ratio is 50/140.
