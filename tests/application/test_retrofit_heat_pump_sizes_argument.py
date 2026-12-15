@@ -11,6 +11,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
     EXISTING,
     levels_problem,
 )
+from tests.support.retrofit import empty_retrofit_result
 
 
 def test_design_retrofit_passes_the_sizes(monkeypatch):
@@ -22,7 +23,7 @@ def test_design_retrofit_passes_the_sizes(monkeypatch):
         # No solve: the Pyodide lane has no solver, and only the sizes
         # that reach the sweep matter here.
         calls.append(arguments.get("sizes"))
-        return object()
+        return empty_retrofit_result()
 
     monkeypatch.setattr(heat_pump_retrofit, "retrofit_with_heat_pump", retrofit)
     problem = levels_problem()

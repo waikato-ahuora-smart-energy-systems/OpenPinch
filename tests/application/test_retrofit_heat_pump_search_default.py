@@ -13,6 +13,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
     EXISTING,
     levels_problem,
 )
+from tests.support.retrofit import empty_retrofit_result
 
 
 def test_the_heat_pump_search_stops_at_2000_evaluations_unless_told(monkeypatch):
@@ -22,7 +23,7 @@ def test_the_heat_pump_search_stops_at_2000_evaluations_unless_told(monkeypatch)
 
     def streams(problem, existing, settings, **arguments):
         limits.append(arguments.get("limits"))
-        return object()
+        return empty_retrofit_result()
 
     monkeypatch.setattr(heat_pump_retrofit, "retrofit_with_heat_pump", streams)
     arguments = dict(heat_pump_cycle="carnot", heat_pump_cost=100.0)

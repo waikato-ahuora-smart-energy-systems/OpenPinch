@@ -42,7 +42,8 @@ def _designed(cost, *, site_cost=None):
     return SimpleNamespace(
         selected_network=SimpleNamespace(
             total_annual_cost=cost, summary_metrics=metrics
-        )
+        ),
+        _emissions=lambda network: 0.0,
     )
 
 
@@ -396,6 +397,26 @@ def test_the_cheapest_count_is_selected():
 
     assert site_levels.select_level_count(runs).count == 3
     assert [run.total_annual_cost for run in runs] == [120.0, 100.0, 110.0]
+
+
+def test_a_designed_counts_record_carries_its_emissions_beside_its_cost():
+    # Emissions sit beside cost in the sweep's records (adoption plan row 14).
+    view = _designed(100.0)
+    view._emissions = lambda network: 7.0 if network is view.selected_network else 0.0
+    (run,) = site_levels.run_level_counts(
+        _site(), (2,), design=lambda case: view, place=_fake_place()
+    )
+
+    assert run.row().get("utility_emissions") == 7.0
+
+
+def test_the_given_levels_record_carries_its_emissions_beside_its_cost():
+    view = _designed(100.0)
+    view._emissions = lambda network: 5.0 if network is view.selected_network else 0.0
+
+    run = site_levels.given_levels_run(lambda: view)
+
+    assert run.row().get("utility_emissions") == 5.0
 
 
 def test_counts_compare_on_the_site_cost_when_the_network_has_one():

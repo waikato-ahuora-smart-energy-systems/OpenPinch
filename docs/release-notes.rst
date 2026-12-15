@@ -312,6 +312,14 @@ Heat exchanger networks
   reports ``utility_emissions`` for its network and each ranking row. One
   calculation, ``NetworkEmissions`` in the HEN reporting package, now
   serves the design view, the export and the grid view.
+- A total site design's level records carry ``utility_emissions`` (t/y)
+  beside ``total_annual_cost``: each count of ``HENS_SITE_LEVEL_SWEEP``,
+  the given levels, and each baseline, tried, skipped and kept move of
+  ``HENS_SITE_LEVEL_MOVES``, all from the network the cost is taken from.
+- Each retrofit frontier design carries ``utility_emissions`` (t/y),
+  its network's at the call's operating hours and electricity factor, an
+  existing heat pump's work included, and ``frame()`` lists it beside
+  ``utility_cost``.
 
 0.11.1 (2026-12-13)
 -------------------

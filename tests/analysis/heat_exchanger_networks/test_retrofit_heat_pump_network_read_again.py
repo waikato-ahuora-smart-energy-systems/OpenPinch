@@ -72,3 +72,36 @@ def test_a_second_retrofit_reports_the_existing_heat_pumps_electricity():
     assert second.frontier[0].utility_cost == pytest.approx(
         first.selected.utility_cost, rel=1e-6
     )
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@pytest.mark.skipif(not solvers_available(), reason="needs ipopt")
+def test_a_second_retrofit_reports_the_existing_heat_pumps_emissions():
+    """As its electricity cost: the existing network's emissions count its
+    heat pump's work, as the first retrofit's did (adoption plan row 14)."""
+    options = {
+        "COSTING_HX_AREA_COEFF": 2500.0,
+        "COSTING_ELE_EMISSION_FACTOR": 0.4,
+    }
+    first = (problem := levels_problem()).design.retrofit(
+        designed_existing(problem),
+        max_modifications=1,
+        new_unit_cost=0.0,
+        heat_pump_cycle="carnot",
+        heat_pump_cost=0.0,
+        heat_pump_search={"maximum_evaluations": 200},
+        options=options,
+    )
+
+    second = levels_problem().design.retrofit(
+        first.selected.network.model_dump(mode="json"),
+        max_modifications=0,
+        options=options,
+    )
+
+    assert first.selected.network.heat_pumps
+    assert first.selected.utility_emissions
+    assert second.frontier[0].utility_emissions == pytest.approx(
+        first.selected.utility_emissions, rel=1e-6
+    )
