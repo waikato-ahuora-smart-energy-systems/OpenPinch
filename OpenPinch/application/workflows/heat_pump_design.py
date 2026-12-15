@@ -176,6 +176,12 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     in, as the target takes a ratio it is given. A ratio the
     call's ``options`` or the problem's own options name is kept, as is
     every ratio when electricity has no price.
+
+    Over more than one period the heat ratio is left unset: the multiperiod
+    target prices each period's heat at the hot utility drawn in it, and one
+    year-blended ratio would price every period alike. Its electricity price
+    and emission factor are then ``costing``'s, unless the call's
+    ``options`` name them.
     """
     costing = scaled.master_zone.config.costing if costing is None else costing
     # The ratios are taken as carbon included, so both sides carry it.
