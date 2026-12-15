@@ -346,6 +346,23 @@ def _emission_factor(utility: UtilitySchema, config: Configuration) -> float:
     return float(factor.value)
 
 
+def _refuse_a_credit_off_an_export(utility: Stream) -> None:
+    """Refuse a negative emission factor on ``utility`` unless its price is a
+    credit (negative) in every period: only an export, steam a neighbour
+    buys, earns a carbon credit (decision 5)."""
+    if utility.emission_factor >= 0.0:
+        return
+    prices = utility.price.period_values.astype(float)
+    if np.all(prices < 0.0):
+        return
+    raise ValueError(
+        f"Utility {utility.name} has a negative emission factor "
+        f"({utility.emission_factor:g} kg/kWh), but its price is not a credit "
+        "in every period. Only an export (a negative price) earns a carbon "
+        "credit; give it a factor of 0 or more."
+    )
+
+
 def _shift_temperature_value(value: Value, delta: float) -> Value:
     return value + Value(delta, unit="delta_degC")
 
@@ -780,6 +797,7 @@ def _create_utilities_list(
                 fluid_phase=selected.fluid_phase,
                 emission_factor=_emission_factor(selected, config),
             )
+        _refuse_a_credit_off_an_export(created)
         if any(selected is default for default in defaults):
             mark_default_utility(created)
         created_utilities.add(created, key)

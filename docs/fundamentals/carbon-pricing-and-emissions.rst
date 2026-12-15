@@ -41,7 +41,11 @@ Each factor sits beside the price it applies to.
    * - A utility's ``emission_factor``
      - That utility, given with a unit as a price is (an "Emission factor"
        column on the workbook's utility sheet). Segmented and profiled
-       utilities carry it on every segment.
+       utilities carry it on every segment. An export (a utility whose
+       price is a credit, below 0, in every period) may give a negative
+       factor: the CO2 its buyer no longer emits per kWh, so it earns a
+       carbon credit wherever it earns its price, and its emissions are
+       negative. A negative factor on any other utility is refused.
    * - ``COSTING_UTILITY_EMISSION_FACTOR``
      - The default utilities, and any utility that gives none.
    * - ``COSTING_ELE_EMISSION_FACTOR``
