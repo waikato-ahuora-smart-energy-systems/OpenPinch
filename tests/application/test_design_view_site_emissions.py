@@ -134,3 +134,23 @@ def test_a_level_of_a_clashing_name_emits_at_its_own_utilitys_factor():
     )
 
     assert view.utility_emissions().value == pytest.approx(50 * 0.2 + 20 * 0.1)
+
+
+def test_a_utility_named_with_a_side_suffix_keeps_its_own_factor():
+    # An unpaired hot utility named "Steam (hot)" is its own level of that
+    # name: its import emits at its own factor, not at "Steam"'s missing one
+    # (Codex review of #790).
+    balance = UtilitySystemBalance(
+        balances=(_row("Steam (hot)", use=50.0, imported=50.0),),
+        period_costs=(0.0,),
+        operating_cost=0.0,
+        hot_utility=(50.0,),
+        cold_utility=(0.0,),
+    )
+    view = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=_site_network(balance), ranked_networks=()),
+        emission_factors={"Hot Utility.Steam (hot)": (0.3,)},
+        annual_op_time=1000.0,
+    )
+
+    assert view.utility_emissions().value == pytest.approx(50 * 0.3)

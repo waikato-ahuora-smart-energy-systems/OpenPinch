@@ -13,7 +13,7 @@ $/y; temperatures are degC per period.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from ....contracts.synthesis.site import SiteUtilityLevel, SiteUtilityLevels
@@ -26,10 +26,14 @@ _KELVIN = 273.15
 _MAIN_TOLERANCE = 1.0
 
 
-def level_utility(level: str, prefix: str) -> str:
+def level_utility(level: str, prefix: str, identities: Collection[str]) -> str:
     """The identity of level ``level``'s hot (``prefix`` ``HOT_PREFIX``) or
-    cold (``COLD_PREFIX``) utility: a level named for one side of a clashing
-    pair drops its ``" (hot)"`` or ``" (cold)"``."""
+    cold (``COLD_PREFIX``) utility among ``identities``: the utility of the
+    level's own name when there is one (a utility named ``"Steam (hot)"``),
+    else the one a clashing pair's level is named for, without its
+    ``" (hot)"`` or ``" (cold)"`` (Codex review of #790)."""
+    if prefix + level in identities:
+        return prefix + level
     suffix = " (hot)" if prefix == HOT_PREFIX else " (cold)"
     return prefix + level.removesuffix(suffix)
 

@@ -183,7 +183,7 @@ class HeatExchangerNetworkDesignView:
                     (HOT_PREFIX, row.imported),
                     (COLD_PREFIX, row.dump),
                 ):
-                    utility = level_utility(row.level, prefix)
+                    utility = level_utility(row.level, prefix, self._emission_factors)
                     factors = self._emission_factors.get(utility, ())
                     n = min(row.period_idx, len(factors) - 1)
                     factor = factors[n] if factors else 0.0
