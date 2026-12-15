@@ -186,8 +186,16 @@ at the largest area any period's own design needs. Its capital is sunk once
 installed, so each period runs it only where its operating cost is below
 leaving it off.
 
+Per-period designs, where each period targets its own machine
+(``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED`` off), report the same summed year
+on their weighted row (``hpr_weighted_objective``): the row's total
+annualised cost, its peak capital over the year's weighted saving, or the
+year's work or cost over its targeted duty. ``HPR_CAPITAL_BUDGET`` holds per
+machine, in each period on its own.
+
 A target's details name the objective that ranked it and the unit of its
-objective (``objective``, ``objective_unit``). Heat pump and refrigeration
+objective (``objective``, ``objective_unit``), as its results row does
+(``hpr_objective_name``, ``hpr_objective_unit``). Heat pump and refrigeration
 targets also report their emissions; see :doc:`carbon-pricing-and-emissions`.
 
 Utilities and Ambient Air
