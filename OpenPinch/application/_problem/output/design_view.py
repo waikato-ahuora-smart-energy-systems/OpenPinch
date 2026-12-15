@@ -149,6 +149,11 @@ class HeatExchangerNetworkDesignView:
 
     def _emissions(self, network) -> float:
         """``network``'s utility emissions (t/y), as ``utility_emissions``."""
+        from ....analysis.heat_exchanger_networks.site.levels import (
+            COLD_PREFIX,
+            HOT_PREFIX,
+            level_utility,
+        )
         from ....domain.enums import HeatExchangerKind
 
         periods = list(self._period_weights) or ["0"]
@@ -171,10 +176,11 @@ class HeatExchangerNetworkDesignView:
                     periods[row.period_idx] if row.period_idx < len(periods) else None
                 )
                 for prefix, flow in (
-                    ("Hot Utility.", row.imported),
-                    ("Cold Utility.", row.dump),
+                    (HOT_PREFIX, row.imported),
+                    (COLD_PREFIX, row.dump),
                 ):
-                    factors = self._emission_factors.get(prefix + row.level, ())
+                    utility = level_utility(row.level, prefix)
+                    factors = self._emission_factors.get(utility, ())
                     n = min(row.period_idx, len(factors) - 1)
                     factor = factors[n] if factors else 0.0
                     kg_per_hour += share.get(period, 1.0) * factor * flow

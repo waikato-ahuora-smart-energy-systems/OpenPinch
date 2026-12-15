@@ -112,3 +112,25 @@ def test_a_site_networks_dump_emits_at_its_cold_utilitys_factor():
     )
 
     assert view.utility_emissions().value == pytest.approx(7.0)
+
+
+def test_a_level_of_a_clashing_name_emits_at_its_own_utilitys_factor():
+    # A hot and a cold LPS that are not one main are the levels "LPS (hot)"
+    # and "LPS (cold)" (``site/levels.py``): each is its own utility's.
+    balance = UtilitySystemBalance(
+        balances=(
+            _row("LPS (hot)", use=50.0, imported=50.0),
+            _row("LPS (cold)", generation=20.0, dump=20.0),
+        ),
+        period_costs=(0.0,),
+        operating_cost=0.0,
+        hot_utility=(50.0,),
+        cold_utility=(20.0,),
+    )
+    view = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=_site_network(balance), ranked_networks=()),
+        emission_factors=_FACTORS,
+        annual_op_time=1000.0,
+    )
+
+    assert view.utility_emissions().value == pytest.approx(50 * 0.2 + 20 * 0.1)

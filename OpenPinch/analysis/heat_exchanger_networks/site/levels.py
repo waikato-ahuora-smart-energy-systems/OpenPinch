@@ -26,6 +26,14 @@ _KELVIN = 273.15
 _MAIN_TOLERANCE = 1.0
 
 
+def level_utility(level: str, prefix: str) -> str:
+    """The identity of level ``level``'s hot (``prefix`` ``HOT_PREFIX``) or
+    cold (``COLD_PREFIX``) utility: a level named for one side of a clashing
+    pair drops its ``" (hot)"`` or ``" (cold)"``."""
+    suffix = " (hot)" if prefix == HOT_PREFIX else " (cold)"
+    return prefix + level.removesuffix(suffix)
+
+
 @dataclass(frozen=True)
 class SiteUtilitySystem:
     """The site's levels and the level each utility serves, by identity."""
