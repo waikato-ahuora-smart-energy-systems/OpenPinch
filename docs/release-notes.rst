@@ -235,6 +235,11 @@ Heat pumps and refrigeration
   the utility and period their drawn price falls back to (the cheapest
   effective price): they used the first period's factor of the cheapest
   utility before carbon.
+- A shared multi-period vapour compression design whose period results
+  carry no cost breakdown is scored over its targeted duty, as a shared
+  Carnot design is, and compared against idling on the same basis. Its
+  installed capital in $/y was added to a per-kW objective. No built-in
+  cycle reports such results today.
 
 0.11.1 (2026-12-13)
 -------------------
