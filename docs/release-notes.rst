@@ -152,6 +152,11 @@ Heat pumps and refrigeration
   that saves nothing to run is left out with a warning. Its summary metrics
   name the objective, its value and its unit. A heat pump over
   ``HPR_CAPITAL_BUDGET`` is left out under every objective, with a warning.
+- Vapour compression targets run on a refrigerant screen's fluid sets now
+  pick ``best`` on the objective their targets ranked on (``HPR_OBJECTIVE``),
+  not always the lowest total annualized cost, and the problem keeps the
+  best run instead of the last successful one. Each ``HprFluidSetRun``
+  reports ``objective``, ``objective_value`` and ``objective_unit``.
 - The free heat pump (``HENS_HEAT_PUMP_FREE``) no longer grows a machine
   past ``HPR_CAPITAL_BUDGET``. Its moves are still made on the network's
   total annual cost, and the design then picks among the networks on

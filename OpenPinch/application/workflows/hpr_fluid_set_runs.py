@@ -123,6 +123,8 @@ def run_fluid_sets(
             )
             continue
         cost = target.hpr_total_annualized_cost
+        details = getattr(target, "hpr_details", None)
+        value = getattr(details, "obj", None)
         runs.append(
             HprFluidSetRun(
                 **record,
@@ -130,6 +132,9 @@ def run_fluid_sets(
                 total_annualized_cost=None
                 if cost is None
                 else float(cost.to("$/y").value),
+                objective=getattr(details, "objective", None),
+                objective_unit=getattr(details, "objective_unit", None),
+                objective_value=None if value is None else float(value),
                 target=target,
             )
         )
