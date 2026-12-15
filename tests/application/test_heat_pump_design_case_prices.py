@@ -240,6 +240,32 @@ def test_each_period_of_a_design_case_carries_the_designs_electricity_carbon(
     assert ratios == pytest.approx([30 / 140, 120 / 140])
 
 
+def test_a_designs_electricity_price_wins_over_the_problems_stored_one(monkeypatch):
+    # The problem stores electricity at 100 $/MWh as an option; a design
+    # call at 200 prices the periods' heat at 10 and 100 against 200.
+    from copy import deepcopy
+
+    from OpenPinch import PinchProblem
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {
+        "PROBLEM_PERIOD_IDS": ["a", "b"],
+        "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+        "COSTING_HPR_ELE_PRICE": 100.0,
+    }
+    for utility in source["utilities"]:
+        if utility["name"] == "HU":
+            utility["price"] = {"values": [10.0, 100.0], "unit": "$/MWh"}
+    problem = PinchProblem(source=source, project_name="periods")
+    config = deepcopy(problem._require_prepared_root_zone().config)
+    config.update_values(COSTING_HPR_ELE_PRICE=200.0)
+
+    ratios = _multiperiod_ratios(monkeypatch, problem, config.costing)
+
+    assert ratios == pytest.approx([0.05, 0.5])
+
+
 def test_a_designs_drawn_ratio_prices_carbon_on_both_sides():
     # Carbon at 100 $/t: HU at 30 $/MWh and 0.2 kg/kWh costs 50, and
     # electricity at 100 and 0.4 kg/kWh costs 140, so the ratio is 50/140.

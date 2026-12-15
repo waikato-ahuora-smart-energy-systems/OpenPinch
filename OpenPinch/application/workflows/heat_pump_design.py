@@ -195,7 +195,11 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
         # (The carbon price is fixed when a problem loads.)
         stored = scaled.master_zone.config.costing
         for key, field in _HEAT_PRICE_BASIS_KEYS.items():
-            if key not in named and getattr(costing, field) != getattr(stored, field):
+            # Only the heat pump call's own options outrank the design's:
+            # the problem's stored ones are what the design's costing
+            # already overrides.
+            asked = key in (options or {})
+            if not asked and getattr(costing, field) != getattr(stored, field):
                 out[key] = float(getattr(costing, field))
     weights = tuple(scaled.master_zone.config.problem.period_weights)
     for side, key in _PRICE_RATIO_KEYS.items():
