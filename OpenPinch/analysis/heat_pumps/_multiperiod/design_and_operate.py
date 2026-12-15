@@ -185,7 +185,7 @@ def design_and_operate(
     _, without = aggregate_hpr_period_results(
         idle, weights, idle_weight=args.idle_period_weight
     )
-    if per_kw:
+    if per_kw or not _costed(outputs.values()):
         # On the year's own basis: its cost over its targeted duty.
         without = _per_kw_year(idle.values(), weights, duties)
     elif payback:

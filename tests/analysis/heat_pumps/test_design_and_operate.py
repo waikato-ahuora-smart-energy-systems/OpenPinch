@@ -741,6 +741,20 @@ def test_a_shared_year_with_no_cost_breakdown_sums_over_its_duty(monkeypatch):
     assert float(result.obj) == pytest.approx((0.2 * 100.0 + 0.8 * 10.0) / 110.0)
 
 
+def test_a_shared_year_with_no_cost_breakdown_idles_on_its_duty(monkeypatch):
+    # The machine's year is 0.5 per kW; idle, (30 + 9) / 110 over the
+    # year's duty, so the machine is dearer. The average of the idle
+    # objectives (0.6) let it pass.
+    result = _per_kw_shared_year(
+        monkeypatch,
+        operated={100.0: 0.5, 10.0: 0.5},
+        idle={100.0: 0.3, 10.0: 0.9},
+        objective="auto",
+    )
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
 def _halved(machine):
     return dataclasses.replace(
         machine,
