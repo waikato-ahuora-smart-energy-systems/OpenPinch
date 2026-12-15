@@ -11,6 +11,7 @@ from ....domain.targets import (
     HeatPumpTargetBase,
     UtilitySummaryTarget,
 )
+from ....domain.value import Value
 from .design_view import HeatExchangerNetworkDesignView, network_units
 
 
@@ -22,7 +23,8 @@ def _metrics(result: Any) -> dict[str, Any]:
             "total_annual_cost": network.total_annual_cost,
             "capital_cost": network.capital_cost,
             "utility_cost": network.utility_cost,
-            "utility_emissions": result.utility_emissions(),
+            # The selected network's, as its costs are (Codex review of #795).
+            "utility_emissions": Value(result._emissions(network), "t/y"),
             "units": network_units(network),
             "hot_utility": result.total_hot_utility,
             "cold_utility": result.total_cold_utility,

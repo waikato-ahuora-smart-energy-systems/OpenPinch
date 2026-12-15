@@ -138,6 +138,39 @@ def test_a_design_compares_by_its_emissions():
     assert row.get("utility_emissions") == design.utility_emissions()
 
 
+def test_a_designs_emissions_are_its_selected_networks(monkeypatch):
+    # With another ranked network selected (``select_network(..., 2)``), the
+    # row's emissions are the selected network's, as its costs are, not the
+    # first-ranked one's (Codex review of #795).
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.output.design_view import (
+        HeatExchangerNetworkDesignView,
+    )
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from OpenPinch.domain.value import Value
+
+    structure = HeatExchangerNetwork.from_structure(
+        recovery=[], heaters=[("C1", "Hot Utility.LPS")], coolers=[]
+    )
+    (heater,) = structure.exchangers
+    state = heater.period_states[0].model_copy(update={"duty": 150.0, "active": True})
+    selected = structure.model_copy(
+        update={"exchangers": (heater.model_copy(update={"period_states": (state,)}),)}
+    )
+    design = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=selected, ranked_networks=()),
+        emission_factors={"Hot Utility.LPS": (0.2,)},
+        annual_op_time=1000.0,
+    )
+    # The first-ranked network has no utility at all.
+    monkeypatch.setattr(design, "network", lambda rank=1: structure)
+
+    row = PinchProblem.compare({"Design": design}).loc["Design"]
+
+    assert row.get("utility_emissions") == Value(30.0, "t/y")
+
+
 def test_a_design_compares_by_its_costs_units_and_utility():
     from types import SimpleNamespace
 
