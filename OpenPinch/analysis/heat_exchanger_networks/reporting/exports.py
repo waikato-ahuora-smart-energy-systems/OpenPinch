@@ -11,6 +11,7 @@ from ....contracts.synthesis.common import (
     HeatExchangerNetworkSynthesisManifest,
 )
 from ..prepared_problem import PreparedProblem
+from .emissions import NetworkEmissions
 
 
 def export_heat_exchanger_network_synthesis_results(
@@ -82,6 +83,7 @@ def export_heat_exchanger_network_synthesis_results(
                 design,
                 problem_id=design.problem_id or problem.project_name,
                 workspace_variant=workspace_variant or design.workspace_variant,
+                emissions=NetworkEmissions.of_zone(problem.master_zone),
             )
         ],
     )
@@ -194,6 +196,7 @@ def _run_summary_row(
     *,
     problem_id: str | None,
     workspace_variant: str | None,
+    emissions: NetworkEmissions,
 ) -> dict[str, Any]:
     solved = [
         outcome for outcome in design.ranked_networks if outcome.status == "success"
@@ -208,6 +211,8 @@ def _run_summary_row(
         "total_annual_cost": design.objective_values.get("total_annual_cost"),
         "utility_cost": design.objective_values.get("utility_cost"),
         "capital_cost": design.objective_values.get("capital_cost"),
+        # The accepted network's emissions (t/y), beside its cost.
+        "utility_emissions": emissions.of(design.network),
     }
 
 

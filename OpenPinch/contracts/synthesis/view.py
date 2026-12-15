@@ -77,6 +77,9 @@ class HeatExchangerNetworkRankingRow(_ViewModel):
     status: str
     objective_value: float | None = None
     total_annual_cost: float | None = None
+    # The network's utility emissions (t/y), beside its cost; None when the
+    # view was built without the problem's emission factors.
+    utility_emissions: float | None = None
     unit_count: int
     total_heat_recovery: float
     total_hot_utility: float
@@ -104,6 +107,8 @@ class HeatExchangerNetworkView(_ViewModel):
     total_heat_recovery: float
     total_hot_utility: float
     total_cold_utility: float
+    # The network's utility emissions (t/y), as its ranking row's.
+    utility_emissions: float | None = None
     unit_count: int
     utility_duties: tuple[HeatExchangerNetworkUtilityDuty, ...]
     grid: HeatExchangerNetworkGridLayout
