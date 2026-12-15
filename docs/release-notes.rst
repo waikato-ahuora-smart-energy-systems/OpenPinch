@@ -279,6 +279,18 @@ Cogeneration
   summed over the year at the period weights. Turbine work and efficiency
   are unchanged.
 
+Reporting
+~~~~~~~~~
+
+- Emissions sit beside cost in the Summary workbook and in
+  ``PinchProblem.compare``: ``Utility Emissions``, ``HPR Emissions``, ``ORC
+  Emissions Change``, and a cogeneration target's ``Power Value Change``
+  and ``Power Emissions Change`` columns; the comparison adds
+  ``utility_emissions`` (targets and designs), ``hpr_emissions``,
+  ``orc_emissions_change``, ``power_value_change`` and
+  ``power_emissions_change``. An energy transfer target keeps its base
+  target's ``utility_emissions``; it was empty.
+
 0.11.1 (2026-12-13)
 -------------------
 

@@ -359,6 +359,30 @@ def test_build_summary_dataframe_resolves_period_values_using_period_idx():
     assert row["Hot Pinch (value)"] == pytest.approx(135.0)
 
 
+@pytest.mark.parametrize(
+    ("column", "field", "value"),
+    [
+        ("Utility Emissions", "utility_emissions", VU(12.0, "t/y")),
+        ("HPR Emissions", "hpr_emissions", VU(8.0, "t/y")),
+        ("ORC Emissions Change", "orc_emissions_change", VU(-3.0, "t/y")),
+        ("Power Value Change", "power_value_change", VU(500.0, "$/y")),
+        ("Power Emissions Change", "power_emissions_change", VU(-2.0, "t/y")),
+    ],
+)
+def test_the_summary_reports_emissions_beside_cost(column, field, value):
+    # Emissions and the turbine's value sit beside the costs in the
+    # workbook (adoption plan row 14, gap 18).
+    target = _make_target()
+    setattr(target, field, value)
+
+    row = build_summary_dataframe([target]).iloc[0]
+
+    assert (row.get(f"{column} (value)"), row.get(f"{column} (unit)")) == (
+        value.value,
+        value.unit,
+    )
+
+
 def test_target_results_include_period_idx():
     target = DirectIntegrationTarget(
         zone_name="Plant",
