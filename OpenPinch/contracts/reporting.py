@@ -113,6 +113,15 @@ class TargetResults(BaseModel):
     turbine_result: TurbineSolveResult | None = report_field(
         "turbine_result", "exclude", None, representation="structured"
     )
+    # A turbine's value ($/y, positive when it earns) and CO2 change (t/y,
+    # negative when it saves CO2) against no turbine; across periods each
+    # is summed over the year at the period weights.
+    power_value_change: ReportValue | None = report_field(
+        "power_value_change", "weighted_mean", None, representation="quantity"
+    )
+    power_emissions_change: ReportValue | None = report_field(
+        "power_emissions_change", "weighted_mean", None, representation="quantity"
+    )
     area: ReportValue | None = report_field(
         "area", "maximum", None, representation="quantity"
     )
