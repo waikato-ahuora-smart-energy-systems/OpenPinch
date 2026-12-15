@@ -238,7 +238,11 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
             drawn, weights=weights, carbon_price=float(costing.carbon_price)
         )
         base = price - float(costing.carbon_price) * factor
-        if base < 0.0:
+        if factor < 0.0:
+            # An export's carbon credit (decision 5) floors with its price:
+            # the cooling is priced at the floored price, with no carbon.
+            base, factor = price, 0.0
+        elif base < 0.0:
             # A credit before carbon cannot be a ratio: the ratio is 0 and
             # the factor the one that carbon prices the cooling at its
             # effective price with.

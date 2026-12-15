@@ -29,6 +29,31 @@ def _with_export(price, factor):
     return source
 
 
+def test_a_design_case_drawing_an_export_as_cooling_prices_it_at_nothing():
+    # CU at -5 $/MWh and -0.2 kg/kWh with carbon at 100 $/t is worth -25:
+    # the heat pump's cooling is worth nothing to it (the credit floors at
+    # 0). The drawn factor (-0.2) went in as the cooling water factor, which
+    # the configuration refuses below 0, so the design raised.
+    from OpenPinch.application.workflows.heat_pump_design import (
+        _at_drawn_utility_prices,
+        _scaled,
+    )
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {"COSTING_CARBON_PRICE": 100.0}
+    for utility in source["utilities"]:
+        if utility["name"] == "CU":
+            utility["price"] = {"value": -5.0, "unit": "$/MWh"}
+            utility["emission_factor"] = -0.2
+    problem = PinchProblem(source=source, project_name="export")
+
+    options = _at_drawn_utility_prices(problem, _scaled(problem, 1.0), None)
+
+    assert options["COSTING_HPR_COOLING_WATER_EMISSION_FACTOR"] == 0.0
+    assert options["COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE"] == 0.0
+
+
 def test_a_negative_factor_on_a_utility_that_is_not_an_export_is_refused():
     with pytest.raises(ValueError, match="LPG.*emission factor"):
         PinchProblem(_with_export(30.0, -0.2))._require_prepared_root_zone()
