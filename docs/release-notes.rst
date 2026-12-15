@@ -93,7 +93,9 @@ Heat pumps and refrigeration
   is the CO2 (t/y) its utilities emit over the year, each utility at its
   accounted emission factor and each heat pump's work at
   ``COSTING_ELE_EMISSION_FACTOR``; ``ranking()`` has a
-  ``utility_emissions`` column.
+  ``utility_emissions`` column. A site network's emissions are net, as its
+  cost is: what it imports into each utility level and dumps from it, so
+  steam it raises and reuses, or lets down to another main, counts nothing.
 - ORC targets price carbon: the power an ORC generates displaces grid
   electricity and is credited at ``COSTING_ORC_ELE_PRICE`` plus the carbon
   price times ``COSTING_ELE_EMISSION_FACTOR``, and its cooling costs
