@@ -163,6 +163,7 @@ def test_retrofit_heat_pump_targets_as_a_table():
 
     assert frame["target"].tolist() == ["ideal", "as_piped"]
     assert list(frame.columns) == [
+        "period",
         "target",
         "hot_utility_before_kW",
         "hot_utility_after_kW",

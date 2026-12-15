@@ -130,6 +130,35 @@ def build_multiperiod_hpr_cases(
     return period_cases
 
 
+def aligned_direct_profiles(
+    zone: Zone,
+) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Each period's direct-integration cascade of ``zone`` by period id:
+    its shifted temperatures (degC, hottest first) and net hot and cold
+    heat flows, every period on one temperature grid, as a profile target
+    shared by the periods takes them. The zone keeps its targets."""
+    tables = {}
+    with _preserved_zone_targets(zone):
+        for period_id, period_idx in _canonical_period_items(zone):
+            base_target = _compute_hpr_base_target_for_period(
+                zone=zone,
+                period_args=_period_args(
+                    None, period_id=period_id, period_idx=period_idx
+                ),
+                is_direct=True,
+            )
+            tables[period_id] = deepcopy(base_target.pt)
+    _align_hpr_problem_tables(list(tables.values()))
+    return {
+        period_id: (
+            np.asarray(pt[ProblemTableLabel.T], dtype=float),
+            np.asarray(pt[ProblemTableLabel.H_NET_HOT], dtype=float),
+            np.asarray(pt[ProblemTableLabel.H_NET_COLD], dtype=float),
+        )
+        for period_id, pt in tables.items()
+    }
+
+
 def hpr_search_budget(args: dict | None) -> HPRSearchBudget:
     """The HPR search budget from a call's runtime arguments, or the default."""
     runtime = args or {}
