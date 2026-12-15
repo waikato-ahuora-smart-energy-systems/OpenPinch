@@ -245,6 +245,15 @@ Heat pumps and refrigeration
   Carnot design is, and compared against idling on the same basis. Its
   installed capital in $/y was added to a per-kW objective. No built-in
   cycle reports such results today.
+- Exported steam earns a carbon credit: a utility whose price is a credit
+  (negative) in every period may give a negative ``emission_factor``, the
+  CO2 its buyer no longer emits per kWh. Its effective price is its price
+  plus the carbon price times that factor (-30 $/MWh at -0.2 kg/kWh and
+  100 $/t is -50 $/MWh) and its emissions are negative. A negative factor on
+  any other utility now raises ``ValueError``; it was accepted, and a priced
+  cold utility's was silently replaced by the ambient sink's. A heat pump
+  design case that draws an export as its cooling prices that cooling at
+  nothing, as it prices a credit; it raised on the negative factor.
 
 0.11.1 (2026-12-13)
 -------------------
