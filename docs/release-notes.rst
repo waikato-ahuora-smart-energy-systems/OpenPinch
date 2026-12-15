@@ -292,6 +292,15 @@ Organic Rankine cycles
   there is no ORC target. Carnot, simulated and shared multi-period ORCs
   all follow both; at the defaults the results are unchanged.
 
+Heat exchanger networks
+~~~~~~~~~~~~~~~~~~~~~~~
+
+- A synthesis export's ``run_summary.csv`` reports the accepted network's
+  ``utility_emissions`` (t/y) beside its costs, and a design's ``view()``
+  reports ``utility_emissions`` for its network and each ranking row. One
+  calculation, ``NetworkEmissions`` in the HEN reporting package, now
+  serves the design view, the export and the grid view.
+
 0.11.1 (2026-12-13)
 -------------------
 
