@@ -11,6 +11,14 @@ Changed results
   selected network, as its costs are; 0.12.0 used the first-ranked
   network's.
 
+For contributors
+~~~~~~~~~~~~~~~~
+
+- The test map that chooses a pull request's unit tests is recorded with
+  coverage's C tracer (``COVERAGE_CORE=ctrace``). The default
+  ``sys.monitoring`` core recorded a line under the first test to run it
+  only, so the map missed tests a change could break.
+
 0.12.0 (2026-12-16)
 -------------------
 
