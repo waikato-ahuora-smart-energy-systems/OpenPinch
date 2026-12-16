@@ -146,6 +146,15 @@ def test_a_repository_file_change_selects_the_packaging_and_architecture_checks(
     )
 
 
+def test_a_package_readme_change_selects_the_packaging_checks():
+    test_map = {"OpenPinch/domain/value.py": ["tests/packaging/test_docs_consistency.py"]}
+    test_files = [*TEST_FILES, "tests/packaging/test_docs_consistency.py"]
+
+    selection = select_tests(["OpenPinch/analysis/README.md"], test_map, test_files)
+
+    assert "tests/packaging/test_docs_consistency.py" in selection.tests
+
+
 def git(repo, *args):
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 

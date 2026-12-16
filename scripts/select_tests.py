@@ -73,9 +73,11 @@ def select_tests(
     for path in changed:
         if _untraceable(path, test_map):
             return Selection(tests=EVERYTHING, everything_because=path)
-        if not path.startswith(("OpenPinch/", "tests/")):
-            # Docs, scripts, examples and workflows: the map sees no file
-            # outside the package, but these checks read them.
+        if not path.startswith(("OpenPinch/", "tests/")) or (
+            path.startswith("OpenPinch/") and path.endswith(".md")
+        ):
+            # Docs, scripts, examples, workflows and the package READMEs: the
+            # map sees none of them, but these checks read them.
             chosen.update(t for t in test_files if t.startswith(REPOSITORY_CHECKS))
         if path in test_files:
             todo = [path]
