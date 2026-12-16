@@ -27,6 +27,24 @@ Changed results
   raises ``WorkflowContractError``. The warning "it is fitted at 0.1 K
   instead" is gone. The crude preheat and dairy multiperiod examples
   never fell back, so their results do not change.
+- The free heat pump (``HENS_HEAT_PUMP_FREE``, on by default) now frees a
+  Carnot machine of any levels, the default 3 condensers and 2 evaporators
+  included, where it freed only a machine of one condenser and one
+  evaporator. Each side's levels move together, by one temperature shift
+  and one size scale, so every default Carnot heat pump design now moves
+  its machine. Vapour compression and VC+MVR machines are still freed with
+  one condenser and one evaporator only.
+
+New features
+~~~~~~~~~~~~
+
+- A heat pump stream's ``heat_pump`` mark has an optional ``level``: the
+  stream's index in its side's levels of the target's design point.
+  ``with_heat_pump_streams`` and heat pump designs write it, for one period
+  and for a machine shared over periods. A mark without it loads as before.
+- ``evaluate_design_point`` evaluates a Carnot machine of several levels:
+  each condenser at its duty, the evaporators drawing in the split their
+  caps give.
 
 For contributors
 ~~~~~~~~~~~~~~~~
