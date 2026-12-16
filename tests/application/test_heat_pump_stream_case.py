@@ -55,12 +55,14 @@ def test_the_new_case_holds_the_condenser_and_evaporator_as_marked_streams(solve
             "role": "condenser",
             "placement": "process",
             "duty": "heat_pump",
+            "level": 0,
         },
         "HP_C1": {
             "machine": "HP",
             "role": "evaporator",
             "placement": "process",
             "duty": "heat_pump",
+            "level": 0,
         },
     }
     for record in records.values():

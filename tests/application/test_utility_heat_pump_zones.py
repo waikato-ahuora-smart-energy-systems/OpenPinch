@@ -38,12 +38,14 @@ def test_the_condenser_and_the_evaporator_each_get_a_process_zone_of_the_site():
             "role": "condenser",
             "placement": "utility",
             "duty": "heat_pump",
+            "level": 0,
         },
         "HP_C1": {
             "machine": "HP",
             "role": "evaporator",
             "placement": "utility",
             "duty": "heat_pump",
+            "level": 0,
         },
     }
     zones = {zone["name"]: zone["type"] for zone in source["zone_tree"]["children"]}

@@ -24,6 +24,7 @@ from ...analysis.heat_exchanger_networks.reporting.ranking import (
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
+from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...analysis.targeting.utilities import accounted_emission_factor
 from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
 from ...domain.value import Value
@@ -383,11 +384,18 @@ def heat_pump_design_case(
     if record.load_fraction is None and asked is not None:
         # A target with no load summary: the share asked is the best known.
         record = record.model_copy(update={"load_fraction": float(asked)})
+    # Each stream's level of the design point (W12 row 12.1): over several
+    # periods, of each period's.
+    point = period_points(target) if target.hpr_shared_design else design_point(target)
     if placement == "utility":
         # The heat pump's zones of the site; their writer takes the approach
         # the root's multiplier scales to and writes it over that multiplier.
         case = _case_with_utility_heat_pump_zones(
-            problem, target, dt_cont=approach * zone_multiplier, machine=machine
+            problem,
+            target,
+            dt_cont=approach * zone_multiplier,
+            machine=machine,
+            point=point,
         )
         # As with_heat_pump_streams does: the case at the design's multiplier
         # must target as the heat pump did.
@@ -409,6 +417,7 @@ def heat_pump_design_case(
                 if zone_multiplier * multiplier > 0.0
                 else 1.0
             ),
+            point=point,
         )
         # A level the search left a hair off a process temperature goes on
         # it: the design at this multiplier sees the heat pump's streams
