@@ -299,6 +299,9 @@ def _moved(
             return keys[0] if len(keys) == 1 else tuple(keys)
 
         condenser, evaporator = side("condenser"), side("evaporator")
+        # A group moves as one: its first stream holds the side's move.
+        first_condenser = condenser if isinstance(condenser, str) else condenser[0]
+        first_evaporator = evaporator if isinstance(evaporator, str) else evaporator[0]
         upper = 1.0 + size_range
         if record.load_fraction:
             # Never above the full load.
@@ -390,8 +393,8 @@ def _moved(
             _solved_point(
                 one,
                 performances[n],
-                solved[condenser][n],
-                solved[evaporator][n],
+                solved[first_condenser][n],
+                solved[first_evaporator][n],
                 solved[air][n] if air_box is not None else None,
             )
             for n, one in enumerate(points)
@@ -591,27 +594,41 @@ def _turndown(point) -> float:
 
 def _solved_point(point, performance, condenser, evaporator, air):
     """``point`` moved by one period's solved ``(shift, scale)`` of its
-    condenser and evaporator, and its air's (``None`` for a machine on no
-    air). The scales apply to the case at ``point``, whose streams carry
-    ``performance``'s duties."""
+    condensers and evaporators, and its air's (``None`` for a machine on
+    no air): every level of a side by its side's (W12 row 12.4). The scales
+    apply to the case at ``point``, whose streams carry ``performance``'s
+    duties."""
     shift_c, scale_c = condenser
     shift_e, _scale_e = evaporator
-    (level_c,), (level_e,) = point.condensers, point.evaporators
     duty = _duty(performance.condensers) * scale_c
+    drawn = _duty(performance.evaporators)
     return point.model_copy(
         update={
             "air_duty": point.air_duty * air[1] if air is not None else point.air_duty,
-            "condensers": (
+            "condensers": tuple(
                 HeatPumpDesignLevel(
-                    temperature=level_c.temperature + shift_c, duty=duty
-                ),
+                    temperature=level.temperature + shift_c,
+                    duty=delivered.duty * scale_c,
+                )
+                for level, delivered in zip(
+                    point.condensers, performance.condensers, strict=True
+                )
             ),
-            # The evaporator may draw up to the condenser's duty: the cycle
-            # sets what it draws.
-            "evaporators": (
+            # The evaporators may draw up to the condensers' duty, in the
+            # split the cycle drew: the cycle sets what they draw. One
+            # evaporator takes the condensers' duty itself, as before.
+            "evaporators": tuple(
                 HeatPumpDesignLevel(
-                    temperature=level_e.temperature + shift_e, duty=duty
-                ),
+                    temperature=level.temperature + shift_e,
+                    duty=(
+                        drew.duty * duty / drawn
+                        if len(point.evaporators) > 1 and drawn > 0.0
+                        else duty
+                    ),
+                )
+                for level, drew in zip(
+                    point.evaporators, performance.evaporators, strict=True
+                )
             ),
         }
     )
