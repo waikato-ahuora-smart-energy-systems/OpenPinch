@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import re
 import subprocess
 import sys
 from collections import defaultdict
@@ -58,15 +59,19 @@ def select_tests(
     test_map: Mapping[str, Sequence[str]],
     test_files: Iterable[str],
     test_importers: Mapping[str, Iterable[str]] | None = None,
+    test_sources: Mapping[str, str] | None = None,
 ) -> Selection:
     """Choose the test files a change to the given paths can affect.
 
     ``test_importers`` maps a test file to the test files that import from it
     (shared helpers): the map sees only package code, so a changed test file
-    also selects its importers, and theirs.
+    also selects its importers, and theirs. ``test_sources`` maps a test file
+    to its text: a changed Python file outside the package (a script or an
+    example) selects the test files that name its module.
     """
     test_files = set(test_files)
     test_importers = test_importers or {}
+    test_sources = test_sources or {}
     mapped = {test for tests in test_map.values() for test in tests}
     chosen = test_files - mapped
     walked: set[str] = set()
@@ -79,6 +84,11 @@ def select_tests(
             # Docs, scripts, examples, workflows and the package READMEs: the
             # map sees none of them, but these checks read them.
             chosen.update(t for t in test_files if t.startswith(REPOSITORY_CHECKS))
+            if path.endswith(".py"):
+                named = re.compile(rf"\b{re.escape(Path(path).stem)}\b")
+                chosen.update(
+                    t for t, text in test_sources.items() if named.search(text)
+                )
         if path in test_files:
             todo = [path]
             while todo:

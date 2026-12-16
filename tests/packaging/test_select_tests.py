@@ -155,6 +155,22 @@ def test_a_package_readme_change_selects_the_packaging_checks():
     assert "tests/packaging/test_docs_consistency.py" in selection.tests
 
 
+def test_a_script_change_selects_the_test_files_that_name_it():
+    # A test outside the packaging checks can load a script by its path.
+    bench = "tests/analysis/test_benchmark.py"
+    sources = {bench: 'SCRIPT = ROOT / "scripts" / "benchmark_performance.py"\n'}
+    test_map = {"OpenPinch/domain/value.py": [bench]}
+
+    selection = select_tests(
+        ["scripts/benchmark_performance.py"],
+        test_map,
+        [*TEST_FILES, bench],
+        test_sources=sources,
+    )
+
+    assert bench in selection.tests
+
+
 def git(repo, *args):
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 
