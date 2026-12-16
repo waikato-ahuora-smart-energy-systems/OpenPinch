@@ -23,6 +23,7 @@ class FreeStream:
 
     shift: float = 0.0
     scale: tuple[float, float] = (1.0, 1.0)
+    group: str | None = None
 
 
 def index_boxes(owner) -> None:
@@ -223,23 +224,28 @@ def coldest(owner, side: str, n: int, index: int) -> float:
 def create_scale_variables(owner) -> None:
     """A scale variable per period for each free stream whose duty may
     change, in ``free_scale_h`` and ``free_scale_c`` by period and position.
+    The streams of one ``group`` share one variable per period (W12 row
+    12.2), made for the group's first member, so a stream with no group
+    gets its own as before.
     """
-    owner.free_scale_h = [
-        {
-            i: owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
-            for i, box in owner.free_hot.items()
-            if box.scale != (1.0, 1.0)
-        }
-        for _n in range(owner.N_periods)
-    ]
-    owner.free_scale_c = [
-        {
-            j: owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
-            for j, box in owner.free_cold.items()
-            if box.scale != (1.0, 1.0)
-        }
-        for _n in range(owner.N_periods)
-    ]
+    owner.free_scale_h = [{} for _n in range(owner.N_periods)]
+    owner.free_scale_c = [{} for _n in range(owner.N_periods)]
+    # Made side by side and period by period, the order of today's model.
+    shared = [{} for _n in range(owner.N_periods)]
+    for boxes, by_period in (
+        (owner.free_hot, owner.free_scale_h),
+        (owner.free_cold, owner.free_scale_c),
+    ):
+        for n, scales in enumerate(by_period):
+            for index, box in boxes.items():
+                if box.scale == (1.0, 1.0):
+                    continue
+                if box.group is not None and box.group in shared[n]:
+                    scales[index] = shared[n][box.group]
+                    continue
+                scales[index] = owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
+                if box.group is not None:
+                    shared[n][box.group] = scales[index]
 
 
 def duty(owner, side: str, n: int, index: int):
