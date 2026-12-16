@@ -512,7 +512,9 @@ def test_a_design_ranks_the_networks_its_rescue_fits_beside_its_own(monkeypatch)
 
     run, view = _half_load_run(), object()
     unfitted = UnfittedNetwork(
-        network=SimpleNamespace(), start=SimpleNamespace(), approach={}
+        network=SimpleNamespace(total_annual_cost=400.0),
+        start=SimpleNamespace(),
+        approach={},
     )
 
     def design(case, multiplier):
@@ -541,6 +543,55 @@ def test_a_design_ranks_the_networks_its_rescue_fits_beside_its_own(monkeypatch)
     assert asked == [unfitted]
 
 
+def test_a_design_rescues_its_cheapest_network_that_fits_and_no_more(monkeypatch):
+    # Like the free heat pump's loop, which frees the cheapest network, the
+    # rescue tries the collected networks cheapest first and keeps the first
+    # it fits: each rescue is a run of the outer loop (5-8 s on finding
+    # 26's case), and rescuing all doubled the case's run time.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
+
+    run = _half_load_run()
+    failures = [
+        UnfittedNetwork(
+            network=SimpleNamespace(total_annual_cost=cost, exchangers=[]),
+            start=None,
+            approach={},
+        )
+        for cost in (300.0, 100.0, 200.0)
+    ]
+
+    def design(case, multiplier):
+        case._period_fit_failures.extend(failures)
+        return object()
+
+    asked = []
+
+    def rescue(run, failure, *, arguments, capital_budget=None):
+        asked.append(failure.network.total_annual_cost)
+        if failure.network.total_annual_cost == 100.0:
+            return None
+        return object(), object(), None
+
+    monkeypatch.setattr(heat_pump_free, "rescue_heat_pump", rescue)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump",
+        lambda run, view, *, arguments, capital_budget=None: (run, view, None),
+    )
+
+    designed = heat_pump_design._designed(
+        design, run, 1.0, arguments={"depth": 1}, capital_budget=None
+    )
+
+    assert asked == [100.0, 200.0]
+    assert len(designed) == 2
+
+
 def test_a_design_whose_every_fit_failed_ranks_what_its_rescue_fits(monkeypatch):
     # When no network fits every period at its design approach, the design
     # raises; the networks it collected are still rescued, and those the
@@ -557,7 +608,9 @@ def test_a_design_whose_every_fit_failed_ranks_what_its_rescue_fits(monkeypatch)
 
     run = _half_load_run()
     unfitted = UnfittedNetwork(
-        network=SimpleNamespace(), start=SimpleNamespace(), approach={}
+        network=SimpleNamespace(total_annual_cost=400.0),
+        start=SimpleNamespace(),
+        approach={},
     )
 
     def design(case, multiplier):

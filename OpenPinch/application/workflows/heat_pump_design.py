@@ -672,13 +672,17 @@ def _designed(design, run, multiplier, *, arguments, capital_budget=None):
         # No network fitted: those the rescue fits may still be ranked.
         designed, failed = [], error
     # The first case's networks: a trimmed case (``_design_or_trimmed``) is
-    # designed only when that one has none.
-    for failure in (first.case._period_fit_failures if rescuing else ()):
+    # designed only when that one has none. Like the free heat pump's loop,
+    # which frees the cheapest network, the rescue keeps the cheapest it
+    # fits: each rescue is a run of the outer loop.
+    failures = first.case._period_fit_failures if rescuing else []
+    for failure in sorted(failures, key=lambda one: one.network.total_annual_cost):
         rescued = heat_pump_free.rescue_heat_pump(
             first, failure, arguments=arguments, capital_budget=capital_budget
         )
         if rescued is not None:
             designed.append(rescued[:2])
+            break
     if failed is not None and not designed:
         raise failed
     return designed
