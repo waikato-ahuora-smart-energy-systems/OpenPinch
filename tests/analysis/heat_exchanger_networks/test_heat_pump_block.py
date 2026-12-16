@@ -408,3 +408,61 @@ def test_the_variable_total_cost_adds_the_machine_too():
     assert today.mSuccess == with_block.mSuccess == 1
     added = with_block.solver_run.objective_value - today.solver_run.objective_value
     assert added == pytest.approx(record.annual_cost, rel=1e-6)
+
+
+# A 2x2 machine's levels on the basic pinch case, by hand: condensers at
+# 160 and 130 degC (100 and 60 kW), evaporators at 95 and 60 degC (70 and
+# 40 kW). Written out so no search picks them.
+TWO_BY_TWO = [
+    ("HP_H1", "condenser", 0, 160.01, 160.0, 100.0),
+    ("HP_H2", "condenser", 1, 130.01, 130.0, 60.0),
+    ("HP_C1", "evaporator", 0, 94.99, 95.0, 70.0),
+    ("HP_C2", "evaporator", 1, 59.99, 60.0, 40.0),
+]
+
+
+def _two_by_two_case() -> PinchProblem:
+    source = basic_source()
+    for name, role, level, supply, target, duty in TWO_BY_TWO:
+        source["streams"].append(
+            {
+                "zone": "Plant",
+                "name": name,
+                "t_supply": {"value": supply, "unit": "degC"},
+                "t_target": {"value": target, "unit": "degC"},
+                "heat_flow": {"value": duty, "unit": "kW"},
+                "dt_cont": {"value": 1.0, "unit": "delta_degC"},
+                "heat_pump": {"machine": "HP", "role": role, "level": level},
+            }
+        )
+    return PinchProblem(source=source, project_name="block")
+
+
+def test_a_block_over_a_side_costs_its_levels_together():
+    # W12 row 12.3: the machine's work is its 160 kW of condenser heat
+    # times the work per heat, and its compressor is sized on that 160 kW.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+
+    block = HeatPumpBlock(
+        condenser=("Plant.HP_H1", "Plant.HP_H2"),
+        evaporator=("Plant.HP_C1", "Plant.HP_C2"),
+        model=LocalHeatPumpModel(
+            condensing_temperature=160.0,
+            evaporating_temperature=95.0,
+            work_per_heat=0.3,
+            d_condensing=0.002,
+            d_evaporating=-0.002,
+        ),
+        electricity_price=100.0,
+        capital_price=50.0,
+    )
+    model = _model(_two_by_two_case(), heat_pumps=[block])
+
+    cost = pyo.value(heat_pump_block.annual_cost(model))
+
+    assert cost == pytest.approx(100.0 * 0.3 * 160.0 + 50.0 * 160.0)

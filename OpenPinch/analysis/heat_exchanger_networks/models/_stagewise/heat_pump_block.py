@@ -10,6 +10,8 @@ electricity and compressor capital are in the total-cost goals.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import reduce
+from operator import add
 
 from ....heat_pumps.local_model import LocalHeatPumpModel
 from .._base import approach as _approach
@@ -22,10 +24,15 @@ class HeatPumpBlock:
     stream keys, its local model about the streams' given point (or one
     per period, for a machine running at its own point in each, plan row
     6.8), the price of its electricity ($/y per kW of work) and of its
-    compressor capital ($/y per kW of condenser capacity, annualised)."""
+    compressor capital ($/y per kW of condenser capacity, annualised).
 
-    condenser: str
-    evaporator: str
+    A side with several levels names each level's stream (W12 row 12.3):
+    the side's duty is their sum and it moves by its first member's shift
+    (a group of free streams moves as one); one key is a side of one
+    level, as before."""
+
+    condenser: str | tuple[str, ...]
+    evaporator: str | tuple[str, ...]
     model: LocalHeatPumpModel | tuple[LocalHeatPumpModel, ...]
     electricity_price: float
     capital_price: float
@@ -63,19 +70,20 @@ def create_capacity_variables(owner) -> None:
     evaporator is not a cold one, raises ``ValueError``."""
     maps = owner.solver_arrays.axis_maps if getattr(owner, "heat_pumps", ()) else {}
     for block in getattr(owner, "heat_pumps", ()):
-        for key, side in ((block.condenser, "hot"), (block.evaporator, "cold")):
-            if key not in maps[f"{side}_process_streams"]:
-                raise ValueError(f"{key} is not a {side} process stream.")
+        for keys, side in ((block.condenser, "hot"), (block.evaporator, "cold")):
+            for key in _keys(keys):
+                if key not in maps[f"{side}_process_streams"]:
+                    raise ValueError(f"{key} is not a {side} process stream.")
     owner.heat_pump_capacity = {}
     for block in getattr(owner, "heat_pumps", ()):
-        condenser = _condenser(owner, block)
-        if condenser not in owner.free_scale_h[0]:
+        condensers = _side(owner, block, "hot")
+        if condensers[0] not in owner.free_scale_h[0]:
             continue
-        given = [owner.Qtot_sh_period[n][condenser] for n in range(owner.N_periods)]
+        given = [_given(owner, n, condensers) for n in range(owner.N_periods)]
         owner.heat_pump_capacity[block] = owner.m.Var(
             value=max(given),
             lb=0.0,
-            ub=max(given) * owner.free_hot[condenser].scale[1],
+            ub=max(given) * owner.free_hot[condensers[0]].scale[1],
         )
 
 
@@ -85,12 +93,40 @@ def capacity(owner, block: HeatPumpBlock):
     variables = getattr(owner, "heat_pump_capacity", {})
     if block in variables:
         return variables[block]
-    condenser = _condenser(owner, block)
-    return max(owner.Qtot_sh_period[n][condenser] for n in range(owner.N_periods))
+    condensers = _side(owner, block, "hot")
+    return max(_given(owner, n, condensers) for n in range(owner.N_periods))
 
 
-def _condenser(owner, block: HeatPumpBlock) -> int:
-    return owner.solver_arrays.axis_maps["hot_process_streams"][block.condenser]
+def _keys(keys: str | tuple[str, ...]) -> tuple[str, ...]:
+    return (keys,) if isinstance(keys, str) else tuple(keys)
+
+
+def _side(owner, block: HeatPumpBlock, side: str) -> tuple[int, ...]:
+    """The positions of a block's condenser (``hot``) or evaporator
+    (``cold``) streams."""
+    positions = owner.solver_arrays.axis_maps[f"{side}_process_streams"]
+    keys = block.condenser if side == "hot" else block.evaporator
+    return tuple(positions[key] for key in _keys(keys))
+
+
+def _given(owner, n: int, condensers: tuple[int, ...]) -> float:
+    """A side's given condenser duty in period ``n``."""
+    return sum(owner.Qtot_sh_period[n][i] for i in condensers)
+
+
+def _side_duty(owner, side: str, n: int, indices: tuple[int, ...]):
+    """A side's duty in period ``n``: its streams' summed, and a side of
+    one stream's own expression, so its model is today's."""
+    return reduce(add, (_free.duty(owner, side, n, index) for index in indices))
+
+
+def _side_shift(owner, side: str, n: int, indices: tuple[int, ...]):
+    """How far a side moved in period ``n``: its first shifting stream's
+    shift, or 0 when none shifts."""
+    for index in indices:
+        if _free.shifts(owner, side, index):
+            return _free.shift(owner, side, n, index)
+    return 0.0
 
 
 def set_block_equations(owner) -> None:
@@ -98,15 +134,14 @@ def set_block_equations(owner) -> None:
     its evaporator's plus its work, and its capacity covers its condenser
     duty. With both streams fixed the balance holds in the given data and
     is not added."""
-    maps = owner.solver_arrays.axis_maps
     for block in getattr(owner, "heat_pumps", ()):
-        condenser = maps["hot_process_streams"][block.condenser]
-        evaporator = maps["cold_process_streams"][block.evaporator]
+        condensers = _side(owner, block, "hot")
+        evaporators = _side(owner, block, "cold")
         if block in owner.heat_pump_capacity:
             owner.m.Equations(
                 [
                     owner.heat_pump_capacity[block]
-                    >= _free.duty(owner, "hot", n, condenser)
+                    >= _side_duty(owner, "hot", n, condensers)
                     for n in range(owner.N_periods)
                 ]
             )
@@ -115,18 +150,20 @@ def set_block_equations(owner) -> None:
                 # draws at least the turndown share of the one capacity.
                 owner.m.Equations(
                     [
-                        _free.duty(owner, "hot", n, condenser)
+                        _side_duty(owner, "hot", n, condensers)
                         >= block.turndown * owner.heat_pump_capacity[block]
                         for n in range(owner.N_periods)
-                        if owner.Qtot_sh_period[n][condenser] > 0.0
+                        if _given(owner, n, condensers) > 0.0
                     ]
                 )
-        if condenser not in owner.free_hot and evaporator not in owner.free_cold:
+        if not any(i in owner.free_hot for i in condensers) and not any(
+            j in owner.free_cold for j in evaporators
+        ):
             continue
         owner.m.Equations(
             [
-                _free.duty(owner, "hot", n, condenser)
-                == _free.duty(owner, "cold", n, evaporator) + work(owner, block, n)
+                _side_duty(owner, "hot", n, condensers)
+                == _side_duty(owner, "cold", n, evaporators) + work(owner, block, n)
                 for n in range(owner.N_periods)
             ]
         )
@@ -136,13 +173,13 @@ def work(owner, block: HeatPumpBlock, n: int):
     """A machine's work (kW) in period ``n``: its condenser duty times its
     local model's work per unit heat at the shifts of its condenser and
     evaporator streams (the model's point is the streams' given one; with
-    a model per period, that period's)."""
-    maps = owner.solver_arrays.axis_maps
-    condenser = maps["hot_process_streams"][block.condenser]
-    evaporator = maps["cold_process_streams"][block.evaporator]
+    a model per period, that period's). Over a side of several levels, the
+    side's condenser duty and shifts."""
+    condensers = _side(owner, block, "hot")
+    evaporators = _side(owner, block, "cold")
     local = block.model[n] if isinstance(block.model, tuple) else block.model
-    return _free.duty(owner, "hot", n, condenser) * (
+    return _side_duty(owner, "hot", n, condensers) * (
         local.work_per_heat
-        + local.d_condensing * _free.shift(owner, "hot", n, condenser)
-        + local.d_evaporating * _free.shift(owner, "cold", n, evaporator)
+        + local.d_condensing * _side_shift(owner, "hot", n, condensers)
+        + local.d_evaporating * _side_shift(owner, "cold", n, evaporators)
     )
