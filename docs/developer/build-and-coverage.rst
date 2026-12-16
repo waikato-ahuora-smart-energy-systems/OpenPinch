@@ -52,7 +52,8 @@ Windows and macOS wheel smoke tests, the performance lane, the py312 and py313 u
 A pull request into ``develop`` runs only the unit test files its changes can
 affect, chosen by ``scripts/select_tests.py`` from the test map the latest
 release run published; with no map, or a change the map cannot trace, it runs
-them all. The coverage floor applies whenever the whole unit suite runs, so a
+them all. A change to docs, scripts, examples or workflows also runs the
+packaging and architecture checks, which read those files. The coverage floor applies whenever the whole unit suite runs, so a
 selected subset skips it and the pull request into ``main`` enforces it.
 The unit lane runs on parallel test workers, and tests run optimisation tasks
 serially unless marked ``process_pools``. The main-only compat lanes (unit-py312,

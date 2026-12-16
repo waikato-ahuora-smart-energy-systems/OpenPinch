@@ -179,9 +179,11 @@ jobs:
             uv run --no-sync pytest -n auto "${args[@]}" "${selected[@]}"
           elif [ "$COVERAGE" = true ]; then
             # On the way to main, record which tests ran which source file:
-            # scripts/select_tests.py builds the test map from it.
+            # scripts/select_tests.py builds the test map from it. Per-test
+            # contexts need the C tracer: the sys.monitoring core, the default
+            # on this Python, records a line under the first test only.
             contexts=()
-            [ "$FULL" = true ] && contexts=(--cov-context=test)
+            [ "$FULL" = true ] && contexts=(--cov-context=test) && export COVERAGE_CORE=ctrace
             uv run --no-sync pytest -n auto --cov=OpenPinch --cov-branch "${contexts[@]}" --cov-report= "${args[@]}"
             uv run --no-sync coverage report --fail-under=95
             if [ "$FULL" = true ]; then

@@ -120,6 +120,18 @@ def test_main_bound_unit_runs_publish_the_test_map():
     assert upload["with"]["retention-days"] == "30"
 
 
+def test_the_test_map_run_uses_a_coverage_core_that_records_every_test():
+    # On Python 3.12+ coverage defaults to sys.monitoring, which records a
+    # line under the first test to run it only (warning no-sysmon-context),
+    # so the map would miss tests. The map run must ask for the C tracer.
+    tests = workflow("ci.yml")["jobs"]["tests"]
+    (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
+    assert (
+        '[ "$FULL" = true ] && contexts=(--cov-context=test) && export COVERAGE_CORE=ctrace'
+        in run["run"]
+    )
+
+
 def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():
     ci = workflow("ci.yml")
     tests = ci["jobs"]["tests"]
