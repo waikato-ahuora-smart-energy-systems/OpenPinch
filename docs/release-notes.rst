@@ -20,9 +20,13 @@ Changed results
   0.31 K matches: it is a network evolution design with the heat pump at
   671,571 $/y, where 0.12.0 selected one at 621,355 $/y that held its
   exchangers at 0.1 K. The rescued network costs 1,031,922 $/y, and the
-  design takes 24 s where it took 16 s. A design without the free heat
-  pump, or that it does not apply to, still falls back to 0.1 K, with the
-  warning.
+  design takes 24 s where it took 16 s.
+- A multiperiod design no longer fits a network at 0.1 K when it cannot
+  keep its design approach in every period. The network is left out and
+  the design's warning counts it; when no network is left, the design
+  raises ``WorkflowContractError``. The warning "it is fitted at 0.1 K
+  instead" is gone. The crude preheat and dairy multiperiod examples
+  never fell back, so their results do not change.
 
 For contributors
 ~~~~~~~~~~~~~~~~

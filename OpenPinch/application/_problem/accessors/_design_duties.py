@@ -259,13 +259,10 @@ class _DutyDesign:
         period needs less, and removes the exchangers no period uses. A
         network that holds its utility levels is first fitted holding them;
         when that fails, a ``UserWarning`` says so and the levels are
-        released. When the fit cannot keep the approach, a ``UserWarning``
-        says so and the fit is repeated at the 0.1 K guard
-        (``DEFAULT_FEASIBILITY_APPROACH``).
+        released. When the fit cannot keep the approach it raises (no
+        fallback to a smaller approach, W12 row 12.0b), recording the
+        network first on a problem that collects ``_period_fit_failures``.
         """
-        from ....analysis.heat_exchanger_networks.duty_optimisation import (
-            DEFAULT_FEASIBILITY_APPROACH,
-        )
         from ....analysis.heat_exchanger_networks.period_fit import (
             with_stream_end_utilities,
         )
@@ -288,67 +285,53 @@ class _DutyDesign:
             "dt_cont_multiplier": float(design.get("dt_cont_multiplier", 1.0)),
         }
         levels = self._period_level_targets(network)
-        held = frozenset(name for name, duties in (levels or {}).items() if any(duties))
-        attempts = [
-            *(
-                [(approach, held, design | {"level_targets": levels}, "hold")]
-                if levels
-                else []
-            ),
-            (approach, frozenset(), design, "approach"),
-        ]
-        # A heat pump design case collects the networks whose fit cannot
-        # keep their design approach, for the free heat pump to move its
-        # machine until they do (W12 row 12.0), instead of the guard.
-        failures = getattr(self._problem, "_period_fit_failures", None)
-        for pad, placed, extra, kept in attempts:
-            start = None
+        if levels:
+            held = frozenset(name for name, duties in levels.items() if any(duties))
             try:
                 start = with_stream_end_utilities(
-                    self._problem, network, **pad, levels=placed
+                    self._problem, network, **approach, levels=held
                 )
-                view = self._optimise_duties(start, **extra, **arguments)
+                view = self._optimise_duties(
+                    start, **design, level_targets=levels, **arguments
+                )
             except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
                 raise
             except (ValueError, RuntimeError) as exc:
-                if kept == "approach" and failures is not None and start is not None:
-                    failures.append(
-                        UnfittedNetwork(
-                            network=network,
-                            start=start.model_copy(
-                                update={
-                                    "method": network.method,
-                                    "source_metadata": network.source_metadata,
-                                    "summary_metrics": network.summary_metrics,
-                                }
-                            ),
-                            approach=design,
-                        )
-                    )
-                    raise
-                released = (
-                    "hold the design's utility levels in every period"
-                    if kept == "hold"
-                    else "keep the approach the network was designed to"
-                )
-                fallback = (
-                    "the levels are released"
-                    if kept == "hold"
-                    else f"it is fitted at {DEFAULT_FEASIBILITY_APPROACH:g} K instead"
-                )
                 warnings.warn(
-                    f"the fit to every period cannot {released} ({exc}); {fallback}.",
+                    "the fit to every period cannot hold the design's utility "
+                    f"levels in every period ({exc}); the levels are released.",
                     UserWarning,
                     stacklevel=3,
                 )
-                continue
-            return _with_released_levels(view, levels, held=kept == "hold")
-        padded = with_stream_end_utilities(
-            self._problem, network, approach=DEFAULT_FEASIBILITY_APPROACH
-        )
-        return _with_released_levels(
-            self._optimise_duties(padded, **arguments), levels, held=False
-        )
+            else:
+                return _with_released_levels(view, levels, held=True)
+        # No fallback to a smaller approach (W12 row 12.0b): a network that
+        # cannot keep its design approach in every period raises, and the
+        # design leaves it out. A heat pump design case collects it, for the
+        # free heat pump to move its machine until it fits (row 12.0).
+        start = with_stream_end_utilities(self._problem, network, **approach)
+        try:
+            view = self._optimise_duties(start, **design, **arguments)
+        except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
+            raise
+        except (ValueError, RuntimeError):
+            failures = getattr(self._problem, "_period_fit_failures", None)
+            if failures is not None:
+                failures.append(
+                    UnfittedNetwork(
+                        network=network,
+                        start=start.model_copy(
+                            update={
+                                "method": network.method,
+                                "source_metadata": network.source_metadata,
+                                "summary_metrics": network.summary_metrics,
+                            }
+                        ),
+                        approach=design,
+                    )
+                )
+            raise
+        return _with_released_levels(view, levels, held=False)
 
     def _period_level_targets(self, network) -> dict[str, list[float]] | None:
         """Each utility level's targeted duty in every period of the case.
