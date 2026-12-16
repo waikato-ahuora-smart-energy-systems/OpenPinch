@@ -202,7 +202,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     changed = changed_files(args.base, root)
     test_files = _test_files(root)
     importers = find_test_importers(root, test_files)
-    selection = select_tests(changed, test_map, test_files, importers)
+    sources = {test: (root / test).read_text() for test in test_files}
+    selection = select_tests(changed, test_map, test_files, importers, sources)
     if selection.everything_because:
         print(
             f"Running every test: the map cannot trace {selection.everything_because}",

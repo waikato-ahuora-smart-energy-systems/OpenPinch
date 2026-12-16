@@ -395,6 +395,33 @@ def test_find_test_importers_reads_every_kind_of_import_between_test_files(tmp_p
     }
 
 
+def test_select_adds_the_test_files_that_name_a_changed_script(tmp_path, capsys):
+    repo = repository(tmp_path)
+    git(repo, "switch", "-q", "develop")
+    (repo / "tests/analysis/test_hen.py").write_text(
+        'SCRIPT = "scripts/benchmark_performance.py"\n'
+    )
+    git(repo, "commit", "-q", "-am", "test_hen loads a script")
+    git(repo, "switch", "-q", "feature")
+    git(repo, "merge", "-q", "develop")
+    (repo / "scripts").mkdir()
+    (repo / "scripts/benchmark_performance.py").write_text("x = 1\n")
+
+    main(
+        [
+            "select",
+            "--map",
+            str(repo / "test-map.json"),
+            "--base",
+            "develop",
+            "--root",
+            str(repo),
+        ]
+    )
+
+    assert capsys.readouterr().out.splitlines() == ["tests/analysis/test_hen.py"]
+
+
 def test_select_adds_the_test_files_that_import_a_changed_test(tmp_path, capsys):
     repo = repository(tmp_path)
     # The import is already on develop; the branch changes only test_pinch.
