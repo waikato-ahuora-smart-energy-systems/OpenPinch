@@ -1713,3 +1713,36 @@ def test_each_level_of_a_side_moves_with_it_and_takes_its_own_duty():
         assert after[name]["heat_flow"]["value"] == pytest.approx(
             side[level].duty, rel=1e-9
         )
+
+
+def test_the_loop_frees_each_side_of_a_machine_of_several_levels(monkeypatch):
+    # W12 row 12.4: the free solve takes each side's streams, in the order
+    # of their levels, to move as one.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    freed = []
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        freed.append((condenser[0], evaporator[0]))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert freed == [
+        (("Plant.HP_H1", "Plant.HP_H2"), ("Plant.HP_C1", "Plant.HP_C2"))
+    ]

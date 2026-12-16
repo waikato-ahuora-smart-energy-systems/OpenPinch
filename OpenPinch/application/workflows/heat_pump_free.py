@@ -19,6 +19,7 @@ from ...analysis.heat_exchanger_networks.models.free_heat_pump import (
 )
 from ...analysis.heat_exchanger_networks.results.selection import ranked_networks
 from ...analysis.heat_exchanger_networks.solver.arrays import (
+    heat_pump_stream_levels,
     heat_pump_stream_machines,
     heat_pump_stream_roles,
 )
@@ -286,8 +287,18 @@ def _moved(
             for key, role in heat_pump_stream_roles(moved.case).items()
             if machines.get(key) == record.machine
         }
-        (condenser,) = [key for key, role in roles.items() if role == "condenser"]
-        (evaporator,) = [key for key, role in roles.items() if role == "evaporator"]
+        # Each side's streams in the order of their levels (W12 row 12.4):
+        # a side of several moves as one group; a side of one is its key.
+        levels = heat_pump_stream_levels(moved.case)
+
+        def side(of_role):
+            keys = sorted(
+                (key for key, role in roles.items() if role == of_role),
+                key=lambda key: levels.get(key, 0),
+            )
+            return keys[0] if len(keys) == 1 else tuple(keys)
+
+        condenser, evaporator = side("condenser"), side("evaporator")
         upper = 1.0 + size_range
         if record.load_fraction:
             # Never above the full load.
