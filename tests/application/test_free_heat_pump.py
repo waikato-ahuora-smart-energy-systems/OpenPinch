@@ -1606,3 +1606,110 @@ def test_a_design_asked_to_free_its_heat_pump_ranks_the_moved_machine():
     assert condenser["heat_flow"]["value"] == pytest.approx(
         machine.condenser_duty, rel=1e-9
     )
+
+
+# A 2x2 Carnot machine's levels on the basic pinch case, by hand (name,
+# role, level, temperature in degC, duty in kW), so no search picks them.
+TWO_BY_TWO = (
+    ("HP_H1", "condenser", 0, 160.0, 100.0),
+    ("HP_H2", "condenser", 1, 130.0, 60.0),
+    ("HP_C1", "evaporator", 0, 95.0, 90.0),
+    ("HP_C2", "evaporator", 1, 60.0, 30.0),
+)
+
+
+def _two_by_two_run():
+    """A design case holding the 2x2 machine's streams at its point, which
+    is returned with it: a first-start 1x1 run with its case and record
+    swapped for the machine's."""
+    from dataclasses import replace
+
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+    levels = {"condenser": [], "evaporator": []}
+    source = basic_source()
+    for name, role, level, temperature, duty in TWO_BY_TWO:
+        levels[role].append(HeatPumpDesignLevel(temperature=temperature, duty=duty))
+        glide = 0.01 if role == "condenser" else -0.01
+        source["streams"].append(
+            {
+                "zone": "Plant",
+                "name": name,
+                "t_supply": {"value": temperature + glide, "unit": "degC"},
+                "t_target": {"value": temperature, "unit": "degC"},
+                "heat_flow": {"value": duty, "unit": "kW"},
+                "dt_cont": {"value": 1.0, "unit": "delta_degC"},
+                "heat_pump": {
+                    "machine": run.record.machine,
+                    "role": role,
+                    "level": level,
+                },
+            }
+        )
+    start = HeatPumpDesignPoint(
+        cycle=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        condensers=tuple(levels["condenser"]),
+        evaporators=tuple(levels["evaporator"]),
+    )
+    performance = evaluate_design_point(start)
+    record = run.record.model_copy(
+        update={
+            "condenser_duty": 160.0,
+            "evaporator_duty": sum(level.duty for level in performance.evaporators),
+            "work": performance.work,
+        }
+    )
+    case = PinchProblem(source=source, project_name="basic")
+    return replace(run, case=case, record=record), start
+
+
+def test_each_level_of_a_side_moves_with_it_and_takes_its_own_duty():
+    # W12 row 12.4: the condensers 3 K cooler and the evaporators 2 K
+    # warmer; each stream follows its side and carries the cycle's duty at
+    # its own level.
+    run, start = _two_by_two_run()
+    point = start.model_copy(
+        update={
+            "condensers": tuple(
+                level.model_copy(update={"temperature": level.temperature - 3.0})
+                for level in start.condensers
+            ),
+            "evaporators": tuple(
+                level.model_copy(update={"temperature": level.temperature + 2.0})
+                for level in start.evaporators
+            ),
+        }
+    )
+    performance = evaluate_design_point(point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    def streams(case) -> dict:
+        return {
+            record["name"]: record
+            for record in case.to_problem_json()["streams"]
+            if record["heat_pump"] is not None
+        }
+
+    before, after = streams(run.case), streams(moved.case)
+    for name, role, level, _temperature, _duty in TWO_BY_TWO:
+        shift = -3.0 if role == "condenser" else 2.0
+        assert after[name]["t_target"]["value"] == pytest.approx(
+            before[name]["t_target"]["value"] + shift, abs=1e-9
+        )
+        side = (
+            performance.condensers if role == "condenser" else performance.evaporators
+        )
+        assert after[name]["heat_flow"]["value"] == pytest.approx(
+            side[level].duty, rel=1e-9
+        )

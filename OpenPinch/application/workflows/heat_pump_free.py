@@ -457,16 +457,28 @@ def run_at_point(
     record = run.record
     held = record.condenser_duty / max(_duty(one.condensers) for one in starts)
 
-    def scales(side) -> list[float]:
+    # By level, then period: a stream follows the level it names (its
+    # mark's ``level``, W12 rows 12.1 and 12.4; 0 when it names none).
+    def scales(side) -> list[list[float]]:
         return [
-            _ratio(_duty(getattr(new, side)), _duty(getattr(old, side)) * held)
-            for old, new in zip(starts, performances, strict=True)
+            [
+                _ratio(
+                    getattr(new, side)[level].duty,
+                    getattr(old, side)[level].duty * held,
+                )
+                for old, new in zip(starts, performances, strict=True)
+            ]
+            for level in range(len(getattr(starts[0], side)))
         ]
 
-    def moves_of(side) -> list[float]:
+    def moves_of(side) -> list[list[float]]:
         return [
-            _move(getattr(old, side), getattr(new, side))
-            for old, new in zip(starts, points, strict=True)
+            [
+                getattr(new, side)[level].temperature
+                - getattr(old, side)[level].temperature
+                for old, new in zip(starts, points, strict=True)
+            ]
+            for level in range(len(getattr(starts[0], side)))
         ]
 
     moves = {
@@ -486,15 +498,17 @@ def run_at_point(
         # carries the cycle's air duty, held as the case holds the rest of
         # the machine.
         moves["ambient_source"] = (
-            [0.0] * len(starts),
+            [[0.0] * len(starts)],
             [
-                _ratio(new.air_duty, old.air_duty * held)
-                for old, new in zip(starts, performances, strict=True)
+                [
+                    _ratio(new.air_duty, old.air_duty * held)
+                    for old, new in zip(starts, performances, strict=True)
+                ]
             ],
             (),
         )
     source = run.case.to_problem_json()
-    for role, (shifts, scale, profiles) in moves.items():
+    for role, (by_level_shifts, by_level_scales, profiles) in moves.items():
         records = [
             record
             for record in source["streams"]
@@ -511,6 +525,8 @@ def run_at_point(
             _take_profile(records[0], profiles[0])
             continue
         for record in records:
+            level = record["heat_pump"].get("level") or 0
+            shifts, scale = by_level_shifts[level], by_level_scales[level]
             for part in (record, *(record.get("segments") or ())):
                 for end in ("t_supply", "t_target"):
                     if part.get(end) is not None:
@@ -651,12 +667,6 @@ def _record_at(record, performances, streams, shares):
             "streams": streams,
         }
     )
-
-
-def _move(start_levels, point_levels) -> float:
-    """The move (K) of a machine's one level on a side."""
-    (start,), (point,) = start_levels, point_levels
-    return point.temperature - start.temperature
 
 
 def _duty(levels) -> float:
