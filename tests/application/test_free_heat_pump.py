@@ -403,6 +403,64 @@ def test_the_loop_frees_the_cheapest_network_within_the_exchanger_cap(monkeypatc
     assert outcome.cost == 1000.0 + run.record.annual_cost
 
 
+def test_a_network_that_did_not_fit_is_kept_where_the_moved_machine_lets_it(
+    monkeypatch,
+):
+    # W12 row 12.0: a network whose fit to every period could not keep its
+    # design approach has no incumbent. The loop moves the machine on that
+    # network's topology and checks the network the fit started from at
+    # its design approach: the first point where it fits is kept.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    topology = SimpleNamespace(total_annual_cost=400.0, exchangers=[])
+    start = SimpleNamespace(total_annual_cost=400.0, exchangers=[])
+    approach = {"problem_approach": True, "dt_cont_multiplier": 1.0}
+    unfitted = UnfittedNetwork(network=topology, start=start, approach=approach)
+    freed = []
+
+    def free_point(problem, network, **kwargs):
+        freed.append(network)
+        return {"Plant.HP_H1": ((2.0, 1.0),), "Plant.HP_C1": ((3.0, 1.0),)}
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    fitted = SimpleNamespace(total_annual_cost=500.0)
+    checked = []
+
+    def check(self, network, **kwargs):
+        checked.append((network, kwargs))
+        if len(checked) == 1:
+            raise ValueError("still infeasible at the first moved point")
+        return SimpleNamespace(result=[fitted])
+
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", check)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=n) for n in result],
+    )
+
+    kept_run, kept_view, outcome = heat_pump_free.rescue_heat_pump(
+        run, unfitted, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+    )
+
+    assert set(map(id, freed)) == {id(topology)}
+    assert all(network is start for network, _kwargs in checked)
+    assert all(
+        kwargs["problem_approach"] and kwargs["dt_cont_multiplier"] == 1.0
+        for _network, kwargs in checked
+    )
+    assert kept_view.result == [fitted]
+    assert outcome.cost == 500.0 + kept_run.record.annual_cost
+    assert kept_run.record.free.point != kept_run.record.free.start
+
+
 def test_the_loop_grows_the_machine_no_further_than_its_capital_budget(monkeypatch):
     # HENS_HEAT_PUMP_SIZE_RANGE (0.25) lets the condenser grow a quarter;
     # with HPR_CAPITAL_BUDGET at 1.1 times the machine's capital it grows a
