@@ -52,6 +52,7 @@ __all__ = [
     "freeable",
     "rescue_heat_pump",
     "run_at_point",
+    "within_exchanger_cap",
 ]
 
 # The design's arguments that set its configuration
@@ -197,6 +198,19 @@ def rescue_heat_pump(
         arguments=arguments,
         capital_budget=capital_budget,
         free_approach=unfitted.approach,
+    )
+
+
+def within_exchanger_cap(run: HeatPumpDesignCase, view, arguments) -> bool:
+    """Whether ``view`` holds a network the design's view keeps: one within
+    the cap on exchangers per heat pump stream of ``run``'s case
+    (``HENS_HEAT_PUMP_STREAM_EXCHANGERS``, as ``heat_pump_design_view``
+    applies it)."""
+    limit = design_hens(run.case, arguments).heat_pump_stream_exchangers
+    capped = capped_heat_pump_streams(run.case)
+    return any(
+        _most_exchangers(outcome.network, capped) <= limit
+        for outcome in ranked_networks(view.result)
     )
 
 

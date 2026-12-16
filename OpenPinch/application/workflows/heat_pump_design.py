@@ -674,13 +674,17 @@ def _designed(design, run, multiplier, *, arguments, capital_budget=None):
     # The first case's networks: a trimmed case (``_design_or_trimmed``) is
     # designed only when that one has none. Like the free heat pump's loop,
     # which frees the cheapest network, the rescue keeps the cheapest it
-    # fits: each rescue is a run of the outer loop.
+    # fits: each rescue is a run of the outer loop. A rescue whose networks
+    # are all over the exchanger cap would be left out of the view, so the
+    # next is tried.
     failures = first.case._period_fit_failures if rescuing else []
     for failure in sorted(failures, key=lambda one: one.network.total_annual_cost):
         rescued = heat_pump_free.rescue_heat_pump(
             first, failure, arguments=arguments, capital_budget=capital_budget
         )
-        if rescued is not None:
+        if rescued is not None and heat_pump_free.within_exchanger_cap(
+            rescued[0], rescued[1], arguments
+        ):
             designed.append(rescued[:2])
             break
     if failed is not None and not designed:

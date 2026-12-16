@@ -529,6 +529,7 @@ def test_a_design_ranks_the_networks_its_rescue_fits_beside_its_own(monkeypatch)
         return (*rescued, None)
 
     monkeypatch.setattr(heat_pump_free, "rescue_heat_pump", rescue)
+    monkeypatch.setattr(heat_pump_free, "within_exchanger_cap", lambda *a: True)
     monkeypatch.setattr(
         heat_pump_free,
         "free_heat_pump",
@@ -578,6 +579,7 @@ def test_a_design_rescues_its_cheapest_network_that_fits_and_no_more(monkeypatch
         return object(), object(), None
 
     monkeypatch.setattr(heat_pump_free, "rescue_heat_pump", rescue)
+    monkeypatch.setattr(heat_pump_free, "within_exchanger_cap", lambda *a: True)
     monkeypatch.setattr(
         heat_pump_free,
         "free_heat_pump",
@@ -590,6 +592,62 @@ def test_a_design_rescues_its_cheapest_network_that_fits_and_no_more(monkeypatch
 
     assert asked == [100.0, 200.0]
     assert len(designed) == 2
+
+
+def test_a_rescue_over_the_exchanger_cap_does_not_end_the_search(monkeypatch):
+    # The design's view leaves out a network with more exchangers on one
+    # heat pump stream than HENS_HEAT_PUMP_STREAM_EXCHANGERS (2) allows, so
+    # a rescue that fits only such a network is not kept and the next
+    # network is tried (review of #808).
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
+
+    run = _half_load_run()
+    failures = [
+        UnfittedNetwork(
+            network=SimpleNamespace(total_annual_cost=cost), start=None, approach={}
+        )
+        for cost in (100.0, 200.0)
+    ]
+
+    def design(case, multiplier):
+        case._period_fit_failures.extend(failures)
+        return object()
+
+    asked = []
+
+    def rescue(run, failure, *, arguments, capital_budget=None):
+        asked.append(failure.network.total_annual_cost)
+        busy = failure.network.total_annual_cost == 100.0
+        return run, SimpleNamespace(result=["busy" if busy else "within"]), None
+
+    monkeypatch.setattr(heat_pump_free, "rescue_heat_pump", rescue)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump",
+        lambda run, view, *, arguments, capital_budget=None: (run, view, None),
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network) for network in result],
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "_most_exchangers",
+        lambda network, keys: 3 if network == "busy" else 1,
+    )
+
+    designed = heat_pump_design._designed(
+        design, run, 1.0, arguments={"depth": 1}, capital_budget=None
+    )
+
+    assert asked == [100.0, 200.0]
+    assert [view.result for _run, view in designed[1:]] == [["within"]]
 
 
 def test_a_design_whose_every_fit_failed_ranks_what_its_rescue_fits(monkeypatch):
@@ -623,6 +681,7 @@ def test_a_design_whose_every_fit_failed_ranks_what_its_rescue_fits(monkeypatch)
         "rescue_heat_pump",
         lambda run, failure, *, arguments, capital_budget=None: (*rescued, None),
     )
+    monkeypatch.setattr(heat_pump_free, "within_exchanger_cap", lambda *a: True)
 
     designed = heat_pump_design._designed(
         design, run, 1.0, arguments={"depth": 1}, capital_budget=None
