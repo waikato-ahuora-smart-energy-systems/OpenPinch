@@ -182,11 +182,17 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     if point.cycle not in (*_CARNOT, *_VAPOUR_COMPRESSION, _MVR):
         raise ValueError(f"evaluate_design_point cannot evaluate {point.cycle!r}.")
     args = machine_inputs(_configuration(point))
-    # One condenser and one evaporator first (decided 2026-12-08): a
-    # cascade's warmer evaporators and the split of its condensers' heat
-    # are not carried yet. A VC+MVR machine's MVR stages are its own.
+    # A Carnot machine takes any levels (W12 row 12.4): each condenser at
+    # its duty, the evaporators capped at theirs. A vapour compression
+    # machine has one condenser and one evaporator first (decided
+    # 2026-12-08): a cascade's warmer evaporators and the split of its
+    # condensers' heat are not carried yet. A VC+MVR machine's MVR stages
+    # are its own.
     internal = int(args.n_mvr) if point.cycle == _MVR else 0
-    if (len(point.condensers) - internal, len(point.evaporators) - internal) != (1, 1):
+    if point.cycle not in _CARNOT and (
+        len(point.condensers) - internal,
+        len(point.evaporators) - internal,
+    ) != (1, 1):
         raise ValueError(
             "evaluate_design_point evaluates a machine with one condenser and "
             "one evaporator only."

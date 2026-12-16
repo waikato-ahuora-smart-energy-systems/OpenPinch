@@ -368,6 +368,39 @@ def test_a_machine_beyond_one_condenser_and_one_evaporator_is_not_evaluated_yet(
         evaluate_design_point(point)
 
 
+def test_a_carnot_machine_of_several_levels_is_evaluated_at_its_levels():
+    # W12 row 12.4: a Carnot cascade with two condensers and two
+    # evaporators delivers each condenser's duty, and its evaporators draw
+    # the rest of the heat less the work in the split their caps give.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    point = HeatPumpDesignPoint(
+        cycle=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=130.0, duty=60.0),
+        ),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=95.0, duty=120.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=40.0),
+        ),
+    )
+
+    performance = evaluate_design_point(point)
+
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        [100.0, 60.0]
+    )
+    drawn = [level.duty for level in performance.evaporators]
+    assert sum(drawn) + performance.work == pytest.approx(160.0)
+    assert drawn[0] / sum(drawn) == pytest.approx(0.75)
+
+
 def test_a_points_superheat_is_carried_and_applied():
     # A TESPy-backed target records the superheat it ran with (5 K); its
     # point carries it, and the evaluator's cycle applies it.
