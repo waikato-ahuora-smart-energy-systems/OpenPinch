@@ -67,3 +67,54 @@ def test_the_free_solve_offers_only_the_networks_heaters_and_coolers(monkeypatch
     assert point is None
     # Cold streams F1, F3, F1_1; hot streams F2, F4, F2_1, F4_1.
     assert offered == {"heaters": [[0], [1], [0]], "coolers": [[0], [0], [0], [1]]}
+
+
+def test_a_side_of_several_levels_is_freed_as_one_group(monkeypatch):
+    # W12 row 12.4: each side's streams form one group of free streams, and
+    # the machine's block spans them.
+    from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+
+    asked = {}
+
+    def free_stream_point(
+        problem, network, *, dt_cont_multiplier, free_streams, heat_pumps
+    ):
+        asked["free_streams"] = dict(free_streams)
+        asked["heat_pumps"] = tuple(heat_pumps)
+        return {key: [(2.0, 1.1)] for key in free_streams}
+
+    monkeypatch.setattr(free_heat_pump, "free_stream_point", free_stream_point)
+
+    solved = free_heat_pump.free_heat_pump_point(
+        None,
+        None,
+        dt_cont_multiplier=1.0,
+        condenser=(("Plant.HP_H1", "Plant.HP_H2"), 5.0, (0.5, 1.5)),
+        evaporator=(("Plant.HP_C1", "Plant.HP_C2"), 5.0, (0.2, 2.0)),
+        model=LocalHeatPumpModel(
+            condensing_temperature=160.0,
+            evaporating_temperature=95.0,
+            work_per_heat=0.3,
+            d_condensing=0.002,
+            d_evaporating=-0.002,
+        ),
+        electricity_price=100.0,
+        capital_price=50.0,
+    )
+
+    condensing = FreeStream(shift=5.0, scale=(0.5, 1.5), group="condensers")
+    evaporating = FreeStream(shift=5.0, scale=(0.2, 2.0), group="evaporators")
+    assert asked["free_streams"] == {
+        "Plant.HP_H1": condensing,
+        "Plant.HP_H2": condensing,
+        "Plant.HP_C1": evaporating,
+        "Plant.HP_C2": evaporating,
+    }
+    ((block,),) = [asked["heat_pumps"]]
+    assert block.condenser == ("Plant.HP_H1", "Plant.HP_H2")
+    assert block.evaporator == ("Plant.HP_C1", "Plant.HP_C2")
+    assert set(solved) == set(asked["free_streams"])

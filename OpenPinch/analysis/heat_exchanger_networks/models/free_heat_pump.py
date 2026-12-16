@@ -36,8 +36,8 @@ def free_heat_pump_point(
     network: HeatExchangerNetwork,
     *,
     dt_cont_multiplier: float,
-    condenser: tuple[str, float, tuple[float, float]],
-    evaporator: tuple[str, float, tuple[float, float]],
+    condenser: tuple[str | tuple[str, ...], float, tuple[float, float]],
+    evaporator: tuple[str | tuple[str, ...], float, tuple[float, float]],
     model: LocalHeatPumpModel | tuple[LocalHeatPumpModel, ...],
     electricity_price: float,
     capital_price: float,
@@ -45,8 +45,9 @@ def free_heat_pump_point(
     turndown: float = 0.0,
 ) -> dict[str, tuple[tuple[float, float], ...]] | None:
     """One machine freed on ``network``'s topology: its condenser and
-    evaporator, each ``(stream key, shift K, (least scale, most scale))``,
-    in a heat pump block with ``model`` (one per period for a machine
+    evaporator, each ``(stream key, shift K, (least scale, most scale))``
+    (a tuple of each level's key for a side of several levels, which moves
+    as one group), in a heat pump block with ``model`` (one per period for a machine
     shared over periods), the prices of its electricity ($/y per kW of
     work) and annualised compressor ($/y per kW of condenser capacity) and
     its ``turndown``; and the air its evaporator draws on, ``(stream key,
@@ -54,16 +55,25 @@ def free_heat_pump_point(
     row 6.8). Each stream's solved ``(shift, scale)`` in each period by key
     (``(0.0, 1.0)`` for one whose box has zero width), or ``None`` when the
     model did not solve."""
-    streams = [condenser, evaporator]
+    # A side of several levels names each level's stream: they form one
+    # group that moves as one (W12 row 12.4); a side of one is as before.
+    boxes = {}
+    for keys, shift, scale, group in (
+        (*condenser, "condensers"),
+        (*evaporator, "evaporators"),
+    ):
+        if isinstance(keys, str):
+            boxes[keys] = FreeStream(shift=shift, scale=scale)
+            continue
+        for key in keys:
+            boxes[key] = FreeStream(shift=shift, scale=scale, group=group)
     if air is not None:
-        streams.append((air[0], 0.0, air[1]))
+        boxes[air[0]] = FreeStream(shift=0.0, scale=air[1])
     solved = free_stream_point(
         problem,
         network,
         dt_cont_multiplier=dt_cont_multiplier,
-        free_streams={
-            key: FreeStream(shift=shift, scale=scale) for key, shift, scale in streams
-        },
+        free_streams=boxes,
         heat_pumps=(
             HeatPumpBlock(
                 condenser=condenser[0],
@@ -82,7 +92,7 @@ def free_heat_pump_point(
     periods = len(getattr(problem, "period_ids", None) or ()) or 1
     return {
         key: tuple(solved[key]) if key in solved else ((0.0, 1.0),) * periods
-        for key, _shift, _scale in streams
+        for key in boxes
     }
 
 
