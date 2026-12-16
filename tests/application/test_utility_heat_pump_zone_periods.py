@@ -62,6 +62,22 @@ def test_the_zones_name_each_streams_level_from_its_period():
     assert sorted(levels.values()) == [0, 0]
 
 
+def test_with_heat_pump_streams_names_a_shared_designs_levels():
+    # The public writer gives the zones each period's design point too.
+    from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+        heat_pump_stream_levels,
+    )
+
+    problem = PinchProblem(
+        source=two_level_site_source(PERIODS), project_name="periods"
+    )
+
+    case = problem.with_heat_pump_streams(_shared_target(problem))
+
+    levels = heat_pump_stream_levels(case, ("utility",))
+    assert sorted(levels.values()) == [0, 0]
+
+
 def test_the_zones_write_each_heat_pump_stream_in_every_period():
     problem = PinchProblem(
         source=two_level_site_source(PERIODS), project_name="periods"

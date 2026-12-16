@@ -8,7 +8,7 @@ import numpy as np
 
 from ...analysis.heat_pumps.common.air import UTILITY_BAND_MAX_SPAN_K
 from ...analysis.heat_pumps.common.streams import get_ambient_air_stream
-from ...analysis.heat_pumps.design_point import design_point
+from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...contracts.units import (
     INPUT_UNIT_RULES,
     standardise_input_value,
@@ -297,7 +297,7 @@ def with_heat_pump_streams(
             dt_cont=float(target.provenance.effective_settings["HPR_DT_CONT"]),
             machine=machine,
             project_name=project_name,
-            point=None if target.hpr_shared_design else design_point(target),
+            point=_design_points(target),
         )
         _require_heat_pump_site_target(case, target)
         return case
@@ -323,7 +323,7 @@ def with_heat_pump_streams(
         machine=machine,
         project_name=project_name,
         ambient_scale=1.0 / multiplier,
-        point=None if target.hpr_shared_design else design_point(target),
+        point=_design_points(target),
     )
 
 
@@ -892,6 +892,12 @@ def _case_with_heat_pump_streams(
         source,
         project_name=problem.project_name if project_name is None else project_name,
     )
+
+
+def _design_points(target):
+    """The design point a target's stream levels are read from: its own, or
+    over several periods (a shared design) one per period."""
+    return period_points(target) if target.hpr_shared_design else design_point(target)
 
 
 def _stream_level(stream, levels) -> int | None:
