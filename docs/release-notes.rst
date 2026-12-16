@@ -10,6 +10,19 @@ Changed results
 - ``compare_results`` now reports a design's ``utility_emissions`` for its
   selected network, as its costs are; 0.12.0 used the first-ranked
   network's.
+- In a multiperiod heat pump design, a network that cannot keep its design
+  approach in every period with the machine where the target put it is no
+  longer fitted with every exchanger at 0.1 K. With the free heat pump on
+  (``HENS_HEAT_PUMP_FREE``, the default) the design moves the machine until
+  the cheapest such network fits at its design approach, and ranks it with
+  the rest; the others are left out. On ``basic_pinch`` over two periods
+  (finding 26 of the 2026-12-16 review) the selected network no longer has
+  0.31 K matches: it is a network evolution design with the heat pump at
+  671,571 $/y, where 0.12.0 selected one at 621,355 $/y that held its
+  exchangers at 0.1 K. The rescued network costs 1,031,922 $/y, and the
+  design takes 24 s where it took 16 s. A design without the free heat
+  pump, or that it does not apply to, still falls back to 0.1 K, with the
+  warning.
 
 For contributors
 ~~~~~~~~~~~~~~~~

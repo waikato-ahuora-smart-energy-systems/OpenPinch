@@ -403,6 +403,293 @@ def test_the_loop_frees_the_cheapest_network_within_the_exchanger_cap(monkeypatc
     assert outcome.cost == 1000.0 + run.record.annual_cost
 
 
+def test_a_network_that_did_not_fit_is_kept_where_the_moved_machine_lets_it(
+    monkeypatch,
+):
+    # W12 row 12.0: a network whose fit to every period could not keep its
+    # design approach has no incumbent. The loop moves the machine on that
+    # network's topology and checks the network the fit started from at
+    # its design approach: the first point where it fits is kept.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    topology = SimpleNamespace(total_annual_cost=400.0, exchangers=[])
+    start = SimpleNamespace(total_annual_cost=400.0, exchangers=[])
+    approach = {"problem_approach": True, "dt_cont_multiplier": 1.0}
+    unfitted = UnfittedNetwork(network=topology, start=start, approach=approach)
+    freed = []
+
+    def free_point(problem, network, **kwargs):
+        freed.append(network)
+        return {"Plant.HP_H1": ((2.0, 1.0),), "Plant.HP_C1": ((3.0, 1.0),)}
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    fitted = SimpleNamespace(total_annual_cost=500.0)
+    checked = []
+
+    def check(self, network, **kwargs):
+        checked.append((network, kwargs))
+        if len(checked) == 1:
+            raise ValueError("still infeasible at the first moved point")
+        return SimpleNamespace(result=[fitted])
+
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", check)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=n) for n in result],
+    )
+
+    kept_run, kept_view, outcome = heat_pump_free.rescue_heat_pump(
+        run, unfitted, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+    )
+
+    assert set(map(id, freed)) == {id(topology)}
+    assert all(network is start for network, _kwargs in checked)
+    assert all(
+        kwargs["problem_approach"] and kwargs["dt_cont_multiplier"] == 1.0
+        for _network, kwargs in checked
+    )
+    assert kept_view.result == [fitted]
+    assert outcome.cost == 500.0 + kept_run.record.annual_cost
+    assert kept_run.record.free.point != kept_run.record.free.start
+
+
+def test_a_rescue_frees_the_machine_at_the_networks_design_approach(monkeypatch):
+    # The free solve of a rescue holds the approach the fit failed to keep:
+    # each pair's contributions at the design approach's multiplier. The
+    # evolution task floors each pair at multiplier x share (the share must
+    # stay below 1), so the free solve runs at the design multiplier over
+    # the share, not at the evolution floor (prototype of 2026-12-17: at the
+    # floor no check fitted).
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    network = SimpleNamespace(total_annual_cost=400.0, exchangers=[])
+    unfitted = UnfittedNetwork(
+        network=network,
+        start=network,
+        approach={"problem_approach": True, "dt_cont_multiplier": 1.5},
+    )
+    held = []
+
+    def free_point(problem, topology, *, dt_cont_multiplier, **kwargs):
+        share = problem._require_prepared_root_zone().config.hens
+        held.append((dt_cont_multiplier, share.min_exchanger_approach_share))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    rescued = heat_pump_free.rescue_heat_pump(
+        run, unfitted, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+    )
+
+    assert rescued is None
+    ((multiplier, share),) = held
+    assert multiplier * share == pytest.approx(1.5)
+
+
+def test_a_design_ranks_the_networks_its_rescue_fits_beside_its_own(monkeypatch):
+    # W12 row 12.0: a heat pump design case collects the networks whose fit
+    # failed; each one the rescue fits joins the design's runs, after the
+    # design's own (freed) run.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
+
+    run, view = _half_load_run(), object()
+    unfitted = UnfittedNetwork(
+        network=SimpleNamespace(total_annual_cost=400.0),
+        start=SimpleNamespace(),
+        approach={},
+    )
+
+    def design(case, multiplier):
+        case._period_fit_failures.append(unfitted)
+        return view
+
+    rescued = (object(), object())
+    asked = []
+
+    def rescue(run, failure, *, arguments, capital_budget=None):
+        asked.append(failure)
+        return (*rescued, None)
+
+    monkeypatch.setattr(heat_pump_free, "rescue_heat_pump", rescue)
+    monkeypatch.setattr(heat_pump_free, "within_exchanger_cap", lambda *a: True)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump",
+        lambda run, view, *, arguments, capital_budget=None: (run, view, None),
+    )
+
+    designed = heat_pump_design._designed(
+        design, run, 1.0, arguments={"depth": 1}, capital_budget=None
+    )
+
+    assert designed == [(run, view), rescued]
+    assert asked == [unfitted]
+
+
+def test_a_design_rescues_its_cheapest_network_that_fits_and_no_more(monkeypatch):
+    # Like the free heat pump's loop, which frees the cheapest network, the
+    # rescue tries the collected networks cheapest first and keeps the first
+    # it fits: each rescue is a run of the outer loop (5-8 s on finding
+    # 26's case), and rescuing all doubled the case's run time.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
+
+    run = _half_load_run()
+    failures = [
+        UnfittedNetwork(
+            network=SimpleNamespace(total_annual_cost=cost, exchangers=[]),
+            start=None,
+            approach={},
+        )
+        for cost in (300.0, 100.0, 200.0)
+    ]
+
+    def design(case, multiplier):
+        case._period_fit_failures.extend(failures)
+        return object()
+
+    asked = []
+
+    def rescue(run, failure, *, arguments, capital_budget=None):
+        asked.append(failure.network.total_annual_cost)
+        if failure.network.total_annual_cost == 100.0:
+            return None
+        return object(), object(), None
+
+    monkeypatch.setattr(heat_pump_free, "rescue_heat_pump", rescue)
+    monkeypatch.setattr(heat_pump_free, "within_exchanger_cap", lambda *a: True)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump",
+        lambda run, view, *, arguments, capital_budget=None: (run, view, None),
+    )
+
+    designed = heat_pump_design._designed(
+        design, run, 1.0, arguments={"depth": 1}, capital_budget=None
+    )
+
+    assert asked == [100.0, 200.0]
+    assert len(designed) == 2
+
+
+def test_a_rescue_over_the_exchanger_cap_does_not_end_the_search(monkeypatch):
+    # The design's view leaves out a network with more exchangers on one
+    # heat pump stream than HENS_HEAT_PUMP_STREAM_EXCHANGERS (2) allows, so
+    # a rescue that fits only such a network is not kept and the next
+    # network is tried (review of #808).
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
+
+    run = _half_load_run()
+    failures = [
+        UnfittedNetwork(
+            network=SimpleNamespace(total_annual_cost=cost), start=None, approach={}
+        )
+        for cost in (100.0, 200.0)
+    ]
+
+    def design(case, multiplier):
+        case._period_fit_failures.extend(failures)
+        return object()
+
+    asked = []
+
+    def rescue(run, failure, *, arguments, capital_budget=None):
+        asked.append(failure.network.total_annual_cost)
+        busy = failure.network.total_annual_cost == 100.0
+        return run, SimpleNamespace(result=["busy" if busy else "within"]), None
+
+    monkeypatch.setattr(heat_pump_free, "rescue_heat_pump", rescue)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump",
+        lambda run, view, *, arguments, capital_budget=None: (run, view, None),
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network) for network in result],
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "_most_exchangers",
+        lambda network, keys: 3 if network == "busy" else 1,
+    )
+
+    designed = heat_pump_design._designed(
+        design, run, 1.0, arguments={"depth": 1}, capital_budget=None
+    )
+
+    assert asked == [100.0, 200.0]
+    assert [view.result for _run, view in designed[1:]] == [["within"]]
+
+
+def test_a_design_whose_every_fit_failed_ranks_what_its_rescue_fits(monkeypatch):
+    # When no network fits every period at its design approach, the design
+    # raises; the networks it collected are still rescued, and those the
+    # rescue fits are the design's runs.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.errors import (
+        WorkflowContractError,
+    )
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
+
+    run = _half_load_run()
+    unfitted = UnfittedNetwork(
+        network=SimpleNamespace(total_annual_cost=400.0),
+        start=SimpleNamespace(),
+        approach={},
+    )
+
+    def design(case, multiplier):
+        case._period_fit_failures.append(unfitted)
+        raise WorkflowContractError("no network could be fitted to every period")
+
+    rescued = (object(), object())
+    monkeypatch.setattr(
+        heat_pump_free,
+        "rescue_heat_pump",
+        lambda run, failure, *, arguments, capital_budget=None: (*rescued, None),
+    )
+    monkeypatch.setattr(heat_pump_free, "within_exchanger_cap", lambda *a: True)
+
+    designed = heat_pump_design._designed(
+        design, run, 1.0, arguments={"depth": 1}, capital_budget=None
+    )
+
+    assert designed == [rescued]
+
+
 def test_the_loop_grows_the_machine_no_further_than_its_capital_budget(monkeypatch):
     # HENS_HEAT_PUMP_SIZE_RANGE (0.25) lets the condenser grow a quarter;
     # with HPR_CAPITAL_BUDGET at 1.1 times the machine's capital it grows a

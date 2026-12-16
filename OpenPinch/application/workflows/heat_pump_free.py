@@ -9,6 +9,7 @@ checks is a case whose streams sit there on the actual cycle.
 
 from __future__ import annotations
 
+import math
 import warnings
 from dataclasses import replace
 
@@ -44,7 +45,15 @@ from .heat_pump_design import (
     capped_heat_pump_streams,
 )
 
-__all__ = ["design_hens", "evaluated", "free_heat_pump", "freeable", "run_at_point"]
+__all__ = [
+    "design_hens",
+    "evaluated",
+    "free_heat_pump",
+    "freeable",
+    "rescue_heat_pump",
+    "run_at_point",
+    "within_exchanger_cap",
+]
 
 # The design's arguments that set its configuration
 # (``design.heat_exchanger_network``'s ``_arguments``).
@@ -137,13 +146,6 @@ def free_heat_pump(
     """
     configuration = _configuration(run.case, arguments)
     hens = run.case.design._effective_hens(configuration)
-    settings = OuterLoopSettings(
-        temperature_range=float(hens.heat_pump_temperature_range),
-        size_range=float(hens.heat_pump_size_range),
-        passes=int(hens.heat_pump_passes),
-        tolerance_temperature=float(hens.heat_pump_tolerance_temperature),
-        tolerance_size=float(hens.heat_pump_tolerance_size),
-    )
     # The cheapest network the ranking keeps: one within the cap on
     # exchangers per heat pump stream (HENS_HEAT_PUMP_STREAM_EXCHANGERS).
     capped = capped_heat_pump_streams(run.case)
@@ -155,6 +157,66 @@ def free_heat_pump(
     if not eligible:
         return run, view, None
     topology = eligible[0]
+    if _staged_utilities(topology, run, arguments):
+        return run, view, None
+    moved = _moved(
+        run,
+        topology,
+        topology,
+        None,
+        FixedSolve(
+            network=(run, view),
+            cost=topology.total_annual_cost + run.record.annual_cost,
+        ),
+        arguments=arguments,
+        capital_budget=capital_budget,
+    )
+    return moved if moved is not None else (run, view, None)
+
+
+def rescue_heat_pump(
+    run: HeatPumpDesignCase, unfitted, *, arguments, capital_budget: float | None = None
+):
+    """``run``'s machine moved until ``unfitted`` (an ``UnfittedNetwork``
+    of ``run.case``: a network whose fit to every period could not keep its
+    design approach) fits there: the run, view and outcome of the cheapest
+    point the loop reaches where the network the fit started from fits at
+    that approach, or ``None`` when it reaches none (W12 row 12.0).
+
+    As ``free_heat_pump``, but from no incumbent: each pass solves the
+    synthesised network's topology with the machine free, and checks the
+    padded network at the design approach on the case at the point.
+    """
+    if _staged_utilities(unfitted.network, run, arguments):
+        return None
+    return _moved(
+        run,
+        unfitted.network,
+        unfitted.start,
+        unfitted.approach,
+        FixedSolve(network=None, cost=math.inf),
+        arguments=arguments,
+        capital_budget=capital_budget,
+        free_approach=unfitted.approach,
+    )
+
+
+def within_exchanger_cap(run: HeatPumpDesignCase, view, arguments) -> bool:
+    """Whether ``view`` holds a network the design's view keeps: one within
+    the cap on exchangers per heat pump stream of ``run``'s case
+    (``HENS_HEAT_PUMP_STREAM_EXCHANGERS``, as ``heat_pump_design_view``
+    applies it)."""
+    limit = design_hens(run.case, arguments).heat_pump_stream_exchangers
+    capped = capped_heat_pump_streams(run.case)
+    return any(
+        _most_exchangers(outcome.network, capped) <= limit
+        for outcome in ranked_networks(view.result)
+    )
+
+
+def _staged_utilities(topology, run, arguments) -> bool:
+    """Whether ``topology`` has a heater or cooler between stages, which
+    the free solve does not offer (it says so when asked to free)."""
     if any(
         exchanger.kind is not HeatExchangerKind.RECOVERY and exchanger.stage is not None
         for exchanger in topology.exchangers
@@ -165,7 +227,40 @@ def free_heat_pump(
             "does not take a network with heaters or coolers between stages; "
             f"machine {run.record.machine} keeps its streams fixed.",
         )
-        return run, view, None
+        return True
+    return False
+
+
+def _moved(
+    run,
+    topology,
+    check,
+    approach,
+    incumbent,
+    *,
+    arguments,
+    capital_budget=None,
+    free_approach=None,
+):
+    """The outer loop from ``incumbent``: each pass frees the machine on
+    ``topology`` and checks ``check`` at ``approach`` (duty optimisation
+    arguments) on the case at the point reached. The kept run, view and
+    outcome, or ``None`` when no check fitted and there was no incumbent.
+    With ``approach`` ``None``, ``check``'s own design approach. With
+    ``free_approach`` (a design approach: each pair's contributions at its
+    ``dt_cont_multiplier``), the free solve holds it, at that multiplier
+    over the evolution share (``HENS_MIN_EXCHANGER_APPROACH_SHARE``, which
+    the evolution task floors each pair by); otherwise the evolution floor
+    at ``run``'s multiplier."""
+    configuration = _configuration(run.case, arguments)
+    hens = run.case.design._effective_hens(configuration)
+    settings = OuterLoopSettings(
+        temperature_range=float(hens.heat_pump_temperature_range),
+        size_range=float(hens.heat_pump_size_range),
+        passes=int(hens.heat_pump_passes),
+        tolerance_temperature=float(hens.heat_pump_tolerance_temperature),
+        tolerance_size=float(hens.heat_pump_tolerance_size),
+    )
     # A machine shared over periods starts at its target's point in each
     # (plan row 6.8, per-period temperatures).
     start = (
@@ -232,12 +327,18 @@ def free_heat_pump(
                 ),
             )
         root = moved.case._require_prepared_root_zone()
+        multiplier = run.multiplier
+        if free_approach is not None and hens.min_exchanger_approach_share > 0.0:
+            # The evolution task floors each pair at multiplier x share.
+            multiplier = float(
+                free_approach.get("dt_cont_multiplier", multiplier)
+            ) / float(hens.min_exchanger_approach_share)
         try:
             with temporary_zone_configuration(root, configuration):
                 solved = free_heat_pump_point(
                     moved.case,
                     topology,
-                    dt_cont_multiplier=run.multiplier,
+                    dt_cont_multiplier=multiplier,
                     condenser=(
                         condenser,
                         temperature_range,
@@ -291,10 +392,10 @@ def free_heat_pump(
         at = moved.case.design
         try:
             fixed = at._optimise_duties(
-                topology,
+                check,
                 objective="cost",
                 options=configuration,
-                **at._design_approach(topology, hens),
+                **(approach or at._design_approach(check, hens)),
             )
         except (WorkflowContractError, ValueError):
             return None
@@ -306,15 +407,14 @@ def free_heat_pump(
 
     outcome = run_outer_loop(
         start,
-        FixedSolve(
-            network=(run, view),
-            cost=topology.total_annual_cost + run.record.annual_cost,
-        ),
+        incumbent,
         evaluate=evaluated,
         solve_free=solve_free,
         solve_fixed=solve_fixed,
         settings=settings,
     )
+    if outcome.network is None:
+        return None
     kept_run, kept_view = outcome.network
     # The machine kept records where the loop moved it from and to.
     free = FreeHeatPumpRecord(

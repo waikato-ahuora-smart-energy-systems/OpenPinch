@@ -547,6 +547,42 @@ def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_the_guard
     assert calls == [True, False]
 
 
+def test_a_case_collecting_failed_fits_records_the_network_instead_of_the_guard(
+    monkeypatch,
+):
+    # W12 row 12.0: a heat pump design case collects the networks whose fit
+    # cannot keep their design approach (``_period_fit_failures``), so the
+    # free heat pump can move the machine until they fit; none is fitted at
+    # the 0.1 K guard.
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+
+    calls = []
+
+    def fit(self, network, *, problem_approach=False, **kwargs):
+        calls.append(problem_approach)
+        raise RuntimeError("infeasible in period peak")
+
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", fit)
+    network = HeatExchangerNetwork.from_structure(
+        recovery=[("Process A.Raw Milk", "Process A.CIP Water", 1)], stage_count=1
+    ).model_copy(update={"method": "pinch_design_method"})
+    problem = _two_period_problem()
+    problem._period_fit_failures = []
+
+    with pytest.raises(RuntimeError, match="infeasible in period peak"):
+        problem.design._fit_to_all_periods(network)
+
+    assert calls == [True]
+    (failure,) = problem._period_fit_failures
+    assert failure.network is network
+    assert failure.approach == {"problem_approach": True, "dt_cont_multiplier": 1.0}
+    # The network the fit started from: padded with stream-end utilities,
+    # keeping the method its design approach is read from.
+    assert failure.start.method == "pinch_design_method"
+    assert len(failure.start.exchangers) > len(network.exchangers)
+
+
 @pytest.mark.solver
 @pytest.mark.skipif(
     "not (_available('highs') and _available('ipopt-pyomo'))",

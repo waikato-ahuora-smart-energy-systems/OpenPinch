@@ -6,6 +6,7 @@ every period.
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from ..output.design_view import HeatExchangerNetworkDesignView
@@ -18,6 +19,19 @@ from ._design_common import (
 
 if TYPE_CHECKING:
     from ....domain.heat_exchanger_network import HeatExchangerNetwork
+
+
+@dataclass(frozen=True)
+class UnfittedNetwork:
+    """A network whose fit to every period could not keep its design
+    approach: the network synthesis returned, the network the fit started
+    from (padded with stream-end utilities, with the network's method,
+    source metadata and summary metrics, which its design approach is read
+    from) and that approach as duty optimisation arguments."""
+
+    network: "HeatExchangerNetwork"
+    start: "HeatExchangerNetwork"
+    approach: dict[str, Any]
 
 
 class _DutyDesign:
@@ -283,7 +297,12 @@ class _DutyDesign:
             ),
             (approach, frozenset(), design, "approach"),
         ]
+        # A heat pump design case collects the networks whose fit cannot
+        # keep their design approach, for the free heat pump to move its
+        # machine until they do (W12 row 12.0), instead of the guard.
+        failures = getattr(self._problem, "_period_fit_failures", None)
         for pad, placed, extra, kept in attempts:
+            start = None
             try:
                 start = with_stream_end_utilities(
                     self._problem, network, **pad, levels=placed
@@ -292,6 +311,21 @@ class _DutyDesign:
             except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
                 raise
             except (ValueError, RuntimeError) as exc:
+                if kept == "approach" and failures is not None and start is not None:
+                    failures.append(
+                        UnfittedNetwork(
+                            network=network,
+                            start=start.model_copy(
+                                update={
+                                    "method": network.method,
+                                    "source_metadata": network.source_metadata,
+                                    "summary_metrics": network.summary_metrics,
+                                }
+                            ),
+                            approach=design,
+                        )
+                    )
+                    raise
                 released = (
                     "hold the design's utility levels in every period"
                     if kept == "hold"
