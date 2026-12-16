@@ -541,6 +541,43 @@ def test_a_design_ranks_the_networks_its_rescue_fits_beside_its_own(monkeypatch)
     assert asked == [unfitted]
 
 
+def test_a_design_whose_every_fit_failed_ranks_what_its_rescue_fits(monkeypatch):
+    # When no network fits every period at its design approach, the design
+    # raises; the networks it collected are still rescued, and those the
+    # rescue fits are the design's runs.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.errors import (
+        WorkflowContractError,
+    )
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
+
+    run = _half_load_run()
+    unfitted = UnfittedNetwork(
+        network=SimpleNamespace(), start=SimpleNamespace(), approach={}
+    )
+
+    def design(case, multiplier):
+        case._period_fit_failures.append(unfitted)
+        raise WorkflowContractError("no network could be fitted to every period")
+
+    rescued = (object(), object())
+    monkeypatch.setattr(
+        heat_pump_free,
+        "rescue_heat_pump",
+        lambda run, failure, *, arguments, capital_budget=None: (*rescued, None),
+    )
+
+    designed = heat_pump_design._designed(
+        design, run, 1.0, arguments={"depth": 1}, capital_budget=None
+    )
+
+    assert designed == [rescued]
+
+
 def test_the_loop_grows_the_machine_no_further_than_its_capital_budget(monkeypatch):
     # HENS_HEAT_PUMP_SIZE_RANGE (0.25) lets the condenser grow a quarter;
     # with HPR_CAPITAL_BUDGET at 1.1 times the machine's capital it grows a

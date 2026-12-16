@@ -655,18 +655,32 @@ def _designed(design, run, multiplier, *, arguments, capital_budget=None):
     from . import heat_pump_free
 
     rescuing = _fixed_because(run, arguments) is None
-    if rescuing:
-        run.case._period_fit_failures = []
-    run, view = _design_or_trimmed(design, run, multiplier)
-    designed = [_freed(run, view, arguments=arguments, capital_budget=capital_budget)]
-    # A trimmed run's case (``_design_or_trimmed``) collected nothing.
-    failures = getattr(run.case, "_period_fit_failures", None) if rescuing else None
-    for failure in failures or ():
+
+    def collecting(case, at):
+        if rescuing:
+            case._period_fit_failures = []
+        return design(case, at)
+
+    first = run
+    try:
+        run, view = _design_or_trimmed(collecting, run, multiplier)
+        designed = [
+            _freed(run, view, arguments=arguments, capital_budget=capital_budget)
+        ]
+        failed = None
+    except WorkflowContractError as error:
+        # No network fitted: those the rescue fits may still be ranked.
+        designed, failed = [], error
+    # The first case's networks: a trimmed case (``_design_or_trimmed``) is
+    # designed only when that one has none.
+    for failure in (first.case._period_fit_failures if rescuing else ()):
         rescued = heat_pump_free.rescue_heat_pump(
-            run, failure, arguments=arguments, capital_budget=capital_budget
+            first, failure, arguments=arguments, capital_budget=capital_budget
         )
         if rescued is not None:
             designed.append(rescued[:2])
+    if failed is not None and not designed:
+        raise failed
     return designed
 
 
