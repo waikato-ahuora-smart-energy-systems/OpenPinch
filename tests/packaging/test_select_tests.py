@@ -122,6 +122,30 @@ def test_a_pytest_configuration_change_runs_every_test():
     assert selection == Selection(tests=("tests",), everything_because="pytest.ini")
 
 
+def test_a_repository_file_change_selects_the_packaging_and_architecture_checks():
+    # These checks read docs, scripts and examples as files, but they also run
+    # some package code, so the map has seen them and names them under it.
+    test_map = {
+        "OpenPinch/domain/value.py": [
+            "tests/analysis/test_pinch.py",
+            "tests/architecture/test_dependency_rules.py",
+            "tests/packaging/test_docs_consistency.py",
+        ]
+    }
+    test_files = [*TEST_FILES, *test_map["OpenPinch/domain/value.py"][1:]]
+
+    selection = select_tests(["docs/guides/heat-pump-workflows.rst"], test_map, test_files)
+
+    assert selection == Selection(
+        tests=(
+            "tests/analysis/test_hen.py",
+            "tests/architecture/test_dependency_rules.py",
+            "tests/packaging/test_docs_consistency.py",
+            "tests/packaging/test_package_readmes.py",
+        )
+    )
+
+
 def git(repo, *args):
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 

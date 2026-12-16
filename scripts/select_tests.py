@@ -21,6 +21,9 @@ from coverage import CoverageData
 EVERYTHING = ("tests",)
 # Files every test depends on without the coverage map seeing it.
 GLOBAL_FILES = {"pyproject.toml", "uv.lock", ".python-version", "pytest.ini"}
+# Test files that check the repository's own files (docs, scripts, examples,
+# workflows, READMEs) as well as package code.
+REPOSITORY_CHECKS = ("tests/packaging/", "tests/architecture/")
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,10 @@ def select_tests(
     for path in changed:
         if _untraceable(path, test_map):
             return Selection(tests=EVERYTHING, everything_because=path)
+        if not path.startswith(("OpenPinch/", "tests/")):
+            # Docs, scripts, examples and workflows: the map sees no file
+            # outside the package, but these checks read them.
+            chosen.update(t for t in test_files if t.startswith(REPOSITORY_CHECKS))
         if path in test_files:
             todo = [path]
             while todo:
