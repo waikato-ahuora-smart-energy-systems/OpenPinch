@@ -357,3 +357,29 @@ def test_the_streams_of_one_group_share_one_scale_per_period():
     hot = boxed.solver_arrays.axis_maps["hot_process_streams"]
     first, second = hot["Plant.HP_H1"], hot["Plant.HP_H2"]
     assert boxed.free_scale_h[0][first] is boxed.free_scale_h[0][second]
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_the_streams_of_one_group_end_with_one_shift():
+    # Each condenser alone would rise to the top of its box, 10 K and 2 K;
+    # tied, both rise by the 2 K the narrower box allows.
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        solved_point,
+    )
+
+    boxed = _model(
+        {
+            "Plant.HP_H1": FreeStream(shift=10.0, group="condensers"),
+            "Plant.HP_H2": FreeStream(shift=2.0, group="condensers"),
+        },
+        source=_two_condenser_case(),
+        stages=1,
+    )
+
+    boxed.optimise(False)
+
+    point = solved_point(boxed)
+    ((first, _),) = point["Plant.HP_H1"]
+    ((second, _),) = point["Plant.HP_H2"]
+    assert first == pytest.approx(second, abs=1e-4)

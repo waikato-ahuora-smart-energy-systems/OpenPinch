@@ -248,6 +248,29 @@ def create_scale_variables(owner) -> None:
                     shared[n][box.group] = scales[index]
 
 
+def tie_group_shifts(owner) -> None:
+    """Hold the shift of each stream of a ``group`` that shifts at its
+    group's first shifting member's, in every period (W12 row 12.2): the
+    group moves as one, within the narrowest of its members' boxes. A
+    model with no group gains no equation."""
+    for n in range(owner.N_periods):
+        first = {}
+        ties = []
+        for side, boxes in (("hot", owner.free_hot), ("cold", owner.free_cold)):
+            for index, box in boxes.items():
+                if box.group is None or box.shift == 0.0:
+                    continue
+                if box.group not in first:
+                    first[box.group] = (side, index)
+                    continue
+                leader_side, leader = first[box.group]
+                ties.append(
+                    shift(owner, side, n, index) == shift(owner, leader_side, n, leader)
+                )
+        if ties:
+            owner.m.Equations(ties)
+
+
 def duty(owner, side: str, n: int, index: int):
     """A stream's duty in period ``n``: a free stream's times its scale."""
     given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
