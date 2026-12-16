@@ -4,6 +4,13 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Changed results
+~~~~~~~~~~~~~~~
+
+- ``compare_results`` now reports a design's ``utility_emissions`` for its
+  selected network, as its costs are; 0.12.0 used the first-ranked
+  network's.
+
 0.12.0 (2026-12-16)
 -------------------
 
