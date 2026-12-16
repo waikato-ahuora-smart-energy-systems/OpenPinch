@@ -134,7 +134,9 @@ def test_a_repository_file_change_selects_the_packaging_and_architecture_checks(
     }
     test_files = [*TEST_FILES, *test_map["OpenPinch/domain/value.py"][1:]]
 
-    selection = select_tests(["docs/guides/heat-pump-workflows.rst"], test_map, test_files)
+    selection = select_tests(
+        ["docs/guides/heat-pump-workflows.rst"], test_map, test_files
+    )
 
     assert selection == Selection(
         tests=(
@@ -147,7 +149,9 @@ def test_a_repository_file_change_selects_the_packaging_and_architecture_checks(
 
 
 def test_a_package_readme_change_selects_the_packaging_checks():
-    test_map = {"OpenPinch/domain/value.py": ["tests/packaging/test_docs_consistency.py"]}
+    test_map = {
+        "OpenPinch/domain/value.py": ["tests/packaging/test_docs_consistency.py"]
+    }
     test_files = [*TEST_FILES, "tests/packaging/test_docs_consistency.py"]
 
     selection = select_tests(["OpenPinch/analysis/README.md"], test_map, test_files)

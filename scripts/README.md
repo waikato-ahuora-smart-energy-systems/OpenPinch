@@ -40,7 +40,7 @@ Developer tooling
 - `select_tests.py` (`select_tests.py`): `build_map`, `select_tests`, `changed_files`, `find_test_importers`,
   `Selection`.
   `build --output <map.json> [--coverage-file .coverage]` turns a unit run with
-  `--cov-context=test` into a JSON map from each `OpenPinch/` source file to the test files that
+  `--cov-context=test` (under `COVERAGE_CORE=ctrace`, which `ci.yml` sets) into a JSON map from each `OpenPinch/` source file to the test files that
   ran it; `select --map <map.json> [--base origin/develop]` prints the test files a branch's
   changes can affect, one per line, or `tests` for the whole suite. Used by the unit lane of
   `ci.yml`: main-bound runs build the map and publish it as the `test-map` artifact, and pull
@@ -87,8 +87,11 @@ OpenHENS migration and benchmarks (manual, not run in CI)
 - `select_tests.py` selects test files, never single tests. A changed test file also selects the
   test files that import from it, transitively, since the map sees only package code; mapped
   test files the branch deleted are dropped [select_tests.py:select_tests, find_test_importers].
-  It always adds the test files the map never saw (they run no package code: READMEs, architecture and packaging checks), and selects
-  the whole suite when a change cannot be traced: `pyproject.toml`, `uv.lock`, `.python-version`,
+  It always adds the test files the map never saw (they run no package code). A change outside
+  `OpenPinch/` and `tests/` (docs, scripts, examples, workflows) or to a package `README.md` also
+  adds every file under `tests/packaging/` and `tests/architecture/`, and a changed Python file
+  there adds the test files whose text names its module. It selects
+  the whole suite when a change cannot be traced: `pyproject.toml`, `uv.lock`, `.python-version`, `pytest.ini`,
   any file under `tests/` other than a `test_*.py`, package data under `OpenPinch/`, or a source
   file missing from the map (new, renamed, or only run at import)
   [select_tests.py:select_tests, _untraceable]. A stale map can miss a test; the full suite stays the

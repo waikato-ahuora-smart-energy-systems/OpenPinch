@@ -48,7 +48,10 @@ Validation profiles
 On a pull request into ``develop`` the unit lane runs only the test files the
 change can affect (``scripts/select_tests.py``), from the test map that the
 latest release run's unit lane builds and publishes as the ``test-map``
-artifact (kept 30 days). Without a map it runs every unit test.
+artifact (kept 30 days). Without a map it runs every unit test. The 95% branch
+coverage floor applies only when the whole unit suite runs, so a pull request
+into ``develop`` that selects a subset leaves it to the pull request into
+``main``.
 
 Install smoke tests install the built wheel, not the checkout: every surface,
 the core and each optional extra including the aggregate ``full``, in its own

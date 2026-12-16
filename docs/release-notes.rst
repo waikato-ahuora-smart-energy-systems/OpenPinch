@@ -18,6 +18,10 @@ For contributors
   coverage's C tracer (``COVERAGE_CORE=ctrace``). The default
   ``sys.monitoring`` core recorded a line under the first test to run it
   only, so the map missed tests a change could break.
+- A pull request into ``develop`` that changes docs, scripts, examples,
+  workflows or a package README now runs the packaging and architecture
+  checks, and the tests that load a changed script. A ``pytest.ini`` change
+  runs every unit test.
 
 0.12.0 (2026-12-16)
 -------------------
