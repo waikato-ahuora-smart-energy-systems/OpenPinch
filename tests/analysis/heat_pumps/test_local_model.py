@@ -111,3 +111,65 @@ def test_a_water_machines_model_holds_over_the_default_range():
         errors.append(abs(predicted - actual) / actual)
 
     assert max(errors) < 0.005
+
+
+def test_each_difference_moves_every_level_of_its_side():
+    # W12 row 12.4: a side of several levels moves as one, as its streams
+    # do in the network model. Each evaporator's cap rises in its share of
+    # the condensers' 160 kW, so the evaporators may draw what any lift
+    # leaves them without the condensers' duties moving.
+    from OpenPinch.analysis.heat_pumps.local_model import local_model
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+        HeatPumpPerformance,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=130.0, duty=60.0),
+        ),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=95.0, duty=90.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=30.0),
+        ),
+    )
+    seen = []
+
+    def evaluator(moved):
+        seen.append(moved)
+        return HeatPumpPerformance(
+            work=40.0,
+            condensers=moved.condensers,
+            evaporators=moved.evaporators,
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    local_model(point, evaluator, step=0.5)
+
+    moves = {
+        (
+            tuple(
+                round(new.temperature - old.temperature, 9)
+                for new, old in zip(one.condensers, point.condensers, strict=True)
+            ),
+            tuple(
+                round(new.temperature - old.temperature, 9)
+                for new, old in zip(one.evaporators, point.evaporators, strict=True)
+            ),
+        )
+        for one in seen
+    }
+    assert moves == {
+        ((0.0, 0.0), (0.0, 0.0)),
+        ((0.5, 0.5), (0.0, 0.0)),
+        ((-0.5, -0.5), (0.0, 0.0)),
+        ((0.0, 0.0), (0.5, 0.5)),
+        ((0.0, 0.0), (-0.5, -0.5)),
+    }
+    assert {tuple(level.duty for level in one.evaporators) for one in seen} == {
+        (120.0, 40.0)
+    }

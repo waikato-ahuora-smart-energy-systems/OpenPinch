@@ -65,41 +65,55 @@ def local_model(
     *,
     step: float = FINITE_DIFFERENCE_STEP,
 ) -> LocalHeatPumpModel:
-    """The local model of a machine with one condenser and one evaporator
-    about ``point``, from five evaluations: the point and each temperature
-    ``step`` K either side of it, at the point's condenser duty."""
-    (condenser,) = point.condensers
-    (evaporator,) = point.evaporators
+    """The local model of a machine about ``point``, from five
+    evaluations: the point and each temperature ``step`` K either side of
+    it, at the point's condenser duties. A side of several levels moves as
+    one (W12 row 12.4): each difference moves every level of its side, and
+    the model's temperatures are each side's first level's; the work per
+    heat is over the condensers' total."""
 
     def per_heat(dT_cond: float, dT_evap: float) -> float:
-        performance = evaluator(_moved(point, condenser, evaporator, dT_cond, dT_evap))
+        performance = evaluator(_moved(point, dT_cond, dT_evap))
         return performance.work / sum(level.duty for level in performance.condensers)
 
     return LocalHeatPumpModel(
-        condensing_temperature=condenser.temperature,
-        evaporating_temperature=evaporator.temperature,
+        condensing_temperature=point.condensers[0].temperature,
+        evaporating_temperature=point.evaporators[0].temperature,
         work_per_heat=per_heat(0.0, 0.0),
         d_condensing=(per_heat(step, 0.0) - per_heat(-step, 0.0)) / (2.0 * step),
         d_evaporating=(per_heat(0.0, step) - per_heat(0.0, -step)) / (2.0 * step),
     )
 
 
-def _moved(point, condenser, evaporator, dT_cond, dT_evap) -> HeatPumpDesignPoint:
-    """``point`` with its levels moved. The evaporator may draw up to the
-    condenser's duty, more than a heat pump ever draws, so no cap moves the
-    condenser duty while the lift changes."""
+def _moved(point, dT_cond, dT_evap) -> HeatPumpDesignPoint:
+    """``point`` with every level of each side moved. The evaporators may
+    draw up to the condensers' duty in their own split, more than a heat
+    pump ever draws, so no cap moves the condenser duty while the lift
+    changes: each evaporator's cap is its duty times the condensers' total
+    over the evaporators' (for one of each, the condenser's duty)."""
+    condensing = sum(level.duty for level in point.condensers)
+    evaporating = sum(level.duty for level in point.evaporators)
+    raised = condensing / evaporating if evaporating > 0.0 else 1.0
     return point.model_copy(
         update={
-            "condensers": (
+            "condensers": tuple(
                 HeatPumpDesignLevel(
-                    temperature=condenser.temperature + dT_cond, duty=condenser.duty
-                ),
+                    temperature=level.temperature + dT_cond, duty=level.duty
+                )
+                for level in point.condensers
             ),
-            "evaporators": (
+            "evaporators": tuple(
                 HeatPumpDesignLevel(
-                    temperature=evaporator.temperature + dT_evap,
-                    duty=condenser.duty,
-                ),
+                    temperature=level.temperature + dT_evap,
+                    # One evaporator takes the condensers' duty itself, as
+                    # before, not a product a rounding off it.
+                    duty=(
+                        level.duty * raised
+                        if len(point.evaporators) > 1
+                        else condensing
+                    ),
+                )
+                for level in point.evaporators
             ),
         }
     )
