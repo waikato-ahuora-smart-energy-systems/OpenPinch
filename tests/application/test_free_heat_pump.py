@@ -461,6 +461,44 @@ def test_a_network_that_did_not_fit_is_kept_where_the_moved_machine_lets_it(
     assert kept_run.record.free.point != kept_run.record.free.start
 
 
+def test_a_rescue_frees_the_machine_at_the_networks_design_approach(monkeypatch):
+    # The free solve of a rescue holds the approach the fit failed to keep:
+    # each pair's contributions at the design approach's multiplier. The
+    # evolution task floors each pair at multiplier x share (the share must
+    # stay below 1), so the free solve runs at the design multiplier over
+    # the share, not at the evolution floor (prototype of 2026-12-17: at the
+    # floor no check fitted).
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    network = SimpleNamespace(total_annual_cost=400.0, exchangers=[])
+    unfitted = UnfittedNetwork(
+        network=network,
+        start=network,
+        approach={"problem_approach": True, "dt_cont_multiplier": 1.5},
+    )
+    held = []
+
+    def free_point(problem, topology, *, dt_cont_multiplier, **kwargs):
+        share = problem._require_prepared_root_zone().config.hens
+        held.append((dt_cont_multiplier, share.min_exchanger_approach_share))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    rescued = heat_pump_free.rescue_heat_pump(
+        run, unfitted, arguments={"options": {"HENS_HEAT_PUMP_FREE": True}}
+    )
+
+    assert rescued is None
+    ((multiplier, share),) = held
+    assert multiplier * share == pytest.approx(1.5)
+
+
 def test_the_loop_grows_the_machine_no_further_than_its_capital_budget(monkeypatch):
     # HENS_HEAT_PUMP_SIZE_RANGE (0.25) lets the condenser grow a quarter;
     # with HPR_CAPITAL_BUDGET at 1.1 times the machine's capital it grows a

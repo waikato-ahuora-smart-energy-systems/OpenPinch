@@ -196,6 +196,7 @@ def rescue_heat_pump(
         FixedSolve(network=None, cost=math.inf),
         arguments=arguments,
         capital_budget=capital_budget,
+        free_approach=unfitted.approach,
     )
 
 
@@ -217,13 +218,26 @@ def _staged_utilities(topology, run, arguments) -> bool:
 
 
 def _moved(
-    run, topology, check, approach, incumbent, *, arguments, capital_budget=None
+    run,
+    topology,
+    check,
+    approach,
+    incumbent,
+    *,
+    arguments,
+    capital_budget=None,
+    free_approach=None,
 ):
     """The outer loop from ``incumbent``: each pass frees the machine on
     ``topology`` and checks ``check`` at ``approach`` (duty optimisation
     arguments) on the case at the point reached. The kept run, view and
     outcome, or ``None`` when no check fitted and there was no incumbent.
-    With ``approach`` ``None``, ``check``'s own design approach."""
+    With ``approach`` ``None``, ``check``'s own design approach. With
+    ``free_approach`` (a design approach: each pair's contributions at its
+    ``dt_cont_multiplier``), the free solve holds it, at that multiplier
+    over the evolution share (``HENS_MIN_EXCHANGER_APPROACH_SHARE``, which
+    the evolution task floors each pair by); otherwise the evolution floor
+    at ``run``'s multiplier."""
     configuration = _configuration(run.case, arguments)
     hens = run.case.design._effective_hens(configuration)
     settings = OuterLoopSettings(
@@ -299,12 +313,18 @@ def _moved(
                 ),
             )
         root = moved.case._require_prepared_root_zone()
+        multiplier = run.multiplier
+        if free_approach is not None and hens.min_exchanger_approach_share > 0.0:
+            # The evolution task floors each pair at multiplier x share.
+            multiplier = float(
+                free_approach.get("dt_cont_multiplier", multiplier)
+            ) / float(hens.min_exchanger_approach_share)
         try:
             with temporary_zone_configuration(root, configuration):
                 solved = free_heat_pump_point(
                     moved.case,
                     topology,
-                    dt_cont_multiplier=run.multiplier,
+                    dt_cont_multiplier=multiplier,
                     condenser=(
                         condenser,
                         temperature_range,
