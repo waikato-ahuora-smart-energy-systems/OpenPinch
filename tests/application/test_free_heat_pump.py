@@ -499,6 +499,48 @@ def test_a_rescue_frees_the_machine_at_the_networks_design_approach(monkeypatch)
     assert multiplier * share == pytest.approx(1.5)
 
 
+def test_a_design_ranks_the_networks_its_rescue_fits_beside_its_own(monkeypatch):
+    # W12 row 12.0: a heat pump design case collects the networks whose fit
+    # failed; each one the rescue fits joins the design's runs, after the
+    # design's own (freed) run.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors._design_duties import (
+        UnfittedNetwork,
+    )
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
+
+    run, view = _half_load_run(), object()
+    unfitted = UnfittedNetwork(
+        network=SimpleNamespace(), start=SimpleNamespace(), approach={}
+    )
+
+    def design(case, multiplier):
+        case._period_fit_failures.append(unfitted)
+        return view
+
+    rescued = (object(), object())
+    asked = []
+
+    def rescue(run, failure, *, arguments, capital_budget=None):
+        asked.append(failure)
+        return (*rescued, None)
+
+    monkeypatch.setattr(heat_pump_free, "rescue_heat_pump", rescue)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump",
+        lambda run, view, *, arguments, capital_budget=None: (run, view, None),
+    )
+
+    designed = heat_pump_design._designed(
+        design, run, 1.0, arguments={"depth": 1}, capital_budget=None
+    )
+
+    assert designed == [(run, view), rescued]
+    assert asked == [unfitted]
+
+
 def test_the_loop_grows_the_machine_no_further_than_its_capital_budget(monkeypatch):
     # HENS_HEAT_PUMP_SIZE_RANGE (0.25) lets the condenser grow a quarter;
     # with HPR_CAPITAL_BUDGET at 1.1 times the machine's capital it grows a

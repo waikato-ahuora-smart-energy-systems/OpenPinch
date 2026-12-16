@@ -589,12 +589,12 @@ def design_with_heat_pump(
                         **request,
                     )
                     if site:
-                        view = design(run.case, multiplier)
+                        designed = [(run, design(run.case, multiplier))]
                     else:
-                        run, view = _design_or_trimmed(design, run, multiplier)
-                        run, view = _freed(
+                        designed = _designed(
+                            design,
                             run,
-                            view,
+                            multiplier,
                             arguments=arguments,
                             capital_budget=capital_budget,
                         )
@@ -609,7 +609,7 @@ def design_with_heat_pump(
                         stacklevel=2,
                     )
                     continue
-                runs.append((run, view))
+                runs.extend(designed)
     if skipped:
         warnings.warn(
             f"{skipped} heat pump design{'s were' if skipped > 1 else ' was'} "
@@ -646,6 +646,63 @@ def _design_or_trimmed(design, run, multiplier):
         return trimmed, design(trimmed.case, multiplier)
 
 
+def _designed(design, run, multiplier, *, arguments, capital_budget=None):
+    """The ``(run, view)`` pairs of ``run``'s design at ``multiplier``: its
+    own, freed (``_freed``), then each network whose fit to every period
+    could not keep its design approach and that the free heat pump fits by
+    moving the machine (``heat_pump_free.rescue_heat_pump``, W12 row 12.0).
+    The case collects those networks only where the loop applies."""
+    from . import heat_pump_free
+
+    rescuing = _fixed_because(run, arguments) is None
+    if rescuing:
+        run.case._period_fit_failures = []
+    run, view = _design_or_trimmed(design, run, multiplier)
+    designed = [_freed(run, view, arguments=arguments, capital_budget=capital_budget)]
+    # A trimmed run's case (``_design_or_trimmed``) collected nothing.
+    failures = getattr(run.case, "_period_fit_failures", None) if rescuing else None
+    for failure in failures or ():
+        rescued = heat_pump_free.rescue_heat_pump(
+            run, failure, arguments=arguments, capital_budget=capital_budget
+        )
+        if rescued is not None:
+            designed.append(rescued[:2])
+    return designed
+
+
+def _fixed_because(run, arguments) -> str | None:
+    """Why the free heat pump's loop does not apply to ``run``'s design
+    with ``arguments``: ``""`` with ``HENS_HEAT_PUMP_FREE`` off, a reason
+    for a gate it fails, or ``None`` when it applies."""
+    from . import heat_pump_free
+
+    hens = heat_pump_free.design_hens(run.case, arguments)
+    if not hens.heat_pump_free:
+        return ""
+    from ...analysis.heat_exchanger_networks.execution.search import resolve_search
+
+    if not resolve_search(hens).level.evolution:
+        return (
+            "moves the machine in network evolution, which this design's "
+            "depth does not run"
+        )
+    if (
+        run.case.design._overdesign_margin(arguments.get("overdesign_percentage"), hens)
+        is not None
+    ):
+        # The loop's check sizes areas afresh, without the margin.
+        return "does not apply an overdesign margin (HENS_OVERDESIGN_PERCENTAGE)"
+    if hens.evolution_level_holds != "none":
+        # The loop's solves do not carry the levels' held duties.
+        return "does not hold utility levels (HENS_EVOLUTION_LEVEL_HOLDS)"
+    if not heat_pump_free.freeable(run):
+        return (
+            "takes a heat pump with one condenser and one evaporator, running "
+            "in every period"
+        )
+    return None
+
+
 def _freed(run, view, *, arguments, capital_budget=None):
     """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on (the default) in
     the design's ``arguments`` the run and view the free heat pump's outer
@@ -654,31 +711,9 @@ def _freed(run, view, *, arguments, capital_budget=None):
     asked for ``HENS_HEAT_PUMP_FREE`` in its options."""
     from . import heat_pump_free
 
-    hens = heat_pump_free.design_hens(run.case, arguments)
-    if not hens.heat_pump_free:
+    reason = _fixed_because(run, arguments)
+    if reason == "":
         return run, view
-    from ...analysis.heat_exchanger_networks.execution.search import resolve_search
-
-    reason = None
-    if not resolve_search(hens).level.evolution:
-        reason = (
-            "moves the machine in network evolution, which this design's "
-            "depth does not run"
-        )
-    elif (
-        run.case.design._overdesign_margin(arguments.get("overdesign_percentage"), hens)
-        is not None
-    ):
-        # The loop's check sizes areas afresh, without the margin.
-        reason = "does not apply an overdesign margin (HENS_OVERDESIGN_PERCENTAGE)"
-    elif hens.evolution_level_holds != "none":
-        # The loop's solves do not carry the levels' held duties.
-        reason = "does not hold utility levels (HENS_EVOLUTION_LEVEL_HOLDS)"
-    elif not heat_pump_free.freeable(run):
-        reason = (
-            "takes a heat pump with one condenser and one evaporator, running "
-            "in every period"
-        )
     if reason is not None:
         if "HENS_HEAT_PUMP_FREE" in (arguments.get("options") or {}):
             warnings.warn(
