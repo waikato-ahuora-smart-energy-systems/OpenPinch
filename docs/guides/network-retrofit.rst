@@ -406,6 +406,12 @@ Heat pump targets
    network's own recovery is worth more. Each target runs the HPR search,
    about 75 s each on this case.
 
+   A network of several periods gets one machine per target, shared by
+   every period as the retrofit's heat pump step installs it. ``periods``
+   holds each period's operation at that period's prices. The ``ideal`` and
+   ``as_piped`` targets are the year: each period's cost and emissions at
+   its weight, with the shared design's objective over the year.
+
 Not covered: moving or repiping an existing heater or cooler, and new
 utility exchangers placed between stages. Next to a paired new utility
 exchanger, moving an existing one would mainly save the new unit's cost,

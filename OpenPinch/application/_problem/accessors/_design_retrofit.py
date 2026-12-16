@@ -97,6 +97,22 @@ def _names_no_utility(entries) -> bool:
     )
 
 
+def _with_emissions(result, emissions):
+    """``result`` with each frontier design's utility emissions (t/y), its
+    network's at ``emissions`` (the call's factors and hours), beside its
+    utility cost (adoption plan row 14)."""
+    return result.model_copy(
+        update={
+            "frontier": tuple(
+                design.model_copy(
+                    update={"utility_emissions": emissions.of(design.network)}
+                )
+                for design in result.frontier
+            )
+        }
+    )
+
+
 def _free_machine_name(existing) -> str:
     """The name of a retrofit's own heat pump: ``HP``, or the first of
     ``HP2``, ``HP3``, ... that no machine of ``existing`` holds and that
@@ -390,6 +406,9 @@ class _RetrofitDesign:
         from ....analysis.heat_exchanger_networks.heat_pump_cost import (
             network_with_heat_pumps,
         )
+        from ....analysis.heat_exchanger_networks.reporting.emissions import (
+            NetworkEmissions,
+        )
         from ....analysis.heat_exchanger_networks.retrofit.search import (
             RetrofitSettings,
             run_retrofit_search,
@@ -598,17 +617,19 @@ class _RetrofitDesign:
                     ),
                 ),
             )
+            # The call's own costing, which its emissions are reported at.
+            emissions = NetworkEmissions.of_zone(isolated.master_zone)
         for zone in walk_zone_tree(isolated._master_zone):
             zone.config = stored_configs[zone.address]
         commit_problem(problem, isolated)
         if not existing.heat_pumps:
-            return result
+            return _with_emissions(result, emissions)
         # Every design serves the existing network's heat pump: its network
         # keeps the machine, and its streams with it, ahead of any machine
         # the retrofit's own heat pump step recorded. Its utility cost
         # includes the machine's electricity, as a heat pump step's does.
         electricity = sum(machine.electricity_cost for machine in existing.heat_pumps)
-        return result.model_copy(
+        pumped = result.model_copy(
             update={
                 "frontier": tuple(
                     design.model_copy(
@@ -628,6 +649,8 @@ class _RetrofitDesign:
                 )
             }
         )
+        # On the network with its machines, so their work counts.
+        return _with_emissions(pumped, emissions)
 
     def retrofit_heat_pumps(
         self,
@@ -658,14 +681,21 @@ class _RetrofitDesign:
         target's search. The ideal target serves the process's heating
         target from its cooling target, as a new design could; the as-piped
         target serves only ``existing``'s heaters from only its coolers, at
-        their solved temperatures and duties (first period), so it needs no
-        process-side repiping.
+        their solved temperatures and duties, so it needs no process-side
+        repiping.
+
+        With several periods each target is one machine shared by every
+        period, as the retrofit's heat pump step installs it: ``periods``
+        holds each period's operation at that period's prices, and the
+        targets on top are the year, each period's at its weight (its
+        objective the shared design's over the year).
 
         Returns a ``RetrofitHeatPumpTargets``: each target's heat, work,
         levels and operating cost before and after, at ``COSTING_HPR_ELE_PRICE``
         and, on each side, at the price of the utility the heat pump relieves.
         The as-piped heat pump is sized first at the blend of the heaters'
-        (or coolers') utility prices, weighted by their first-period duties,
+        (or coolers') utility prices, weighted by their duties (each
+        period's own),
         then again at the price of the heaters (coolers) its levels reach,
         dearest first, until the two agree within 1 % (three passes at most);
         a side it relieves nothing on keeps the blend. The HPR search sizes

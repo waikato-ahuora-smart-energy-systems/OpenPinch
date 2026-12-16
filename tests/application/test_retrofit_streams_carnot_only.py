@@ -16,6 +16,7 @@ from tests.analysis.heat_exchanger_networks.heat_pump_levels_case import (
     EXISTING,
     levels_problem,
 )
+from tests.support.retrofit import empty_retrofit_result
 
 
 @pytest.mark.parametrize("cycle", ["carnot", "vapour_compression"])
@@ -26,7 +27,7 @@ def test_a_heat_pump_retrofit_runs_the_stream_step(monkeypatch, cycle):
 
     def streams(problem, existing, settings, **arguments):
         calls.append(settings.heat_pump_cycle)
-        return object()
+        return empty_retrofit_result()
 
     monkeypatch.setattr(heat_pump_retrofit, "retrofit_with_heat_pump", streams)
 

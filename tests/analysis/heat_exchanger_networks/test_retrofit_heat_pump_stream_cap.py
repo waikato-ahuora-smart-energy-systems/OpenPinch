@@ -66,12 +66,13 @@ def test_design_retrofit_gives_the_search_the_configured_cap(monkeypatch):
         EXISTING,
         levels_problem,
     )
+    from tests.support.retrofit import empty_retrofit_result
 
     caps = []
 
     def streams(problem, existing, settings, **arguments):
         caps.append(settings.heat_pump_stream_exchangers)
-        return object()
+        return empty_retrofit_result()
 
     monkeypatch.setattr(heat_pump_retrofit, "retrofit_with_heat_pump", streams)
 

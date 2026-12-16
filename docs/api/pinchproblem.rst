@@ -300,7 +300,7 @@ with none, the lowest total annualized cost. One fluid set from
    best = runs.best.target
 
 Every run commits like a single target call; afterwards the problem holds
-the best run, a run no better than the best so far being rolled back; each run's ``target`` can still be passed on as
+the run ``best`` reports; each run's ``target`` can still be passed on as
 ``target=``.
 
 .. autoclass:: OpenPinch.contracts.hpr_fluid_set_runs.HprFluidSetRunsResult

@@ -172,6 +172,47 @@ def test_the_as_piped_saving_is_priced_at_the_utilities_it_relieves(monkeypatch)
     )
 
 
+def test_the_as_piped_emissions_saving_is_at_the_utilities_it_relieves(monkeypatch):
+    # The machine of the test above, over 1000 h: its 1000 kW relieves LPS
+    # at 0.2 kg/kWh and its 800 kW CW at 0.01, and its 200 kW of work
+    # emits at 0.4, a 128 t/y saving (adoption plan row 14).
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
+        heat_pump_targets,
+    )
+
+    result = SimpleNamespace(
+        Q_cond=np.array([1000.0]),
+        Q_evap=np.array([800.0]),
+        Q_heat=None,
+        Q_cool=None,
+        Q_amb_hot=0.0,
+        w_net=200.0,
+        cop_h=5.0,
+        T_cond=np.array([116.0]),
+        T_evap=np.array([30.0]),
+        hpr_total_annualized_cost=None,
+    )
+    monkeypatch.setattr(
+        heat_pump_targets,
+        "compute_profile_heat_pump_target",
+        lambda **_arguments: result,
+    )
+    problem = _problem(
+        factors={"HPS": 0.3, "LPS": 0.2, "CW": 0.01, "ChW": 0.01},
+        options={
+            "COSTING_ANNUAL_OP_TIME": 1000.0,
+            "COSTING_ELE_EMISSION_FACTOR": 0.4,
+        },
+    )
+
+    piped = heat_pump_targets.retrofit_heat_pumps(problem, _network(problem)).as_piped
+
+    assert piped.hot_emission_factor == pytest.approx(0.25)
+    assert piped.emissions_before - piped.emissions_after == pytest.approx(
+        1000.0 * 0.2 + 800.0 * 0.01 - 200.0 * 0.4
+    )
+
+
 def test_the_as_piped_machine_is_sized_at_the_utilities_it_relieves(monkeypatch):
     from OpenPinch.analysis.heat_exchanger_networks.retrofit import (
         heat_pump_targets,
