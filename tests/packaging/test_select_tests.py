@@ -115,6 +115,13 @@ def test_a_change_the_map_cannot_trace_runs_every_test(path):
     assert selection == Selection(tests=("tests",), everything_because=path)
 
 
+def test_a_pytest_configuration_change_runs_every_test():
+    # pytest.ini sets markers, options and warning filters for every test.
+    selection = select_tests(["pytest.ini"], MAP, TEST_FILES)
+
+    assert selection == Selection(tests=("tests",), everything_because="pytest.ini")
+
+
 def git(repo, *args):
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 

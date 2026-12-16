@@ -20,7 +20,7 @@ from coverage import CoverageData
 
 EVERYTHING = ("tests",)
 # Files every test depends on without the coverage map seeing it.
-GLOBAL_FILES = {"pyproject.toml", "uv.lock", ".python-version"}
+GLOBAL_FILES = {"pyproject.toml", "uv.lock", ".python-version", "pytest.ini"}
 
 
 @dataclass(frozen=True)
