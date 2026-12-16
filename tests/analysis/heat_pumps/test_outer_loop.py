@@ -133,6 +133,35 @@ def test_the_loop_stops_when_the_network_agrees_with_the_point():
     assert outcome.passes == 2
 
 
+def test_with_no_incumbent_a_move_within_the_tolerance_is_still_checked():
+    # A rescue starts from no network (W12 row 12.0): a first move smaller
+    # than the tolerance agrees with the point, but stopping there unchecked
+    # would discard a network that fits at it (review of #808).
+    import math
+
+    start = _point(120.0, 60.0, 100.0)
+    near = _point(120.05, 60.0, 100.0)
+    fixed = []
+
+    def solve_fixed(point, performance):
+        fixed.append(point)
+        return FixedSolve(network="fits", cost=90.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network=None, cost=math.inf),
+        evaluate=_evaluate,
+        solve_free=lambda point, performance, model, temperature, size: near,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(),
+    )
+
+    assert fixed == [near]
+    assert outcome.network == "fits"
+    assert outcome.point == near
+    assert outcome.converged
+
+
 def test_a_step_that_moves_only_the_air_is_checked():
     # Plan row 6.8: the air an evaporator draws on is part of the point. A
     # step that moves it alone is a step, checked on the actual cycle, not

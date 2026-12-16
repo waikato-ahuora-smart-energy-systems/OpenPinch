@@ -84,6 +84,12 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
         if moved is None:
             break
         if _agrees(moved, point, settings):
+            if best.network is None:
+                # No incumbent (a rescue, W12 row 12.0): the point the
+                # network settles at is checked before the loop stops.
+                trial = _checked(moved, evaluate, solve_fixed)
+                if trial is not None and trial.cost < best.cost:
+                    point, best = moved, trial
             converged = True
             break
         trial = _checked(moved, evaluate, solve_fixed)
