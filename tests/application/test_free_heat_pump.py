@@ -910,10 +910,13 @@ def test_a_machine_kept_fixed_by_default_says_nothing():
     assert kept == (run, view)
 
 
-def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
-    # One condenser and one evaporator first (decided 2026-12-08): a
-    # machine with more levels is designed with fixed streams, and the
-    # design says so.
+def test_a_vapour_compression_machine_with_two_condensers_keeps_its_streams_fixed(
+    monkeypatch,
+):
+    # One condenser and one evaporator first for vapour compression
+    # (decided 2026-12-08; a Carnot machine of any levels is freed since
+    # W12 row 12.4): a machine with more levels is designed with fixed
+    # streams, and the design says so.
     run = heat_pump_design_case(
         PinchProblem(source=basic_source(), project_name="basic"),
         1.0,
@@ -923,10 +926,19 @@ def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
         search=SMALL_SEARCH,
         cost_per_kw=200.0,
     )
-    from OpenPinch.application.workflows import heat_pump_design
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
 
+    one = _vc_point(200.0, 120.0)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "design_point",
+        lambda target: one.model_copy(update={"condensers": one.condensers * 2}),
+    )
     view = object()
-    with pytest.warns(UserWarning, match="one condenser and one evaporator"):
+    with pytest.warns(
+        UserWarning,
+        match="a Carnot heat pump, or another with one condenser and one evaporator",
+    ):
         kept = heat_pump_design._freed(
             run, view, arguments={"depth": 1, "options": {"HENS_HEAT_PUMP_FREE": True}}
         )
@@ -1067,6 +1079,24 @@ def test_an_air_source_machine_can_be_freed():
     from OpenPinch.application.workflows.heat_pump_free import freeable
 
     assert freeable(_air_source_run())
+
+
+def test_a_carnot_machine_of_several_levels_can_be_freed():
+    # W12 row 12.4: each side moves as one, so a Carnot machine of any
+    # levels is freed.
+    from OpenPinch.application.workflows.heat_pump_free import freeable
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels={"condensers": 3, "evaporators": 2},
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+
+    assert freeable(run)
 
 
 def _shared_run():

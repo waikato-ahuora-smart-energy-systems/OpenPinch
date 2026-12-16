@@ -36,7 +36,7 @@ from ...analysis.heat_pumps.outer_loop import (
 )
 from ...contracts.hpr_design_point import HeatPumpDesignLevel
 from ...domain.configuration import Configuration
-from ...domain.enums import HeatExchangerKind
+from ...domain.enums import HeatExchangerKind, HeatPumpAndRefrigerationCycle
 from ...domain.heat_exchanger_network import FreeHeatPumpRecord
 from .._problem.arguments import temporary_zone_configuration
 from .case_derivation import heat_pump_stream_records
@@ -104,11 +104,13 @@ def evaluated(point):
 
 
 def freeable(run: HeatPumpDesignCase) -> bool:
-    """Whether the loop can free ``run``'s machine: a heat pump with one
-    condenser and one evaporator; over several periods, one that runs in
-    each (plan row 6.8: it moves at its own point in each period; a period
-    it is off in is not modelled yet). The air its evaporator draws on, if
-    any, is freed with it."""
+    """Whether the loop can free ``run``'s machine: a heat pump whose
+    levels the evaluator takes, a Carnot machine of any levels (each side
+    moves as one, W12 row 12.4) or another with one condenser and one
+    evaporator; over several periods, one that runs in each (plan row 6.8:
+    it moves at its own point in each period; a period it is off in is not
+    modelled yet). The air its evaporator draws on, if any, is freed with
+    it."""
     point = design_point(run.target)
     periods = len(run.case.period_ids)
     if periods > 1:
@@ -116,13 +118,21 @@ def freeable(run: HeatPumpDesignCase) -> bool:
         # target then holds fewer points than the case has periods.
         points = period_points(run.target)
         if len(points) != periods or not all(
-            _duty(one.condensers) > 0.0 and len(one.condensers) == 1 for one in points
+            _duty(one.condensers) > 0.0 and _takes_levels(one) for one in points
         ):
             return False
-    return (
-        point.duty == "heat_pump"
-        and len(point.condensers) == 1
-        and len(point.evaporators) == 1
+    return point.duty == "heat_pump" and _takes_levels(point)
+
+
+def _takes_levels(point) -> bool:
+    """Whether the evaluator takes ``point``'s levels: any for a Carnot
+    machine, one condenser and one evaporator for another."""
+    carnot = (
+        HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        HeatPumpAndRefrigerationCycle.ParallelCarnot.value,
+    )
+    return point.cycle in carnot or (
+        len(point.condensers) == 1 and len(point.evaporators) == 1
     )
 
 

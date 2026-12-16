@@ -728,8 +728,8 @@ def _fixed_because(run, arguments) -> str | None:
         return "does not hold utility levels (HENS_EVOLUTION_LEVEL_HOLDS)"
     if not heat_pump_free.freeable(run):
         return (
-            "takes a heat pump with one condenser and one evaporator, running "
-            "in every period"
+            "takes a Carnot heat pump, or another with one condenser and one "
+            "evaporator, running in every period"
         )
     return None
 
