@@ -134,7 +134,7 @@ def set_staged_utility_equations(owner) -> None:
                     continue
                 owner.m.Equation(
                     (owner.T_c_by_period[n][j][k] - owner.T_c_mid_by_period[n][j][k])
-                    * owner.f_c_period[n][j]
+                    * _free.cp(owner, "cold", n, j)
                     == sum(owner.Q_hs_by_period[n][j][u][k] for u in range(owner.NHU))
                 )
                 # A stream absent in a period (a pinch side clips it to 0 K)

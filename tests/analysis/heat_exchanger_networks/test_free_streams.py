@@ -289,6 +289,43 @@ def test_a_staged_coolers_balance_follows_its_streams_scale():
     )
 
 
+def _staged_balances(model, side: str, index: int) -> list:
+    """The equalities linking a stream's staged duties to its mid
+    temperatures."""
+    from pyomo.core.expr.visitor import identify_variables
+
+    mids = (model.T_h_mid_by_period if side == "hot" else model.T_c_mid_by_period)[0]
+    duties = (model.Q_cs_by_period if side == "hot" else model.Q_hs_by_period)[0]
+    mid_ids = {id(t) for t in mids[index] if hasattr(t, "value")}
+    duty_ids = {id(q) for row in duties[index] for q in row if hasattr(q, "value")}
+    found = []
+    for constraint in model.m.model.constraints.values():
+        held = {id(v) for v in identify_variables(constraint.body)}
+        if constraint.equality and held & mid_ids and held & duty_ids:
+            found.append(held)
+    return found
+
+
+def test_a_staged_heaters_balance_follows_its_streams_scale():
+    # As a staged cooler's: the scaled flowrate times the temperature rise.
+    source = _one_condenser_case()
+    (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
+    utility["t_supply"] = _degc(170.0)
+    utility["t_target"] = _degc(169.0)
+    model = _model(
+        {"Plant.C": FreeStream(scale=(0.5, 2.0))},
+        source=source,
+        stages=2,
+        staged_utilities=True,
+    )
+
+    cold = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.C"]
+    scale = model.free_scale_c[0][cold]
+    balances = _staged_balances(model, "cold", cold)
+    assert balances
+    assert all(id(scale) in held for held in balances)
+
+
 def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
     # A match with a segmented stream is sliced on both streams' given
     # profiles, which a moved stream leaves (Codex review of #717).
