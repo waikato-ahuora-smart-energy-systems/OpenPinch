@@ -58,8 +58,9 @@ def index_boxes(owner) -> None:
 
 def refuse_unsupported(owner) -> None:
     """Raise ``ValueError`` for a free stream this version cannot move: a
-    stream that may match a segmented one, or one a utility may meet, whose
-    heater or cooler holds its fixed target."""
+    stream that may match a segmented one, one a staged utility may meet,
+    or one that shifts and a stream-end utility may meet, whose heater or
+    cooler holds its fixed target."""
     maps = owner.solver_arrays.axis_maps
     names = {
         **{("hot", i): key for key, i in maps["hot_process_streams"].items()},
@@ -88,21 +89,35 @@ def refuse_unsupported(owner) -> None:
         )
     # A staged unit between stages is offered on the stream's supply side,
     # so it can reach a stream no stream-end unit can (Codex review of #717).
+    # Its duty is the stream's given flowrate times its temperature change,
+    # so it follows neither a shift nor a scale (W12 row 12.10).
     staged_coolers = _staged._allowed(owner, "cold")
     staged_heaters = _staged._allowed(owner, "hot")
+    staged = [
+        names["hot", i] for i in owner.free_hot if _any_flag(staged_coolers[i])
+    ] + [names["cold", j] for j in owner.free_cold if _any_flag(staged_heaters[j])]
+    if staged:
+        raise ValueError(
+            f"Free stream {staged[0]} may meet a utility between stages; a "
+            "staged heater or cooler holds the stream's fixed flowrate."
+        )
+    # A stream-end unit holds the stream's fixed target, so a stream that
+    # shifts may not meet one; its duty follows a scaled stream's flowrate
+    # through the stream's balances (W12 row 12.10).
     meets = [
         names["hot", i]
-        for i in owner.free_hot
-        if any(owner.z_cu_feasible[i]) or _any_flag(staged_coolers[i])
+        for i, box in owner.free_hot.items()
+        if box.shift != 0.0 and any(owner.z_cu_feasible[i])
     ] + [
         names["cold", j]
-        for j in owner.free_cold
-        if any(owner.z_hu_feasible[j]) or _any_flag(staged_heaters[j])
+        for j, box in owner.free_cold.items()
+        if box.shift != 0.0 and any(owner.z_hu_feasible[j])
     ]
     if meets:
         raise ValueError(
             f"Free stream {meets[0]} may meet a utility; only a stream that "
-            "meets none, as a heat pump's condenser or evaporator, may move."
+            "does not shift, or one that meets none, as a heat pump's "
+            "condenser or evaporator, may move."
         )
 
 
@@ -275,6 +290,14 @@ def duty(owner, side: str, n: int, index: int):
     """A stream's duty in period ``n``: a free stream's times its scale."""
     given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
     return _scaled(owner, side, n, index, given)
+
+
+def largest_duty(owner, side: str, n: int, index: int) -> float:
+    """A stream's largest duty over its box in period ``n``: its given duty
+    when it is fixed, so a bound on it is today's."""
+    given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
+    box = _box(owner, side, index)
+    return given if box is None else given * box.scale[1]
 
 
 def cp(owner, side: str, n: int, index: int):

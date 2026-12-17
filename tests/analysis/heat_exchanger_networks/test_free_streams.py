@@ -214,6 +214,23 @@ def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
         )
 
 
+def test_a_scaled_stream_a_staged_utility_may_meet_is_not_free_yet():
+    # W12 row 12.10: a staged unit's duty is the stream's given flowrate
+    # times its temperature change, so it cannot follow a scaled stream.
+    source = _one_condenser_case()
+    (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
+    utility["t_supply"] = _degc(170.0)
+    utility["t_target"] = _degc(169.0)
+
+    with pytest.raises(ValueError, match="Plant.C may meet a utility between stages"):
+        _model(
+            {"Plant.C": FreeStream(scale=(0.5, 2.0))},
+            source=source,
+            stages=2,
+            staged_utilities=True,
+        )
+
+
 def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
     # A match with a segmented stream is sliced on both streams' given
     # profiles, which a moved stream leaves (Codex review of #717).
@@ -383,3 +400,70 @@ def test_the_streams_of_one_group_end_with_one_shift():
     ((first, _),) = point["Plant.HP_H1"]
     ((second, _),) = point["Plant.HP_H2"]
     assert first == pytest.approx(second, abs=1e-4)
+
+
+def _cooled_case() -> dict:
+    # A hot stream from 150 to 50 degC that only the cold utility can cool:
+    # the one cold stream, at 200 degC, is above it.
+    source = _one_condenser_case()
+    contribution = {"value": 5.0, "unit": "delta_degC"}
+    source["streams"] = [
+        {
+            "zone": "Plant",
+            "name": "H",
+            "t_supply": _degc(150.0),
+            "t_target": _degc(50.0),
+            "heat_flow": {"value": 100.0, "unit": "kW"},
+            "dt_cont": contribution,
+        },
+        {
+            "zone": "Plant",
+            "name": "C",
+            "t_supply": _degc(200.0),
+            "t_target": _degc(210.0),
+            "heat_flow": {"value": 10.0, "unit": "kW"},
+            "dt_cont": contribution,
+        },
+    ]
+    return source
+
+
+def test_a_scaled_streams_cooler_may_carry_its_largest_duty():
+    # A cooler's duty is bounded by its stream's duty, which for a stream
+    # that may grow to twice its size is twice the given 100 kW.
+    scaled = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 2.0))}, source=_cooled_case(), stages=1
+    )
+
+    hot = scaled.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    (cooler,) = scaled.Q_c_by_period[0][hot]
+    assert cooler.ub == pytest.approx(200.0, rel=1e-9)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_scaled_stream_halves_its_coolers_duty_and_area():
+    # W12 row 12.10: a stream that scales but does not shift may meet a
+    # utility. Its cooler's duty follows the stream's scaled flowrate, while
+    # its temperatures, the stream's and the utility's, stay where they
+    # were, so the log-mean is unchanged and the area halves with the duty.
+    fixed = _model(source=_cooled_case(), stages=1)
+    scaled = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 0.5))}, source=_cooled_case(), stages=1
+    )
+
+    fixed.optimise(False)
+    scaled.optimise(False)
+
+    assert fixed.mSuccess == scaled.mSuccess == 1
+    hot = scaled.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    (duty,) = [float(q.value) for q in scaled.Q_c_by_period[0][hot]]
+    (given,) = [float(q.value) for q in fixed.Q_c_by_period[0][hot]]
+    assert given == pytest.approx(100.0, rel=1e-6)
+    assert duty == pytest.approx(0.5 * given, rel=1e-6)
+    assert scaled.LMTD_cu_by_period[0][hot][0] == pytest.approx(
+        fixed.LMTD_cu_by_period[0][hot][0], rel=1e-6
+    )
+    assert scaled.area_cu[hot][0] == pytest.approx(
+        0.5 * fixed.area_cu[hot][0], rel=1e-6
+    )
