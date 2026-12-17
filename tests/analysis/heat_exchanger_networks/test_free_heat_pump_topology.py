@@ -207,3 +207,38 @@ def test_a_site_free_solve_is_built_as_a_site_seeds_task(monkeypatch):
     assert built["groups"]
     assert built["staged"] and built["system"]
     assert built["stages"] >= 3
+
+
+def test_a_site_machine_is_freed_on_its_sites_task(monkeypatch):
+    # The machine's own solve passes the site's process levels on.
+    from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
+    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+
+    asked = {}
+
+    def free_stream_point(problem, network, **kwargs):
+        asked.update(kwargs)
+        return {key: [(0.0, 1.0)] for key in kwargs["free_streams"]}
+
+    monkeypatch.setattr(free_heat_pump, "free_stream_point", free_stream_point)
+    site_processes = {"A": {"HU.LPS": [100.0]}}
+
+    free_heat_pump.free_heat_pump_point(
+        None,
+        None,
+        dt_cont_multiplier=1.0,
+        condenser=("HP condenser.HP_H1", 0.0, (0.5, 1.5)),
+        evaporator=("HP evaporator.HP_C1", 0.0, (0.2, 2.0)),
+        model=LocalHeatPumpModel(
+            condensing_temperature=160.0,
+            evaporating_temperature=95.0,
+            work_per_heat=0.3,
+            d_condensing=0.002,
+            d_evaporating=-0.002,
+        ),
+        electricity_price=100.0,
+        capital_price=50.0,
+        site_processes=site_processes,
+    )
+
+    assert asked["site_processes"] == site_processes

@@ -110,14 +110,20 @@ def refuse_unsupported(owner) -> None:
     # A stream-end unit holds the stream's fixed target, so a stream that
     # shifts may not meet one; its duty follows a scaled stream's flowrate
     # through the stream's balances (W12 row 12.10).
+    # A unit its restriction rules out is not offered (a refrigerator's
+    # condenser may always reject to cold utility, row 10.8, but the free
+    # solve offers only its network's units).
+    restriction = getattr(owner, "z_restriction", None) or [None, None, None]
     meets = [
         names["hot", i]
         for i, box in owner.free_hot.items()
-        if box.shift != 0.0 and any(owner.z_cu_feasible[i])
+        if box.shift != 0.0
+        and _offered(owner.z_cu_feasible[i], restriction[2], i, owner.tol)
     ] + [
         names["cold", j]
         for j, box in owner.free_cold.items()
-        if box.shift != 0.0 and any(owner.z_hu_feasible[j])
+        if box.shift != 0.0
+        and _offered(owner.z_hu_feasible[j], restriction[1], j, owner.tol)
     ]
     if meets:
         raise ValueError(
@@ -201,6 +207,16 @@ def profile(owner, side: str, n: int, index: int):
 def _any_flag(by_utility) -> bool:
     """Whether any utility is offered at any boundary."""
     return any(any(by_boundary) for by_boundary in by_utility)
+
+
+def _offered(feasible, restriction, index: int, tol: float) -> bool:
+    """Whether a stream-end utility is both feasible and, under a
+    ``[stream][utility]`` restriction, kept by it."""
+    if restriction is None:
+        return any(feasible)
+    return any(
+        flag and restriction[index][u] > tol for u, flag in enumerate(feasible)
+    )
 
 
 def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ...]:

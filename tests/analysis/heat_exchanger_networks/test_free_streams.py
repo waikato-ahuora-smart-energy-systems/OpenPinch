@@ -195,6 +195,43 @@ def test_a_stream_a_utility_may_meet_is_not_free_yet():
         )
 
 
+def test_a_stream_its_network_heats_with_no_utility_may_move():
+    # The heater is feasible but the network the free solve keeps has none
+    # on the stream: the model does not offer one, so the stream may shift
+    # (a refrigerator's condenser may always reject to cold utility, row
+    # 10.8, whether its network does or not).
+    source = _one_condenser_case()
+    arrays = problem_to_solver_arrays(
+        PinchProblem(source=source, project_name="half"), D_TMIN
+    )
+    cold = len(arrays.axis_maps["cold_process_streams"])
+    hot_utilities = len(arrays.axis_maps["hot_utilities"])
+    hot = len(arrays.axis_maps["hot_process_streams"])
+    cold_utilities = len(arrays.axis_maps["cold_utilities"])
+
+    model = StageWiseModel(
+        name="free",
+        framework="ESM",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        stages=1,
+        dTmin=D_TMIN,
+        z_restriction=[
+            None,
+            [[0.0] * hot_utilities for _ in range(cold)],
+            [[0.0] * cold_utilities for _ in range(hot)],
+        ],
+        min_dqda=0.0,
+        minimisation_goal="total cost",
+        non_isothermal_model=True,
+        integers=False,
+        tol=1e-6,
+        free_streams={"Plant.C": FreeStream(shift=5.0)},
+    )
+
+    assert model.free_cold
+
+
 def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
     # The hot utility enters at 170 degC, below the cold stream's 180 degC
     # target, so no heater can sit at the stream's end; a staged heater
