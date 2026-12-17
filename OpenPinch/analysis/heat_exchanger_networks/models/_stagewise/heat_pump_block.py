@@ -39,6 +39,11 @@ class HeatPumpBlock:
     # The least share of its capacity the machine runs at in a period it
     # runs in (HPR_TURNDOWN_DUTY); 0 adds no constraint.
     turndown: float = 0.0
+    # How far each stage of the machine's chain (its condensers, then its
+    # evaporators, each hottest first) may close before it lifts less than
+    # HPR_MIN_STAGE_LIFT, or than it lifts now if less; () adds no
+    # constraint.
+    stage_slack: tuple[float, ...] = ()
 
 
 def annual_cost(owner):
@@ -174,6 +179,7 @@ def set_block_equations(owner) -> None:
             j in owner.free_cold for j in evaporators
         ):
             continue
+        _hold_stage_lifts(owner, block, condensers, evaporators)
         local = block.model[0] if isinstance(block.model, tuple) else block.model
         if isinstance(local, LocalLevelsModel):
             # Each level free (W12 row 12.7): the cycle sets each
@@ -193,6 +199,37 @@ def set_block_equations(owner) -> None:
             [
                 _side_duty(owner, "hot", n, condensers)
                 == _side_duty(owner, "cold", n, evaporators) + work(owner, block, n)
+                for n in range(owner.N_periods)
+            ]
+        )
+
+
+def _hold_stage_lifts(owner, block: HeatPumpBlock, condensers, evaporators) -> None:
+    """Each stage of a machine's chain closes by no more than its slack in
+    any period: the level above it moves down, or the level below it up,
+    by at most that much more than the other (HPR_MIN_STAGE_LIFT in the
+    free heat pump, user 2026-12-18). A stage whose levels cannot move
+    apart adds nothing."""
+    chain = [("hot", i) for i in condensers] + [("cold", j) for j in evaporators]
+
+    def moved(level, n):
+        side, index = level
+        return (
+            _free.shift(owner, side, n, index) if _free.shifts(owner, *level) else 0.0
+        )
+
+    stages = [
+        (upper, lower, slack)
+        for (upper, lower), slack in zip(
+            zip(chain, chain[1:]), block.stage_slack, strict=False
+        )
+        if _free.shifts(owner, *upper) or _free.shifts(owner, *lower)
+    ]
+    if stages:
+        owner.m.Equations(
+            [
+                moved(upper, n) - moved(lower, n) >= -slack
+                for upper, lower, slack in stages
                 for n in range(owner.N_periods)
             ]
         )

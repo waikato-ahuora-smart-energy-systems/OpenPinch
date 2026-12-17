@@ -387,6 +387,58 @@ def test_a_running_period_keeps_the_turndown_share_of_the_capacity():
     assert broken() == 1
 
 
+def test_a_stage_closes_no_further_than_its_slack_to_the_minimum_lift():
+    # HPR_MIN_STAGE_LIFT in the free heat pump (user, 2026-12-18): a stage
+    # 4 K above the minimum lift may close by 4 K. The condenser 2 K down
+    # and the evaporator 1 K up close it by 3 K; 3 K down and 2 K up by 5.
+    from pyomo.core.expr.visitor import identify_variables
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    _target, case, block = _machine()
+    block = HeatPumpBlock(
+        condenser=block.condenser,
+        evaporator=block.evaporator,
+        model=block.model,
+        electricity_price=block.electricity_price,
+        capital_price=block.capital_price,
+        stage_slack=(4.0,),
+    )
+    model = _model(
+        case,
+        free_streams={
+            block.condenser: FreeStream(shift=10.0),
+            block.evaporator: FreeStream(shift=10.0),
+        },
+        heat_pumps=[block],
+    )
+    maps = model.solver_arrays.axis_maps
+    i = maps["hot_process_streams"][block.condenser]
+    j = maps["cold_process_streams"][block.evaporator]
+    hot = model.T_h_by_period[0][i][0]
+    cold = model.T_c_by_period[0][j][model.S]
+
+    def broken() -> int:
+        return sum(
+            1
+            for constraint in model.m.model.constraints.values()
+            # The lift alone: the balance, an equality, holds both too.
+            if not constraint.equality
+            and {id(v) for v in identify_variables(constraint.body)}
+            == {id(hot), id(cold)}
+            and (constraint.lslack() < -1e-9 or constraint.uslack() < -1e-9)
+        )
+
+    hot.value = model.T_h_in_period[0][i] - 2.0
+    cold.value = model.T_c_in_period[0][j] + 1.0
+    assert broken() == 0
+    hot.value = model.T_h_in_period[0][i] - 3.0
+    cold.value = model.T_c_in_period[0][j] + 2.0
+    assert broken() == 1
+
+
 @pytest.mark.solver
 @pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
 def test_the_variable_total_cost_adds_the_machine_too():
