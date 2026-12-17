@@ -323,6 +323,24 @@ def test_an_ambient_sink_given_as_plain_numbers_is_kept(monkeypatch):
     assert "CW" in {u.name for u in case.cold_utilities}
 
 
+def test_a_both_utility_equal_in_one_period_is_still_turned_round():
+    """Falling in one period and level in the other, a ``Both`` utility is
+    oriented as preparation orients it (Codex review of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": {"values": [25.0, 20.0], "unit": "degC"},
+        "t_target": {"values": [15.0, 20.0], "unit": "degC"},
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert cold["t_supply"]["values"] == [15.0, 20.0]
+    assert cold["t_target"]["values"] == [25.0, 20.0]
+
+
 def test_a_both_stand_in_given_falling_keeps_its_side_rising():
     """A ``Both`` cooling water given 25 to 15 degC stands in for
     placement's fallback cooler; kept as its cold side it must warm."""

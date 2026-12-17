@@ -286,6 +286,7 @@ def _as_side(utility: dict, side: str, config) -> dict:
     so a bare number is read as the case reads it.
     """
     from ...contracts.units import standardise_input_value, without_period_ids
+    from ...domain.configuration import tol
 
     narrowed = utility | {"type": side}
     if utility.get("type") == side:
@@ -300,8 +301,12 @@ def _as_side(utility: dict, side: str, config) -> dict:
     )
     if supply.size != target.size and 1 not in (supply.size, target.size):
         return narrowed
-    rise = target - supply
-    if rise.size and (rise > 0.0 if side == "Hot" else rise < 0.0).all():
+    # As preparation orients a ``Both`` utility (``_orient_utility_temperatures``),
+    # at validation's equal-temperature tolerance: left as given when it runs
+    # the side's way in every period, a level period included, else turned
+    # round when it runs the other way in every period.
+    rise = (target - supply) * (1.0 if side == "Cold" else -1.0)
+    if rise.size and not (rise >= -tol).all() and (rise <= tol).all():
         for first, second in (
             ("t_supply", "t_target"),
             ("p_supply", "p_target"),
