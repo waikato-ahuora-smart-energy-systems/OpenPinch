@@ -45,6 +45,14 @@ New features
 - ``evaluate_design_point`` evaluates a Carnot machine of several levels:
   each condenser at its duty, the evaporators drawing in the split their
   caps give.
+- ``evaluate_design_point`` evaluates a cascade or parallel Carnot
+  refrigerator of any levels, where it raised ``ValueError``. Each
+  evaporator gives its duty, the cooling the refrigerator is for, and the
+  condensers reject that cooling and the work. A refrigerator's design point
+  records the heat its condensers reject to air (``Q_amb_cold_condenser``,
+  per period for a shared machine), where it took ``Q_amb_hot``, and its
+  performance gives that air as a cold air stream at ambient, a heat sink.
+  A vapour compression refrigerator still raises ``ValueError``.
 
 For contributors
 ~~~~~~~~~~~~~~~~

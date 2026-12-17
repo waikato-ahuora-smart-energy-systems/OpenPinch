@@ -222,9 +222,7 @@ def test_a_carnot_refrigerator_evaluated_at_its_own_point_reproduces_it():
     assert _profiles(performance.evaporator_streams) == pytest.approx(
         _streams(target.hpr_cold_streams)
     )
-    assert performance.air_duty == pytest.approx(
-        float(details.Q_amb_cold_condenser)
-    )
+    assert performance.air_duty == pytest.approx(float(details.Q_amb_cold_condenser))
 
 
 def test_the_air_a_refrigerators_condensers_reject_to_is_a_heat_sink():
@@ -276,6 +274,43 @@ def test_a_refrigerators_evaporators_give_their_cooling_whatever_its_condensers(
     assert performance.work == pytest.approx(100.0 / cop_c)
     assert [level.duty for level in performance.condensers] == pytest.approx(
         [100.0 + 100.0 / cop_c]
+    )
+
+
+def test_each_evaporator_of_a_parallel_refrigerator_gives_its_own_cooling():
+    # Each machine of a parallel refrigerator lifts from its own evaporator
+    # to its own condenser; the cold one falls short of its cooling where
+    # the warm one is capped at its own, and each is held.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Parallel Carnot cycles",
+        duty="refrigeration",
+        condensers=(
+            HeatPumpDesignLevel(temperature=40.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=30.0, duty=100.0),
+        ),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=-10.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=0.0, duty=50.0),
+        ),
+        options={"HPR_ETA_II_CARNOT": 0.5},
+    )
+
+    performance = evaluate_design_point(point)
+
+    cop_c = [0.5 * (273.15 - 10.0) / 50.0, 0.5 * 273.15 / 30.0]
+    work = [100.0 / cop_c[0], 50.0 / cop_c[1]]
+    assert [level.duty for level in performance.evaporators] == pytest.approx(
+        [100.0, 50.0]
+    )
+    assert performance.work == pytest.approx(sum(work))
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        [100.0 + work[0], 50.0 + work[1]]
     )
 
 

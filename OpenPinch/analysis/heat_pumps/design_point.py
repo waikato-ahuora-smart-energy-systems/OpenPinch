@@ -217,12 +217,14 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
         # A refrigerator's evaporators are held at their duties, its
         # condensers following: the cycle takes the condensers' duties and
         # caps each evaporator at its own, so the condensers are scaled
-        # once until the evaporators reach theirs. At fixed temperatures
+        # once until every evaporator reaches its own: by the most any
+        # falls short, the others held at their caps. At fixed temperatures
         # the machine is linear in its condensers' duty below the caps.
-        held = sum(level.duty for level in point.evaporators)
-        drawn = float(np.sum(cycle.Q_evap))
-        if drawn > 0.0 and held > drawn:
-            cycle = _carnot(point, args, T_cond, T_evap, scale=held / drawn)
+        held = np.array([level.duty for level in point.evaporators], float)
+        drawn = np.asarray(cycle.Q_evap, float)
+        short = np.divide(held, drawn, out=np.zeros_like(held), where=drawn > 0.0)
+        if short.max(initial=0.0) > 1.0:
+            cycle = _carnot(point, args, T_cond, T_evap, scale=float(short.max()))
     if cycle.lift_excess > 0.0:
         # Targeting refuses such a design (``reject_penalised_design``).
         raise ValueError(
