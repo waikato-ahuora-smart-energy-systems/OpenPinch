@@ -316,30 +316,37 @@ def _as_side(utility: dict, side: str, config) -> dict:
         if narrowed.get("profile") is not None:
             # So does a profile: its heat counts from the new first point.
             points = narrowed["profile"]["points"]
-            total = points[-1]["cumulative_heat"]
             narrowed["profile"] = narrowed["profile"] | {
                 "points": [
-                    point
-                    | {"cumulative_heat": _heat_left(total, point["cumulative_heat"])}
-                    for point in reversed(points)
+                    point | {"cumulative_heat": heat}
+                    for point, heat in zip(reversed(points), _heat_left(points, config))
                 ]
             }
     return narrowed
 
 
-def _heat_left(total, heat):
-    """``total`` less ``heat``, kept in ``heat``'s form (a bare number, one
-    value or per-period values with a unit; the unit is the profile's)."""
-    if not isinstance(heat, Mapping):
-        return float(_values(total)[0] if isinstance(total, Mapping) else total) - heat
-    totals = _values(total) if isinstance(total, Mapping) else [float(total)]
-    heats = _values(heat)
-    if len(totals) == 1:
-        totals = totals * len(heats)
-    left = [t - h for t, h in zip(totals, heats)]
-    if "values" in heat:
-        return dict(heat) | {"values": left}
-    return dict(heat) | {"value": left[0]}
+def _heat_left(points: Sequence[Mapping], config) -> list[dict]:
+    """The heat from each of ``points`` to the last, last point first.
+
+    Each coordinate is read in ``config``'s input units (a bare number, one
+    value or per-period values) and written in kW, a single value standing
+    for every period of the others.
+    """
+    from ...contracts.units import standardise_input_value, without_period_ids
+
+    heats = [
+        standardise_input_value(
+            without_period_ids(point["cumulative_heat"]),
+            field_name="heat_flow",
+            config=config,
+        ).period_values
+        for point in points
+    ]
+    periods = max(heat.size for heat in heats)
+    left = [heats[-1] - heat for heat in reversed(heats)]
+    if periods == 1:
+        return [{"value": float(heat[0]), "unit": "kW"} for heat in left]
+    return [{"values": heat.tolist(), "unit": "kW"} for heat in left]
 
 
 def _turned_round(record: dict) -> dict:

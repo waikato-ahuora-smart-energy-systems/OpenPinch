@@ -395,6 +395,73 @@ def test_a_both_utility_with_a_profile_is_turned_round_point_by_point():
     ] == [(0.0, 25.0), (2.0, 30.0), (3.0, 35.0)]
 
 
+def test_a_profile_in_mixed_heat_units_is_turned_round_in_one_unit():
+    """Its heat is counted back in one unit, kW and MW alike (Codex review
+    of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    def point(heat, unit, temperature):
+        return {
+            "cumulative_heat": {"value": heat, "unit": unit},
+            "temperature": {"value": temperature, "unit": "degC"},
+        }
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": {"value": 35.0, "unit": "degC"},
+        "t_target": {"value": 25.0, "unit": "degC"},
+        "profile": {
+            "points": [
+                point(0.0, "kW", 35.0),
+                point(1000.0, "kW", 30.0),
+                point(2.0, "MW", 25.0),
+            ]
+        },
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert [
+        (p["cumulative_heat"]["value"], p["cumulative_heat"]["unit"])
+        for p in cold["profile"]["points"]
+    ] == [(0.0, "kW"), (1000.0, "kW"), (2000.0, "kW")]
+
+
+def test_a_profile_mixing_one_and_per_period_heat_keeps_every_period():
+    """A single heat coordinate stands for every period of a per-period one,
+    so the turned profile keeps every period (Codex review of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    def point(heat, temperature):
+        return {
+            "cumulative_heat": heat,
+            "temperature": {"value": temperature, "unit": "degC"},
+        }
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": {"value": 35.0, "unit": "degC"},
+        "t_target": {"value": 25.0, "unit": "degC"},
+        "profile": {
+            "points": [
+                point({"value": 0.0, "unit": "kW"}, 35.0),
+                point({"value": 4.0, "unit": "kW"}, 30.0),
+                point({"values": [10.0, 20.0], "unit": "kW"}, 25.0),
+            ]
+        },
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert [p["cumulative_heat"]["values"] for p in cold["profile"]["points"]] == [
+        [0.0, 0.0],
+        [6.0, 16.0],
+        [10.0, 20.0],
+    ]
+
+
 def test_a_both_stand_in_given_falling_keeps_its_side_rising():
     """A ``Both`` cooling water given 25 to 15 degC stands in for
     placement's fallback cooler; kept as its cold side it must warm."""
