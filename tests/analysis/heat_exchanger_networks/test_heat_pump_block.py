@@ -466,3 +466,55 @@ def test_a_block_over_a_side_costs_its_levels_together():
     cost = pyo.value(heat_pump_block.annual_cost(model))
 
     assert cost == pytest.approx(100.0 * 0.3 * 160.0 + 50.0 * 160.0)
+
+
+def _two_by_two_levels():
+    """A 2x2 machine's local model with each level free, by hand."""
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+
+    return LocalLevelsModel(
+        condensing_temperatures=(160.0, 130.0),
+        evaporating_temperatures=(95.0, 60.0),
+        work_per_heat=(0.35, 0.25),
+        d_condensing=(0.002, 0.001),
+        d_evaporating=(-0.0015, -0.0005),
+        draw_per_heat=((0.45, 0.5), (0.2, 0.25)),
+        draw_d_condensing=((-0.0012, -0.0006), (-0.0008, -0.0004)),
+        draw_d_evaporating=((0.001, 0.0003), (0.0005, 0.0002)),
+    )
+
+
+def test_each_level_moves_the_work_by_its_own_slope():
+    # W12 row 12.7: each level is its own free stream, so moving the upper
+    # condenser 5 K moves the work by that level's slope alone.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    levels = _two_by_two_levels()
+    block = HeatPumpBlock(
+        condenser=("Plant.HP_H1", "Plant.HP_H2"),
+        evaporator=("Plant.HP_C1", "Plant.HP_C2"),
+        model=levels,
+        electricity_price=100.0,
+        capital_price=50.0,
+    )
+    keys = ("Plant.HP_H1", "Plant.HP_H2", "Plant.HP_C1", "Plant.HP_C2")
+    model = _model(
+        _two_by_two_case(),
+        free_streams={key: FreeStream(shift=10.0, scale=(0.5, 1.5)) for key in keys},
+        heat_pumps=[block],
+    )
+    upper = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.HP_H1"]
+    model.T_h_by_period[0][upper][0].value = model.T_h_in_period[0][upper] + 5.0
+
+    work = pyo.value(heat_pump_block.work(model, block, 0))
+
+    assert work == pytest.approx(
+        levels.work((165.0, 130.0), (95.0, 60.0), (100.0, 60.0))
+    )
