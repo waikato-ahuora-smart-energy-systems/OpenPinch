@@ -1927,6 +1927,15 @@ def test_the_loop_frees_each_side_of_a_machine_of_several_levels(monkeypatch):
     assert freed == [(("Plant.HP_H1", "Plant.HP_H2"), ("Plant.HP_C1", "Plant.HP_C2"))]
 
 
+def test_by_default_the_free_heat_pump_moves_each_level_on_its_own():
+    # W12 row 12.9: the user chose "each" on 2026-12-18 after the tied
+    # against each comparison (never dearer on basic_pinch, air, crude, pulp).
+    # This test is added first and is expected to fail until the default moves.
+    from OpenPinch.domain.configuration import Configuration
+
+    assert Configuration().hens.heat_pump_levels == "each"
+
+
 def test_the_levels_key_sets_how_the_loop_frees_a_machines_levels(monkeypatch):
     # W12 row 12.8: HENS_HEAT_PUMP_LEVELS "each" frees every level on its
     # own; the loop takes it in its settings.

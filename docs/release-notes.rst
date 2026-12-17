@@ -73,12 +73,15 @@ New features
   and one evaporator, with the air its condensers reject to free up to all
   their heat. It kept every refrigerator's streams fixed before.
 - New ``HENS_HEAT_PUMP_LEVELS`` sets how the free heat pump moves a machine
-  of several levels: ``"tied"`` (the default) moves each side's levels
-  together, as above; ``"each"`` moves every level's temperature and each
-  condenser level's duty on its own, no level more than half its gap to a
-  neighbour, with each evaporator drawing what the local model gives it.
-  The loop settles only when every level and every condenser duty is
-  within its tolerance.
+  of several levels: ``"each"`` (the default) moves every level's
+  temperature and each condenser level's duty on its own, no level more
+  than half its gap to a neighbour, with each evaporator drawing what the
+  local model gives it; ``"tied"`` moves each side's levels together, as
+  above. The loop settles only when every level and every condenser duty
+  is within its tolerance. From the same seed "each" was never dearer:
+  2.4 % and 3.0 % less on basic_pinch (dt_cont multiplier 1.0 and 1.5),
+  under 0.4 % on an air source case, and the same on the crude preheat
+  train and the pulp mill.
 - ``evaluate_design_point`` evaluates a cascade or parallel Carnot
   refrigerator of any levels, where it raised ``ValueError``. Each
   evaporator gives its duty, the cooling the refrigerator is for, and the
