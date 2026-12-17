@@ -52,6 +52,14 @@ New features
   neighbour, with each evaporator drawing what the local model gives it.
   The loop settles only when every level and every condenser duty is
   within its tolerance.
+- ``evaluate_design_point`` evaluates a cascade or parallel Carnot
+  refrigerator of any levels, where it raised ``ValueError``. Each
+  evaporator gives its duty, the cooling the refrigerator is for, and the
+  condensers reject that cooling and the work. A refrigerator's design point
+  records the heat its condensers reject to air (``Q_amb_cold_condenser``,
+  per period for a shared machine), where it took ``Q_amb_hot``, and its
+  performance gives that air as a cold air stream at ambient, a heat sink.
+  A vapour compression refrigerator still raises ``ValueError``.
 
 For contributors
 ~~~~~~~~~~~~~~~~
@@ -64,7 +72,6 @@ For contributors
   workflows or a package README now runs the packaging and architecture
   checks, and the tests that load a changed script. A ``pytest.ini`` change
   runs every unit test.
-<<<<<<< HEAD
 - ``local_levels_model`` gives a heat pump's local model with each level
   free: the work and each evaporator's draw, first order in every level's
   temperature and linear in each condenser level's duty, from 14 cycle
@@ -72,7 +79,6 @@ For contributors
   machine's balance at any move; on a cascade Carnot 3x2 its shared slopes
   cost at most 0.67 % over +-10 K and +-25 % per level. The free heat
   pump uses it under ``HENS_HEAT_PUMP_LEVELS = "each"``.
-=======
 - In the stage-wise model, a free stream that scales but does not shift
   may now meet a heater or cooler at its end, the first step towards
   freeing a site's utility heat pump. The unit's duty follows the stream's
@@ -80,7 +86,6 @@ For contributors
   target and the utility's. A free stream that shifts and meets such a
   unit, and any free stream a staged heater or cooler may meet, are still
   refused. A model with no such stream is unchanged.
->>>>>>> claude/w12-scaled-stream-utility
 
 0.12.0 (2026-12-16)
 -------------------
