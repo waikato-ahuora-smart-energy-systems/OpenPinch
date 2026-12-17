@@ -99,6 +99,19 @@ class LocalLevelsModel(BaseModel):
     d_condensing: tuple[float, ...]
     d_evaporating: tuple[float, ...]
 
+    def work(
+        self,
+        condensing_temperatures: tuple[float, ...],
+        evaporating_temperatures: tuple[float, ...],
+        condenser_duties: tuple[float, ...],
+    ) -> float:
+        """The machine's work (kW) at each level's temperature and each
+        condenser level's duty."""
+        return sum(
+            duty * w
+            for duty, w in zip(condenser_duties, self.work_per_heat, strict=True)
+        )
+
 
 def local_levels_model(
     point: HeatPumpDesignPoint,
@@ -136,11 +149,19 @@ def local_levels_model(
     def slope(side: str, m: int) -> float:
         return (per_heat(side, m, step) - per_heat(side, m, -step)) / (2.0 * step)
 
+    marginal = [
+        (evaluator(raised(i)).work - work) / (level.duty * DUTY_STEP)
+        for i, level in enumerate(base.condensers)
+    ]
+    # The differences' sum misses the work at the point by their truncation
+    # error; spread over the condensers' heat, it makes the model exact
+    # there.
+    duties = [level.duty for level in base.condensers]
+    missing = (work - sum(q * w for q, w in zip(duties, marginal, strict=True))) / sum(
+        duties
+    )
     return LocalLevelsModel(
-        work_per_heat=tuple(
-            (evaluator(raised(i)).work - work) / (level.duty * DUTY_STEP)
-            for i, level in enumerate(base.condensers)
-        ),
+        work_per_heat=tuple(w + missing for w in marginal),
         d_condensing=tuple(slope("condensers", m) for m in range(len(base.condensers))),
         d_evaporating=tuple(
             slope("evaporators", m) for m in range(len(base.evaporators))

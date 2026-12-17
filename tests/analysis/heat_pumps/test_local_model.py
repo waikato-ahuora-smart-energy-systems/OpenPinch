@@ -196,6 +196,23 @@ def test_each_levels_temperature_slope_is_the_analytic_one():
     )
 
 
+def test_the_levels_model_gives_the_evaluators_work_at_its_point():
+    # A network model starts at the point, so the machine's cost there must
+    # be the evaluator's, not the forward differences' sum.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _cascade_three_by_two()
+
+    model = local_levels_model(point)
+
+    assert model.work(
+        tuple(level.temperature for level in point.condensers),
+        tuple(level.temperature for level in point.evaporators),
+        tuple(level.duty for level in point.condensers),
+    ) == pytest.approx(evaluate_design_point(point).work, rel=1e-12)
+
+
 def test_each_difference_moves_every_level_of_its_side():
     # W12 row 12.4: a side of several levels moves as one, as its streams
     # do in the network model. Each evaporator's cap rises in its share of
