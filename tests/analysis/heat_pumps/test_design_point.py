@@ -194,22 +194,37 @@ def test_a_point_keeps_its_cycles_compressor_model():
     _assert_reproduces(target, performance)
 
 
-def test_a_refrigerators_point_names_its_duty_and_is_not_evaluated_yet():
+def test_a_carnot_refrigerator_evaluated_at_its_own_point_reproduces_it():
+    # Its evaporators give the cooling, its condensers reject that and the
+    # work, part of it to air.
     from OpenPinch.analysis.heat_pumps.design_point import (
         design_point,
         evaluate_design_point,
     )
 
-    problem = PinchProblem(BASIC_PINCH, project_name="Point")
-    target = problem.target.carnot_refrigeration(
-        condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=1
-    )
+    target = _refrigerator_rejecting_to_air()
 
     point = design_point(target)
+    performance = evaluate_design_point(point)
 
+    details = target.hpr_details
     assert point.duty == "refrigeration"
-    with pytest.raises(ValueError, match="heat pumps only"):
-        evaluate_design_point(point)
+    assert performance.work == pytest.approx(float(details.w_net))
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        list(details.Q_cond)
+    )
+    assert [level.duty for level in performance.evaporators] == pytest.approx(
+        list(details.Q_evap)
+    )
+    assert _profiles(performance.condenser_streams) == pytest.approx(
+        _streams(target.hpr_hot_streams)
+    )
+    assert _profiles(performance.evaporator_streams) == pytest.approx(
+        _streams(target.hpr_cold_streams)
+    )
+    assert performance.air_duty == pytest.approx(
+        float(details.Q_amb_cold_condenser)
+    )
 
 
 def _refrigerator_rejecting_to_air():

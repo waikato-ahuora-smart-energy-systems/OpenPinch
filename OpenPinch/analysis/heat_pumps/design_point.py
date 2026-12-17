@@ -181,10 +181,13 @@ def _period_state(state: dict, output: dict) -> dict:
 def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     """The machine at ``point``, solved with its cycle.
 
-    ``ValueError`` for a refrigerator or a cycle without an evaluator yet.
+    ``ValueError`` for a vapour compression refrigerator or a cycle without
+    an evaluator yet.
     """
-    if point.duty != "heat_pump":
-        raise ValueError("evaluate_design_point evaluates heat pumps only.")
+    if point.duty != "heat_pump" and point.cycle not in _CARNOT:
+        raise ValueError(
+            "evaluate_design_point evaluates a refrigerator on a Carnot cycle only."
+        )
     if point.cycle not in (*_CARNOT, *_VAPOUR_COMPRESSION, _MVR):
         raise ValueError(f"evaluate_design_point cannot evaluate {point.cycle!r}.")
     args = machine_inputs(_configuration(point))
