@@ -342,7 +342,9 @@ def _moved(
         if len(run.case.period_ids) > 1
         else design_point(run.target)
     )
-    if settings.levels == "each" and not _one_stream_per_level(run, start):
+    if settings.levels == "each" and not _one_stream_per_level(
+        run, start, placements
+    ):
         # A level with no duty has no stream, and the network model frees
         # each level by its stream (W12 row 12.8).
         settings = replace(settings, levels="tied")
@@ -722,12 +724,13 @@ def _site_processes(case, multiplier: float, machine_streams) -> dict:
     }
 
 
-def _one_stream_per_level(run, start) -> bool:
+def _one_stream_per_level(run, start, placements=("process",)) -> bool:
     """Whether ``run``'s case gives the machine one stream for each level
-    of each side of ``start`` (a design point, or one per period)."""
-    machines = heat_pump_stream_machines(run.case)
-    roles = heat_pump_stream_roles(run.case)
-    levels = heat_pump_stream_levels(run.case)
+    of each side of ``start`` (a design point, or one per period), among
+    the streams of ``placements``."""
+    machines = heat_pump_stream_machines(run.case, placements)
+    roles = heat_pump_stream_roles(run.case, placements)
+    levels = heat_pump_stream_levels(run.case, placements)
     point = start[0] if isinstance(start, tuple) else start
     return all(
         sorted(
