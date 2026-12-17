@@ -160,13 +160,14 @@ def placed_case(
         if side == utility["type"].casefold() and name.startswith(_PLACED_KINDS):
             utility["name"] = name
     source["utilities"] = _distinct_levels(utilities) + _stand_ins(problem, fallbacks)
-    for sink in _ambient_sinks(problem):
+    for given in _ambient_sinks(problem):
         # Only a sink's cold side rejects to ambient: a ``Both`` utility
         # would also bring a hot utility outside the placed levels.
-        sink = sink | {"type": "Cold"}
+        sink = _as_side(given, "Cold")
         # Already there as a stand-in, for its cold side or both.
-        if any(
-            sink | {"type": kind} in source["utilities"] for kind in ("Cold", "Both")
+        if (
+            sink in source["utilities"]
+            or given | {"type": "Both"} in source["utilities"]
         ):
             continue
         if any(
@@ -274,6 +275,41 @@ def _degc(quantity: Mapping, value: float) -> float:
     return Value(value, quantity.get("unit") or "degC").to("degC").value
 
 
+def _as_side(utility: dict, side: str) -> dict:
+    """``utility`` as a ``side`` (``Hot`` or ``Cold``) utility record.
+
+    A ``Both`` utility runs either way, but a hot one must cool from its
+    supply and a cold one warm, or validation refuses it (review finding
+    31): a record that runs against ``side`` in every period has its supply
+    and target states swapped, pressures and enthalpies with them (Codex
+    review of #809).
+    """
+    narrowed = utility | {"type": side}
+    if narrowed.get("t_supply") is None or narrowed.get("t_target") is None:
+        return narrowed
+    supply, target = (
+        [_degc(narrowed[key], value) for value in _values(narrowed[key])]
+        for key in ("t_supply", "t_target")
+    )
+    if len(supply) == 1:
+        supply = supply * len(target)
+    if len(target) == 1:
+        target = target * len(supply)
+    rises = [t - s for s, t in zip(supply, target)]
+    against = (rise > 0.0 if side == "Hot" else rise < 0.0 for rise in rises)
+    if rises and all(against):
+        for first, second in (
+            ("t_supply", "t_target"),
+            ("p_supply", "p_target"),
+            ("h_supply", "h_target"),
+        ):
+            narrowed[first], narrowed[second] = (
+                narrowed.get(second),
+                narrowed.get(first),
+            )
+    return narrowed
+
+
 def _stand_ins(
     problem: "PinchProblem",
     fallbacks: Mapping[tuple[str, str], Sequence[tuple[str | None, float]]],
@@ -318,7 +354,7 @@ def _stand_ins(
             kept.setdefault(key, utility)
             sides.setdefault(key, set()).add(side)
     return [
-        utility | {"type": next(iter(sides[key]))}
+        _as_side(utility, next(iter(sides[key])))
         if utility["type"] == "Both" and len(sides[key]) == 1
         else utility
         for key, utility in kept.items()
