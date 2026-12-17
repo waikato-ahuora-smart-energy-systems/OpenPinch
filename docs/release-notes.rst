@@ -23,6 +23,17 @@ Changed results
   design takes 24 s where it took 16 s. A design without the free heat
   pump, or that it does not apply to, still falls back to 0.1 K, with the
   warning.
+- A rating or retrofit on a segmented stream no longer reports a solver
+  failure as infeasibility when a utility exchanger on it runs at zero
+  duty, which more area makes likely (finding 28 of the 2026-12-16
+  review). Each boundary approach inside the exchanger was held by an
+  equation that could not hold at zero duty. On the Hallberg and Scribner
+  crude case the published network now rates at every area tolerance from
+  3 % up, its hot utility falling as area rises (68,725 kW at 3 %, 68,519
+  kW at 20 %), where 10 % and 20 % failed; the depth-0 network a retrofit
+  returns rates at 5, 8 and 10 % too. A one-step retrofit of that case drops
+  no candidate (four of 31 before) and finds a better first step: 1,281,347
+  $/y net annual benefit where it found 1,117,782.
 
 Network retrofit
 ~~~~~~~~~~~~~~~~
