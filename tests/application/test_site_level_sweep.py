@@ -293,6 +293,36 @@ def test_a_both_sink_given_falling_is_kept_cold_and_rising(monkeypatch):
     assert float(cooling.supply_temperature) < float(cooling.target_temperature)
 
 
+def test_an_ambient_sink_given_as_plain_numbers_is_kept(monkeypatch):
+    """Temperatures given as bare numbers stay bare in the problem's JSON;
+    orienting the sink read them as quantities and raised (Codex review of
+    #809)."""
+    from OpenPinch.application._problem.accessors import target
+    from tests.application.test_site_heat_exchanger_network import _utility
+
+    source = _site().to_problem_json()
+    for utility in source["utilities"]:
+        if utility["name"] == "CW":
+            utility["t_supply"] = utility["t_supply"]["value"]
+            utility["t_target"] = utility["t_target"]["value"]
+    problem = PinchProblem(source)
+    placed_source = problem.to_problem_json()
+    placed_source["utilities"] = [
+        _utility(f"{side}_iso_{level}", kind, t, t + step, 60.0)
+        for level, t in ((1, 180.0), (2, 100.0))
+        for side, kind, step in (("hot", "Hot", -0.01), ("cold", "Cold", 0.01))
+    ]
+    placed = PinchProblem(placed_source)
+    monkeypatch.setattr(
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
+    )
+    monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
+
+    case = site_levels.placed_case(problem, 2)
+
+    assert "CW" in {u.name for u in case.cold_utilities}
+
+
 def test_a_both_stand_in_given_falling_keeps_its_side_rising():
     """A ``Both`` cooling water given 25 to 15 degC stands in for
     placement's fallback cooler; kept as its cold side it must warm."""

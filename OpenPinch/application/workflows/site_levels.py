@@ -163,7 +163,7 @@ def placed_case(
     for given in _ambient_sinks(problem):
         # Only a sink's cold side rejects to ambient: a ``Both`` utility
         # would also bring a hot utility outside the placed levels.
-        sink = _as_side(given, "Cold")
+        sink = _as_side(given, "Cold", problem._require_prepared_root_zone().config)
         # Already there as a stand-in, for its cold side or both.
         if (
             sink in source["utilities"]
@@ -275,29 +275,33 @@ def _degc(quantity: Mapping, value: float) -> float:
     return Value(value, quantity.get("unit") or "degC").to("degC").value
 
 
-def _as_side(utility: dict, side: str) -> dict:
+def _as_side(utility: dict, side: str, config) -> dict:
     """``utility`` as a ``side`` (``Hot`` or ``Cold``) utility record.
 
     A ``Both`` utility runs either way, but a hot one must cool from its
     supply and a cold one warm, or validation refuses it (review finding
     31): a record that runs against ``side`` in every period has its supply
     and target states swapped, pressures and enthalpies with them (Codex
-    review of #809).
+    review of #809). Its temperatures are read in ``config``'s input units,
+    so a bare number is read as the case reads it.
     """
+    from ...contracts.units import standardise_input_value, without_period_ids
+
     narrowed = utility | {"type": side}
+    if utility.get("type") == side:
+        return narrowed
     if narrowed.get("t_supply") is None or narrowed.get("t_target") is None:
         return narrowed
     supply, target = (
-        [_degc(narrowed[key], value) for value in _values(narrowed[key])]
+        standardise_input_value(
+            without_period_ids(narrowed[key]), field_name=key, config=config
+        ).period_values
         for key in ("t_supply", "t_target")
     )
-    if len(supply) == 1:
-        supply = supply * len(target)
-    if len(target) == 1:
-        target = target * len(supply)
-    rises = [t - s for s, t in zip(supply, target)]
-    against = (rise > 0.0 if side == "Hot" else rise < 0.0 for rise in rises)
-    if rises and all(against):
+    if supply.size != target.size and 1 not in (supply.size, target.size):
+        return narrowed
+    rise = target - supply
+    if rise.size and (rise > 0.0 if side == "Hot" else rise < 0.0).all():
         for first, second in (
             ("t_supply", "t_target"),
             ("p_supply", "p_target"),
@@ -354,7 +358,7 @@ def _stand_ins(
             kept.setdefault(key, utility)
             sides.setdefault(key, set()).add(side)
     return [
-        _as_side(utility, next(iter(sides[key])))
+        _as_side(utility, next(iter(sides[key])), zone.config)
         if utility["type"] == "Both" and len(sides[key]) == 1
         else utility
         for key, utility in kept.items()
