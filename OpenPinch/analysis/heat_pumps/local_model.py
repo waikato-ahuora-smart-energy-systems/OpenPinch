@@ -215,7 +215,19 @@ def local_levels_model(
       one condenser's duty is exact;
     - a VC+MVR machine: its levels are coupled inside the cycle (the MVR
       level 5 K over the condenser), so a level moved 10 K alone is not a
-      machine the evaluator solves; 0.05 % at +-5 K."""
+      machine the evaluator solves; 0.05 % at +-5 K.
+
+    A refrigerator is the same machine with its evaporators held, which
+    the evaluator meets by moving its condensers' duty; the model is in the
+    condensers' heat, so it is differenced as that machine run as a heat
+    pump, its condensers given and its evaporators drawing (Codex on #813).
+    """
+    if point.duty == "refrigeration":
+        refrigerator = evaluator
+
+        def evaluator(one):
+            return refrigerator(one.model_copy(update={"duty": "heat_pump"}))
+
     base = _moved(point, 0.0, 0.0)
     at_point = evaluator(base)
 

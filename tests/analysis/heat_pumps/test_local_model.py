@@ -264,6 +264,48 @@ def test_the_levels_model_gives_the_evaluators_draws_at_its_point():
     )
 
 
+def test_a_refrigerators_levels_model_gives_its_cooling_and_work_at_its_point():
+    # Codex on #813: a refrigerator's evaluator holds its evaporators and
+    # its condensers follow. The model, in the condensers' heat, must give
+    # the refrigerator's own cooling and work at its point, not a machine
+    # whose evaporators draw the condensers' total.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    heat_pump = _cascade_three_by_two()
+    performance = evaluate_design_point(heat_pump)
+    point = heat_pump.model_copy(
+        update={
+            "duty": "refrigeration",
+            "condensers": tuple(
+                level.model_copy(update={"duty": done.duty})
+                for level, done in zip(
+                    heat_pump.condensers, performance.condensers, strict=True
+                )
+            ),
+            "evaporators": tuple(
+                level.model_copy(update={"duty": done.duty})
+                for level, done in zip(
+                    heat_pump.evaporators, performance.evaporators, strict=True
+                )
+            ),
+        }
+    )
+    cooled = evaluate_design_point(point)
+
+    model = local_levels_model(point)
+
+    temperatures = (
+        tuple(level.temperature for level in point.condensers),
+        tuple(level.temperature for level in point.evaporators),
+        tuple(level.duty for level in cooled.condensers),
+    )
+    assert model.work(*temperatures) == pytest.approx(cooled.work, rel=1e-9)
+    assert model.draws(*temperatures) == pytest.approx(
+        tuple(level.duty for level in cooled.evaporators), rel=1e-9
+    )
+
+
 def test_the_levels_model_closes_its_machines_balance_at_any_move():
     # Row 12.7 closes the balance per machine: the condensers' heat is the
     # work plus the draws, wherever the levels go.
