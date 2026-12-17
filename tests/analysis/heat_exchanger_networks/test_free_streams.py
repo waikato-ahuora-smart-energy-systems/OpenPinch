@@ -400,3 +400,58 @@ def test_the_streams_of_one_group_end_with_one_shift():
     ((first, _),) = point["Plant.HP_H1"]
     ((second, _),) = point["Plant.HP_H2"]
     assert first == pytest.approx(second, abs=1e-4)
+
+
+def _cooled_case() -> dict:
+    # A hot stream from 150 to 50 degC that only the cold utility can cool:
+    # the one cold stream, at 200 degC, is above it.
+    source = _one_condenser_case()
+    contribution = {"value": 5.0, "unit": "delta_degC"}
+    source["streams"] = [
+        {
+            "zone": "Plant",
+            "name": "H",
+            "t_supply": _degc(150.0),
+            "t_target": _degc(50.0),
+            "heat_flow": {"value": 100.0, "unit": "kW"},
+            "dt_cont": contribution,
+        },
+        {
+            "zone": "Plant",
+            "name": "C",
+            "t_supply": _degc(200.0),
+            "t_target": _degc(210.0),
+            "heat_flow": {"value": 10.0, "unit": "kW"},
+            "dt_cont": contribution,
+        },
+    ]
+    return source
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_scaled_stream_halves_its_coolers_duty_and_area():
+    # W12 row 12.10: a stream that scales but does not shift may meet a
+    # utility. Its cooler's duty follows the stream's scaled flowrate, while
+    # its temperatures, the stream's and the utility's, stay where they
+    # were, so the log-mean is unchanged and the area halves with the duty.
+    fixed = _model(source=_cooled_case(), stages=1)
+    scaled = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 0.5))}, source=_cooled_case(), stages=1
+    )
+
+    fixed.optimise(False)
+    scaled.optimise(False)
+
+    assert fixed.mSuccess == scaled.mSuccess == 1
+    hot = scaled.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    (duty,) = [float(q.value) for q in scaled.Q_c_by_period[0][hot]]
+    (given,) = [float(q.value) for q in fixed.Q_c_by_period[0][hot]]
+    assert given == pytest.approx(100.0, rel=1e-6)
+    assert duty == pytest.approx(0.5 * given, rel=1e-6)
+    assert scaled.LMTD_cu_by_period[0][hot][0] == pytest.approx(
+        fixed.LMTD_cu_by_period[0][hot][0], rel=1e-6
+    )
+    assert scaled.area_cu[hot][0] == pytest.approx(
+        0.5 * fixed.area_cu[hot][0], rel=1e-6
+    )

@@ -58,8 +58,9 @@ def index_boxes(owner) -> None:
 
 def refuse_unsupported(owner) -> None:
     """Raise ``ValueError`` for a free stream this version cannot move: a
-    stream that may match a segmented one, or one a utility may meet, whose
-    heater or cooler holds its fixed target."""
+    stream that may match a segmented one, one a staged utility may meet,
+    or one that shifts and a stream-end utility may meet, whose heater or
+    cooler holds its fixed target."""
     maps = owner.solver_arrays.axis_maps
     names = {
         **{("hot", i): key for key, i in maps["hot_process_streams"].items()},
@@ -100,13 +101,23 @@ def refuse_unsupported(owner) -> None:
             f"Free stream {staged[0]} may meet a utility between stages; a "
             "staged heater or cooler holds the stream's fixed flowrate."
         )
-    meets = [names["hot", i] for i in owner.free_hot if any(owner.z_cu_feasible[i])] + [
-        names["cold", j] for j in owner.free_cold if any(owner.z_hu_feasible[j])
+    # A stream-end unit holds the stream's fixed target, so a stream that
+    # shifts may not meet one; its duty follows a scaled stream's flowrate
+    # through the stream's balances (W12 row 12.10).
+    meets = [
+        names["hot", i]
+        for i, box in owner.free_hot.items()
+        if box.shift != 0.0 and any(owner.z_cu_feasible[i])
+    ] + [
+        names["cold", j]
+        for j, box in owner.free_cold.items()
+        if box.shift != 0.0 and any(owner.z_hu_feasible[j])
     ]
     if meets:
         raise ValueError(
             f"Free stream {meets[0]} may meet a utility; only a stream that "
-            "meets none, as a heat pump's condenser or evaporator, may move."
+            "does not shift, or one that meets none, as a heat pump's "
+            "condenser or evaporator, may move."
         )
 
 

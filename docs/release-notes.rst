@@ -57,6 +57,13 @@ For contributors
   workflows or a package README now runs the packaging and architecture
   checks, and the tests that load a changed script. A ``pytest.ini`` change
   runs every unit test.
+- In the stage-wise model, a free stream that scales but does not shift
+  may now meet a heater or cooler at its end, the first step towards
+  freeing a site's utility heat pump. The unit's duty follows the stream's
+  scaled heat capacity flowrate, while its temperatures stay the stream's
+  target and the utility's. A free stream that shifts and meets such a
+  unit, and any free stream a staged heater or cooler may meet, are still
+  refused. A model with no such stream is unchanged.
 
 0.12.0 (2026-12-16)
 -------------------
