@@ -50,6 +50,18 @@ def _refuse_site_network(network, tool: str) -> None:
 _HAND_WRITTEN_AREA_TOLERANCE = 0.02
 
 
+def _default_area_tolerance(network) -> float:
+    """The area tolerance ``network`` is rated and retrofitted with unless
+    one is given: the one it records (``summary_metrics["area_tolerance"]``,
+    which a retrofit's networks carry, review finding 27), else 0.02 for a
+    network written by hand and 0 for a designed one."""
+
+    recorded = (network.summary_metrics or {}).get("area_tolerance")
+    if recorded is not None:
+        return float(recorded)
+    return _HAND_WRITTEN_AREA_TOLERANCE if _records_no_rule(network) else 0.0
+
+
 def _records_no_rule(network) -> bool:
     """Whether ``network`` records no design rule: no method, no approach it
     was solved at and no dt_cont multiplier (a network written by hand)."""

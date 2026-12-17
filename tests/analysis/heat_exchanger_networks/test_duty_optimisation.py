@@ -814,6 +814,18 @@ def test_a_rated_network_keeps_its_units_enhancement(scipy_backend) -> None:
     assert factors[HeatExchangerKind.HOT_UTILITY] == 1.0
 
 
+def test_a_rated_network_records_its_area_tolerance(scipy_backend) -> None:
+    # Review finding 27: the rated network records a design rule, so a
+    # later rating would default to no widening; it keeps the one it had.
+    problem = PinchProblem(_small_payload())
+
+    view = problem.design.optimise_duties(
+        _installed_small_network(2.0), objective="rating", area_tolerance=0.02
+    )
+
+    assert view.selected_network.summary_metrics.get("area_tolerance") == 0.02
+
+
 def _two_period_payload(hot_supplies) -> dict:
     """The small case over two periods, H1 arriving at ``hot_supplies``."""
     payload = _small_payload()

@@ -33,6 +33,17 @@ def _tolerances(monkeypatch, existing_of):
     return seen
 
 
+def test_a_network_recording_its_area_tolerance_is_retrofitted_at_it(monkeypatch):
+    # Review finding 27: a retrofit's networks record the widening their
+    # existing units were rated with; a second retrofit keeps it.
+    def recorded(problem):
+        network = designed_existing(problem)
+        metrics = dict(network.summary_metrics) | {"area_tolerance": 0.02}
+        return network.model_copy(update={"summary_metrics": metrics})
+
+    assert _tolerances(monkeypatch, recorded) == [0.02]
+
+
 def test_a_designed_network_is_retrofitted_at_its_own_areas(monkeypatch):
     assert _tolerances(monkeypatch, designed_existing) == [0.0]
     assert _tolerances(monkeypatch, lambda _problem: EXISTING) == [0.02]

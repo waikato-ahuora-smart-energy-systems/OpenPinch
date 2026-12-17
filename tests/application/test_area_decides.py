@@ -93,6 +93,8 @@ def test_the_rating_cap_holds_the_widened_area(monkeypatch) -> None:
             recovery_design_points={},
             utility_design_points={},
             area_tolerance=0.02,
+            enhanced_recovery={},
+            enhanced_utilities={},
         ),
         N_periods=1,
         slice_areas={},
@@ -163,3 +165,28 @@ def test_a_hand_written_network_is_rated_with_the_retrofits_tolerance(
 
     assert seen["area_tolerance"] == pytest.approx(0.02)
     assert seen["min_approach_temperature"] == pytest.approx(0.1)
+
+
+def test_a_network_recording_its_area_tolerance_is_rated_at_it(monkeypatch) -> None:
+    # Review finding 27: a retrofit's networks record a design rule and the
+    # widening their existing units were rated with; a rating keeps it.
+    problem = PinchProblem("Five-stream-Ciric-and-Floudas-1989.json")
+    design = problem.design
+    network = design._network_argument(_STRUCTURE)
+    network = network.model_copy(
+        update={
+            "summary_metrics": {"approach_temperature": 0.1, "area_tolerance": 0.02}
+        }
+    )
+    seen = {}
+
+    def capture(network, **kwargs):
+        seen.update(kwargs)
+        raise RuntimeError("captured")
+
+    monkeypatch.setattr(design, "_optimise_duties", capture)
+
+    with pytest.raises(RuntimeError, match="captured"):
+        design.optimise_duties(network, objective="rating")
+
+    assert seen["area_tolerance"] == pytest.approx(0.02)

@@ -570,6 +570,10 @@ def build_solution_network(
     }
     if request.min_approach_temperature is not None:
         summary["approach_temperature"] = float(request.min_approach_temperature)
+    if request.objective == "rating":
+        # The widening the installed areas were rated with, for a later
+        # rating or retrofit to default to (review finding 27).
+        summary["area_tolerance"] = float(request.area_tolerance)
     network = HeatExchangerNetwork(
         exchangers=tuple(exchangers),
         run_id=run_id,

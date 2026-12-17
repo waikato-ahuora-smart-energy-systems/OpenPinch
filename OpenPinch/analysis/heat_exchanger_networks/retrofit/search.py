@@ -1234,6 +1234,14 @@ class _Evaluator:
             solved = _with_enhancements(
                 solved, state.enhanced, settings.enhancement_factors or {}
             )
+            # The widening the existing units were rated with, for a later
+            # rating or retrofit to default to (review finding 27).
+            solved = solved.model_copy(
+                update={
+                    "summary_metrics": dict(solved.summary_metrics)
+                    | {"area_tolerance": float(settings.area_tolerance)}
+                }
+            )
             if settings.approach is None:
                 # What the model held, for a later rating or retrofit to
                 # read: every pair's contributions at the multiplier, whole

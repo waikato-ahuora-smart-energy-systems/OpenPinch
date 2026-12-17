@@ -12,8 +12,7 @@ from ..arguments import (
     temporary_zone_configuration,
 )
 from ._design_common import (
-    _HAND_WRITTEN_AREA_TOLERANCE,
-    _records_no_rule,
+    _default_area_tolerance,
     _refuse_site_network,
 )
 
@@ -463,9 +462,7 @@ class _RetrofitDesign:
             # A designed network's areas are exact, so it is rated at its
             # design point; hand-written areas come rounded from elsewhere
             # (review finding 76, decided 2026-12-07).
-            area_tolerance = (
-                _HAND_WRITTEN_AREA_TOLERANCE if _records_no_rule(existing) else 0.0
-            )
+            area_tolerance = _default_area_tolerance(existing)
         # The approach the network records: the floor it was solved at, or
         # the multiplier it was designed at (times its approach share for an
         # evolved one); a network that records neither has a multiplier of

@@ -295,10 +295,10 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
     if rating:
         widen += float(getattr(owner.spec, "area_tolerance", 0.0) or 0.0)
     for (side, index), terms in owner.rating_terms.items():
-        enhanced = (
-            owner.spec.enhanced_recovery
-            if side == "recovery"
-            else owner.spec.enhanced_utilities
+        enhanced = getattr(
+            owner.spec,
+            "enhanced_recovery" if side == "recovery" else "enhanced_utilities",
+            {},
         )
         enhancement = float(enhanced.get(index, 1.0)) if rating else 1.0
         results = (

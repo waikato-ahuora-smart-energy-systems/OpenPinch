@@ -40,6 +40,14 @@ Network retrofit
   coefficient, and the rated network keeps the factor. Before, both rated
   the unit without its inserts and lost 13 to 31 % of the savings on
   tutorial 22's "upgraded" retrofit (finding 4).
+- The networks a retrofit returns, and a rated network, record the area
+  tolerance their installed areas were rated with
+  (``summary_metrics["area_tolerance"]``), and a later rating or retrofit
+  defaults to it. A hand-written network, rated and retrofitted at 2 %,
+  returned networks that defaulted to none: on the guide's Ciric and
+  Floudas example the depth-0 network failed its rating and a second
+  retrofit, and each design rated about 7 k$/y worse than reported
+  (finding 27). A given ``area_tolerance`` still wins.
 
 For contributors
 ~~~~~~~~~~~~~~~~
