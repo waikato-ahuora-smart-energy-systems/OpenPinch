@@ -333,7 +333,6 @@ def _moved(
         passes=int(hens.heat_pump_passes),
         tolerance_temperature=float(hens.heat_pump_tolerance_temperature),
         tolerance_size=float(hens.heat_pump_tolerance_size),
-        levels=str(hens.heat_pump_levels),
     )
     placements = ("process", "utility") if site else ("process",)
     if site:

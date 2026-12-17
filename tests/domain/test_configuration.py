@@ -332,6 +332,14 @@ def test_an_mvr_stage_lifts_at_least_five_kelvin_by_default():
     assert Configuration().hpr.min_mvr_stage_lift == pytest.approx(5.0, abs=0.0)
 
 
+def test_no_option_picks_how_a_free_machines_levels_move():
+    # User 2026-12-18: "There shouldn't be two ways to move." Each level
+    # moves on its own, bounded by the minimum lift, so the tied or each
+    # option is gone.
+    with pytest.raises(ValueError, match="HENS_HEAT_PUMP_LEVELS"):
+        Configuration.from_options({"HENS_HEAT_PUMP_LEVELS": "each"})
+
+
 def test_the_free_heat_pump_is_on_with_the_measured_passes():
     # Review row 10.10, plan row 6.9 (user, 2026-12-10, after the
     # benchmark): on by default, with the drop rule; each pass may move

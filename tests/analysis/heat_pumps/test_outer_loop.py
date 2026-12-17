@@ -406,7 +406,7 @@ def test_a_pass_that_moves_duty_between_levels_is_a_move():
         evaluate=evaluate_design_point,
         solve_free=lambda point, performance, model, t, s: moved,
         solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
-        settings=OuterLoopSettings(levels="each", passes=1),
+        settings=OuterLoopSettings(passes=1),
     )
 
     assert outcome.point == moved
@@ -443,7 +443,7 @@ def test_a_dearer_pass_that_moves_one_level_halves_the_range():
         evaluate=evaluate_design_point,
         solve_free=solve_free,
         solve_fixed=lambda point, performance: FixedSolve(network="dearer", cost=110.0),
-        settings=OuterLoopSettings(levels="each", passes=2),
+        settings=OuterLoopSettings(passes=2),
     )
 
     assert asked == [(start, 10.0), (start, 5.0)]

@@ -34,7 +34,6 @@ class OuterLoopSettings:
     tolerance_temperature: float = 0.1
     tolerance_size: float = 0.001
     drop_size: float = 0.05
-    levels: str = "tied"
 
 
 @dataclass(frozen=True)

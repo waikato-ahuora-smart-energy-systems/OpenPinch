@@ -1927,49 +1927,6 @@ def test_the_loop_frees_each_side_of_a_machine_of_several_levels(monkeypatch):
     assert freed == [(("Plant.HP_H1", "Plant.HP_H2"), ("Plant.HP_C1", "Plant.HP_C2"))]
 
 
-def test_by_default_the_free_heat_pump_moves_each_level_on_its_own():
-    # W12 row 12.9: the user chose "each" on 2026-12-18 after the tied
-    # against each comparison (never dearer on basic_pinch, air, crude, pulp).
-    # This test is added first and is expected to fail until the default moves.
-    from OpenPinch.domain.configuration import Configuration
-
-    assert Configuration().hens.heat_pump_levels == "each"
-
-
-def test_the_levels_key_sets_how_the_loop_frees_a_machines_levels(monkeypatch):
-    # W12 row 12.8: HENS_HEAT_PUMP_LEVELS "each" frees every level on its
-    # own; the loop takes it in its settings.
-    from types import SimpleNamespace
-
-    from OpenPinch.application.workflows import heat_pump_free
-
-    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
-    monkeypatch.setattr(
-        heat_pump_free,
-        "ranked_networks",
-        lambda result: [SimpleNamespace(network=network)],
-    )
-    run, start = _two_by_two_run()
-    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
-    settings = []
-
-    def outer_loop(point, incumbent, **kwargs):
-        settings.append(kwargs["settings"])
-        return SimpleNamespace(network=None)
-
-    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
-
-    heat_pump_free.free_heat_pump(
-        run,
-        SimpleNamespace(result=None),
-        arguments={
-            "options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_LEVELS": "each"}
-        },
-    )
-
-    assert [one.levels for one in settings] == ["each"]
-
-
 def test_a_pass_moves_every_level_of_a_side_by_its_one_shift(monkeypatch):
     # W12 row 12.4: the solve moved the condensers 2 K up at 1.1 times
     # their duty and the evaporators 1 K down; the point it reaches has
@@ -2231,9 +2188,7 @@ def test_with_each_level_free_the_evaporators_box_covers_every_levels_slope(
     heat_pump_free.free_heat_pump(
         run,
         SimpleNamespace(result=None),
-        arguments={
-            "options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_LEVELS": "each"}
-        },
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
     slopes = sum(map(abs, (*model.d_condensing, *model.d_evaporating)))
@@ -2283,9 +2238,7 @@ def test_with_each_level_free_a_pass_moves_each_level_by_its_own(monkeypatch):
     heat_pump_free.free_heat_pump(
         run,
         SimpleNamespace(result=None),
-        arguments={
-            "options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_LEVELS": "each"}
-        },
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
     (point,) = reached

@@ -100,24 +100,6 @@ def test_a_site_machine_moves_its_duties_with_its_temperatures_held(monkeypatch)
     assert given["settings"].temperature_range == 0.0
 
 
-def test_a_site_machine_frees_each_level_when_asked(monkeypatch):
-    # Its streams are placed on the utility system, one per level.
-    from types import SimpleNamespace
-
-    from OpenPinch.application.workflows import heat_pump_free
-
-    run = _site_run()
-    given = _stub_site_loop(monkeypatch, _site_network())
-
-    heat_pump_free.free_site_heat_pump(
-        run,
-        SimpleNamespace(result=None),
-        arguments={"options": {"HENS_HEAT_PUMP_LEVELS": "each"}},
-    )
-
-    assert given["settings"].levels == "each"
-
-
 def test_a_site_machine_is_freed_on_the_case_its_network_was_designed_on(
     monkeypatch,
 ):

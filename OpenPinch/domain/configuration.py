@@ -225,7 +225,6 @@ class HensConfig:
     heat_pump_passes: int
     heat_pump_tolerance_temperature: float
     heat_pump_tolerance_size: float
-    heat_pump_levels: str
     site_levels: str
     site_level_counts: list[int]
     site_level_early_stop: bool
