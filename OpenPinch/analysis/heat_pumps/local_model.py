@@ -96,16 +96,24 @@ class LocalLevelsModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     work_per_heat: tuple[float, ...]
+    d_condensing: tuple[float, ...]
+    d_evaporating: tuple[float, ...]
 
 
 def local_levels_model(
     point: HeatPumpDesignPoint,
     evaluator: HeatPumpEvaluator = evaluate_design_point,
+    *,
+    step: float = FINITE_DIFFERENCE_STEP,
 ) -> LocalLevelsModel:
     """The local model of a machine about ``point`` with each level free.
 
     Each condenser level's work per unit heat is a forward difference of
-    the work in that level's duty, a step of ``DUTY_STEP`` of it."""
+    the work in that level's duty, a step of ``DUTY_STEP`` of it. Each
+    level's temperature slope, of the work per unit of the condensers'
+    total heat, is a central difference ``step`` K either side, that level
+    alone moved: one slope per level, shared by every condenser level's
+    heat."""
     base = _moved(point, 0.0, 0.0)
     work = evaluator(base).work
 
@@ -117,11 +125,26 @@ def local_levels_model(
         )
         return base.model_copy(update={"condensers": tuple(condensers)})
 
+    def per_heat(side: str, m: int, dT: float) -> float:
+        levels = list(getattr(base, side))
+        levels[m] = levels[m].model_copy(
+            update={"temperature": levels[m].temperature + dT}
+        )
+        performance = evaluator(base.model_copy(update={side: tuple(levels)}))
+        return performance.work / sum(level.duty for level in performance.condensers)
+
+    def slope(side: str, m: int) -> float:
+        return (per_heat(side, m, step) - per_heat(side, m, -step)) / (2.0 * step)
+
     return LocalLevelsModel(
         work_per_heat=tuple(
             (evaluator(raised(i)).work - work) / (level.duty * DUTY_STEP)
             for i, level in enumerate(base.condensers)
-        )
+        ),
+        d_condensing=tuple(slope("condensers", m) for m in range(len(base.condensers))),
+        d_evaporating=tuple(
+            slope("evaporators", m) for m in range(len(base.evaporators))
+        ),
     )
 
 

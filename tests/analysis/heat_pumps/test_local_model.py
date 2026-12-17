@@ -162,6 +162,40 @@ def test_each_condenser_levels_marginal_work_is_the_analytic_one():
     )
 
 
+def test_each_levels_temperature_slope_is_the_analytic_one():
+    # A level moves its side's entropic mean by T_m^2 (Q_i / Q) / T_i^2, and
+    # the work per unit of condenser heat f(T_h, T_l) moves with T_h by
+    # eta T_l / D^2 and with T_l by -eta T_h / D^2.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _cascade_three_by_two()
+    eta = 0.5
+
+    def mean(levels):
+        Q = sum(level.duty for level in levels)
+        return Q / sum(level.duty / (level.temperature + 273.15) for level in levels)
+
+    def moves(levels):
+        Q = sum(level.duty for level in levels)
+        T_m = mean(levels)
+        return tuple(
+            T_m**2 * (level.duty / Q) / (level.temperature + 273.15) ** 2
+            for level in levels
+        )
+
+    T_h, T_l = mean(point.condensers), mean(point.evaporators)
+    D = T_h - (1.0 - eta) * T_l
+
+    model = local_levels_model(point)
+
+    assert model.d_condensing == pytest.approx(
+        tuple(eta * T_l / D**2 * m for m in moves(point.condensers)), rel=1e-4
+    )
+    assert model.d_evaporating == pytest.approx(
+        tuple(-eta * T_h / D**2 * m for m in moves(point.evaporators)), rel=1e-4
+    )
+
+
 def test_each_difference_moves_every_level_of_its_side():
     # W12 row 12.4: a side of several levels moves as one, as its streams
     # do in the network model. Each evaporator's cap rises in its share of
