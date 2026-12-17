@@ -35,6 +35,18 @@ Changed results
   no candidate (four of 31 before) and finds a better first step: 1,281,347
   $/y net annual benefit where it found 1,117,782.
 
+Heat pump targets
+~~~~~~~~~~~~~~~~~
+
+- A heat pump target whose duty cuts the heating profile within 1e-6 K of
+  one of its points no longer raises "Infeasible temperature interval
+  detected in _store_TSP_data". On a steep segment, a duty a fraction of a
+  kW above the point put the cut there and left an interval of no width;
+  that point now takes the duty, as the refrigeration split already did.
+  The pulp mill's Carnot heat pump design at dt_cont multiplier 1.5 raised
+  at its smallest load (0.040074, the profile kink 0.0400735 rounded) and
+  now targets at every load.
+
 Network retrofit
 ~~~~~~~~~~~~~~~~
 

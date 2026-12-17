@@ -432,9 +432,16 @@ def _get_reduced_bckgrd_cascade_till_Q_target(
         i = H_vals.size - np.searchsorted(H_vals[::-1], Q_hpr_target, side="left") - 1
         if i == T_vals.size - 1:
             raise ValueError("Target for heat pumping cannot be zero.")
-        T_vals[i] = linear_interpolation(
+        T_cut = linear_interpolation(
             Q_hpr_target, H_vals[i], H_vals[i + 1], T_vals[i], T_vals[i + 1]
         )
+        if T_cut - T_vals[i + 1] <= tol:
+            # A cut on a steep segment just above a point leaves an interval
+            # of no width: the point below takes the target, as the
+            # refrigeration split drops a point at its cut.
+            i += 1
+        else:
+            T_vals[i] = T_cut
         H_vals[i] = Q_hpr_target
         return T_vals[i:], H_vals[i:]
 
