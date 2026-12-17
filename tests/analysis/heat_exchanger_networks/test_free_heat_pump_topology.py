@@ -81,7 +81,13 @@ def test_a_side_of_several_levels_is_freed_as_one_group(monkeypatch):
     asked = {}
 
     def free_stream_point(
-        problem, network, *, dt_cont_multiplier, free_streams, heat_pumps
+        problem,
+        network,
+        *,
+        dt_cont_multiplier,
+        free_streams,
+        heat_pumps,
+        site_processes=None,
     ):
         asked["free_streams"] = dict(free_streams)
         asked["heat_pumps"] = tuple(heat_pumps)
@@ -134,7 +140,13 @@ def test_with_each_level_free_a_level_moves_at_most_half_its_gap(monkeypatch):
     asked = {}
 
     def free_stream_point(
-        problem, network, *, dt_cont_multiplier, free_streams, heat_pumps
+        problem,
+        network,
+        *,
+        dt_cont_multiplier,
+        free_streams,
+        heat_pumps,
+        site_processes=None,
     ):
         asked["free_streams"] = dict(free_streams)
         return {key: [(0.0, 1.0)] for key in free_streams}

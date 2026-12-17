@@ -44,6 +44,7 @@ def free_heat_pump_point(
     capital_price: float,
     air: tuple[str, tuple[float, float]] | None = None,
     turndown: float = 0.0,
+    site_processes=None,
 ) -> dict[str, tuple[tuple[float, float], ...]] | None:
     """One machine freed on ``network``'s topology: its condenser and
     evaporator, each ``(stream key, shift K, (least scale, most scale))``
@@ -55,7 +56,8 @@ def free_heat_pump_point(
     (least scale, most scale))``, which stays at ambient temperature (plan
     row 6.8). Each stream's solved ``(shift, scale)`` in each period by key
     (``(0.0, 1.0)`` for one whose box has zero width), or ``None`` when the
-    model did not solve."""
+    model did not solve. With ``site_processes`` the machine is freed on
+    its site's task (``free_stream_point``)."""
     # A side of several levels names each level's stream: they form one
     # group that moves as one (W12 row 12.4); a side of one is as before.
     boxes = {}
@@ -96,6 +98,7 @@ def free_heat_pump_point(
                 turndown=turndown,
             ),
         ),
+        site_processes=site_processes,
     )
     if solved is None:
         return None
