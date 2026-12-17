@@ -143,14 +143,27 @@ evolutions; the process designs before them are not interrupted. A
 ``levels="given"`` design warns when ``level_counts`` or ``placement`` is
 set, as it ignores both.
 
+The example designs the packaged ``zonal_site`` on two and three placed
+levels, as tutorial 22 does: one branch each way in network evolution, and
+the whole call bounded at 300 s (about 5 minutes; without the limit it ran
+for more than 20).
+
 .. code-block:: python
 
+    from OpenPinch import PinchProblem
+
+    site = PinchProblem("zonal_site.json", project_name="Zonal Site")
     view = site.design.total_site_heat_exchanger_network(
         levels="placed",
         level_counts=[2, 3],
         placement={"evaluation_limit": 300},
         width=0,
         depth=1,
+        options={
+            "HENS_EVM_N_AD_BRANCHES": 1,
+            "HENS_EVM_N_RM_BRANCHES": 1,
+            "HENS_SITE_TIME_LIMIT": 300,
+        },
     )
 
 Next steps

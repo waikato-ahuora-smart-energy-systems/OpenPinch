@@ -41,9 +41,11 @@ defaults:
 
 jobs:
   lint:
-    # Lint, the docs build and the dependency audit share one job: each takes
-    # under a minute, and as their own jobs each was billed a whole one. The
-    # docs build and the audit run even after a lint failure, so each reports.
+    # Lint, the docs lane and the dependency audit share one job: lint and the
+    # audit take under a minute, and as their own jobs each was billed a whole
+    # one. The docs lane (the Sphinx build and every guide's code blocks, on
+    # the runner's cores) takes a few minutes. The docs lane and the audit run
+    # even after a lint failure, so each reports.
     name: Lint, docs and audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -69,9 +71,9 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tgz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
-      - name: Docs build
+      - name: Docs build and guide code blocks
         if: ${{ !cancelled() }}
-        run: uv run --no-sync pytest --hypothesis-seed="$HYPOTHESIS_SEED" -m docs --durations=5
+        run: uv run --no-sync pytest --hypothesis-seed="$HYPOTHESIS_SEED" -m docs -n auto --durations=5
       # Informational: a newly published advisory must not block unrelated
       # merges. A failed step failed the job, and release.yml calls this
       # workflow, so a failed audit blocked the release (review finding 70):

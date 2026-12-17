@@ -49,6 +49,12 @@ one that can serve it there in every period; one no period uses is removed.
 
 .. code-block:: python
 
+   from OpenPinch import PinchProblem
+
+   problem = PinchProblem("Four-stream-Yee-and-Grossmann-1990-1.json").with_periods(
+       {"peak": 1.0, "turndown": 0.8},
+       weights={"peak": 0.7, "turndown": 0.3},
+   )
    basis = problem.design.design_basis(basis_clusters=2)  # preview, no synthesis
    problem.design.heat_exchanger_network()  # the median basis
    problem.design.heat_exchanger_network(period_id="peak")

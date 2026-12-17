@@ -35,6 +35,22 @@ For contributors
   workflows or a package README now runs the packaging and architecture
   checks, and the tests that load a changed script. A ``pytest.ini`` change
   runs every unit test.
+- The ``docs`` lane runs every guide's python code blocks, one test per
+  guide (``tests/packaging/test_guide_code_blocks.py``), in order and from
+  an empty working directory, on the runner's cores (``-n auto``). Two
+  guides join later: the heat pump guide once its searches find their
+  designs at the budgets it documents, and the site network design guide
+  once site design is fast enough for every pull request.
+
+Documentation
+~~~~~~~~~~~~~
+
+- The code blocks of the multiperiod network design, network duty
+  optimisation and site network design guides load their case, so each runs
+  as written. The site network design example takes tutorial 22's options
+  (one branch each way in network evolution, ``HENS_SITE_TIME_LIMIT`` 300 s):
+  it finishes in about 5 minutes, where without them it ran for more than
+  20.
 
 0.12.0 (2026-12-16)
 -------------------
