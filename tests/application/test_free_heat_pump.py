@@ -804,6 +804,47 @@ def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
     assert freed == [("Plant.HP_H1", "Plant.HP_C1")]
 
 
+def test_a_side_whose_stream_meets_a_utility_holds_its_temperatures(monkeypatch):
+    # User 2026-12-17: a free stream that shifts may not meet a utility, so
+    # the side whose stream the network cools or heats with a utility keeps
+    # its temperatures and moves its duty alone; the other side moves as
+    # before.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    cooler = SimpleNamespace(
+        kind=HeatExchangerKind.COLD_UTILITY,
+        source_stream="Plant.HP_H1",
+        sink_stream="CU",
+        stage=None,
+        period_states=[SimpleNamespace(active=True, duty=50.0)],
+    )
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[cooler])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    seen = []
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        seen.append((condenser[1], evaporator[1]))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    heat_pump_free.free_heat_pump(
+        _half_load_run(),
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    ((condensing, evaporating),) = seen
+    assert condensing == 0.0
+    assert evaporating > 0.0
+
+
 def test_a_network_with_a_staged_heater_keeps_its_machine_fixed(monkeypatch):
     # A heater between stages (utility levels placed by temperature) is not
     # carried into the free solve, which offers stream-end units alone: the

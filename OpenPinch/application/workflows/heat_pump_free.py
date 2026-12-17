@@ -233,6 +233,27 @@ def within_exchanger_cap(run: HeatPumpDesignCase, view, arguments) -> bool:
     )
 
 
+def _meets_utility(topology) -> set[str]:
+    """The streams ``topology`` heats or cools with a stream-end utility
+    in some period."""
+    return {
+        exchanger.sink_stream
+        if exchanger.kind is HeatExchangerKind.HOT_UTILITY
+        else exchanger.source_stream
+        for exchanger in topology.exchangers
+        if exchanger.kind is not HeatExchangerKind.RECOVERY
+        and any(state.active for state in exchanger.period_states)
+    }
+
+
+def _held_range(keys, meets: set[str], temperature_range: float) -> float:
+    """A side's temperature range: 0 when the network meets one of its
+    streams with a utility (user 2026-12-17), since a free stream that
+    shifts may not meet one; its duty stays free."""
+    keys = (keys,) if isinstance(keys, str) else keys
+    return 0.0 if any(key in meets for key in keys) else temperature_range
+
+
 def _staged_utilities(topology, run, arguments) -> bool:
     """Whether ``topology`` has a heater or cooler between stages, which
     the free solve does not offer (it says so when asked to free)."""
@@ -366,6 +387,7 @@ def _moved(
                     ),
                 ),
             )
+        meets = _meets_utility(topology)
         root = moved.case._require_prepared_root_zone()
         multiplier = run.multiplier
         if free_approach is not None and hens.min_exchanger_approach_share > 0.0:
@@ -381,12 +403,12 @@ def _moved(
                     dt_cont_multiplier=multiplier,
                     condenser=(
                         condenser,
-                        temperature_range,
+                        _held_range(condenser, meets, temperature_range),
                         (1.0 - size_range, upper),
                     ),
                     evaporator=(
                         evaporator,
-                        temperature_range,
+                        _held_range(evaporator, meets, temperature_range),
                         (
                             max(
                                 (1.0 - size_range) * (1.0 - spread),
