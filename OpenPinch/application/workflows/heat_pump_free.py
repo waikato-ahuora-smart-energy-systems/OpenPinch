@@ -502,6 +502,26 @@ def _moved(
     def solve_fixed(point, performance):
         moved = run_at_point(run, start, point, performance)
         at = moved.case.design
+        if site:
+            # The site task at the point (user 2026-12-17): evolved from the
+            # network's seed, each process's levels re-targeted there, and
+            # priced by the site balance.
+            from .site_level_moves import move_seed
+
+            try:
+                fixed = at.network_evolution(
+                    [move_seed(moved.case, check)],
+                    options=arguments.get("options"),
+                    width=arguments.get("width"),
+                    depth=arguments.get("depth"),
+                )
+            except (WorkflowContractError, ValueError):
+                return None
+            network = ranked_networks(fixed.result)[0].network
+            return FixedSolve(
+                network=(moved, fixed),
+                cost=site_cost(network) + moved.record.annual_cost,
+            )
         try:
             fixed = at._optimise_duties(
                 check,

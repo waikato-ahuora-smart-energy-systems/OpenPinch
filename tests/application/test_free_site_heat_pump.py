@@ -77,6 +77,7 @@ def _site_network(cost: float = 1000.0):
 
     return SimpleNamespace(
         exchangers=[],
+        stage_count=1,
         total_annual_cost=cost + 1.0,
         summary_metrics={"site_total_annual_cost": cost},
         source_metadata={},
@@ -139,3 +140,31 @@ def test_a_site_machine_is_freed_on_its_sites_process_levels(monkeypatch):
     assert set(processes) == {"A", "B", "HP condenser", "HP evaporator"}
     assert processes["HP condenser"] == {} and processes["HP evaporator"] == {}
     assert processes["B"]["Hot Utility.MPS"] == pytest.approx([800.0])
+
+
+def test_a_site_point_is_checked_by_its_site_task_at_its_site_cost(monkeypatch):
+    # User 2026-12-17: the check evolves the site task from the network's
+    # seed at the point (each process's levels re-targeted there), and the
+    # point costs the site's total with the machine's annual cost.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _site_run()
+    given = _stub_site_loop(monkeypatch, _site_network(1000.0))
+    seeds = []
+
+    def evolve(self, initial_networks=None, **kwargs):
+        seeds.extend(initial_networks)
+        return SimpleNamespace(result=None)
+
+    monkeypatch.setattr(type(run.case.design), "network_evolution", evolve)
+    heat_pump_free.free_site_heat_pump(run, SimpleNamespace(result=None), arguments={})
+    start = given["start"]
+
+    checked = given["solve_fixed"](start, heat_pump_free.evaluated(start))
+
+    assert len(seeds) == 1
+    assert "site_processes" in seeds[0].source_metadata
+    moved_run, _view = checked.network
+    assert checked.cost == pytest.approx(1000.0 + moved_run.record.annual_cost)
