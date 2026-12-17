@@ -996,7 +996,8 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
     ``(duty, theta_1, theta_2, required area or None)``: the end approaches
     are the recorded ones, else follow from the inlet and outlet temperatures
     (counter-current); the required area is the period's segment slice area
-    when the exchanger has slices, and the point then adds the source and
+    when the exchanger has slices (at the base coefficient: an enhanced
+    unit's recorded area times its factor), and the point then adds the source and
     sink inlet and outlet temperatures (the slices' extremes when the state
     records none; the source is the hot side) and split fractions, from which
     the model rebuilds its own slices there to calibrate its slice cap.
@@ -1044,11 +1045,14 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             thetas = (source_in - sink_out, source_out - sink_in)
         if len(thetas) < 2:
             continue
+        sliced = slice_areas.get(str(state.period_id))
         point = (
             float(state.duty),
             float(thetas[0]),
             float(thetas[1]),
-            slice_areas.get(str(state.period_id)),
+            # Slices are recorded at an enhanced unit's raised coefficient;
+            # the model rebuilds its own at the base one to calibrate.
+            None if sliced is None else sliced * float(exchanger.enhancement_factor),
         )
         if pieces:
             point += (
