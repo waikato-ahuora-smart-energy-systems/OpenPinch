@@ -131,6 +131,16 @@ CP x abs(``t_supply`` - ``t_target``), so it is positive for hot and cold
 streams alike. When both are given they must agree to within 0.01 percent,
 or validation reports an error on ``heat_capacity_flowrate``.
 
+A stream that changes phase at one temperature (``t_supply`` equal to
+``t_target``) gives ``heat_flow`` and the ``h_supply`` and ``h_target`` that
+say which way it runs: falling for a condenser (a hot stream), rising for a
+boiler (a cold one). It is widened by ``THERMAL_DT_PHASE_CHANGE`` that way,
+with the same duty. Without the enthalpies it is an error.
+
+A ``Hot`` utility cools from ``t_supply`` to ``t_target`` and a ``Cold``
+utility warms; one whose temperatures run the other way is an error. A
+``Both`` utility runs either way.
+
 Variable Heat-Capacity Streams
 ------------------------------
 

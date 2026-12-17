@@ -77,7 +77,7 @@ lane_unit() {
   pytest_lane unit "$UNIT_MARKERS" -n auto --cov=OpenPinch --cov-branch --cov-report=
   uv run --no-sync coverage report --fail-under=95
 }
-lane_docs() { pytest_lane docs "docs"; }
+lane_docs() { pytest_lane docs "docs" -n auto; }
 lane_tespy() { pytest_lane tespy "tespy and not tutorial_profile"; }
 # Base and interactive notebooks already run in the unit lane.
 lane_notebooks() { pytest_lane notebooks "tutorial_profile and (tespy or solver)"; }

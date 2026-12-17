@@ -207,6 +207,9 @@ class _TurbineState:
         # Per stage, a message when the efficiency limits replaced the
         # correlation's prediction (``_limit_diagnostic``), else None.
         self.limit_messages: dict[int, str | None] = {}
+        # Per stage, a message when a wet exhaust switched Sun and Smith to
+        # its condensing coefficients (``_sun_smith_switch_message``).
+        self.switch_messages: dict[int, str | None] = {}
         self.dh_is_k = data["dh_is_k"]
         self.h_out = data["h_out"]
         self.h_tar = data["h_tar"]
@@ -305,6 +308,19 @@ def _iterate_turbine_state(state: _TurbineState) -> None:
             state.w_isen_k[j],
             state.min_eff,
         )
+        if state.model == TurbineModel.SUN_SMITH.value:
+            state.switch_messages[j] = _sun_smith_switch_message(
+                j,
+                float(state.stage_temperatures[j]),
+                pressure_in=state.P_out[j - 1],
+                enthalpy_in=state.h_out[j - 1],
+                pressure_out=state.P_out[j],
+                saturation_enthalpy=state.h_sat[j],
+                mass_flow=m_in_remaining,
+                mass_flow_max=m_max,
+                dh_isentropic=state.dh_is_k[j],
+                mech_eff=state.n_mech,
+            )
         state.w_k[j] = work
         state.eff_k[j] = efficiency
         state.h_out[j] = _segment_enthalpy(
@@ -331,6 +347,61 @@ def _work_MedinaModel(P_in, m, dh_is):
 
 def _work_SunModel(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, t_type=1):
     """Determine power generation using Sun & Smith (2015)."""
+    work, _back_pressure_work = _sun_smith_work(
+        P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, t_type
+    )
+    return work
+
+
+def _sun_smith_switch_message(
+    stage: int,
+    temperature: float,
+    *,
+    pressure_in: float,
+    enthalpy_in: float,
+    pressure_out: float,
+    saturation_enthalpy: float,
+    mass_flow: float,
+    mass_flow_max: float,
+    dh_isentropic: float,
+    mech_eff: float,
+) -> str | None:
+    """A message when a back-pressure stage's wet exhaust switched Sun and
+    Smith to its condensing coefficients, else ``None``.
+
+    The switch changes the stage's efficiency in one step, so the work
+    jumps where a duty takes a stage's exhaust past saturation (review
+    finding 15).
+    """
+    if mass_flow <= tol or mass_flow_max <= tol or dh_isentropic <= tol:
+        return None
+    work, back_pressure_work = _sun_smith_work(
+        pressure_in,
+        enthalpy_in,
+        pressure_out,
+        saturation_enthalpy,
+        mass_flow,
+        mass_flow_max,
+        dh_isentropic,
+        mech_eff,
+    )
+    if back_pressure_work is None:
+        return None
+    isentropic = mass_flow * dh_isentropic
+    return (
+        f"stage {stage} (to {temperature:.1f} degC): its back-pressure exhaust "
+        "is wet, so sun_smith_cogeneration takes the condensing-turbine "
+        f"coefficients, an isentropic efficiency of {work / isentropic:.3g} "
+        f"where the back-pressure ones give {back_pressure_work / isentropic:.3g}. "
+        "The work steps where a stage's exhaust turns wet; the condensing "
+        "coefficients were fitted to vacuum exhausts."
+    )
+
+
+def _sun_smith_work(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, t_type=1):
+    """Sun & Smith (2015) work, and the back-pressure coefficients' own work
+    when a wet exhaust switched the stage to the condensing ones (else
+    ``None``)."""
     coeff = {
         "BPST": {
             "a": [1.18795366, -0.00029564, 0.004647288],
@@ -380,8 +451,8 @@ def _work_SunModel(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, t_type=1):
         # back-pressure coefficients' own stands (review finding 5).
         w_ct = _work_SunModel(P_in, h_in, P_out, h_sat, m, m_max, dh_is, n_mech, "CT")
         if 0.0 < w_ct <= m * dh_is:
-            w_act = w_ct
-    return w_act
+            return w_ct, w_act
+    return w_act, None
 
 
 def _work_THM(P_in, h_in, P_out, h_sat, m, dh_is, n_mech, t_size, t_type=1):
@@ -411,7 +482,11 @@ def _work_THM(P_in, h_in, P_out, h_sat, m, dh_is, n_mech, t_size, t_type=1):
     else:
         raise ValueError("Unsupported THM turbine size.")
 
-    dT_sat = Tsat_p(P_in) - Tsat_p(P_out)
+    # A supercritical inlet has no saturation temperature: the drop starts at
+    # the critical temperature, where the saturation line ends (review
+    # finding 14).
+    T_sat_in = _T_CRITICAL if P_in >= _P_CRITICAL else Tsat_p(P_in)
+    dT_sat = T_sat_in - Tsat_p(P_out)
     a = (
         coeff[t_type_key][t_size_key][0] + coeff[t_type_key][t_size_key][1] * dT_sat
     ) * 1000
@@ -741,6 +816,15 @@ class MultiStageSteamTurbine:
                 "are from the last iteration."
             )
         diagnostics.extend(_varbanov_band_diagnostics(state.model, state.w_k[1:]))
+        if supercritical and state.model in _VARBANOV_SIZES:
+            diagnostics.append(
+                f"The turbine inlet, {P_in:g} bar, is above water's critical "
+                f"pressure ({_P_CRITICAL:g} bar), where {state.model}'s "
+                "saturation temperature drop is not defined: the first stage's "
+                f"drop is taken from the critical temperature ({_T_CRITICAL:g} "
+                "degC). The work target is an extrapolation."
+            )
+        diagnostics.extend(m for _j, m in sorted(state.switch_messages.items()) if m)
         limited = [m for _j, m in sorted(state.limit_messages.items()) if m]
         if limited:
             diagnostics.extend(limited)

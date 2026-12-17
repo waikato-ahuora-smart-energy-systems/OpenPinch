@@ -4,7 +4,7 @@
 Renders a solved zone as a Streamlit page: a sidebar of target metrics and utilities, graph cards and shifted and real problem tables that can be saved as Excel to a typed server-side path. It consumes graph data from `analysis.graphs.service`, figures from `presentation.graphs.plotly` and tables from `presentation.reporting`. Streamlit and openpyxl are optional dependencies.
 
 ## Interface
-- `render_streamlit_dashboard` (`rendering.py`): renders the dashboard for a `Zone`; takes optional `graph_data`, `page_title`, `value_rounding` and `key` (a namespace for two dashboards on one page whose zones share an address; `PinchProblem.show_dashboard(key=...)` passes it).
+- `render_streamlit_dashboard` (`rendering.py`): renders the dashboard for a `Zone`; takes optional `graph_data`, `page_title`, `value_rounding`, `key` (a namespace for two dashboards on one page whose zones share an address; `PinchProblem.show_dashboard(key=...)` passes it) and `periods` (period id to its solved zone and graph data: a "Select period" box in the sidebar chooses the one shown, in place of the zone and graph data given; `PinchProblem.show_dashboard` passes it after only an all-periods run).
 - `render_table_export` (`exports.py`): renders a path input and button that save a problem-table dataframe as an Excel file.
 - `dashboard.css` (data): stylesheet injected into the page.
 - Private helpers: `_require_streamlit`, `_require_openpyxl` (`dependencies.py`) guard optional imports; `_DashboardGraphSet` (`state.py`) groups targets' graphs.

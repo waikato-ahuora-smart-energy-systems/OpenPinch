@@ -6,7 +6,7 @@ Problem
    :widths: 22, 8, 12, 8, 10, 40
 
    "``PROBLEM_TOP_ZONE_NAME``","string","``Site``","","","Name given to the top zone of the zone tree."
-   "``PROBLEM_TOP_ZONE_IDENTIFIER``","enum","``Site``","","Region, Community, Site, Process Zone, Utility Zone, Unit Operation","Zone type of the top zone: Region, Community, Site, Process Zone, Utility Zone or Unit Operation."
+   "``PROBLEM_TOP_ZONE_IDENTIFIER``","enum","``Site``","","Region, Community, Site, Process Zone, Utility Zone, Unit Operation","Zone type of the top zone: Region, Community, Site, Process Zone or Unit Operation. A Utility Zone is refused: pinch analysis does not apply to it."
    "``PROBLEM_PERIOD_IDS``","string_list","``[""0""]``","","","Identifiers of the operating periods, in order. Multiperiod values give one value per period."
    "``PROBLEM_PERIOD_WEIGHTS``","number_list","``[1.0]``","",">= 0","Weight of each operating period in multiperiod totals and costs. A single value weights every period equally."
 
@@ -71,7 +71,7 @@ Thermal
    :widths: 22, 8, 12, 8, 10, 40
 
    "``THERMAL_DT_CONT``","number","``5.0``","delta_degC",">= 0","The dt_cont of any stream or utility that does not give its own."
-   "``THERMAL_DT_PHASE_CHANGE``","number","``0.01``","delta_degC",">= 0","Smallest temperature span of a stream. Narrower streams, such as phase changes, are widened to it with the same duty."
+   "``THERMAL_DT_PHASE_CHANGE``","number","``0.01``","delta_degC",">= 0","Smallest temperature span of a stream. Narrower streams, such as phase changes, are widened to it with the same duty. A process stream at one temperature is widened the way its h_supply and h_target run."
    "``THERMAL_HTC``","number","``1.0``","kW/m^2/delta_degC","> 0","The heat transfer coefficient of any stream or utility that does not give its own."
 
 Direct Integration

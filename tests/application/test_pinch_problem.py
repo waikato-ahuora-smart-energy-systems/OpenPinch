@@ -2015,7 +2015,9 @@ def test_validate_formats_schema_errors_with_stream_context(tmp_path: Path):
     assert "t_target" in message
 
 
-def test_validate_normalizes_invalid_utility_temperature_direction(tmp_path: Path):
+def test_load_refuses_a_utility_whose_temperatures_run_against_its_type(
+    tmp_path: Path,
+):
     payload = {
         "streams": [
             {
@@ -2046,12 +2048,8 @@ def test_validate_normalizes_invalid_utility_temperature_direction(tmp_path: Pat
     path.write_text(json.dumps(payload), encoding="utf-8")
 
     problem = PinchProblem()
-    problem.load(source=path)
-
-    utility = problem.cold_utilities[0]
-    assert utility.name == "Cooling Water"
-    assert float(utility.supply_temperature) == pytest.approx(25.0)
-    assert float(utility.target_temperature) == pytest.approx(35.0)
+    with pytest.raises(ValueError, match="A Cold utility warms from t_supply"):
+        problem.load(source=path)
 
 
 def test_load_allows_missing_optional_utility_and_stream_fields():

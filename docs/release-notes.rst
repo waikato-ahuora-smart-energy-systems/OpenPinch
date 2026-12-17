@@ -34,6 +34,17 @@ Changed results
   and one size scale, so every default Carnot heat pump design now moves
   its machine. Vapour compression and VC+MVR machines are still freed with
   one condenser and one evaporator only.
+- A rating or retrofit on a segmented stream no longer reports a solver
+  failure as infeasibility when a utility exchanger on it runs at zero
+  duty, which more area makes likely (finding 28 of the 2026-12-16
+  review). Each boundary approach inside the exchanger was held by an
+  equation that could not hold at zero duty. On the Hallberg and Scribner
+  crude case the published network now rates at every area tolerance from
+  3 % up, its hot utility falling as area rises (68,725 kW at 3 %, 68,519
+  kW at 20 %), where 10 % and 20 % failed; the depth-0 network a retrofit
+  returns rates at 5, 8 and 10 % too. A one-step retrofit of that case drops
+  no candidate (four of 31 before) and finds a better first step: 1,281,347
+  $/y net annual benefit where it found 1,117,782.
 
 New features
 ~~~~~~~~~~~~
@@ -61,6 +72,73 @@ New features
   performance gives that air as a cold air stream at ambient, a heat sink.
   A vapour compression refrigerator still raises ``ValueError``.
 
+Network retrofit
+~~~~~~~~~~~~~~~~
+
+- ``design.retrofit`` of a network a design returned no longer raises "does
+  not meet its targets at its installed areas" at the default area
+  tolerance. A designed network is retrofitted with no tolerance, and its
+  units were capped at exactly their areas, which Ipopt could find
+  infeasible; they now take the 1e-6 slack a rating gives (finding 3 of the
+  2026-12-16 review: 8 of the top 4 ranks on three packaged cases raised).
+- Tube inserts a retrofit chooses are recorded on the exchanger:
+  ``HeatExchanger.enhancement_factor`` (1 for none), kept in the network's
+  JSON. A rating (``optimise_duties(objective="rating")``) and a later
+  retrofit of the network now rate an enhanced unit at its raised
+  coefficient, and the rated network keeps the factor. Before, both rated
+  the unit without its inserts and lost 13 to 31 % of the savings on
+  tutorial 22's "upgraded" retrofit (finding 4). An enhanced unit on a
+  segmented stream reports its area slices at the raised coefficient, so
+  its reported area is the area installed, not that area times the factor,
+  and a relocated unit keeps its inserts.
+- The networks a retrofit returns, and a rated network, record the area
+  tolerance their installed areas were rated with
+  (``summary_metrics["area_tolerance"]``), and a later rating or retrofit
+  defaults to it. A hand-written network, rated and retrofitted at 2 %,
+  returned networks that defaulted to none: on the guide's Ciric and
+  Floudas example the depth-0 network failed its rating and a second
+  retrofit, and each design rated about 7 k$/y worse than reported
+  (finding 27). A given ``area_tolerance`` still wins. The recorded
+  tolerance widens every exchanger's whole area, where the retrofit widened
+  only the installed part of its existing units, so a later rating of a
+  design with added area or new matches comes out a little better than the
+  design: 11 k$/y (0.6 % of the savings) on the guide's first step.
+
+Inputs, turbines and the dashboard
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A process stream that changes phase at one temperature (``t_supply``
+  equal to ``t_target``) is accepted when its ``h_supply`` and ``h_target``
+  say which way it runs, and is widened by ``THERMAL_DT_PHASE_CHANGE`` with
+  the same duty: a condenser at 120 degC with falling enthalpy becomes a hot
+  stream from 120 degC down. Without enthalpies it is still refused, and the
+  message now says what is accepted.
+- A ``Hot`` utility whose temperatures rise, or a ``Cold`` utility whose
+  temperatures fall, is refused with a message naming the type and the
+  temperatures. It used to be turned round silently: cooling water 15 to
+  25 degC typed ``Hot`` served nothing, and the cooling went to the default
+  cold utility at 100 $/MWh (6.8 $/h instead of 1.1). A ``Both`` utility
+  still runs either way.
+- ``PROBLEM_TOP_ZONE_IDENTIFIER="Utility Zone"`` is refused, as a zone tree
+  whose root is a Utility Zone already was. It used to be accepted, and the
+  root got no targets.
+- ``varbanov_small_turbine_cogeneration`` and
+  ``varbanov_large_turbine_cogeneration`` solve on a supercritical inlet
+  (``POWER_TURB_P_IN`` at or above 220.64 bar), where they raised a CoolProp
+  error. The first stage's saturation temperature drop starts at the
+  critical temperature, 373.946 degC, and a diagnostic says the work is an
+  extrapolation.
+- ``sun_smith_cogeneration`` warns when a back-pressure stage's wet exhaust
+  switches it to the condensing-turbine coefficients, naming the stage and
+  both efficiencies. The work steps there: on a 90 bar train extracting at
+  138 and 84 degC, 1,000 kW more hot water duty at 22 MW raised the work by
+  1,680 kW, with the last stage at an isentropic efficiency of 1.000
+  against 0.707. The numbers do not change.
+- ``show_dashboard()`` opens after only an all-periods run
+  (``problem.target.all_periods.<method>()``), where it raised "No target
+  analysis is available". The sidebar chooses the period, and each
+  period's targets, utilities, graphs and problem tables are shown.
+
 For contributors
 ~~~~~~~~~~~~~~~~
 
@@ -86,6 +164,22 @@ For contributors
   target and the utility's. A free stream that shifts and meets such a
   unit, and any free stream a staged heater or cooler may meet, are still
   refused. A model with no such stream is unchanged.
+- The ``docs`` lane runs every guide's python code blocks, one test per
+  guide (``tests/packaging/test_guide_code_blocks.py``), in order and from
+  an empty working directory, on the runner's cores (``-n auto``). Two
+  guides join later: the heat pump guide once its searches find their
+  designs at the budgets it documents, and the site network design guide
+  once site design is fast enough for every pull request.
+
+Documentation
+~~~~~~~~~~~~~
+
+- The code blocks of the multiperiod network design, network duty
+  optimisation and site network design guides load their case, so each runs
+  as written. The site network design example takes tutorial 22's options
+  (one branch each way in network evolution, ``HENS_SITE_TIME_LIMIT`` 300 s):
+  it finishes in about 5 minutes, where without them it ran for more than
+  20.
 
 0.12.0 (2026-12-16)
 -------------------

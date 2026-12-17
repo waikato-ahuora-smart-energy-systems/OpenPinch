@@ -2094,6 +2094,18 @@ def test_raises_on_utility_zone_input():
         _validate_zone_tree_structure(utility_tree, [])
 
 
+def test_a_utility_zone_root_given_by_key_is_refused(dummy_streams):
+    """``PROBLEM_TOP_ZONE_IDENTIFIER="Utility Zone"`` made the root a Utility
+    Zone, which gets no targets; it is refused as the same tree is."""
+    with pytest.raises(
+        ValueError, match="Pinch analysis does not apply to Utility Zones."
+    ):
+        prepare_problem(
+            streams=dummy_streams,
+            options={"PROBLEM_TOP_ZONE_IDENTIFIER": "Utility Zone"},
+        )
+
+
 def test_nested_path_with_whitespace_trimming():
     streams = [make_stream(zone="Plant / Line A ")]
     tree = _validate_zone_tree_structure(None, streams)

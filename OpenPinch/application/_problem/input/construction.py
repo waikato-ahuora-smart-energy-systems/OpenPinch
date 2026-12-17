@@ -12,7 +12,7 @@ from ....contracts.units import (
     standardise_input_value,
 )
 from ....domain.configuration import tol
-from ....domain.enums import StreamType
+from ....domain.enums import StreamType, ZoneType
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ....domain.value import Value
@@ -48,6 +48,10 @@ def prepare_problem(
         top_zone_name=top_zone_name,
         top_zone_identifier=top_zone_identifier,
     )
+    # A PROBLEM_TOP_ZONE_IDENTIFIER option overrides the tree's root type, so
+    # the root is checked here as a given tree's is (review finding 32).
+    if config.problem.top_zone_identifier == ZoneType.U.value:
+        raise ValueError("Pinch analysis does not apply to Utility Zones.")
     zone_tree, streams, utilities, config = _canonicalization._validate_input_data(
         zone_tree=zone_tree,
         streams=streams,
@@ -198,10 +202,27 @@ def _validate_stream_temperatures(stream: StreamSchema, config=None):
         stream.t_target, field_name="t_target", config=config
     ).period_values
     heat_flow = _stream_heat_flow(stream, config).period_values
-    if np.all((abs(t_supply - t_target) < tol) * (heat_flow != 0.0)):
+    undirected = _enthalpy_direction(stream, config) == 0.0
+    if np.all((abs(t_supply - t_target) < tol) * (heat_flow != 0.0) * undirected):
         raise ValueError(
             f"Process stream '{stream.name}' must classify as Hot or Cold."
         )
+
+
+def _enthalpy_direction(stream: StreamSchema, config=None) -> np.ndarray:
+    """Per period, the sign of ``h_target - h_supply``: -1 for a stream that
+    gives heat, 1 for one that takes it, 0 without both enthalpies. A stream
+    that changes phase at one temperature has no other direction (review
+    finding 12)."""
+    if stream.h_supply is None or stream.h_target is None:
+        return np.zeros(1)
+    h_supply = standardise_input_value(
+        stream.h_supply, field_name="h_supply", config=config
+    ).period_values
+    h_target = standardise_input_value(
+        stream.h_target, field_name="h_target", config=config
+    ).period_values
+    return np.nan_to_num(np.sign(np.asarray(h_target) - np.asarray(h_supply)))
 
 
 def _stream_heat_flow(stream: StreamSchema, config=None) -> Value:
@@ -239,6 +260,7 @@ def _create_process_stream(stream: StreamSchema, zone: Zone) -> Stream:
             config=zone.config,
         ),
         minimum_span=zone.config.thermal.dt_phase_change,
+        direction=_enthalpy_direction(stream, zone.config),
     )
     stream_obj = Stream(
         name=stream.name,
@@ -285,26 +307,37 @@ def _create_process_stream(stream: StreamSchema, zone: Zone) -> Stream:
 
 
 def _widen_near_isothermal_target(
-    supply: Value, target: Value, *, minimum_span: float
+    supply: Value,
+    target: Value,
+    *,
+    minimum_span: float,
+    direction: np.ndarray | None = None,
 ) -> Value:
     """Widen a stream's temperature span to at least ``minimum_span``.
 
     A near-isothermal stream (e.g. condensing steam) narrower than the problem
     table's interval tolerance would drop out of every interval and lose its
     duty. Its target moves away from the supply to ``minimum_span``
-    (``THERMAL_DT_PHASE_CHANGE``); the duty is unchanged.
+    (``THERMAL_DT_PHASE_CHANGE``); the duty is unchanged. An exactly
+    isothermal one moves the way ``direction`` (per period, -1 for a stream
+    that gives heat, 1 for one that takes it, 0 for none) says.
     """
     if minimum_span <= 0.0:
         return target
     supply_values = np.asarray(supply.period_values, dtype=float)
     target_values = np.asarray(target.period_values, dtype=float)
-    supply_values, target_values = np.broadcast_arrays(supply_values, target_values)
+    if direction is None:
+        direction = np.zeros(1)
+    supply_values, target_values, direction = np.broadcast_arrays(
+        supply_values, target_values, np.asarray(direction, dtype=float)
+    )
     delta = target_values - supply_values
-    narrow = np.isfinite(delta) & (np.abs(delta) > 0.0) & (np.abs(delta) < minimum_span)
+    sign = np.where(delta == 0.0, direction, np.sign(delta))
+    narrow = np.isfinite(delta) & (np.abs(delta) < minimum_span) & (sign != 0.0)
     if not narrow.any():
         return target
     widened = target_values.copy()
-    widened[narrow] = supply_values[narrow] + np.sign(delta[narrow]) * minimum_span
+    widened[narrow] = supply_values[narrow] + sign[narrow] * minimum_span
     unit = target.to_dict()["unit"]
     if widened.size == 1:
         return Value({"value": float(widened[0]), "unit": unit})

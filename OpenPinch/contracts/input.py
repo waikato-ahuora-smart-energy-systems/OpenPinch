@@ -481,9 +481,15 @@ class HeatExchangerSchema(BaseModel):
     area: float | None = None
     match_allowed: bool = True
     capital_cost: float | None = None
+    enhancement_factor: float = 1.0
     segment_area_contributions: list[HeatExchangerAreaSliceSchema] = Field(
         default_factory=list
     )
+
+    @field_validator("enhancement_factor")
+    @classmethod
+    def _validate_enhancement_factor(cls, value: float) -> float:
+        return _hx_rules.enhancement_factor(value)
 
     @field_validator("exchanger_id", "source_stream", "sink_stream")
     @classmethod

@@ -765,6 +765,67 @@ def test_multi_period_area_uses_one_common_area(scipy_backend) -> None:
         assert state.duty <= 900.0 + 1e-3
 
 
+def _installed_small_network(recovery_area: float, factor: float = 1.0):
+    """The small structure with installed areas: the recovery match at
+    ``recovery_area`` (m2) with an ``factor`` enhancement, the utility
+    exchangers ample."""
+    network = HeatExchangerNetwork.from_structure(**SMALL_STRUCTURE, cold_utility="CW")
+    return network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(
+                    update={"area": recovery_area, "enhancement_factor": factor}
+                )
+                if e.kind is HeatExchangerKind.RECOVERY
+                else e.model_copy(update={"area": 1000.0})
+                for e in network.exchangers
+            )
+        }
+    )
+
+
+def test_a_rating_raises_an_enhanced_units_coefficient(scipy_backend) -> None:
+    # Review finding 4: inserts recorded on the exchanger raise its heat
+    # transfer coefficient in a later rating, as in the retrofit that chose
+    # them: 2 m2 at a factor of 1.3 carries what 2.6 m2 does.
+    problem = PinchProblem(_small_payload())
+
+    enhanced = problem.design.optimise_duties(
+        _installed_small_network(2.0, 1.3), objective="rating"
+    )
+    wider = problem.design.optimise_duties(
+        _installed_small_network(2.6), objective="rating"
+    )
+
+    assert enhanced.total_heat_recovery == pytest.approx(
+        wider.total_heat_recovery, rel=1e-3
+    )
+
+
+def test_a_rated_network_keeps_its_units_enhancement(scipy_backend) -> None:
+    problem = PinchProblem(_small_payload())
+
+    view = problem.design.optimise_duties(
+        _installed_small_network(2.0, 1.3), objective="rating"
+    )
+
+    factors = {e.kind: e.enhancement_factor for e in view.selected_network.exchangers}
+    assert factors[HeatExchangerKind.RECOVERY] == 1.3
+    assert factors[HeatExchangerKind.HOT_UTILITY] == 1.0
+
+
+def test_a_rated_network_records_its_area_tolerance(scipy_backend) -> None:
+    # Review finding 27: the rated network records a design rule, so a
+    # later rating would default to no widening; it keeps the one it had.
+    problem = PinchProblem(_small_payload())
+
+    view = problem.design.optimise_duties(
+        _installed_small_network(2.0), objective="rating", area_tolerance=0.02
+    )
+
+    assert view.selected_network.summary_metrics.get("area_tolerance") == 0.02
+
+
 def _two_period_payload(hot_supplies) -> dict:
     """The small case over two periods, H1 arriving at ``hot_supplies``."""
     payload = _small_payload()
@@ -1795,6 +1856,73 @@ def test_segmented_streams_respect_the_approach_inside_the_exchanger(
     assert min(_slice_approaches(recovery)) >= 30.0 - 0.1
     assert recovery.area == pytest.approx(
         sum(s.area for s in recovery.segment_area_contributions)
+    )
+
+
+def test_an_enhanced_segmented_unit_is_rated_at_its_installed_area(
+    scipy_backend,
+) -> None:
+    # Codex review on #810: an enhanced unit's slices were sized at the base
+    # coefficient, so the rated unit reported its installed area times the
+    # factor, which a later rating would raise by the factor again.
+    network = HeatExchangerNetwork.from_structure(
+        **SEGMENTED_STRUCTURE, hot_utility="HU", cold_utility="CU"
+    )
+    network = network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(update={"area": 2.0, "enhancement_factor": 1.5})
+                if e.kind is HeatExchangerKind.RECOVERY
+                else e.model_copy(update={"area": 1000.0})
+                for e in network.exchangers
+            )
+        }
+    )
+
+    view = _segmented().design.optimise_duties(
+        network, objective="rating", area_tolerance=0.0
+    )
+
+    recovery = next(
+        e
+        for e in view.selected_network.exchangers
+        if e.kind is HeatExchangerKind.RECOVERY
+    )
+    assert recovery.segment_area_contributions
+    assert recovery.area == pytest.approx(2.0, rel=1e-3)
+
+
+def test_an_enhanced_segmented_unit_rated_again_carries_the_same_duty(
+    scipy_backend,
+) -> None:
+    # Codex review on #810: the recorded slices are at the enhanced
+    # coefficient, so calibrating the cap on them against base-coefficient
+    # slices counted the factor a second time when the network was rated
+    # again.
+    network = HeatExchangerNetwork.from_structure(
+        **SEGMENTED_STRUCTURE, hot_utility="HU", cold_utility="CU"
+    )
+    network = network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(update={"area": 2.0, "enhancement_factor": 1.5})
+                if e.kind is HeatExchangerKind.RECOVERY
+                else e.model_copy(update={"area": 1000.0})
+                for e in network.exchangers
+            )
+        }
+    )
+    problem = _segmented()
+    first = problem.design.optimise_duties(
+        network, objective="rating", area_tolerance=0.0
+    )
+
+    again = problem.design.optimise_duties(
+        first.selected_network, objective="rating", area_tolerance=0.0
+    )
+
+    assert again.total_heat_recovery == pytest.approx(
+        first.total_heat_recovery, rel=1e-3
     )
 
 

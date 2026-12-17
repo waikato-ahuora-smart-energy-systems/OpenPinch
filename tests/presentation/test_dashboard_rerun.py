@@ -59,6 +59,31 @@ def test_a_multiperiod_case_renders(tmp_path):
     assert [error.value for error in test.exception] == []
 
 
+def test_the_dashboard_opens_after_an_all_periods_run(tmp_path):
+    # It refused a problem with only an all-periods run: "No target analysis
+    # is available" (review finding 33). Each period's targets are shown, the
+    # period chosen in the sidebar.
+    from streamlit.testing.v1 import AppTest
+
+    app = tmp_path / "app.py"
+    multiperiod = _APP.replace(
+        "basic_pinch.json", "crude_preheat_train_multiperiod.json"
+    )
+    app.write_text(
+        multiperiod.replace(
+            "problem.target.all_heat_integration()",
+            "problem.target.all_periods.all_heat_integration()",
+        )
+    )
+    test = AppTest.from_file(str(app), default_timeout=300)
+
+    test.run()
+
+    assert [error.value for error in test.exception] == []
+    labels = [selector.label for selector in test.sidebar.selectbox]
+    assert labels[0] == "Select period"
+
+
 def test_heat_flows_in_mw_keep_their_value(tmp_path):
     # With OUTPUT_UNIT_HEAT_FLOW="MW" the overview printed 0.75, 1.00 and
     # 5.15 MW as "1 MW", "1 MW" and "5 MW" (review finding 62).

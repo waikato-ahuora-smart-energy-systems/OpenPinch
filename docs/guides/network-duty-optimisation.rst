@@ -24,10 +24,17 @@ OpenPinch allocate the duties. List recovery matches as
 ``(hot_stream, cold_stream, stage)`` with one-based stages, heaters by cold
 stream and coolers by hot stream. A ``HeatExchangerNetwork``, such as a
 previous design's ``selected_network``, is accepted in place of the mapping.
-The example uses the four-stream ``problem`` loaded under Ranked Synthesis.
+The example uses the four-stream case of
+:doc:`heat-exchanger-network-synthesis`.
 
 .. code-block:: python
 
+   from OpenPinch import PinchProblem
+
+   problem = PinchProblem(
+       "Four-stream-Yee-and-Grossmann-1990-1.json",
+       project_name="Four Stream",
+   )
    structure = {
        "recovery": [
            ("Raw Milk", "Milk Concentrate", 1),
@@ -98,7 +105,11 @@ Utility exchangers
    hand, with no method, solved approach or dt_cont multiplier) is held only
    to the 0.1 K guard, so its installed areas decide, and is rated with the
    retrofit's ``area_tolerance`` of 0.02 unless one is given, as its areas
-   come from elsewhere, rounded. A unit with no design point to calibrate
+   come from elsewhere, rounded. A network that records the tolerance it
+   was rated or retrofitted at (``summary_metrics["area_tolerance"]``, as
+   a rated or retrofitted network does) is rated at it unless one is given.
+   An exchanger's ``enhancement_factor`` (tube inserts, 1 for none) raises
+   its heat transfer coefficient by that factor. A unit with no design point to calibrate
    its cap is capped on the cube-root mean of its end approaches, within
    0.1 % of the exact LMTD at the guide's network's rated point where
    Chen's was up to 6 % under. Overdesign rates networks this way.

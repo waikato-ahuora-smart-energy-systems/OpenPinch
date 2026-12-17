@@ -95,3 +95,29 @@ def test_a_compressed_liquid_inlet_above_the_critical_pressure_is_flagged():
 
     assert details["converged"] is False
     assert any("liquid" in message for message in details["diagnostics"])
+
+
+def _two_stage_sun_smith(hot_water_duty: float) -> dict:
+    # 90 bar, 450 degC steam extracted at 138.4 degC and at 84 degC (a hot
+    # water loop, as in pulp_mill's HTHW).
+    _work, details = MultiStageSteamTurbine().solve(
+        np.array([138.43, 84.0]),
+        np.array([20000.0, hot_water_duty]),
+        mode="above_pinch",
+        model=TurbineModel.SUN_SMITH.value,
+        T_in=450.0,
+        P_in=90.0,
+    )
+    return details
+
+
+def test_a_wet_exhaust_that_switches_to_condensing_coefficients_is_flagged():
+    # At 22 MW the back-pressure exhaust of stage 2 is wet and the condensing
+    # coefficients take over: the stage runs at an isentropic efficiency of
+    # 1.000 against 0.707 at 21 MW, and total work jumps 1,680 kW for
+    # 1,000 kW more duty, with no diagnostic (review finding 15).
+    details = _two_stage_sun_smith(22000.0)
+
+    messages = [m for m in details["diagnostics"] if "condensing" in m]
+    assert len(messages) == 1
+    assert "stage 2" in messages[0]

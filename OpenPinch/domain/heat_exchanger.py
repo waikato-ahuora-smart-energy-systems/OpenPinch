@@ -32,6 +32,9 @@ class HeatExchanger(BaseModel):
     area: float | None = None
     match_allowed: bool = True
     capital_cost: float | None = None
+    # What tube inserts or other enhancement raise the unit's heat transfer
+    # coefficient by (1: none); its ``area`` stays the installed area.
+    enhancement_factor: float = 1.0
     segment_area_contributions: tuple[_HeatExchangerAreaSlice, ...] = Field(
         default_factory=tuple
     )
@@ -67,6 +70,11 @@ class HeatExchanger(BaseModel):
         return _rules.optional_non_negative_finite(
             value, _rules.EXCHANGER_NUMERIC_MESSAGE
         )
+
+    @field_validator("enhancement_factor")
+    @classmethod
+    def _validate_enhancement_factor(cls, value: float) -> float:
+        return _rules.enhancement_factor(value)
 
     @model_validator(mode="after")
     def _validate_period_states(self) -> Self:
