@@ -202,7 +202,12 @@ def free_site_heat_pump(run, view, *, arguments, capital_budget=None):
     The machine heats and cools the site's levels, so each level's
     temperature stays at its level and its duty alone is free (user
     2026-12-17). The first incumbent is that network with ``run``'s
-    machine at its site cost."""
+    machine at its site cost. With placed levels the network names the
+    placed case's utilities: the loop moves the machine on the case the
+    view says its network was designed on (``designed_case``)."""
+    designed = getattr(view, "designed_case", None)
+    if designed is not None:
+        run = replace(run, case=designed)
     topology = ranked_networks(view.result)[0].network
     moved = _moved(
         run,

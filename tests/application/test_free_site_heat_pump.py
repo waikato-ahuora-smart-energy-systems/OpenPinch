@@ -118,6 +118,45 @@ def test_a_site_machine_frees_each_level_when_asked(monkeypatch):
     assert given["settings"].levels == "each"
 
 
+def test_a_site_machine_is_freed_on_the_case_its_network_was_designed_on(
+    monkeypatch,
+):
+    # With placed levels (HENS_SITE_LEVELS "placed") the network names the
+    # placed case's utilities, which the view keeps as its designed case.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _site_run()
+    source = run.case.to_problem_json()
+    for utility in source["utilities"]:
+        if utility["name"] == "MPS":
+            utility["price"] = {"value": 99.0, "unit": "$/MWh"}
+    placed = type(run.case)(source, project_name=run.case.project_name)
+    given = _stub_site_loop(monkeypatch, _site_network())
+    asked = {}
+
+    def point(problem, network, **kwargs):
+        asked["problem"] = problem
+        return None
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", point)
+    heat_pump_free.free_site_heat_pump(
+        run, SimpleNamespace(result=None, designed_case=placed), arguments={}
+    )
+    start = given["start"]
+
+    given["solve_free"](
+        start, heat_pump_free.evaluated(start), _local_model(), 0.0, 0.5
+    )
+
+    prices = {
+        utility["name"]: utility["price"]["value"]
+        for utility in asked["problem"].to_problem_json()["utilities"]
+    }
+    assert prices["MPS"] == pytest.approx(99.0)
+
+
 def _local_model():
     from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
 
