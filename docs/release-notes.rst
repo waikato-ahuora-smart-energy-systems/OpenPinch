@@ -48,6 +48,10 @@ Inputs, turbines and the dashboard
   138 and 84 degC, 1,000 kW more hot water duty at 22 MW raised the work by
   1,680 kW, with the last stage at an isentropic efficiency of 1.000
   against 0.707. The numbers do not change.
+- ``show_dashboard()`` opens after only an all-periods run
+  (``problem.target.all_periods.<method>()``), where it raised "No target
+  analysis is available". The sidebar chooses the period, and each
+  period's targets, utilities, graphs and problem tables are shown.
 
 For contributors
 ~~~~~~~~~~~~~~~~
