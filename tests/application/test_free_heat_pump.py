@@ -1214,6 +1214,31 @@ def test_the_air_a_refrigerator_rejects_to_moves_to_the_cycles_air_duty():
         assert after["ambient_sink"][end] == before["ambient_sink"][end]
 
 
+def test_a_refrigerators_moved_point_holds_its_evaporators_solved_duties():
+    # A refrigerator's evaporators hold their duties, its condensers
+    # following, so the point the network solved puts each evaporator at
+    # its solved duty, not at the condensers' as a heat pump's cap is.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows.heat_pump_free import _solved_point
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        duty="refrigeration",
+        condensers=(HeatPumpDesignLevel(temperature=222.0, duty=650.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=121.5, duty=430.6),),
+    )
+    performance = SimpleNamespace(
+        condensers=point.condensers, evaporators=point.evaporators
+    )
+
+    moved = _solved_point(point, performance, [(-2.0, 0.75)], [(-2.4, 0.75)], None)
+
+    assert moved.evaporators[0].duty == pytest.approx(430.6 * 0.75)
+    assert moved.evaporators[0].temperature == pytest.approx(119.1)
+
+
 def test_the_air_a_refrigerator_rejects_to_is_free_up_to_all_its_condensers_heat(
     monkeypatch,
 ):

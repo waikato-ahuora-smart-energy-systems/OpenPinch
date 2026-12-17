@@ -791,6 +791,10 @@ def _solved_point(point, performance, condensers, evaporators, air):
         )
     )
     drawn = sum(drew)
+    if point.duty == "refrigeration":
+        # A refrigerator's evaporators hold their duties, its condensers
+        # following: each evaporator is at its solved duty.
+        duty = drawn
     return point.model_copy(
         update={
             "air_duty": point.air_duty * air[1] if air is not None else point.air_duty,
