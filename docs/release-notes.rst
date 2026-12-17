@@ -56,6 +56,10 @@ New features
 - ``evaluate_design_point`` evaluates a Carnot machine of several levels:
   each condenser at its duty, the evaporators drawing in the split their
   caps give.
+- The free heat pump frees a refrigerator on the process too: a Carnot
+  refrigerator of any levels and a vapour compression one of one condenser
+  and one evaporator, with the air its condensers reject to free up to all
+  their heat. It kept every refrigerator's streams fixed before.
 - New ``HENS_HEAT_PUMP_LEVELS`` sets how the free heat pump moves a machine
   of several levels: ``"tied"`` (the default) moves each side's levels
   together, as above; ``"each"`` moves every level's temperature and each

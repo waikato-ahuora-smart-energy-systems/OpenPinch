@@ -105,13 +105,14 @@ def evaluated(point):
 
 
 def freeable(run: HeatPumpDesignCase) -> bool:
-    """Whether the loop can free ``run``'s machine: a heat pump whose
-    levels the evaluator takes, a Carnot machine of any levels (each side
-    moves as one, W12 row 12.4) or another with one condenser and one
-    evaporator; over several periods, one that runs in each (plan row 6.8:
-    it moves at its own point in each period; a period it is off in is not
-    modelled yet). The air its evaporator draws on, if any, is freed with
-    it."""
+    """Whether the loop can free ``run``'s machine: a heat pump or a
+    refrigerator whose levels the evaluator takes, a Carnot machine of any
+    levels (each side moves as one, W12 row 12.4) or another with one
+    condenser and one evaporator; over several periods, one that runs in
+    each (plan row 6.8: it moves at its own point in each period; a period
+    it is off in is not modelled yet). The air a heat pump's evaporator
+    draws on, or a refrigerator's condenser rejects to, if any, is freed
+    with it."""
     point = design_point(run.target)
     periods = len(run.case.period_ids)
     if periods > 1:
@@ -344,9 +345,11 @@ def _moved(
         # of the heat moves with the temperatures as the local model says.
         spread = max(_spread(one, temperature_range) for one in models)
         evaporator_upper = upper * (1.0 + spread)
-        # The air the evaporator draws on, at ambient temperature: free to
-        # give it anything up to all its heat at the most it may draw.
-        airs = [key for key, role in roles.items() if role == "ambient_source"]
+        # The air a heat pump's evaporator draws on, or a refrigerator's
+        # condenser rejects to, at ambient temperature: free to take
+        # anything up to all its side's heat at the most that side may.
+        refrigerator = points[0].duty == "refrigeration"
+        airs = [key for key, role in roles.items() if role == _air_role(points[0])]
         air = airs[0] if len(airs) == 1 else None
         air_box = None
         if air is not None and any(one.air_duty > 0.0 for one in points):
@@ -354,9 +357,10 @@ def _moved(
                 air,
                 (
                     _LEAST_EVAPORATOR_SCALE,
-                    evaporator_upper
+                    (upper if refrigerator else evaporator_upper)
                     * max(
-                        _duty(one.evaporators) / one.air_duty
+                        _duty(one.condensers if refrigerator else one.evaporators)
+                        / one.air_duty
                         for one in performances
                         if one.air_duty > 0.0
                     ),

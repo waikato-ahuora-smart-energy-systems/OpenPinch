@@ -1173,6 +1173,55 @@ def test_the_air_a_refrigerator_rejects_to_moves_to_the_cycles_air_duty():
         assert after["ambient_sink"][end] == before["ambient_sink"][end]
 
 
+def test_the_air_a_refrigerator_rejects_to_is_free_up_to_all_its_condensers_heat(
+    monkeypatch,
+):
+    # The free solve may give the sink anything up to all the heat the
+    # condensers may reject at the most they may: their box's top over the
+    # air's share of their duty at the start.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+        heat_pump_stream_roles,
+    )
+    from OpenPinch.application.workflows import heat_pump_free
+    from tests.application.test_refrigeration_stream_case import (
+        _refrigerator_design_case,
+    )
+
+    run = _refrigerator_design_case()
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    seen = {}
+
+    def free_point(problem, topology, *, condenser, air, **kwargs):
+        seen.update(condenser=condenser, air=air)
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    (sink,) = [
+        key
+        for key, role in heat_pump_stream_roles(run.case).items()
+        if role == "ambient_sink"
+    ]
+    start = design_point(run.target)
+    condensing = sum(level.duty for level in start.condensers)
+    assert seen["air"] is not None
+    key, (_least, most) = seen["air"]
+    assert key == sink
+    assert most == pytest.approx(seen["condenser"][2][1] * condensing / start.air_duty)
+
+
 def test_a_shared_machine_off_in_a_period_is_not_freed(monkeypatch):
     # A period with no heat pump load is left out of the shared solve, so
     # its target holds a point for fewer periods than the case has: that
