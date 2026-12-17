@@ -428,6 +428,18 @@ def _cooled_case() -> dict:
     return source
 
 
+def test_a_scaled_streams_cooler_may_carry_its_largest_duty():
+    # A cooler's duty is bounded by its stream's duty, which for a stream
+    # that may grow to twice its size is twice the given 100 kW.
+    scaled = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 2.0))}, source=_cooled_case(), stages=1
+    )
+
+    hot = scaled.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    (cooler,) = scaled.Q_c_by_period[0][hot]
+    assert cooler.ub == pytest.approx(200.0, rel=1e-9)
+
+
 @pytest.mark.solver
 @pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
 def test_a_scaled_stream_halves_its_coolers_duty_and_area():

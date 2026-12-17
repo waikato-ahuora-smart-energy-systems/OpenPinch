@@ -292,6 +292,14 @@ def duty(owner, side: str, n: int, index: int):
     return _scaled(owner, side, n, index, given)
 
 
+def largest_duty(owner, side: str, n: int, index: int) -> float:
+    """A stream's largest duty over its box in period ``n``: its given duty
+    when it is fixed, so a bound on it is today's."""
+    given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
+    box = _box(owner, side, index)
+    return given if box is None else given * box.scale[1]
+
+
 def cp(owner, side: str, n: int, index: int):
     """A stream's heat capacity flowrate in period ``n``: a free stream's
     times its scale."""
