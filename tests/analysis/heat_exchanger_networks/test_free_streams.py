@@ -326,6 +326,38 @@ def test_a_staged_heaters_balance_follows_its_streams_scale():
     assert all(id(scale) in held for held in balances)
 
 
+def test_a_staged_heaters_match_lets_it_carry_its_streams_largest_duty():
+    # The staged heater's duty is held under its stream's duty times its
+    # match; for a stream that may grow to twice its 1000 kW, 1500 kW fits.
+    from pyomo.core.expr.visitor import identify_variables
+    from pyomo.environ import value
+
+    source = _one_condenser_case()
+    (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
+    utility["t_supply"] = _degc(170.0)
+    utility["t_target"] = _degc(169.0)
+    model = _model(
+        {"Plant.C": FreeStream(scale=(0.5, 2.0))},
+        source=source,
+        stages=2,
+        staged_utilities=True,
+    )
+
+    cold = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.C"]
+    duties = [q for row in model.Q_hs_by_period[0][cold] for q in row if hasattr(q, "value")]
+    caps = []
+    for constraint in model.m.model.constraints.values():
+        held = list(identify_variables(constraint.body))
+        if constraint.equality or len(held) > 2:
+            continue
+        if any(v is q for v in held for q in duties):
+            caps.append(constraint)
+    assert caps
+    for q in duties:
+        q.set_value(1500.0)
+    assert all(value(c.body) <= value(c.upper) + 1e-9 for c in caps)
+
+
 def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
     # A match with a segmented stream is sliced on both streams' given
     # profiles, which a moved stream leaves (Codex review of #717).

@@ -276,7 +276,7 @@ def _set_staged_heater_approach(owner, n: int, j: int, u: int, k: int) -> None:
         + _approach._hot_utility_inlet_approach_temperature(owner, j, u, n)
         + _approach._hot_utility_outlet_approach_temperature(owner, j, u, n)
     )
-    owner.m.Equation(duty <= owner.Qtot_sc_period[n][j] * match)
+    owner.m.Equation(duty <= _free.largest_duty(owner, "cold", n, j) * match)
     owner.m.Equation(
         owner.T_hu_in_period[n][u]
         - owner.T_c_by_period[n][j][k]
