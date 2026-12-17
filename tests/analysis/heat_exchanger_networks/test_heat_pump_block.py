@@ -518,3 +518,64 @@ def test_each_level_moves_the_work_by_its_own_slope():
     assert work == pytest.approx(
         levels.work((165.0, 130.0), (95.0, 60.0), (100.0, 60.0))
     )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_each_evaporator_level_takes_its_modelled_draw():
+    # W12 row 12.7: the cycle sets each evaporator's draw, so each
+    # evaporator stream's duty is its modelled draw at the solved levels;
+    # the condensers' heat is then the work plus the draws.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        free_streams,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    levels = _two_by_two_levels()
+    block = HeatPumpBlock(
+        condenser=("Plant.HP_H1", "Plant.HP_H2"),
+        evaporator=("Plant.HP_C1", "Plant.HP_C2"),
+        model=levels,
+        electricity_price=100.0,
+        capital_price=50.0,
+    )
+    keys = ("Plant.HP_H1", "Plant.HP_H2", "Plant.HP_C1", "Plant.HP_C2")
+    # Every level shifts and scales, each on its own: the network chooses
+    # each condenser level's duty and the cycle the evaporators'.
+    model = _model(
+        _two_by_two_case(),
+        free_streams={key: FreeStream(shift=5.0, scale=(0.5, 1.5)) for key in keys},
+        heat_pumps=[block],
+    )
+
+    model.optimise(False)
+
+    assert model.mSuccess == 1
+    maps = model.solver_arrays.axis_maps
+    hot = [maps["hot_process_streams"][k] for k in ("Plant.HP_H1", "Plant.HP_H2")]
+    cold = [maps["cold_process_streams"][k] for k in ("Plant.HP_C1", "Plant.HP_C2")]
+
+    def moved(side, index, start):
+        return start + pyo.value(free_streams.shift(model, side, 0, index))
+
+    drawn = [pyo.value(free_streams.duty(model, "cold", 0, j)) for j in cold]
+    assert drawn == pytest.approx(
+        list(
+            levels.draws(
+                tuple(
+                    moved("hot", i, t)
+                    for i, t in zip(hot, levels.condensing_temperatures)
+                ),
+                tuple(
+                    moved("cold", j, t)
+                    for j, t in zip(cold, levels.evaporating_temperatures)
+                ),
+                tuple(pyo.value(free_streams.duty(model, "hot", 0, i)) for i in hot),
+            )
+        ),
+        rel=1e-6,
+    )

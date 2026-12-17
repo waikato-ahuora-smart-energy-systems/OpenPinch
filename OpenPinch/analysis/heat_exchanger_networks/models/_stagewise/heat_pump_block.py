@@ -174,6 +174,21 @@ def set_block_equations(owner) -> None:
             j in owner.free_cold for j in evaporators
         ):
             continue
+        local = block.model[0] if isinstance(block.model, tuple) else block.model
+        if isinstance(local, LocalLevelsModel):
+            # Each level free (W12 row 12.7): the cycle sets each
+            # evaporator's draw, and the draws close the balance with the
+            # work, so no balance is added beside them.
+            owner.m.Equations(
+                [
+                    _free.duty(owner, "cold", n, j) == drawn
+                    for n in range(owner.N_periods)
+                    for j, drawn in zip(
+                        evaporators, draws(owner, block, n), strict=True
+                    )
+                ]
+            )
+            continue
         owner.m.Equations(
             [
                 _side_duty(owner, "hot", n, condensers)
@@ -181,6 +196,21 @@ def set_block_equations(owner) -> None:
                 for n in range(owner.N_periods)
             ]
         )
+
+
+def draws(owner, block: HeatPumpBlock, n: int) -> tuple:
+    """Each evaporator level's draw (kW) in period ``n`` from a machine's
+    levels model, at every level's shift and each condenser level's duty."""
+    condensers = _side(owner, block, "hot")
+    evaporators = _side(owner, block, "cold")
+    local = block.model[n] if isinstance(block.model, tuple) else block.model
+    return local.draws(
+        _level_temperatures(owner, "hot", n, condensers, local.condensing_temperatures),
+        _level_temperatures(
+            owner, "cold", n, evaporators, local.evaporating_temperatures
+        ),
+        tuple(_free.duty(owner, "hot", n, i) for i in condensers),
+    )
 
 
 def work(owner, block: HeatPumpBlock, n: int):
