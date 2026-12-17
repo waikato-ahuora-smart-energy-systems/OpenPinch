@@ -857,6 +857,83 @@ def test_the_stepwise_search_can_enhance_an_existing_unit_at_its_cap(fake_solver
     assert result.frontier[1].annual_savings == pytest.approx(20_000.0)
 
 
+def test_an_enhanced_unit_records_its_factor_in_the_networks_json(fake_solver):
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+
+    # Review finding 4: the factor lived only in source_metadata, which the
+    # JSON drops, so a later rating treated the unit as un-enhanced.
+    result = search.run_retrofit_search(
+        _problem(),
+        _existing_network(),
+        search.RetrofitSettings(
+            max_modifications=1,
+            strategy="stepwise",
+            new_unit_cost=1e9,
+            area_addition_cost=1e9,
+            split_cost=1e4,
+            enhancement_factors={"E3": 1.3},
+            enhancement_cost=500.0,
+        ),
+    )
+
+    saved = json.loads(result.frontier[1].network.model_dump_json())
+    factors = {
+        e["exchanger_id"]: e.get("enhancement_factor") for e in saved["exchangers"]
+    }
+    assert factors["E3"] == pytest.approx(1.3)
+
+
+def test_a_retrofits_networks_record_the_area_tolerance_they_were_rated_at(
+    fake_solver,
+):
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+
+    # Review finding 27: a hand-written network is rated with its units 2 %
+    # wider; the networks returned recorded a design rule and so defaulted
+    # to no widening when rated or retrofitted again.
+    result = search.run_retrofit_search(
+        _problem(),
+        _existing_network(),
+        search.RetrofitSettings(max_modifications=1, area_tolerance=0.02, **COSTS),
+    )
+
+    for design in result.frontier:
+        assert design.network.summary_metrics.get("area_tolerance") == 0.02
+
+
+def test_a_unit_enhanced_before_is_rated_enhanced_in_its_retrofit(fake_solver):
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+
+    # A network an enhanced retrofit returned, retrofitted again: its base
+    # is rated, and verified, with E3's inserts in place.
+    existing = _existing_network()
+    existing = existing.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(update={"enhancement_factor": 1.3})
+                if e.exchanger_id == "E3"
+                else e
+                for e in existing.exchangers
+            )
+        }
+    )
+    verified = []
+
+    def record(network):
+        areas = {e.exchanger_id: e.area for e in network.exchangers}
+        verified.append(areas["E3"])
+        return ()
+
+    fake_solver.reject = record
+    search.run_retrofit_search(
+        _problem(),
+        existing,
+        search.RetrofitSettings(max_modifications=0, area_tolerance=0.02, **COSTS),
+    )
+
+    assert verified[0] == pytest.approx(1008.5 * 1.02 * 1.3)
+
+
 def test_an_enhanced_unit_is_verified_at_its_enhanced_capacity(fake_solver):
     from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
 

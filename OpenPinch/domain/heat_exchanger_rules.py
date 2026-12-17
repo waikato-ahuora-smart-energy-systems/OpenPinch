@@ -47,6 +47,14 @@ def optional_non_negative_finite(value: float | None, message: str) -> float | N
     return float(value)
 
 
+def enhancement_factor(value: float) -> float:
+    """Return a finite positive enhancement factor, or raise."""
+
+    if not math.isfinite(value) or value <= 0.0:
+        raise ValueError("an enhancement factor must be finite and positive")
+    return float(value)
+
+
 def optional_finite(value: float | None, message: str) -> float | None:
     """Return a finite float of either sign, ``None`` unchanged, or raise
     ``message``."""

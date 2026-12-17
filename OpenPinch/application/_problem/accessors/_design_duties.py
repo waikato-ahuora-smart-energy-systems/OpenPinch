@@ -11,8 +11,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from ..output.design_view import HeatExchangerNetworkDesignView
 from ._design_common import (
-    _HAND_WRITTEN_AREA_TOLERANCE,
-    _records_no_rule,
+    _default_area_tolerance,
     _refuse_site_network,
     _with_released_levels,
 )
@@ -160,15 +159,12 @@ class _DutyDesign:
             if objective == "rating" and min_approach_temperature is None
             else {"min_approach_temperature": min_approach_temperature}
         )
-        if (
-            objective == "rating"
-            and area_tolerance is None
-            and _records_no_rule(network)
-        ):
+        if objective == "rating" and area_tolerance is None:
             # A hand-written network's areas come from elsewhere, rounded, as
             # a retrofit's existing units' do: it is rated as a retrofit
-            # rates its base case.
-            area_tolerance = _HAND_WRITTEN_AREA_TOLERANCE
+            # rates its base case, and a retrofit's network at the widening
+            # it records.
+            area_tolerance = _default_area_tolerance(network)
         view = self._optimise_duties(
             network,
             objective=objective,

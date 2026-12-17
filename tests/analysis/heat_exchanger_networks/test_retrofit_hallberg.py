@@ -94,6 +94,26 @@ def test_the_existing_segmented_network_rates_close_to_its_published_utilities()
     assert base.cold_utility == pytest.approx(PUBLISHED_COLD_UTILITY, rel=0.005)
 
 
+@pytest.mark.synthesis
+@pytest.mark.solver
+@_needs_live_solver
+def test_a_segmented_rating_given_more_area_still_solves():
+    problem = PinchProblem(json.loads(CASE_JSON.read_text(encoding="utf-8")))
+
+    # Review finding 28: at 10 % a cooler on a segmented stream runs dry, and
+    # its boundary approach, held by q * approach = gap, could not hold at
+    # zero duty (the smooth clip leaves gap at 6.5e-4): Ipopt reported the
+    # rating infeasible, where more area can only relieve it.
+    rated = problem.design.optimise_duties(
+        EXISTING, objective="rating", area_tolerance=0.05
+    )
+    wider = problem.design.optimise_duties(
+        EXISTING, objective="rating", area_tolerance=0.1
+    )
+
+    assert wider.total_hot_utility <= rated.total_hot_utility + 1e-3
+
+
 def test_a_segmented_stream_has_a_flowrate_in_the_retrofit_screens():
     from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
         _stream_ends,

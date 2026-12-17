@@ -171,14 +171,16 @@ def _installed_areas(owner) -> None:
         1.0 + float(getattr(owner.spec, "area_tolerance", 0.0) or 0.0)
     )
 
-    def installed(side, areas, points, count):
+    def installed(side, areas, points, count, enhanced):
         fixed = []
         tag = "ar" if side == "recovery" else "au"
         for e in range(count):
             area = float(areas[e])
+            # An enhanced unit (tube inserts) carries its factor times the
+            # duty its area would, as in the retrofit that chose it.
             caps = _cap_installed(
                 owner,
-                area * widen,
+                area * widen * float(enhanced.get(e, 1.0)),
                 points.get(e, {}),
                 *_unit_terms(owner, side, e),
                 slices=[
@@ -201,9 +203,14 @@ def _installed_areas(owner) -> None:
         spec.recovery_areas,
         spec.recovery_design_points,
         len(spec.recovery),
+        spec.enhanced_recovery,
     )
     owner.area_u = installed(
-        "utility", spec.utility_areas, spec.utility_design_points, len(spec.utilities)
+        "utility",
+        spec.utility_areas,
+        spec.utility_design_points,
+        len(spec.utilities),
+        spec.enhanced_utilities,
     )
 
 
@@ -213,10 +220,12 @@ def _retrofit_areas(owner) -> None:
     A unit with an installed area (an existing unit) is capped at that area
     widened by ``spec.area_tolerance``; an enlargeable one adds a free added
     area to the cap. A unit without one (a new unit) gets a common design
-    area, all of it added. The objective prices every added area.
+    area, all of it added. The objective prices every added area. The
+    installed area takes the rating's slack too (``_RATING_SLACK``), so a
+    designed network retrofits at its exact areas.
     """
 
-    widen = 1.0 + float(owner.spec.area_tolerance)
+    widen = (1.0 + _RATING_SLACK) * (1.0 + float(owner.spec.area_tolerance))
     fraction = owner.spec.max_added_area_fraction
     owner.area_caps = {}
     owner.rating_terms = {}

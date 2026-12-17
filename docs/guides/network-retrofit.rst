@@ -153,7 +153,13 @@ Area tolerance
    every installed area by that fraction: 0.02 by default for a network
    written by hand, whose areas come rounded from elsewhere, and 0 for a
    network a design returned, whose areas are exact, so it is rated at its
-   design point. An existing unit's capital stays at its installed area;
+   design point. The networks a retrofit returns record the tolerance
+   (``summary_metrics["area_tolerance"]``), and a later rating or retrofit
+   of them, or of their JSON, takes it unless one is given. It then widens
+   every exchanger's whole area, added area and new matches included, so
+   such a rating can come out slightly better than the design (0.6 % of the
+   savings on this guide's first step). An existing unit's capital stays
+   at its installed area;
    on a segmented stream its reported area can exceed that by up to the
    tolerance, the area its slices need. An existing network that still
    cannot meet its targets raises ``ValueError``.
@@ -232,7 +238,10 @@ Heat transfer enhancement
    included: the inserts are taken to run through the added shell too.
    Each costs ``enhancement_cost`` plus ``enhancement_area_cost`` per m2 of
    its installed area only, and adds no area. Price the inserts for the
-   added area in ``enhancement_area_cost`` if they matter.
+   added area in ``enhancement_area_cost`` if they matter. Each enhanced
+   exchanger of a returned network records its factor
+   (``enhancement_factor`` on the exchanger, in its JSON too), so a rating
+   or a second retrofit of the network rates it with its inserts.
    The stepwise search tries enhancing each exchanger at its area limit as
    a step; the default search, after sizing a structure, sizes it again
    with the exchangers it would enlarge enhanced where they have a factor,
