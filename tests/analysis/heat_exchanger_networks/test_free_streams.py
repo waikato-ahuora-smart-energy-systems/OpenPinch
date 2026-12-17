@@ -254,6 +254,41 @@ def test_a_scaled_streams_staged_cooler_may_carry_its_largest_duty():
     assert [q.ub for q in staged] == pytest.approx([200.0] * len(staged), rel=1e-9)
 
 
+def test_a_staged_coolers_balance_follows_its_streams_scale():
+    # A staged cooler's duty is the stream's heat capacity flowrate times
+    # its temperature change across the unit: for a scaled stream, the
+    # scaled flowrate, so the balance holds the stream's scale variable.
+    from pyomo.core.expr.visitor import identify_variables
+
+    model = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 2.0))},
+        source=_cooled_case(),
+        stages=2,
+        staged_utilities=True,
+    )
+
+    hot = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    scale = model.free_scale_h[0][hot]
+    mids = {id(t) for t in model.T_h_mid_by_period[0][hot] if hasattr(t, "value")}
+    balances = [
+        constraint
+        for constraint in model.m.model.constraints.values()
+        if mids & {id(v) for v in identify_variables(constraint.body)}
+        and any(
+            id(q) in {id(v) for v in identify_variables(constraint.body)}
+            for row in model.Q_cs_by_period[0][hot]
+            for q in row
+            if hasattr(q, "value")
+        )
+        and constraint.equality
+    ]
+    assert balances
+    assert all(
+        id(scale) in {id(v) for v in identify_variables(constraint.body)}
+        for constraint in balances
+    )
+
+
 def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
     # A match with a segmented stream is sliced on both streams' given
     # profiles, which a moved stream leaves (Codex review of #717).

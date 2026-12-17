@@ -150,7 +150,7 @@ def set_staged_utility_equations(owner) -> None:
                     continue
                 owner.m.Equation(
                     (owner.T_h_mid_by_period[n][i][k] - owner.T_h_by_period[n][i][k])
-                    * owner.f_h_period[n][i]
+                    * _free.cp(owner, "hot", n, i)
                     == sum(owner.Q_cs_by_period[n][i][u][k] for u in range(owner.NCU))
                 )
                 if not _approach._stream_active(owner, "hot", n, i):
