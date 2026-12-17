@@ -2003,10 +2003,11 @@ def test_a_pass_moves_every_level_of_a_side_by_its_one_shift(monkeypatch):
     reached = []
 
     def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
-        from OpenPinch.analysis.heat_pumps.local_model import local_model
+        # The loop's one model since the user's 2026-12-18 one way to move.
+        from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
 
         reached.append(
-            solve_free(point, evaluate(point), local_model(point), 10.0, 0.5)
+            solve_free(point, evaluate(point), local_levels_model(point), 10.0, 0.5)
         )
         return SimpleNamespace(network=None)
 
@@ -2061,9 +2062,10 @@ def test_the_free_solve_keeps_each_stage_at_the_minimum_lift(monkeypatch):
     monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
 
     def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
-        from OpenPinch.analysis.heat_pumps.local_model import local_model
+        # The loop's one model since the user's 2026-12-18 one way to move.
+        from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
 
-        solve_free(point, evaluate(point), local_model(point), 10.0, 0.5)
+        solve_free(point, evaluate(point), local_levels_model(point), 10.0, 0.5)
         return SimpleNamespace(network=None)
 
     monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
@@ -2075,6 +2077,59 @@ def test_the_free_solve_keeps_each_stage_at_the_minimum_lift(monkeypatch):
     )
 
     assert slack == [pytest.approx((10.0, 15.0, 15.0))]
+
+
+def test_the_network_gets_the_model_and_lifts_of_the_levels_with_streams(
+    monkeypatch,
+):
+    # User 2026-12-18, one way to move: the network frees each level by its
+    # stream, so a level with no stream (110 degC, no duty) is left out of
+    # the model it gets and of the chain whose stages lift 20 K or more.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    start = start.model_copy(
+        update={
+            "condensers": (
+                *start.condensers,
+                HeatPumpDesignLevel(temperature=110.0, duty=0.0),
+            )
+        }
+    )
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    given = []
+
+    def free_point(problem, topology, *, model, stage_slack, **kwargs):
+        given.append((model, stage_slack))
+        return None
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    model = local_levels_model(start)
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        solve_free(point, evaluate(point), model, 10.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    ((network_model, slack),) = given
+    assert network_model == model.levels((0, 1), (0, 1))
+    assert slack == pytest.approx((10.0, 15.0, 15.0))
 
 
 def test_a_level_with_no_stream_follows_its_nearest_level_on_its_side(monkeypatch):

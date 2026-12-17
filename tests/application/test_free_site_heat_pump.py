@@ -147,7 +147,7 @@ def test_a_site_machine_is_freed_on_the_case_its_network_was_designed_on(
     start = given["start"]
 
     given["solve_free"](
-        start, heat_pump_free.evaluated(start), _local_model(), 0.0, 0.5
+        start, heat_pump_free.evaluated(start), _local_model(start), 0.0, 0.5
     )
 
     prices = {
@@ -157,16 +157,11 @@ def test_a_site_machine_is_freed_on_the_case_its_network_was_designed_on(
     assert prices["MPS"] == pytest.approx(99.0)
 
 
-def _local_model():
-    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+def _local_model(point):
+    # The loop's one model since the user's 2026-12-18 one way to move.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
 
-    return LocalHeatPumpModel(
-        condensing_temperature=160.0,
-        evaporating_temperature=95.0,
-        work_per_heat=0.3,
-        d_condensing=0.002,
-        d_evaporating=-0.002,
-    )
+    return local_levels_model(point)
 
 
 def test_a_site_machine_is_freed_on_its_sites_process_levels(monkeypatch):
@@ -190,7 +185,7 @@ def test_a_site_machine_is_freed_on_its_sites_process_levels(monkeypatch):
     start = given["start"]
 
     given["solve_free"](
-        start, heat_pump_free.evaluated(start), _local_model(), 0.0, 0.5
+        start, heat_pump_free.evaluated(start), _local_model(start), 0.0, 0.5
     )
 
     processes = asked["site_processes"]

@@ -378,6 +378,15 @@ def _moved(
             return keys[0] if len(keys) == 1 else tuple(keys)
 
         condenser, evaporator = side("condenser"), side("evaporator")
+        # The network frees each level by its stream (user 2026-12-18), so
+        # it gets the model and the chain of the levels with streams.
+        with_streams = tuple(
+            tuple(
+                levels.get(key, 0)
+                for key in ((keys,) if isinstance(keys, str) else keys)
+            )
+            for keys in (condenser, evaporator)
+        )
         upper = 1.0 + size_range
         if record.load_fraction:
             # Never above the full load.
@@ -444,7 +453,11 @@ def _moved(
                             evaporator_upper,
                         ),
                     ),
-                    model=model,
+                    model=(
+                        tuple(one.levels(*with_streams) for one in models)
+                        if shared
+                        else model.levels(*with_streams)
+                    ),
                     electricity_price=record.electricity_cost / record.work,
                     capital_price=record.annual_capital_cost / record.condenser_duty,
                     air=air_box,
@@ -454,7 +467,7 @@ def _moved(
                     turndown=_turndown(points[0]) if shared else 0.0,
                     # No stage lifts less than HPR_MIN_STAGE_LIFT, or than
                     # it does now if already less (user, 2026-12-18).
-                    stage_slack=_stage_slack(points),
+                    stage_slack=_stage_slack(points, *with_streams),
                     site_processes=(
                         _site_processes(moved.case, multiplier, roles) if site else None
                     ),
@@ -739,13 +752,15 @@ def _turndown(point) -> float:
     return float(Configuration.from_options(point.options).hpr.turndown_duty)
 
 
-def _stage_slack(points) -> tuple[float, ...]:
-    """How far each stage of the machine's chain (its condensers, then its
-    evaporators, each hottest first) may close before it lifts less than
-    ``HPR_MIN_STAGE_LIFT`` (its points' options, else the default), in the
-    period where it has least; a stage already below it may not close."""
+def _stage_slack(points, condensers, evaporators) -> tuple[float, ...]:
+    """How far each stage of the machine's chain (its ``condensers`` and
+    then its ``evaporators`` levels, each hottest first) may close before
+    it lifts less than ``HPR_MIN_STAGE_LIFT`` (its points' options, else
+    the default), in the period where it has least; a stage already below
+    it may not close."""
     chains = [
-        [level.temperature for level in (*one.condensers, *one.evaporators)]
+        [one.condensers[k].temperature for k in condensers]
+        + [one.evaporators[k].temperature for k in evaporators]
         for one in points
     ]
     floors = [
