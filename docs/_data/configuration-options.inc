@@ -6,7 +6,7 @@ Problem
    :widths: 22, 8, 12, 8, 10, 40
 
    "``PROBLEM_TOP_ZONE_NAME``","string","``Site``","","","Name given to the top zone of the zone tree."
-   "``PROBLEM_TOP_ZONE_IDENTIFIER``","enum","``Site``","","Region, Community, Site, Process Zone, Utility Zone, Unit Operation","Zone type of the top zone: Region, Community, Site, Process Zone, Utility Zone or Unit Operation."
+   "``PROBLEM_TOP_ZONE_IDENTIFIER``","enum","``Site``","","Region, Community, Site, Process Zone, Utility Zone, Unit Operation","Zone type of the top zone: Region, Community, Site, Process Zone or Unit Operation. A Utility Zone is refused: pinch analysis does not apply to it."
    "``PROBLEM_PERIOD_IDS``","string_list","``[""0""]``","","","Identifiers of the operating periods, in order. Multiperiod values give one value per period."
    "``PROBLEM_PERIOD_WEIGHTS``","number_list","``[1.0]``","",">= 0","Weight of each operating period in multiperiod totals and costs. A single value weights every period equally."
 

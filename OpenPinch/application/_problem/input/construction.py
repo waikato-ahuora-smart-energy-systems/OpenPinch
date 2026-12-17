@@ -12,7 +12,7 @@ from ....contracts.units import (
     standardise_input_value,
 )
 from ....domain.configuration import tol
-from ....domain.enums import StreamType
+from ....domain.enums import StreamType, ZoneType
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ....domain.value import Value
@@ -48,6 +48,10 @@ def prepare_problem(
         top_zone_name=top_zone_name,
         top_zone_identifier=top_zone_identifier,
     )
+    # A PROBLEM_TOP_ZONE_IDENTIFIER option overrides the tree's root type, so
+    # the root is checked here as a given tree's is (review finding 32).
+    if config.problem.top_zone_identifier == ZoneType.U.value:
+        raise ValueError("Pinch analysis does not apply to Utility Zones.")
     zone_tree, streams, utilities, config = _canonicalization._validate_input_data(
         zone_tree=zone_tree,
         streams=streams,

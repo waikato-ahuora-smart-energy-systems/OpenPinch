@@ -184,6 +184,16 @@ def semantic_issues(
             )
         )
         issues.extend(
+            _validate_utility_direction(
+                utility_values,
+                utility_type=utility.type,
+                section="utilities",
+                record_index=index,
+                record_label=label,
+                period_ids=period_ids,
+            )
+        )
+        issues.extend(
             _nested_period_length_issues(
                 utility,
                 section="utilities",
@@ -1058,6 +1068,61 @@ def _validate_utility_record_states(
             period_ids=period_ids,
         )
     )
+    return issues
+
+
+def _validate_utility_direction(
+    values: dict[str, Value | None],
+    *,
+    utility_type: str,
+    section: str,
+    record_index: int,
+    record_label: Optional[str],
+    period_ids: Sequence[str] | None,
+) -> list[ValidationIssue]:
+    """Refuse a Hot utility that warms or a Cold utility that cools.
+
+    Preparation would turn its temperatures round, so it would serve the
+    other side of the problem, or nothing. A ``Both`` utility runs either
+    way and is not checked.
+    """
+    t_supply = values.get("t_supply")
+    t_target = values.get("t_target")
+    if t_supply is None or t_target is None:
+        return []
+    if utility_type == StreamType.Hot.value:
+        sign, runs = 1.0, "cools"
+    elif utility_type == StreamType.Cold.value:
+        sign, runs = -1.0, "warms"
+    else:
+        return []
+    supply_values, target_values = np.broadcast_arrays(
+        np.asarray(t_supply.period_values, dtype=float),
+        np.asarray(t_target.period_values, dtype=float),
+    )
+    issues: list[ValidationIssue] = []
+    for idx, (supply, target) in enumerate(zip(supply_values, target_values)):
+        if not (math.isfinite(supply) and math.isfinite(target)):
+            continue
+        if sign * (supply - target) >= -_TEMPERATURE_EQUAL_TOL:
+            continue
+        issues.append(
+            _build_issue(
+                severity="error",
+                section=section,
+                record_index=record_index,
+                record_label=record_label,
+                path_field="t_supply",
+                field="t_supply/t_target",
+                message=_with_period_suffix(
+                    f"A {utility_type} utility {runs} from t_supply to "
+                    "t_target (swap them, or change its type); this one "
+                    f"runs from {supply:g} to {target:g}.",
+                    idx,
+                    period_ids,
+                ),
+            )
+        )
     return issues
 
 

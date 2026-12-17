@@ -617,3 +617,36 @@ def test_a_profiled_cold_utility_credit_price_still_warns():
     ]
     issues = _price_issues("Cold", -50.0, segments=segments)
     assert "utilities[0].price" in issues
+
+
+def _direction_issues(utility_type: str, t_supply: float, t_target: float) -> list:
+    data = {
+        "streams": [
+            {
+                "zone": "Site",
+                "name": "H1",
+                "t_supply": 150.0,
+                "t_target": 60.0,
+                "heat_flow": 100.0,
+            }
+        ],
+        "utilities": [
+            {
+                "name": "CW",
+                "type": utility_type,
+                "t_supply": t_supply,
+                "t_target": t_target,
+                "price": 5.0,
+            }
+        ],
+    }
+    report = validation.build_validation_report(data)
+    return [issue for issue in report.issues if issue.path.endswith("t_supply")]
+
+
+def test_a_utility_whose_temperatures_run_against_its_type_is_refused():
+    """Cooling water 15 to 25 degC typed Hot would be turned round and serve
+    nothing; it is refused, naming the type and the way it runs."""
+    issues = _direction_issues("Hot", 15.0, 25.0)
+    assert [issue.severity for issue in issues] == ["error"]
+    assert "A Hot utility cools from t_supply to t_target" in issues[0].message

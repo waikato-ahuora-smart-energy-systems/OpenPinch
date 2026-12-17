@@ -24,6 +24,31 @@ Changed results
   pump, or that it does not apply to, still falls back to 0.1 K, with the
   warning.
 
+Inputs, turbines and the dashboard
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A ``Hot`` utility whose temperatures rise, or a ``Cold`` utility whose
+  temperatures fall, is refused with a message naming the type and the
+  temperatures. It used to be turned round silently: cooling water 15 to
+  25 degC typed ``Hot`` served nothing, and the cooling went to the default
+  cold utility at 100 $/MWh (6.8 $/h instead of 1.1). A ``Both`` utility
+  still runs either way.
+- ``PROBLEM_TOP_ZONE_IDENTIFIER="Utility Zone"`` is refused, as a zone tree
+  whose root is a Utility Zone already was. It used to be accepted, and the
+  root got no targets.
+- ``varbanov_small_turbine_cogeneration`` and
+  ``varbanov_large_turbine_cogeneration`` solve on a supercritical inlet
+  (``POWER_TURB_P_IN`` at or above 220.64 bar), where they raised a CoolProp
+  error. The first stage's saturation temperature drop starts at the
+  critical temperature, 373.946 degC, and a diagnostic says the work is an
+  extrapolation.
+- ``sun_smith_cogeneration`` warns when a back-pressure stage's wet exhaust
+  switches it to the condensing-turbine coefficients, naming the stage and
+  both efficiencies. The work steps there: on a 90 bar train extracting at
+  138 and 84 degC, 1,000 kW more hot water duty at 22 MW raised the work by
+  1,680 kW, with the last stage at an isentropic efficiency of 1.000
+  against 0.707. The numbers do not change.
+
 For contributors
 ~~~~~~~~~~~~~~~~
 

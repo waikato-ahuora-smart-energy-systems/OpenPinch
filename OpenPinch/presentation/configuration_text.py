@@ -24,8 +24,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "PROBLEM_TOP_ZONE_IDENTIFIER": FieldText(
         "Top zone type", None,
         (
-            "Zone type of the top zone: Region, Community, Site, Process Zone, Utility "
-            "Zone or Unit Operation."
+            "Zone type of the top zone: Region, Community, Site, Process Zone or "
+            "Unit Operation. A Utility Zone is refused: pinch analysis does not "
+            "apply to it."
         ),
     ),
     "PROBLEM_PERIOD_IDS": FieldText(
