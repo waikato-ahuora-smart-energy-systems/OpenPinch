@@ -1936,6 +1936,52 @@ def test_a_tied_pass_moves_a_level_with_no_stream_by_its_sides_shift(monkeypatch
     )
 
 
+def test_a_machine_with_a_level_with_no_stream_is_freed_tied(monkeypatch):
+    # Each level free needs one stream per level; a machine with a level
+    # that has no stream moves its sides tied, and says so when asked.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    start = start.model_copy(
+        update={
+            "condensers": (
+                *start.condensers,
+                HeatPumpDesignLevel(temperature=110.0, duty=0.0),
+            )
+        }
+    )
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    settings = []
+
+    def outer_loop(point, incumbent, **kwargs):
+        settings.append(kwargs["settings"])
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    with pytest.warns(UserWarning, match="one stream per level"):
+        heat_pump_free.free_heat_pump(
+            run,
+            SimpleNamespace(result=None),
+            arguments={
+                "options": {
+                    "HENS_HEAT_PUMP_FREE": True,
+                    "HENS_HEAT_PUMP_LEVELS": "each",
+                }
+            },
+        )
+
+    assert [one.levels for one in settings] == ["tied"]
+
+
 def test_with_each_level_free_the_evaporators_box_covers_every_levels_slope(
     monkeypatch,
 ):

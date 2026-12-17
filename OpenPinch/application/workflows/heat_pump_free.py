@@ -281,6 +281,15 @@ def _moved(
         if len(run.case.period_ids) > 1
         else design_point(run.target)
     )
+    if settings.levels == "each" and not _one_stream_per_level(run, start):
+        # A level with no duty has no stream, and the network model frees
+        # each level by its stream (W12 row 12.8).
+        settings = replace(settings, levels="tied")
+        _say(
+            arguments,
+            f"moves machine {run.record.machine}'s levels tied: freeing each "
+            "level needs one stream per level.",
+        )
 
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = run_at_point(run, start, point, performance)
@@ -602,6 +611,27 @@ def _point_json(point) -> dict:
     if isinstance(point, tuple):
         return {"periods": [one.model_dump(mode="json") for one in point]}
     return point.model_dump(mode="json")
+
+
+def _one_stream_per_level(run, start) -> bool:
+    """Whether ``run``'s case gives the machine one stream for each level
+    of each side of ``start`` (a design point, or one per period)."""
+    machines = heat_pump_stream_machines(run.case)
+    roles = heat_pump_stream_roles(run.case)
+    levels = heat_pump_stream_levels(run.case)
+    point = start[0] if isinstance(start, tuple) else start
+    return all(
+        sorted(
+            levels.get(key, 0)
+            for key, of_role in roles.items()
+            if of_role == role and machines.get(key) == run.record.machine
+        )
+        == list(range(len(side)))
+        for role, side in (
+            ("condenser", point.condensers),
+            ("evaporator", point.evaporators),
+        )
+    )
 
 
 def _spread(model, temperature_range: float) -> float:
