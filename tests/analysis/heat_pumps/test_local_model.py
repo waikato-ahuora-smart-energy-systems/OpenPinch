@@ -113,6 +113,55 @@ def test_a_water_machines_model_holds_over_the_default_range():
     assert max(errors) < 0.005
 
 
+def _cascade_three_by_two():
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    return HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=140.0, duty=60.0),
+            HeatPumpDesignLevel(temperature=120.0, duty=40.0),
+        ),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=90.0, duty=90.0),
+            HeatPumpDesignLevel(temperature=70.0, duty=60.0),
+        ),
+    )
+
+
+def test_each_condenser_levels_marginal_work_is_the_analytic_one():
+    # W12 row 12.6. A cascade Carnot machine runs between the entropic means
+    # of its condensers' duties and its evaporators' caps, so its work is
+    # Q f(T_h), f(T) = (T - T_l) / (T - (1 - eta) T_l), and a condenser
+    # level's marginal work per unit heat is f + f'(T_h) T_h (1 - T_h / T_i),
+    # in kelvin.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _cascade_three_by_two()
+    eta = 0.5
+    T = [level.temperature + 273.15 for level in point.condensers]
+    Q = [level.duty for level in point.condensers]
+    T_h = sum(Q) / sum(q / t for q, t in zip(Q, T, strict=True))
+    caps = [level.duty for level in point.evaporators]
+    T_l = sum(caps) / sum(
+        q / (level.temperature + 273.15)
+        for q, level in zip(caps, point.evaporators, strict=True)
+    )
+    D = T_h - (1.0 - eta) * T_l
+    f = (T_h - T_l) / D
+    slope = eta * T_l / D**2
+
+    model = local_levels_model(point)
+
+    assert model.work_per_heat == pytest.approx(
+        tuple(f + slope * T_h * (1.0 - T_h / t) for t in T), rel=1e-4
+    )
+
+
 def test_each_difference_moves_every_level_of_its_side():
     # W12 row 12.4: a side of several levels moves as one, as its streams
     # do in the network model. Each evaporator's cap rises in its share of

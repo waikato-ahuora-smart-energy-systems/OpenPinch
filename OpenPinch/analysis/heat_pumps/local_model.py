@@ -30,6 +30,10 @@ the model is off the cycle's work per unit heat by at most 0.27 % over
 FINITE_DIFFERENCE_STEP = 0.5
 """The temperature step of the central differences (K)."""
 
+DUTY_STEP = 1e-4
+"""The relative duty step of the forward differences in a condenser
+level's duty."""
+
 
 class LocalHeatPumpModel(BaseModel):
     """Work per unit of condenser heat about one machine's design point:
@@ -82,6 +86,42 @@ def local_model(
         work_per_heat=per_heat(0.0, 0.0),
         d_condensing=(per_heat(step, 0.0) - per_heat(-step, 0.0)) / (2.0 * step),
         d_evaporating=(per_heat(0.0, step) - per_heat(0.0, -step)) / (2.0 * step),
+    )
+
+
+class LocalLevelsModel(BaseModel):
+    """A machine's work about its design point with each level free (W12
+    row 12.6)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    work_per_heat: tuple[float, ...]
+
+
+def local_levels_model(
+    point: HeatPumpDesignPoint,
+    evaluator: HeatPumpEvaluator = evaluate_design_point,
+) -> LocalLevelsModel:
+    """The local model of a machine about ``point`` with each level free.
+
+    Each condenser level's work per unit heat is a forward difference of
+    the work in that level's duty, a step of ``DUTY_STEP`` of it."""
+    base = _moved(point, 0.0, 0.0)
+    work = evaluator(base).work
+
+    def raised(i: int) -> HeatPumpDesignPoint:
+        condensers = list(base.condensers)
+        level = condensers[i]
+        condensers[i] = level.model_copy(
+            update={"duty": level.duty * (1.0 + DUTY_STEP)}
+        )
+        return base.model_copy(update={"condensers": tuple(condensers)})
+
+    return LocalLevelsModel(
+        work_per_heat=tuple(
+            (evaluator(raised(i)).work - work) / (level.duty * DUTY_STEP)
+            for i, level in enumerate(base.condensers)
+        )
     )
 
 
