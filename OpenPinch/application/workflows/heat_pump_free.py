@@ -396,12 +396,20 @@ def _moved(
             return None
         if solved is None:
             return None
+
+        # Each level its own move with each level free (W12 row 12.8);
+        # tied, every level of a side its first stream's.
+        def moves(keys, first, n):
+            if settings.levels == "each" and not isinstance(keys, str):
+                return [solved[key][n] for key in keys]
+            return [solved[first][n]] * (1 if isinstance(keys, str) else len(keys))
+
         moved_points = tuple(
             _solved_point(
                 one,
                 performances[n],
-                solved[first_condenser][n],
-                solved[first_evaporator][n],
+                moves(condenser, first_condenser, n),
+                moves(evaporator, first_evaporator, n),
                 solved[air][n] if air_box is not None else None,
             )
             for n, one in enumerate(points)
@@ -614,42 +622,49 @@ def _turndown(point) -> float:
     return float(Configuration.from_options(point.options).hpr.turndown_duty)
 
 
-def _solved_point(point, performance, condenser, evaporator, air):
-    """``point`` moved by one period's solved ``(shift, scale)`` of its
-    condensers and evaporators, and its air's (``None`` for a machine on
-    no air): every level of a side by its side's (W12 row 12.4). The scales
-    apply to the case at ``point``, whose streams carry ``performance``'s
-    duties."""
-    shift_c, scale_c = condenser
-    shift_e, _scale_e = evaporator
-    duty = _duty(performance.condensers) * scale_c
-    drawn = _duty(performance.evaporators)
+def _solved_point(point, performance, condensers, evaporators, air):
+    """``point`` moved by one period's solved ``(shift, scale)`` of each of
+    its condensers and evaporators, and its air's (``None`` for a machine
+    on no air). Tied sides give every level its side's move (W12 row 12.4);
+    with each level free, each its own (row 12.8). The scales apply to the
+    case at ``point``, whose streams carry ``performance``'s duties."""
+    delivered = tuple(
+        level.duty * scale
+        for level, (_shift, scale) in zip(
+            performance.condensers, condensers, strict=True
+        )
+    )
+    duty = sum(delivered)
+    # The evaporators may draw up to the condensers' duty, in the split
+    # the network solved them to: the cycle sets what they draw. One
+    # evaporator takes the condensers' duty itself, as before.
+    drew = tuple(
+        level.duty * scale
+        for level, (_shift, scale) in zip(
+            performance.evaporators, evaporators, strict=True
+        )
+    )
+    drawn = sum(drew)
     return point.model_copy(
         update={
             "air_duty": point.air_duty * air[1] if air is not None else point.air_duty,
             "condensers": tuple(
-                HeatPumpDesignLevel(
-                    temperature=level.temperature + shift_c,
-                    duty=delivered.duty * scale_c,
-                )
-                for level, delivered in zip(
-                    point.condensers, performance.condensers, strict=True
+                HeatPumpDesignLevel(temperature=level.temperature + shift, duty=one)
+                for level, (shift, _scale), one in zip(
+                    point.condensers, condensers, delivered, strict=True
                 )
             ),
-            # The evaporators may draw up to the condensers' duty, in the
-            # split the cycle drew: the cycle sets what they draw. One
-            # evaporator takes the condensers' duty itself, as before.
             "evaporators": tuple(
                 HeatPumpDesignLevel(
-                    temperature=level.temperature + shift_e,
+                    temperature=level.temperature + shift,
                     duty=(
-                        drew.duty * duty / drawn
+                        one * duty / drawn
                         if len(point.evaporators) > 1 and drawn > 0.0
                         else duty
                     ),
                 )
-                for level, drew in zip(
-                    point.evaporators, performance.evaporators, strict=True
+                for level, (shift, _scale), one in zip(
+                    point.evaporators, evaporators, drew, strict=True
                 )
             ),
         }

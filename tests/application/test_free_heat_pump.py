@@ -1920,3 +1920,73 @@ def test_with_each_level_free_the_evaporators_box_covers_every_levels_slope(
     spread = slopes * 10.0 / (1.0 - max(model.work_per_heat))
     # The run's machine is at half load, so its size may grow 50 %.
     assert boxes == [pytest.approx((0.5 * (1.0 - spread), 1.5 * (1.0 + spread)))]
+
+
+def test_with_each_level_free_a_pass_moves_each_level_by_its_own(monkeypatch):
+    # W12 row 12.8: the solve moved each level on its own; the point it
+    # reaches has each level at its own shift, each condenser at its own
+    # scale, and the evaporators free to draw up to the condensers' heat in
+    # the split the network solved them to.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    moves = {
+        "Plant.HP_H1": (2.0, 1.1),
+        "Plant.HP_H2": (-1.0, 0.9),
+        "Plant.HP_C1": (1.0, 1.2),
+        "Plant.HP_C2": (-2.0, 0.8),
+    }
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        return {key: (moves[key],) for key in (*condenser[0], *evaporator[0])}
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    model = local_levels_model(start)
+    reached = []
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        reached.append(solve_free(point, evaluate(point), model, 10.0, 0.5))
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={
+            "options": {"HENS_HEAT_PUMP_FREE": True, "HENS_HEAT_PUMP_LEVELS": "each"}
+        },
+    )
+
+    (point,) = reached
+    performance = evaluate_design_point(start)
+    assert [level.temperature for level in point.condensers] == pytest.approx(
+        [162.0, 129.0]
+    )
+    assert [level.temperature for level in point.evaporators] == pytest.approx(
+        [96.0, 58.0]
+    )
+    assert [level.duty for level in point.condensers] == pytest.approx(
+        [
+            level.duty * scale
+            for level, scale in zip(performance.condensers, (1.1, 0.9), strict=True)
+        ]
+    )
+    solved = [
+        level.duty * scale
+        for level, scale in zip(performance.evaporators, (1.2, 0.8), strict=True)
+    ]
+    heat = sum(level.duty for level in point.condensers)
+    assert [level.duty for level in point.evaporators] == pytest.approx(
+        [duty * heat / sum(solved) for duty in solved]
+    )
