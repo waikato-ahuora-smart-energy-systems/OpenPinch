@@ -411,3 +411,41 @@ def test_a_pass_that_moves_duty_between_levels_is_a_move():
 
     assert outcome.point == moved
     assert outcome.network == "moved"
+
+
+def test_a_dearer_pass_that_moves_one_level_halves_the_range():
+    # W12 row 12.8: with each level free the network moves the lower
+    # condenser 3 K and nothing else; that costs more on the actual cycle,
+    # so the next pass starts from the old point with half the range.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+
+    start = _two_by_one()
+    upper, lower = start.condensers
+    moved = start.model_copy(
+        update={
+            "condensers": (
+                upper,
+                HeatPumpDesignLevel(
+                    temperature=lower.temperature - 3.0, duty=lower.duty
+                ),
+            )
+        }
+    )
+    asked = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        asked.append((point, temperature_range))
+        return moved
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate_design_point,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: FixedSolve(network="dearer", cost=110.0),
+        settings=OuterLoopSettings(levels="each", passes=2),
+    )
+
+    assert asked == [(start, 10.0), (start, 5.0)]
+    assert outcome.point == start
+    assert outcome.network == "today"

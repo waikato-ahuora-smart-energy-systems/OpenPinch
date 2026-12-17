@@ -45,6 +45,13 @@ New features
 - ``evaluate_design_point`` evaluates a Carnot machine of several levels:
   each condenser at its duty, the evaporators drawing in the split their
   caps give.
+- New ``HENS_HEAT_PUMP_LEVELS`` sets how the free heat pump moves a machine
+  of several levels: ``"tied"`` (the default) moves each side's levels
+  together, as above; ``"each"`` moves every level's temperature and each
+  condenser level's duty on its own, no level more than half its gap to a
+  neighbour, with each evaporator drawing what the local model gives it.
+  The loop settles only when every level and every condenser duty is
+  within its tolerance.
 
 For contributors
 ~~~~~~~~~~~~~~~~
@@ -62,8 +69,8 @@ For contributors
   temperature and linear in each condenser level's duty, from 14 cycle
   evaluations for a 3x2 machine. It is exact at its point and closes the
   machine's balance at any move; on a cascade Carnot 3x2 its shared slopes
-  cost at most 0.67 % over +-10 K and +-25 % per level. Nothing uses it
-  yet: freeing each level follows in the same release.
+  cost at most 0.67 % over +-10 K and +-25 % per level. The free heat
+  pump uses it under ``HENS_HEAT_PUMP_LEVELS = "each"``.
 
 0.12.0 (2026-12-16)
 -------------------
