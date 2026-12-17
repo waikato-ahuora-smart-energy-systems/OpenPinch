@@ -24,8 +24,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "PROBLEM_TOP_ZONE_IDENTIFIER": FieldText(
         "Top zone type", None,
         (
-            "Zone type of the top zone: Region, Community, Site, Process Zone, Utility "
-            "Zone or Unit Operation."
+            "Zone type of the top zone: Region, Community, Site, Process Zone or "
+            "Unit Operation. A Utility Zone is refused: pinch analysis does not "
+            "apply to it."
         ),
     ),
     "PROBLEM_PERIOD_IDS": FieldText(
@@ -152,7 +153,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Phase change temperature span", "delta_degC",
         (
             "Smallest temperature span of a stream. Narrower streams, such as phase "
-            "changes, are widened to it with the same duty."
+            "changes, are widened to it with the same duty. A process stream at one "
+            "temperature is widened the way its h_supply and h_target run."
         ),
     ),
     "THERMAL_HTC": FieldText(

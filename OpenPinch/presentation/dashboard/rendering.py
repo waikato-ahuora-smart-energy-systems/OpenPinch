@@ -76,9 +76,16 @@ def render_streamlit_dashboard(
     page_title: str | None = None,
     value_rounding: int = 2,
     key: str | None = None,
+    periods: Mapping[str, tuple[Zone, Mapping[str, Mapping[str, object]]]]
+    | None = None,
 ) -> None:
     """Render a basic Streamlit dashboard for ``zone``; ``key`` tells apart
-    two on one page whose zones share an address."""
+    two on one page whose zones share an address.
+
+    ``periods`` maps each period id to its solved zone and graph data, as an
+    all-periods run leaves them: the sidebar then chooses the period, whose
+    zone and graphs stand in for ``zone`` and ``graph_data``.
+    """
     st = _require_streamlit()
 
     st.set_page_config(
@@ -104,6 +111,17 @@ def render_streamlit_dashboard(
         """,
         unsafe_allow_html=True,
     )
+
+    if periods:
+        period_ids = list(periods)
+        period_key = zone.address if key is None else f"{key}:{zone.address}"
+        selected_period = st.sidebar.selectbox(
+            "Select period",
+            period_ids,
+            index=0,
+            key=f"period_select_{period_key}",
+        )
+        zone, graph_data = periods[selected_period]
 
     targets = _collect_targets(zone)
     if not targets:

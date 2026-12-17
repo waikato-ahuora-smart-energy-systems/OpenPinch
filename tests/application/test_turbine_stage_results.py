@@ -9,11 +9,15 @@ from OpenPinch.contracts.turbine import TurbineSolveResult
 
 
 def _level(name, kind, temperature):
+    # A cold utility warms from its supply, so its 0.5 K span runs up to
+    # ``temperature``.
+    low, high = temperature - 0.5, temperature
+    supply, target = (high, low) if kind == "Hot" else (low, high)
     return {
         "name": name,
         "type": kind,
-        "t_supply": {"value": temperature, "unit": "degC"},
-        "t_target": {"value": temperature - 0.5, "unit": "degC"},
+        "t_supply": {"value": supply, "unit": "degC"},
+        "t_target": {"value": target, "unit": "degC"},
         "dt_cont": {"value": 1, "unit": "degC"},
         "price": {"value": 10, "unit": "$/MWh"},
         "htc": {"value": 1, "unit": "kW/m^2/degC"},

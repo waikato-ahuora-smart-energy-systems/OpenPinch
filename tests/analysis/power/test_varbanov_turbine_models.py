@@ -149,3 +149,34 @@ def test_out_of_range_message_does_not_promise_the_other_model_fits(model, work,
 
     assert other in message
     assert "may also be out of range" in message
+
+
+def test_a_supercritical_inlet_takes_the_critical_temperature():
+    """Above 220.64 bar there is no saturation temperature at the inlet; the
+    first stage's saturation drop starts at the critical temperature, so the
+    models solve where they raised a CoolProp error (review finding 14)."""
+    p_in, p_out = 250.0, 10.0
+    work = turbine_mod._work_THM(p_in, 3500.0, p_out, 0.0, 1.0, 800.0, 1.0, "<2MW")
+
+    c0, c1, c2, c3 = (0, 0.00108, 1.097, 0.00172)
+    dt_sat = turbine_mod._T_CRITICAL - Tsat_p(p_out)
+    expected = (800.0 - (c0 + c1 * dt_sat) * 1000) / (c2 + c3 * dt_sat)
+    assert work == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("model", [SMALL, LARGE])
+def test_a_supercritical_solve_says_its_work_is_an_extrapolation(model):
+    _, details = MultiStageSteamTurbine().solve(
+        [250.0, 180.0],
+        [500.0, 300.0],
+        mode="above_pinch",
+        T_in=600.0,
+        P_in=250.0,
+        model=model,
+    )
+
+    messages = [m for m in details["diagnostics"] if "critical" in m]
+    assert len(messages) == 1
+    message = messages[0]
+    assert "250 bar" in message
+    assert "373.946 degC" in message

@@ -563,8 +563,11 @@ def test_semantic_issues_report_declared_non_numeric_period_ids():
         issue.message for issue in semantics.semantic_issues(problem, context={})
     ]
 
-    assert (
-        "Supply and target temperatures must differ for period_id 'summer'." in messages
+    assert any(
+        message.startswith(
+            "Supply and target temperatures must differ for period_id 'summer'."
+        )
+        for message in messages
     )
     assert "Value must be non-negative for period_id 'shutdown'." in messages
     assert not any("period_id '1'" in message for message in messages)
@@ -617,3 +620,85 @@ def test_a_profiled_cold_utility_credit_price_still_warns():
     ]
     issues = _price_issues("Cold", -50.0, segments=segments)
     assert "utilities[0].price" in issues
+
+
+def _isothermal_errors(**stream) -> list:
+    data = {
+        "streams": [
+            {
+                "zone": "P",
+                "name": "Steam cond",
+                "t_supply": 120.0,
+                "t_target": 120.0,
+                "heat_flow": 1000.0,
+                **stream,
+            },
+            {
+                "zone": "P",
+                "name": "C",
+                "t_supply": 20.0,
+                "t_target": 90.0,
+                "heat_flow": 700.0,
+            },
+        ],
+        "utilities": [],
+    }
+    report = validation.build_validation_report(data)
+    return [issue for issue in report.issues if issue.severity == "error"]
+
+
+def test_a_stream_at_one_temperature_whose_enthalpy_falls_is_accepted():
+    """A condenser at 120 degC was refused (review finding 12); its falling
+    enthalpy says it gives heat, so it is a hot stream."""
+    assert _isothermal_errors(h_supply=2706.0, h_target=503.8) == []
+
+
+def test_a_stream_at_one_temperature_without_enthalpies_says_how_to_give_one():
+    """Nothing else says whether it condenses or boils, so it is still
+    refused, but the message says what would be accepted."""
+    [issue] = _isothermal_errors()
+    assert "h_supply and h_target" in issue.message
+
+
+def _direction_issues(utility_type: str, t_supply: float, t_target: float) -> list:
+    data = {
+        "streams": [
+            {
+                "zone": "Site",
+                "name": "H1",
+                "t_supply": 150.0,
+                "t_target": 60.0,
+                "heat_flow": 100.0,
+            }
+        ],
+        "utilities": [
+            {
+                "name": "CW",
+                "type": utility_type,
+                "t_supply": t_supply,
+                "t_target": t_target,
+                "price": 5.0,
+            }
+        ],
+    }
+    report = validation.build_validation_report(data)
+    return [issue for issue in report.issues if issue.path.endswith("t_supply")]
+
+
+def test_a_utility_whose_temperatures_run_against_its_type_is_refused():
+    """Cooling water 15 to 25 degC typed Hot would be turned round and serve
+    nothing; it is refused, naming the type and the way it runs."""
+    issues = _direction_issues("Hot", 15.0, 25.0)
+    assert [issue.severity for issue in issues] == ["error"]
+    assert "A Hot utility cools from t_supply to t_target" in issues[0].message
+
+
+def test_the_direction_check_leaves_unequal_period_lengths_to_their_own_issue():
+    """Two supply temperatures against three targets cannot be compared; the
+    report says so rather than raising (review of #809)."""
+    issues = _direction_issues(
+        "Hot",
+        {"values": [15.0, 15.0], "unit": "degC"},
+        {"values": [25.0, 25.0, 25.0], "unit": "degC"},
+    )
+    assert not any("utility cools" in issue.message for issue in issues)

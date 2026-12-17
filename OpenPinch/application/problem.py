@@ -807,19 +807,42 @@ class PinchProblem:
 
         ``key`` tells apart two dashboards on one page whose zones share an
         address; widget keys otherwise come from the zone's address alone.
+
+        After only an all-periods run (``target.all_periods``), with no
+        ``zone`` given, the dashboard shows each period's targets, the
+        period chosen in the sidebar (review finding 33).
         """
-        if self._results is None:
+        only_all_periods = self._results is None and bool(self._period_results)
+        if self._results is None and not (only_all_periods and zone is None):
             raise RuntimeError(
                 "No target analysis is available. Run a problem.target.<method>() "
                 "workflow before rendering the dashboard."
             )
+        from ..presentation.dashboard.rendering import render_streamlit_dashboard
+
+        if only_all_periods:
+            periods = {
+                period_id: (
+                    self._period_result_states[period_id].root,
+                    build_graph_data(results),
+                )
+                for period_id, results in self._period_results.items()
+            }
+            first_zone, first_graph_data = next(iter(periods.values()))
+            render_streamlit_dashboard(
+                first_zone,
+                graph_data=first_graph_data,
+                page_title=page_title,
+                value_rounding=value_rounding,
+                key=key,
+                periods=periods,
+            )
+            return
         active_zone = zone or self._master_zone
 
         dashboard_graph_data = graph_data
-        if dashboard_graph_data is None and self._results is not None:
+        if dashboard_graph_data is None:
             dashboard_graph_data = build_graph_data(self._results)
-
-        from ..presentation.dashboard.rendering import render_streamlit_dashboard
 
         render_streamlit_dashboard(
             active_zone,
