@@ -28,6 +28,7 @@ from ...analysis.heat_pumps.design_point import (
     evaluate_design_point,
     period_points,
 )
+from ...analysis.heat_pumps.local_model import LocalLevelsModel
 from ...analysis.heat_pumps.outer_loop import (
     FixedSolve,
     OuterLoopOutcome,
@@ -271,6 +272,7 @@ def _moved(
         passes=int(hens.heat_pump_passes),
         tolerance_temperature=float(hens.heat_pump_tolerance_temperature),
         tolerance_size=float(hens.heat_pump_tolerance_size),
+        levels=str(hens.heat_pump_levels),
     )
     # A machine shared over periods starts at its target's point in each
     # (plan row 6.8, per-period temperatures).
@@ -325,12 +327,7 @@ def _moved(
             upper = max(upper, 1.0 - size_range)
         # The evaporator follows the condenser less the work, whose share
         # of the heat moves with the temperatures as the local model says.
-        spread = max(
-            (abs(one.d_condensing) + abs(one.d_evaporating))
-            * temperature_range
-            / (1.0 - one.work_per_heat)
-            for one in models
-        )
+        spread = max(_spread(one, temperature_range) for one in models)
         evaporator_upper = upper * (1.0 + spread)
         # The air the evaporator draws on, at ambient temperature: free to
         # give it anything up to all its heat at the most it may draw.
@@ -594,6 +591,21 @@ def _point_json(point) -> dict:
     if isinstance(point, tuple):
         return {"periods": [one.model_dump(mode="json") for one in point]}
     return point.model_dump(mode="json")
+
+
+def _spread(model, temperature_range: float) -> float:
+    """How far the evaporators' share of the heat may move when the
+    temperatures move ``temperature_range``: the work's slopes over the
+    heat the evaporators carry. With each level free (W12 row 12.8), every
+    level's slope and the largest work per unit heat."""
+    if isinstance(model, LocalLevelsModel):
+        slopes = sum(map(abs, (*model.d_condensing, *model.d_evaporating)))
+        return slopes * temperature_range / (1.0 - max(model.work_per_heat))
+    return (
+        (abs(model.d_condensing) + abs(model.d_evaporating))
+        * temperature_range
+        / (1.0 - model.work_per_heat)
+    )
 
 
 def _turndown(point) -> float:

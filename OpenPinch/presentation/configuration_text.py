@@ -554,6 +554,15 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "its temperature tolerance."
         ),
     ),
+    "HENS_HEAT_PUMP_LEVELS": FieldText(
+        "Free heat pump levels", None,
+        (
+            "How the free heat pump moves a machine of several levels: tied "
+            "moves each side's levels together, keeping their gaps and duty "
+            "split; each moves every level and each condenser level's duty "
+            "on its own, no level more than half its gap to a neighbour."
+        ),
+    ),
     "HENS_SITE_LEVELS": FieldText(
         "Total site utility levels", None,
         (
