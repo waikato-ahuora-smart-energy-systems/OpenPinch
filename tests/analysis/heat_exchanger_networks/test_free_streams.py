@@ -214,6 +214,23 @@ def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
         )
 
 
+def test_a_scaled_stream_a_staged_utility_may_meet_is_not_free_yet():
+    # W12 row 12.10: a staged unit's duty is the stream's given flowrate
+    # times its temperature change, so it cannot follow a scaled stream.
+    source = _one_condenser_case()
+    (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
+    utility["t_supply"] = _degc(170.0)
+    utility["t_target"] = _degc(169.0)
+
+    with pytest.raises(ValueError, match="Plant.C may meet a utility between stages"):
+        _model(
+            {"Plant.C": FreeStream(scale=(0.5, 2.0))},
+            source=source,
+            stages=2,
+            staged_utilities=True,
+        )
+
+
 def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
     # A match with a segmented stream is sliced on both streams' given
     # profiles, which a moved stream leaves (Codex review of #717).

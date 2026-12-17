@@ -88,16 +88,20 @@ def refuse_unsupported(owner) -> None:
         )
     # A staged unit between stages is offered on the stream's supply side,
     # so it can reach a stream no stream-end unit can (Codex review of #717).
+    # Its duty is the stream's given flowrate times its temperature change,
+    # so it follows neither a shift nor a scale (W12 row 12.10).
     staged_coolers = _staged._allowed(owner, "cold")
     staged_heaters = _staged._allowed(owner, "hot")
-    meets = [
-        names["hot", i]
-        for i in owner.free_hot
-        if any(owner.z_cu_feasible[i]) or _any_flag(staged_coolers[i])
-    ] + [
-        names["cold", j]
-        for j in owner.free_cold
-        if any(owner.z_hu_feasible[j]) or _any_flag(staged_heaters[j])
+    staged = [
+        names["hot", i] for i in owner.free_hot if _any_flag(staged_coolers[i])
+    ] + [names["cold", j] for j in owner.free_cold if _any_flag(staged_heaters[j])]
+    if staged:
+        raise ValueError(
+            f"Free stream {staged[0]} may meet a utility between stages; a "
+            "staged heater or cooler holds the stream's fixed flowrate."
+        )
+    meets = [names["hot", i] for i in owner.free_hot if any(owner.z_cu_feasible[i])] + [
+        names["cold", j] for j in owner.free_cold if any(owner.z_hu_feasible[j])
     ]
     if meets:
         raise ValueError(
