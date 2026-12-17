@@ -94,8 +94,14 @@ def refuse_unsupported(owner) -> None:
     staged_coolers = _staged._allowed(owner, "cold")
     staged_heaters = _staged._allowed(owner, "hot")
     staged = [
-        names["hot", i] for i in owner.free_hot if _any_flag(staged_coolers[i])
-    ] + [names["cold", j] for j in owner.free_cold if _any_flag(staged_heaters[j])]
+        names["hot", i]
+        for i, box in owner.free_hot.items()
+        if box.shift != 0.0 and _any_flag(staged_coolers[i])
+    ] + [
+        names["cold", j]
+        for j, box in owner.free_cold.items()
+        if box.shift != 0.0 and _any_flag(staged_heaters[j])
+    ]
     if staged:
         raise ValueError(
             f"Free stream {staged[0]} may meet a utility between stages; a "

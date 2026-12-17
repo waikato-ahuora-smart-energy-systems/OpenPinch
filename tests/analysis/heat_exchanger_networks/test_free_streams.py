@@ -214,21 +214,26 @@ def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
         )
 
 
-def test_a_scaled_stream_a_staged_utility_may_meet_is_not_free_yet():
-    # W12 row 12.10: a staged unit's duty is the stream's given flowrate
-    # times its temperature change, so it cannot follow a scaled stream.
+def test_a_scaled_streams_staged_heater_may_carry_its_largest_duty():
+    # W12 row 12.11: a stream that scales but does not shift may meet a
+    # staged utility, as a site's utility heat pump streams do; the staged
+    # heater's duty is bounded by the stream's largest duty over its box,
+    # twice the given 1000 kW.
     source = _one_condenser_case()
     (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
     utility["t_supply"] = _degc(170.0)
     utility["t_target"] = _degc(169.0)
 
-    with pytest.raises(ValueError, match="Plant.C may meet a utility between stages"):
-        _model(
-            {"Plant.C": FreeStream(scale=(0.5, 2.0))},
-            source=source,
-            stages=2,
-            staged_utilities=True,
-        )
+    model = _model(
+        {"Plant.C": FreeStream(scale=(0.5, 2.0))},
+        source=source,
+        stages=2,
+        staged_utilities=True,
+    )
+
+    cold = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.C"]
+    heater = model.Q_hs_by_period[0][cold][0][1]
+    assert heater.ub == pytest.approx(2000.0, rel=1e-9)
 
 
 def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
