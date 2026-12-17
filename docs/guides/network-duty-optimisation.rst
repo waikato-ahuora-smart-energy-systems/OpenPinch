@@ -24,10 +24,17 @@ OpenPinch allocate the duties. List recovery matches as
 ``(hot_stream, cold_stream, stage)`` with one-based stages, heaters by cold
 stream and coolers by hot stream. A ``HeatExchangerNetwork``, such as a
 previous design's ``selected_network``, is accepted in place of the mapping.
-The example uses the four-stream ``problem`` loaded under Ranked Synthesis.
+The example uses the four-stream case of
+:doc:`heat-exchanger-network-synthesis`.
 
 .. code-block:: python
 
+   from OpenPinch import PinchProblem
+
+   problem = PinchProblem(
+       "Four-stream-Yee-and-Grossmann-1990-1.json",
+       project_name="Four Stream",
+   )
    structure = {
        "recovery": [
            ("Raw Milk", "Milk Concentrate", 1),
