@@ -122,7 +122,13 @@ def freeable(run: HeatPumpDesignCase) -> bool:
             _duty(one.condensers) > 0.0 and _takes_levels(one) for one in points
         ):
             return False
-    return point.duty == "heat_pump" and _takes_levels(point)
+    return _takes_levels(point)
+
+
+def _air_role(point) -> str:
+    """The role of the machine's air: the source a heat pump's evaporators
+    draw on, or the sink a refrigerator's condensers reject to."""
+    return "ambient_sink" if point.duty == "refrigeration" else "ambient_source"
 
 
 def _takes_levels(point) -> bool:
@@ -535,10 +541,11 @@ def run_at_point(
         ),
     }
     if any(one.air_duty > 0.0 for one in starts):
-        # The air the evaporator draws on stays at ambient temperature and
-        # carries the cycle's air duty, held as the case holds the rest of
-        # the machine.
-        moves["ambient_source"] = (
+        # The air a heat pump's evaporator draws on, or a refrigerator's
+        # condenser rejects to, stays at ambient temperature and carries
+        # the cycle's air duty, held as the case holds the rest of the
+        # machine.
+        moves[_air_role(starts[0])] = (
             [[0.0] * len(starts)],
             [
                 [

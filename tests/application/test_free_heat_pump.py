@@ -1137,6 +1137,42 @@ def test_a_shared_machine_running_in_every_period_can_be_freed():
     assert freeable(_shared_run())
 
 
+def test_a_refrigerator_can_be_freed():
+    # W12's refrigerator rows: the evaluator holds a refrigerator's
+    # evaporators at their duties, its condensers following, so the loop
+    # frees one as it frees a heat pump.
+    from OpenPinch.application.workflows.heat_pump_free import freeable
+    from tests.application.test_refrigeration_stream_case import (
+        _refrigerator_design_case,
+    )
+
+    assert freeable(_refrigerator_design_case())
+
+
+def test_the_air_a_refrigerator_rejects_to_moves_to_the_cycles_air_duty():
+    # The air is on the condensers' side of a refrigerator, a heat sink at
+    # ambient: at a new point it carries the air duty the cycle rejects
+    # there, its temperatures where they were.
+    from tests.application.test_refrigeration_stream_case import (
+        _refrigerator_design_case,
+    )
+
+    run = _refrigerator_design_case()
+    start = design_point(run.target)
+    assert start.air_duty > 0.0
+    point = start.model_copy(update={"air_duty": 0.8 * start.air_duty})
+    performance = evaluate_design_point(point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    before, after = _marked(run.case), _marked(moved.case)
+    assert after["ambient_sink"]["heat_flow"]["value"] == pytest.approx(
+        0.8 * start.air_duty, rel=1e-9
+    )
+    for end in ("t_supply", "t_target"):
+        assert after["ambient_sink"][end] == before["ambient_sink"][end]
+
+
 def test_a_shared_machine_off_in_a_period_is_not_freed(monkeypatch):
     # A period with no heat pump load is left out of the shared solve, so
     # its target holds a point for fewer periods than the case has: that
