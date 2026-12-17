@@ -15,7 +15,7 @@ from functools import partial
 from ....contracts.synthesis.task import HeatExchangerNetworkSynthesisTask
 from ....domain.enums import HeatExchangerKind, HeatExchangerNetworkDesignMethod
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
-from ...heat_pumps.local_model import LocalHeatPumpModel
+from ...heat_pumps.local_model import LocalHeatPumpModel, LocalLevelsModel
 from ..execution.executor import LocalSynthesisExecutor
 from ..execution.task_builders import (
     stage_count_from_network,
@@ -58,12 +58,23 @@ def free_heat_pump_point(
     # A side of several levels names each level's stream: they form one
     # group that moves as one (W12 row 12.4); a side of one is as before.
     boxes = {}
-    for keys, shift, scale, group in (
-        (*condenser, "condensers"),
-        (*evaporator, "evaporators"),
+    models = model if isinstance(model, tuple) else (model,)
+    each = isinstance(models[0], LocalLevelsModel)
+    for keys, shift, scale, group, side in (
+        (*condenser, "condensers", "condensing_temperatures"),
+        (*evaporator, "evaporators", "evaporating_temperatures"),
     ):
         if isinstance(keys, str):
             boxes[keys] = FreeStream(shift=shift, scale=scale)
+            continue
+        if each:
+            # Each level free (W12 row 12.7): no level moves more than half
+            # its gap to a neighbour on its side, so none can cross.
+            for k, key in enumerate(keys):
+                boxes[key] = FreeStream(
+                    shift=min(shift, *(_half_gaps(one, side, k) for one in models)),
+                    scale=scale,
+                )
             continue
         for key in keys:
             boxes[key] = FreeStream(shift=shift, scale=scale, group=group)
@@ -144,6 +155,18 @@ def free_stream_point(
         return solved_point(model)
     finally:
         _cleanup_model(model)
+
+
+def _half_gaps(model: LocalLevelsModel, side: str, k: int) -> float:
+    """Half the smallest gap from level ``k`` to a neighbour on its side of
+    ``model`` (``inf`` for a level alone on its side)."""
+    temperatures = getattr(model, side)
+    gaps = [
+        abs(temperatures[k] - temperatures[m]) / 2.0
+        for m in (k - 1, k + 1)
+        if 0 <= m < len(temperatures)
+    ]
+    return min(gaps, default=float("inf"))
 
 
 def _utility_restriction(network: HeatExchangerNetwork, axes) -> list[list]:

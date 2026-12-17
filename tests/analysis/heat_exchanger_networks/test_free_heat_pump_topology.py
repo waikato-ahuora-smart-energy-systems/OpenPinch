@@ -118,3 +118,52 @@ def test_a_side_of_several_levels_is_freed_as_one_group(monkeypatch):
     assert block.condenser == ("Plant.HP_H1", "Plant.HP_H2")
     assert block.evaporator == ("Plant.HP_C1", "Plant.HP_C2")
     assert set(solved) == set(asked["free_streams"])
+
+
+def test_with_each_level_free_a_level_moves_at_most_half_its_gap(monkeypatch):
+    # W12 row 12.7: each level is its own free stream, in no group, and its
+    # box is the smaller of the range and half the gap to its neighbour on
+    # its side, so two levels cannot cross: the condensers 8 K apart move
+    # 4 K, the evaporators 35 K apart the whole 5 K.
+    from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+
+    asked = {}
+
+    def free_stream_point(
+        problem, network, *, dt_cont_multiplier, free_streams, heat_pumps
+    ):
+        asked["free_streams"] = dict(free_streams)
+        return {key: [(0.0, 1.0)] for key in free_streams}
+
+    monkeypatch.setattr(free_heat_pump, "free_stream_point", free_stream_point)
+
+    free_heat_pump.free_heat_pump_point(
+        None,
+        None,
+        dt_cont_multiplier=1.0,
+        condenser=(("Plant.HP_H1", "Plant.HP_H2"), 5.0, (0.5, 1.5)),
+        evaporator=(("Plant.HP_C1", "Plant.HP_C2"), 5.0, (0.2, 2.0)),
+        model=LocalLevelsModel(
+            condensing_temperatures=(160.0, 152.0),
+            evaporating_temperatures=(95.0, 60.0),
+            work_per_heat=(0.3, 0.25),
+            d_condensing=(0.002, 0.001),
+            d_evaporating=(-0.0015, -0.0005),
+            draw_per_heat=((0.45, 0.5), (0.25, 0.25)),
+            draw_d_condensing=((-0.0012, -0.0006), (-0.0008, -0.0004)),
+            draw_d_evaporating=((0.001, 0.0003), (0.0005, 0.0002)),
+        ),
+        electricity_price=100.0,
+        capital_price=50.0,
+    )
+
+    assert asked["free_streams"] == {
+        "Plant.HP_H1": FreeStream(shift=4.0, scale=(0.5, 1.5)),
+        "Plant.HP_H2": FreeStream(shift=4.0, scale=(0.5, 1.5)),
+        "Plant.HP_C1": FreeStream(shift=5.0, scale=(0.2, 2.0)),
+        "Plant.HP_C2": FreeStream(shift=5.0, scale=(0.2, 2.0)),
+    }
