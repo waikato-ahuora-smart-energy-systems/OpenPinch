@@ -125,6 +125,7 @@ def period_points(target) -> tuple[HeatPumpDesignPoint, ...]:
     if not outputs:
         return (point,)
     vapour_compression = str(target.hpr_cycle) in _VAPOUR_COMPRESSION
+    air = "Q_amb_cold_condenser" if point.duty == "refrigeration" else "Q_amb_hot"
     points = []
     for output in outputs.values():
         Q_cond = output.get("Q_cond")
@@ -140,7 +141,7 @@ def period_points(target) -> tuple[HeatPumpDesignPoint, ...]:
                 update={
                     "condensers": _levels(output["T_cond"], Q_cond),
                     "evaporators": _levels(output["T_evap"], Q_evap),
-                    "air_duty": float(output.get("Q_amb_hot") or 0.0),
+                    "air_duty": float(output.get(air) or 0.0),
                     "state": _period_state(point.state, output),
                 }
             )

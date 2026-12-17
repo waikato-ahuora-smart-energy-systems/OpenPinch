@@ -382,6 +382,49 @@ def test_each_period_of_a_vapour_compression_design_keeps_its_own_state(monkeypa
     ]
 
 
+def test_each_period_of_a_shared_refrigerator_records_its_condensers_air(
+    monkeypatch,
+):
+    # A shared refrigerator's condensers reject to air in each period at
+    # that period's duty, as its period outputs record it.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps import design_point as module
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    base = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        duty="refrigeration",
+        condensers=(HeatPumpDesignLevel(temperature=40.0, duty=120.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=-10.0, duty=100.0),),
+    )
+    monkeypatch.setattr(module, "design_point", lambda target: base)
+
+    def output(rejected):
+        return {
+            "T_cond": [40.0],
+            "T_evap": [-10.0],
+            "Q_cond": [120.0],
+            "Q_evap": [100.0],
+            "Q_amb_hot": 0.0,
+            "Q_amb_cold_condenser": rejected,
+        }
+
+    target = SimpleNamespace(
+        hpr_cycle="Cascade Carnot cycles",
+        hpr_details=SimpleNamespace(
+            period_outputs={"a": output(30.0), "b": output(55.0)}
+        ),
+    )
+
+    points = module.period_points(target)
+
+    assert [p.air_duty for p in points] == pytest.approx([30.0, 55.0])
+
+
 def test_a_machine_beyond_one_condenser_and_one_evaporator_is_not_evaluated_yet():
     # One condenser and one evaporator first (decided 2026-12-08); a cascade's
     # warmer evaporators and its condensers' split follow in a later row.
