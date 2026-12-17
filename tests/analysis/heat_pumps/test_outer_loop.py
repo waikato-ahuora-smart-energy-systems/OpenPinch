@@ -347,3 +347,38 @@ def test_a_failed_free_solve_ends_the_loop():
     assert len(calls) == 1
     assert outcome.network == "today"
     assert not outcome.converged
+
+
+def _two_by_one() -> HeatPumpDesignPoint:
+    """A cascade Carnot machine of two condensers over one evaporator."""
+    return HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=150.0, duty=60.0),
+            HeatPumpDesignLevel(temperature=130.0, duty=40.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=100.0),),
+    )
+
+
+def test_with_each_level_free_the_network_gets_the_levels_model():
+    # W12 row 12.8: under HENS_HEAT_PUMP_LEVELS "each" every pass builds
+    # the model with each level free (row 12.6).
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+
+    models = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        models.append(model)
+
+    run_outer_loop(
+        _two_by_one(),
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate_design_point,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: None,
+        settings=OuterLoopSettings(levels="each"),
+    )
+
+    assert [type(model) for model in models] == [LocalLevelsModel]
