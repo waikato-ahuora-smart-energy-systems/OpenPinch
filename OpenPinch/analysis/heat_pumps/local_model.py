@@ -117,6 +117,34 @@ class LocalLevelsModel(BaseModel):
     """Likewise with each evaporator level's temperature,
     ``[evaporator][evaporator]``."""
 
+    def levels(
+        self, condensers: tuple[int, ...], evaporators: tuple[int, ...]
+    ) -> LocalLevelsModel:
+        """The model of these condenser and evaporator levels alone: the
+        machine's, the others unmoved and carrying no heat."""
+
+        def pick(values, indices):
+            return tuple(values[k] for k in indices)
+
+        return LocalLevelsModel(
+            condensing_temperatures=pick(self.condensing_temperatures, condensers),
+            evaporating_temperatures=pick(self.evaporating_temperatures, evaporators),
+            work_per_heat=pick(self.work_per_heat, condensers),
+            d_condensing=pick(self.d_condensing, condensers),
+            d_evaporating=pick(self.d_evaporating, evaporators),
+            draw_per_heat=tuple(
+                pick(row, condensers) for row in pick(self.draw_per_heat, evaporators)
+            ),
+            draw_d_condensing=tuple(
+                pick(row, condensers)
+                for row in pick(self.draw_d_condensing, evaporators)
+            ),
+            draw_d_evaporating=tuple(
+                pick(row, evaporators)
+                for row in pick(self.draw_d_evaporating, evaporators)
+            ),
+        )
+
     def _moved(self, slopes_c, slopes_e, condensing, evaporating) -> float:
         """The sum of the slopes times each level's move."""
         return sum(

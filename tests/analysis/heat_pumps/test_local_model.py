@@ -133,6 +133,36 @@ def _cascade_three_by_two():
     )
 
 
+def test_a_model_of_some_levels_is_the_machines_with_the_others_idle():
+    # User 2026-12-18: one way to move, each level free. A level with no
+    # duty has no stream, so the network gets the model of the levels it
+    # has: the machine's, those others unmoved and carrying no heat.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    three = _cascade_three_by_two()
+    point = three.model_copy(
+        update={
+            "condensers": (
+                three.condensers[0],
+                three.condensers[1].model_copy(update={"duty": 0.0}),
+                three.condensers[2],
+            )
+        }
+    )
+    model = local_levels_model(point)
+
+    some = model.levels((0, 2), (0, 1))
+
+    assert some.work((163.0, 118.0), (88.0, 72.0), (105.0, 45.0)) == pytest.approx(
+        model.work((163.0, 140.0, 118.0), (88.0, 72.0), (105.0, 0.0, 45.0)),
+        rel=1e-12,
+    )
+    assert some.draws((163.0, 118.0), (88.0, 72.0), (105.0, 45.0)) == pytest.approx(
+        model.draws((163.0, 140.0, 118.0), (88.0, 72.0), (105.0, 0.0, 45.0)),
+        rel=1e-12,
+    )
+
+
 def test_each_condenser_levels_marginal_work_is_the_analytic_one():
     # W12 row 12.6. A cascade Carnot machine runs between the entropic means
     # of its condensers' duties and its evaporators' caps, so its work is
