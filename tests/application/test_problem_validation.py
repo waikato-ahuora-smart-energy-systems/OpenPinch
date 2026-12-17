@@ -563,8 +563,11 @@ def test_semantic_issues_report_declared_non_numeric_period_ids():
         issue.message for issue in semantics.semantic_issues(problem, context={})
     ]
 
-    assert (
-        "Supply and target temperatures must differ for period_id 'summer'." in messages
+    assert any(
+        message.startswith(
+            "Supply and target temperatures must differ for period_id 'summer'."
+        )
+        for message in messages
     )
     assert "Value must be non-negative for period_id 'shutdown'." in messages
     assert not any("period_id '1'" in message for message in messages)
@@ -617,6 +620,44 @@ def test_a_profiled_cold_utility_credit_price_still_warns():
     ]
     issues = _price_issues("Cold", -50.0, segments=segments)
     assert "utilities[0].price" in issues
+
+
+def _isothermal_errors(**stream) -> list:
+    data = {
+        "streams": [
+            {
+                "zone": "P",
+                "name": "Steam cond",
+                "t_supply": 120.0,
+                "t_target": 120.0,
+                "heat_flow": 1000.0,
+                **stream,
+            },
+            {
+                "zone": "P",
+                "name": "C",
+                "t_supply": 20.0,
+                "t_target": 90.0,
+                "heat_flow": 700.0,
+            },
+        ],
+        "utilities": [],
+    }
+    report = validation.build_validation_report(data)
+    return [issue for issue in report.issues if issue.severity == "error"]
+
+
+def test_a_stream_at_one_temperature_whose_enthalpy_falls_is_accepted():
+    """A condenser at 120 degC was refused (review finding 12); its falling
+    enthalpy says it gives heat, so it is a hot stream."""
+    assert _isothermal_errors(h_supply=2706.0, h_target=503.8) == []
+
+
+def test_a_stream_at_one_temperature_without_enthalpies_says_how_to_give_one():
+    """Nothing else says whether it condenses or boils, so it is still
+    refused, but the message says what would be accepted."""
+    [issue] = _isothermal_errors()
+    assert "h_supply and h_target" in issue.message
 
 
 def _direction_issues(utility_type: str, t_supply: float, t_target: float) -> list:

@@ -153,7 +153,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Phase change temperature span", "delta_degC",
         (
             "Smallest temperature span of a stream. Narrower streams, such as phase "
-            "changes, are widened to it with the same duty."
+            "changes, are widened to it with the same duty. A process stream at one "
+            "temperature is widened the way its h_supply and h_target run."
         ),
     ),
     "THERMAL_HTC": FieldText(

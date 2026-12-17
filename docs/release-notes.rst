@@ -27,6 +27,12 @@ Changed results
 Inputs, turbines and the dashboard
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A process stream that changes phase at one temperature (``t_supply``
+  equal to ``t_target``) is accepted when its ``h_supply`` and ``h_target``
+  say which way it runs, and is widened by ``THERMAL_DT_PHASE_CHANGE`` with
+  the same duty: a condenser at 120 degC with falling enthalpy becomes a hot
+  stream from 120 degC down. Without enthalpies it is still refused, and the
+  message now says what is accepted.
 - A ``Hot`` utility whose temperatures rise, or a ``Cold`` utility whose
   temperatures fall, is refused with a message naming the type and the
   temperatures. It used to be turned round silently: cooling water 15 to

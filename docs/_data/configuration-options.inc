@@ -71,7 +71,7 @@ Thermal
    :widths: 22, 8, 12, 8, 10, 40
 
    "``THERMAL_DT_CONT``","number","``5.0``","delta_degC",">= 0","The dt_cont of any stream or utility that does not give its own."
-   "``THERMAL_DT_PHASE_CHANGE``","number","``0.01``","delta_degC",">= 0","Smallest temperature span of a stream. Narrower streams, such as phase changes, are widened to it with the same duty."
+   "``THERMAL_DT_PHASE_CHANGE``","number","``0.01``","delta_degC",">= 0","Smallest temperature span of a stream. Narrower streams, such as phase changes, are widened to it with the same duty. A process stream at one temperature is widened the way its h_supply and h_target run."
    "``THERMAL_HTC``","number","``1.0``","kW/m^2/delta_degC","> 0","The heat transfer coefficient of any stream or utility that does not give its own."
 
 Direct Integration

@@ -484,12 +484,20 @@ def _validate_stream_record_states(
         if not (math.isfinite(t_supply_value) and math.isfinite(t_target_value)):
             continue
 
-        if math.isclose(
+        isothermal = math.isclose(
             t_supply_value,
             t_target_value,
             rel_tol=0.0,
             abs_tol=_TEMPERATURE_EQUAL_TOL,
-        ):
+        )
+        enthalpy_direction = _enthalpy_direction(values, idx) if isothermal else 0.0
+        if enthalpy_direction < 0.0:
+            classifications[StreamType.Hot.value].append(_period_label(idx, period_ids))
+        elif enthalpy_direction > 0.0:
+            classifications[StreamType.Cold.value].append(
+                _period_label(idx, period_ids)
+            )
+        elif isothermal:
             issues.append(
                 _build_issue(
                     severity="error",
@@ -502,7 +510,8 @@ def _validate_stream_record_states(
                         "Supply and target temperatures must differ.",
                         idx,
                         period_ids,
-                    ),
+                    )
+                    + _ISOTHERMAL_STREAM_HINT,
                 )
             )
         elif t_supply_value > t_target_value:
@@ -536,6 +545,29 @@ def _validate_stream_record_states(
         )
 
     return issues
+
+
+_ISOTHERMAL_STREAM_HINT = (
+    " A stream that changes phase at one temperature is accepted when "
+    "h_supply and h_target say which way it runs: falling as it gives heat, "
+    "rising as it takes it."
+)
+
+
+def _enthalpy_direction(values: dict[str, Value | None], idx: int) -> float:
+    """The sign of ``h_target - h_supply`` in period ``idx``: negative for a
+    stream that gives heat, positive for one that takes it, 0 when either is
+    missing or they are equal. A stream that changes phase at one
+    temperature has no other direction (review finding 12)."""
+    h_supply = values.get("h_supply")
+    h_target = values.get("h_target")
+    if h_supply is None or h_target is None:
+        return 0.0
+    supply = float(h_supply[idx])
+    target = float(h_target[idx])
+    if not (math.isfinite(supply) and math.isfinite(target)):
+        return 0.0
+    return float(np.sign(target - supply))
 
 
 def _validate_segmented_stream_states(
