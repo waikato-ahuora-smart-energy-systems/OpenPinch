@@ -167,3 +167,43 @@ def test_with_each_level_free_a_level_moves_at_most_half_its_gap(monkeypatch):
         "Plant.HP_C1": FreeStream(shift=5.0, scale=(0.2, 2.0)),
         "Plant.HP_C2": FreeStream(shift=5.0, scale=(0.2, 2.0)),
     }
+
+
+def test_a_site_free_solve_is_built_as_a_site_seeds_task(monkeypatch):
+    # W12 row 12.11: on a site, the free solve's model is a site evolution
+    # task's: it holds each process's levels and the site utility system,
+    # with utilities between stages and an empty stage at each end.
+    from tests.analysis.heat_pumps.two_level_site import recovering_two_level_site
+
+    built = {}
+
+    def optimise(self, print_output):
+        built.update(
+            groups=getattr(self, "stream_groups", None),
+            staged=self.staged_utilities,
+            system=getattr(self, "site_utilities", None) is not None,
+            stages=self.S,
+        )
+        self.mSuccess = 0
+
+    monkeypatch.setattr(StageWiseModel, "optimise", optimise)
+    site_processes = {"A": {"HU.LPS": [100.0]}}
+
+    point = free_stream_point(
+        recovering_two_level_site(),
+        SimpleNamespace(
+            stage_count=1,
+            exchangers=[
+                _exchanger(HeatExchangerKind.RECOVERY, "A.A warm", "A.A cool", 1)
+            ],
+        ),
+        dt_cont_multiplier=1.0,
+        free_streams={},
+        heat_pumps=(),
+        site_processes=site_processes,
+    )
+
+    assert point is None
+    assert built["groups"]
+    assert built["staged"] and built["system"]
+    assert built["stages"] >= 3

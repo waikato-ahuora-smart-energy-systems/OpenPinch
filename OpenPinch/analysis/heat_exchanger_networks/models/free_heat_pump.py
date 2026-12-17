@@ -21,6 +21,7 @@ from ..execution.task_builders import (
     stage_count_from_network,
     topology_restrictions_from_network,
 )
+from ..targeting._stage import _site_stages
 from ._stagewise.free_streams import FreeStream, solved_point
 from ._stagewise.heat_pump_block import HeatPumpBlock
 from .problem import _cleanup_model
@@ -114,32 +115,51 @@ def free_stream_point(
     dt_cont_multiplier: float,
     free_streams: Mapping[str, FreeStream],
     heat_pumps: Sequence[HeatPumpBlock],
+    site_processes: Mapping | None = None,
 ) -> dict[str, list[tuple[float, float]]] | None:
     """Each free stream's solved shift and scale per period, by key, on
     ``network``'s recovery topology over ``problem`` at
     ``dt_cont_multiplier``; ``None`` when the model did not solve.
 
     The model is the one an evolution task builds for that topology
-    (its approach, objective and solver), cold started.
+    (its approach, objective and solver), cold started. With
+    ``site_processes`` (each process's level duties, W12 row 12.11) it is a
+    site seed's task: each process's levels and the site utility system,
+    utilities between stages and an empty stage at each end, as
+    ``targeting._stage.build_seeded_quality_tasks`` builds one.
     """
+    restrictions = topology_restrictions_from_network(
+        network, downstream_method=_EVOLUTION
+    )
+    stage_count = stage_count_from_network(network, downstream_method=_EVOLUTION)
+    settings = {}
+    if site_processes is not None:
+        restrictions, stage_count = _site_stages(network, restrictions)
+        restrictions = tuple(
+            restriction.model_copy(update={"stage": restriction.stage + 1})
+            for restriction in restrictions
+        )
+        stage_count += 2
+        settings = {"site_processes": dict(site_processes)}
     task = HeatExchangerNetworkSynthesisTask(
         run_id="free-heat-pump",
         method=_EVOLUTION,
         dt_cont_multiplier=dt_cont_multiplier,
-        stage_count=stage_count_from_network(network, downstream_method=_EVOLUTION),
-        topology_restrictions=topology_restrictions_from_network(
-            network, downstream_method=_EVOLUTION
-        ),
+        stage_count=stage_count,
+        topology_restrictions=restrictions,
+        settings=settings,
     )
     internal = LocalSynthesisExecutor()._build_problem(
         task, problem=problem, parent_outcomes={}
     )
-    # The topology's heaters and coolers too, as an evolution child keeps
-    # its parent's: a unit the network does not have is not offered.
-    internal.z_restriction = [
-        internal.z_restriction[0],
-        *_utility_restriction(network, internal.solver_arrays.axis_maps),
-    ]
+    if site_processes is None:
+        # The topology's heaters and coolers too, as an evolution child
+        # keeps its parent's: a unit the network does not have is not
+        # offered. A site task places its utilities itself.
+        internal.z_restriction = [
+            internal.z_restriction[0],
+            *_utility_restriction(network, internal.solver_arrays.axis_maps),
+        ]
     internal.load_model(
         model_factories={
             "stagewise": partial(
