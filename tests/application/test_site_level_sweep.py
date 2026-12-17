@@ -1085,6 +1085,27 @@ def test_a_placed_sweep_does_not_become_the_problems_design(monkeypatch):
     assert results.design == "the problem's own design"
 
 
+def test_a_placed_sweeps_view_keeps_the_case_its_network_was_designed_on(
+    monkeypatch,
+):
+    """A site heat pump is freed on that case (W12 row 12.12)."""
+    from OpenPinch.analysis.heat_exchanger_networks.results import selection
+    from OpenPinch.application._problem.targeting import provenance
+
+    monkeypatch.setattr(selection, "ranked_networks", lambda result, n=None: ())
+    monkeypatch.setattr(selection, "select_network", lambda result: result)
+    monkeypatch.setattr(provenance, "make_provenance", lambda *a, **k: "provenance")
+    view = SimpleNamespace(result=SimpleNamespace(name="two"))
+    run = site_levels.LevelCountRun(2, 2, 0, "designed", view, 30.0, case="c2")
+    problem = SimpleNamespace(
+        _require_prepared_root_zone=lambda: None, period_ids=(), _results=None
+    )
+
+    swept = site_levels.level_sweep_view(problem, (run,), settings={})
+
+    assert getattr(swept, "designed_case", None) == "c2"
+
+
 def test_a_hot_and_a_cold_stand_in_may_share_a_name():
     """A hot and a cold utility may share a name; each side's fallback
     keeps its own."""
