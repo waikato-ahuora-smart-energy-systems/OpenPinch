@@ -184,9 +184,13 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     ``ValueError`` for a vapour compression refrigerator or a cycle without
     an evaluator yet.
     """
-    if point.duty != "heat_pump" and point.cycle not in _CARNOT:
+    if point.duty != "heat_pump" and point.cycle not in (
+        *_CARNOT,
+        *_VAPOUR_COMPRESSION,
+    ):
         raise ValueError(
-            "evaluate_design_point evaluates a refrigerator on a Carnot cycle only."
+            "evaluate_design_point evaluates a refrigerator on a Carnot or "
+            "vapour compression cycle only."
         )
     if point.cycle not in (*_CARNOT, *_VAPOUR_COMPRESSION, _MVR):
         raise ValueError(f"evaluate_design_point cannot evaluate {point.cycle!r}.")
@@ -246,14 +250,22 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
 
 def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
     """A vapour compression machine at ``point``: the cycle the target
-    solved, the condensers at their duties and the evaporators following,
-    with the fluids, subcooling and internal heat exchanger of ``state``."""
+    solved, with the fluids, subcooling and internal heat exchanger of
+    ``state``: a heat pump's condensers at their duties and its evaporators
+    following, a refrigerator's evaporators at theirs and its condensers
+    following."""
+    heat_pump = point.duty == "heat_pump"
+    allocation = (
+        DutyAllocationRequest(heat=_request(point.condensers))
+        if heat_pump
+        else DutyAllocationRequest(cool=_request(point.evaporators))
+    )
     cycle = _VAPOUR_COMPRESSION[point.cycle]()
     cycle.solve(
         T_evap=T_evap,
         T_cond=T_cond,
         dtcont=args.dtcont_hp,
-        duty_allocation=DutyAllocationRequest(heat=_request(point.condensers)),
+        duty_allocation=allocation,
         dT_subcool=np.array(point.state["subcooling"], float),
         dT_superheat=np.array(point.state.get("superheat", 0.0), float),
         dT_ihx_gas_side=np.array(point.state["ihx_gas_rise"], float),
@@ -263,7 +275,7 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         eta_motor=args.eta_motor,
         refrigerant=list(point.state["refrigerants"]),
         dt_cascade_hx=args.dt_cascade_hx,
-        is_heat_pump=True,
+        is_heat_pump=heat_pump,
     )
     if not cycle.solved:
         raise ValueError(f"The {point.cycle} did not solve at this design point.")
