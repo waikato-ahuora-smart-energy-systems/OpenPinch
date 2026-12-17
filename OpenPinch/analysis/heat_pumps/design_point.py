@@ -94,7 +94,12 @@ def design_point(target) -> HeatPumpDesignPoint:
         duty="refrigeration" if refrigeration else "heat_pump",
         condensers=_levels(details.T_cond, Q_cond),
         evaporators=_levels(details.T_evap, Q_evap),
-        air_duty=float(details.Q_amb_hot or 0.0),
+        # Air is one side of a machine only: a heat pump's evaporators draw
+        # on it, a refrigerator's condensers reject to it.
+        air_duty=float(
+            (details.Q_amb_cold_condenser if refrigeration else details.Q_amb_hot)
+            or 0.0
+        ),
         state=state,
         # The user's configuration keys that differ from their defaults:
         # provenance also records settings that are not options (the

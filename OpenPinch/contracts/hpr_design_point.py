@@ -41,7 +41,8 @@ class HeatPumpDesignPoint(BaseModel):
     condensers' duties are the machine's product and the evaporators'
     duties the most each level may draw; ``air_duty`` is the heat the
     evaporators draw from ambient air, part of their duty, air being on one
-    side of a machine only. ``state`` holds the cycle's own design variables
+    side of a machine only. A refrigerator's ``air_duty`` is the heat its
+    condensers reject to ambient air, part of their duty. ``state`` holds the cycle's own design variables
     beyond the levels (a vapour compression machine's subcooling, for
     instance), and ``options`` the configuration the machine was targeted
     under, by configuration key.

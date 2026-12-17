@@ -212,6 +212,34 @@ def test_a_refrigerators_point_names_its_duty_and_is_not_evaluated_yet():
         evaluate_design_point(point)
 
 
+def _refrigerator_rejecting_to_air():
+    # basic_pinch with ambient air at 60 C: the refrigerator's condenser
+    # rejects part of its heat to air.
+    problem = PinchProblem(BASIC_PINCH, project_name="Point")
+    problem.update_options({"HPR_AMBIENT_AIR_ENABLED": True, "ENV_TEMPERATURE": 60.0})
+    return problem.target.carnot_refrigeration(
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=1,
+        maximum_iterations=20,
+        maximum_evaluations=50,
+    )
+
+
+def test_a_refrigerators_point_records_the_air_its_condensers_reject_to():
+    # Air is one side of a machine only: a refrigerator's condensers may
+    # reject to it, its evaporators never draw on it.
+    from OpenPinch.analysis.heat_pumps.design_point import design_point
+
+    target = _refrigerator_rejecting_to_air()
+    rejected = float(target.hpr_details.Q_amb_cold_condenser)
+    assert rejected > 0.0
+
+    point = design_point(target)
+
+    assert point.air_duty == pytest.approx(rejected)
+
+
 def _two_condenser_vapour_compression():
     problem = PinchProblem(BASIC_PINCH, project_name="Point")
     return problem.target.vapour_compression_heat_pump(
