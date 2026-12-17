@@ -166,5 +166,11 @@ def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
         )
         and abs(sum(level.duty for level in moved.condensers) - duty)
         <= settings.tolerance_size * duty
+        # Each condenser level's duty too (W12 row 12.8): with each level
+        # free the network may move duty between levels.
+        and all(
+            abs(a.duty - b.duty) <= settings.tolerance_size * duty
+            for a, b in zip(moved.condensers, point.condensers, strict=True)
+        )
         and abs(moved.air_duty - point.air_duty) <= settings.tolerance_size * duty
     )

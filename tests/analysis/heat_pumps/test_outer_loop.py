@@ -382,3 +382,32 @@ def test_with_each_level_free_the_network_gets_the_levels_model():
     )
 
     assert [type(model) for model in models] == [LocalLevelsModel]
+
+
+def test_a_pass_that_moves_duty_between_levels_is_a_move():
+    # The network keeps the condensers' 100 kW but moves 5 kW from the
+    # upper level to the lower: each level's duty is checked, so the pass
+    # is a move, and cheaper, so it is kept.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+
+    start = _two_by_one()
+    moved = start.model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=150.0, duty=55.0),
+                HeatPumpDesignLevel(temperature=130.0, duty=45.0),
+            )
+        }
+    )
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate_design_point,
+        solve_free=lambda point, performance, model, t, s: moved,
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(levels="each", passes=1),
+    )
+
+    assert outcome.point == moved
+    assert outcome.network == "moved"
