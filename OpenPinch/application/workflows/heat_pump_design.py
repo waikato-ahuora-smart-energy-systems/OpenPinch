@@ -734,15 +734,18 @@ def _fixed_because(run, arguments) -> str | None:
     return None
 
 
-def _freed(run, view, *, arguments, capital_budget=None):
+def _freed(run, view, *, arguments, capital_budget=None, site=False):
     """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on (the default) in
     the design's ``arguments`` the run and view the free heat pump's outer
-    loop keeps (``heat_pump_free.free_heat_pump``). A machine the loop
+    loop keeps (``heat_pump_free.free_heat_pump``; on a site,
+    ``free_site_heat_pump``, W12 row 12.12). A machine the loop
     cannot free keeps its streams; the design says why only when the call
     asked for ``HENS_HEAT_PUMP_FREE`` in its options."""
     from . import heat_pump_free
 
     reason = _fixed_because(run, arguments)
+    if site and reason is not None and reason != "":
+        reason = None
     if reason == "":
         return run, view
     if reason is not None:
@@ -754,7 +757,10 @@ def _freed(run, view, *, arguments, capital_budget=None):
                 stacklevel=2,
             )
         return run, view
-    freed_run, freed_view, _outcome = heat_pump_free.free_heat_pump(
+    free = (
+        heat_pump_free.free_site_heat_pump if site else heat_pump_free.free_heat_pump
+    )
+    freed_run, freed_view, _outcome = free(
         run, view, arguments=arguments, capital_budget=capital_budget
     )
     return freed_run, freed_view

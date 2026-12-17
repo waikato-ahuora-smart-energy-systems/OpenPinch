@@ -193,6 +193,11 @@ def free_heat_pump(
     return moved if moved is not None else (run, view, None)
 
 
+def free_site_heat_pump(run, view, *, arguments, capital_budget=None):
+    """``run``'s utility machine freed on ``view``'s best site network."""
+    raise NotImplementedError
+
+
 def rescue_heat_pump(
     run: HeatPumpDesignCase, unfitted, *, arguments, capital_budget: float | None = None
 ):
