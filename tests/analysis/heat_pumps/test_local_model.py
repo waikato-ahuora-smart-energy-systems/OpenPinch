@@ -162,6 +162,37 @@ def test_each_condenser_levels_marginal_work_is_the_analytic_one():
     )
 
 
+def test_a_level_with_no_duty_has_its_analytic_marginal_work():
+    # A machine shared over periods can run a level in one period and not
+    # another (the crude preheat train): the level's marginal work at no
+    # duty is still f + f'(T_h) T_h (1 - T_h / T_i).
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _cascade_three_by_two()
+    upper, middle, lower = point.condensers
+    point = point.model_copy(
+        update={"condensers": (upper, middle, lower.model_copy(update={"duty": 0.0}))}
+    )
+    eta = 0.5
+    T = [level.temperature + 273.15 for level in point.condensers]
+    Q = [level.duty for level in point.condensers]
+    T_h = sum(Q) / sum(q / t for q, t in zip(Q, T, strict=True))
+    caps = [level.duty for level in point.evaporators]
+    T_l = sum(caps) / sum(
+        q / (level.temperature + 273.15)
+        for q, level in zip(caps, point.evaporators, strict=True)
+    )
+    D = T_h - (1.0 - eta) * T_l
+    f = (T_h - T_l) / D
+    slope = eta * T_l / D**2
+
+    model = local_levels_model(point)
+
+    assert model.work_per_heat == pytest.approx(
+        tuple(f + slope * T_h * (1.0 - T_h / t) for t in T), rel=1e-3
+    )
+
+
 def test_each_levels_temperature_slope_is_the_analytic_one():
     # A level moves its side's entropic mean by T_m^2 (Q_i / Q) / T_i^2, and
     # the work per unit of condenser heat f(T_h, T_l) moves with T_h by

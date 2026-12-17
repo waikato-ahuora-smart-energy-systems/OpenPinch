@@ -181,6 +181,13 @@ class LocalLevelsModel(BaseModel):
         )
 
 
+def _duty_step(duty: float, duties) -> float:
+    """A condenser level's duty step: ``DUTY_STEP`` of its duty, or of the
+    condensers' total heat for a level with no duty (a machine shared over
+    periods can run a level in one period and not another)."""
+    return DUTY_STEP * (duty if duty > 0.0 else sum(duties))
+
+
 def local_levels_model(
     point: HeatPumpDesignPoint,
     evaluator: HeatPumpEvaluator = evaluate_design_point,
@@ -216,7 +223,10 @@ def local_levels_model(
         condensers = list(base.condensers)
         level = condensers[i]
         condensers[i] = level.model_copy(
-            update={"duty": level.duty * (1.0 + DUTY_STEP)}
+            update={
+                "duty": level.duty
+                + _duty_step(level.duty, [one.duty for one in base.condensers])
+            }
         )
         return base.model_copy(update={"condensers": tuple(condensers)})
 
@@ -246,7 +256,7 @@ def local_levels_model(
     marginals = []
     for i, duty in enumerate(duties):
         up = outcome(evaluator(raised(i)))
-        marginals.append([(u - a) / (duty * DUTY_STEP) for u, a in zip(up, at)])
+        marginals.append([(u - a) / _duty_step(duty, duties) for u, a in zip(up, at)])
     # The differences' sum misses the work and draws at the point by their
     # truncation error; spread over the condensers' heat, it makes the model
     # exact there.
