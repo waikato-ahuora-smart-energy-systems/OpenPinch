@@ -341,6 +341,60 @@ def test_a_both_utility_equal_in_one_period_is_still_turned_round():
     assert cold["t_target"]["values"] == [25.0, 20.0]
 
 
+def test_a_segmented_both_utility_is_turned_round_segment_by_segment():
+    """Its segments run with the parent, so they turn round with it, or the
+    parent no longer matches its segments (Codex review of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    def quantity(value):
+        return {"value": value, "unit": "degC"}
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": quantity(35.0),
+        "t_target": quantity(25.0),
+        "segments": [
+            {"t_supply": quantity(35.0), "t_target": quantity(30.0), "heat_flow": 1},
+            {"t_supply": quantity(30.0), "t_target": quantity(25.0), "heat_flow": 2},
+        ],
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert [
+        (s["t_supply"]["value"], s["t_target"]["value"], s["heat_flow"])
+        for s in cold["segments"]
+    ] == [(25.0, 30.0, 2), (30.0, 35.0, 1)]
+
+
+def test_a_both_utility_with_a_profile_is_turned_round_point_by_point():
+    """A profile runs with the parent too: its last point becomes the first,
+    and the heat counts from there (Codex review of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    def point(heat, temperature):
+        return {
+            "cumulative_heat": {"value": heat, "unit": "kW"},
+            "temperature": {"value": temperature, "unit": "degC"},
+        }
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": {"value": 35.0, "unit": "degC"},
+        "t_target": {"value": 25.0, "unit": "degC"},
+        "profile": {"points": [point(0.0, 35.0), point(1.0, 30.0), point(3.0, 25.0)]},
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert [
+        (p["cumulative_heat"]["value"], p["temperature"]["value"])
+        for p in cold["profile"]["points"]
+    ] == [(0.0, 25.0), (2.0, 30.0), (3.0, 35.0)]
+
+
 def test_a_both_stand_in_given_falling_keeps_its_side_rising():
     """A ``Both`` cooling water given 25 to 15 degC stands in for
     placement's fallback cooler; kept as its cold side it must warm."""

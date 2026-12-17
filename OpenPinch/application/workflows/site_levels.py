@@ -307,16 +307,51 @@ def _as_side(utility: dict, side: str, config) -> dict:
     # round when it runs the other way in every period.
     rise = (target - supply) * (1.0 if side == "Cold" else -1.0)
     if rise.size and not (rise >= -tol).all() and (rise <= tol).all():
-        for first, second in (
-            ("t_supply", "t_target"),
-            ("p_supply", "p_target"),
-            ("h_supply", "h_target"),
-        ):
-            narrowed[first], narrowed[second] = (
-                narrowed.get(second),
-                narrowed.get(first),
-            )
+        narrowed = _turned_round(narrowed)
+        if narrowed.get("segments") is not None:
+            # Segments run with the parent: the last becomes the first.
+            narrowed["segments"] = [
+                _turned_round(segment) for segment in reversed(narrowed["segments"])
+            ]
+        if narrowed.get("profile") is not None:
+            # So does a profile: its heat counts from the new first point.
+            points = narrowed["profile"]["points"]
+            total = points[-1]["cumulative_heat"]
+            narrowed["profile"] = narrowed["profile"] | {
+                "points": [
+                    point
+                    | {"cumulative_heat": _heat_left(total, point["cumulative_heat"])}
+                    for point in reversed(points)
+                ]
+            }
     return narrowed
+
+
+def _heat_left(total, heat):
+    """``total`` less ``heat``, kept in ``heat``'s form (a bare number, one
+    value or per-period values with a unit; the unit is the profile's)."""
+    if not isinstance(heat, Mapping):
+        return float(_values(total)[0] if isinstance(total, Mapping) else total) - heat
+    totals = _values(total) if isinstance(total, Mapping) else [float(total)]
+    heats = _values(heat)
+    if len(totals) == 1:
+        totals = totals * len(heats)
+    left = [t - h for t, h in zip(totals, heats)]
+    if "values" in heat:
+        return dict(heat) | {"values": left}
+    return dict(heat) | {"value": left[0]}
+
+
+def _turned_round(record: dict) -> dict:
+    """``record`` with its supply and target states swapped."""
+    turned = dict(record)
+    for first, second in (
+        ("t_supply", "t_target"),
+        ("p_supply", "p_target"),
+        ("h_supply", "h_target"),
+    ):
+        turned[first], turned[second] = record.get(second), record.get(first)
+    return turned
 
 
 def _stand_ins(
