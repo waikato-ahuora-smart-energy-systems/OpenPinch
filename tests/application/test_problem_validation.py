@@ -691,3 +691,14 @@ def test_a_utility_whose_temperatures_run_against_its_type_is_refused():
     issues = _direction_issues("Hot", 15.0, 25.0)
     assert [issue.severity for issue in issues] == ["error"]
     assert "A Hot utility cools from t_supply to t_target" in issues[0].message
+
+
+def test_the_direction_check_leaves_unequal_period_lengths_to_their_own_issue():
+    """Two supply temperatures against three targets cannot be compared; the
+    report says so rather than raising (review of #809)."""
+    issues = _direction_issues(
+        "Hot",
+        {"values": [15.0, 15.0], "unit": "degC"},
+        {"values": [25.0, 25.0, 25.0], "unit": "degC"},
+    )
+    assert not any("utility cools" in issue.message for issue in issues)

@@ -1128,10 +1128,14 @@ def _validate_utility_direction(
         sign, runs = -1.0, "warms"
     else:
         return []
-    supply_values, target_values = np.broadcast_arrays(
-        np.asarray(t_supply.period_values, dtype=float),
-        np.asarray(t_target.period_values, dtype=float),
-    )
+    supply_values = np.atleast_1d(np.asarray(t_supply.period_values, dtype=float))
+    target_values = np.atleast_1d(np.asarray(t_target.period_values, dtype=float))
+    if 1 not in (supply_values.size, target_values.size) and (
+        supply_values.size != target_values.size
+    ):
+        # Unequal period lengths are their own issue, and cannot be compared.
+        return []
+    supply_values, target_values = np.broadcast_arrays(supply_values, target_values)
     issues: list[ValidationIssue] = []
     for idx, (supply, target) in enumerate(zip(supply_values, target_values)):
         if not (math.isfinite(supply) and math.isfinite(target)):
