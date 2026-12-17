@@ -58,7 +58,11 @@ Network retrofit
   returned networks that defaulted to none: on the guide's Ciric and
   Floudas example the depth-0 network failed its rating and a second
   retrofit, and each design rated about 7 k$/y worse than reported
-  (finding 27). A given ``area_tolerance`` still wins.
+  (finding 27). A given ``area_tolerance`` still wins. The recorded
+  tolerance widens every exchanger's whole area, where the retrofit widened
+  only the installed part of its existing units, so a later rating of a
+  design with added area or new matches comes out a little better than the
+  design: 11 k$/y (0.6 % of the savings) on the guide's first step.
 
 For contributors
 ~~~~~~~~~~~~~~~~

@@ -98,7 +98,11 @@ Utility exchangers
    hand, with no method, solved approach or dt_cont multiplier) is held only
    to the 0.1 K guard, so its installed areas decide, and is rated with the
    retrofit's ``area_tolerance`` of 0.02 unless one is given, as its areas
-   come from elsewhere, rounded. A unit with no design point to calibrate
+   come from elsewhere, rounded. A network that records the tolerance it
+   was rated or retrofitted at (``summary_metrics["area_tolerance"]``, as
+   a rated or retrofitted network does) is rated at it unless one is given.
+   An exchanger's ``enhancement_factor`` (tube inserts, 1 for none) raises
+   its heat transfer coefficient by that factor. A unit with no design point to calibrate
    its cap is capped on the cube-root mean of its end approaches, within
    0.1 % of the exact LMTD at the guide's network's rated point where
    Chen's was up to 6 % under. Overdesign rates networks this way.
