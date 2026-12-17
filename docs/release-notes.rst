@@ -30,10 +30,17 @@ Changed results
 - The free heat pump (``HENS_HEAT_PUMP_FREE``, on by default) now frees a
   Carnot machine of any levels, the default 3 condensers and 2 evaporators
   included, where it freed only a machine of one condenser and one
-  evaporator. Each side's levels move together, by one temperature shift
-  and one size scale, so every default Carnot heat pump design now moves
-  its machine. Vapour compression and VC+MVR machines are still freed with
-  one condenser and one evaporator only.
+  evaporator. Each level moves on its own, as in a cascade of Carnot
+  cycles: its saturation temperature by its own shift and each condenser
+  level's duty by its own scale, with each evaporator drawing what the
+  local model gives it. Neighbouring levels stay at least
+  ``HPR_MIN_STAGE_LIFT`` apart (or as far apart as they start, if less),
+  which also keeps them in order; a level with no duty has no stream and
+  follows its nearest level on its side. The loop settles only when every
+  level and every condenser duty is within its tolerance. So every default
+  Carnot heat pump design now moves its machine. Vapour compression and
+  VC+MVR machines are still freed with one condenser and one evaporator
+  only.
 - A rating or retrofit on a segmented stream no longer reports a solver
   failure as infeasibility when a utility exchanger on it runs at zero
   duty, which more area makes likely (finding 28 of the 2026-12-16
@@ -83,16 +90,6 @@ New features
   refrigerator of any levels and a vapour compression one of one condenser
   and one evaporator, with the air its condensers reject to free up to all
   their heat. It kept every refrigerator's streams fixed before.
-- New ``HENS_HEAT_PUMP_LEVELS`` sets how the free heat pump moves a machine
-  of several levels: ``"each"`` (the default) moves every level's
-  temperature and each condenser level's duty on its own, no level more
-  than half its gap to a neighbour, with each evaporator drawing what the
-  local model gives it; ``"tied"`` moves each side's levels together, as
-  above. The loop settles only when every level and every condenser duty
-  is within its tolerance. From the same seed "each" was never dearer:
-  2.4 % and 3.0 % less on basic_pinch (dt_cont multiplier 1.0 and 1.5),
-  under 0.4 % on an air source case, and the same on the crude preheat
-  train and the pulp mill.
 - ``evaluate_design_point`` evaluates a cascade or parallel Carnot
   refrigerator of any levels, where it raised ``ValueError``. Each
   evaporator gives its duty, the cooling the refrigerator is for, and the
@@ -188,7 +185,7 @@ For contributors
   evaluations for a 3x2 machine. It is exact at its point and closes the
   machine's balance at any move; on a cascade Carnot 3x2 its shared slopes
   cost at most 0.67 % over +-10 K and +-25 % per level. The free heat
-  pump uses it under ``HENS_HEAT_PUMP_LEVELS = "each"``.
+  pump uses it on every pass.
 - In the stage-wise model, a free stream that scales but does not shift
   may now meet a heater or cooler at its end, the first step towards
   freeing a site's utility heat pump. The unit's duty follows the stream's
