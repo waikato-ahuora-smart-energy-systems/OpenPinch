@@ -61,7 +61,16 @@ def levels_problem() -> PinchProblem:
                 _utility("HPS", "Hot", 250.0, 249.9, 40.0),
                 _utility("CW", "Cold", 10.0, 15.0, 5.0),
             ],
-            "options": {"COSTING_HPR_ELE_PRICE": 100.0, "THERMAL_DT_CONT": 5.0},
+            # The retrofit tests on this case were sized at a 10 K minimum
+            # stage lift. At the 20 K default (user, 2026-12-18) its as-piped
+            # machine delivers 101 kW, not over 150, and the steam heater
+            # keeps more than 10 kW: the case is held at 10 K so they keep
+            # testing the retrofit, not the default.
+            "options": {
+                "COSTING_HPR_ELE_PRICE": 100.0,
+                "THERMAL_DT_CONT": 5.0,
+                "HPR_MIN_STAGE_LIFT": 10.0,
+            },
             "zone_tree": {
                 "name": "Site",
                 "type": "Site",
