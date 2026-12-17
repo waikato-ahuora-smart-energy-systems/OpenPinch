@@ -399,17 +399,20 @@ def _moved(
 
         # Each level its own move with each level free (W12 row 12.8);
         # tied, every level of a side its first stream's.
-        def moves(keys, first, n):
+        # A level with no duty has no stream, so a side may have fewer
+        # streams than levels: each level of the point gets a move.
+        def moves(keys, first, n, count):
             if settings.levels == "each" and not isinstance(keys, str):
-                return [solved[key][n] for key in keys]
-            return [solved[first][n]] * (1 if isinstance(keys, str) else len(keys))
+                by_level = {levels.get(key, 0): solved[key][n] for key in keys}
+                return [by_level[index] for index in range(count)]
+            return [solved[first][n]] * count
 
         moved_points = tuple(
             _solved_point(
                 one,
                 performances[n],
-                moves(condenser, first_condenser, n),
-                moves(evaporator, first_evaporator, n),
+                moves(condenser, first_condenser, n, len(one.condensers)),
+                moves(evaporator, first_evaporator, n, len(one.evaporators)),
                 solved[air][n] if air_box is not None else None,
             )
             for n, one in enumerate(points)

@@ -1875,6 +1875,67 @@ def test_a_pass_moves_every_level_of_a_side_by_its_one_shift(monkeypatch):
     )
 
 
+def test_a_tied_pass_moves_a_level_with_no_stream_by_its_sides_shift(monkeypatch):
+    # A level with no duty has no stream (``_stream_level``), so a machine
+    # can have more levels than streams, as on the crude preheat train:
+    # tied, every level still moves by its side's shift and scale.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    start = start.model_copy(
+        update={
+            "condensers": (
+                *start.condensers,
+                HeatPumpDesignLevel(temperature=110.0, duty=0.0),
+            )
+        }
+    )
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        moves = {"condenser": (2.0, 1.1), "evaporator": (-1.0, 1.0)}
+        return {
+            key: (moves[role],)
+            for role, keys in (
+                ("condenser", condenser[0]),
+                ("evaporator", evaporator[0]),
+            )
+            for key in keys
+        }
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    reached = []
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        reached.append(
+            solve_free(point, evaluate(point), local_model(point), 10.0, 0.5)
+        )
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    (point,) = reached
+    assert point is not None
+    assert [level.temperature for level in point.condensers] == pytest.approx(
+        [162.0, 132.0, 112.0]
+    )
+
+
 def test_with_each_level_free_the_evaporators_box_covers_every_levels_slope(
     monkeypatch,
 ):
