@@ -42,3 +42,58 @@ def test_a_site_design_frees_its_utility_machine(monkeypatch):
     )
 
     assert heat_pump_design._freed(run, view, arguments={}, site=True) == freed
+
+
+def _stub_site_loop(monkeypatch, topology):
+    """Stub the view's ranking with ``topology`` and the outer loop with
+    one that records what it was given and keeps nothing."""
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    given = {}
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=topology)],
+    )
+
+    def loop(start, incumbent, *, evaluate, solve_free, solve_fixed, settings):
+        given.update(
+            start=start,
+            incumbent=incumbent,
+            solve_free=solve_free,
+            solve_fixed=solve_fixed,
+            settings=settings,
+        )
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+    return given
+
+
+def _site_network(cost: float = 1000.0):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        exchangers=[],
+        total_annual_cost=cost + 1.0,
+        summary_metrics={"site_total_annual_cost": cost},
+        source_metadata={},
+    )
+
+
+def test_a_site_machine_moves_its_duties_with_its_temperatures_held(monkeypatch):
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _site_run()
+    given = _stub_site_loop(monkeypatch, _site_network())
+
+    kept = heat_pump_free.free_site_heat_pump(
+        run, SimpleNamespace(result=None), arguments={}
+    )
+
+    assert kept[2] is None
+    assert given["settings"].temperature_range == 0.0

@@ -46,6 +46,7 @@ from .heat_pump_design import (
     _most_exchangers,
     capped_heat_pump_streams,
 )
+from .site_levels import site_cost
 
 __all__ = [
     "design_hens",
@@ -194,8 +195,29 @@ def free_heat_pump(
 
 
 def free_site_heat_pump(run, view, *, arguments, capital_budget=None):
-    """``run``'s utility machine freed on ``view``'s best site network."""
-    raise NotImplementedError
+    """``run``'s utility machine freed on ``view``'s best site network (W12
+    row 12.12), as ``free_heat_pump`` frees a process machine, with
+    ``arguments`` those of ``design.total_site_heat_exchanger_network``.
+
+    The machine heats and cools the site's levels, so each level's
+    temperature stays at its level and its duty alone is free (user
+    2026-12-17). The first incumbent is that network with ``run``'s
+    machine at its site cost."""
+    topology = ranked_networks(view.result)[0].network
+    moved = _moved(
+        run,
+        topology,
+        topology,
+        None,
+        FixedSolve(
+            network=(run, view),
+            cost=site_cost(topology) + run.record.annual_cost,
+        ),
+        arguments=arguments,
+        capital_budget=capital_budget,
+        site=True,
+    )
+    return moved if moved is not None else (run, view, None)
 
 
 def rescue_heat_pump(
@@ -286,6 +308,7 @@ def _moved(
     arguments,
     capital_budget=None,
     free_approach=None,
+    site=False,
 ):
     """The outer loop from ``incumbent``: each pass frees the machine on
     ``topology`` and checks ``check`` at ``approach`` (duty optimisation
@@ -307,6 +330,10 @@ def _moved(
         tolerance_size=float(hens.heat_pump_tolerance_size),
         levels=str(hens.heat_pump_levels),
     )
+    if site:
+        # A site machine's levels stay at the site's levels: their duties
+        # alone are free (user 2026-12-17).
+        settings = replace(settings, temperature_range=0.0)
     # A machine shared over periods starts at its target's point in each
     # (plan row 6.8, per-period temperatures).
     start = (
