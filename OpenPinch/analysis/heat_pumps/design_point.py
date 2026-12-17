@@ -181,8 +181,8 @@ def _period_state(state: dict, output: dict) -> dict:
 def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     """The machine at ``point``, solved with its cycle.
 
-    ``ValueError`` for a vapour compression refrigerator or a cycle without
-    an evaluator yet.
+    ``ValueError`` for a VC+MVR refrigerator or a cycle without an
+    evaluator yet.
     """
     if point.duty != "heat_pump" and point.cycle not in (
         *_CARNOT,
@@ -286,7 +286,6 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         is_process_stream=False,
         dtcont=args.dtcont_hp,
     )
-    air = get_ambient_air_stream(point.air_duty, 0.0, args)
     return HeatPumpPerformance(
         work=float(cycle.work),
         condensers=_levels(T_cond, Q_heat),
@@ -294,7 +293,7 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         condenser_streams=_profiles(streams, StreamType.Hot),
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),
-        air_streams=_profiles(air, StreamType.Hot),
+        air_streams=_air_streams(point, args),
     )
 
 

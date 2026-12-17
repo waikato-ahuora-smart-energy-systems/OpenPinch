@@ -357,6 +357,36 @@ def test_a_vapour_compression_refrigerator_evaluated_at_its_point_reproduces_it(
     )
 
 
+def test_a_vapour_compression_refrigerators_air_is_a_heat_sink():
+    # As a Carnot refrigerator's: the air its condenser rejects to comes
+    # out as a cold air stream at ambient.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        duty="refrigeration",
+        condensers=(HeatPumpDesignLevel(temperature=55.4, duty=288.9),),
+        evaporators=(HeatPumpDesignLevel(temperature=19.6, duty=240.5),),
+        air_duty=80.0,
+        state={
+            "refrigerants": ["AMMONIA"],
+            "subcooling": [15.3],
+            "ihx_gas_rise": [0.4],
+            "superheat": [0.0],
+        },
+        options={"ENV_TEMPERATURE": 25.0, "HPR_REFRIGERANTS": ["Ammonia"]},
+    )
+
+    (air,) = evaluate_design_point(point).air_streams
+
+    assert air.supply_temperature < air.target_temperature
+    assert (air.target_temperature, air.heat_flow) == pytest.approx((25.0, 80.0))
+
+
 def _refrigerator_rejecting_to_air():
     # basic_pinch with ambient air at 60 C: the refrigerator's condenser
     # rejects part of its heat to air.

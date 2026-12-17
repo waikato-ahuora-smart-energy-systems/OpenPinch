@@ -52,7 +52,9 @@ New features
   records the heat its condensers reject to air (``Q_amb_cold_condenser``,
   per period for a shared machine), where it took ``Q_amb_hot``, and its
   performance gives that air as a cold air stream at ambient, a heat sink.
-  A vapour compression refrigerator still raises ``ValueError``.
+  A vapour compression refrigerator of one condenser and one evaporator
+  is evaluated too, its evaporator held at its duty, its air a heat sink
+  at ambient; a VC+MVR refrigerator still raises ``ValueError``.
 
 For contributors
 ~~~~~~~~~~~~~~~~
