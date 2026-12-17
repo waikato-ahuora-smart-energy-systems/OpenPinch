@@ -232,7 +232,6 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     streams = get_carnot_hpr_cycle_streams(
         T_cond, cycle.Q_cond, T_evap, cycle.Q_evap, args
     )
-    air = get_ambient_air_stream(point.air_duty, 0.0, args)
     return HeatPumpPerformance(
         work=float(cycle.work),
         condensers=_levels(T_cond, cycle.Q_cond),
@@ -240,7 +239,7 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
         condenser_streams=_profiles(streams, StreamType.Hot),
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),
-        air_streams=_profiles(air, StreamType.Hot),
+        air_streams=_air_streams(point, args),
     )
 
 
@@ -356,6 +355,16 @@ def _vapour_compression_mvr(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         air_duty=float(point.air_duty),
         air_streams=_profiles(air, StreamType.Hot),
     )
+
+
+def _air_streams(point, args) -> tuple[HeatPumpStreamProfile, ...]:
+    """The point's air, on one side of the machine only: the hot air a heat
+    pump's evaporators draw on, or the cold air a refrigerator's condensers
+    reject to."""
+    if point.duty == "refrigeration":
+        air = get_ambient_air_stream(0.0, point.air_duty, args)
+        return _profiles(air, StreamType.Cold)
+    return _profiles(get_ambient_air_stream(point.air_duty, 0.0, args), StreamType.Hot)
 
 
 def _configuration(point: HeatPumpDesignPoint) -> Configuration:

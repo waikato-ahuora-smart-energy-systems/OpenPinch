@@ -227,6 +227,30 @@ def test_a_carnot_refrigerator_evaluated_at_its_own_point_reproduces_it():
     )
 
 
+def test_the_air_a_refrigerators_condensers_reject_to_is_a_heat_sink():
+    # Air is the sink of a refrigerator's condensers, never the source of
+    # its evaporators: it comes out as a cold air stream at ambient.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        duty="refrigeration",
+        condensers=(HeatPumpDesignLevel(temperature=40.0, duty=150.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=-10.0, duty=100.0),),
+        air_duty=80.0,
+        options={"ENV_TEMPERATURE": 25.0},
+    )
+
+    (air,) = evaluate_design_point(point).air_streams
+
+    assert air.supply_temperature < air.target_temperature
+    assert (air.target_temperature, air.heat_flow) == pytest.approx((25.0, 80.0))
+
+
 def _refrigerator_rejecting_to_air():
     # basic_pinch with ambient air at 60 C: the refrigerator's condenser
     # rejects part of its heat to air.
