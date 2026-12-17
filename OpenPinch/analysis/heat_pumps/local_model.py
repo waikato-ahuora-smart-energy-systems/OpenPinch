@@ -103,6 +103,27 @@ class LocalLevelsModel(BaseModel):
     draw_per_heat: tuple[tuple[float, ...], ...]
     """Each evaporator level's draw per unit of each condenser level's heat,
     ``[evaporator][condenser]``."""
+    draw_d_condensing: tuple[tuple[float, ...], ...]
+    """Each evaporator level's draw per unit of the condensers' total heat,
+    its slope with each condenser level's temperature,
+    ``[evaporator][condenser]``."""
+    draw_d_evaporating: tuple[tuple[float, ...], ...]
+    """Likewise with each evaporator level's temperature,
+    ``[evaporator][evaporator]``."""
+
+    def _moved(self, slopes_c, slopes_e, condensing, evaporating) -> float:
+        """The sum of the slopes times each level's move."""
+        return sum(
+            d * (T - T0)
+            for d, T, T0 in zip(
+                slopes_c, condensing, self.condensing_temperatures, strict=True
+            )
+        ) + sum(
+            d * (T - T0)
+            for d, T, T0 in zip(
+                slopes_e, evaporating, self.evaporating_temperatures, strict=True
+            )
+        )
 
     def work(
         self,
@@ -112,22 +133,11 @@ class LocalLevelsModel(BaseModel):
     ) -> float:
         """The machine's work (kW) at each level's temperature and each
         condenser level's duty: sum_i Q_i (w_i + sum_m d_m dT_m)."""
-        moved = sum(
-            d * (T - T0)
-            for d, T, T0 in zip(
-                self.d_condensing,
-                condensing_temperatures,
-                self.condensing_temperatures,
-                strict=True,
-            )
-        ) + sum(
-            d * (T - T0)
-            for d, T, T0 in zip(
-                self.d_evaporating,
-                evaporating_temperatures,
-                self.evaporating_temperatures,
-                strict=True,
-            )
+        moved = self._moved(
+            self.d_condensing,
+            self.d_evaporating,
+            condensing_temperatures,
+            evaporating_temperatures,
         )
         return sum(
             duty * (w + moved)
@@ -140,10 +150,28 @@ class LocalLevelsModel(BaseModel):
         evaporating_temperatures: tuple[float, ...],
         condenser_duties: tuple[float, ...],
     ) -> tuple[float, ...]:
-        """Each evaporator level's draw (kW): sum_i Q_i u_ji."""
+        """Each evaporator level's draw (kW): sum_i Q_i (u_ji + sum_m e_jm
+        dT_m)."""
         return tuple(
-            sum(duty * u for duty, u in zip(condenser_duties, row, strict=True))
-            for row in self.draw_per_heat
+            sum(
+                duty
+                * (
+                    u
+                    + self._moved(
+                        slopes_c,
+                        slopes_e,
+                        condensing_temperatures,
+                        evaporating_temperatures,
+                    )
+                )
+                for duty, u in zip(condenser_duties, row, strict=True)
+            )
+            for row, slopes_c, slopes_e in zip(
+                self.draw_per_heat,
+                self.draw_d_condensing,
+                self.draw_d_evaporating,
+                strict=True,
+            )
         )
 
 
@@ -173,20 +201,26 @@ def local_levels_model(
         )
         return base.model_copy(update={"condensers": tuple(condensers)})
 
-    def per_heat(side: str, m: int, dT: float) -> float:
+    def outcome(performance) -> list[float]:
+        """The work, then each evaporator level's draw."""
+        return [performance.work, *(level.duty for level in performance.evaporators)]
+
+    def per_heat(side: str, m: int, dT: float) -> list[float]:
         levels = list(getattr(base, side))
         levels[m] = levels[m].model_copy(
             update={"temperature": levels[m].temperature + dT}
         )
         performance = evaluator(base.model_copy(update={side: tuple(levels)}))
-        return performance.work / sum(level.duty for level in performance.condensers)
+        heat = sum(level.duty for level in performance.condensers)
+        return [value / heat for value in outcome(performance)]
 
-    def slope(side: str, m: int) -> float:
-        return (per_heat(side, m, step) - per_heat(side, m, -step)) / (2.0 * step)
+    def slope(side: str, m: int) -> list[float]:
+        """The work's and each draw's slope with level ``m``'s temperature."""
+        up, down = per_heat(side, m, step), per_heat(side, m, -step)
+        return [(u - d) / (2.0 * step) for u, d in zip(up, down, strict=True)]
 
-    def outcome(performance) -> list[float]:
-        """The work, then each evaporator level's draw."""
-        return [performance.work, *(level.duty for level in performance.evaporators)]
+    slopes_c = [slope("condensers", m) for m in range(len(base.condensers))]
+    slopes_e = [slope("evaporators", m) for m in range(len(base.evaporators))]
 
     duties = [level.duty for level in base.condensers]
     at = outcome(at_point)
@@ -210,10 +244,14 @@ def local_levels_model(
         draw_per_heat=tuple(
             tuple(row[1 + j] for row in corrected) for j in range(len(base.evaporators))
         ),
-        d_condensing=tuple(slope("condensers", m) for m in range(len(base.condensers))),
-        d_evaporating=tuple(
-            slope("evaporators", m) for m in range(len(base.evaporators))
+        draw_d_condensing=tuple(
+            tuple(s[1 + j] for s in slopes_c) for j in range(len(base.evaporators))
         ),
+        draw_d_evaporating=tuple(
+            tuple(s[1 + j] for s in slopes_e) for j in range(len(base.evaporators))
+        ),
+        d_condensing=tuple(s[0] for s in slopes_c),
+        d_evaporating=tuple(s[0] for s in slopes_e),
     )
 
 

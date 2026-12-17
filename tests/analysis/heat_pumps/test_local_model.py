@@ -233,6 +233,32 @@ def test_the_levels_model_gives_the_evaluators_draws_at_its_point():
     )
 
 
+def test_the_levels_model_closes_its_machines_balance_at_any_move():
+    # Row 12.7 closes the balance per machine: the condensers' heat is the
+    # work plus the draws, wherever the levels go.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _cascade_three_by_two()
+    model = local_levels_model(point)
+    # Every level moves off the point: the condensers by +8, -7 and +1 K,
+    # the evaporators by -6 and +5 K, and each condenser duty changes.
+    condensing = tuple(
+        level.temperature + dT
+        for level, dT in zip(point.condensers, (8.0, -7.0, 1.0), strict=True)
+    )
+    evaporating = tuple(
+        level.temperature + dT
+        for level, dT in zip(point.evaporators, (-6.0, 5.0), strict=True)
+    )
+    duties = (80.0, 70.0, 45.0)
+
+    assert sum(duties) == pytest.approx(
+        model.work(condensing, evaporating, duties)
+        + sum(model.draws(condensing, evaporating, duties)),
+        rel=1e-9,
+    )
+
+
 def _levels_model_error(point, model, dT, factors):
     """The levels model's signed relative error in the work against the
     evaluator, with each level moved by ``dT`` (condensers, then
