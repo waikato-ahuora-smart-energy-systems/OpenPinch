@@ -213,6 +213,79 @@ def test_the_levels_model_gives_the_evaluators_work_at_its_point():
     ) == pytest.approx(evaluate_design_point(point).work, rel=1e-12)
 
 
+def _levels_model_error(point, model, dT, factors):
+    """The levels model's signed relative error in the work against the
+    evaluator, with each level moved by ``dT`` (condensers, then
+    evaporators, K) and each condenser level's duty times ``factors``."""
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+
+    nc = len(point.condensers)
+    condensers = tuple(
+        level.model_copy(
+            update={"temperature": level.temperature + dT[k], "duty": level.duty * f}
+        )
+        for k, (level, f) in enumerate(zip(point.condensers, factors, strict=True))
+    )
+    # Caps ten times the duties keep the evaporators' split and never bind.
+    evaporators = tuple(
+        level.model_copy(
+            update={
+                "temperature": level.temperature + dT[nc + k],
+                "duty": level.duty * 10.0,
+            }
+        )
+        for k, level in enumerate(point.evaporators)
+    )
+    actual = evaluate_design_point(
+        point.model_copy(update={"condensers": condensers, "evaporators": evaporators})
+    ).work
+    predicted = model.work(
+        tuple(level.temperature for level in condensers),
+        tuple(level.temperature for level in evaporators),
+        tuple(level.duty for level in condensers),
+    )
+    return (predicted - actual) / actual
+
+
+def test_shared_slopes_hold_a_cascade_carnot_machine_of_several_levels():
+    # Row 12.6's measure, +-10 K on each level and +-25 % on each condenser
+    # level's duty, on the 3x2 machine (measured 2026-12-17):
+    # - one level moved alone: at most 0.19 %;
+    # - one condenser level's duty alone: at most 0.008 %;
+    # - each side moved together, a lift 20 K up or down: 1.2 % and 2.3 %,
+    #   exactly the tied model's error (row 12.4), so first order in the
+    #   temperatures, not the shared slopes, sets it (0.34 % at +-5 K);
+    # - a condenser level's duty moved as well adds at most 0.24 % to the
+    #   lift-up move's error and 0.67 % to the lift-down one's: what shared
+    #   slopes cost, under the row's 1 %, so they stay shared.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _cascade_three_by_two()
+    model = local_levels_model(point)
+    nc, ne = len(point.condensers), len(point.evaporators)
+    span, share = 10.0, 0.25
+    ones = [1.0] * nc
+    lifts = ([span] * nc + [-span] * ne, [-span] * nc + [span] * ne)
+
+    def error(dT, factors=ones):
+        return _levels_model_error(point, model, dT, factors)
+
+    alone = [
+        error([sign * span * (k == m) for k in range(nc + ne)])
+        for m in range(nc + ne)
+        for sign in (-1.0, 1.0)
+    ]
+    duties = [
+        [1.0 + sign * share * (k == i) for k in range(nc)]
+        for i in range(nc)
+        for sign in (-1.0, 1.0)
+    ]
+
+    assert max(map(abs, alone)) < 0.002
+    assert max(abs(error([0.0] * (nc + ne), f)) for f in duties) < 1e-4
+    assert max(abs(error(dT, f) - error(dT)) for dT in lifts for f in duties) < 0.01
+
+
 def test_each_difference_moves_every_level_of_its_side():
     # W12 row 12.4: a side of several levels moves as one, as its streams
     # do in the network model. Each evaporator's cap rises in its share of

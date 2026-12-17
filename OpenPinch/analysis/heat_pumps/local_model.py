@@ -95,6 +95,8 @@ class LocalLevelsModel(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    condensing_temperatures: tuple[float, ...]
+    evaporating_temperatures: tuple[float, ...]
     work_per_heat: tuple[float, ...]
     d_condensing: tuple[float, ...]
     d_evaporating: tuple[float, ...]
@@ -106,9 +108,26 @@ class LocalLevelsModel(BaseModel):
         condenser_duties: tuple[float, ...],
     ) -> float:
         """The machine's work (kW) at each level's temperature and each
-        condenser level's duty."""
+        condenser level's duty: sum_i Q_i (w_i + sum_m d_m dT_m)."""
+        moved = sum(
+            d * (T - T0)
+            for d, T, T0 in zip(
+                self.d_condensing,
+                condensing_temperatures,
+                self.condensing_temperatures,
+                strict=True,
+            )
+        ) + sum(
+            d * (T - T0)
+            for d, T, T0 in zip(
+                self.d_evaporating,
+                evaporating_temperatures,
+                self.evaporating_temperatures,
+                strict=True,
+            )
+        )
         return sum(
-            duty * w
+            duty * (w + moved)
             for duty, w in zip(condenser_duties, self.work_per_heat, strict=True)
         )
 
@@ -161,6 +180,8 @@ def local_levels_model(
         duties
     )
     return LocalLevelsModel(
+        condensing_temperatures=tuple(level.temperature for level in base.condensers),
+        evaporating_temperatures=tuple(level.temperature for level in base.evaporators),
         work_per_heat=tuple(w + missing for w in marginal),
         d_condensing=tuple(slope("condensers", m) for m in range(len(base.condensers))),
         d_evaporating=tuple(
