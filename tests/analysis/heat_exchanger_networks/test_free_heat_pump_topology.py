@@ -162,11 +162,11 @@ def test_the_machines_block_keeps_its_stages_slack(monkeypatch):
     assert block.stage_slack == (45.0,)
 
 
-def test_with_each_level_free_a_level_moves_at_most_half_its_gap(monkeypatch):
-    # W12 row 12.7: each level is its own free stream, in no group, and its
-    # box is the smaller of the range and half the gap to its neighbour on
-    # its side, so two levels cannot cross: the condensers 8 K apart move
-    # 4 K, the evaporators 35 K apart the whole 5 K.
+def test_each_level_moves_within_the_whole_range_its_lift_bounding_it(monkeypatch):
+    # User, 2026-12-18: each level moves on its own, bounded only by the
+    # minimum lift (its block's stage slack), not by half its gap. Each is
+    # its own free stream, in no group, with the pass's whole 5 K: the
+    # condensers 8 K apart too.
     from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
     from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
         FreeStream,
@@ -210,8 +210,8 @@ def test_with_each_level_free_a_level_moves_at_most_half_its_gap(monkeypatch):
     )
 
     assert asked["free_streams"] == {
-        "Plant.HP_H1": FreeStream(shift=4.0, scale=(0.5, 1.5)),
-        "Plant.HP_H2": FreeStream(shift=4.0, scale=(0.5, 1.5)),
+        "Plant.HP_H1": FreeStream(shift=5.0, scale=(0.5, 1.5)),
+        "Plant.HP_H2": FreeStream(shift=5.0, scale=(0.5, 1.5)),
         "Plant.HP_C1": FreeStream(shift=5.0, scale=(0.2, 2.0)),
         "Plant.HP_C2": FreeStream(shift=5.0, scale=(0.2, 2.0)),
     }

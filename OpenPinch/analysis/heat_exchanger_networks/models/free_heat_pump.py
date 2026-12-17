@@ -72,13 +72,10 @@ def free_heat_pump_point(
             boxes[keys] = FreeStream(shift=shift, scale=scale)
             continue
         if each:
-            # Each level free (W12 row 12.7): no level moves more than half
-            # its gap to a neighbour on its side, so none can cross.
-            for k, key in enumerate(keys):
-                boxes[key] = FreeStream(
-                    shift=min(shift, *(_half_gaps(one, side, k) for one in models)),
-                    scale=scale,
-                )
+            # Each level free (user 2026-12-18): the whole range, the
+            # minimum lift (the block's stage slack) keeping levels apart.
+            for key in keys:
+                boxes[key] = FreeStream(shift=shift, scale=scale)
             continue
         for key in keys:
             boxes[key] = FreeStream(shift=shift, scale=scale, group=group)
@@ -180,18 +177,6 @@ def free_stream_point(
         return solved_point(model)
     finally:
         _cleanup_model(model)
-
-
-def _half_gaps(model: LocalLevelsModel, side: str, k: int) -> float:
-    """Half the smallest gap from level ``k`` to a neighbour on its side of
-    ``model`` (``inf`` for a level alone on its side)."""
-    temperatures = getattr(model, side)
-    gaps = [
-        abs(temperatures[k] - temperatures[m]) / 2.0
-        for m in (k - 1, k + 1)
-        if 0 <= m < len(temperatures)
-    ]
-    return min(gaps, default=float("inf"))
 
 
 def _utility_restriction(network: HeatExchangerNetwork, axes) -> list[list]:
