@@ -21,7 +21,7 @@ from ..execution.task_builders import (
     stage_count_from_network,
     topology_restrictions_from_network,
 )
-from ..targeting._stage import _site_stages
+from ..targeting.topology import site_stages
 from ._stagewise.free_streams import FreeStream, solved_point
 from ._stagewise.heat_pump_block import HeatPumpBlock
 from .problem import _cleanup_model
@@ -137,7 +137,7 @@ def free_stream_point(
     stage_count = stage_count_from_network(network, downstream_method=_EVOLUTION)
     settings = {}
     if site_processes is not None:
-        restrictions, stage_count = _site_stages(network, restrictions)
+        restrictions, stage_count = site_stages(network, restrictions)
         restrictions = tuple(
             restriction.model_copy(update={"stage": restriction.stage + 1})
             for restriction in restrictions

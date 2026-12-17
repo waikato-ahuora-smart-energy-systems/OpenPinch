@@ -468,6 +468,30 @@ def test_a_site_task_keeps_a_stage_boundary_for_each_staged_unit():
     assert task.stage_count > stages["A.C2"]
 
 
+def test_a_site_seeds_stages_keep_a_boundary_for_each_staged_unit():
+    """The site seed's stages as a public helper, which the free heat
+    pump's site solve builds its task with (W12 row 12.11)."""
+    from OpenPinch.analysis.heat_exchanger_networks.execution.task_builders import (
+        topology_restrictions_from_network,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.targeting.topology import (
+        site_stages,
+    )
+    from OpenPinch.domain.enums import HeatExchangerNetworkDesignMethod
+
+    (seed,) = site_seeds({"A": (_raising_network(),)})
+    restrictions = topology_restrictions_from_network(
+        seed, downstream_method=HeatExchangerNetworkDesignMethod.NetworkEvolution
+    )
+
+    kept, stage_count = site_stages(seed, restrictions)
+
+    stages = {r.sink_stream: r.stage for r in kept}
+    assert set(stages) == {"A.C1", "A.C2"}
+    assert stages["A.C2"] - stages["A.C1"] >= 2
+    assert stage_count >= stages["A.C2"]
+
+
 def test_a_joined_network_carries_its_processes_stream_data():
     # Review finding 76 (E-HEN-17): the joined networks carried no stream
     # data, so verification checked no balance, approach or area on them.

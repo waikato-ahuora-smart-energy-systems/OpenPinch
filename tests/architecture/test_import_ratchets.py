@@ -309,11 +309,6 @@ REDUNDANT_LAZY_IMPORTS: set[tuple[str, str]] = {
     ),
     ("analysis/heat_exchanger_networks/site/levels.py", "OpenPinch.domain.enums"),
     (
-        "analysis/heat_exchanger_networks/targeting/_stage.py",
-        "OpenPinch.contracts.synthesis.topology",
-    ),
-    ("analysis/heat_exchanger_networks/targeting/_stage.py", "OpenPinch.domain.enums"),
-    (
         "analysis/heat_exchanger_networks/utility_only.py",
         "OpenPinch.domain.heat_exchanger_period_state",
     ),

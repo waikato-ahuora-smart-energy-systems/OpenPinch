@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .._base import piecewise as _piecewise
-from . import staged_utilities as _staged
 
 
 @dataclass(frozen=True)
@@ -90,7 +89,10 @@ def refuse_unsupported(owner) -> None:
     # A staged unit between stages is offered on the stream's supply side,
     # so it can reach a stream no stream-end unit can (Codex review of #717).
     # Its duty is the stream's given flowrate times its temperature change,
-    # so it follows neither a shift nor a scale (W12 row 12.10).
+    # so it follows neither a shift nor a scale (W12 row 12.10). The staged
+    # units' module reads this one's duties, so it is imported here.
+    from . import staged_utilities as _staged
+
     staged_coolers = _staged._allowed(owner, "cold")
     staged_heaters = _staged._allowed(owner, "hot")
     staged = [
