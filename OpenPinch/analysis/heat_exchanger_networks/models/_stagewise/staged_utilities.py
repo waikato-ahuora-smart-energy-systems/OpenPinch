@@ -52,7 +52,7 @@ def create_staged_utility_grids(owner) -> None:
         [
             [
                 [
-                    _duty_variable(owner, owner.Qtot_sh_period[n][i])
+                    _duty_variable(owner, _free.largest_duty(owner, "hot", n, i))
                     if owner.z_cs_allowed[i][u][k]
                     else 0.0
                     for k in range(owner.K)

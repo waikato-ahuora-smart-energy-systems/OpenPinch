@@ -236,6 +236,24 @@ def test_a_scaled_streams_staged_heater_may_carry_its_largest_duty():
     assert heater.ub == pytest.approx(2000.0, rel=1e-9)
 
 
+def test_a_scaled_streams_staged_cooler_may_carry_its_largest_duty():
+    # As a staged heater: a hot stream that may grow to twice its size
+    # carries up to twice its given 100 kW through a cooler between stages.
+    model = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 2.0))},
+        source=_cooled_case(),
+        stages=2,
+        staged_utilities=True,
+    )
+
+    hot = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    staged = [
+        q for row in model.Q_cs_by_period[0][hot] for q in row if hasattr(q, "ub")
+    ]
+    assert staged
+    assert [q.ub for q in staged] == pytest.approx([200.0] * len(staged), rel=1e-9)
+
+
 def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
     # A match with a segmented stream is sliced on both streams' given
     # profiles, which a moved stream leaves (Codex review of #717).
