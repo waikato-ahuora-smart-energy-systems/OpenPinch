@@ -57,6 +57,17 @@ Heat pump targets
   The pulp mill's Carnot heat pump design at dt_cont multiplier 1.5 raised
   at its smallest load (0.040074, the profile kink 0.0400735 rounded) and
   now targets at every load.
+- ``HPR_MIN_STAGE_LIFT`` defaults to 20 K, up from 10 K: a vapour
+  compression stage or a cascade Carnot stage lifting less is penalised,
+  so heat pump targets change. New ``HPR_MIN_MVR_STAGE_LIFT`` (default
+  5 K) is an MVR stage's own minimum, since one lifts at most 20 K: the
+  VC+MVR cascade penalises an MVR stage lifting less (it took any lift
+  above zero), and the effective topology counts an MVR stage as used
+  from that lift.
+- The free heat pump in network design keeps every stage of its machine
+  at ``HPR_MIN_STAGE_LIFT``, or at the lift it starts with if that is
+  less. It held no minimum, so with each level free two condensers of
+  basic_pinch's machine closed to 1.2 K apart.
 
 New features
 ~~~~~~~~~~~~
