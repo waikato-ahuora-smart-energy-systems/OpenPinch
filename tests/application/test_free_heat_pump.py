@@ -2077,13 +2077,15 @@ def test_the_free_solve_keeps_each_stage_at_the_minimum_lift(monkeypatch):
     assert slack == [pytest.approx((10.0, 15.0, 15.0))]
 
 
-def test_a_tied_pass_moves_a_level_with_no_stream_by_its_sides_shift(monkeypatch):
+def test_a_level_with_no_stream_follows_its_nearest_level_on_its_side(monkeypatch):
     # A level with no duty has no stream (``_stream_level``), so a machine
-    # can have more levels than streams, as on the crude preheat train:
-    # tied, every level still moves by its side's shift and scale.
+    # can have more levels than streams, as on the crude preheat train.
+    # User 2026-12-18, one way to move: each level with a stream moves on
+    # its own, and a level without one follows its nearest on its side
+    # (it carries no heat), so the levels keep their order.
     from types import SimpleNamespace
 
-    from OpenPinch.analysis.heat_pumps.local_model import local_model
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
     from OpenPinch.application.workflows import heat_pump_free
 
     network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
@@ -2103,23 +2105,22 @@ def test_a_tied_pass_moves_a_level_with_no_stream_by_its_sides_shift(monkeypatch
     )
     monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
 
+    moves = {
+        "Plant.HP_H1": (2.0, 1.1),
+        "Plant.HP_H2": (-1.0, 1.0),
+        "Plant.HP_C1": (-1.0, 1.0),
+        "Plant.HP_C2": (-1.0, 1.0),
+    }
+
     def free_point(problem, topology, *, condenser, evaporator, **kwargs):
-        moves = {"condenser": (2.0, 1.1), "evaporator": (-1.0, 1.0)}
-        return {
-            key: (moves[role],)
-            for role, keys in (
-                ("condenser", condenser[0]),
-                ("evaporator", evaporator[0]),
-            )
-            for key in keys
-        }
+        return {key: (moves[key],) for key in (*condenser[0], *evaporator[0])}
 
     monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
     reached = []
 
     def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
         reached.append(
-            solve_free(point, evaluate(point), local_model(point), 10.0, 0.5)
+            solve_free(point, evaluate(point), local_levels_model(point), 10.0, 0.5)
         )
         return SimpleNamespace(network=None)
 
@@ -2133,55 +2134,10 @@ def test_a_tied_pass_moves_a_level_with_no_stream_by_its_sides_shift(monkeypatch
 
     (point,) = reached
     assert point is not None
+    # The 110 degC level follows the 130 degC one down 1 K.
     assert [level.temperature for level in point.condensers] == pytest.approx(
-        [162.0, 132.0, 112.0]
+        [162.0, 129.0, 109.0]
     )
-
-
-def test_a_machine_with_a_level_with_no_stream_is_freed_tied(monkeypatch):
-    # Each level free needs one stream per level; a machine with a level
-    # that has no stream moves its sides tied, and says so when asked.
-    from types import SimpleNamespace
-
-    from OpenPinch.application.workflows import heat_pump_free
-
-    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
-    monkeypatch.setattr(
-        heat_pump_free,
-        "ranked_networks",
-        lambda result: [SimpleNamespace(network=network)],
-    )
-    run, start = _two_by_two_run()
-    start = start.model_copy(
-        update={
-            "condensers": (
-                *start.condensers,
-                HeatPumpDesignLevel(temperature=110.0, duty=0.0),
-            )
-        }
-    )
-    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
-    settings = []
-
-    def outer_loop(point, incumbent, **kwargs):
-        settings.append(kwargs["settings"])
-        return SimpleNamespace(network=None)
-
-    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
-
-    with pytest.warns(UserWarning, match="one stream per level"):
-        heat_pump_free.free_heat_pump(
-            run,
-            SimpleNamespace(result=None),
-            arguments={
-                "options": {
-                    "HENS_HEAT_PUMP_FREE": True,
-                    "HENS_HEAT_PUMP_LEVELS": "each",
-                }
-            },
-        )
-
-    assert [one.levels for one in settings] == ["tied"]
 
 
 def test_with_each_level_free_the_evaporators_box_covers_every_levels_slope(

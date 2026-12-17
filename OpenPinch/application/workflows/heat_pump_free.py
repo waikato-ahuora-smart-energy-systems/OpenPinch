@@ -347,15 +347,6 @@ def _moved(
         if len(run.case.period_ids) > 1
         else design_point(run.target)
     )
-    if settings.levels == "each" and not _one_stream_per_level(run, start, placements):
-        # A level with no duty has no stream, and the network model frees
-        # each level by its stream (W12 row 12.8).
-        settings = replace(settings, levels="tied")
-        _say(
-            arguments,
-            f"moves machine {run.record.machine}'s levels tied: freeing each "
-            "level needs one stream per level.",
-        )
 
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = run_at_point(run, start, point, performance)
@@ -387,9 +378,6 @@ def _moved(
             return keys[0] if len(keys) == 1 else tuple(keys)
 
         condenser, evaporator = side("condenser"), side("evaporator")
-        # A group moves as one: its first stream holds the side's move.
-        first_condenser = condenser if isinstance(condenser, str) else condenser[0]
-        first_evaporator = evaporator if isinstance(evaporator, str) else evaporator[0]
         upper = 1.0 + size_range
         if record.load_fraction:
             # Never above the full load.
@@ -483,22 +471,24 @@ def _moved(
         if solved is None:
             return None
 
-        # Each level its own move with each level free (W12 row 12.8);
-        # tied, every level of a side its first stream's.
-        # A level with no duty has no stream, so a side may have fewer
-        # streams than levels: each level of the point gets a move.
-        def moves(keys, first, n, count):
-            if settings.levels == "each" and not isinstance(keys, str):
-                by_level = {levels.get(key, 0): solved[key][n] for key in keys}
-                return [by_level[index] for index in range(count)]
-            return [solved[first][n]] * count
+        # Each level its own move (user 2026-12-18). A level with no duty
+        # has no stream, so a side may have fewer streams than levels: it
+        # follows its nearest level on its side, carrying no heat.
+        def moves(keys, n, count):
+            if isinstance(keys, str):
+                return [solved[keys][n]] * count
+            by_level = {levels.get(key, 0): solved[key][n] for key in keys}
+            return [
+                by_level[min(by_level, key=lambda k: (abs(k - index), k))]
+                for index in range(count)
+            ]
 
         moved_points = tuple(
             _solved_point(
                 one,
                 performances[n],
-                moves(condenser, first_condenser, n, len(one.condensers)),
-                moves(evaporator, first_evaporator, n, len(one.evaporators)),
+                moves(condenser, n, len(one.condensers)),
+                moves(evaporator, n, len(one.evaporators)),
                 solved[air][n] if air_box is not None else None,
             )
             for n, one in enumerate(points)
@@ -726,28 +716,6 @@ def _site_processes(case, multiplier: float, machine_streams) -> dict:
         )
         for process, levels in level_duties(case, multiplier).items()
     }
-
-
-def _one_stream_per_level(run, start, placements=("process",)) -> bool:
-    """Whether ``run``'s case gives the machine one stream for each level
-    of each side of ``start`` (a design point, or one per period), among
-    the streams of ``placements``."""
-    machines = heat_pump_stream_machines(run.case, placements)
-    roles = heat_pump_stream_roles(run.case, placements)
-    levels = heat_pump_stream_levels(run.case, placements)
-    point = start[0] if isinstance(start, tuple) else start
-    return all(
-        sorted(
-            levels.get(key, 0)
-            for key, of_role in roles.items()
-            if of_role == role and machines.get(key) == run.record.machine
-        )
-        == list(range(len(side)))
-        for role, side in (
-            ("condenser", point.condensers),
-            ("evaporator", point.evaporators),
-        )
-    )
 
 
 def _spread(model, temperature_range: float) -> float:
