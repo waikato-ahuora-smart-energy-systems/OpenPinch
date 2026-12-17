@@ -330,6 +330,7 @@ def _moved(
         tolerance_size=float(hens.heat_pump_tolerance_size),
         levels=str(hens.heat_pump_levels),
     )
+    placements = ("process", "utility") if site else ("process",)
     if site:
         # A site machine's levels stay at the site's levels: their duties
         # alone are free (user 2026-12-17).
@@ -361,16 +362,17 @@ def _moved(
             if shared
             else ((point,), (performance,), (model,))
         )
-        # This machine's streams alone: the case may hold another's.
-        machines = heat_pump_stream_machines(moved.case)
+        # This machine's streams alone: the case may hold another's. A site
+        # machine is placed on the utility system.
+        machines = heat_pump_stream_machines(moved.case, placements)
         roles = {
             key: role
-            for key, role in heat_pump_stream_roles(moved.case).items()
+            for key, role in heat_pump_stream_roles(moved.case, placements).items()
             if machines.get(key) == record.machine
         }
         # Each side's streams in the order of their levels (W12 row 12.4):
         # a side of several moves as one group; a side of one is its key.
-        levels = heat_pump_stream_levels(moved.case)
+        levels = heat_pump_stream_levels(moved.case, placements)
 
         def side(of_role):
             keys = sorted(
@@ -457,6 +459,11 @@ def _moved(
                     # of the one machine (HPR_TURNDOWN_DUTY), as its target
                     # was designed and operated under.
                     turndown=_turndown(points[0]) if shared else 0.0,
+                    site_processes=(
+                        _site_processes(moved.case, multiplier, roles)
+                        if site
+                        else None
+                    ),
                 )
         except ValueError as error:
             # The model refuses to move the machine on this network (one of
@@ -676,6 +683,23 @@ def _point_json(point) -> dict:
     if isinstance(point, tuple):
         return {"periods": [one.model_dump(mode="json") for one in point]}
     return point.model_dump(mode="json")
+
+
+def _site_processes(case, multiplier: float, machine_streams) -> dict:
+    """Each process's level duties as the site task holds them
+    (``site_level_moves.level_duties``), with none held for the zones of
+    the machine's ``machine_streams``: its duties are free whatever the
+    site holds (user 2026-12-17)."""
+    from .site_level_moves import level_duties
+
+    return {
+        process: (
+            {}
+            if any(key.startswith(f"{process}.") for key in machine_streams)
+            else levels
+        )
+        for process, levels in level_duties(case, multiplier).items()
+    }
 
 
 def _one_stream_per_level(run, start) -> bool:

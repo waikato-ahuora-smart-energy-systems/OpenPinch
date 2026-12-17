@@ -97,3 +97,45 @@ def test_a_site_machine_moves_its_duties_with_its_temperatures_held(monkeypatch)
 
     assert kept[2] is None
     assert given["settings"].temperature_range == 0.0
+
+
+def _local_model():
+    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+
+    return LocalHeatPumpModel(
+        condensing_temperature=160.0,
+        evaporating_temperature=95.0,
+        work_per_heat=0.3,
+        d_condensing=0.002,
+        d_evaporating=-0.002,
+    )
+
+
+def test_a_site_machine_is_freed_on_its_sites_process_levels(monkeypatch):
+    # Each process holds its levels as the site task does; the machine's
+    # own zones hold none, so its duties are free whatever the site holds
+    # (user 2026-12-17: free under placed levels and held holds too).
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _site_run()
+    given = _stub_site_loop(monkeypatch, _site_network())
+    asked = {}
+
+    def point(problem, network, **kwargs):
+        asked.update(kwargs)
+        return None
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", point)
+    heat_pump_free.free_site_heat_pump(run, SimpleNamespace(result=None), arguments={})
+    start = given["start"]
+
+    given["solve_free"](
+        start, heat_pump_free.evaluated(start), _local_model(), 0.0, 0.5
+    )
+
+    processes = asked["site_processes"]
+    assert set(processes) == {"A", "B", "HP condenser", "HP evaporator"}
+    assert processes["HP condenser"] == {} and processes["HP evaporator"] == {}
+    assert processes["B"]["Hot Utility.MPS"] == pytest.approx([800.0])
