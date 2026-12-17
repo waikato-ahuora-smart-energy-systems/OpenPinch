@@ -129,7 +129,7 @@ def test_a_ratings_allowance_includes_its_area_tolerance() -> None:
     from types import SimpleNamespace
 
     period = SimpleNamespace(
-        active=True, duty=100.0, approach=(10.0, 10.0), required_area=10.0
+        active=True, duty=100.0, approach=(10.0, 10.0), required_area=10.0, slices=()
     )
     owner = SimpleNamespace(
         minimisation_goal="rating",

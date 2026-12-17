@@ -78,13 +78,16 @@ def post_process_fixed_structure(owner) -> None:
                 theta_1 = theta_2 = th_in - tc_in
             slices: tuple = ()
             if active and (hot.segmented or cold.segmented):
-                slices = _slices(
-                    hot.piecewise(max(x, 1e-9)),
-                    cold.piecewise(max(y, 1e-9)),
-                    duty,
-                    th_in,
-                    tc_in,
-                    period_ids[n],
+                slices = _enhanced(
+                    _slices(
+                        hot.piecewise(max(x, 1e-9)),
+                        cold.piecewise(max(y, 1e-9)),
+                        duty,
+                        th_in,
+                        tc_in,
+                        period_ids[n],
+                    ),
+                    _enhancement(owner, "recovery", r),
                 )
             periods.append(
                 ExchangerPeriodResult(
@@ -171,6 +174,7 @@ def post_process_fixed_structure(owner) -> None:
                         util_in,
                         period_ids[n],
                     )
+                slices = _enhanced(slices, _enhancement(owner, "utility", e))
             source, sink = (
                 ((util_in, util_out), (stream_in, stream_out))
                 if match.side == HEATER
@@ -289,21 +293,18 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
     allowances = {}
     # A rating's caps hold the installed areas widened by its area tolerance
     # and an enhanced unit's factor, as verification sizes at the base
-    # coefficient (a retrofit judges its widening apart).
+    # coefficient (a retrofit judges its widening apart). An enhanced unit's
+    # slices already carry its factor (``_enhanced``).
     rating = getattr(owner, "minimisation_goal", None) == "rating"
     widen = 1.0
     if rating:
         widen += float(getattr(owner.spec, "area_tolerance", 0.0) or 0.0)
     for (side, index), terms in owner.rating_terms.items():
-        enhanced = getattr(
-            owner.spec,
-            "enhanced_recovery" if side == "recovery" else "enhanced_utilities",
-            {},
-        )
-        enhancement = float(enhanced.get(index, 1.0)) if rating else 1.0
         results = (
             owner.recovery_results if side == "recovery" else owner.utility_results
         )
+        sliced = any(p.slices for p in results[index].periods)
+        enhancement = _enhancement(owner, side, index) if rating and not sliced else 1.0
         worst = 1.0
         for (factor, thetas, mean), period in zip(
             terms, results[index].periods, strict=True
@@ -403,6 +404,32 @@ def _slices(hot_curve, cold_curve, duty, hot_inlet, cold_inlet, period):
         ),
         period=period,
         tolerance=1e-6,
+    )
+
+
+def _enhancement(owner, side: str, index: int) -> float:
+    """Unit ``index``'s enhancement factor on ``side`` (1 without inserts)."""
+
+    enhanced = getattr(
+        owner.spec,
+        "enhanced_recovery" if side == "recovery" else "enhanced_utilities",
+        {},
+    )
+    return float(enhanced.get(index, 1.0))
+
+
+def _enhanced(slices: tuple, factor: float) -> tuple:
+    """``slices`` at a unit's enhanced coefficient: inserts raise each
+    slice's overall coefficient by ``factor`` and cut its area by it, so an
+    enhanced unit's slices fit the area installed, as the model capped it."""
+
+    if factor == 1.0:
+        return slices
+    return tuple(
+        s.model_copy(
+            update={"overall_htc": s.overall_htc * factor, "area": s.area / factor}
+        )
+        for s in slices
     )
 
 

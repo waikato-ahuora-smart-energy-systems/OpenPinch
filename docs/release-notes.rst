@@ -50,7 +50,10 @@ Network retrofit
   retrofit of the network now rate an enhanced unit at its raised
   coefficient, and the rated network keeps the factor. Before, both rated
   the unit without its inserts and lost 13 to 31 % of the savings on
-  tutorial 22's "upgraded" retrofit (finding 4).
+  tutorial 22's "upgraded" retrofit (finding 4). An enhanced unit on a
+  segmented stream reports its area slices at the raised coefficient, so
+  its reported area is the area installed, not that area times the factor,
+  and a relocated unit keeps its inserts.
 - The networks a retrofit returns, and a rated network, record the area
   tolerance their installed areas were rated with
   (``summary_metrics["area_tolerance"]``), and a later rating or retrofit

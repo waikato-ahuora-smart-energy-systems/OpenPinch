@@ -1859,6 +1859,39 @@ def test_segmented_streams_respect_the_approach_inside_the_exchanger(
     )
 
 
+def test_an_enhanced_segmented_unit_is_rated_at_its_installed_area(
+    scipy_backend,
+) -> None:
+    # Codex review on #810: an enhanced unit's slices were sized at the base
+    # coefficient, so the rated unit reported its installed area times the
+    # factor, which a later rating would raise by the factor again.
+    network = HeatExchangerNetwork.from_structure(
+        **SEGMENTED_STRUCTURE, hot_utility="HU", cold_utility="CU"
+    )
+    network = network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(update={"area": 2.0, "enhancement_factor": 1.5})
+                if e.kind is HeatExchangerKind.RECOVERY
+                else e.model_copy(update={"area": 1000.0})
+                for e in network.exchangers
+            )
+        }
+    )
+
+    view = _segmented().design.optimise_duties(
+        network, objective="rating", area_tolerance=0.0
+    )
+
+    recovery = next(
+        e
+        for e in view.selected_network.exchangers
+        if e.kind is HeatExchangerKind.RECOVERY
+    )
+    assert recovery.segment_area_contributions
+    assert recovery.area == pytest.approx(2.0, rel=1e-3)
+
+
 def test_segmented_streams_without_a_binding_kink_recover_fully(scipy_backend) -> None:
     view = _segmented().design.optimise_duties(
         SEGMENTED_STRUCTURE, objective="utility", min_approach_temperature=10.0

@@ -1586,7 +1586,8 @@ class _Evaluator:
         (``allowances``: how much more area exact or slice sizing needs than
         the model's calibrated Chen cap), and an ``enhanced`` unit's area
         times its enhancement factor (verification sizes at the base
-        coefficient), as the model rates them."""
+        coefficient, but a unit's slices at its enhanced one), as the model
+        rates them."""
 
         tolerance = float(self.settings.area_tolerance)
         factors = self.settings.enhancement_factors or {}
@@ -1595,10 +1596,13 @@ class _Evaluator:
             area = (e.area + tolerance * self.installed[e.exchanger_id]) * (
                 (allowances or {}).get(e.exchanger_id, 1.0)
             )
-            if e.exchanger_id in enhanced:
-                area *= float(factors[e.exchanger_id])
-            else:
-                area *= float(e.enhancement_factor)
+            # A unit's slices are sized at its enhanced coefficient already.
+            if not e.segment_area_contributions:
+                area *= float(
+                    factors[e.exchanger_id]
+                    if e.exchanger_id in enhanced
+                    else e.enhancement_factor
+                )
             return e.model_copy(update={"area": area})
 
         return network.model_copy(

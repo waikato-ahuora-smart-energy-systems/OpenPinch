@@ -106,6 +106,7 @@ class _Recorder:
 
     # A goal that sizes no area, so no slice approaches are added.
     minimisation_goal = "utility cost"
+    duty_tolerance = 1e-6
 
     def __init__(self) -> None:
         self.approaches: list = []
