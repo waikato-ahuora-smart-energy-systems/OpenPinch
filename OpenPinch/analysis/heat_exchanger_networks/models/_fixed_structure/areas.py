@@ -213,10 +213,12 @@ def _retrofit_areas(owner) -> None:
     A unit with an installed area (an existing unit) is capped at that area
     widened by ``spec.area_tolerance``; an enlargeable one adds a free added
     area to the cap. A unit without one (a new unit) gets a common design
-    area, all of it added. The objective prices every added area.
+    area, all of it added. The objective prices every added area. The
+    installed area takes the rating's slack too (``_RATING_SLACK``), so a
+    designed network retrofits at its exact areas.
     """
 
-    widen = 1.0 + float(owner.spec.area_tolerance)
+    widen = (1.0 + _RATING_SLACK) * (1.0 + float(owner.spec.area_tolerance))
     fraction = owner.spec.max_added_area_fraction
     owner.area_caps = {}
     owner.rating_terms = {}
