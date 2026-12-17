@@ -1151,14 +1151,15 @@ class _Evaluator:
             for kind in ("recovery", "utility")
         }
         factors = settings.enhancement_factors or {}
+        # Units the network already has inserts in keep them
+        # (``HeatExchanger.enhancement_factor``), with this search's own.
         enhanced = {
-            kind: {
-                index: float(factors[exchanger_id])
-                for (slot_kind, index), exchanger_id in zip(structure.slots, ids)
-                if slot_kind == kind and exchanger_id in state.enhanced
-            }
-            for kind in ("recovery", "utility")
+            "recovery": dict(structure.spec.enhanced_recovery),
+            "utility": dict(structure.spec.enhanced_utilities),
         }
+        for (slot_kind, index), exchanger_id in zip(structure.slots, ids):
+            if exchanger_id in state.enhanced:
+                enhanced[slot_kind][index] = float(factors[exchanger_id])
         structure = replace(
             structure,
             spec=replace(
@@ -1230,6 +1231,9 @@ class _Evaluator:
                 self._failed()
                 return None
             solved = _with_rating_allowances(solved, widened)
+            solved = _with_enhancements(
+                solved, state.enhanced, settings.enhancement_factors or {}
+            )
             if settings.approach is None:
                 # What the model held, for a later rating or retrofit to
                 # read: every pair's contributions at the multiplier, whole
@@ -1585,6 +1589,8 @@ class _Evaluator:
             )
             if e.exchanger_id in enhanced:
                 area *= float(factors[e.exchanger_id])
+            else:
+                area *= float(e.enhancement_factor)
             return e.model_copy(update={"area": area})
 
         return network.model_copy(
@@ -1798,6 +1804,31 @@ def _with_rating_allowances(
             | {"rating_area_allowances": allowances},
             "summary_metrics": dict(network.summary_metrics)
             | {"rating_area_allowance": max(allowances.values())},
+        }
+    )
+
+
+def _with_enhancements(
+    network: HeatExchangerNetwork,
+    enhanced: frozenset[str],
+    factors: Mapping[str, float],
+) -> HeatExchangerNetwork:
+    """``network`` with each ``enhanced`` unit carrying its factor
+    (``HeatExchanger.enhancement_factor``), so its JSON and a later rating
+    or retrofit keep the inserts."""
+
+    if not enhanced:
+        return network
+    return network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(
+                    update={"enhancement_factor": float(factors[e.exchanger_id])}
+                )
+                if e.exchanger_id in enhanced
+                else e
+                for e in network.exchangers
+            )
         }
     )
 

@@ -765,6 +765,55 @@ def test_multi_period_area_uses_one_common_area(scipy_backend) -> None:
         assert state.duty <= 900.0 + 1e-3
 
 
+def _installed_small_network(recovery_area: float, factor: float = 1.0):
+    """The small structure with installed areas: the recovery match at
+    ``recovery_area`` (m2) with an ``factor`` enhancement, the utility
+    exchangers ample."""
+    network = HeatExchangerNetwork.from_structure(**SMALL_STRUCTURE, cold_utility="CW")
+    return network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(
+                    update={"area": recovery_area, "enhancement_factor": factor}
+                )
+                if e.kind is HeatExchangerKind.RECOVERY
+                else e.model_copy(update={"area": 1000.0})
+                for e in network.exchangers
+            )
+        }
+    )
+
+
+def test_a_rating_raises_an_enhanced_units_coefficient(scipy_backend) -> None:
+    # Review finding 4: inserts recorded on the exchanger raise its heat
+    # transfer coefficient in a later rating, as in the retrofit that chose
+    # them: 2 m2 at a factor of 1.3 carries what 2.6 m2 does.
+    problem = PinchProblem(_small_payload())
+
+    enhanced = problem.design.optimise_duties(
+        _installed_small_network(2.0, 1.3), objective="rating"
+    )
+    wider = problem.design.optimise_duties(
+        _installed_small_network(2.6), objective="rating"
+    )
+
+    assert enhanced.total_heat_recovery == pytest.approx(
+        wider.total_heat_recovery, rel=1e-3
+    )
+
+
+def test_a_rated_network_keeps_its_units_enhancement(scipy_backend) -> None:
+    problem = PinchProblem(_small_payload())
+
+    view = problem.design.optimise_duties(
+        _installed_small_network(2.0, 1.3), objective="rating"
+    )
+
+    factors = {e.kind: e.enhancement_factor for e in view.selected_network.exchangers}
+    assert factors[HeatExchangerKind.RECOVERY] == 1.3
+    assert factors[HeatExchangerKind.HOT_UTILITY] == 1.0
+
+
 def _two_period_payload(hot_supplies) -> dict:
     """The small case over two periods, H1 arriving at ``hot_supplies``."""
     payload = _small_payload()

@@ -288,11 +288,19 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
 
     allowances = {}
     # A rating's caps hold the installed areas widened by its area tolerance
-    # (a retrofit judges its widening apart).
+    # and an enhanced unit's factor, as verification sizes at the base
+    # coefficient (a retrofit judges its widening apart).
+    rating = getattr(owner, "minimisation_goal", None) == "rating"
     widen = 1.0
-    if getattr(owner, "minimisation_goal", None) == "rating":
+    if rating:
         widen += float(getattr(owner.spec, "area_tolerance", 0.0) or 0.0)
     for (side, index), terms in owner.rating_terms.items():
+        enhanced = (
+            owner.spec.enhanced_recovery
+            if side == "recovery"
+            else owner.spec.enhanced_utilities
+        )
+        enhancement = float(enhanced.get(index, 1.0)) if rating else 1.0
         results = (
             owner.recovery_results if side == "recovery" else owner.utility_results
         )
@@ -310,7 +318,7 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
             theta_1, theta_2 = (max(float(t), 1e-6) for t in period.approach)
             capped = period.duty / (float(factor) * mean(theta_1, theta_2))
             worst = max(worst, period.required_area / capped)
-        allowances[(side, index)] = worst * widen
+        allowances[(side, index)] = worst * widen * enhancement
     return allowances
 
 

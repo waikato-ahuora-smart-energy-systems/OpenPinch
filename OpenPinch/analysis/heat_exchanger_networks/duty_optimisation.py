@@ -297,6 +297,9 @@ def fixed_network_structure(
     recovery_areas: dict[int, float] = {}
     utility_areas: dict[int, float] = {}
     recovery_points: dict[int, dict[int, tuple]] = {}
+    # Each enhanced unit's factor (``HeatExchanger.enhancement_factor``).
+    recovery_enhanced: dict[int, float] = {}
+    utility_enhanced: dict[int, float] = {}
     recovery_idle: dict[int, frozenset[int]] = {}
     utility_points: dict[int, dict[int, tuple]] = {}
     # Solver period index by period id; without one, the network's own.
@@ -339,6 +342,8 @@ def fixed_network_structure(
             if exchanger.area is not None:
                 recovery_areas[index] = float(exchanger.area)
                 recovery_points[index] = _design_points(exchanger, periods)
+            if exchanger.enhancement_factor != 1.0:
+                recovery_enhanced[index] = float(exchanger.enhancement_factor)
             idle = _idle_periods(exchanger, periods) if hold_idle else None
             if idle:
                 recovery_idle[index] = idle
@@ -391,6 +396,8 @@ def fixed_network_structure(
             if exchanger.area is not None:
                 utility_areas[index] = float(exchanger.area)
                 utility_points[index] = _design_points(exchanger, periods)
+            if exchanger.enhancement_factor != 1.0:
+                utility_enhanced[index] = float(exchanger.enhancement_factor)
         positions.append(position)
 
     _require_every_stream_served(hot_axis, cold_axis, recovery, utilities)
@@ -411,6 +418,8 @@ def fixed_network_structure(
             utility_design_points=utility_points,
             level_holds=level_holds,
             area_tolerance=float(request.area_tolerance),
+            enhanced_recovery=recovery_enhanced,
+            enhanced_utilities=utility_enhanced,
         ),
         positions=tuple(positions),
         slots=tuple(slots),
@@ -543,6 +552,7 @@ def build_solution_network(
                 if request.objective == "rating" or not slices
                 else None,
                 capital_cost=result.capital_cost,
+                enhancement_factor=user.enhancement_factor,
                 segment_area_contributions=slices,
             )
         )

@@ -24,6 +24,23 @@ Changed results
   pump, or that it does not apply to, still falls back to 0.1 K, with the
   warning.
 
+Network retrofit
+~~~~~~~~~~~~~~~~
+
+- ``design.retrofit`` of a network a design returned no longer raises "does
+  not meet its targets at its installed areas" at the default area
+  tolerance. A designed network is retrofitted with no tolerance, and its
+  units were capped at exactly their areas, which Ipopt could find
+  infeasible; they now take the 1e-6 slack a rating gives (finding 3 of the
+  2026-12-16 review: 8 of the top 4 ranks on three packaged cases raised).
+- Tube inserts a retrofit chooses are recorded on the exchanger:
+  ``HeatExchanger.enhancement_factor`` (1 for none), kept in the network's
+  JSON. A rating (``optimise_duties(objective="rating")``) and a later
+  retrofit of the network now rate an enhanced unit at its raised
+  coefficient, and the rated network keeps the factor. Before, both rated
+  the unit without its inserts and lost 13 to 31 % of the savings on
+  tutorial 22's "upgraded" retrofit (finding 4).
+
 For contributors
 ~~~~~~~~~~~~~~~~
 

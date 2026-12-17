@@ -30,7 +30,9 @@ CASE = (
     / "sample_cases"
     / "Four-stream-Yee-and-Grossmann-1990-1.json"
 )
-NETWORK = FIXTURES_ROOT / "retrofit" / "Four-stream-Yee-and-Grossmann-designed-rank-1.json"
+NETWORK = (
+    FIXTURES_ROOT / "retrofit" / "Four-stream-Yee-and-Grossmann-designed-rank-1.json"
+)
 
 
 @pytest.mark.solver
