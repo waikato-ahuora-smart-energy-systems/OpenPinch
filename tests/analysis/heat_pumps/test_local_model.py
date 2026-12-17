@@ -213,6 +213,26 @@ def test_the_levels_model_gives_the_evaluators_work_at_its_point():
     ) == pytest.approx(evaluate_design_point(point).work, rel=1e-12)
 
 
+def test_the_levels_model_gives_the_evaluators_draws_at_its_point():
+    # Row 12.7 sets each evaporator stream's duty to its modelled draw, so
+    # at the point the draws are the cycle's own.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _cascade_three_by_two()
+
+    model = local_levels_model(point)
+
+    assert model.draws(
+        tuple(level.temperature for level in point.condensers),
+        tuple(level.temperature for level in point.evaporators),
+        tuple(level.duty for level in point.condensers),
+    ) == pytest.approx(
+        tuple(level.duty for level in evaluate_design_point(point).evaporators),
+        rel=1e-12,
+    )
+
+
 def _levels_model_error(point, model, dT, factors):
     """The levels model's signed relative error in the work against the
     evaluator, with each level moved by ``dT`` (condensers, then

@@ -100,6 +100,9 @@ class LocalLevelsModel(BaseModel):
     work_per_heat: tuple[float, ...]
     d_condensing: tuple[float, ...]
     d_evaporating: tuple[float, ...]
+    draw_per_heat: tuple[tuple[float, ...], ...]
+    """Each evaporator level's draw per unit of each condenser level's heat,
+    ``[evaporator][condenser]``."""
 
     def work(
         self,
@@ -131,6 +134,18 @@ class LocalLevelsModel(BaseModel):
             for duty, w in zip(condenser_duties, self.work_per_heat, strict=True)
         )
 
+    def draws(
+        self,
+        condensing_temperatures: tuple[float, ...],
+        evaporating_temperatures: tuple[float, ...],
+        condenser_duties: tuple[float, ...],
+    ) -> tuple[float, ...]:
+        """Each evaporator level's draw (kW): sum_i Q_i u_ji."""
+        return tuple(
+            sum(duty * u for duty, u in zip(condenser_duties, row, strict=True))
+            for row in self.draw_per_heat
+        )
+
 
 def local_levels_model(
     point: HeatPumpDesignPoint,
@@ -145,9 +160,10 @@ def local_levels_model(
     level's temperature slope, of the work per unit of the condensers'
     total heat, is a central difference ``step`` K either side, that level
     alone moved: one slope per level, shared by every condenser level's
-    heat."""
+    heat. Each evaporator level's draw per unit of each condenser level's
+    heat is a forward difference likewise."""
     base = _moved(point, 0.0, 0.0)
-    work = evaluator(base).work
+    at_point = evaluator(base)
 
     def raised(i: int) -> HeatPumpDesignPoint:
         condensers = list(base.condensers)
@@ -168,21 +184,32 @@ def local_levels_model(
     def slope(side: str, m: int) -> float:
         return (per_heat(side, m, step) - per_heat(side, m, -step)) / (2.0 * step)
 
-    marginal = [
-        (evaluator(raised(i)).work - work) / (level.duty * DUTY_STEP)
-        for i, level in enumerate(base.condensers)
-    ]
-    # The differences' sum misses the work at the point by their truncation
-    # error; spread over the condensers' heat, it makes the model exact
-    # there.
+    def outcome(performance) -> list[float]:
+        """The work, then each evaporator level's draw."""
+        return [performance.work, *(level.duty for level in performance.evaporators)]
+
     duties = [level.duty for level in base.condensers]
-    missing = (work - sum(q * w for q, w in zip(duties, marginal, strict=True))) / sum(
-        duties
-    )
+    at = outcome(at_point)
+    marginals = []
+    for i, duty in enumerate(duties):
+        up = outcome(evaluator(raised(i)))
+        marginals.append([(u - a) / (duty * DUTY_STEP) for u, a in zip(up, at)])
+    # The differences' sum misses the work and draws at the point by their
+    # truncation error; spread over the condensers' heat, it makes the model
+    # exact there.
+    missing = [
+        (a - sum(q * row[k] for q, row in zip(duties, marginals, strict=True)))
+        / sum(duties)
+        for k, a in enumerate(at)
+    ]
+    corrected = [[v + gap for v, gap in zip(row, missing)] for row in marginals]
     return LocalLevelsModel(
         condensing_temperatures=tuple(level.temperature for level in base.condensers),
         evaporating_temperatures=tuple(level.temperature for level in base.evaporators),
-        work_per_heat=tuple(w + missing for w in marginal),
+        work_per_heat=tuple(row[0] for row in corrected),
+        draw_per_heat=tuple(
+            tuple(row[1 + j] for row in corrected) for j in range(len(base.evaporators))
+        ),
         d_condensing=tuple(slope("condensers", m) for m in range(len(base.condensers))),
         d_evaporating=tuple(
             slope("evaporators", m) for m in range(len(base.evaporators))
