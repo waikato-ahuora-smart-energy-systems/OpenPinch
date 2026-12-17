@@ -358,6 +358,36 @@ def test_a_staged_heaters_match_lets_it_carry_its_streams_largest_duty():
     assert all(value(c.body) <= value(c.upper) + 1e-9 for c in caps)
 
 
+def test_a_staged_coolers_match_lets_it_carry_its_streams_largest_duty():
+    # As a staged heater's: 150 kW fits a hot stream of 100 kW that may
+    # grow to twice its size.
+    from pyomo.core.expr.visitor import identify_variables
+    from pyomo.environ import value
+
+    model = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 2.0))},
+        source=_cooled_case(),
+        stages=2,
+        staged_utilities=True,
+    )
+
+    hot = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    duties = [q for row in model.Q_cs_by_period[0][hot] for q in row if hasattr(q, "value")]
+    caps = [
+        constraint
+        for constraint in model.m.model.constraints.values()
+        if not constraint.equality
+        and len(list(identify_variables(constraint.body))) <= 2
+        and any(
+            v is q for v in identify_variables(constraint.body) for q in duties
+        )
+    ]
+    assert caps
+    for q in duties:
+        q.set_value(150.0)
+    assert all(value(c.body) <= value(c.upper) + 1e-9 for c in caps)
+
+
 def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
     # A match with a segmented stream is sliced on both streams' given
     # profiles, which a moved stream leaves (Codex review of #717).
