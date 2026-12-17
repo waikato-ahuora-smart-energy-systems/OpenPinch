@@ -598,7 +598,17 @@ def design_with_heat_pump(
                         **request,
                     )
                     if site:
-                        designed = [(run, design(run.case, multiplier))]
+                        # The utility machine freed in site evolution (W12
+                        # row 12.12).
+                        designed = [
+                            _freed(
+                                run,
+                                design(run.case, multiplier),
+                                arguments=arguments,
+                                capital_budget=capital_budget,
+                                site=True,
+                            )
+                        ]
                     else:
                         designed = _designed(
                             design,

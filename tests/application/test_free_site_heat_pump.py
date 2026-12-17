@@ -168,3 +168,44 @@ def test_a_site_point_is_checked_by_its_site_task_at_its_site_cost(monkeypatch):
     assert "site_processes" in seeds[0].source_metadata
     moved_run, _view = checked.network
     assert checked.cost == pytest.approx(1000.0 + moved_run.record.annual_cost)
+
+
+def test_a_site_design_with_a_heat_pump_ranks_its_freed_machine(monkeypatch):
+    from OpenPinch.application.workflows import heat_pump_design
+
+    problem = recovering_two_level_site()
+    freed, ranked = ("freed run", "freed view"), {}
+
+    monkeypatch.setattr(
+        type(problem.design),
+        "total_site_heat_exchanger_network",
+        lambda self, **kwargs: "site view",
+    )
+    monkeypatch.setattr(
+        heat_pump_design,
+        "_freed",
+        lambda run, view, *, arguments, capital_budget=None, site=False: (
+            freed if site else (run, view)
+        ),
+    )
+
+    def view(problem, plain, runs, **kwargs):
+        ranked["runs"] = list(runs)
+
+    monkeypatch.setattr(heat_pump_design, "heat_pump_design_view", view)
+
+    heat_pump_design.design_with_heat_pump(
+        problem,
+        {
+            "cycle": "carnot",
+            "load": {"fraction": 1.0},
+            "levels": {"condensers": 1, "evaporators": 1},
+            "search": ONE_EVALUATION,
+        },
+        cost_per_kw=200.0,
+        multipliers=[1.0],
+        arguments={},
+        placement="utility",
+    )
+
+    assert ranked["runs"] == [freed]
