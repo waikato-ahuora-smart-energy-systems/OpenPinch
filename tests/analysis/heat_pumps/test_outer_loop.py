@@ -361,9 +361,9 @@ def _two_by_one() -> HeatPumpDesignPoint:
     )
 
 
-def test_with_each_level_free_the_network_gets_the_levels_model():
-    # W12 row 12.8: under HENS_HEAT_PUMP_LEVELS "each" every pass builds
-    # the model with each level free (row 12.6).
+def test_every_pass_gives_the_network_the_levels_model():
+    # User 2026-12-18: one way to move, each level free, so every pass
+    # builds the model with each level free (row 12.6) by default.
     from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
     from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
 
@@ -378,7 +378,7 @@ def test_with_each_level_free_the_network_gets_the_levels_model():
         evaluate=evaluate_design_point,
         solve_free=solve_free,
         solve_fixed=lambda point, performance: None,
-        settings=OuterLoopSettings(levels="each"),
+        settings=OuterLoopSettings(),
     )
 
     assert [type(model) for model in models] == [LocalLevelsModel]

@@ -2,12 +2,12 @@
 
 Review row 10.10, the 2026-11-25 plan's row 6.6. One machine's point moves
 in passes: evaluate the actual cycle there, rebuild the local model
-(``local_model``), solve the network with the machine free inside its range,
-then solve the network again with the streams fixed at the solved point on
-the actual cycle. Only a fixed-stream network that costs less than the
-best so far replaces it, so the loop returns a fixed-stream network never
-dearer than the one it started from. The solves are passed in, so the loop
-holds no network model of its own.
+(``local_levels_model``, each level free), solve the network with the
+machine free inside its range, then solve the network again with the
+streams fixed at the solved point on the actual cycle. Only a fixed-stream
+network that costs less than the best so far replaces it, so the loop
+returns a fixed-stream network never dearer than the one it started from.
+The solves are passed in, so the loop holds no network model of its own.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .local_model import local_levels_model, local_model
+from .local_model import local_levels_model
 
 __all__ = ["FixedSolve", "OuterLoopOutcome", "OuterLoopSettings", "run_outer_loop"]
 
@@ -76,9 +76,8 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
         passes += 1
         try:
             performance = _each(evaluate, point)
-            # Each level free (W12 row 12.8) or each side's levels as one.
-            build = local_levels_model if settings.levels == "each" else local_model
-            model = _each(lambda one: build(one, evaluate), point)
+            # Each level free (user 2026-12-18): one way to move.
+            model = _each(lambda one: local_levels_model(one, evaluate), point)
         except ValueError:
             # The cycle does not solve where the model's differences reach:
             # no step can be taken from here.
