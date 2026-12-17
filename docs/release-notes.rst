@@ -186,10 +186,14 @@ For contributors
 - A side of a free machine whose stream the network heats or cools with a
   utility now holds its temperatures and moves its duty alone, where the
   loop stopped with a warning. This frees a refrigerator whose condenser
-  rejects to cold utility, and any heat pump side in the same place. On
-  basic_pinch with air at 60 degC the refrigerator now runs the loop's
-  passes, but every free solve there is infeasible, so it does not move
-  yet.
+  rejects to cold utility, and any heat pump side in the same place.
+- A freed refrigerator's moved point now holds each evaporator at the duty
+  the network solved it to. It took them at the condensers' duty, a heat
+  pump's cap, so the cycle there was sized too large and no check at a
+  moved point could be met: a refrigerator never moved. On basic_pinch
+  with air at 60 degC the best refrigerator network now costs 334,052 $/y
+  where it cost 372,960 (1x1 levels), and 350,253 where it cost 386,677
+  (default levels).
 - The ``docs`` lane runs every guide's python code blocks, one test per
   guide (``tests/packaging/test_guide_code_blocks.py``), in order and from
   an empty working directory, on the runner's cores (``-n auto``). Two
