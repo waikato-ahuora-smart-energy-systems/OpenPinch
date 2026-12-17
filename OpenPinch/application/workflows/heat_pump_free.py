@@ -347,9 +347,7 @@ def _moved(
         if len(run.case.period_ids) > 1
         else design_point(run.target)
     )
-    if settings.levels == "each" and not _one_stream_per_level(
-        run, start, placements
-    ):
+    if settings.levels == "each" and not _one_stream_per_level(run, start, placements):
         # A level with no duty has no stream, and the network model frees
         # each level by its stream (W12 row 12.8).
         settings = replace(settings, levels="tied")
@@ -467,9 +465,7 @@ def _moved(
                     # was designed and operated under.
                     turndown=_turndown(points[0]) if shared else 0.0,
                     site_processes=(
-                        _site_processes(moved.case, multiplier, roles)
-                        if site
-                        else None
+                        _site_processes(moved.case, multiplier, roles) if site else None
                     ),
                 )
         except ValueError as error:

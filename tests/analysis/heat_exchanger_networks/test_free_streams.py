@@ -381,7 +381,9 @@ def test_a_staged_heaters_match_lets_it_carry_its_streams_largest_duty():
     )
 
     cold = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.C"]
-    duties = [q for row in model.Q_hs_by_period[0][cold] for q in row if hasattr(q, "value")]
+    duties = [
+        q for row in model.Q_hs_by_period[0][cold] for q in row if hasattr(q, "value")
+    ]
     caps = []
     for constraint in model.m.model.constraints.values():
         held = list(identify_variables(constraint.body))
@@ -409,15 +411,15 @@ def test_a_staged_coolers_match_lets_it_carry_its_streams_largest_duty():
     )
 
     hot = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
-    duties = [q for row in model.Q_cs_by_period[0][hot] for q in row if hasattr(q, "value")]
+    duties = [
+        q for row in model.Q_cs_by_period[0][hot] for q in row if hasattr(q, "value")
+    ]
     caps = [
         constraint
         for constraint in model.m.model.constraints.values()
         if not constraint.equality
         and len(list(identify_variables(constraint.body))) <= 2
-        and any(
-            v is q for v in identify_variables(constraint.body) for q in duties
-        )
+        and any(v is q for v in identify_variables(constraint.body) for q in duties)
     ]
     assert caps
     for q in duties:

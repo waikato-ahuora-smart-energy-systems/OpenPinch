@@ -771,7 +771,7 @@ def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
     monkeypatch.setattr(
         heat_pump_free,
         "heat_pump_stream_roles",
-        lambda case: {
+        lambda case, placements=("process",): {
             "Plant.OLD_H1": "condenser",
             "Plant.OLD_C1": "evaporator",
             "Plant.HP_H1": "condenser",
@@ -781,7 +781,7 @@ def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
     monkeypatch.setattr(
         heat_pump_free,
         "heat_pump_stream_machines",
-        lambda case: {
+        lambda case, placements=("process",): {
             "Plant.OLD_H1": "OLD",
             "Plant.OLD_C1": "OLD",
             "Plant.HP_H1": "HP",

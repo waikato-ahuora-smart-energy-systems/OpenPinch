@@ -330,11 +330,11 @@ def test_a_vapour_compression_refrigerator_evaluated_at_its_point_reproduces_it(
     point = HeatPumpDesignPoint(
         cycle="Cascade vapour compression cycles",
         duty="refrigeration",
-        condensers=(
-            HeatPumpDesignLevel(temperature=55.388101467890266, duty=400.0),
-        ),
+        condensers=(HeatPumpDesignLevel(temperature=55.388101467890266, duty=400.0),),
         evaporators=(
-            HeatPumpDesignLevel(temperature=19.554663164574222, duty=240.51277581585126),
+            HeatPumpDesignLevel(
+                temperature=19.554663164574222, duty=240.51277581585126
+            ),
         ),
         air_duty=288.8919232090956,
         state={

@@ -167,9 +167,29 @@ For contributors
   may now meet a heater or cooler at its end, the first step towards
   freeing a site's utility heat pump. The unit's duty follows the stream's
   scaled heat capacity flowrate, while its temperatures stay the stream's
-  target and the utility's. A free stream that shifts and meets such a
-  unit, and any free stream a staged heater or cooler may meet, are still
-  refused. A model with no such stream is unchanged.
+  target and the utility's. A heater or cooler between stages on such a
+  stream follows it the same way. A free stream that shifts and meets
+  either is still refused; a unit the solve does not offer (one its
+  network does not have) is not counted. A model with no such stream is
+  unchanged.
+- The free heat pump frees a site's utility heat pump in site design
+  (``total_site_heat_exchanger_network(heat_pump=...)``), which kept its
+  streams fixed before. Its levels stay at the site's levels and only
+  their duties move. Each free solve is the site evolution's task, with
+  each process's levels as the site holds them and none held for the
+  machine's own zones, so the machine is freed under ``HENS_SITE_LEVELS``
+  ``"placed"`` and under held level duties too. Each point is checked by
+  evolving the site from that network at the point and pricing it by the
+  site balance. With placed levels the machine moves on the case its
+  network was designed on, which the sweep's view now keeps
+  (``designed_case``).
+- A side of a free machine whose stream the network heats or cools with a
+  utility now holds its temperatures and moves its duty alone, where the
+  loop stopped with a warning. This frees a refrigerator whose condenser
+  rejects to cold utility, and any heat pump side in the same place. On
+  basic_pinch with air at 60 degC the refrigerator now runs the loop's
+  passes, but every free solve there is infeasible, so it does not move
+  yet.
 - The ``docs`` lane runs every guide's python code blocks, one test per
   guide (``tests/packaging/test_guide_code_blocks.py``), in order and from
   an empty working directory, on the runner's cores (``-n auto``). Two

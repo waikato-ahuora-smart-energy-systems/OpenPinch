@@ -214,9 +214,7 @@ def _offered(feasible, restriction, index: int, tol: float) -> bool:
     ``[stream][utility]`` restriction, kept by it."""
     if restriction is None:
         return any(feasible)
-    return any(
-        flag and restriction[index][u] > tol for u, flag in enumerate(feasible)
-    )
+    return any(flag and restriction[index][u] > tol for u, flag in enumerate(feasible))
 
 
 def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ...]:

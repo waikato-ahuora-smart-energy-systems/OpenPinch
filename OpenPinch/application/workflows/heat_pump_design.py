@@ -767,9 +767,7 @@ def _freed(run, view, *, arguments, capital_budget=None, site=False):
                 stacklevel=2,
             )
         return run, view
-    free = (
-        heat_pump_free.free_site_heat_pump if site else heat_pump_free.free_heat_pump
-    )
+    free = heat_pump_free.free_site_heat_pump if site else heat_pump_free.free_heat_pump
     freed_run, freed_view, _outcome = free(
         run, view, arguments=arguments, capital_budget=capital_budget
     )
