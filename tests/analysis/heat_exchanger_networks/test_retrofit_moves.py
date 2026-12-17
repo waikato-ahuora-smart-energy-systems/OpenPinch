@@ -86,6 +86,29 @@ def test_a_relocated_exchanger_keeps_its_id_and_installed_area():
     assert moved.stage_count == 2
 
 
+def test_a_relocated_exchanger_keeps_its_inserts():
+    network = _network()
+    network = network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(update={"area": 50.0, "enhancement_factor": 1.4})
+                if e.exchanger_id == "recovery:H1->C1:S1"
+                else e
+                for e in network.exchangers
+            )
+        }
+    )
+
+    moved = apply_relocation(
+        network, "recovery:H1->C1:S1", NewMatch("H2", "C2", 2, new_stage=False)
+    )
+
+    exchanger = next(
+        e for e in moved.exchangers if e.exchanger_id == "recovery:H1->C1:S1"
+    )
+    assert exchanger.enhancement_factor == 1.4
+
+
 def test_a_new_utility_goes_on_a_stream_end_without_one():
     network = _network()
 

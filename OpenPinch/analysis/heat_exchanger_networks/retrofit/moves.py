@@ -456,8 +456,9 @@ def apply_relocation(
     """``network`` with recovery exchanger ``exchanger_id`` moved to ``move``.
 
     The exchanger leaves its match and position and is re-installed, with
-    its id and installed area, as the match ``move`` describes (inserting a
-    stage as ``apply_new_match`` does). Its old stage stays, even if empty.
+    its id, installed area and inserts (``enhancement_factor``), as the
+    match ``move`` describes (inserting a stage as ``apply_new_match``
+    does). Its old stage stays, even if empty.
     """
 
     (old,) = (e for e in network.exchangers if e.exchanger_id == exchanger_id)
@@ -471,7 +472,12 @@ def apply_relocation(
     return moved.model_copy(
         update={
             "exchangers": tuple(
-                e.model_copy(update={"area": old.area})
+                e.model_copy(
+                    update={
+                        "area": old.area,
+                        "enhancement_factor": old.enhancement_factor,
+                    }
+                )
                 if e.exchanger_id == exchanger_id
                 else e
                 for e in moved.exchangers
