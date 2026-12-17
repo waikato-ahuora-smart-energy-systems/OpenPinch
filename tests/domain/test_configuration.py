@@ -319,10 +319,17 @@ def test_pinch_design_solver_defaults_to_highs():
     assert Configuration().hens.solver_pdm == "highs"
 
 
-def test_minimum_stage_lift_defaults_to_ten_kelvin():
+def test_minimum_stage_lift_defaults_to_twenty_kelvin():
     # Each heat pump stage, vapour compression or cascade Carnot, lifts at
-    # least 10 K unless HPR_MIN_STAGE_LIFT says otherwise.
-    assert Configuration().hpr.min_stage_lift == pytest.approx(10.0, abs=0.0)
+    # least 20 K unless HPR_MIN_STAGE_LIFT says otherwise (user, 2026-12-18;
+    # it was 10 K).
+    assert Configuration().hpr.min_stage_lift == pytest.approx(20.0, abs=0.0)
+
+
+def test_an_mvr_stage_lifts_at_least_five_kelvin_by_default():
+    # An MVR stage lifts at most 20 K, so it keeps its own minimum lift
+    # (HPR_MIN_MVR_STAGE_LIFT, user 2026-12-18), 5 K by default.
+    assert Configuration().hpr.min_mvr_stage_lift == pytest.approx(5.0, abs=0.0)
 
 
 def test_the_free_heat_pump_is_on_with_the_measured_passes():

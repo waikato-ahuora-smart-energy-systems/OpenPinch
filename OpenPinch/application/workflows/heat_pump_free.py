@@ -464,6 +464,9 @@ def _moved(
                     # of the one machine (HPR_TURNDOWN_DUTY), as its target
                     # was designed and operated under.
                     turndown=_turndown(points[0]) if shared else 0.0,
+                    # No stage lifts less than HPR_MIN_STAGE_LIFT, or than
+                    # it does now if already less (user, 2026-12-18).
+                    stage_slack=_stage_slack(points),
                     site_processes=(
                         _site_processes(moved.case, multiplier, roles) if site else None
                     ),
@@ -766,6 +769,28 @@ def _turndown(point) -> float:
     """The turndown share of capacity (``HPR_TURNDOWN_DUTY``) the machine
     at ``point`` was targeted under: its options', else the default."""
     return float(Configuration.from_options(point.options).hpr.turndown_duty)
+
+
+def _stage_slack(points) -> tuple[float, ...]:
+    """How far each stage of the machine's chain (its condensers, then its
+    evaporators, each hottest first) may close before it lifts less than
+    ``HPR_MIN_STAGE_LIFT`` (its points' options, else the default), in the
+    period where it has least; a stage already below it may not close."""
+    chains = [
+        [level.temperature for level in (*one.condensers, *one.evaporators)]
+        for one in points
+    ]
+    floors = [
+        float(Configuration.from_options(one.options).hpr.min_stage_lift)
+        for one in points
+    ]
+    return tuple(
+        min(
+            max(chain[k] - chain[k + 1] - floor, 0.0)
+            for chain, floor in zip(chains, floors, strict=True)
+        )
+        for k in range(len(chains[0]) - 1)
+    )
 
 
 def _solved_point(point, performance, condensers, evaporators, air):

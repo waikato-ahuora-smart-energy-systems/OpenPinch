@@ -89,7 +89,7 @@ class RefrigerantScreenThresholds:
     dt_cascade_hx: float = 5.0
     max_stage_lift: float = 70.0
     level_tolerance: float = 5.0
-    min_stage_lift: float = 10.0
+    min_stage_lift: float = 20.0
 
     @classmethod
     def from_configuration(cls, config: Configuration) -> "RefrigerantScreenThresholds":

@@ -126,6 +126,42 @@ def test_a_side_of_several_levels_is_freed_as_one_group(monkeypatch):
     assert set(solved) == set(asked["free_streams"])
 
 
+def test_the_machines_block_keeps_its_stages_slack(monkeypatch):
+    # HPR_MIN_STAGE_LIFT in the free heat pump (user, 2026-12-18): the slack
+    # each stage has to the minimum lift goes into the machine's block.
+    from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
+    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+
+    asked = {}
+
+    def free_stream_point(problem, network, *, heat_pumps, **kwargs):
+        asked["heat_pumps"] = tuple(heat_pumps)
+        return {}
+
+    monkeypatch.setattr(free_heat_pump, "free_stream_point", free_stream_point)
+
+    free_heat_pump.free_heat_pump_point(
+        None,
+        None,
+        dt_cont_multiplier=1.0,
+        condenser=("Plant.HP_H1", 5.0, (0.5, 1.5)),
+        evaporator=("Plant.HP_C1", 5.0, (0.2, 2.0)),
+        model=LocalHeatPumpModel(
+            condensing_temperature=160.0,
+            evaporating_temperature=95.0,
+            work_per_heat=0.3,
+            d_condensing=0.002,
+            d_evaporating=-0.002,
+        ),
+        electricity_price=100.0,
+        capital_price=50.0,
+        stage_slack=(45.0,),
+    )
+
+    ((block,),) = [asked["heat_pumps"]]
+    assert block.stage_slack == (45.0,)
+
+
 def test_with_each_level_free_a_level_moves_at_most_half_its_gap(monkeypatch):
     # W12 row 12.7: each level is its own free stream, in no group, and its
     # box is the smaller of the range and half the gap to its neighbour on

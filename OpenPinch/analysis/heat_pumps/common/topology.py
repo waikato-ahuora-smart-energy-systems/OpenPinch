@@ -34,12 +34,17 @@ def topology_from_stages(
     its stages rather than a solved model (a TESPy target).
     """
     total_work = sum(abs(stage.work) for stage in stages)
-    min_lift = float(getattr(args, "min_stage_lift", 0.0) or 0.0)
+    # An MVR stage takes its own minimum lift (user, 2026-12-18).
+    min_lift = {
+        "vapour_compression": float(getattr(args, "min_stage_lift", 0.0) or 0.0),
+        "mvr": float(getattr(args, "min_mvr_stage_lift", 0.0) or 0.0),
+    }
     active = tuple(
         stage
         for stage in stages
         if abs(stage.work) > NEGLIGIBLE_STAGE_WORK_FRACTION * total_work
-        and stage.condensing_temperature - stage.evaporating_temperature >= min_lift
+        and stage.condensing_temperature - stage.evaporating_temperature
+        >= min_lift[stage.role]
     )
     return HPREffectiveTopology.from_stages(
         cycle=str(args.hpr_type),

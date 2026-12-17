@@ -2035,6 +2035,48 @@ def test_a_pass_moves_every_level_of_a_side_by_its_one_shift(monkeypatch):
     )
 
 
+def test_the_free_solve_keeps_each_stage_at_the_minimum_lift(monkeypatch):
+    # HPR_MIN_STAGE_LIFT in the free heat pump (user, 2026-12-18): the 2x2
+    # machine's chain, 160 / 130 degC condensing and 95 / 60 degC
+    # evaporating, lifts 30, 35 and 35 K; at the 20 K default each stage
+    # may close by 10, 15 and 15 K.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    slack = []
+
+    def free_point(problem, topology, *, stage_slack=None, **kwargs):
+        slack.append(stage_slack)
+        return None
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        from OpenPinch.analysis.heat_pumps.local_model import local_model
+
+        solve_free(point, evaluate(point), local_model(point), 10.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert slack == [pytest.approx((10.0, 15.0, 15.0))]
+
+
 def test_a_tied_pass_moves_a_level_with_no_stream_by_its_sides_shift(monkeypatch):
     # A level with no duty has no stream (``_stream_level``), so a machine
     # can have more levels than streams, as on the crude preheat train:

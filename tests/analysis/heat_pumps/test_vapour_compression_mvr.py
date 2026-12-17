@@ -884,6 +884,32 @@ def test_vc_mvr_cascade_infeasible_ordering_returns_finite_penalty():
     assert any(penalty > 0.0 for penalty in cascade.penalty)
 
 
+def test_an_mvr_stage_lifting_less_than_its_minimum_is_penalised():
+    # HPR_MIN_MVR_STAGE_LIFT (user, 2026-12-18): at a 5 K minimum an MVR
+    # stage lifting 3 K is penalised, one lifting 6 K is not.
+    from OpenPinch.analysis.heat_pumps.cycles.limits import CycleLimits
+
+    def penalised(lift: float) -> bool:
+        cascade = VapourCompressionMvrCascade()
+        cascade.solve(
+            T_evap_vc=np.array([20.0]),
+            T_cond_vc=np.array([90.0]),
+            dT_lift_mvr=np.array([lift]),
+            Q_heat_vc=np.array([1000.0]),
+            mvr_source_split=0.25,
+            dT_subcool_vc=np.array([0.0]),
+            dT_subcool_mvr=np.array([0.0]),
+            dT_ihx_gas_side_vc=np.array([0.0]),
+            refrigerant=["R134A"],
+            dt_cascade_hx=5.0,
+            limits=CycleLimits(min_mvr_lift=5.0),
+        )
+        return any(penalty > 0.0 for penalty in cascade.penalty)
+
+    assert not penalised(6.0)
+    assert penalised(3.0)
+
+
 def test_vc_mvr_cascade_propagates_unsolved_vc_child_cycle(monkeypatch):
     class _UnsolvedCycle:
         solved = False

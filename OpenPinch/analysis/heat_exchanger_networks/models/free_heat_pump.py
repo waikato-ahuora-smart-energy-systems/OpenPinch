@@ -45,6 +45,7 @@ def free_heat_pump_point(
     air: tuple[str, tuple[float, float]] | None = None,
     turndown: float = 0.0,
     site_processes=None,
+    stage_slack: tuple[float, ...] = (),
 ) -> dict[str, tuple[tuple[float, float], ...]] | None:
     """One machine freed on ``network``'s topology: its condenser and
     evaporator, each ``(stream key, shift K, (least scale, most scale))``
@@ -96,6 +97,7 @@ def free_heat_pump_point(
                 electricity_price=electricity_price,
                 capital_price=capital_price,
                 turndown=turndown,
+                stage_slack=tuple(stage_slack),
             ),
         ),
         site_processes=site_processes,

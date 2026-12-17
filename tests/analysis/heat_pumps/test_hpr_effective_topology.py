@@ -91,6 +91,45 @@ def test_a_stage_lifting_less_than_the_minimum_is_not_active():
     assert [stage.index for stage in topology.active_stages] == [1]
 
 
+def test_an_mvr_stage_takes_its_own_minimum_lift():
+    # HPR_MIN_MVR_STAGE_LIFT (user, 2026-12-18): an MVR stage lifting 8 K
+    # is used at a 5 K MVR minimum though the stage minimum is 20 K.
+    from OpenPinch.analysis.heat_pumps.common.topology import topology_from_stages
+
+    stages = [
+        HPRActiveStage(
+            index=0,
+            role="vapour_compression",
+            fluid="Ammonia",
+            evaporating_temperature=40.0,
+            condensing_temperature=90.0,
+            work=50.0,
+        ),
+        HPRActiveStage(
+            index=1,
+            role="mvr",
+            fluid="Water",
+            evaporating_temperature=90.0,
+            condensing_temperature=98.0,
+            work=10.0,
+        ),
+    ]
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        n_cond=1,
+        n_evap=1,
+        min_stage_lift=20.0,
+        min_mvr_stage_lift=5.0,
+    )
+
+    topology = topology_from_stages(stages, args)
+
+    assert [stage.role for stage in topology.active_stages] == [
+        "vapour_compression",
+        "mvr",
+    ]
+
+
 _SMALL_SEARCH = dict(
     load_fraction=0.5,
     maximum_restarts=1,

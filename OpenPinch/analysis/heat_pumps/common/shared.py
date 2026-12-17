@@ -1557,6 +1557,7 @@ def cycle_limits(args: HeatPumpTargetInputs) -> CycleLimits:
         max_discharge_pressure_co2=getattr(args, "max_discharge_pressure_co2", None),
         min_suction_pressure=getattr(args, "min_suction_pressure", None),
         min_lift=float(getattr(args, "min_stage_lift", 0.0) or 0.0),
+        min_mvr_lift=float(getattr(args, "min_mvr_stage_lift", 0.0) or 0.0),
     )
 
 

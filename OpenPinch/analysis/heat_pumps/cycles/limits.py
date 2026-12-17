@@ -24,3 +24,6 @@ class CycleLimits:
     max_discharge_pressure_co2: float | None = None
     min_suction_pressure: float | None = None
     min_lift: float = 0.0
+    # An MVR stage's own minimum lift (K): its compressor lifts at most
+    # 20 K, so the stage minimum does not apply (user, 2026-12-18).
+    min_mvr_lift: float = 0.0
