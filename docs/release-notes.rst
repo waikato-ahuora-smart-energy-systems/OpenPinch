@@ -57,6 +57,13 @@ For contributors
   workflows or a package README now runs the packaging and architecture
   checks, and the tests that load a changed script. A ``pytest.ini`` change
   runs every unit test.
+- ``local_levels_model`` gives a heat pump's local model with each level
+  free: the work and each evaporator's draw, first order in every level's
+  temperature and linear in each condenser level's duty, from 14 cycle
+  evaluations for a 3x2 machine. It is exact at its point and closes the
+  machine's balance at any move; on a cascade Carnot 3x2 its shared slopes
+  cost at most 0.67 % over +-10 K and +-25 % per level. Nothing uses it
+  yet: freeing each level follows in the same release.
 
 0.12.0 (2026-12-16)
 -------------------

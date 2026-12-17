@@ -19,7 +19,13 @@ from ...contracts.hpr_design_point import (
 )
 from .design_point import evaluate_design_point
 
-__all__ = ["DEFAULT_TEMPERATURE_RANGE", "LocalHeatPumpModel", "local_model"]
+__all__ = [
+    "DEFAULT_TEMPERATURE_RANGE",
+    "LocalHeatPumpModel",
+    "LocalLevelsModel",
+    "local_levels_model",
+    "local_model",
+]
 
 DEFAULT_TEMPERATURE_RANGE = 10.0
 """How far a pass may move each temperature (K). Measured 2026-12-09 on
@@ -189,7 +195,20 @@ def local_levels_model(
     total heat, is a central difference ``step`` K either side, that level
     alone moved: one slope per level, shared by every condenser level's
     heat. Each evaporator level's draw per unit of each condenser level's
-    heat is a forward difference likewise."""
+    heat is a forward difference likewise.
+
+    Measured 2026-12-17, +-10 K on each level and +-25 % on each condenser
+    level's duty:
+    - a cascade Carnot 3x2 (160/140/120 degC over 90/70 degC): one level
+      alone 0.19 %, one duty alone 0.008 %; a lift 20 K up or down 1.2 %
+      and 2.3 %, the tied model's own first-order error; shared slopes add
+      at most 0.67 %, under 1 %, so they stay shared;
+    - a water machine of one condenser and one evaporator (``basic_pinch``,
+      227 over 116 degC): 0.27 % at a 20 K lift change, as the tied model;
+      one condenser's duty is exact;
+    - a VC+MVR machine: its levels are coupled inside the cycle (the MVR
+      level 5 K over the condenser), so a level moved 10 K alone is not a
+      machine the evaluator solves; 0.05 % at +-5 K."""
     base = _moved(point, 0.0, 0.0)
     at_point = evaluator(base)
 
