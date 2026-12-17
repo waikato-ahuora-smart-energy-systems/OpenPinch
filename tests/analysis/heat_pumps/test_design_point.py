@@ -314,6 +314,79 @@ def test_each_evaporator_of_a_parallel_refrigerator_gives_its_own_cooling():
     )
 
 
+def test_a_vapour_compression_refrigerator_evaluated_at_its_point_reproduces_it():
+    # The point basic_pinch's ammonia refrigeration target reached (load
+    # fraction 0.25, Brendel compressor), all its condenser's heat to air:
+    # the target's work was 50.92541830867824 kW and its condenser took
+    # 288.8919232090956 kW. Its evaporator gives the cooling, held at its
+    # duty, and its condenser rejects that and the work, here less than the
+    # point gave it.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        duty="refrigeration",
+        condensers=(
+            HeatPumpDesignLevel(temperature=55.388101467890266, duty=400.0),
+        ),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=19.554663164574222, duty=240.51277581585126),
+        ),
+        air_duty=288.8919232090956,
+        state={
+            "refrigerants": ["AMMONIA"],
+            "subcooling": [15.336985142416609],
+            "ihx_gas_rise": [0.38428894489864324],
+            "superheat": [0.0],
+        },
+        options={"HPR_COMPRESSOR_MODEL": "brendel", "HPR_REFRIGERANTS": ["Ammonia"]},
+    )
+
+    performance = evaluate_design_point(point)
+
+    assert performance.work == pytest.approx(50.92541830867824, rel=1e-9)
+    assert [level.duty for level in performance.evaporators] == pytest.approx(
+        [240.51277581585126]
+    )
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        [288.8919232090956]
+    )
+
+
+def test_a_vapour_compression_refrigerators_air_is_a_heat_sink():
+    # As a Carnot refrigerator's: the air its condenser rejects to comes
+    # out as a cold air stream at ambient.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        duty="refrigeration",
+        condensers=(HeatPumpDesignLevel(temperature=55.4, duty=288.9),),
+        evaporators=(HeatPumpDesignLevel(temperature=19.6, duty=240.5),),
+        air_duty=80.0,
+        state={
+            "refrigerants": ["AMMONIA"],
+            "subcooling": [15.3],
+            "ihx_gas_rise": [0.4],
+            "superheat": [0.0],
+        },
+        options={"ENV_TEMPERATURE": 25.0, "HPR_REFRIGERANTS": ["Ammonia"]},
+    )
+
+    (air,) = evaluate_design_point(point).air_streams
+
+    assert air.supply_temperature < air.target_temperature
+    assert (air.target_temperature, air.heat_flow) == pytest.approx((25.0, 80.0))
+
+
 def _refrigerator_rejecting_to_air():
     # basic_pinch with ambient air at 60 C: the refrigerator's condenser
     # rejects part of its heat to air.
