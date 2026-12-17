@@ -212,18 +212,17 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
         return _vapour_compression(point, args, T_cond, T_evap)
     if point.cycle == _MVR:
         return _vapour_compression_mvr(point, args, T_cond, T_evap)
-    cycle = _CARNOT[point.cycle]()
-    cycle.solve(
-        T_cond=T_cond,
-        T_evap=T_evap,
-        duty_allocation=DutyAllocationRequest(
-            heat=_request(point.condensers),
-            cool=_request(point.evaporators),
-        ),
-        eta_ii_hpr_carnot=args.eta_ii_hpr_carnot,
-        eta_ii_he_carnot=args.eta_ii_he_carnot,
-        args=args,
-    )
+    cycle = _carnot(point, args, T_cond, T_evap)
+    if point.duty == "refrigeration":
+        # A refrigerator's evaporators are held at their duties, its
+        # condensers following: the cycle takes the condensers' duties and
+        # caps each evaporator at its own, so the condensers are scaled
+        # once until the evaporators reach theirs. At fixed temperatures
+        # the machine is linear in its condensers' duty below the caps.
+        held = sum(level.duty for level in point.evaporators)
+        drawn = float(np.sum(cycle.Q_evap))
+        if drawn > 0.0 and held > drawn:
+            cycle = _carnot(point, args, T_cond, T_evap, scale=held / drawn)
     if cycle.lift_excess > 0.0:
         # Targeting refuses such a design (``reject_penalised_design``).
         raise ValueError(
@@ -357,6 +356,24 @@ def _vapour_compression_mvr(point, args, T_cond, T_evap) -> HeatPumpPerformance:
     )
 
 
+def _carnot(point, args, T_cond, T_evap, scale: float = 1.0):
+    """The point's Carnot cycle solved with each condenser at its duty
+    times ``scale`` and each evaporator capped at its duty."""
+    cycle = _CARNOT[point.cycle]()
+    cycle.solve(
+        T_cond=T_cond,
+        T_evap=T_evap,
+        duty_allocation=DutyAllocationRequest(
+            heat=_request(point.condensers, scale),
+            cool=_request(point.evaporators),
+        ),
+        eta_ii_hpr_carnot=args.eta_ii_hpr_carnot,
+        eta_ii_he_carnot=args.eta_ii_he_carnot,
+        args=args,
+    )
+    return cycle
+
+
 def _air_streams(point, args) -> tuple[HeatPumpStreamProfile, ...]:
     """The point's air, on one side of the machine only: the hot air a heat
     pump's evaporators draw on, or the cold air a refrigerator's condensers
@@ -397,9 +414,9 @@ def _levels(temperatures, duties) -> tuple[HeatPumpDesignLevel, ...]:
     )
 
 
-def _request(levels) -> StageDutyRequest:
-    """Each level at its whole duty."""
-    duties = np.array([level.duty for level in levels], float)
+def _request(levels, scale: float = 1.0) -> StageDutyRequest:
+    """Each level at its whole duty, times ``scale``."""
+    duties = np.array([level.duty for level in levels], float) * scale
     return StageDutyRequest(
         Q_base=float(duties.sum()), x_split=np.ones_like(duties), Q_available=duties
     )

@@ -251,6 +251,34 @@ def test_the_air_a_refrigerators_condensers_reject_to_is_a_heat_sink():
     assert (air.target_temperature, air.heat_flow) == pytest.approx((25.0, 80.0))
 
 
+def test_a_refrigerators_evaporators_give_their_cooling_whatever_its_condensers():
+    # A refrigerator's cooling is its product, as a heat pump's heating is:
+    # its evaporators are held at their duties and its condensers reject the
+    # cooling and the work, here more than the point gave them.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        duty="refrigeration",
+        condensers=(HeatPumpDesignLevel(temperature=40.0, duty=100.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=-10.0, duty=100.0),),
+        options={"HPR_ETA_II_CARNOT": 0.5},
+    )
+
+    performance = evaluate_design_point(point)
+
+    cop_c = 0.5 * (273.15 - 10.0) / 50.0
+    assert [level.duty for level in performance.evaporators] == pytest.approx([100.0])
+    assert performance.work == pytest.approx(100.0 / cop_c)
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        [100.0 + 100.0 / cop_c]
+    )
+
+
 def _refrigerator_rejecting_to_air():
     # basic_pinch with ambient air at 60 C: the refrigerator's condenser
     # rejects part of its heat to air.
