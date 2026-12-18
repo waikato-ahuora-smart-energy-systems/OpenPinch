@@ -55,8 +55,11 @@ def test_a_site_design_ranks_its_utility_heat_pump_networks_with_the_plain_ones(
     assert all(n.heat_pumps[0].machine == "HP" for n in pumped)
     costs = [ranking_cost(n, n.total_annual_cost) for n in networks]
     selected = view.selected_network
+    # The cheapest is selected, with or without a machine: since the free
+    # loop regrows its ranges (user 2026-12-18) the freed site machine,
+    # shrunk to 74 kW, is the cheapest here, where no machine was before.
+    # Which one wins turns on the search, so only the ranking is asserted.
     assert ranking_cost(selected, selected.total_annual_cost) == min(costs)
-    assert not selected.heat_pumps
 
 
 @pytest.mark.synthesis
