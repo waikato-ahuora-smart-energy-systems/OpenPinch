@@ -41,6 +41,10 @@ Changed results
   Carnot heat pump design now moves its machine. Vapour compression and
   VC+MVR machines are still freed with one condenser and one evaporator
   only.
+- A kept free heat pump pass now doubles the loop's temperature and size
+  ranges back up to their settings, where one dearer pass halved them for
+  good. On basic_pinch at dt_cont multiplier 1.5 the loop had run out of
+  passes still shrinking the machine, 1.35 % dearer than it ends now.
 - A rating or retrofit on a segmented stream no longer reports a solver
   failure as infeasibility when a utility exchanger on it runs at zero
   duty, which more area makes likely (finding 28 of the 2026-12-16
