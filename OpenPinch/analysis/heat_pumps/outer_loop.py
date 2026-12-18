@@ -96,6 +96,11 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
         trial = _checked(moved, evaluate, solve_fixed)
         if trial is not None and trial.cost < best.cost:
             point, best = moved, trial
+            # A kept step regrows the range, never past its setting, so one
+            # dearer step does not slow every pass after it (user
+            # 2026-12-18, basic_pinch x1.5).
+            temperature_range = min(2.0 * temperature_range, settings.temperature_range)
+            size_range = min(2.0 * size_range, settings.size_range)
             if _size(point) < settings.drop_size * starting_size:
                 # Shrinking away: it does not pay, and the design without
                 # it is ranked anyway.

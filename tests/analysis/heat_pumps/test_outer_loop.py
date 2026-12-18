@@ -102,6 +102,33 @@ def test_a_worsening_step_halves_the_range_and_keeps_the_old_point():
     assert outcome.network == "today"
 
 
+def test_a_kept_step_regrows_the_range_up_to_its_setting():
+    # User 2026-12-18 (basic_pinch x1.5): one dearer step halved the range
+    # for good, so the loop ran out of passes still shrinking the machine.
+    # A kept step now doubles the range back, never past its setting.
+    start = _point(120.0, 60.0, 100.0)
+    asked = []
+    costs = iter([110.0, 90.0, 80.0, 70.0])
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        asked.append((temperature_range, size_range))
+        return _point(point.condensers[0].temperature - temperature_range, 60.0, 100.0)
+
+    def solve_fixed(point, performance):
+        return FixedSolve(network="moved", cost=next(costs))
+
+    run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=4),
+    )
+
+    assert asked == [(10.0, 0.25), (5.0, 0.125), (10.0, 0.25), (10.0, 0.25)]
+
+
 def test_the_loop_stops_when_the_network_agrees_with_the_point():
     # The first step moves 4 K and pays; from there the network moves the
     # machine less than the tolerance, so the point stands, after two
