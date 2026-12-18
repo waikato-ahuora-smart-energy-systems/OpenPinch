@@ -19,6 +19,7 @@ from .._base import area as _area
 from .._base import piecewise as _piecewise
 from .._base import utility_axis as _utility_axis
 from .._base import values as _values
+from . import free_streams as _free
 
 
 def interior_boundaries(owner) -> range:
@@ -34,7 +35,9 @@ def create_staged_utility_grids(owner) -> None:
         [
             [
                 [
-                    _duty_variable(owner, owner.Qtot_sc_period[n][j])
+                    # A stream that scales carries up to its largest duty
+                    # (W12 row 12.11); a fixed one its given duty.
+                    _duty_variable(owner, _free.largest_duty(owner, "cold", n, j))
                     if owner.z_hs_allowed[j][u][k]
                     else 0.0
                     for k in range(owner.K)
@@ -49,7 +52,7 @@ def create_staged_utility_grids(owner) -> None:
         [
             [
                 [
-                    _duty_variable(owner, owner.Qtot_sh_period[n][i])
+                    _duty_variable(owner, _free.largest_duty(owner, "hot", n, i))
                     if owner.z_cs_allowed[i][u][k]
                     else 0.0
                     for k in range(owner.K)
@@ -131,7 +134,7 @@ def set_staged_utility_equations(owner) -> None:
                     continue
                 owner.m.Equation(
                     (owner.T_c_by_period[n][j][k] - owner.T_c_mid_by_period[n][j][k])
-                    * owner.f_c_period[n][j]
+                    * _free.cp(owner, "cold", n, j)
                     == sum(owner.Q_hs_by_period[n][j][u][k] for u in range(owner.NHU))
                 )
                 # A stream absent in a period (a pinch side clips it to 0 K)
@@ -147,7 +150,7 @@ def set_staged_utility_equations(owner) -> None:
                     continue
                 owner.m.Equation(
                     (owner.T_h_mid_by_period[n][i][k] - owner.T_h_by_period[n][i][k])
-                    * owner.f_h_period[n][i]
+                    * _free.cp(owner, "hot", n, i)
                     == sum(owner.Q_cs_by_period[n][i][u][k] for u in range(owner.NCU))
                 )
                 if not _approach._stream_active(owner, "hot", n, i):
@@ -273,7 +276,7 @@ def _set_staged_heater_approach(owner, n: int, j: int, u: int, k: int) -> None:
         + _approach._hot_utility_inlet_approach_temperature(owner, j, u, n)
         + _approach._hot_utility_outlet_approach_temperature(owner, j, u, n)
     )
-    owner.m.Equation(duty <= owner.Qtot_sc_period[n][j] * match)
+    owner.m.Equation(duty <= _free.largest_duty(owner, "cold", n, j) * match)
     owner.m.Equation(
         owner.T_hu_in_period[n][u]
         - owner.T_c_by_period[n][j][k]
@@ -302,7 +305,7 @@ def _set_staged_cooler_approach(owner, n: int, i: int, u: int, k: int) -> None:
         + _approach._cold_utility_inlet_approach_temperature(owner, i, u, n)
         + _approach._cold_utility_outlet_approach_temperature(owner, i, u, n)
     )
-    owner.m.Equation(duty <= owner.Qtot_sh_period[n][i] * match)
+    owner.m.Equation(duty <= _free.largest_duty(owner, "hot", n, i) * match)
     owner.m.Equation(
         owner.T_h_by_period[n][i][k]
         - owner.T_cu_in_period[n][u]

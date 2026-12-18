@@ -927,6 +927,20 @@ def heat_pump_stream_duties(
     return _marked(problem, "duty", placements)
 
 
+def heat_pump_stream_levels(
+    problem: PreparedProblem, placements: tuple[str, ...] = ("process",)
+) -> dict[str, int]:
+    """The level each marked process stream is in its side's levels of the
+    target's design point, by its key in the master zone, found as
+    ``heat_pump_stream_roles`` finds roles; a mark without one (air, or
+    written without it) is left out (W12 row 12.1)."""
+    return {
+        key: int(level)
+        for key, level in _marked(problem, "level", placements).items()
+        if level is not None
+    }
+
+
 def heat_pump_stream_machines(
     problem: PreparedProblem, placements: tuple[str, ...] = ("process",)
 ) -> dict[str, str]:

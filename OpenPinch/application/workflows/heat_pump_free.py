@@ -19,6 +19,7 @@ from ...analysis.heat_exchanger_networks.models.free_heat_pump import (
 )
 from ...analysis.heat_exchanger_networks.results.selection import ranked_networks
 from ...analysis.heat_exchanger_networks.solver.arrays import (
+    heat_pump_stream_levels,
     heat_pump_stream_machines,
     heat_pump_stream_roles,
 )
@@ -27,6 +28,7 @@ from ...analysis.heat_pumps.design_point import (
     evaluate_design_point,
     period_points,
 )
+from ...analysis.heat_pumps.local_model import LocalLevelsModel
 from ...analysis.heat_pumps.outer_loop import (
     FixedSolve,
     OuterLoopOutcome,
@@ -35,7 +37,7 @@ from ...analysis.heat_pumps.outer_loop import (
 )
 from ...contracts.hpr_design_point import HeatPumpDesignLevel
 from ...domain.configuration import Configuration
-from ...domain.enums import HeatExchangerKind
+from ...domain.enums import HeatExchangerKind, HeatPumpAndRefrigerationCycle
 from ...domain.heat_exchanger_network import FreeHeatPumpRecord
 from .._problem.arguments import temporary_zone_configuration
 from .case_derivation import heat_pump_stream_records
@@ -44,6 +46,7 @@ from .heat_pump_design import (
     _most_exchangers,
     capped_heat_pump_streams,
 )
+from .site_levels import site_cost
 
 __all__ = [
     "design_hens",
@@ -103,11 +106,14 @@ def evaluated(point):
 
 
 def freeable(run: HeatPumpDesignCase) -> bool:
-    """Whether the loop can free ``run``'s machine: a heat pump with one
+    """Whether the loop can free ``run``'s machine: a heat pump or a
+    refrigerator whose levels the evaluator takes, a Carnot machine of any
+    levels (each side moves as one, W12 row 12.4) or another with one
     condenser and one evaporator; over several periods, one that runs in
     each (plan row 6.8: it moves at its own point in each period; a period
-    it is off in is not modelled yet). The air its evaporator draws on, if
-    any, is freed with it."""
+    it is off in is not modelled yet). The air a heat pump's evaporator
+    draws on, or a refrigerator's condenser rejects to, if any, is freed
+    with it."""
     point = design_point(run.target)
     periods = len(run.case.period_ids)
     if periods > 1:
@@ -115,13 +121,27 @@ def freeable(run: HeatPumpDesignCase) -> bool:
         # target then holds fewer points than the case has periods.
         points = period_points(run.target)
         if len(points) != periods or not all(
-            _duty(one.condensers) > 0.0 and len(one.condensers) == 1 for one in points
+            _duty(one.condensers) > 0.0 and _takes_levels(one) for one in points
         ):
             return False
-    return (
-        point.duty == "heat_pump"
-        and len(point.condensers) == 1
-        and len(point.evaporators) == 1
+    return _takes_levels(point)
+
+
+def _air_role(point) -> str:
+    """The role of the machine's air: the source a heat pump's evaporators
+    draw on, or the sink a refrigerator's condensers reject to."""
+    return "ambient_sink" if point.duty == "refrigeration" else "ambient_source"
+
+
+def _takes_levels(point) -> bool:
+    """Whether the evaluator takes ``point``'s levels: any for a Carnot
+    machine, one condenser and one evaporator for another."""
+    carnot = (
+        HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        HeatPumpAndRefrigerationCycle.ParallelCarnot.value,
+    )
+    return point.cycle in carnot or (
+        len(point.condensers) == 1 and len(point.evaporators) == 1
     )
 
 
@@ -174,6 +194,37 @@ def free_heat_pump(
     return moved if moved is not None else (run, view, None)
 
 
+def free_site_heat_pump(run, view, *, arguments, capital_budget=None):
+    """``run``'s utility machine freed on ``view``'s best site network (W12
+    row 12.12), as ``free_heat_pump`` frees a process machine, with
+    ``arguments`` those of ``design.total_site_heat_exchanger_network``.
+
+    The machine heats and cools the site's levels, so each level's
+    temperature stays at its level and its duty alone is free (user
+    2026-12-17). The first incumbent is that network with ``run``'s
+    machine at its site cost. With placed levels the network names the
+    placed case's utilities: the loop moves the machine on the case the
+    view says its network was designed on (``designed_case``)."""
+    designed = getattr(view, "designed_case", None)
+    if designed is not None:
+        run = replace(run, case=designed)
+    topology = ranked_networks(view.result)[0].network
+    moved = _moved(
+        run,
+        topology,
+        topology,
+        None,
+        FixedSolve(
+            network=(run, view),
+            cost=site_cost(topology) + run.record.annual_cost,
+        ),
+        arguments=arguments,
+        capital_budget=capital_budget,
+        site=True,
+    )
+    return moved if moved is not None else (run, view, None)
+
+
 def rescue_heat_pump(
     run: HeatPumpDesignCase, unfitted, *, arguments, capital_budget: float | None = None
 ):
@@ -214,6 +265,27 @@ def within_exchanger_cap(run: HeatPumpDesignCase, view, arguments) -> bool:
     )
 
 
+def _meets_utility(topology) -> set[str]:
+    """The streams ``topology`` heats or cools with a stream-end utility
+    in some period."""
+    return {
+        exchanger.sink_stream
+        if exchanger.kind is HeatExchangerKind.HOT_UTILITY
+        else exchanger.source_stream
+        for exchanger in topology.exchangers
+        if exchanger.kind is not HeatExchangerKind.RECOVERY
+        and any(state.active for state in exchanger.period_states)
+    }
+
+
+def _held_range(keys, meets: set[str], temperature_range: float) -> float:
+    """A side's temperature range: 0 when the network meets one of its
+    streams with a utility (user 2026-12-17), since a free stream that
+    shifts may not meet one; its duty stays free."""
+    keys = (keys,) if isinstance(keys, str) else keys
+    return 0.0 if any(key in meets for key in keys) else temperature_range
+
+
 def _staged_utilities(topology, run, arguments) -> bool:
     """Whether ``topology`` has a heater or cooler between stages, which
     the free solve does not offer (it says so when asked to free)."""
@@ -241,6 +313,7 @@ def _moved(
     arguments,
     capital_budget=None,
     free_approach=None,
+    site=False,
 ):
     """The outer loop from ``incumbent``: each pass frees the machine on
     ``topology`` and checks ``check`` at ``approach`` (duty optimisation
@@ -261,6 +334,11 @@ def _moved(
         tolerance_temperature=float(hens.heat_pump_tolerance_temperature),
         tolerance_size=float(hens.heat_pump_tolerance_size),
     )
+    placements = ("process", "utility") if site else ("process",)
+    if site:
+        # A site machine's levels stay at the site's levels: their duties
+        # alone are free (user 2026-12-17).
+        settings = replace(settings, temperature_range=0.0)
     # A machine shared over periods starts at its target's point in each
     # (plan row 6.8, per-period temperatures).
     start = (
@@ -279,15 +357,35 @@ def _moved(
             if shared
             else ((point,), (performance,), (model,))
         )
-        # This machine's streams alone: the case may hold another's.
-        machines = heat_pump_stream_machines(moved.case)
+        # This machine's streams alone: the case may hold another's. A site
+        # machine is placed on the utility system.
+        machines = heat_pump_stream_machines(moved.case, placements)
         roles = {
             key: role
-            for key, role in heat_pump_stream_roles(moved.case).items()
+            for key, role in heat_pump_stream_roles(moved.case, placements).items()
             if machines.get(key) == record.machine
         }
-        (condenser,) = [key for key, role in roles.items() if role == "condenser"]
-        (evaporator,) = [key for key, role in roles.items() if role == "evaporator"]
+        # Each side's streams in the order of their levels (W12 row 12.4):
+        # a side of several moves as one group; a side of one is its key.
+        levels = heat_pump_stream_levels(moved.case, placements)
+
+        def side(of_role):
+            keys = sorted(
+                (key for key, role in roles.items() if role == of_role),
+                key=lambda key: levels.get(key, 0),
+            )
+            return keys[0] if len(keys) == 1 else tuple(keys)
+
+        condenser, evaporator = side("condenser"), side("evaporator")
+        # The network frees each level by its stream (user 2026-12-18), so
+        # it gets the model and the chain of the levels with streams.
+        with_streams = tuple(
+            tuple(
+                levels.get(key, 0)
+                for key in ((keys,) if isinstance(keys, str) else keys)
+            )
+            for keys in (condenser, evaporator)
+        )
         upper = 1.0 + size_range
         if record.load_fraction:
             # Never above the full load.
@@ -301,16 +399,13 @@ def _moved(
             upper = max(upper, 1.0 - size_range)
         # The evaporator follows the condenser less the work, whose share
         # of the heat moves with the temperatures as the local model says.
-        spread = max(
-            (abs(one.d_condensing) + abs(one.d_evaporating))
-            * temperature_range
-            / (1.0 - one.work_per_heat)
-            for one in models
-        )
+        spread = max(_spread(one, temperature_range) for one in models)
         evaporator_upper = upper * (1.0 + spread)
-        # The air the evaporator draws on, at ambient temperature: free to
-        # give it anything up to all its heat at the most it may draw.
-        airs = [key for key, role in roles.items() if role == "ambient_source"]
+        # The air a heat pump's evaporator draws on, or a refrigerator's
+        # condenser rejects to, at ambient temperature: free to take
+        # anything up to all its side's heat at the most that side may.
+        refrigerator = points[0].duty == "refrigeration"
+        airs = [key for key, role in roles.items() if role == _air_role(points[0])]
         air = airs[0] if len(airs) == 1 else None
         air_box = None
         if air is not None and any(one.air_duty > 0.0 for one in points):
@@ -318,14 +413,16 @@ def _moved(
                 air,
                 (
                     _LEAST_EVAPORATOR_SCALE,
-                    evaporator_upper
+                    (upper if refrigerator else evaporator_upper)
                     * max(
-                        _duty(one.evaporators) / one.air_duty
+                        _duty(one.condensers if refrigerator else one.evaporators)
+                        / one.air_duty
                         for one in performances
                         if one.air_duty > 0.0
                     ),
                 ),
             )
+        meets = _meets_utility(topology)
         root = moved.case._require_prepared_root_zone()
         multiplier = run.multiplier
         if free_approach is not None and hens.min_exchanger_approach_share > 0.0:
@@ -341,12 +438,12 @@ def _moved(
                     dt_cont_multiplier=multiplier,
                     condenser=(
                         condenser,
-                        temperature_range,
+                        _held_range(condenser, meets, temperature_range),
                         (1.0 - size_range, upper),
                     ),
                     evaporator=(
                         evaporator,
-                        temperature_range,
+                        _held_range(evaporator, meets, temperature_range),
                         (
                             max(
                                 (1.0 - size_range) * (1.0 - spread),
@@ -355,7 +452,11 @@ def _moved(
                             evaporator_upper,
                         ),
                     ),
-                    model=model,
+                    model=(
+                        tuple(one.levels(*with_streams) for one in models)
+                        if shared
+                        else model.levels(*with_streams)
+                    ),
                     electricity_price=record.electricity_cost / record.work,
                     capital_price=record.annual_capital_cost / record.condenser_duty,
                     air=air_box,
@@ -363,6 +464,12 @@ def _moved(
                     # of the one machine (HPR_TURNDOWN_DUTY), as its target
                     # was designed and operated under.
                     turndown=_turndown(points[0]) if shared else 0.0,
+                    # No stage lifts less than HPR_MIN_STAGE_LIFT, or than
+                    # it does now if already less (user, 2026-12-18).
+                    stage_slack=_stage_slack(points, *with_streams),
+                    site_processes=(
+                        _site_processes(moved.case, multiplier, roles) if site else None
+                    ),
                 )
         except ValueError as error:
             # The model refuses to move the machine on this network (one of
@@ -375,12 +482,25 @@ def _moved(
             return None
         if solved is None:
             return None
+
+        # Each level its own move (user 2026-12-18). A level with no duty
+        # has no stream, so a side may have fewer streams than levels: it
+        # follows its nearest level on its side, carrying no heat.
+        def moves(keys, n, count):
+            if isinstance(keys, str):
+                return [solved[keys][n]] * count
+            by_level = {levels.get(key, 0): solved[key][n] for key in keys}
+            return [
+                by_level[min(by_level, key=lambda k: (abs(k - index), k))]
+                for index in range(count)
+            ]
+
         moved_points = tuple(
             _solved_point(
                 one,
                 performances[n],
-                solved[condenser][n],
-                solved[evaporator][n],
+                moves(condenser, n, len(one.condensers)),
+                moves(evaporator, n, len(one.evaporators)),
                 solved[air][n] if air_box is not None else None,
             )
             for n, one in enumerate(points)
@@ -390,6 +510,26 @@ def _moved(
     def solve_fixed(point, performance):
         moved = run_at_point(run, start, point, performance)
         at = moved.case.design
+        if site:
+            # The site task at the point (user 2026-12-17): evolved from the
+            # network's seed, each process's levels re-targeted there, and
+            # priced by the site balance.
+            from .site_level_moves import move_seed
+
+            try:
+                fixed = at.network_evolution(
+                    [move_seed(moved.case, check)],
+                    options=arguments.get("options"),
+                    width=arguments.get("width"),
+                    depth=arguments.get("depth"),
+                )
+            except (WorkflowContractError, ValueError):
+                return None
+            network = ranked_networks(fixed.result)[0].network
+            return FixedSolve(
+                network=(moved, fixed),
+                cost=site_cost(network) + moved.record.annual_cost,
+            )
         try:
             fixed = at._optimise_duties(
                 check,
@@ -457,16 +597,28 @@ def run_at_point(
     record = run.record
     held = record.condenser_duty / max(_duty(one.condensers) for one in starts)
 
-    def scales(side) -> list[float]:
+    # By level, then period: a stream follows the level it names (its
+    # mark's ``level``, W12 rows 12.1 and 12.4; 0 when it names none).
+    def scales(side) -> list[list[float]]:
         return [
-            _ratio(_duty(getattr(new, side)), _duty(getattr(old, side)) * held)
-            for old, new in zip(starts, performances, strict=True)
+            [
+                _ratio(
+                    getattr(new, side)[level].duty,
+                    getattr(old, side)[level].duty * held,
+                )
+                for old, new in zip(starts, performances, strict=True)
+            ]
+            for level in range(len(getattr(starts[0], side)))
         ]
 
-    def moves_of(side) -> list[float]:
+    def moves_of(side) -> list[list[float]]:
         return [
-            _move(getattr(old, side), getattr(new, side))
-            for old, new in zip(starts, points, strict=True)
+            [
+                getattr(new, side)[level].temperature
+                - getattr(old, side)[level].temperature
+                for old, new in zip(starts, points, strict=True)
+            ]
+            for level in range(len(getattr(starts[0], side)))
         ]
 
     moves = {
@@ -482,19 +634,22 @@ def run_at_point(
         ),
     }
     if any(one.air_duty > 0.0 for one in starts):
-        # The air the evaporator draws on stays at ambient temperature and
-        # carries the cycle's air duty, held as the case holds the rest of
-        # the machine.
-        moves["ambient_source"] = (
-            [0.0] * len(starts),
+        # The air a heat pump's evaporator draws on, or a refrigerator's
+        # condenser rejects to, stays at ambient temperature and carries
+        # the cycle's air duty, held as the case holds the rest of the
+        # machine.
+        moves[_air_role(starts[0])] = (
+            [[0.0] * len(starts)],
             [
-                _ratio(new.air_duty, old.air_duty * held)
-                for old, new in zip(starts, performances, strict=True)
+                [
+                    _ratio(new.air_duty, old.air_duty * held)
+                    for old, new in zip(starts, performances, strict=True)
+                ]
             ],
             (),
         )
     source = run.case.to_problem_json()
-    for role, (shifts, scale, profiles) in moves.items():
+    for role, (by_level_shifts, by_level_scales, profiles) in moves.items():
         records = [
             record
             for record in source["streams"]
@@ -511,6 +666,8 @@ def run_at_point(
             _take_profile(records[0], profiles[0])
             continue
         for record in records:
+            level = record["heat_pump"].get("level") or 0
+            shifts, scale = by_level_shifts[level], by_level_scales[level]
             for part in (record, *(record.get("segments") or ())):
                 for end in ("t_supply", "t_target"):
                     if part.get(end) is not None:
@@ -556,35 +713,116 @@ def _point_json(point) -> dict:
     return point.model_dump(mode="json")
 
 
+def _site_processes(case, multiplier: float, machine_streams) -> dict:
+    """Each process's level duties as the site task holds them
+    (``site_level_moves.level_duties``), with none held for the zones of
+    the machine's ``machine_streams``: its duties are free whatever the
+    site holds (user 2026-12-17)."""
+    from .site_level_moves import level_duties
+
+    return {
+        process: (
+            {}
+            if any(key.startswith(f"{process}.") for key in machine_streams)
+            else levels
+        )
+        for process, levels in level_duties(case, multiplier).items()
+    }
+
+
+def _spread(model, temperature_range: float) -> float:
+    """How far the evaporators' share of the heat may move when the
+    temperatures move ``temperature_range``: the work's slopes over the
+    heat the evaporators carry. With each level free (W12 row 12.8), every
+    level's slope and the largest work per unit heat."""
+    if isinstance(model, LocalLevelsModel):
+        slopes = sum(map(abs, (*model.d_condensing, *model.d_evaporating)))
+        return slopes * temperature_range / (1.0 - max(model.work_per_heat))
+    return (
+        (abs(model.d_condensing) + abs(model.d_evaporating))
+        * temperature_range
+        / (1.0 - model.work_per_heat)
+    )
+
+
 def _turndown(point) -> float:
     """The turndown share of capacity (``HPR_TURNDOWN_DUTY``) the machine
     at ``point`` was targeted under: its options', else the default."""
     return float(Configuration.from_options(point.options).hpr.turndown_duty)
 
 
-def _solved_point(point, performance, condenser, evaporator, air):
-    """``point`` moved by one period's solved ``(shift, scale)`` of its
-    condenser and evaporator, and its air's (``None`` for a machine on no
-    air). The scales apply to the case at ``point``, whose streams carry
-    ``performance``'s duties."""
-    shift_c, scale_c = condenser
-    shift_e, _scale_e = evaporator
-    (level_c,), (level_e,) = point.condensers, point.evaporators
-    duty = _duty(performance.condensers) * scale_c
+def _stage_slack(points, condensers, evaporators) -> tuple[float, ...]:
+    """How far each stage of the machine's chain (its ``condensers`` and
+    then its ``evaporators`` levels, each hottest first) may close before
+    it lifts less than ``HPR_MIN_STAGE_LIFT`` (its points' options, else
+    the default), in the period where it has least; a stage already below
+    it may not close."""
+    chains = [
+        [one.condensers[k].temperature for k in condensers]
+        + [one.evaporators[k].temperature for k in evaporators]
+        for one in points
+    ]
+    floors = [
+        float(Configuration.from_options(one.options).hpr.min_stage_lift)
+        for one in points
+    ]
+    return tuple(
+        min(
+            max(chain[k] - chain[k + 1] - floor, 0.0)
+            for chain, floor in zip(chains, floors, strict=True)
+        )
+        for k in range(len(chains[0]) - 1)
+    )
+
+
+def _solved_point(point, performance, condensers, evaporators, air):
+    """``point`` moved by one period's solved ``(shift, scale)`` of each of
+    its condensers and evaporators, and its air's (``None`` for a machine
+    on no air). Tied sides give every level its side's move (W12 row 12.4);
+    with each level free, each its own (row 12.8). The scales apply to the
+    case at ``point``, whose streams carry ``performance``'s duties."""
+    delivered = tuple(
+        level.duty * scale
+        for level, (_shift, scale) in zip(
+            performance.condensers, condensers, strict=True
+        )
+    )
+    duty = sum(delivered)
+    # The evaporators may draw up to the condensers' duty, in the split
+    # the network solved them to: the cycle sets what they draw. One
+    # evaporator takes the condensers' duty itself, as before.
+    drew = tuple(
+        level.duty * scale
+        for level, (_shift, scale) in zip(
+            performance.evaporators, evaporators, strict=True
+        )
+    )
+    drawn = sum(drew)
+    if point.duty == "refrigeration":
+        # A refrigerator's evaporators hold their duties, its condensers
+        # following: each evaporator is at its solved duty.
+        duty = drawn
     return point.model_copy(
         update={
             "air_duty": point.air_duty * air[1] if air is not None else point.air_duty,
-            "condensers": (
-                HeatPumpDesignLevel(
-                    temperature=level_c.temperature + shift_c, duty=duty
-                ),
+            "condensers": tuple(
+                HeatPumpDesignLevel(temperature=level.temperature + shift, duty=one)
+                for level, (shift, _scale), one in zip(
+                    point.condensers, condensers, delivered, strict=True
+                )
             ),
-            # The evaporator may draw up to the condenser's duty: the cycle
-            # sets what it draws.
-            "evaporators": (
+            "evaporators": tuple(
                 HeatPumpDesignLevel(
-                    temperature=level_e.temperature + shift_e, duty=duty
-                ),
+                    temperature=level.temperature + shift,
+                    duty=(
+                        one * duty / drawn
+                        if len(point.evaporators) > 1 and drawn > 0.0
+                        else duty
+                    ),
+                )
+                for level, (shift, _scale), one in zip(
+                    point.evaporators, evaporators, drew, strict=True
+                )
             ),
         }
     )
@@ -651,12 +889,6 @@ def _record_at(record, performances, streams, shares):
             "streams": streams,
         }
     )
-
-
-def _move(start_levels, point_levels) -> float:
-    """The move (K) of a machine's one level on a side."""
-    (start,), (point,) = start_levels, point_levels
-    return point.temperature - start.temperature
 
 
 def _duty(levels) -> float:

@@ -387,6 +387,58 @@ def test_a_running_period_keeps_the_turndown_share_of_the_capacity():
     assert broken() == 1
 
 
+def test_a_stage_closes_no_further_than_its_slack_to_the_minimum_lift():
+    # HPR_MIN_STAGE_LIFT in the free heat pump (user, 2026-12-18): a stage
+    # 4 K above the minimum lift may close by 4 K. The condenser 2 K down
+    # and the evaporator 1 K up close it by 3 K; 3 K down and 2 K up by 5.
+    from pyomo.core.expr.visitor import identify_variables
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    _target, case, block = _machine()
+    block = HeatPumpBlock(
+        condenser=block.condenser,
+        evaporator=block.evaporator,
+        model=block.model,
+        electricity_price=block.electricity_price,
+        capital_price=block.capital_price,
+        stage_slack=(4.0,),
+    )
+    model = _model(
+        case,
+        free_streams={
+            block.condenser: FreeStream(shift=10.0),
+            block.evaporator: FreeStream(shift=10.0),
+        },
+        heat_pumps=[block],
+    )
+    maps = model.solver_arrays.axis_maps
+    i = maps["hot_process_streams"][block.condenser]
+    j = maps["cold_process_streams"][block.evaporator]
+    hot = model.T_h_by_period[0][i][0]
+    cold = model.T_c_by_period[0][j][model.S]
+
+    def broken() -> int:
+        return sum(
+            1
+            for constraint in model.m.model.constraints.values()
+            # The lift alone: the balance, an equality, holds both too.
+            if not constraint.equality
+            and {id(v) for v in identify_variables(constraint.body)}
+            == {id(hot), id(cold)}
+            and (constraint.lslack() < -1e-9 or constraint.uslack() < -1e-9)
+        )
+
+    hot.value = model.T_h_in_period[0][i] - 2.0
+    cold.value = model.T_c_in_period[0][j] + 1.0
+    assert broken() == 0
+    hot.value = model.T_h_in_period[0][i] - 3.0
+    cold.value = model.T_c_in_period[0][j] + 2.0
+    assert broken() == 1
+
+
 @pytest.mark.solver
 @pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
 def test_the_variable_total_cost_adds_the_machine_too():
@@ -408,3 +460,174 @@ def test_the_variable_total_cost_adds_the_machine_too():
     assert today.mSuccess == with_block.mSuccess == 1
     added = with_block.solver_run.objective_value - today.solver_run.objective_value
     assert added == pytest.approx(record.annual_cost, rel=1e-6)
+
+
+# A 2x2 machine's levels on the basic pinch case, by hand: condensers at
+# 160 and 130 degC (100 and 60 kW), evaporators at 95 and 60 degC (70 and
+# 40 kW). Written out so no search picks them.
+TWO_BY_TWO = [
+    ("HP_H1", "condenser", 0, 160.01, 160.0, 100.0),
+    ("HP_H2", "condenser", 1, 130.01, 130.0, 60.0),
+    ("HP_C1", "evaporator", 0, 94.99, 95.0, 70.0),
+    ("HP_C2", "evaporator", 1, 59.99, 60.0, 40.0),
+]
+
+
+def _two_by_two_case() -> PinchProblem:
+    source = basic_source()
+    for name, role, level, supply, target, duty in TWO_BY_TWO:
+        source["streams"].append(
+            {
+                "zone": "Plant",
+                "name": name,
+                "t_supply": {"value": supply, "unit": "degC"},
+                "t_target": {"value": target, "unit": "degC"},
+                "heat_flow": {"value": duty, "unit": "kW"},
+                "dt_cont": {"value": 1.0, "unit": "delta_degC"},
+                "heat_pump": {"machine": "HP", "role": role, "level": level},
+            }
+        )
+    return PinchProblem(source=source, project_name="block")
+
+
+def test_a_block_over_a_side_costs_its_levels_together():
+    # W12 row 12.3: the machine's work is its 160 kW of condenser heat
+    # times the work per heat, and its compressor is sized on that 160 kW.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+
+    block = HeatPumpBlock(
+        condenser=("Plant.HP_H1", "Plant.HP_H2"),
+        evaporator=("Plant.HP_C1", "Plant.HP_C2"),
+        model=LocalHeatPumpModel(
+            condensing_temperature=160.0,
+            evaporating_temperature=95.0,
+            work_per_heat=0.3,
+            d_condensing=0.002,
+            d_evaporating=-0.002,
+        ),
+        electricity_price=100.0,
+        capital_price=50.0,
+    )
+    model = _model(_two_by_two_case(), heat_pumps=[block])
+
+    cost = pyo.value(heat_pump_block.annual_cost(model))
+
+    assert cost == pytest.approx(100.0 * 0.3 * 160.0 + 50.0 * 160.0)
+
+
+def _two_by_two_levels():
+    """A 2x2 machine's local model with each level free, by hand."""
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+
+    return LocalLevelsModel(
+        condensing_temperatures=(160.0, 130.0),
+        evaporating_temperatures=(95.0, 60.0),
+        work_per_heat=(0.35, 0.25),
+        d_condensing=(0.002, 0.001),
+        d_evaporating=(-0.0015, -0.0005),
+        draw_per_heat=((0.45, 0.5), (0.2, 0.25)),
+        draw_d_condensing=((-0.0012, -0.0006), (-0.0008, -0.0004)),
+        draw_d_evaporating=((0.001, 0.0003), (0.0005, 0.0002)),
+    )
+
+
+def test_each_level_moves_the_work_by_its_own_slope():
+    # W12 row 12.7: each level is its own free stream, so moving the upper
+    # condenser 5 K moves the work by that level's slope alone.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    levels = _two_by_two_levels()
+    block = HeatPumpBlock(
+        condenser=("Plant.HP_H1", "Plant.HP_H2"),
+        evaporator=("Plant.HP_C1", "Plant.HP_C2"),
+        model=levels,
+        electricity_price=100.0,
+        capital_price=50.0,
+    )
+    keys = ("Plant.HP_H1", "Plant.HP_H2", "Plant.HP_C1", "Plant.HP_C2")
+    model = _model(
+        _two_by_two_case(),
+        free_streams={key: FreeStream(shift=10.0, scale=(0.5, 1.5)) for key in keys},
+        heat_pumps=[block],
+    )
+    upper = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.HP_H1"]
+    model.T_h_by_period[0][upper][0].value = model.T_h_in_period[0][upper] + 5.0
+
+    work = pyo.value(heat_pump_block.work(model, block, 0))
+
+    assert work == pytest.approx(
+        levels.work((165.0, 130.0), (95.0, 60.0), (100.0, 60.0))
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_each_evaporator_level_takes_its_modelled_draw():
+    # W12 row 12.7: the cycle sets each evaporator's draw, so each
+    # evaporator stream's duty is its modelled draw at the solved levels;
+    # the condensers' heat is then the work plus the draws.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        free_streams,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    levels = _two_by_two_levels()
+    block = HeatPumpBlock(
+        condenser=("Plant.HP_H1", "Plant.HP_H2"),
+        evaporator=("Plant.HP_C1", "Plant.HP_C2"),
+        model=levels,
+        electricity_price=100.0,
+        capital_price=50.0,
+    )
+    keys = ("Plant.HP_H1", "Plant.HP_H2", "Plant.HP_C1", "Plant.HP_C2")
+    # Every level shifts and scales, each on its own: the network chooses
+    # each condenser level's duty and the cycle the evaporators'.
+    model = _model(
+        _two_by_two_case(),
+        free_streams={key: FreeStream(shift=5.0, scale=(0.5, 1.5)) for key in keys},
+        heat_pumps=[block],
+    )
+
+    model.optimise(False)
+
+    assert model.mSuccess == 1
+    maps = model.solver_arrays.axis_maps
+    hot = [maps["hot_process_streams"][k] for k in ("Plant.HP_H1", "Plant.HP_H2")]
+    cold = [maps["cold_process_streams"][k] for k in ("Plant.HP_C1", "Plant.HP_C2")]
+
+    def moved(side, index, start):
+        return start + pyo.value(free_streams.shift(model, side, 0, index))
+
+    drawn = [pyo.value(free_streams.duty(model, "cold", 0, j)) for j in cold]
+    assert drawn == pytest.approx(
+        list(
+            levels.draws(
+                tuple(
+                    moved("hot", i, t)
+                    for i, t in zip(hot, levels.condensing_temperatures)
+                ),
+                tuple(
+                    moved("cold", j, t)
+                    for j, t in zip(cold, levels.evaporating_temperatures)
+                ),
+                tuple(pyo.value(free_streams.duty(model, "hot", 0, i)) for i in hot),
+            )
+        ),
+        rel=1e-6,
+    )

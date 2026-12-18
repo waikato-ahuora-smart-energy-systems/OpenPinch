@@ -7,6 +7,7 @@ from collections.abc import Hashable, Iterable, Sequence
 from typing import NamedTuple
 
 from ....contracts.synthesis.topology import HeatExchangerNetworkTopologyRestriction
+from ....domain.enums import HeatExchangerKind
 
 
 class StageNode(NamedTuple):
@@ -196,6 +197,35 @@ def _match_order(
         cold_index.get(match.sink_stream, len(cold_index)),
         match.source_stream,
         match.sink_stream,
+    )
+
+
+def site_stages(network, restrictions) -> tuple[tuple, int]:
+    """A site seed's canonical recovery restrictions and stage count.
+
+    A stream runs at most one staged heater or cooler at a stage boundary,
+    so a stream holding two levels between its recovery matches needs two
+    boundaries there. The seed's staged units each keep a canonical stage
+    of their own (in order with the matches), and are then dropped: the
+    task places its staged units itself.
+    """
+    staged = tuple(
+        HeatExchangerNetworkTopologyRestriction(
+            source_stream=exchanger.source_stream,
+            sink_stream=exchanger.sink_stream,
+            stage=exchanger.stage,
+            duty=max(state.duty for state in exchanger.period_states),
+        )
+        for exchanger in network.exchangers
+        if exchanger.kind is not HeatExchangerKind.RECOVERY
+        and exchanger.stage is not None
+        and any(state.active for state in exchanger.period_states)
+    )
+    canonical = canonical_topology_restrictions(restrictions + staged)
+    matches = {(r.source_stream, r.sink_stream) for r in restrictions}
+    return (
+        tuple(r for r in canonical if (r.source_stream, r.sink_stream) in matches),
+        canonical_stage_count(canonical),
     )
 
 

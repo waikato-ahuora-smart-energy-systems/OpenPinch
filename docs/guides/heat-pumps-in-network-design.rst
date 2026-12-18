@@ -338,7 +338,8 @@ where it moved them, on the actual cycle (a vapour compression condenser
 takes the cycle's own profile there, desuperheat and all). The step is
 kept only when that network costs less, so the network returned is never
 dearer than the one designed around the target's point; a dearer step
-halves the range. ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
+halves the range and a kept step doubles it back, up to its setting.
+``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
 ``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, never above the
 full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (15) the passes, and
 ``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE`` (0.1 K) and

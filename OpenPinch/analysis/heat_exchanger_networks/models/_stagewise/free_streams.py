@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .._base import piecewise as _piecewise
-from . import staged_utilities as _staged
 
 
 @dataclass(frozen=True)
@@ -23,6 +22,7 @@ class FreeStream:
 
     shift: float = 0.0
     scale: tuple[float, float] = (1.0, 1.0)
+    group: str | None = None
 
 
 def index_boxes(owner) -> None:
@@ -57,8 +57,9 @@ def index_boxes(owner) -> None:
 
 def refuse_unsupported(owner) -> None:
     """Raise ``ValueError`` for a free stream this version cannot move: a
-    stream that may match a segmented one, or one a utility may meet, whose
-    heater or cooler holds its fixed target."""
+    stream that may match a segmented one, one a staged utility may meet,
+    or one that shifts and a stream-end utility may meet, whose heater or
+    cooler holds its fixed target."""
     maps = owner.solver_arrays.axis_maps
     names = {
         **{("hot", i): key for key, i in maps["hot_process_streams"].items()},
@@ -87,21 +88,50 @@ def refuse_unsupported(owner) -> None:
         )
     # A staged unit between stages is offered on the stream's supply side,
     # so it can reach a stream no stream-end unit can (Codex review of #717).
+    # Its duty is the stream's given flowrate times its temperature change,
+    # so it follows neither a shift nor a scale (W12 row 12.10). The staged
+    # units' module reads this one's duties, so it is imported here.
+    from . import staged_utilities as _staged
+
     staged_coolers = _staged._allowed(owner, "cold")
     staged_heaters = _staged._allowed(owner, "hot")
-    meets = [
+    staged = [
         names["hot", i]
-        for i in owner.free_hot
-        if any(owner.z_cu_feasible[i]) or _any_flag(staged_coolers[i])
+        for i, box in owner.free_hot.items()
+        if box.shift != 0.0 and _any_flag(staged_coolers[i])
     ] + [
         names["cold", j]
-        for j in owner.free_cold
-        if any(owner.z_hu_feasible[j]) or _any_flag(staged_heaters[j])
+        for j, box in owner.free_cold.items()
+        if box.shift != 0.0 and _any_flag(staged_heaters[j])
+    ]
+    if staged:
+        raise ValueError(
+            f"Free stream {staged[0]} may meet a utility between stages; a "
+            "staged heater or cooler holds the stream's fixed flowrate."
+        )
+    # A stream-end unit holds the stream's fixed target, so a stream that
+    # shifts may not meet one; its duty follows a scaled stream's flowrate
+    # through the stream's balances (W12 row 12.10).
+    # A unit its restriction rules out is not offered (a refrigerator's
+    # condenser may always reject to cold utility, row 10.8, but the free
+    # solve offers only its network's units).
+    restriction = getattr(owner, "z_restriction", None) or [None, None, None]
+    meets = [
+        names["hot", i]
+        for i, box in owner.free_hot.items()
+        if box.shift != 0.0
+        and _offered(owner.z_cu_feasible[i], restriction[2], i, owner.tol)
+    ] + [
+        names["cold", j]
+        for j, box in owner.free_cold.items()
+        if box.shift != 0.0
+        and _offered(owner.z_hu_feasible[j], restriction[1], j, owner.tol)
     ]
     if meets:
         raise ValueError(
             f"Free stream {meets[0]} may meet a utility; only a stream that "
-            "meets none, as a heat pump's condenser or evaporator, may move."
+            "does not shift, or one that meets none, as a heat pump's "
+            "condenser or evaporator, may move."
         )
 
 
@@ -181,6 +211,14 @@ def _any_flag(by_utility) -> bool:
     return any(any(by_boundary) for by_boundary in by_utility)
 
 
+def _offered(feasible, restriction, index: int, tol: float) -> bool:
+    """Whether a stream-end utility is both feasible and, under a
+    ``[stream][utility]`` restriction, kept by it."""
+    if restriction is None:
+        return any(feasible)
+    return any(flag and restriction[index][u] > tol for u, flag in enumerate(feasible))
+
+
 def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ...]:
     """A stream's (supply, target, heat capacity flowrate, duty) at each
     corner of its box in period ``n``; today's values alone when it is
@@ -223,29 +261,65 @@ def coldest(owner, side: str, n: int, index: int) -> float:
 def create_scale_variables(owner) -> None:
     """A scale variable per period for each free stream whose duty may
     change, in ``free_scale_h`` and ``free_scale_c`` by period and position.
+    The streams of one ``group`` share one variable per period (W12 row
+    12.2), made for the group's first member, so a stream with no group
+    gets its own as before.
     """
-    owner.free_scale_h = [
-        {
-            i: owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
-            for i, box in owner.free_hot.items()
-            if box.scale != (1.0, 1.0)
-        }
-        for _n in range(owner.N_periods)
-    ]
-    owner.free_scale_c = [
-        {
-            j: owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
-            for j, box in owner.free_cold.items()
-            if box.scale != (1.0, 1.0)
-        }
-        for _n in range(owner.N_periods)
-    ]
+    owner.free_scale_h = [{} for _n in range(owner.N_periods)]
+    owner.free_scale_c = [{} for _n in range(owner.N_periods)]
+    # Made side by side and period by period, the order of today's model.
+    shared = [{} for _n in range(owner.N_periods)]
+    for boxes, by_period in (
+        (owner.free_hot, owner.free_scale_h),
+        (owner.free_cold, owner.free_scale_c),
+    ):
+        for n, scales in enumerate(by_period):
+            for index, box in boxes.items():
+                if box.scale == (1.0, 1.0):
+                    continue
+                if box.group is not None and box.group in shared[n]:
+                    scales[index] = shared[n][box.group]
+                    continue
+                scales[index] = owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
+                if box.group is not None:
+                    shared[n][box.group] = scales[index]
+
+
+def tie_group_shifts(owner) -> None:
+    """Hold the shift of each stream of a ``group`` that shifts at its
+    group's first shifting member's, in every period (W12 row 12.2): the
+    group moves as one, within the narrowest of its members' boxes. A
+    model with no group gains no equation."""
+    for n in range(owner.N_periods):
+        first = {}
+        ties = []
+        for side, boxes in (("hot", owner.free_hot), ("cold", owner.free_cold)):
+            for index, box in boxes.items():
+                if box.group is None or box.shift == 0.0:
+                    continue
+                if box.group not in first:
+                    first[box.group] = (side, index)
+                    continue
+                leader_side, leader = first[box.group]
+                ties.append(
+                    shift(owner, side, n, index) == shift(owner, leader_side, n, leader)
+                )
+        if ties:
+            owner.m.Equations(ties)
 
 
 def duty(owner, side: str, n: int, index: int):
     """A stream's duty in period ``n``: a free stream's times its scale."""
     given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
     return _scaled(owner, side, n, index, given)
+
+
+def largest_duty(owner, side: str, n: int, index: int) -> float:
+    """A stream's largest duty over its box in period ``n``: its given duty
+    when it is fixed, so a bound on it is today's."""
+    given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
+    box = _box(owner, side, index)
+    return given if box is None else given * box.scale[1]
 
 
 def cp(owner, side: str, n: int, index: int):

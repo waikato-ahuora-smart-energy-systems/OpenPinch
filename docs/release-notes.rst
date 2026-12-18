@@ -20,9 +20,31 @@ Changed results
   0.31 K matches: it is a network evolution design with the heat pump at
   671,571 $/y, where 0.12.0 selected one at 621,355 $/y that held its
   exchangers at 0.1 K. The rescued network costs 1,031,922 $/y, and the
-  design takes 24 s where it took 16 s. A design without the free heat
-  pump, or that it does not apply to, still falls back to 0.1 K, with the
-  warning.
+  design takes 24 s where it took 16 s.
+- A multiperiod design no longer fits a network at 0.1 K when it cannot
+  keep its design approach in every period. The network is left out and
+  the design's warning counts it; when no network is left, the design
+  raises ``WorkflowContractError``. The warning "it is fitted at 0.1 K
+  instead" is gone. The crude preheat and dairy multiperiod examples
+  never fell back, so their results do not change.
+- The free heat pump (``HENS_HEAT_PUMP_FREE``, on by default) now frees a
+  Carnot machine of any levels, the default 3 condensers and 2 evaporators
+  included, where it freed only a machine of one condenser and one
+  evaporator. Each level moves on its own, as in a cascade of Carnot
+  cycles: its saturation temperature by its own shift and each condenser
+  level's duty by its own scale, with each evaporator drawing what the
+  local model gives it. Neighbouring levels stay at least
+  ``HPR_MIN_STAGE_LIFT`` apart (or as far apart as they start, if less),
+  which also keeps them in order; a level with no duty has no stream and
+  follows its nearest level on its side. The loop settles only when every
+  level and every condenser duty is within its tolerance. So every default
+  Carnot heat pump design now moves its machine. Vapour compression and
+  VC+MVR machines are still freed with one condenser and one evaporator
+  only.
+- A kept free heat pump pass now doubles the loop's temperature and size
+  ranges back up to their settings, where one dearer pass halved them for
+  good. On basic_pinch at dt_cont multiplier 1.5 the loop had run out of
+  passes still shrinking the machine, 1.35 % dearer than it ends now.
 - A rating or retrofit on a segmented stream no longer reports a solver
   failure as infeasibility when a utility exchanger on it runs at zero
   duty, which more area makes likely (finding 28 of the 2026-12-16
@@ -46,6 +68,42 @@ Heat pump targets
   The pulp mill's Carnot heat pump design at dt_cont multiplier 1.5 raised
   at its smallest load (0.040074, the profile kink 0.0400735 rounded) and
   now targets at every load.
+- ``HPR_MIN_STAGE_LIFT`` defaults to 20 K, up from 10 K: a vapour
+  compression stage or a cascade Carnot stage lifting less is penalised,
+  so heat pump targets change. New ``HPR_MIN_MVR_STAGE_LIFT`` (default
+  5 K) is an MVR stage's own minimum, since one lifts at most 20 K: the
+  VC+MVR cascade penalises an MVR stage lifting less (it took any lift
+  above zero), and the effective topology counts an MVR stage as used
+  from that lift.
+- The free heat pump in network design keeps every stage of its machine
+  at ``HPR_MIN_STAGE_LIFT``, or at the lift it starts with if that is
+  less. It held no minimum, so with each level free two condensers of
+  basic_pinch's machine closed to 1.2 K apart.
+
+New features
+~~~~~~~~~~~~
+
+- A heat pump stream's ``heat_pump`` mark has an optional ``level``: the
+  stream's index in its side's levels of the target's design point.
+  ``with_heat_pump_streams`` and heat pump designs write it, for one period
+  and for a machine shared over periods. A mark without it loads as before.
+- ``evaluate_design_point`` evaluates a Carnot machine of several levels:
+  each condenser at its duty, the evaporators drawing in the split their
+  caps give.
+- The free heat pump frees a refrigerator on the process too: a Carnot
+  refrigerator of any levels and a vapour compression one of one condenser
+  and one evaporator, with the air its condensers reject to free up to all
+  their heat. It kept every refrigerator's streams fixed before.
+- ``evaluate_design_point`` evaluates a cascade or parallel Carnot
+  refrigerator of any levels, where it raised ``ValueError``. Each
+  evaporator gives its duty, the cooling the refrigerator is for, and the
+  condensers reject that cooling and the work. A refrigerator's design point
+  records the heat its condensers reject to air (``Q_amb_cold_condenser``,
+  per period for a shared machine), where it took ``Q_amb_hot``, and its
+  performance gives that air as a cold air stream at ambient, a heat sink.
+  A vapour compression refrigerator of one condenser and one evaporator
+  is evaluated too, its evaporator held at its duty, its air a heat sink
+  at ambient; a VC+MVR refrigerator still raises ``ValueError``.
 
 Network retrofit
 ~~~~~~~~~~~~~~~~
@@ -125,6 +183,44 @@ For contributors
   workflows or a package README now runs the packaging and architecture
   checks, and the tests that load a changed script. A ``pytest.ini`` change
   runs every unit test.
+- ``local_levels_model`` gives a heat pump's local model with each level
+  free: the work and each evaporator's draw, first order in every level's
+  temperature and linear in each condenser level's duty, from 14 cycle
+  evaluations for a 3x2 machine. It is exact at its point and closes the
+  machine's balance at any move; on a cascade Carnot 3x2 its shared slopes
+  cost at most 0.67 % over +-10 K and +-25 % per level. The free heat
+  pump uses it on every pass.
+- In the stage-wise model, a free stream that scales but does not shift
+  may now meet a heater or cooler at its end, the first step towards
+  freeing a site's utility heat pump. The unit's duty follows the stream's
+  scaled heat capacity flowrate, while its temperatures stay the stream's
+  target and the utility's. A heater or cooler between stages on such a
+  stream follows it the same way. A free stream that shifts and meets
+  either is still refused; a unit the solve does not offer (one its
+  network does not have) is not counted. A model with no such stream is
+  unchanged.
+- The free heat pump frees a site's utility heat pump in site design
+  (``total_site_heat_exchanger_network(heat_pump=...)``), which kept its
+  streams fixed before. Its levels stay at the site's levels and only
+  their duties move. Each free solve is the site evolution's task, with
+  each process's levels as the site holds them and none held for the
+  machine's own zones, so the machine is freed under ``HENS_SITE_LEVELS``
+  ``"placed"`` and under held level duties too. Each point is checked by
+  evolving the site from that network at the point and pricing it by the
+  site balance. With placed levels the machine moves on the case its
+  network was designed on, which the sweep's view now keeps
+  (``designed_case``).
+- A side of a free machine whose stream the network heats or cools with a
+  utility now holds its temperatures and moves its duty alone, where the
+  loop stopped with a warning. This frees a refrigerator whose condenser
+  rejects to cold utility, and any heat pump side in the same place.
+- A freed refrigerator's moved point now holds each evaporator at the duty
+  the network solved it to. It took them at the condensers' duty, a heat
+  pump's cap, so the cycle there was sized too large and no check at a
+  moved point could be met: a refrigerator never moved. On basic_pinch
+  with air at 60 degC the best refrigerator network now costs 334,052 $/y
+  where it cost 372,960 (1x1 levels), and 350,253 where it cost 386,677
+  (default levels).
 - The ``docs`` lane runs every guide's python code blocks, one test per
   guide (``tests/packaging/test_guide_code_blocks.py``), in order and from
   an empty working directory, on the runner's cores (``-n auto``). Two

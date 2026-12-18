@@ -134,6 +134,12 @@ class HeatPumpStreamSchema(BaseModel):
     # or refrigeration (its evaporator duty is; its condenser heat is a
     # by-product it may reject to cold utility, row 10.8).
     duty: Literal["heat_pump", "refrigeration"] = "heat_pump"
+    # The stream's index in its side's levels of the target's design point
+    # (W12 row 12.1): the level whose temperature it spans. A target builds
+    # streams for levels with duty alone and merges levels closer than the
+    # phase change, so a stream's name does not give it. None for air and
+    # for a mark written without it.
+    level: Optional[int] = Field(default=None, ge=0)
 
     model_config = ConfigDict(extra="forbid")
 

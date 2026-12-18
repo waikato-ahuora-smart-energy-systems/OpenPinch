@@ -298,7 +298,9 @@ class VapourCompressionMvrCascade:
             )
             * self._max_work
         )
-        penalties.extend(np.maximum(1e-6 - dT_lift_mvr, 0.0) * self._max_work)
+        # Each MVR stage lifts at least its own minimum (user, 2026-12-18).
+        min_mvr_lift = max(limits.min_mvr_lift if limits is not None else 0.0, 1e-6)
+        penalties.extend(np.maximum(min_mvr_lift - dT_lift_mvr, 0.0) * self._max_work)
         penalties.extend(
             np.maximum(
                 dT_lift_mvr - self.MAX_MVR_STAGE_LIFT,

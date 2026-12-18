@@ -1082,7 +1082,17 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "Vapour compression stages that carry flow and lift less than this "
             "from evaporating to condensing are penalised, as are cascade "
             "Carnot stages, from one level to the next, that carry heat and "
-            "lift less."
+            "lift less. The free heat pump in network design keeps every "
+            "stage at this lift, or at its own if already less. MVR stages "
+            "take HPR_MIN_MVR_STAGE_LIFT instead."
+        ),
+    ),
+    "HPR_MIN_MVR_STAGE_LIFT": FieldText(
+        "HPR minimum MVR stage lift", "delta_degC",
+        (
+            "MVR stages that do work and lift less than this from "
+            "evaporating to condensing are penalised and not counted as "
+            "used. An MVR stage lifts at most 20 K."
         ),
     ),
     "HPR_MAX_CARNOT_LIFT": FieldText(

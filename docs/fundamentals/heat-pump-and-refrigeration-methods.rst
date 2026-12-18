@@ -93,9 +93,10 @@ its pressure ratio is above ``HPR_MAX_PRESSURE_RATIO`` (default 15), its
 discharge pressure above ``HPR_MAX_DISCHARGE_PRESSURE`` (default 60 bar;
 ``HPR_MAX_DISCHARGE_PRESSURE_CO2``, 140 bar, for carbon dioxide), its suction
 pressure below ``HPR_SCREEN_MIN_SUCTION_PRESSURE`` (default 0.5 bar), or its
-lift below ``HPR_MIN_STAGE_LIFT`` (default 10 K), and whenever the compressor
+lift below ``HPR_MIN_STAGE_LIFT`` (default 20 K), and whenever the compressor
 discharges two-phase. MVR stages on process vapour are not held to these
-limits.
+limits; an MVR stage lifts at most 20 K and is penalised below
+``HPR_MIN_MVR_STAGE_LIFT`` (default 5 K).
 
 A vapour-compression design that still carries a feasibility penalty at the
 end of the search is not a target, for heat pumps as for refrigeration. A heat

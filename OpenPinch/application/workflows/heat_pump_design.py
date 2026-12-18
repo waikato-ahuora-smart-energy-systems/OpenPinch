@@ -24,6 +24,7 @@ from ...analysis.heat_exchanger_networks.reporting.ranking import (
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
+from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...analysis.targeting.utilities import accounted_emission_factor
 from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
 from ...domain.value import Value
@@ -383,11 +384,18 @@ def heat_pump_design_case(
     if record.load_fraction is None and asked is not None:
         # A target with no load summary: the share asked is the best known.
         record = record.model_copy(update={"load_fraction": float(asked)})
+    # Each stream's level of the design point (W12 row 12.1): over several
+    # periods, of each period's.
+    point = period_points(target) if target.hpr_shared_design else design_point(target)
     if placement == "utility":
         # The heat pump's zones of the site; their writer takes the approach
         # the root's multiplier scales to and writes it over that multiplier.
         case = _case_with_utility_heat_pump_zones(
-            problem, target, dt_cont=approach * zone_multiplier, machine=machine
+            problem,
+            target,
+            dt_cont=approach * zone_multiplier,
+            machine=machine,
+            point=point,
         )
         # As with_heat_pump_streams does: the case at the design's multiplier
         # must target as the heat pump did.
@@ -409,6 +417,7 @@ def heat_pump_design_case(
                 if zone_multiplier * multiplier > 0.0
                 else 1.0
             ),
+            point=point,
         )
         # A level the search left a hair off a process temperature goes on
         # it: the design at this multiplier sees the heat pump's streams
@@ -589,7 +598,17 @@ def design_with_heat_pump(
                         **request,
                     )
                     if site:
-                        designed = [(run, design(run.case, multiplier))]
+                        # The utility machine freed in site evolution (W12
+                        # row 12.12).
+                        designed = [
+                            _freed(
+                                run,
+                                design(run.case, multiplier),
+                                arguments=arguments,
+                                capital_budget=capital_budget,
+                                site=True,
+                            )
+                        ]
                     else:
                         designed = _designed(
                             design,
@@ -719,21 +738,24 @@ def _fixed_because(run, arguments) -> str | None:
         return "does not hold utility levels (HENS_EVOLUTION_LEVEL_HOLDS)"
     if not heat_pump_free.freeable(run):
         return (
-            "takes a heat pump with one condenser and one evaporator, running "
-            "in every period"
+            "takes a Carnot heat pump, or another with one condenser and one "
+            "evaporator, running in every period"
         )
     return None
 
 
-def _freed(run, view, *, arguments, capital_budget=None):
+def _freed(run, view, *, arguments, capital_budget=None, site=False):
     """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on (the default) in
     the design's ``arguments`` the run and view the free heat pump's outer
-    loop keeps (``heat_pump_free.free_heat_pump``). A machine the loop
+    loop keeps (``heat_pump_free.free_heat_pump``; on a site,
+    ``free_site_heat_pump``, W12 row 12.12). A machine the loop
     cannot free keeps its streams; the design says why only when the call
     asked for ``HENS_HEAT_PUMP_FREE`` in its options."""
     from . import heat_pump_free
 
     reason = _fixed_because(run, arguments)
+    if site and reason is not None and reason != "":
+        reason = None
     if reason == "":
         return run, view
     if reason is not None:
@@ -745,7 +767,8 @@ def _freed(run, view, *, arguments, capital_budget=None):
                 stacklevel=2,
             )
         return run, view
-    freed_run, freed_view, _outcome = heat_pump_free.free_heat_pump(
+    free = heat_pump_free.free_site_heat_pump if site else heat_pump_free.free_heat_pump
+    freed_run, freed_view, _outcome = free(
         run, view, arguments=arguments, capital_budget=capital_budget
     )
     return freed_run, freed_view

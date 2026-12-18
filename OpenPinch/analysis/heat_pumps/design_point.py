@@ -94,7 +94,12 @@ def design_point(target) -> HeatPumpDesignPoint:
         duty="refrigeration" if refrigeration else "heat_pump",
         condensers=_levels(details.T_cond, Q_cond),
         evaporators=_levels(details.T_evap, Q_evap),
-        air_duty=float(details.Q_amb_hot or 0.0),
+        # Air is one side of a machine only: a heat pump's evaporators draw
+        # on it, a refrigerator's condensers reject to it.
+        air_duty=float(
+            (details.Q_amb_cold_condenser if refrigeration else details.Q_amb_hot)
+            or 0.0
+        ),
         state=state,
         # The user's configuration keys that differ from their defaults:
         # provenance also records settings that are not options (the
@@ -120,6 +125,7 @@ def period_points(target) -> tuple[HeatPumpDesignPoint, ...]:
     if not outputs:
         return (point,)
     vapour_compression = str(target.hpr_cycle) in _VAPOUR_COMPRESSION
+    air = "Q_amb_cold_condenser" if point.duty == "refrigeration" else "Q_amb_hot"
     points = []
     for output in outputs.values():
         Q_cond = output.get("Q_cond")
@@ -135,7 +141,7 @@ def period_points(target) -> tuple[HeatPumpDesignPoint, ...]:
                 update={
                     "condensers": _levels(output["T_cond"], Q_cond),
                     "evaporators": _levels(output["T_evap"], Q_evap),
-                    "air_duty": float(output.get("Q_amb_hot") or 0.0),
+                    "air_duty": float(output.get(air) or 0.0),
                     "state": _period_state(point.state, output),
                 }
             )
@@ -175,18 +181,31 @@ def _period_state(state: dict, output: dict) -> dict:
 def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     """The machine at ``point``, solved with its cycle.
 
-    ``ValueError`` for a refrigerator or a cycle without an evaluator yet.
+    ``ValueError`` for a VC+MVR refrigerator or a cycle without an
+    evaluator yet.
     """
-    if point.duty != "heat_pump":
-        raise ValueError("evaluate_design_point evaluates heat pumps only.")
+    if point.duty != "heat_pump" and point.cycle not in (
+        *_CARNOT,
+        *_VAPOUR_COMPRESSION,
+    ):
+        raise ValueError(
+            "evaluate_design_point evaluates a refrigerator on a Carnot or "
+            "vapour compression cycle only."
+        )
     if point.cycle not in (*_CARNOT, *_VAPOUR_COMPRESSION, _MVR):
         raise ValueError(f"evaluate_design_point cannot evaluate {point.cycle!r}.")
     args = machine_inputs(_configuration(point))
-    # One condenser and one evaporator first (decided 2026-12-08): a
-    # cascade's warmer evaporators and the split of its condensers' heat
-    # are not carried yet. A VC+MVR machine's MVR stages are its own.
+    # A Carnot machine takes any levels (W12 row 12.4): each condenser at
+    # its duty, the evaporators capped at theirs. A vapour compression
+    # machine has one condenser and one evaporator first (decided
+    # 2026-12-08): a cascade's warmer evaporators and the split of its
+    # condensers' heat are not carried yet. A VC+MVR machine's MVR stages
+    # are its own.
     internal = int(args.n_mvr) if point.cycle == _MVR else 0
-    if (len(point.condensers) - internal, len(point.evaporators) - internal) != (1, 1):
+    if point.cycle not in _CARNOT and (
+        len(point.condensers) - internal,
+        len(point.evaporators) - internal,
+    ) != (1, 1):
         raise ValueError(
             "evaluate_design_point evaluates a machine with one condenser and "
             "one evaporator only."
@@ -197,18 +216,19 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
         return _vapour_compression(point, args, T_cond, T_evap)
     if point.cycle == _MVR:
         return _vapour_compression_mvr(point, args, T_cond, T_evap)
-    cycle = _CARNOT[point.cycle]()
-    cycle.solve(
-        T_cond=T_cond,
-        T_evap=T_evap,
-        duty_allocation=DutyAllocationRequest(
-            heat=_request(point.condensers),
-            cool=_request(point.evaporators),
-        ),
-        eta_ii_hpr_carnot=args.eta_ii_hpr_carnot,
-        eta_ii_he_carnot=args.eta_ii_he_carnot,
-        args=args,
-    )
+    cycle = _carnot(point, args, T_cond, T_evap)
+    if point.duty == "refrigeration":
+        # A refrigerator's evaporators are held at their duties, its
+        # condensers following: the cycle takes the condensers' duties and
+        # caps each evaporator at its own, so the condensers are scaled
+        # once until every evaporator reaches its own: by the most any
+        # falls short, the others held at their caps. At fixed temperatures
+        # the machine is linear in its condensers' duty below the caps.
+        held = np.array([level.duty for level in point.evaporators], float)
+        drawn = np.asarray(cycle.Q_evap, float)
+        short = np.divide(held, drawn, out=np.zeros_like(held), where=drawn > 0.0)
+        if short.max(initial=0.0) > 1.0:
+            cycle = _carnot(point, args, T_cond, T_evap, scale=float(short.max()))
     if cycle.lift_excess > 0.0:
         # Targeting refuses such a design (``reject_penalised_design``).
         raise ValueError(
@@ -217,7 +237,6 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     streams = get_carnot_hpr_cycle_streams(
         T_cond, cycle.Q_cond, T_evap, cycle.Q_evap, args
     )
-    air = get_ambient_air_stream(point.air_duty, 0.0, args)
     return HeatPumpPerformance(
         work=float(cycle.work),
         condensers=_levels(T_cond, cycle.Q_cond),
@@ -225,20 +244,28 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
         condenser_streams=_profiles(streams, StreamType.Hot),
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),
-        air_streams=_profiles(air, StreamType.Hot),
+        air_streams=_air_streams(point, args),
     )
 
 
 def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
     """A vapour compression machine at ``point``: the cycle the target
-    solved, the condensers at their duties and the evaporators following,
-    with the fluids, subcooling and internal heat exchanger of ``state``."""
+    solved, with the fluids, subcooling and internal heat exchanger of
+    ``state``: a heat pump's condensers at their duties and its evaporators
+    following, a refrigerator's evaporators at theirs and its condensers
+    following."""
+    heat_pump = point.duty == "heat_pump"
+    allocation = (
+        DutyAllocationRequest(heat=_request(point.condensers))
+        if heat_pump
+        else DutyAllocationRequest(cool=_request(point.evaporators))
+    )
     cycle = _VAPOUR_COMPRESSION[point.cycle]()
     cycle.solve(
         T_evap=T_evap,
         T_cond=T_cond,
         dtcont=args.dtcont_hp,
-        duty_allocation=DutyAllocationRequest(heat=_request(point.condensers)),
+        duty_allocation=allocation,
         dT_subcool=np.array(point.state["subcooling"], float),
         dT_superheat=np.array(point.state.get("superheat", 0.0), float),
         dT_ihx_gas_side=np.array(point.state["ihx_gas_rise"], float),
@@ -248,7 +275,7 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         eta_motor=args.eta_motor,
         refrigerant=list(point.state["refrigerants"]),
         dt_cascade_hx=args.dt_cascade_hx,
-        is_heat_pump=True,
+        is_heat_pump=heat_pump,
     )
     if not cycle.solved:
         raise ValueError(f"The {point.cycle} did not solve at this design point.")
@@ -259,7 +286,6 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         is_process_stream=False,
         dtcont=args.dtcont_hp,
     )
-    air = get_ambient_air_stream(point.air_duty, 0.0, args)
     return HeatPumpPerformance(
         work=float(cycle.work),
         condensers=_levels(T_cond, Q_heat),
@@ -267,7 +293,7 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         condenser_streams=_profiles(streams, StreamType.Hot),
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),
-        air_streams=_profiles(air, StreamType.Hot),
+        air_streams=_air_streams(point, args),
     )
 
 
@@ -343,6 +369,34 @@ def _vapour_compression_mvr(point, args, T_cond, T_evap) -> HeatPumpPerformance:
     )
 
 
+def _carnot(point, args, T_cond, T_evap, scale: float = 1.0):
+    """The point's Carnot cycle solved with each condenser at its duty
+    times ``scale`` and each evaporator capped at its duty."""
+    cycle = _CARNOT[point.cycle]()
+    cycle.solve(
+        T_cond=T_cond,
+        T_evap=T_evap,
+        duty_allocation=DutyAllocationRequest(
+            heat=_request(point.condensers, scale),
+            cool=_request(point.evaporators),
+        ),
+        eta_ii_hpr_carnot=args.eta_ii_hpr_carnot,
+        eta_ii_he_carnot=args.eta_ii_he_carnot,
+        args=args,
+    )
+    return cycle
+
+
+def _air_streams(point, args) -> tuple[HeatPumpStreamProfile, ...]:
+    """The point's air, on one side of the machine only: the hot air a heat
+    pump's evaporators draw on, or the cold air a refrigerator's condensers
+    reject to."""
+    if point.duty == "refrigeration":
+        air = get_ambient_air_stream(0.0, point.air_duty, args)
+        return _profiles(air, StreamType.Cold)
+    return _profiles(get_ambient_air_stream(point.air_duty, 0.0, args), StreamType.Hot)
+
+
 def _configuration(point: HeatPumpDesignPoint) -> Configuration:
     """The point's options with its cycle: the cycle is a method selector,
     not a user option, and it chooses the compressor model a vapour
@@ -373,9 +427,9 @@ def _levels(temperatures, duties) -> tuple[HeatPumpDesignLevel, ...]:
     )
 
 
-def _request(levels) -> StageDutyRequest:
-    """Each level at its whole duty."""
-    duties = np.array([level.duty for level in levels], float)
+def _request(levels, scale: float = 1.0) -> StageDutyRequest:
+    """Each level at its whole duty, times ``scale``."""
+    duties = np.array([level.duty for level in levels], float) * scale
     return StageDutyRequest(
         Q_base=float(duties.sum()), x_split=np.ones_like(duties), Q_available=duties
     )

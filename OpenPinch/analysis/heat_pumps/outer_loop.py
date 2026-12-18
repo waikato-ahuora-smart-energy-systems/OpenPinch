@@ -2,12 +2,12 @@
 
 Review row 10.10, the 2026-11-25 plan's row 6.6. One machine's point moves
 in passes: evaluate the actual cycle there, rebuild the local model
-(``local_model``), solve the network with the machine free inside its range,
-then solve the network again with the streams fixed at the solved point on
-the actual cycle. Only a fixed-stream network that costs less than the
-best so far replaces it, so the loop returns a fixed-stream network never
-dearer than the one it started from. The solves are passed in, so the loop
-holds no network model of its own.
+(``local_levels_model``, each level free), solve the network with the
+machine free inside its range, then solve the network again with the
+streams fixed at the solved point on the actual cycle. Only a fixed-stream
+network that costs less than the best so far replaces it, so the loop
+returns a fixed-stream network never dearer than the one it started from.
+The solves are passed in, so the loop holds no network model of its own.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .local_model import local_model
+from .local_model import local_levels_model
 
 __all__ = ["FixedSolve", "OuterLoopOutcome", "OuterLoopSettings", "run_outer_loop"]
 
@@ -75,7 +75,8 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
         passes += 1
         try:
             performance = _each(evaluate, point)
-            model = _each(lambda one: local_model(one, evaluate), point)
+            # Each level free (user 2026-12-18): one way to move.
+            model = _each(lambda one: local_levels_model(one, evaluate), point)
         except ValueError:
             # The cycle does not solve where the model's differences reach:
             # no step can be taken from here.
@@ -84,11 +85,22 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
         if moved is None:
             break
         if _agrees(moved, point, settings):
+            if best.network is None:
+                # No incumbent (a rescue, W12 row 12.0): the point the
+                # network settles at is checked before the loop stops.
+                trial = _checked(moved, evaluate, solve_fixed)
+                if trial is not None and trial.cost < best.cost:
+                    point, best = moved, trial
             converged = True
             break
         trial = _checked(moved, evaluate, solve_fixed)
         if trial is not None and trial.cost < best.cost:
             point, best = moved, trial
+            # A kept step regrows the range, never past its setting, so one
+            # dearer step does not slow every pass after it (user
+            # 2026-12-18, basic_pinch x1.5).
+            temperature_range = min(2.0 * temperature_range, settings.temperature_range)
+            size_range = min(2.0 * size_range, settings.size_range)
             if _size(point) < settings.drop_size * starting_size:
                 # Shrinking away: it does not pay, and the design without
                 # it is ranked anyway.
@@ -157,5 +169,11 @@ def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
         )
         and abs(sum(level.duty for level in moved.condensers) - duty)
         <= settings.tolerance_size * duty
+        # Each condenser level's duty too (W12 row 12.8): with each level
+        # free the network may move duty between levels.
+        and all(
+            abs(a.duty - b.duty) <= settings.tolerance_size * duty
+            for a, b in zip(moved.condensers, point.condensers, strict=True)
+        )
         and abs(moved.air_duty - point.air_duty) <= settings.tolerance_size * duty
     )

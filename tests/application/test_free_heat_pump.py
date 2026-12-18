@@ -771,7 +771,7 @@ def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
     monkeypatch.setattr(
         heat_pump_free,
         "heat_pump_stream_roles",
-        lambda case: {
+        lambda case, placements=("process",): {
             "Plant.OLD_H1": "condenser",
             "Plant.OLD_C1": "evaporator",
             "Plant.HP_H1": "condenser",
@@ -781,7 +781,7 @@ def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
     monkeypatch.setattr(
         heat_pump_free,
         "heat_pump_stream_machines",
-        lambda case: {
+        lambda case, placements=("process",): {
             "Plant.OLD_H1": "OLD",
             "Plant.OLD_C1": "OLD",
             "Plant.HP_H1": "HP",
@@ -802,6 +802,47 @@ def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
     )
 
     assert freed == [("Plant.HP_H1", "Plant.HP_C1")]
+
+
+def test_a_side_whose_stream_meets_a_utility_holds_its_temperatures(monkeypatch):
+    # User 2026-12-17: a free stream that shifts may not meet a utility, so
+    # the side whose stream the network cools or heats with a utility keeps
+    # its temperatures and moves its duty alone; the other side moves as
+    # before.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    cooler = SimpleNamespace(
+        kind=HeatExchangerKind.COLD_UTILITY,
+        source_stream="Plant.HP_H1",
+        sink_stream="CU",
+        stage=None,
+        period_states=[SimpleNamespace(active=True, duty=50.0)],
+    )
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[cooler])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    seen = []
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        seen.append((condenser[1], evaporator[1]))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    heat_pump_free.free_heat_pump(
+        _half_load_run(),
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    ((condensing, evaporating),) = seen
+    assert condensing == 0.0
+    assert evaporating > 0.0
 
 
 def test_a_network_with_a_staged_heater_keeps_its_machine_fixed(monkeypatch):
@@ -910,10 +951,13 @@ def test_a_machine_kept_fixed_by_default_says_nothing():
     assert kept == (run, view)
 
 
-def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
-    # One condenser and one evaporator first (decided 2026-12-08): a
-    # machine with more levels is designed with fixed streams, and the
-    # design says so.
+def test_a_vapour_compression_machine_with_two_condensers_keeps_its_streams_fixed(
+    monkeypatch,
+):
+    # One condenser and one evaporator first for vapour compression
+    # (decided 2026-12-08; a Carnot machine of any levels is freed since
+    # W12 row 12.4): a machine with more levels is designed with fixed
+    # streams, and the design says so.
     run = heat_pump_design_case(
         PinchProblem(source=basic_source(), project_name="basic"),
         1.0,
@@ -923,10 +967,19 @@ def test_a_machine_with_two_condensers_keeps_its_streams_fixed():
         search=SMALL_SEARCH,
         cost_per_kw=200.0,
     )
-    from OpenPinch.application.workflows import heat_pump_design
+    from OpenPinch.application.workflows import heat_pump_design, heat_pump_free
 
+    one = _vc_point(200.0, 120.0)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "design_point",
+        lambda target: one.model_copy(update={"condensers": one.condensers * 2}),
+    )
     view = object()
-    with pytest.warns(UserWarning, match="one condenser and one evaporator"):
+    with pytest.warns(
+        UserWarning,
+        match="a Carnot heat pump, or another with one condenser and one evaporator",
+    ):
         kept = heat_pump_design._freed(
             run, view, arguments={"depth": 1, "options": {"HENS_HEAT_PUMP_FREE": True}}
         )
@@ -1069,6 +1122,24 @@ def test_an_air_source_machine_can_be_freed():
     assert freeable(_air_source_run())
 
 
+def test_a_carnot_machine_of_several_levels_can_be_freed():
+    # W12 row 12.4: each side moves as one, so a Carnot machine of any
+    # levels is freed.
+    from OpenPinch.application.workflows.heat_pump_free import freeable
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels={"condensers": 3, "evaporators": 2},
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+
+    assert freeable(run)
+
+
 def _shared_run():
     """The crude preheat train's full-load Carnot machine shared over its
     turndown, base and peak periods, running in each."""
@@ -1105,6 +1176,116 @@ def test_a_shared_machine_running_in_every_period_can_be_freed():
     from OpenPinch.application.workflows.heat_pump_free import freeable
 
     assert freeable(_shared_run())
+
+
+def test_a_refrigerator_can_be_freed():
+    # W12's refrigerator rows: the evaluator holds a refrigerator's
+    # evaporators at their duties, its condensers following, so the loop
+    # frees one as it frees a heat pump.
+    from OpenPinch.application.workflows.heat_pump_free import freeable
+    from tests.application.test_refrigeration_stream_case import (
+        _refrigerator_design_case,
+    )
+
+    assert freeable(_refrigerator_design_case())
+
+
+def test_the_air_a_refrigerator_rejects_to_moves_to_the_cycles_air_duty():
+    # The air is on the condensers' side of a refrigerator, a heat sink at
+    # ambient: at a new point it carries the air duty the cycle rejects
+    # there, its temperatures where they were.
+    from tests.application.test_refrigeration_stream_case import (
+        _refrigerator_design_case,
+    )
+
+    run = _refrigerator_design_case()
+    start = design_point(run.target)
+    assert start.air_duty > 0.0
+    point = start.model_copy(update={"air_duty": 0.8 * start.air_duty})
+    performance = evaluate_design_point(point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    before, after = _marked(run.case), _marked(moved.case)
+    assert after["ambient_sink"]["heat_flow"]["value"] == pytest.approx(
+        0.8 * start.air_duty, rel=1e-9
+    )
+    for end in ("t_supply", "t_target"):
+        assert after["ambient_sink"][end] == before["ambient_sink"][end]
+
+
+def test_a_refrigerators_moved_point_holds_its_evaporators_solved_duties():
+    # A refrigerator's evaporators hold their duties, its condensers
+    # following, so the point the network solved puts each evaporator at
+    # its solved duty, not at the condensers' as a heat pump's cap is.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows.heat_pump_free import _solved_point
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        duty="refrigeration",
+        condensers=(HeatPumpDesignLevel(temperature=222.0, duty=650.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=121.5, duty=430.6),),
+    )
+    performance = SimpleNamespace(
+        condensers=point.condensers, evaporators=point.evaporators
+    )
+
+    moved = _solved_point(point, performance, [(-2.0, 0.75)], [(-2.4, 0.75)], None)
+
+    assert moved.evaporators[0].duty == pytest.approx(430.6 * 0.75)
+    assert moved.evaporators[0].temperature == pytest.approx(119.1)
+
+
+def test_the_air_a_refrigerator_rejects_to_is_free_up_to_all_its_condensers_heat(
+    monkeypatch,
+):
+    # The free solve may give the sink anything up to all the heat the
+    # condensers may reject at the most they may: their box's top over the
+    # air's share of their duty at the start.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+        heat_pump_stream_roles,
+    )
+    from OpenPinch.application.workflows import heat_pump_free
+    from tests.application.test_refrigeration_stream_case import (
+        _refrigerator_design_case,
+    )
+
+    run = _refrigerator_design_case()
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    seen = {}
+
+    def free_point(problem, topology, *, condenser, air, **kwargs):
+        seen.update(condenser=condenser, air=air)
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    (sink,) = [
+        key
+        for key, role in heat_pump_stream_roles(run.case).items()
+        if role == "ambient_sink"
+    ]
+    start = design_point(run.target)
+    condensing = sum(level.duty for level in start.condensers)
+    assert seen["air"] is not None
+    key, (_least, most) = seen["air"]
+    assert key == sink
+    assert most == pytest.approx(seen["condenser"][2][1] * condensing / start.air_duty)
 
 
 def test_a_shared_machine_off_in_a_period_is_not_freed(monkeypatch):
@@ -1605,4 +1786,480 @@ def test_a_design_asked_to_free_its_heat_pump_ranks_the_moved_machine():
     )
     assert condenser["heat_flow"]["value"] == pytest.approx(
         machine.condenser_duty, rel=1e-9
+    )
+
+
+# A 2x2 Carnot machine's levels on the basic pinch case, by hand (name,
+# role, level, temperature in degC, duty in kW), so no search picks them.
+TWO_BY_TWO = (
+    ("HP_H1", "condenser", 0, 160.0, 100.0),
+    ("HP_H2", "condenser", 1, 130.0, 60.0),
+    ("HP_C1", "evaporator", 0, 95.0, 90.0),
+    ("HP_C2", "evaporator", 1, 60.0, 30.0),
+)
+
+
+def _two_by_two_run():
+    """A design case holding the 2x2 machine's streams at its point, which
+    is returned with it: a first-start 1x1 run with its case and record
+    swapped for the machine's."""
+    from dataclasses import replace
+
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+    levels = {"condenser": [], "evaporator": []}
+    source = basic_source()
+    for name, role, level, temperature, duty in TWO_BY_TWO:
+        levels[role].append(HeatPumpDesignLevel(temperature=temperature, duty=duty))
+        glide = 0.01 if role == "condenser" else -0.01
+        source["streams"].append(
+            {
+                "zone": "Plant",
+                "name": name,
+                "t_supply": {"value": temperature + glide, "unit": "degC"},
+                "t_target": {"value": temperature, "unit": "degC"},
+                "heat_flow": {"value": duty, "unit": "kW"},
+                "dt_cont": {"value": 1.0, "unit": "delta_degC"},
+                "heat_pump": {
+                    "machine": run.record.machine,
+                    "role": role,
+                    "level": level,
+                },
+            }
+        )
+    start = HeatPumpDesignPoint(
+        cycle=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        condensers=tuple(levels["condenser"]),
+        evaporators=tuple(levels["evaporator"]),
+    )
+    performance = evaluate_design_point(start)
+    record = run.record.model_copy(
+        update={
+            "condenser_duty": 160.0,
+            "evaporator_duty": sum(level.duty for level in performance.evaporators),
+            "work": performance.work,
+        }
+    )
+    case = PinchProblem(source=source, project_name="basic")
+    return replace(run, case=case, record=record), start
+
+
+def test_each_level_of_a_side_moves_with_it_and_takes_its_own_duty():
+    # W12 row 12.4: the condensers 3 K cooler and the evaporators 2 K
+    # warmer; each stream follows its side and carries the cycle's duty at
+    # its own level.
+    run, start = _two_by_two_run()
+    point = start.model_copy(
+        update={
+            "condensers": tuple(
+                level.model_copy(update={"temperature": level.temperature - 3.0})
+                for level in start.condensers
+            ),
+            "evaporators": tuple(
+                level.model_copy(update={"temperature": level.temperature + 2.0})
+                for level in start.evaporators
+            ),
+        }
+    )
+    performance = evaluate_design_point(point)
+
+    moved = run_at_point(run, start, point, performance)
+
+    def streams(case) -> dict:
+        return {
+            record["name"]: record
+            for record in case.to_problem_json()["streams"]
+            if record["heat_pump"] is not None
+        }
+
+    before, after = streams(run.case), streams(moved.case)
+    for name, role, level, _temperature, _duty in TWO_BY_TWO:
+        shift = -3.0 if role == "condenser" else 2.0
+        assert after[name]["t_target"]["value"] == pytest.approx(
+            before[name]["t_target"]["value"] + shift, abs=1e-9
+        )
+        side = (
+            performance.condensers if role == "condenser" else performance.evaporators
+        )
+        assert after[name]["heat_flow"]["value"] == pytest.approx(
+            side[level].duty, rel=1e-9
+        )
+
+
+def test_the_loop_frees_each_side_of_a_machine_of_several_levels(monkeypatch):
+    # W12 row 12.4: the free solve takes each side's streams, in the order
+    # of their levels, to move as one.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    freed = []
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        freed.append((condenser[0], evaporator[0]))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert freed == [(("Plant.HP_H1", "Plant.HP_H2"), ("Plant.HP_C1", "Plant.HP_C2"))]
+
+
+def test_a_pass_moves_every_level_of_a_side_by_its_one_shift(monkeypatch):
+    # W12 row 12.4: the solve moved the condensers 2 K up at 1.1 times
+    # their duty and the evaporators 1 K down; the point it reaches has
+    # every level of each side there, the evaporators free to draw up to
+    # the condensers' 176 kW in the cycle's split.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        moves = {"condenser": (2.0, 1.1), "evaporator": (-1.0, 1.0)}
+        return {
+            key: (moves[role],)
+            for role, keys in (
+                ("condenser", condenser[0]),
+                ("evaporator", evaporator[0]),
+            )
+            for key in keys
+        }
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    reached = []
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        # The loop's one model since the user's 2026-12-18 one way to move.
+        from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+        reached.append(
+            solve_free(point, evaluate(point), local_levels_model(point), 10.0, 0.5)
+        )
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    (point,) = reached
+    assert [level.temperature for level in point.condensers] == pytest.approx(
+        [162.0, 132.0]
+    )
+    assert [level.temperature for level in point.evaporators] == pytest.approx(
+        [94.0, 59.0]
+    )
+    performance = evaluate_design_point(start)
+    assert [level.duty for level in point.condensers] == pytest.approx(
+        [level.duty * 1.1 for level in performance.condensers]
+    )
+    drawn = sum(level.duty for level in performance.evaporators)
+    assert [level.duty for level in point.evaporators] == pytest.approx(
+        [level.duty * 176.0 / drawn for level in performance.evaporators]
+    )
+
+
+def test_the_free_solve_keeps_each_stage_at_the_minimum_lift(monkeypatch):
+    # HPR_MIN_STAGE_LIFT in the free heat pump (user, 2026-12-18): the 2x2
+    # machine's chain, 160 / 130 degC condensing and 95 / 60 degC
+    # evaporating, lifts 30, 35 and 35 K; at the 20 K default each stage
+    # may close by 10, 15 and 15 K.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    slack = []
+
+    def free_point(problem, topology, *, stage_slack=None, **kwargs):
+        slack.append(stage_slack)
+        return None
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        # The loop's one model since the user's 2026-12-18 one way to move.
+        from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+        solve_free(point, evaluate(point), local_levels_model(point), 10.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert slack == [pytest.approx((10.0, 15.0, 15.0))]
+
+
+def test_the_network_gets_the_model_and_lifts_of_the_levels_with_streams(
+    monkeypatch,
+):
+    # User 2026-12-18, one way to move: the network frees each level by its
+    # stream, so a level with no stream (110 degC, no duty) is left out of
+    # the model it gets and of the chain whose stages lift 20 K or more.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    start = start.model_copy(
+        update={
+            "condensers": (
+                *start.condensers,
+                HeatPumpDesignLevel(temperature=110.0, duty=0.0),
+            )
+        }
+    )
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    given = []
+
+    def free_point(problem, topology, *, model, stage_slack, **kwargs):
+        given.append((model, stage_slack))
+        return None
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    model = local_levels_model(start)
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        solve_free(point, evaluate(point), model, 10.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    ((network_model, slack),) = given
+    assert network_model == model.levels((0, 1), (0, 1))
+    assert slack == pytest.approx((10.0, 15.0, 15.0))
+
+
+def test_a_level_with_no_stream_follows_its_nearest_level_on_its_side(monkeypatch):
+    # A level with no duty has no stream (``_stream_level``), so a machine
+    # can have more levels than streams, as on the crude preheat train.
+    # User 2026-12-18, one way to move: each level with a stream moves on
+    # its own, and a level without one follows its nearest on its side
+    # (it carries no heat), so the levels keep their order.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    start = start.model_copy(
+        update={
+            "condensers": (
+                *start.condensers,
+                HeatPumpDesignLevel(temperature=110.0, duty=0.0),
+            )
+        }
+    )
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+
+    moves = {
+        "Plant.HP_H1": (2.0, 1.1),
+        "Plant.HP_H2": (-1.0, 1.0),
+        "Plant.HP_C1": (-1.0, 1.0),
+        "Plant.HP_C2": (-1.0, 1.0),
+    }
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        return {key: (moves[key],) for key in (*condenser[0], *evaporator[0])}
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    reached = []
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        reached.append(
+            solve_free(point, evaluate(point), local_levels_model(point), 10.0, 0.5)
+        )
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    (point,) = reached
+    assert point is not None
+    # The 110 degC level follows the 130 degC one down 1 K.
+    assert [level.temperature for level in point.condensers] == pytest.approx(
+        [162.0, 129.0, 109.0]
+    )
+
+
+def test_with_each_level_free_the_evaporators_box_covers_every_levels_slope(
+    monkeypatch,
+):
+    # W12 row 12.8: the evaporators follow the condensers less the work,
+    # whose share of the heat may move by every level's slope over the
+    # range, at most the largest work per unit heat of any level.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    boxes = []
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        boxes.append(evaporator[2])
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    model = local_levels_model(start)
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        solve_free(point, evaluate(point), model, 10.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    slopes = sum(map(abs, (*model.d_condensing, *model.d_evaporating)))
+    spread = slopes * 10.0 / (1.0 - max(model.work_per_heat))
+    # The run's machine is at half load, so its size may grow 50 %.
+    assert boxes == [pytest.approx((0.5 * (1.0 - spread), 1.5 * (1.0 + spread)))]
+
+
+def test_with_each_level_free_a_pass_moves_each_level_by_its_own(monkeypatch):
+    # W12 row 12.8: the solve moved each level on its own; the point it
+    # reaches has each level at its own shift, each condenser at its own
+    # scale, and the evaporators free to draw up to the condensers' heat in
+    # the split the network solved them to.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    run, start = _two_by_two_run()
+    monkeypatch.setattr(heat_pump_free, "design_point", lambda target: start)
+    moves = {
+        "Plant.HP_H1": (2.0, 1.1),
+        "Plant.HP_H2": (-1.0, 0.9),
+        "Plant.HP_C1": (1.0, 1.2),
+        "Plant.HP_C2": (-2.0, 0.8),
+    }
+
+    def free_point(problem, topology, *, condenser, evaporator, **kwargs):
+        return {key: (moves[key],) for key in (*condenser[0], *evaporator[0])}
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    model = local_levels_model(start)
+    reached = []
+
+    def outer_loop(point, incumbent, *, evaluate, solve_free, **kwargs):
+        reached.append(solve_free(point, evaluate(point), model, 10.0, 0.5))
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", outer_loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    (point,) = reached
+    performance = evaluate_design_point(start)
+    assert [level.temperature for level in point.condensers] == pytest.approx(
+        [162.0, 129.0]
+    )
+    assert [level.temperature for level in point.evaporators] == pytest.approx(
+        [96.0, 58.0]
+    )
+    assert [level.duty for level in point.condensers] == pytest.approx(
+        [
+            level.duty * scale
+            for level, scale in zip(performance.condensers, (1.1, 0.9), strict=True)
+        ]
+    )
+    solved = [
+        level.duty * scale
+        for level, scale in zip(performance.evaporators, (1.2, 0.8), strict=True)
+    ]
+    heat = sum(level.duty for level in point.condensers)
+    assert [level.duty for level in point.evaporators] == pytest.approx(
+        [duty * heat / sum(solved) for duty in solved]
     )

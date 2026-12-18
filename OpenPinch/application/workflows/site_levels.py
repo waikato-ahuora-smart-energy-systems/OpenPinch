@@ -581,7 +581,9 @@ def level_sweep_view(problem: "PinchProblem", runs, *, settings: Mapping):
     result.ranked_networks = tuple(ranked)
     select_network(result)
     # Not committed as the problem's design: the networks name the placed
-    # case's utilities, which the problem lacks.
+    # case's utilities, which the problem lacks. The view keeps that case,
+    # which a site heat pump is freed on (W12 row 12.12).
+    selected.view.designed_case = selected.case
     return selected.view
 
 

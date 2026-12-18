@@ -515,9 +515,11 @@ def test_a_fitted_networks_json_rates_at_its_dt_cont_multiplier():
     assert rated.total_annual_cost == pytest.approx(network.total_annual_cost, rel=1e-6)
 
 
-def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_the_guard(
-    monkeypatch,
-):
+def test_a_fit_that_cannot_keep_its_design_approach_raises(monkeypatch):
+    # W12 row 12.0b (user, 2026-12-17): no fallback to the 0.1 K guard. A
+    # network that cannot keep the approach it was designed to in every
+    # period is left out of the design; with the free heat pump the machine
+    # moves until it fits (row 12.0).
     from OpenPinch.application._problem.accessors.design import DesignAccessor
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
@@ -534,17 +536,10 @@ def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_the_guard
         recovery=[("Process A.Raw Milk", "Process A.CIP Water", 1)], stage_count=1
     ).model_copy(update={"method": "pinch_design_method"})
 
-    # One guard value: the fit falls back to 0.1 K, not 1 K (decided
-    # 2026-12-01, review finding 43), and its warning says so.
-    with pytest.warns(
-        UserWarning,
-        match="approach the network was designed to.*infeasible in period peak.*"
-        "fitted at 0.1 K",
-    ):
-        result = _two_period_problem().design._fit_to_all_periods(network)
+    with pytest.raises(RuntimeError, match="infeasible in period peak"):
+        _two_period_problem().design._fit_to_all_periods(network)
 
-    assert result == "fitted at the guard"
-    assert calls == [True, False]
+    assert calls == [True]
 
 
 def test_a_case_collecting_failed_fits_records_the_network_instead_of_the_guard(

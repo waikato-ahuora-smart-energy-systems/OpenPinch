@@ -102,6 +102,33 @@ def test_a_worsening_step_halves_the_range_and_keeps_the_old_point():
     assert outcome.network == "today"
 
 
+def test_a_kept_step_regrows_the_range_up_to_its_setting():
+    # User 2026-12-18 (basic_pinch x1.5): one dearer step halved the range
+    # for good, so the loop ran out of passes still shrinking the machine.
+    # A kept step now doubles the range back, never past its setting.
+    start = _point(120.0, 60.0, 100.0)
+    asked = []
+    costs = iter([110.0, 90.0, 80.0, 70.0])
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        asked.append((temperature_range, size_range))
+        return _point(point.condensers[0].temperature - temperature_range, 60.0, 100.0)
+
+    def solve_fixed(point, performance):
+        return FixedSolve(network="moved", cost=next(costs))
+
+    run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=4),
+    )
+
+    assert asked == [(10.0, 0.25), (5.0, 0.125), (10.0, 0.25), (10.0, 0.25)]
+
+
 def test_the_loop_stops_when_the_network_agrees_with_the_point():
     # The first step moves 4 K and pays; from there the network moves the
     # machine less than the tolerance, so the point stands, after two
@@ -131,6 +158,35 @@ def test_the_loop_stops_when_the_network_agrees_with_the_point():
     assert outcome.point == moved
     assert outcome.converged
     assert outcome.passes == 2
+
+
+def test_with_no_incumbent_a_move_within_the_tolerance_is_still_checked():
+    # A rescue starts from no network (W12 row 12.0): a first move smaller
+    # than the tolerance agrees with the point, but stopping there unchecked
+    # would discard a network that fits at it (review of #808).
+    import math
+
+    start = _point(120.0, 60.0, 100.0)
+    near = _point(120.05, 60.0, 100.0)
+    fixed = []
+
+    def solve_fixed(point, performance):
+        fixed.append(point)
+        return FixedSolve(network="fits", cost=90.0)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network=None, cost=math.inf),
+        evaluate=_evaluate,
+        solve_free=lambda point, performance, model, temperature, size: near,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(),
+    )
+
+    assert fixed == [near]
+    assert outcome.network == "fits"
+    assert outcome.point == near
+    assert outcome.converged
 
 
 def test_a_step_that_moves_only_the_air_is_checked():
@@ -318,3 +374,105 @@ def test_a_failed_free_solve_ends_the_loop():
     assert len(calls) == 1
     assert outcome.network == "today"
     assert not outcome.converged
+
+
+def _two_by_one() -> HeatPumpDesignPoint:
+    """A cascade Carnot machine of two condensers over one evaporator."""
+    return HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=150.0, duty=60.0),
+            HeatPumpDesignLevel(temperature=130.0, duty=40.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=100.0),),
+    )
+
+
+def test_every_pass_gives_the_network_the_levels_model():
+    # User 2026-12-18: one way to move, each level free, so every pass
+    # builds the model with each level free (row 12.6) by default.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+
+    models = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        models.append(model)
+
+    run_outer_loop(
+        _two_by_one(),
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate_design_point,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: None,
+        settings=OuterLoopSettings(),
+    )
+
+    assert [type(model) for model in models] == [LocalLevelsModel]
+
+
+def test_a_pass_that_moves_duty_between_levels_is_a_move():
+    # The network keeps the condensers' 100 kW but moves 5 kW from the
+    # upper level to the lower: each level's duty is checked, so the pass
+    # is a move, and cheaper, so it is kept.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+
+    start = _two_by_one()
+    moved = start.model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=150.0, duty=55.0),
+                HeatPumpDesignLevel(temperature=130.0, duty=45.0),
+            )
+        }
+    )
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate_design_point,
+        solve_free=lambda point, performance, model, t, s: moved,
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(passes=1),
+    )
+
+    assert outcome.point == moved
+    assert outcome.network == "moved"
+
+
+def test_a_dearer_pass_that_moves_one_level_halves_the_range():
+    # W12 row 12.8: with each level free the network moves the lower
+    # condenser 3 K and nothing else; that costs more on the actual cycle,
+    # so the next pass starts from the old point with half the range.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+
+    start = _two_by_one()
+    upper, lower = start.condensers
+    moved = start.model_copy(
+        update={
+            "condensers": (
+                upper,
+                HeatPumpDesignLevel(
+                    temperature=lower.temperature - 3.0, duty=lower.duty
+                ),
+            )
+        }
+    )
+    asked = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        asked.append((point, temperature_range))
+        return moved
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate_design_point,
+        solve_free=solve_free,
+        solve_fixed=lambda point, performance: FixedSolve(network="dearer", cost=110.0),
+        settings=OuterLoopSettings(passes=2),
+    )
+
+    assert asked == [(start, 10.0), (start, 5.0)]
+    assert outcome.point == start
+    assert outcome.network == "today"

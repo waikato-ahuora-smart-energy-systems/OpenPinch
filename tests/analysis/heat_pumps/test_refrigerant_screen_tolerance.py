@@ -100,5 +100,9 @@ def test_the_tolerance_and_lift_floor_come_from_the_configuration():
     )
     thresholds = RefrigerantScreenThresholds.from_configuration(config)
 
-    assert (defaults.level_tolerance, defaults.min_stage_lift) == (5.0, 10.0)
+    # The screen's lift floor is HPR_MIN_STAGE_LIFT, whose default the user
+    # raised to 20 K on 2026-12-18 (tests/domain/test_configuration.py,
+    # test_minimum_stage_lift_defaults_to_twenty_kelvin): the screen
+    # follows the configuration, so its default floor is 20 K too.
+    assert (defaults.level_tolerance, defaults.min_stage_lift) == (5.0, 20.0)
     assert (thresholds.level_tolerance, thresholds.min_stage_lift) == (3.0, 8.0)

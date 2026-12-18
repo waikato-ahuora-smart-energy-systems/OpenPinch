@@ -156,6 +156,7 @@ def _configured_fields(
         max_discharge_pressure_co2=hpr.max_discharge_pressure_co2 * 1e5,
         min_suction_pressure=hpr.screen_min_suction_pressure * 1e5,
         min_stage_lift=hpr.min_stage_lift,
+        min_mvr_stage_lift=hpr.min_mvr_stage_lift,
         max_carnot_lift=hpr.max_carnot_lift,
         enforce_heating_duty=hpr.enforce_heating_duty,
         objective=hpr.objective,
