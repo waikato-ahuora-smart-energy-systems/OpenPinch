@@ -77,3 +77,53 @@ def test_a_price_design_is_no_dearer_than_a_temperature_design():
     temperature = _design("temperature")
 
     assert price.total_annual_cost <= temperature.total_annual_cost
+
+
+SLIDING = {
+    "options": {
+        "COSTING_ANNUAL_OP_TIME": 8000.0,
+        "COSTING_DISCOUNT_RATE": 0.0,
+        "COSTING_SERVICE_LIFE": 1.0,
+        "COSTING_HX_UNIT_COST": 1000.0,
+        "COSTING_HX_AREA_COEFF": 300.0,
+        "COSTING_HX_AREA_EXP": 1.0,
+    },
+    "streams": [
+        {**_stream("C1", 60.0, 80.0, 200.0), "dt_cont": _q(2.5, "delta_degC")},
+        {**_stream("C2", 20.0, 45.0, 200.0), "dt_cont": _q(2.5, "delta_degC")},
+        {**_stream("H1", 35.0, 25.0, 40.0), "dt_cont": _q(2.5, "delta_degC")},
+    ],
+    "utilities": [
+        {**_utility("Hot Water", "Hot", 90.0, 50.0, 10.0), "dt_cont": _q(2.5)},
+        {
+            **_utility("Steam", "Hot", 150.0, 149.0, 40.0),
+            "dt_cont": _q(2.5),
+            "htc": _q(5.0, "kW/m^2/degC"),
+        },
+        {**_utility("CW", "Cold", 15.0, 20.0, 2.0), "dt_cont": _q(2.5)},
+    ],
+}
+
+
+def test_a_price_design_takes_a_sliding_utility_through_slices():
+    # Finding 13 of the 2026-12-16 review (E-REV2): hot water (90 to 50
+    # degC, 10 $/MWh) can serve C1 (60 to 80) and C2 (20 to 45) only in
+    # series slices, which came only with holding the levels (placement by
+    # temperature, 56,587 $/y). By price steam heated C1: 86,858 $/y.
+    def design(placement):
+        return (
+            PinchProblem(source=SLIDING, project_name="sliding")
+            .design.heat_exchanger_network(
+                width=0, options={"HENS_UTILITY_PLACEMENT": placement}
+            )
+            .selected_network
+        )
+
+    price = design("price")
+    temperature = design("temperature")
+
+    # The utility is the same; the networks' capital differs by where the
+    # evolution puts the recovery match (56,731 against 56,587 $/y when
+    # this was written), which this test does not pin: 0.5 % is allowed.
+    assert price.utility_cost <= temperature.utility_cost * (1 + 1e-6)
+    assert price.total_annual_cost <= temperature.total_annual_cost * 1.005

@@ -7,6 +7,14 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A pinch design that places utility by price (``HENS_UTILITY_PLACEMENT``
+  ``"price"``, the default for one process) now takes a sliding utility
+  through slices in series, as placement by temperature did, so one hot
+  water flow can serve two streams in turn (finding 13 of the 2026-12-16
+  review). On the review's case (hot water 90 to 50 degC at 10 $/MWh,
+  steam at 40) the default design costs 56,731 $/y, where it cost 86,858
+  $/y with steam on one stream; placement by temperature gives 56,587 $/y
+  with the same utility.
 - Process-scope utility placement reports each period's levels where the
   returned case installs them, its source utility's ``dt_cont`` outside
   the shifted temperature it was placed at (finding 6 of the 2026-12-16
