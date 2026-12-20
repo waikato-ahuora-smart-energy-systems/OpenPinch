@@ -411,7 +411,7 @@ def _calculate_assigned_utility_duties(
         if Q_ut_max > tol:
             duties[utility_index] = float(Q_ut_max)
             Q_assigned += Q_ut_max
-            H_residual = _served(T_segment, H_residual, Ts, Q_ut_max, is_hot_ut)
+            H_residual = _served(T_segment, H_residual, Ts, Tt, Q_ut_max, is_hot_ut)
 
         if abs(segment_limit - Q_assigned) < tol:
             break
@@ -422,48 +422,67 @@ def _calculate_assigned_utility_duties(
 def _served(
     T_segment: np.ndarray,
     H_segment: np.ndarray,
-    level: float,
+    supply: float,
+    target: float,
     duty: float,
     is_hot_ut: bool,
 ) -> np.ndarray:
-    """The cumulative demand left once a utility at ``level`` serves
-    ``duty``: a hot utility serves the intervals below its level, hottest
-    first; a cold utility those above it, coldest first.
+    """The cumulative demand left once a utility running from ``supply`` to
+    ``target`` serves ``duty``.
+
+    The utility gives its heat (a cold utility takes it) evenly along its
+    range, an isothermal one at its level; what an interval does not need
+    passes on towards the pinch, as heat cascades: down for a hot utility,
+    up for a cold one. So a sensible utility serves the intervals along its
+    whole range, not only those nearest its supply (Codex review of #818).
 
     ``H_segment`` is cumulative from the pinch: for the hot side it falls
     to the pinch at its last row, for the cold side it rises from the pinch
-    at its first. An interval the level cuts is served in proportion.
+    at its first.
     """
     T = np.asarray(T_segment, dtype=float)
     H = np.asarray(H_segment, dtype=float)
     if H.size < 2:
         return H
     upper, lower = T[:-1], T[1:]
-    width = np.where(upper > lower, upper - lower, 1.0)
+    low, high = min(supply, target), max(supply, target)
+    span = high - low
+    if span > tol:
+        given = np.clip(np.minimum(upper, high) - np.maximum(lower, low), 0, None)
+        given = given * (duty / span)
+        # The part of the range beyond the segment enters at its far end.
+        beyond = (
+            max(high - max(low, upper[0]), 0.0)
+            if is_hot_ut
+            else max(min(high, lower[-1]) - low, 0.0)
+        ) * (duty / span)
+    else:
+        # An isothermal level gives its heat where it sits, or at the far end
+        # of the segment when it lies beyond it.
+        given = np.zeros(len(upper))
+        inside = np.flatnonzero(
+            (lower < high) & (high <= upper)
+            if is_hot_ut
+            else (lower <= low) & (low < upper)
+        )
+        if inside.size:
+            given[inside[0]] = duty
+            beyond = 0.0
+        else:
+            beyond = duty
     if is_hot_ut:
         demand = H[:-1] - H[1:]
-        reach = np.where(
-            upper > lower,
-            np.clip((level - lower) / width, 0, 1),
-            (upper <= level + tol).astype(float),
-        )
         order = range(len(demand))
     else:
         demand = H[1:] - H[:-1]
-        reach = np.where(
-            upper > lower,
-            np.clip((upper - level) / width, 0, 1),
-            (lower >= level - tol).astype(float),
-        )
         order = range(len(demand) - 1, -1, -1)
     demand = np.maximum(demand, 0.0)
-    left = float(duty)
+    carry = float(beyond)
     for k in order:
-        if left <= 0.0:
-            break
-        take = min(left, float(demand[k] * reach[k]))
+        available = carry + float(given[k])
+        take = min(available, float(demand[k]))
         demand[k] -= take
-        left -= take
+        carry = available - take
     if is_hot_ut:
         return H[-1] + np.concatenate([np.cumsum(demand[::-1])[::-1], [0.0]])
     return H[0] + np.concatenate([[0.0], np.cumsum(demand)])

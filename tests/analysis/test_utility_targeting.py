@@ -307,6 +307,42 @@ def test_a_capped_cheaper_hot_utility_leaves_a_colder_one_what_it_can_serve():
     assert targeted.get_stream_by_name("Dear").heat_flow.value == pytest.approx(250)
 
 
+def test_a_sensible_utility_served_first_releases_its_heat_along_its_range():
+    # Codex review of #818: a cheap 300 to 100 degC utility capped at 400 kW
+    # releases 200 kW above 200 degC and 200 below; taking it hottest-first
+    # left the 200 degC level 300 kW where only 100 is unserved below it,
+    # so the dear backup got 50 kW instead of 250.
+    cheap = Stream(
+        "Cheap",
+        300.0,
+        100.0,
+        heat_flow=0.0,
+        price=10.0,
+        maximum_heat_flow=400.0,
+        is_process_stream=False,
+    )
+    level = Stream(
+        "Level", 200.0, 199.99, heat_flow=0.0, price=20.0, is_process_stream=False
+    )
+    backup = Stream(
+        "Backup", 400.0, 399.99, heat_flow=0.0, price=90.0, is_process_stream=False
+    )
+
+    targeted = _assign_utility(
+        T_vals=np.asarray([300.0, 200.0, 100.0]),
+        H_vals=np.asarray([750.0, 300.0, 0.0]),
+        u_ls=StreamCollection([cheap, level, backup]),
+        pinch_row=2,
+        is_hot_ut=True,
+        is_real_temperatures=False,
+        idx=None,
+    )
+
+    duties = {u.name: float(u.heat_flow.value) for u in targeted}
+    assert sum(duties.values()) == pytest.approx(750.0)
+    assert duties["Level"] == pytest.approx(300.0 - duties["Cheap"] / 2.0)
+
+
 def test_a_residual_case_targets_in_its_own_order() -> None:
     # Codex review of #818: a frozen heat pump residual was targeted by
     # price whatever its DIRECT_UTILITY_ORDER, so a placed residual case
