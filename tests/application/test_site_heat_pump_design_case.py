@@ -82,3 +82,30 @@ def test_a_utility_case_that_would_not_target_as_the_heat_pump_did_is_refused():
             levels={"condensers": 1, "evaporators": 1},
             search=ONE_EVALUATION,
         )
+
+
+def test_a_site_that_imports_no_heat_is_refused_a_utility_heat_pump():
+    # The multiperiod zonal site needs no hot utility in any period, so a
+    # heat pump on its utility system has nothing to heat and its target is
+    # None. That crashed heat_pump_record with an AttributeError after the
+    # whole plain site design had run (W12 row 12.13).
+    import json
+    from importlib.resources import files
+
+    from OpenPinch import PinchProblem
+    from OpenPinch.contracts.hpr import HPRTargetingError
+
+    source = files("OpenPinch.tutorials.sample_cases") / "zonal_site_multiperiod.json"
+    problem = PinchProblem(json.loads(source.read_text()), project_name="zonal")
+
+    with pytest.raises((HPRTargetingError, AttributeError)) as raised:
+        heat_pump_design_case(
+            problem,
+            1.0,
+            placement="utility",
+            load={"fraction": 1.0},
+            levels={"condensers": 1, "evaporators": 1},
+            search=ONE_EVALUATION,
+        )
+    assert isinstance(raised.value, HPRTargetingError)
+    assert "no hot utility" in str(raised.value)

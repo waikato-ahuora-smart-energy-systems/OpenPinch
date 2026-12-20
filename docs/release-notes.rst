@@ -172,6 +172,16 @@ Inputs, turbines and the dashboard
   analysis is available". The sidebar chooses the period, and each
   period's targets, utilities, graphs and problem tables are shown.
 
+Total Site, utilities and placement
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A heat pump design whose target finds no load is refused with a message
+  saying the site or process needs no hot (or, for a refrigerator, cold)
+  utility, where it raised ``AttributeError: 'NoneType' object has no
+  attribute 'hpr_work'``. A site design with ``heat_pump=`` on the
+  multiperiod zonal site, which imports no heat in any period, now warns
+  that no heat pump network was made and returns the networks without one.
+
 For contributors
 ~~~~~~~~~~~~~~~~
 
