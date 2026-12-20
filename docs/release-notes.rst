@@ -181,6 +181,9 @@ Total Site, utilities and placement
   attribute 'hpr_work'``. A site design with ``heat_pump=`` on the
   multiperiod zonal site, which imports no heat in any period, now warns
   that no heat pump network was made and returns the networks without one.
+- ``levels="placed"`` in a site design takes stream temperatures given as
+  plain numbers, as the first-solve guide writes them, where the level moves
+  after the sweep raised ``TypeError``.
 
 For contributors
 ~~~~~~~~~~~~~~~~

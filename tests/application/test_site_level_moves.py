@@ -91,6 +91,21 @@ def test_a_move_shifts_the_levels_hot_and_cold_utility_together():
     assert _temperatures(shifted, "CU") == _temperatures(_mains_site(), "CU")
 
 
+def test_a_move_takes_stream_temperatures_given_as_plain_numbers():
+    # The first-solve guide writes temperatures as plain numbers; the move
+    # read only {"value": ...} records and raised (finding 30 of the
+    # 2026-12-16 review).
+    source = _mains_site().to_problem_json()
+    for stream in source["streams"]:
+        for key in ("t_supply", "t_target"):
+            stream[key] = float(stream[key]["value"])
+    plain = PinchProblem(source)
+
+    shifted = moves.shifted_case(plain, "iso_2", 5.0)
+
+    assert _hot_supply(shifted, "iso_2") == pytest.approx(105.0)
+
+
 def test_a_move_shifts_every_period():
     shifted = moves.shifted_case(_mains_site(periods=True), "iso_1", -5.0)
 

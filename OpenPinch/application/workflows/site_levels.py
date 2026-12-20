@@ -25,6 +25,9 @@ _PLACED = re.compile(r"(iso|sensible)_\d+")
 
 
 def _values(quantity) -> list[float]:
+    if not isinstance(quantity, Mapping):
+        # A plain number, as the first-solve guide writes temperatures.
+        return [float(quantity)]
     return list(quantity["values"]) if "values" in quantity else [quantity["value"]]
 
 
