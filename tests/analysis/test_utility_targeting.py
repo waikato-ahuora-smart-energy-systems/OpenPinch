@@ -388,6 +388,41 @@ def test_a_segmented_utility_served_first_releases_its_heat_by_segment():
     assert found["Level"] == pytest.approx(300.0 - 0.7 * found["Cheap"])
 
 
+def test_a_level_inside_an_interval_serves_only_the_demand_below_it():
+    # Codex review of #818: on a grid without a utility's temperature (a
+    # frozen residual's), the first 205 degC level took 300 kW off the 300
+    # to 200 degC interval, demand hotter than it, so a second one at 205
+    # got 300 kW more and the backup only 150. Below 205 degC there is
+    # 322.5 kW (the curve is straight between rows), so the backup gets
+    # 427.5.
+    def level(name, supply, price):
+        return Stream(
+            name,
+            supply,
+            supply - 0.01,
+            heat_flow=0.0,
+            price=price,
+            is_process_stream=False,
+        )
+
+    utilities = StreamCollection(
+        [level("A", 205.0, 10.0), level("B", 205.0, 20.0), level("Backup", 400.0, 90.0)]
+    )
+    duties = _calculate_assigned_utility_duties(
+        T_vals=np.asarray([300.0, 200.0, 100.0]),
+        H_vals=np.asarray([750.0, 300.0, 0.0]),
+        u_ls=utilities,
+        pinch_row=2,
+        is_hot_ut=True,
+        is_real_temperatures=False,
+        idx=None,
+    )
+
+    found = dict(zip((u.name for u in utilities), duties, strict=True))
+    assert found["A"] + found["B"] == pytest.approx(322.5)
+    assert found["Backup"] == pytest.approx(427.5)
+
+
 def test_a_residual_case_targets_in_its_own_order() -> None:
     # Codex review of #818: a frozen heat pump residual was targeted by
     # price whatever its DIRECT_UTILITY_ORDER, so a placed residual case
@@ -433,8 +468,10 @@ def test_a_residual_case_targets_in_its_own_order() -> None:
         dear = float(hot.get_stream_by_name("Dear").heat_flow[0])
     except TypeError:
         dear = None
-    # By temperature the colder level serves all it can reach (300 kW).
-    assert dear == pytest.approx(300.0)
+    # By temperature the colder level serves all it can reach: 322.5 kW
+    # below 205 degC, the curve read straight between rows (it read the
+    # 300 kW at the 200 degC row before levels were put on the grid).
+    assert dear == pytest.approx(322.5)
 
 
 def test_target_utilities_replaces_stale_duties_on_zero_load_sides() -> None:

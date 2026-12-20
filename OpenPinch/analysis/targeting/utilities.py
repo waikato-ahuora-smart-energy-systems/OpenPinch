@@ -391,7 +391,18 @@ def _calculate_assigned_utility_duties(
     # its reach nearest its level first, which no colder hot (hotter cold)
     # utility could, so a capped one leaves the rest to them (Codex review
     # of #818). In temperature order this is the earlier scalar reduction.
-    H_residual = np.asarray(H_segment, dtype=float)
+    pieces = {
+        i: _pieces(utilities[i], idx, is_real_temperatures, default=levels[i])
+        for i in indices
+    }
+    # Every utility's ends on the grid, the curve straight between rows, so
+    # a level inside an interval serves only the demand beyond it (a frozen
+    # residual's grid omits them; Codex review of #818).
+    T_segment, H_residual = _refined(
+        T_segment,
+        H_segment,
+        [end for i in indices for piece in pieces[i] for end in piece[:2]],
+    )
     for utility_index in indices:
         u = utilities[utility_index]
         Ts, Tt = levels[utility_index]
@@ -412,17 +423,34 @@ def _calculate_assigned_utility_duties(
             duties[utility_index] = float(Q_ut_max)
             Q_assigned += Q_ut_max
             H_residual = _served(
-                T_segment,
-                H_residual,
-                _pieces(u, idx, is_real_temperatures, default=(Ts, Tt)),
-                Q_ut_max,
-                is_hot_ut,
+                T_segment, H_residual, pieces[utility_index], Q_ut_max, is_hot_ut
             )
 
         if abs(segment_limit - Q_assigned) < tol:
             break
 
     return tuple(duties)
+
+
+def _refined(T_segment, H_segment, temperatures):
+    """``T_segment`` (descending) with each of ``temperatures`` strictly
+    inside it inserted, and ``H_segment`` read straight between rows."""
+    T = np.asarray(T_segment, dtype=float)
+    H = np.asarray(H_segment, dtype=float)
+    if T.size < 2:
+        return T, H
+    low, high = float(T.min()), float(T.max())
+    inside = [
+        float(t)
+        for t in temperatures
+        if low + tol < float(t) < high - tol and not np.any(np.abs(T - float(t)) <= tol)
+    ]
+    if not inside:
+        return T, H
+    refined = np.unique(np.concatenate([T, np.asarray(inside)]))[::-1]
+    # np.interp needs ascending abscissae; the rows are kept as they were.
+    heat = np.interp(refined, T[::-1], H[::-1])
+    return refined, heat
 
 
 def _pieces(utility, idx, is_real_temperatures, *, default):
