@@ -189,6 +189,12 @@ Total Site, utilities and placement
   Operation there is no longer left out with its streams (finding 29 of the
   2026-12-16 review). A site within the site is refused with a message
   naming it, where it was dropped too.
+- ``DIRECT_VERTICAL_GCC_ENABLED``'s option text, the configuration
+  reference and the graphing guide now say that it sets the utility
+  targets (which levels supply and take heat), not only a curve (finding 10
+  of the 2026-12-16 review). The split is kept as it is: on ``pulp_mill``
+  LPS falls from 4,381 kW to 0, HTHW raising from 32,269 kW to 0, and cooling
+  water takes all 58,414 kW.
 
 For contributors
 ~~~~~~~~~~~~~~~~
