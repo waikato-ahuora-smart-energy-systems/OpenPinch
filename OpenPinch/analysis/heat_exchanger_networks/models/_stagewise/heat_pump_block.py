@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from functools import reduce
 from operator import add
 
-from ....heat_pumps.local_model import LocalHeatPumpModel, LocalLevelsModel
+from ....heat_pumps.local_model import LocalLevelsModel
 from .._base import approach as _approach
 from . import free_streams as _free
 
@@ -26,14 +26,13 @@ class HeatPumpBlock:
     6.8), the price of its electricity ($/y per kW of work) and of its
     compressor capital ($/y per kW of condenser capacity, annualised).
 
-    A side with several levels names each level's stream (W12 row 12.3):
-    the side's duty is their sum and it moves by its first member's shift
-    (a group of free streams moves as one); one key is a side of one
-    level, as before."""
+    A side with several levels names each level's stream (W12 row 12.3),
+    each at its own shift and duty in the levels model; one key is a side
+    of one level."""
 
     condenser: str | tuple[str, ...]
     evaporator: str | tuple[str, ...]
-    model: LocalHeatPumpModel | tuple[LocalHeatPumpModel, ...]
+    model: LocalLevelsModel | tuple[LocalLevelsModel, ...]
     electricity_price: float
     capital_price: float
     # The least share of its capacity the machine runs at in a period it
@@ -125,15 +124,6 @@ def _side_duty(owner, side: str, n: int, indices: tuple[int, ...]):
     return reduce(add, (_free.duty(owner, side, n, index) for index in indices))
 
 
-def _side_shift(owner, side: str, n: int, indices: tuple[int, ...]):
-    """How far a side moved in period ``n``: its first shifting stream's
-    shift, or 0 when none shifts."""
-    for index in indices:
-        if _free.shifts(owner, side, index):
-            return _free.shift(owner, side, n, index)
-    return 0.0
-
-
 def _level_temperatures(owner, side: str, n: int, indices, temperatures):
     """Each level's temperature in period ``n``: its model temperature
     moved by its own stream's shift (0 when it does not shift)."""
@@ -180,26 +170,14 @@ def set_block_equations(owner) -> None:
         ):
             continue
         _hold_stage_lifts(owner, block, condensers, evaporators)
-        local = block.model[0] if isinstance(block.model, tuple) else block.model
-        if isinstance(local, LocalLevelsModel):
-            # Each level free (W12 row 12.7): the cycle sets each
-            # evaporator's draw, and the draws close the balance with the
-            # work, so no balance is added beside them.
-            owner.m.Equations(
-                [
-                    _free.duty(owner, "cold", n, j) == drawn
-                    for n in range(owner.N_periods)
-                    for j, drawn in zip(
-                        evaporators, draws(owner, block, n), strict=True
-                    )
-                ]
-            )
-            continue
+        # Each level free (W12 row 12.7): the cycle sets each evaporator's
+        # draw, and the draws close the balance with the work, so no
+        # balance is added beside them.
         owner.m.Equations(
             [
-                _side_duty(owner, "hot", n, condensers)
-                == _side_duty(owner, "cold", n, evaporators) + work(owner, block, n)
+                _free.duty(owner, "cold", n, j) == drawn
                 for n in range(owner.N_periods)
+                for j, drawn in zip(evaporators, draws(owner, block, n), strict=True)
             ]
         )
 
@@ -251,28 +229,16 @@ def draws(owner, block: HeatPumpBlock, n: int) -> tuple:
 
 
 def work(owner, block: HeatPumpBlock, n: int):
-    """A machine's work (kW) in period ``n``: its condenser duty times its
-    local model's work per unit heat at the shifts of its condenser and
-    evaporator streams (the model's point is the streams' given one; with
-    a model per period, that period's). Over a side of several levels, the
-    side's condenser duty and shifts."""
+    """A machine's work (kW) in period ``n``: its levels model's at every
+    level's shift and each condenser level's duty (the model's point is
+    the streams' given one; with a model per period, that period's)."""
     condensers = _side(owner, block, "hot")
     evaporators = _side(owner, block, "cold")
     local = block.model[n] if isinstance(block.model, tuple) else block.model
-    if isinstance(local, LocalLevelsModel):
-        # Each level free (W12 row 12.7): every level at its own shift and
-        # each condenser level at its own duty.
-        return local.work(
-            _level_temperatures(
-                owner, "hot", n, condensers, local.condensing_temperatures
-            ),
-            _level_temperatures(
-                owner, "cold", n, evaporators, local.evaporating_temperatures
-            ),
-            tuple(_free.duty(owner, "hot", n, i) for i in condensers),
-        )
-    return _side_duty(owner, "hot", n, condensers) * (
-        local.work_per_heat
-        + local.d_condensing * _side_shift(owner, "hot", n, condensers)
-        + local.d_evaporating * _side_shift(owner, "cold", n, evaporators)
+    return local.work(
+        _level_temperatures(owner, "hot", n, condensers, local.condensing_temperatures),
+        _level_temperatures(
+            owner, "cold", n, evaporators, local.evaporating_temperatures
+        ),
+        tuple(_free.duty(owner, "hot", n, i) for i in condensers),
     )

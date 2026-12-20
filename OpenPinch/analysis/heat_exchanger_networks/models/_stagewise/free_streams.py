@@ -22,7 +22,6 @@ class FreeStream:
 
     shift: float = 0.0
     scale: tuple[float, float] = (1.0, 1.0)
-    group: str | None = None
 
 
 def index_boxes(owner) -> None:
@@ -261,14 +260,10 @@ def coldest(owner, side: str, n: int, index: int) -> float:
 def create_scale_variables(owner) -> None:
     """A scale variable per period for each free stream whose duty may
     change, in ``free_scale_h`` and ``free_scale_c`` by period and position.
-    The streams of one ``group`` share one variable per period (W12 row
-    12.2), made for the group's first member, so a stream with no group
-    gets its own as before.
     """
     owner.free_scale_h = [{} for _n in range(owner.N_periods)]
     owner.free_scale_c = [{} for _n in range(owner.N_periods)]
     # Made side by side and period by period, the order of today's model.
-    shared = [{} for _n in range(owner.N_periods)]
     for boxes, by_period in (
         (owner.free_hot, owner.free_scale_h),
         (owner.free_cold, owner.free_scale_c),
@@ -277,35 +272,7 @@ def create_scale_variables(owner) -> None:
             for index, box in boxes.items():
                 if box.scale == (1.0, 1.0):
                     continue
-                if box.group is not None and box.group in shared[n]:
-                    scales[index] = shared[n][box.group]
-                    continue
                 scales[index] = owner.m.Var(value=1.0, lb=box.scale[0], ub=box.scale[1])
-                if box.group is not None:
-                    shared[n][box.group] = scales[index]
-
-
-def tie_group_shifts(owner) -> None:
-    """Hold the shift of each stream of a ``group`` that shifts at its
-    group's first shifting member's, in every period (W12 row 12.2): the
-    group moves as one, within the narrowest of its members' boxes. A
-    model with no group gains no equation."""
-    for n in range(owner.N_periods):
-        first = {}
-        ties = []
-        for side, boxes in (("hot", owner.free_hot), ("cold", owner.free_cold)):
-            for index, box in boxes.items():
-                if box.group is None or box.shift == 0.0:
-                    continue
-                if box.group not in first:
-                    first[box.group] = (side, index)
-                    continue
-                leader_side, leader = first[box.group]
-                ties.append(
-                    shift(owner, side, n, index) == shift(owner, leader_side, n, leader)
-                )
-        if ties:
-            owner.m.Equations(ties)
 
 
 def duty(owner, side: str, n: int, index: int):

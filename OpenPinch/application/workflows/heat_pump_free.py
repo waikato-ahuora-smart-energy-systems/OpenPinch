@@ -730,19 +730,13 @@ def _site_processes(case, multiplier: float, machine_streams) -> dict:
     }
 
 
-def _spread(model, temperature_range: float) -> float:
+def _spread(model: LocalLevelsModel, temperature_range: float) -> float:
     """How far the evaporators' share of the heat may move when the
     temperatures move ``temperature_range``: the work's slopes over the
     heat the evaporators carry. With each level free (W12 row 12.8), every
     level's slope and the largest work per unit heat."""
-    if isinstance(model, LocalLevelsModel):
-        slopes = sum(map(abs, (*model.d_condensing, *model.d_evaporating)))
-        return slopes * temperature_range / (1.0 - max(model.work_per_heat))
-    return (
-        (abs(model.d_condensing) + abs(model.d_evaporating))
-        * temperature_range
-        / (1.0 - model.work_per_heat)
-    )
+    slopes = sum(map(abs, (*model.d_condensing, *model.d_evaporating)))
+    return slopes * temperature_range / (1.0 - max(model.work_per_heat))
 
 
 def _turndown(point) -> float:

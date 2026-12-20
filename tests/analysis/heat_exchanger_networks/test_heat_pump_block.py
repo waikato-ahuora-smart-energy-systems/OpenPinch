@@ -31,7 +31,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisSolverError,
 )
 from OpenPinch.analysis.heat_pumps.design_point import design_point
-from OpenPinch.analysis.heat_pumps.local_model import local_model
+from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
 from tests.application.heat_pump_stream_cases import basic_source, full_load_target
 
 pytestmark = [
@@ -61,7 +61,7 @@ def _machine():
     block = HeatPumpBlock(
         condenser="Plant.HP_H1",
         evaporator="Plant.HP_C1",
-        model=local_model(design_point(target)),
+        model=local_levels_model(design_point(target)),
         electricity_price=float(costing.hpr_ele_price)
         * float(costing.annual_op_time)
         / 1e3,
@@ -114,9 +114,9 @@ def test_the_work_follows_the_local_model_as_the_streams_shift():
 
     assert work == pytest.approx(
         block.model.work(
-            block.model.condensing_temperature + 5.0,
-            block.model.evaporating_temperature,
-            model.Qtot_sh_period[0][condenser],
+            (block.model.condensing_temperatures[0] + 5.0,),
+            block.model.evaporating_temperatures,
+            (model.Qtot_sh_period[0][condenser],),
         )
     )
 
@@ -235,17 +235,21 @@ def _two_period_case() -> PinchProblem:
 
 
 def _two_period_block() -> HeatPumpBlock:
-    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
 
+    # A 1x1 levels model whose draw closes the balance at any move.
     return HeatPumpBlock(
         condenser="Plant.HP_H1",
         evaporator="Plant.HP_C1",
-        model=LocalHeatPumpModel(
-            condensing_temperature=150.0,
-            evaporating_temperature=90.0,
-            work_per_heat=0.2,
-            d_condensing=0.004,
-            d_evaporating=-0.004,
+        model=LocalLevelsModel(
+            condensing_temperatures=(150.0,),
+            evaporating_temperatures=(90.0,),
+            work_per_heat=(0.2,),
+            d_condensing=(0.004,),
+            d_evaporating=(-0.004,),
+            draw_per_heat=((0.8,),),
+            draw_d_condensing=((-0.004,),),
+            draw_d_evaporating=((0.004,),),
         ),
         electricity_price=800.0,
         capital_price=60.0,
@@ -321,7 +325,7 @@ def test_each_period_takes_its_own_local_model():
     )
 
     first = _two_period_block().model
-    second = first.model_copy(update={"work_per_heat": 0.3})
+    second = first.model_copy(update={"work_per_heat": (0.3,)})
     block = HeatPumpBlock(
         condenser="Plant.HP_H1",
         evaporator="Plant.HP_C1",
@@ -491,25 +495,20 @@ def _two_by_two_case() -> PinchProblem:
 
 
 def test_a_block_over_a_side_costs_its_levels_together():
-    # W12 row 12.3: the machine's work is its 160 kW of condenser heat
-    # times the work per heat, and its compressor is sized on that 160 kW.
+    # W12 row 12.3: the machine's work is each condenser level's heat times
+    # its work per heat, 0.35 x 100 + 0.25 x 60 kW (the levels model since
+    # the tied model went, W12b), and its compressor is sized on the
+    # levels' 160 kW together.
     import pyomo.environ as pyo
 
     from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
         heat_pump_block,
     )
-    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
 
     block = HeatPumpBlock(
         condenser=("Plant.HP_H1", "Plant.HP_H2"),
         evaporator=("Plant.HP_C1", "Plant.HP_C2"),
-        model=LocalHeatPumpModel(
-            condensing_temperature=160.0,
-            evaporating_temperature=95.0,
-            work_per_heat=0.3,
-            d_condensing=0.002,
-            d_evaporating=-0.002,
-        ),
+        model=_two_by_two_levels(),
         electricity_price=100.0,
         capital_price=50.0,
     )
@@ -517,7 +516,7 @@ def test_a_block_over_a_side_costs_its_levels_together():
 
     cost = pyo.value(heat_pump_block.annual_cost(model))
 
-    assert cost == pytest.approx(100.0 * 0.3 * 160.0 + 50.0 * 160.0)
+    assert cost == pytest.approx(100.0 * (0.35 * 100.0 + 0.25 * 60.0) + 50.0 * 160.0)
 
 
 def _two_by_two_levels():
@@ -631,3 +630,117 @@ def test_each_evaporator_level_takes_its_modelled_draw():
         ),
         rel=1e-6,
     )
+
+
+def _two_kink_case() -> PinchProblem:
+    """A heating profile with two kinks, 200 kW from 100 to 130 degC and
+    100 kW from 170 to 180 degC, and a 2x1 machine's streams: condensers
+    at 160 and 150 degC (100 and 200 kW), its evaporator at 80 degC on a
+    hot stream from 110 to 60 degC. Steam at 200 $/MWh."""
+
+    def degc(value):
+        return {"value": value, "unit": "degC"}
+
+    def stream(name, supply, target, duty, mark=None):
+        record = {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": degc(supply),
+            "t_target": degc(target),
+            "heat_flow": {"value": duty, "unit": "kW"},
+            "dt_cont": {"value": 1.0, "unit": "delta_degC"},
+        }
+        if mark is not None:
+            role, level = mark
+            record["heat_pump"] = {"machine": "HP", "role": role, "level": level}
+        return record
+
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": degc(supply),
+            "t_target": degc(target),
+            "dt_cont": {"value": 1.0, "unit": "degC"},
+            "price": {"value": price, "unit": "$/MWh"},
+            "htc": {"value": 1.0, "unit": "kW/m^2/degC"},
+        }
+
+    return PinchProblem(
+        {
+            "streams": [
+                stream("C1", 100.0, 130.0, 200.0),
+                stream("C2", 170.0, 180.0, 100.0),
+                stream("H1", 110.0, 60.0, 400.0),
+                stream("HP_H1", 160.01, 160.0, 100.0, ("condenser", 0)),
+                stream("HP_H2", 150.01, 150.0, 200.0, ("condenser", 1)),
+                stream("HP_C1", 79.99, 80.0, 220.0, ("evaporator", 0)),
+            ],
+            "utilities": [
+                utility("HU", "Hot", 260.0, 259.9, 200.0),
+                utility("CU", "Cold", 10.0, 10.1, 10.0),
+            ],
+        },
+        project_name="two kinks",
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_two_by_one_machine_moves_its_condensers_apart_on_two_kinks():
+    # W12 row 12.7, deferred to W12b: freed, each condenser level moves on
+    # its own. The upper one rises to serve the 170 to 180 degC kink in
+    # place of steam; the lower one need not rise as far, so the 10 K gap
+    # between them widens (tied, they would move together). The stage
+    # between them, under the 20 K minimum lift, may not close.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        free_streams,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=300.0),),
+    )
+    block = HeatPumpBlock(
+        condenser=("Plant.HP_H1", "Plant.HP_H2"),
+        evaporator="Plant.HP_C1",
+        model=local_levels_model(point),
+        electricity_price=100.0,
+        capital_price=0.0,
+        stage_slack=(0.0, 50.0),
+    )
+    model = _model(
+        _two_kink_case(),
+        free_streams={
+            "Plant.HP_H1": FreeStream(shift=40.0),
+            "Plant.HP_H2": FreeStream(shift=40.0),
+            "Plant.HP_C1": FreeStream(scale=(0.3, 2.0)),
+        },
+        heat_pumps=[block],
+    )
+
+    model.optimise(False)
+
+    assert model.mSuccess == 1
+    hot = model.solver_arrays.axis_maps["hot_process_streams"]
+    upper, lower = (
+        pyo.value(free_streams.shift(model, "hot", 0, hot[key]))
+        for key in ("Plant.HP_H1", "Plant.HP_H2")
+    )
+    # Measured 2026-12-20 on macOS: +40 K and +22 K. Asserted loosely, as a
+    # local solve on CI's Linux may end elsewhere.
+    assert upper > 20.0
+    assert upper - lower > 5.0

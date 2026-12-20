@@ -169,7 +169,7 @@ def test_a_machine_that_may_not_move_stays_where_it_is(monkeypatch):
     from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
         StageWiseModel,
     )
-    from OpenPinch.analysis.heat_pumps.local_model import local_model
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
     from OpenPinch.domain.enums import HeatExchangerKind
 
     run = _half_load_run()
@@ -198,7 +198,7 @@ def test_a_machine_that_may_not_move_stays_where_it_is(monkeypatch):
         dt_cont_multiplier=1.0,
         condenser=("Plant.HP_H1", 0.0, (1.0, 1.0)),
         evaporator=("Plant.HP_C1", 0.0, (1.0, 1.0)),
-        model=local_model(design_point(run.target)),
+        model=local_levels_model(design_point(run.target)),
         electricity_price=1.0,
         capital_price=1.0,
     )

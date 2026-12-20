@@ -219,6 +219,14 @@ Inputs, turbines and the dashboard
 For contributors
 ~~~~~~~~~~~~~~~~
 
+- The tied heat pump model is gone: ``local_model`` and
+  ``LocalHeatPumpModel`` in ``OpenPinch.analysis.heat_pumps.local_model``,
+  ``FreeStream.group`` and ``tie_group_shifts`` in the stage-wise model's
+  free streams, and the tied branches of the heat pump block. No design
+  built them since each level of a machine moves on its own; a free heat
+  pump's network solve takes a ``LocalLevelsModel`` (``local_levels_model``)
+  for a machine of any levels, one condenser and one evaporator included.
+  Results do not change.
 - The test map that chooses a pull request's unit tests is recorded with
   coverage's C tracer (``COVERAGE_CORE=ctrace``). The default
   ``sys.monitoring`` core recorded a line under the first test to run it
@@ -281,6 +289,13 @@ Documentation
   (one branch each way in network evolution, ``HENS_SITE_TIME_LIMIT`` 300 s):
   it finishes in about 5 minutes, where without them it ran for more than
   20.
+- The heat pumps in network design guide has a section "A machine with
+  several levels": each level moves on its own as in a cascade of Carnot
+  cycles, neighbouring levels stay ``HPR_MIN_STAGE_LIFT`` apart, a level
+  with no duty follows its nearest level on its side, and a kept pass
+  regrows the ranges where a dearer one halves them. Its list of machines
+  the free heat pump keeps fixed no longer names Carnot machines of
+  several levels or refrigerators, which it frees.
 
 0.12.0 (2026-12-16)
 -------------------
