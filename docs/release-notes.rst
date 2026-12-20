@@ -7,6 +7,19 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A utility's ``maximum_heat_flow`` is a site-wide limit (finding 5 and
+  Low G-UTIL-7 of the 2026-12-16 review). The Total Site target pools each
+  process's utility use and generation first and applies the cap after its
+  cascade, where each process's Direct target had capped its own use
+  before it: on a two-process site where one process raises 85 kW of LPS
+  and the other needs 115 kW at LPS temperature, with LPS imports capped at
+  10 kW, the site's hot utility target is 30 kW (10 of LPS, 20 of HPS)
+  where it was 105 kW of HPS. The Subzone Aggregate holds the cap too: two
+  processes each drawing 100 kW of a 100 kW LPS cap report 100 kW of LPS
+  and pass the rest to MPS, where they reported 200 kW. Each zone's own
+  Direct target still holds the cap as if alone, and a warning names each
+  utility the zones together use beyond its cap. No packaged sample case
+  changes.
 - ``compare_results`` now reports a design's ``utility_emissions`` for its
   selected network, as its costs are; 0.12.0 used the first-ranked
   network's.

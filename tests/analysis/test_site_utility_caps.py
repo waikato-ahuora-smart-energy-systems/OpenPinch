@@ -243,3 +243,91 @@ def test_an_idle_segmented_twin_takes_the_overflow():
     duties = _pass_over_caps(utilities, [200.0, 0.0], None, hotter_first=False)
 
     assert duties == [100.0, 100.0]
+
+
+def _capped_two_process_site():
+    """P1 raises 85 kW of LPS; P2 needs 115 kW at LPS temperature. LPS is
+    imported (Hot, capped at 10 kW) and raised (Cold, uncapped) under one
+    name; HPS is uncapped (G-SITE/scripts/t09_capped_hot_level_total_site.py).
+    """
+
+    def stream(zone, name, supply, target, heat_flow):
+        return {
+            "zone": zone,
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": heat_flow,
+            "dt_cont": 5.0,
+            "htc": 1.0,
+        }
+
+    def utility(name, kind, supply, target, price, **extra):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": supply,
+            "t_target": target,
+            "dt_cont": 0.0,
+            "price": _value(price, "$/MWh"),
+            "htc": 1.0,
+            **extra,
+        }
+
+    return PinchProblem(
+        {
+            "streams": [
+                stream("P1", "H1", 220.0, 160.0, 120.0),
+                stream("P1", "C1", 80.0, 120.0, 40.0),
+                stream("P1", "H3", 100.0, 40.0, 30.0),
+                stream("P2", "C2", 100.0, 140.0, 120.0),
+                stream("P2", "H2", 120.0, 40.0, 40.0),
+                stream("P2", "C3", 30.0, 60.0, 15.0),
+            ],
+            "utilities": [
+                utility("HPS", "Hot", 250.0, 249.9, 40.0),
+                utility("LPS", "Hot", 150.0, 149.9, 25.0, maximum_heat_flow=10.0),
+                utility("LPS", "Cold", 149.9, 150.0, 25.0),
+                utility("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+        },
+        project_name="capped site",
+    )
+
+
+def test_the_total_site_applies_a_cap_after_pooling_the_processes():
+    # The user's answer 4 of 2026-12-17 (finding 5): maximum_heat_flow is a
+    # site-wide limit. Each process's Direct target capped its own LPS
+    # before the site cascade, so P2 bought 105 kW of HPS though P1's raised
+    # LPS serves it: 105 kW of hot utility where 30 kW is enough (P1's 85
+    # raised, 10 imported, 20 of HPS).
+    problem = _capped_two_process_site()
+    problem.target.all_heat_integration()
+    site = problem.master_zone.targets["Indirect"]
+
+    assert site.hot_utility_target == pytest.approx(30.0, abs=1e-6)
+    hot = _duties(site.hot_utilities)
+    assert hot["LPS"] == pytest.approx(10.0, abs=1e-6)
+    assert hot["HPS"] == pytest.approx(20.0, abs=1e-6)
+
+
+def test_the_subzone_aggregate_shares_a_cap():
+    # Answer 4: aggregates share a site-wide cap. Each process drew its own
+    # 100 kW of LPS, so the aggregate reported 200 kW under a 100 kW cap
+    # (Low G-UTIL-7: 103.8 MW across pulp_mill's zones under a 20 MW cap).
+    problem = _site()
+    problem.target.all_heat_integration()
+    aggregate = problem.master_zone.targets["Subzone Aggregate"]
+
+    hot = _duties(aggregate.hot_utilities)
+    assert hot["LPS"] == pytest.approx(100.0)
+    assert hot["MPS"] == pytest.approx(500.0)
+
+
+def test_zones_that_together_exceed_a_cap_warn():
+    # Answer 4: each zone's own target holds the cap as if alone, and says
+    # so when the zones together use more than the site-wide limit.
+    problem = _site()
+
+    with pytest.warns(UserWarning, match=r"200 kW of LPS.*maximum_heat_flow of 100"):
+        problem.target.all_heat_integration()
