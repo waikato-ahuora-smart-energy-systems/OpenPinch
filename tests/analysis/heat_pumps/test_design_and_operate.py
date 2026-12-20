@@ -269,6 +269,33 @@ def test_every_period_row_reports_the_installed_machines_capital():
     } == {period: pytest.approx(installed, rel=1e-12) for period in _SCALES}
 
 
+def test_every_period_row_carries_the_installed_machines_internal_capital():
+    # A network prices the machine without its process exchangers from
+    # hpr_machine_internal_capital_costs; the largest period's is less than
+    # the installed machine's when its peak volume flow and peak power fall
+    # in different periods (Codex review of #804, review finding 21).
+    args = _inputs(evaluations=6)
+    _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
+
+    result = design_and_operate(
+        f_obj=hp_cascade._compute_cascade_hp_system_obj,
+        x0_ls=None,
+        bnds=bounds,
+        args=args,
+    )
+
+    (machine,) = result.weighted_output.hpr_machine_components
+    # The last four areas are the condenser, air cooler, evaporator and air
+    # heater, which the network prices.
+    internal = installed_capital(
+        dataclasses.replace(machine, exchanger_areas=machine.exchanger_areas[:-4])
+    )
+    assert {
+        period: output.hpr_machine_internal_capital_costs
+        for period, output in result.period_outputs.items()
+    } == {period: (pytest.approx(internal, rel=1e-12),) for period in _SCALES}
+
+
 def test_a_machine_that_costs_the_year_more_than_none_is_no_heat_pump():
     # The base period, 2 % of the year, pays for the machine on its own; the
     # light period cannot run it (HPR_TURNDOWN_DUTY 0.9). The year costs

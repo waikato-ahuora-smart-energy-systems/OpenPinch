@@ -83,6 +83,21 @@ Changed results
   report 92.6 % for the year, where they reported 100 %. Report rows carry
   that limit as ``heat_recovery_limit``. When every period recovers heat
   the value does not change (crude preheat 93.63 %).
+- A shared multiperiod heat pump (vapour compression, or a Carnot machine
+  priced under its capital) is one machine installed for the year, so
+  every period row in ``hpr_details.period_outputs`` now reports that
+  machine's capital, where only the selected period did and the others
+  kept their own designs' (finding 21; answer 5 of 2026-12-17). On the
+  crude preheat train (water, 1x1, heat priced as electricity) the base
+  row's capital is 623,108 $ (378,949 before) and its total annualised
+  cost 596,068 $/y (573,021), the idle turndown row carries the capital
+  too (234,349 $/y), and the rows at their weights add up to the year's
+  604,357 $/y (578,764 before). A network designed with such a machine,
+  and a heat pump retrofit starting from one, record it at the internal
+  capital of the machine installed, each component at its peak, where
+  they took the largest of the periods' own: 383,158 $ against 320,963 $
+  (19.4 % more) for a machine whose peak volume flow and peak power fall
+  in different periods.
 
 Heat pump targets
 ~~~~~~~~~~~~~~~~~
