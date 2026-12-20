@@ -73,6 +73,13 @@ Changed results
   Total Site row where it raised ``RuntimeError``; the year weights the
   running periods only, so a site off half the year reports half its
   running utility.
+- The weighted-average degree of integration is the weighted heat recovery
+  over the weighted zero-dt_min recovery limit of every period, so a period
+  that recovers nothing against a positive limit now counts (finding 9):
+  two equal periods recovering 1,000 kW of 1,000 kW and 0 kW of 80 kW
+  report 92.6 % for the year, where they reported 100 %. Report rows carry
+  that limit as ``heat_recovery_limit``. When every period recovers heat
+  the value does not change (crude preheat 93.63 %).
 
 Heat pump targets
 ~~~~~~~~~~~~~~~~~

@@ -532,7 +532,11 @@ def _weighted_average_target(
     data["total_cost"] = _year_total_cost(targets, weights, data)
     # Ratios over a year are ratios of totals, not averages of ratios.
     data["degree_of_integration"] = _ratio_of_totals(
-        targets, "degree_of_integration", "Qr", weights, basis_is_numerator=True
+        targets,
+        "degree_of_integration",
+        "heat_recovery_limit",
+        weights,
+        basis_is_numerator=False,
     )
     data["ETE"] = _ratio_of_totals(
         targets, "ETE", "exergy_released", weights, basis_is_numerator=False

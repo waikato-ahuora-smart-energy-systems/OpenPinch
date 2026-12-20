@@ -70,6 +70,11 @@ class TargetResults(BaseModel):
     Qh: ReportValue = report_field("Qh", "weighted_mean", representation="quantity")
     Qc: ReportValue = report_field("Qc", "weighted_mean", representation="quantity")
     Qr: ReportValue = report_field("Qr", "weighted_mean", representation="quantity")
+    # The heat recovery possible at zero dt_min: the degree of integration's
+    # denominator, so a year's degree is weighted recovery over weighted limit.
+    heat_recovery_limit: ReportValue | None = report_field(
+        "heat_recovery_limit", "weighted_mean", None, representation="quantity"
+    )
     utility_cost: ReportValue | None = report_field(
         "utility_cost", "weighted_mean", None, representation="quantity"
     )

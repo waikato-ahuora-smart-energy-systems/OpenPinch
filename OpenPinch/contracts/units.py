@@ -70,6 +70,7 @@ OUTPUT_UNIT_RULES: dict[str, OutputUnitRule] = {
     "Qh": OutputUnitRule("kW", "kW", unit_groups=("heat_flow",)),
     "Qc": OutputUnitRule("kW", "kW", unit_groups=("heat_flow",)),
     "Qr": OutputUnitRule("kW", "kW", unit_groups=("heat_flow",)),
+    "heat_recovery_limit": OutputUnitRule("kW", "kW", unit_groups=("heat_flow",)),
     "heat_recovery_dt_min": OutputUnitRule(
         "delta_degC",
         "delta_degC",

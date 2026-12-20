@@ -257,6 +257,35 @@ def test_total_site_targets_a_period_in_which_the_whole_site_is_shut_down():
     )
 
 
+def test_weighted_degree_of_integration_counts_a_period_with_no_recovery():
+    """Year DOI is the weighted recovery over the weighted limit: a period that
+    recovers nothing against an 80 kW limit still counts (review finding 9)."""
+    recovering = _target(period_id="A", qr=1000.0).model_copy(
+        update={
+            "degree_of_integration": Value(100.0, "%"),
+            "heat_recovery_limit": Value(1000.0, "kW"),
+        }
+    )
+    idle = _target(period_id="B", qr=0.0).model_copy(
+        update={
+            "degree_of_integration": Value(0.0, "%"),
+            "heat_recovery_limit": Value(80.0, "kW"),
+        }
+    )
+
+    output = weighted_average_output(
+        [
+            TargetOutput(name="Site", period_id="A", targets=[recovering]),
+            TargetOutput(name="Site", period_id="B", targets=[idle]),
+        ],
+        [1.0, 1.0],
+    )
+
+    assert output.targets[0].degree_of_integration.value == pytest.approx(
+        100.0 * 500.0 / 540.0, rel=1e-12
+    )
+
+
 def test_weighted_average_ete_is_weighted_by_the_exergy_released():
     # ETE is exergy gained over exergy released by the balanced composites,
     # so the seasonal value is sum(w ETE X_released) / sum(w X_released).
