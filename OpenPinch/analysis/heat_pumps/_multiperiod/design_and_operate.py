@@ -22,7 +22,12 @@ from ..common.bundles import (
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
 )
-from ..common.capital import MachineComponents, installed_capital, installed_machine
+from ..common.capital import (
+    MachineComponents,
+    installed_capital,
+    installed_machine,
+    internal_capital,
+)
 from ..common.shared import no_heat_pump_operating_cost
 from ..optimisation_adapter import (
     aggregate_hpr_period_results,
@@ -194,9 +199,13 @@ def design_and_operate(
     if objective >= without:
         # The year costs no less with the machine than without one.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    selected = _with_installed_capital(
-        outputs[str(selected_period_case(args).period_id)], weighted
-    )
+    # One machine is installed for the year, so every period's row carries
+    # its capital (answer 5 of 2026-12-17); each runs its own operation.
+    outputs = {
+        period: _with_installed_capital(output, weighted)
+        for period, output in outputs.items()
+    }
+    selected = outputs[str(selected_period_case(args).period_id)]
     return selected.with_updates(
         obj=objective,
         period_outputs=outputs,
@@ -340,6 +349,12 @@ def _priced_on(
             hpr_machine_components=tuple(machines),
             hpr_machine_capital_costs=tuple(capital),
             hpr_machine_annualized_capital_costs=tuple(annualized),
+            # Without the process and air exchangers, which a network prices:
+            # what a network records the installed machine at (Codex review
+            # of #804).
+            hpr_machine_internal_capital_costs=tuple(
+                internal_capital(machine) for machine in machines
+            ),
             hpr_capital_cost=Value(sum(capital), "$"),
             hpr_annualized_capital_cost=Value(sum(annualized), "$/y"),
             hpr_total_annualized_cost=(

@@ -312,6 +312,9 @@ def test_balanced_curve_predicate_and_area_cost_payload(monkeypatch):
         "area": 120.0,
         "num_units": 3,
         "capital_cost": "capital",
+        # The payload now carries the annualised capital on its own, so a
+        # multiperiod year can take the peak period's (review finding 2).
+        "annualized_capital_cost": Value(250.0, "$/y"),
         # No utilities, so the total is the annualised capital alone.
         "total_cost": Value(250.0, "$/y"),
     }
@@ -688,4 +691,22 @@ def test_area_target_total_cost_adds_annual_utility_cost_to_capital() -> None:
     assert target.utility_cost == pytest.approx(67.5, rel=1e-9)
     assert target.total_cost == pytest.approx(
         target.capital_cost + 67.5 * 1000.0, rel=1e-9
+    )
+
+
+def test_area_target_reports_its_annualised_capital_cost() -> None:
+    """Yee and Grossmann: no discounting over one year, so the annualised
+    capital is the capital, and the total is that plus the utility cost."""
+    problem = PinchProblem(
+        "OpenPinch/tutorials/sample_cases/Four-stream-Yee-and-Grossmann-1990-1.json",
+        project_name="x",
+    )
+
+    target = problem.target.heat_exchanger_area_and_cost()
+
+    assert target.annualized_capital_cost == pytest.approx(
+        target.capital_cost, rel=1e-9
+    )
+    assert target.total_cost == pytest.approx(
+        target.annualized_capital_cost + 67.5 * 1000.0, rel=1e-9
     )

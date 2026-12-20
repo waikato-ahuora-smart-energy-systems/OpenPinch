@@ -260,3 +260,21 @@ def installed_machine(periods: Sequence[MachineComponents]) -> MachineComponents
 def installed_capital(machine: MachineComponents) -> float:
     """Return a machine's installed capital at the Annex 68 cost level."""
     return COST_LEVEL * TOTAL_CAPITAL_PER_PEC * _purchased_equipment_cost(machine)
+
+
+# A machine's last exchanger areas are its condenser, air cooler, evaporator
+# and air heater (``machine_capital.machine_components``, and the Carnot
+# machine's ``process_side_areas``).
+_PROCESS_EXCHANGERS = 4
+
+
+def internal_capital(machine: MachineComponents) -> float:
+    """Return a machine's installed capital without its process and air
+    exchangers, which a network prices: its compressors, motors and
+    internal exchangers (cascade exchangers, IHXs)."""
+    return installed_capital(
+        MachineComponents(
+            compressors=machine.compressors,
+            exchanger_areas=machine.exchanger_areas[:-_PROCESS_EXCHANGERS],
+        )
+    )
