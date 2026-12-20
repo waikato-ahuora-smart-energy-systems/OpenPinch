@@ -39,7 +39,10 @@ def test_a_shared_multiperiod_search_stopped_by_its_budget_says_so():
             load_fraction=0.25,
             options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
             maximum_restarts=0,
-            maximum_evaluations=3,
+            # 3 until review row R1.1: a Carnot heat pump now has two warm
+            # starts, and at 3 to 6 evaluations no period designs; at 8 the
+            # search still stops at its budget.
+            maximum_evaluations=8,
         )
 
     assert target.hpr_details.search_budget_exhausted is True

@@ -789,11 +789,16 @@ def run_hpr_candidate_search(
     revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
     final_polish: bool = False,
+    keep_start_order: bool = False,
 ) -> tuple[OptimisationCandidate, ...]:
     """Return ranked backend and warm-start candidates for an HPR objective.
 
     ``final_polish`` descends a simulated (not Carnot) search's best point
     with Nelder-Mead after its restarts; every point tried is ranked.
+
+    The runs take the warm starts best first, or in the order given with
+    ``keep_start_order`` (an installed machine's operation, whose starts
+    are ordered).
 
     ``revive(point, args, objective)``, for a Carnot search, gives a point to
     descend again from after the final sweep, several points (the best is
@@ -863,12 +868,13 @@ def run_hpr_candidate_search(
         # The runs take the warm starts best first: a one-run search runs
         # from one only (basic_pinch's Carnot heat pump fell onto the machine
         # off from the first it was given, review finding 1).
-        starts = [
-            candidate.point
-            for candidate in sorted(
-                warm_start_candidates, key=lambda candidate: candidate.objective
-            )
-        ]
+        if not keep_start_order:
+            starts = [
+                candidate.point
+                for candidate in sorted(
+                    warm_start_candidates, key=lambda candidate: candidate.objective
+                )
+            ]
         cached_scalar.run_count = run_count
         for run in range(run_count):
             cached_scalar.runs_done = run
