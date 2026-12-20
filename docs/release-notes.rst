@@ -56,6 +56,23 @@ Changed results
   returns rates at 5, 8 and 10 % too. A one-step retrofit of that case drops
   no candidate (four of 31 before) and finds a better first step: 1,281,347
   $/y net annual benefit where it found 1,117,782.
+- The weighted-average row's Total Cost is the installed (peak period's)
+  annualised capital plus the period-weighted annual utility cost, where it
+  was the dearest period's total, so its capital and utility cost did not
+  add up to it (finding 2 of the 2026-12-16 review). The area target rows
+  report the annualised capital on its own as ``annualized_capital_cost``.
+  On the packaged multiperiod cases: crude preheat 395,002 $/y (564,390
+  before), dairy chilling 1,446,144 $/y (1,879,487) and zonal site
+  64,341 $/y (71,327).
+- A zone with no heat in one period (a shutdown or a seasonal unit) is a
+  zero row in that period's share of the weighted average, so
+  ``summary_frame``, ``report``, ``metrics`` and ``export_excel`` with the
+  weighted average no longer raise "Period outputs must contain identical
+  target rows" (finding 8). With the whole site off in a period,
+  ``all_periods.total_site_heat_integration()`` returns that period with no
+  Total Site row where it raised ``RuntimeError``; the year weights the
+  running periods only, so a site off half the year reports half its
+  running utility.
 
 Heat pump targets
 ~~~~~~~~~~~~~~~~~

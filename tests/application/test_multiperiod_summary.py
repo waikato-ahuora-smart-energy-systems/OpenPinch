@@ -165,6 +165,98 @@ def test_weighted_total_cost_is_peak_capital_plus_weighted_utility_cost():
     assert target.annualized_capital_cost.value == pytest.approx(60.0, rel=1e-12)
 
 
+def test_weighted_total_cost_refuses_a_period_without_its_annualised_capital():
+    base = _target(period_id="base", qh=10.0)
+    peak = _target(period_id="peak", qh=30.0).model_copy(
+        update={"annualized_capital_cost": None}
+    )
+
+    with pytest.raises(ValueError, match="annualized_capital_cost"):
+        weighted_average_output(
+            [
+                TargetOutput(name="Site", period_id="base", targets=[base]),
+                TargetOutput(name="Site", period_id="peak", targets=[peak]),
+            ],
+            [1.0, 3.0],
+        )
+
+
+def test_a_zone_shut_down_in_a_period_counts_as_a_zero_row():
+    """A zone with no heat in one period has no row that period; the year
+    counts it as zero there (review 2026-12-16 finding 8)."""
+    running = TargetOutput(
+        name="Site",
+        period_id="run",
+        targets=[
+            _target(scope="Site", period_id="run", qh=20.0),
+            _target(scope="Site/B", period_id="run", qh=10.0),
+        ],
+    )
+    shut = TargetOutput(
+        name="Site",
+        period_id="shut",
+        targets=[_target(scope="Site", period_id="shut", qh=20.0)],
+    )
+
+    output = weighted_average_output([running, shut], [1.0, 3.0])
+    zone_b = next(target for target in output.targets if target.scope == "Site/B")
+
+    assert zone_b.Qh.value == pytest.approx(2.5, rel=1e-12)
+    assert zone_b.utility_cost.value == pytest.approx(5.0, rel=1e-12)
+    # The equipment is still installed: 40 $/y capital plus 0.25 x 60 $/y.
+    assert zone_b.total_cost.value == pytest.approx(55.0, rel=1e-12)
+    assert {u.name: u.heat_flow.value for u in zone_b.hot_utilities} == {
+        "Steam": pytest.approx(2.5, rel=1e-12)
+    }
+
+
+def test_total_site_targets_a_period_in_which_the_whole_site_is_shut_down():
+    """Every stream at 0 kW in one period: that period has no Total Site row,
+    and the year weights the running period alone (review finding 8)."""
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": zone,
+                    "name": name,
+                    "t_supply": supply,
+                    "t_target": target,
+                    "heat_flow": {"values": [flow, 0.0], "unit": "kW"},
+                }
+                for zone, name, supply, target, flow in (
+                    ("A", "H1", 150.0, 50.0, 1000.0),
+                    ("A", "C1", 40.0, 140.0, 800.0),
+                    ("B", "H2", 200.0, 100.0, 500.0),
+                    ("B", "C2", 60.0, 180.0, 900.0),
+                )
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 250.0, "t_target": 249.0},
+                {"name": "CU", "type": "Cold", "t_supply": 10.0, "t_target": 20.0},
+            ],
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["on", "off"],
+                "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+            },
+        },
+        project_name="Site",
+    )
+
+    outputs = problem.target.all_periods.total_site_heat_integration()
+    weighted = aggregation.summary_results(problem, periods="weighted_average")
+
+    def site_utility(output):
+        return next(
+            target
+            for target in output.targets
+            if target.scope == "Site" and target.integration_type == "Utility"
+        )
+
+    assert site_utility(weighted).Qh.value == pytest.approx(
+        0.5 * site_utility(outputs["on"]).Qh.value, rel=1e-12
+    )
+
+
 def test_weighted_average_ete_is_weighted_by_the_exergy_released():
     # ETE is exergy gained over exergy released by the balanced composites,
     # so the seasonal value is sum(w ETE X_released) / sum(w X_released).

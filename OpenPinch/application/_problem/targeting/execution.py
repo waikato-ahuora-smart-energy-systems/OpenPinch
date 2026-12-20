@@ -235,6 +235,9 @@ def execute_targeting(
             TargetType.DR.value,
             TargetType.IR.value,
             TargetType.DORC.value,
+            # A site with no heat in the period (a shutdown) has no Total
+            # Site target; reports count that period as zero.
+            TargetType.II.value,
         }:
             # A zero selected/available service produces no HPR or ORC target.
             return None

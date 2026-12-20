@@ -348,6 +348,90 @@ def _zero_load_hpr_row(base: TargetResults, template: TargetResults) -> TargetRe
     return type(template).model_validate(data)
 
 
+def _fill_shutdown_rows(outputs: Sequence[TargetOutput]) -> list[TargetOutput]:
+    """Add a zero row for each target row a period lacks.
+
+    A zone with no heat in a period (a shutdown or a seasonal unit) produces
+    no Total Site row, and a site with no heat none at all. That period
+    counts as running nothing: its row is a copy of another period's row
+    with every duty, cost and capital zero.
+    """
+    templates: dict[tuple, TargetResults] = {}
+    for output in outputs:
+        for target in output.targets:
+            templates.setdefault(_target_key(target), target)
+    filled = []
+    for output in outputs:
+        present = {_target_key(target) for target in output.targets}
+        missing = [
+            template for key, template in templates.items() if key not in present
+        ]
+        if missing:
+            period_idx = next((target.period_idx for target in output.targets), None)
+            output = output.model_copy(
+                update={
+                    "targets": [
+                        *output.targets,
+                        *(
+                            _shutdown_row(template, output.period_id, period_idx)
+                            for template in missing
+                        ),
+                    ]
+                }
+            )
+        filled.append(output)
+    return filled
+
+
+def _shutdown_row(
+    template: TargetResults, period_id: str | None, period_idx: int | None
+) -> TargetResults:
+    data: dict[str, Any] = {}
+    for field, spec in metric_specifications(type(template)).items():
+        value = getattr(template, field, None)
+        if field == "period_id":
+            data[field] = period_id
+        elif field == "period_idx":
+            data[field] = period_idx
+        elif spec.aggregation is AggregationPolicy.CONSENSUS or isinstance(value, str):
+            data[field] = value
+        elif field in ("hot_utilities", "cold_utilities"):
+            data[field] = [
+                HeatUtility(
+                    name=utility.name,
+                    heat_flow=Value(0.0, utility.heat_flow.to_dict()["unit"]),
+                )
+                for utility in value or []
+            ]
+        elif field == "pinch_temp":
+            data[field] = PinchTemp(cold_temp=None, hot_temp=None)
+        elif field in _HPR_ZERO_NONE_FIELDS or field in _RATIO_FIELDS:
+            data[field] = None
+        elif isinstance(value, Value):
+            data[field] = Value(0.0, value.to_dict()["unit"])
+        elif isinstance(value, tuple) and all(_is_number(item) for item in value):
+            data[field] = tuple(0.0 for _ in value)
+        elif _is_number(value):
+            data[field] = 0.0
+        elif isinstance(value, list):
+            data[field] = []
+        else:
+            data[field] = None
+    return type(template).model_validate(data)
+
+
+# A period that runs nothing has no ratio of its own; the year's ratio is
+# a ratio of totals, to which it adds nothing.
+_RATIO_FIELDS = frozenset(
+    {
+        "degree_of_integration",
+        "ETE",
+        "turbine_efficiency_target",
+        "orc_thermal_efficiency",
+    }
+)
+
+
 def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -357,7 +441,7 @@ def _aligned_target_groups(
 ) -> list[list[TargetResults]]:
     if not outputs:
         raise ValueError("At least one period output is required.")
-    outputs = _fill_zero_load_hpr_rows(outputs)
+    outputs = _fill_shutdown_rows(_fill_zero_load_hpr_rows(outputs))
 
     first_targets = list(outputs[0].targets)
     first_keys = [_target_key(target) for target in first_targets]
