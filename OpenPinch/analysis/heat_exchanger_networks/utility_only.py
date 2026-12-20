@@ -376,7 +376,14 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
     load_by_period = []
     for n in range(len(period_ids)):
         pieces = [_pieces(key, stream, n) for key, stream, _ in streams]
-        levels = _level_duties(side, pieces, utilities, n)
+        levels = _level_duties(
+            side,
+            pieces,
+            utilities,
+            n,
+            # In the case's own order, as its targets (Codex review of #818).
+            by_price=zone.config.direct.utility_order == "price",
+        )
         bands = _bands(side, pieces, utilities, levels, n)
         load_by_period.append(sum(levels))
         utility_cost_by_period.append(
@@ -529,8 +536,11 @@ def _composite(
     return temperatures, heat
 
 
-def _level_duties(side: _Side, pieces, utilities, n: int) -> list[float]:
-    """Each utility's duty in period ``n``, as targeting assigns it."""
+def _level_duties(
+    side: _Side, pieces, utilities, n: int, *, by_price: bool = True
+) -> list[float]:
+    """Each utility's duty in period ``n``, as targeting assigns it, in the
+    case's order (``by_price``, else by temperature)."""
     levels = [
         _value(getattr(utility, name), "K", period_idx=n)
         for _, utility, _ in utilities
@@ -549,6 +559,7 @@ def _level_duties(side: _Side, pieces, utilities, n: int) -> list[float]:
             is_hot_ut=side.heating,
             is_real_temperatures=False,
             idx=n,
+            by_price=by_price,
         )
     )
 

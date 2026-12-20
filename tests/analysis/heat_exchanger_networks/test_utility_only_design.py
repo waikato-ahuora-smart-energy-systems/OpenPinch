@@ -148,6 +148,35 @@ def test_a_hot_only_problem_is_cooled_at_the_targeted_levels():
     _assert_same_duties(_design_duties(network), expected)
 
 
+def test_a_one_sided_network_takes_its_levels_in_the_cases_order():
+    # Codex review of #818: the one-sided design assigned its levels by
+    # price whatever DIRECT_UTILITY_ORDER said, so with hot water dearer
+    # than steam a case targeted by temperature was designed off its
+    # targets.
+    utilities = [
+        _utility("MPS", "Both", 180.0, 179.9, 30.0),
+        _utility("LPS", "Both", 140.0, 139.9, 20.0),
+        _utility("HW", "Both", 90.0, 70.0, 60.0),
+        _utility("CW", "Cold", 20.0, 25.0, 5.0),
+    ]
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("C1", 40.0, 150.0, 110.0),
+                _stream("C2", 60.0, 120.0, 120.0),
+            ],
+            "utilities": utilities,
+            "options": {"DIRECT_UTILITY_ORDER": "temperature"},
+        }
+    )
+    expected = _targets(problem)
+
+    network = problem.design.heat_exchanger_network(width=0, depth=0).selected_network
+
+    assert "HW" in expected
+    _assert_same_duties(_design_duties(network), expected)
+
+
 def test_a_stream_spanning_levels_has_heaters_in_series_coldest_first():
     network = (
         _cold_only().design.heat_exchanger_network(width=0, depth=0).selected_network
