@@ -546,6 +546,40 @@ def _net_assisted_utilities(
     to what each carries more, so the levels serve the net. Returns the hot
     and cold targets the duties now meet.
     """
+    hot_duties, cold_duties, hot_target, cold_target = net_assisted_duties(
+        T_vals,
+        net_profile,
+        hot_utilities,
+        cold_utilities,
+        tuple(
+            float(StreamCollection._value_at_idx(u.heat_flow, idx))
+            for u in hot_utilities
+        ),
+        tuple(
+            float(StreamCollection._value_at_idx(u.heat_flow, idx))
+            for u in cold_utilities
+        ),
+        idx=idx,
+        by_price=by_price,
+    )
+    _apply_utility_duties(hot_utilities, hot_duties, idx=idx)
+    _apply_utility_duties(cold_utilities, cold_duties, idx=idx)
+    return hot_target, cold_target
+
+
+def net_assisted_duties(
+    T_vals: np.ndarray,
+    net_profile: np.ndarray,
+    hot_utilities: StreamCollection,
+    cold_utilities: StreamCollection,
+    hot_duties: tuple[float, ...],
+    cold_duties: tuple[float, ...],
+    *,
+    idx: int | None,
+    by_price: bool = True,
+) -> tuple[tuple[float, ...], tuple[float, ...], float, float]:
+    """``hot_duties`` and ``cold_duties`` netted as ``_net_assisted_utilities``
+    nets them, without touching the streams, and the targets they meet."""
     table = ProblemTable({ProblemTableLabel.T: T_vals})
     table[ProblemTableLabel.H_NET] = net_profile
     profiles = get_seperated_gcc_heat_load_profiles(T_col=T_vals, H_net=net_profile)
@@ -564,24 +598,21 @@ def _net_assisted_utilities(
     )
     hot_target = abs(float(plain_cold[0]))
     cold_target = abs(float(plain_hot[-1]))
-    for utilities, plain, target in (
-        (hot_utilities, plain_hot_duties, hot_target),
-        (cold_utilities, plain_cold_duties, cold_target),
-    ):
-        duties = [
-            float(StreamCollection._value_at_idx(u.heat_flow, idx)) for u in utilities
-        ]
+
+    def netted(duties, plain, target):
         excess = sum(duties) - target
         more = [max(duty - base, 0.0) for duty, base in zip(duties, plain, strict=True)]
         if excess <= tol or sum(more) <= tol:
-            continue
+            return tuple(duties)
         share = min(excess / sum(more), 1.0)
-        _apply_utility_duties(
-            utilities,
-            tuple(duty - share * extra for duty, extra in zip(duties, more)),
-            idx=idx,
-        )
-    return hot_target, cold_target
+        return tuple(duty - share * extra for duty, extra in zip(duties, more))
+
+    return (
+        netted(hot_duties, plain_hot_duties, hot_target),
+        netted(cold_duties, plain_cold_duties, cold_target),
+        hot_target,
+        cold_target,
+    )
 
 
 def _price_at(utility, idx: int | None) -> float:

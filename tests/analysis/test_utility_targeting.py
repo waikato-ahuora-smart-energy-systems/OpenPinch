@@ -737,6 +737,35 @@ def test_assisted_heat_transfer_charges_only_the_net_utility():
     assert cold == pytest.approx(float(target.cold_utility_target), abs=1e-3)
 
 
+def test_a_cached_profile_nets_assisted_heat_transfer_as_targeting_does():
+    # Codex review of #818: Total Site placement replays candidates on a
+    # cached load profile, which returned the gross assisted duties (1,110
+    # kW of HU on basic_pinch) where targeting nets them to 750.
+    from OpenPinch.analysis.targeting.direct import (
+        _target_prepared_utility_load_profile_duties,
+        prepare_direct_integration_profile,
+        prepare_utility_load_profile,
+    )
+
+    with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as f:
+        data = json.load(f)
+    data["options"] = {"DIRECT_ASSISTED_HT_ENABLED": True}
+    problem = PinchProblem(data, project_name="cached")
+    zone = problem.master_zone
+    prepared = prepare_utility_load_profile(
+        zone, prepare_direct_integration_profile(zone)
+    )
+
+    hot, _cold = _target_prepared_utility_load_profile_duties(
+        prepared,
+        hot_utilities=zone.hot_utilities,
+        cold_utilities=zone.cold_utilities,
+        period_idx=None,
+    )
+
+    assert sum(hot) == pytest.approx(750.0, abs=1e-3)
+
+
 @pytest.mark.parametrize(
     "case", ["zonal_site.json", "basic_pinch.json", "pulp_mill.json"]
 )
