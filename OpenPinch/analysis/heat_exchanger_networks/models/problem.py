@@ -283,7 +283,10 @@ class InternalHeatExchangerNetworkProblem:
             sliced = with_utility_slices(self.solver_arrays, like=parent_arrays)
         elif (
             (self.framework == "PDM" or self.site_processes is not None)
-            and self.hold_utility_levels
+            # Utilities in series, held at their targets or priced (finding
+            # 13 of the 2026-12-16 review): a sliding utility serves two
+            # streams in series only through its slices.
+            and (self.hold_utility_levels or self.staged_utilities)
             and self.utility_slicing
         ):
             sliced = with_utility_slices(self.solver_arrays)

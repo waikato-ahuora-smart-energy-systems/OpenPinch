@@ -107,10 +107,12 @@ def test_direct_case_keeps_the_nearest_original_utility_properties():
         isothermal=2, sensible=2, zone="Almond", period_ids=("0",), options=_OPTIONS
     )
 
-    (period,) = placed.utility_placement_result.best.period_results
+    # The candidate's levels where they are placed (shifted). The period's
+    # levels are reported where the case installs them since finding 6 of
+    # the 2026-12-16 review, so the placed ones are the candidate's.
+    best = placed.utility_placement_result.best
     levels = {
-        level.template_key.name: level
-        for level in period.hot_levels + period.cold_levels
+        level.template_key.name: level for level in best.hot_levels + best.cold_levels
     }
     for utility in placed.to_problem_json()["utilities"]:
         level = levels[utility["name"]]

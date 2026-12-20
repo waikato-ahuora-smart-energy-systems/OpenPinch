@@ -50,3 +50,12 @@ def test_positive_fields_report_an_exclusive_minimum():
         assert field.numeric_min_exclusive is True, name
 
     assert _field("THERMAL_DT_CONT").numeric_min_exclusive is False
+
+
+def test_the_vertical_gcc_option_says_it_sets_the_utility_targets():
+    # The user's answer A of 2026-12-17 (finding 10): vertical heat transfer
+    # is a targeting choice. On pulp_mill it moves LPS and HTHW to nothing
+    # and CW takes all the cooling, so the option is more than a curve.
+    description = _field("DIRECT_VERTICAL_GCC_ENABLED").description
+
+    assert "utility targets" in description

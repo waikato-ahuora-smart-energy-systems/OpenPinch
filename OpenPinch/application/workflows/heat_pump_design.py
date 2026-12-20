@@ -26,7 +26,13 @@ from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
 from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...analysis.targeting.utilities import accounted_emission_factor
-from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
+from ...contracts.hpr import (
+    HPRFailureSummary,
+    HprLevels,
+    HprLoad,
+    HPRSearchBudget,
+    HPRTargetingError,
+)
 from ...domain.value import Value
 from .case_derivation import (
     _case_with_heat_pump_streams,
@@ -366,6 +372,26 @@ def heat_pump_design_case(
         search=search,
         options=options,
     )
+    if target is None:
+        # The target found no load: the zone needs none of the duty the
+        # machine would serve, so there is no machine to design around.
+        heating = duty == "heat_pump"
+        where = "the site's utility system" if placement == "utility" else "the process"
+        raise HPRTargetingError(
+            f"No {'heat pump' if heating else 'refrigerator'} target: "
+            f"{where} needs no {'hot' if heating else 'cold'} utility "
+            "in the period targeted, so the machine has nothing to serve.",
+            # Nothing was searched: no load, so no candidate to evaluate.
+            diagnostics=HPRFailureSummary(
+                simulation_backend="coolprop",
+                cycle=str(cycle),
+                evaluated_count=0,
+                category_counts={},
+                budget=HPRSearchBudget(),
+                warm_start_evaluated=False,
+                warm_start_viable=False,
+            ),
+        )
     record = heat_pump_record(
         target,
         machine=machine,

@@ -46,6 +46,7 @@ from ...analysis.utility_placement.replay import (
     placement_utility_collections,
 )
 from ...analysis.utility_placement.service import optimise_utility_placement
+from ...analysis.utility_placement.thermodynamics import stream_entropy_change
 from ...analysis.utility_placement.units import (
     INTERNAL_TEMPERATURE,
     INTERNAL_TEMPERATURE_DIFFERENCE,
@@ -1258,6 +1259,11 @@ def run_problem_utility_placement(
     from .._problem.targeting.provenance import make_provenance
 
     retarget_comparison = _finalize_placement_case(optimized_case, result)
+    if result.request.base_target is UtilityPlacementBaseTarget.DIRECT:
+        # The levels are placed at shifted temperatures and installed their
+        # source's dt_cont further out: the result reports what the case
+        # holds (finding 6 of the 2026-12-16 review).
+        result = _installed_result(result, optimized_case)
     selected = problem._resolve_target_zone(zone)
     optimized_case._utility_placement_result = result.model_copy(
         update={
@@ -1272,6 +1278,86 @@ def run_problem_utility_placement(
         }
     )
     return optimized_case
+
+
+def _installed_result(result, case):
+    """``result`` with each level of its best candidate at the temperatures
+    ``case`` installs it at, found by side and name."""
+    installed = {}
+    for utility in case.to_problem_json()["utilities"]:
+        sides = (
+            ("Hot", "Cold")
+            if utility["type"] == StreamType.Both.value
+            else (utility["type"],)
+        )
+        temperatures = tuple(
+            _level_temperature(QuantityValue.model_validate(utility[key]))
+            for key in ("t_supply", "t_target")
+        )
+        for side in sides:
+            installed[(side, utility["name"])] = temperatures
+
+    def moved(level, side):
+        found = installed.get((side, level.template_key.name))
+        if found is None:
+            return level
+        supply, target = found
+        return level.model_copy(
+            update={
+                "supply_temperature": QuantityValue(
+                    value=supply, unit=INTERNAL_TEMPERATURE
+                ),
+                "target_temperature": QuantityValue(
+                    value=target, unit=INTERNAL_TEMPERATURE
+                ),
+            }
+        )
+
+    def installed_period(period):
+        hot = tuple(moved(level, "Hot") for level in period.hot_levels)
+        cold = tuple(moved(level, "Cold") for level in period.cold_levels)
+        update = {"hot_levels": hot, "cold_levels": cold}
+        if period.thermodynamic is not None:
+            update["thermodynamic"] = _installed_thermodynamic(
+                period.thermodynamic, (*hot, *cold)
+            )
+        return period.model_copy(update=update)
+
+    periods = tuple(installed_period(period) for period in result.best.period_results)
+    best = result.best.model_copy(update={"period_results": periods})
+    return result.model_copy(update={"best": best})
+
+
+def _installed_thermodynamic(thermodynamic, levels):
+    """``thermodynamic`` with the utilities' entropy change at ``levels``'
+    (installed) temperatures, and the generation and exergy destruction
+    that follow; the process entropy is the streams' own and stays."""
+    utility_entropy = math.fsum(
+        stream_entropy_change(
+            float(level.allocated_duty.value),
+            _level_temperature(level.supply_temperature) + C_to_K,
+            _level_temperature(level.target_temperature) + C_to_K,
+        )
+        for level in levels
+        if level.allocated_duty.value > 0.0
+    )
+    generation = thermodynamic.process_entropy.value + utility_entropy
+    ambient = thermodynamic.ambient_temperature.value
+    return thermodynamic.model_copy(
+        update={
+            "utility_entropy": thermodynamic.utility_entropy.model_copy(
+                update={"value": utility_entropy}
+            ),
+            "total_entropy_generation": (
+                thermodynamic.total_entropy_generation.model_copy(
+                    update={"value": generation}
+                )
+            ),
+            "exergy_destruction": thermodynamic.exergy_destruction.model_copy(
+                update={"value": ambient * generation}
+            ),
+        }
+    )
 
 
 def _utility_sources(problem, selected_zone, raw_utilities, period_idx=None):

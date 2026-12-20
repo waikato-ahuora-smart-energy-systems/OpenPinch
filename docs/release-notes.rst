@@ -7,6 +7,38 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A pinch design that places utility by price (``HENS_UTILITY_PLACEMENT``
+  ``"price"``, the default for one process) now takes a sliding utility
+  through slices in series, as placement by temperature did, so one hot
+  water flow can serve two streams in turn (finding 13 of the 2026-12-16
+  review). On the review's case (hot water 90 to 50 degC at 10 $/MWh,
+  steam at 40) the default design costs 56,731 $/y, where it cost 86,858
+  $/y with steam on one stream; placement by temperature gives 56,587 $/y
+  with the same utility.
+- Process-scope utility placement reports each period's levels where the
+  returned case installs them, its source utility's ``dt_cont`` outside
+  the shifted temperature it was placed at (finding 6 of the 2026-12-16
+  review): on the guide's chocolate factory Almond example ``hot_iso_1``
+  is reported at 175.04 degC where it was 173.04, and ``cold_iso_4`` at
+  19.96 where it was 21.96. Each period's utility entropy, entropy
+  generation and exergy destruction are those of the installed levels:
+  0.049849 kW/K and 14.364 kW there, where 0.047881 kW/K and 13.797 kW
+  were reported (4.1 % low). The candidate's own levels keep the placed
+  temperatures, and the search still ranks candidates on the placed
+  levels.
+- A utility's ``maximum_heat_flow`` is a site-wide limit (finding 5 and
+  Low G-UTIL-7 of the 2026-12-16 review). The Total Site target pools each
+  process's utility use and generation first and applies the cap after its
+  cascade, where each process's Direct target had capped its own use
+  before it: on a two-process site where one process raises 85 kW of LPS
+  and the other needs 115 kW at LPS temperature, with LPS imports capped at
+  10 kW, the site's hot utility target is 30 kW (10 of LPS, 20 of HPS)
+  where it was 105 kW of HPS. The Subzone Aggregate holds the cap too: two
+  processes each drawing 100 kW of a 100 kW LPS cap report 100 kW of LPS
+  and pass the rest to MPS, where they reported 200 kW. Each zone's own
+  Direct target still holds the cap as if alone, and a warning names each
+  utility the zones together use beyond its cap. No packaged sample case
+  changes.
 - ``compare_results`` now reports a design's ``utility_emissions`` for its
   selected network, as its costs are; 0.12.0 used the first-ranked
   network's.
@@ -251,6 +283,30 @@ Inputs, turbines and the dashboard
   (``problem.target.all_periods.<method>()``), where it raised "No target
   analysis is available". The sidebar chooses the period, and each
   period's targets, utilities, graphs and problem tables are shown.
+
+Total Site, utilities and placement
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A heat pump design whose target finds no load is refused with a message
+  saying the site or process needs no hot (or, for a refrigerator, cold)
+  utility, where it raised ``AttributeError: 'NoneType' object has no
+  attribute 'hpr_work'``. A site design with ``heat_pump=`` on the
+  multiperiod zonal site, which imports no heat in any period, now warns
+  that no heat pump network was made and returns the networks without one.
+- ``levels="placed"`` in a site design takes stream temperatures given as
+  plain numbers, as the first-solve guide writes them, where the level moves
+  after the sweep raised ``TypeError``.
+- ``total_site_heat_exchanger_network`` designs every zone directly under
+  the site as a process, as the Total Site target takes them, so a Unit
+  Operation there is no longer left out with its streams (finding 29 of the
+  2026-12-16 review). A site within the site is refused with a message
+  naming it, where it was dropped too.
+- ``DIRECT_VERTICAL_GCC_ENABLED``'s option text, the configuration
+  reference and the graphing guide now say that it sets the utility
+  targets (which levels supply and take heat), not only a curve (finding 10
+  of the 2026-12-16 review). The split is kept as it is: on ``pulp_mill``
+  LPS falls from 4,381 kW to 0, HTHW raising from 32,269 kW to 0, and cooling
+  water takes all 58,414 kW.
 
 For contributors
 ~~~~~~~~~~~~~~~~

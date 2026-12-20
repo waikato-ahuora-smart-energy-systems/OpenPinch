@@ -52,6 +52,16 @@ Use this order:
 4. inspect Total Site profiles only after confirming the workflow is multizone
 5. inspect exergetic graphs only after running exergy post-processing
 
+Two Direct Integration options change the utility targets, not only a
+curve. ``DIRECT_VERTICAL_GCC_ENABLED`` targets utilities on the grand
+composite curve of vertical heat transfer between the composite curves, so
+it can move duty between levels: on ``pulp_mill.json`` LPS heating falls
+from 4,381 kW to 0 and HTHW raising from 32,269 kW to 0, and cooling water
+takes all 58,414 kW of cooling. The total hot and cold utility targets do
+not change. ``DIRECT_ASSISTED_HT_ENABLED`` likewise targets utilities on the
+assisted-integration curve. Compare the utility rows with the option on and
+off before reading the curves.
+
 After exergy enrichment:
 
 .. code-block:: python

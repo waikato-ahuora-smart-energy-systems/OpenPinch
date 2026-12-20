@@ -174,8 +174,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "DIRECT_VERTICAL_GCC_ENABLED": FieldText(
         "Vertical heat transfer GCC", None,
         (
-            "Also build the grand composite curve assuming vertical heat transfer "
-            "between the composite curves."
+            "Target utilities on the grand composite curve of vertical heat "
+            "transfer between the composite curves: it sets the utility targets, "
+            "which levels supply and take heat, not only a curve."
         ),
     ),
     "DIRECT_ASSISTED_HT_ENABLED": FieldText(
