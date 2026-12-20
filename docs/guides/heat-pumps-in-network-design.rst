@@ -482,7 +482,11 @@ Every level moves within the pass's whole range
 (``HENS_HEAT_PUMP_TEMPERATURE_RANGE``), as a machine of one level does.
 A pass whose fixed-stream network is kept doubles the ranges back, never
 past their settings; a dearer one halves them, so the loop narrows only
-while it fails.
+while it fails. A pass dearer than the best by less than 1 % is within
+the scatter of the check itself (two checks of nearly the same point
+differ by about that much on the crude preheat train), so the loop goes
+on from it at the same ranges, still returning the cheapest network it
+checked.
 
 On a heating profile with two kinks, 200 kW from 100 to 130 degC and
 100 kW from 170 to 180 degC, a 2x1 machine with condensers at 160 and

@@ -43,6 +43,9 @@ class HeatPumpBlock:
     # HPR_MIN_STAGE_LIFT, or than it lifts now if less; () adds no
     # constraint.
     stage_slack: tuple[float, ...] = ()
+    # Each period's stages, (upper, lower, slack) by place in that chain,
+    # in place of stage_slack when given (W12b); () adds none.
+    period_stages: tuple[tuple[tuple[int, int, float], ...], ...] = ()
 
 
 def annual_cost(owner):
@@ -196,19 +199,26 @@ def _hold_stage_lifts(owner, block: HeatPumpBlock, condensers, evaporators) -> N
             _free.shift(owner, side, n, index) if _free.shifts(owner, *level) else 0.0
         )
 
+    # Each period's stages by place in the chain: its own when the block
+    # names them (W12b), else every neighbouring pair with stage_slack.
+    by_period = (
+        block.period_stages
+        or [[(k, k + 1, slack) for k, slack in enumerate(block.stage_slack)]]
+        * owner.N_periods
+    )
     stages = [
-        (upper, lower, slack)
-        for (upper, lower), slack in zip(
-            zip(chain, chain[1:]), block.stage_slack, strict=False
-        )
-        if _free.shifts(owner, *upper) or _free.shifts(owner, *lower)
+        (chain[upper], chain[lower], slack, n)
+        for n, period in enumerate(by_period)
+        for upper, lower, slack in period
+        # A stage past the chain's end has no levels to hold.
+        if lower < len(chain)
+        and (_free.shifts(owner, *chain[upper]) or _free.shifts(owner, *chain[lower]))
     ]
     if stages:
         owner.m.Equations(
             [
                 moved(upper, n) - moved(lower, n) >= -slack
-                for upper, lower, slack in stages
-                for n in range(owner.N_periods)
+                for upper, lower, slack, n in stages
             ]
         )
 

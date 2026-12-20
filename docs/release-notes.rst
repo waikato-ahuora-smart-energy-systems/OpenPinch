@@ -88,8 +88,14 @@ Changed results
   local model gives it. Neighbouring levels stay at least
   ``HPR_MIN_STAGE_LIFT`` apart (or as far apart as they start, if less),
   which also keeps them in order; a level with no duty has no stream and
-  follows its nearest level on its side. The loop settles only when every
-  level and every condenser duty is within its tolerance. So every default
+  follows its nearest level on its side. A machine shared over periods
+  names its streams by the levels running in each period, so one stream
+  may carry a different level in each (on the crude preheat train it
+  does): each stream takes, in each period, the model, the minimum lift,
+  the move and the duty of the level it carries there, and the minimum
+  lift holds between the levels running in each period. The loop settles
+  only when every level and every condenser duty is within its
+  tolerance. So every default
   Carnot heat pump design now moves its machine. Vapour compression and
   VC+MVR machines are still freed with one condenser and one evaporator
   only.
@@ -97,6 +103,13 @@ Changed results
   ranges back up to their settings, where one dearer pass halved them for
   good. On basic_pinch at dt_cont multiplier 1.5 the loop had run out of
   passes still shrinking the machine, 1.35 % dearer than it ends now.
+- A free heat pump pass dearer than the best by less than 1 % no longer
+  halves the loop's ranges: the loop goes on from it at the same ranges,
+  still returning the cheapest network it checked. Two checks of nearly
+  the same point differ by about 1 % on the crude preheat train, where a
+  pass 204 $/y dearer had halved the ranges for good and left a machine
+  at 195 kW that now shrinks to 43 kW (best network with a heat pump at
+  dt_cont multiplier 1.5: 364,271 to 362,142 $/y).
 - A rating or retrofit on a segmented stream no longer reports a solver
   failure as infeasibility when a utility exchanger on it runs at zero
   duty, which more area makes likely (finding 28 of the 2026-12-16

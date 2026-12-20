@@ -102,6 +102,59 @@ def test_a_worsening_step_halves_the_range_and_keeps_the_old_point():
     assert outcome.network == "today"
 
 
+def test_a_step_dearer_by_less_than_the_cost_tolerance_moves_the_point_on():
+    # W12b, crude x1.5 (user 2026-12-21): the check of nearly the same point
+    # varies by about 1 %, so a step dearer than the best by less than
+    # cost_tolerance (1 % of the best) moves the point on at the same range;
+    # the best network is still the one returned.
+    start = _point(120.0, 60.0, 100.0)
+    asked = []
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        asked.append((point.condensers[0].temperature, temperature_range))
+        return _point(point.condensers[0].temperature - 2.0, 60.0, 100.0)
+
+    def solve_fixed(point, performance):
+        return FixedSolve(network="near", cost=100.5)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=3),
+    )
+
+    assert asked == [(120.0, 10.0), (118.0, 10.0), (116.0, 10.0)]
+    assert outcome.network == "today"
+    assert outcome.cost == 100.0
+
+
+def test_the_point_returned_is_the_best_networks_not_one_moved_on_from():
+    # Codex on #819: a pass within cost_tolerance moves the loop on, but
+    # the outcome's point is the one its network was checked at, so the
+    # machine's free record matches the network returned.
+    start = _point(120.0, 60.0, 100.0)
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        return _point(point.condensers[0].temperature - 2.0, 60.0, 100.0)
+
+    def solve_fixed(point, performance):
+        return FixedSolve(network="near", cost=100.5)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=3),
+    )
+
+    assert outcome.point == start
+
+
 def test_a_kept_step_regrows_the_range_up_to_its_setting():
     # User 2026-12-18 (basic_pinch x1.5): one dearer step halved the range
     # for good, so the loop ran out of passes still shrinking the machine.

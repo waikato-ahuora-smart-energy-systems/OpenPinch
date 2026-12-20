@@ -26,7 +26,9 @@ class OuterLoopSettings:
     each temperature, ``size_range`` a fraction of the condenser duty), the
     most passes, when a point counts as unmoved, and the share of its
     starting condenser duty below which a machine is dropped
-    (``drop_size``: the network shrinking it away says it does not pay)."""
+    (``drop_size``: the network shrinking it away says it does not pay),
+    and the share of the best cost within which a dearer step still moves
+    the point on at the same range (``cost_tolerance``)."""
 
     temperature_range: float = 10.0
     size_range: float = 0.25
@@ -34,6 +36,10 @@ class OuterLoopSettings:
     tolerance_temperature: float = 0.1
     tolerance_size: float = 0.001
     drop_size: float = 0.05
+    # A step dearer than the best by less than this share of it moves the
+    # point on at the same range (W12b): the check of nearly the same point
+    # varies by about 1 % on the crude preheat train.
+    cost_tolerance: float = 0.01
 
 
 @dataclass(frozen=True)
@@ -47,7 +53,9 @@ class FixedSolve:
 
 @dataclass(frozen=True)
 class OuterLoopOutcome:
-    """The point the loop ended at and the fixed-stream network there."""
+    """The point the kept fixed-stream network was checked at, and that
+    network (not where a pass within the cost tolerance last moved the
+    loop on to)."""
 
     point: Any
     network: Any
@@ -68,6 +76,10 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
     around the streams there.
     """
     best = today
+    # The point the best network was checked at, which the outcome returns;
+    # ``point`` is where the loop goes on from, which a pass within the
+    # cost tolerance moves without a kept network (W12b).
+    best_point = point
     temperature_range, size_range = settings.temperature_range, settings.size_range
     converged, passes, dropped = False, 0, False
     starting_size = _size(point)
@@ -90,12 +102,12 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
                 # network settles at is checked before the loop stops.
                 trial = _checked(moved, evaluate, solve_fixed)
                 if trial is not None and trial.cost < best.cost:
-                    point, best = moved, trial
+                    point, best, best_point = moved, trial, moved
             converged = True
             break
         trial = _checked(moved, evaluate, solve_fixed)
         if trial is not None and trial.cost < best.cost:
-            point, best = moved, trial
+            point, best, best_point = moved, trial, moved
             # A kept step regrows the range, never past its setting, so one
             # dearer step does not slow every pass after it (user
             # 2026-12-18, basic_pinch x1.5).
@@ -106,12 +118,19 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
                 # it is ranked anyway.
                 dropped = True
                 break
+        elif trial is not None and trial.cost < best.cost * (
+            1.0 + settings.cost_tolerance
+        ):
+            # Within the check's own scatter: no worse than the best by what
+            # the check can tell, so the loop goes on from there at the same
+            # range, keeping the best network (W12b, crude x1.5).
+            point = moved
         else:
             # The local model led the network astray: a smaller step from
             # the same point.
             temperature_range, size_range = temperature_range / 2.0, size_range / 2.0
     return OuterLoopOutcome(
-        point=point,
+        point=best_point,
         network=best.network,
         cost=best.cost,
         converged=converged,
