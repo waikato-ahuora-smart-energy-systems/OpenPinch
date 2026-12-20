@@ -131,6 +131,30 @@ def test_a_step_dearer_by_less_than_the_cost_tolerance_moves_the_point_on():
     assert outcome.cost == 100.0
 
 
+def test_the_point_returned_is_the_best_networks_not_one_moved_on_from():
+    # Codex on #819: a pass within cost_tolerance moves the loop on, but
+    # the outcome's point is the one its network was checked at, so the
+    # machine's free record matches the network returned.
+    start = _point(120.0, 60.0, 100.0)
+
+    def solve_free(point, performance, model, temperature_range, size_range):
+        return _point(point.condensers[0].temperature - 2.0, 60.0, 100.0)
+
+    def solve_fixed(point, performance):
+        return FixedSolve(network="near", cost=100.5)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=solve_free,
+        solve_fixed=solve_fixed,
+        settings=OuterLoopSettings(passes=3),
+    )
+
+    assert outcome.point == start
+
+
 def test_a_kept_step_regrows_the_range_up_to_its_setting():
     # User 2026-12-18 (basic_pinch x1.5): one dearer step halved the range
     # for good, so the loop ran out of passes still shrinking the machine.

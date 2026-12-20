@@ -53,7 +53,9 @@ class FixedSolve:
 
 @dataclass(frozen=True)
 class OuterLoopOutcome:
-    """The point the loop ended at and the fixed-stream network there."""
+    """The point the kept fixed-stream network was checked at, and that
+    network (not where a pass within the cost tolerance last moved the
+    loop on to)."""
 
     point: Any
     network: Any
@@ -74,6 +76,10 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
     around the streams there.
     """
     best = today
+    # The point the best network was checked at, which the outcome returns;
+    # ``point`` is where the loop goes on from, which a pass within the
+    # cost tolerance moves without a kept network (W12b).
+    best_point = point
     temperature_range, size_range = settings.temperature_range, settings.size_range
     converged, passes, dropped = False, 0, False
     starting_size = _size(point)
@@ -96,12 +102,12 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
                 # network settles at is checked before the loop stops.
                 trial = _checked(moved, evaluate, solve_fixed)
                 if trial is not None and trial.cost < best.cost:
-                    point, best = moved, trial
+                    point, best, best_point = moved, trial, moved
             converged = True
             break
         trial = _checked(moved, evaluate, solve_fixed)
         if trial is not None and trial.cost < best.cost:
-            point, best = moved, trial
+            point, best, best_point = moved, trial, moved
             # A kept step regrows the range, never past its setting, so one
             # dearer step does not slow every pass after it (user
             # 2026-12-18, basic_pinch x1.5).
@@ -124,7 +130,7 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
             # the same point.
             temperature_range, size_range = temperature_range / 2.0, size_range / 2.0
     return OuterLoopOutcome(
-        point=point,
+        point=best_point,
         network=best.network,
         cost=best.cost,
         converged=converged,
