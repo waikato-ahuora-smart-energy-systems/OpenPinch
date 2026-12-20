@@ -248,6 +248,27 @@ def test_the_year_pays_for_the_machine_installed(monkeypatch):
     assert result.weighted_output.hpr_capital_cost.value == pytest.approx(installed)
 
 
+def test_every_period_row_reports_the_installed_machines_capital():
+    # One machine is installed for the year (answer 5 of 2026-12-17), so each
+    # period's row carries its capital, not that period's own design's
+    # (review 2026-12-16 finding 21: base 378,949 against 623,108 $).
+    args = _inputs(evaluations=6)
+    _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
+
+    result = design_and_operate(
+        f_obj=hp_cascade._compute_cascade_hp_system_obj,
+        x0_ls=None,
+        bnds=bounds,
+        args=args,
+    )
+
+    installed = float(result.weighted_output.hpr_capital_cost.value)
+    assert {
+        period: float(output.hpr_capital_cost.value)
+        for period, output in result.period_outputs.items()
+    } == {period: pytest.approx(installed, rel=1e-12) for period in _SCALES}
+
+
 def test_a_machine_that_costs_the_year_more_than_none_is_no_heat_pump():
     # The base period, 2 % of the year, pays for the machine on its own; the
     # light period cannot run it (HPR_TURNDOWN_DUTY 0.9). The year costs

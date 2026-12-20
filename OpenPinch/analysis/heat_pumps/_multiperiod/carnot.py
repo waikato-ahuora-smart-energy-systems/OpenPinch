@@ -484,9 +484,14 @@ def design_and_operate_carnot(
     if objective >= without:
         # The year costs no less with the machine than without one.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    selected = outputs[str(selected_period_case(args).period_id)]
     if machine.components is not None:
-        selected = _with_installed_capital(selected, weighted)
+        # One machine is installed for the year, so every period's row
+        # carries its capital (answer 5 of 2026-12-17).
+        outputs = {
+            period: _with_installed_capital(output, weighted)
+            for period, output in outputs.items()
+        }
+    selected = outputs[str(selected_period_case(args).period_id)]
     return selected.with_updates(
         obj=objective,
         period_outputs=outputs,

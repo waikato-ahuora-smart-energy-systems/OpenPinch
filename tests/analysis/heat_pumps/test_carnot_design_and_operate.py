@@ -633,6 +633,25 @@ def test_the_selected_period_reports_the_installed_carnot_machines_capital(
     )
 
 
+def test_every_period_row_reports_the_installed_carnot_machines_capital(
+    monkeypatch,
+):
+    # The small period's own design is a smaller machine, but the year has
+    # one machine installed, so its row carries that capital (answer 5 of
+    # 2026-12-17, review finding 21).
+    result = _two_period_priced_year(
+        monkeypatch, {"HPR_OBJECTIVE": "total_annualised_cost"}
+    )
+
+    assert {
+        period: float(output.hpr_capital_cost.to("$").value)
+        for period, output in result.period_outputs.items()
+    } == {
+        period: pytest.approx(_installed_capital(), rel=1e-12)
+        for period in ("big", "small")
+    }
+
+
 def test_the_size_search_keeps_a_shared_carnot_machine_within_its_budget(
     monkeypatch,
 ):
