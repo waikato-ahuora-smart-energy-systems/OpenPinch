@@ -557,6 +557,24 @@ def test_target_utility(filename):
     pass
 
 
+def test_assisted_heat_transfer_charges_only_the_net_utility():
+    # Finding 11 of the 2026-12-16 review and the user's answer of
+    # 2026-12-21 (R4.7): the pocket heat assisted transfer moves is carried
+    # by a loop of its own, so only the plain targets are charged. On
+    # basic_pinch it bought 1,110 kW of HU and 1,360 of CU against targets of
+    # 750 and 1,000 (46.9 against 32.5 $/h).
+    with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as f:
+        data = json.load(f)
+    data["options"] = {"DIRECT_ASSISTED_HT_ENABLED": True}
+
+    target = PinchProblem(data, project_name="R4.7").target.direct_heat_integration()
+
+    hot = sum(float(u.heat_flow[0]) for u in target.hot_utilities)
+    cold = sum(float(u.heat_flow[0]) for u in target.cold_utilities)
+    assert hot == pytest.approx(float(target.hot_utility_target), abs=1e-3)
+    assert cold == pytest.approx(float(target.cold_utility_target), abs=1e-3)
+
+
 @pytest.mark.parametrize(
     "case", ["zonal_site.json", "basic_pinch.json", "pulp_mill.json"]
 )
@@ -634,11 +652,14 @@ def test_assisted_heat_transfer_gives_a_pockets_surplus_a_cold_utility():
         warnings.simplefilter("error", UserWarning)
         target = PinchProblem(data).target.direct_heat_integration()
 
-    # The pocket is serviced by utilities, not recovered: the utilities
-    # carry 1,800 kW more each way than the targets, and balance as they do.
+    # The pocket's surplus reaches a cold utility in the assignment, but
+    # since R4.7 (the user's answer of 2026-12-21) the heat assisted transfer
+    # moves runs in a loop of its own and only the net is charged: the
+    # 1,800 kW each way the utilities carried beyond the targets is taken
+    # off, so they meet the targets, and balance as they do.
     hot = sum(float(u.heat_flow[0]) for u in target.hot_utilities)
     cold = sum(float(u.heat_flow[0]) for u in target.cold_utilities)
-    assert cold == pytest.approx(1800.0)
+    assert cold == pytest.approx(float(target.cold_utility_target), abs=1e-6)
     assert hot - cold == pytest.approx(
         float(target.hot_utility_target) - float(target.cold_utility_target)
     )

@@ -137,6 +137,17 @@ def compute_direct_integration_targets(
         is_direct_integration=True,
         idx=idx,
         by_price=direct.utility_order == "price",
+        # With assisted heat transfer only the net utility is charged, the
+        # profile's without it (the user's answer of 2026-12-21, R4.7).
+        net_profile=(
+            pt[
+                ProblemTableLabel.H_NET_V
+                if direct.vertical_gcc_enabled
+                else ProblemTableLabel.H_NET_NP
+            ]
+            if direct.assisted_ht_enabled
+            else None
+        ),
     )
     zone.net_hot_streams, zone.net_cold_streams = (
         _create_net_hot_and_cold_stream_collections_for_site_analysis(

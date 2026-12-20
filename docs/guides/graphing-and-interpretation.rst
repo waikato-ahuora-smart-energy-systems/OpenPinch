@@ -58,8 +58,10 @@ composite curve of vertical heat transfer between the composite curves, so
 it can move duty between levels: on ``pulp_mill.json`` LPS heating falls
 from 4,381 kW to 0 and HTHW raising from 32,269 kW to 0, and cooling water
 takes all 58,414 kW of cooling. The total hot and cold utility targets do
-not change. ``DIRECT_ASSISTED_HT_ENABLED`` likewise targets utilities on the
-assisted-integration curve. Compare the utility rows with the option on and
+not change. ``DIRECT_ASSISTED_HT_ENABLED`` splits the utility targets on the
+assisted-integration curve, but the pocket heat it moves runs in a loop of
+its own, so only the net utility is charged: on ``basic_pinch`` 750 kW of
+hot and 1,000 kW of cold utility, as with the option off. Compare the utility rows with the option on and
 off before reading the curves.
 
 After exergy enrichment:

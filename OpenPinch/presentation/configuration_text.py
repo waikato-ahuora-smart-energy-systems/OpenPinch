@@ -183,7 +183,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Assisted heat transfer GCC", None,
         (
             "Build an assisted-integration grand composite curve by partly cutting "
-            "pockets; it then sets the utility targets."
+            "pockets; it then splits the utility targets between levels. The "
+            "pocket heat it moves runs in a loop of its own, so only the net "
+            "utility is charged."
         ),
     ),
     "DIRECT_ASSISTED_HT_DT": FieldText(

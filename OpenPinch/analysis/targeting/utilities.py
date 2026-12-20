@@ -30,6 +30,7 @@ def get_utility_targets(
     is_direct_integration: bool = True,
     idx: int | None = None,
     by_price: bool = True,
+    net_profile: np.ndarray | None = None,
 ) -> Tuple[ProblemTable, ProblemTable, StreamCollection, StreamCollection]:
     """Target utility usage and compute GCC variants for a zone.
 
@@ -65,9 +66,21 @@ def get_utility_targets(
             idx=idx,
             by_price=by_price,
         )
+        hot_required = abs(float(pt[ProblemTableLabel.H_NET_COLD][0]))
+        cold_required = abs(float(pt[ProblemTableLabel.H_NET_HOT][-1]))
+        if net_profile is not None:
+            # Takes the pocket loop's heat off the levels (R4.7).
+            hot_required, cold_required = _net_assisted_utilities(
+                pt[ProblemTableLabel.T],
+                np.asarray(net_profile, dtype=float),
+                hot_utilities,
+                cold_utilities,
+                idx=idx,
+                by_price=by_price,
+            )
         _warn_on_unmet_utility_demand(
-            hot_required=abs(float(pt[ProblemTableLabel.H_NET_COLD][0])),
-            cold_required=abs(float(pt[ProblemTableLabel.H_NET_HOT][-1])),
+            hot_required=hot_required,
+            cold_required=cold_required,
             hot_utilities=hot_utilities,
             cold_utilities=cold_utilities,
             idx=idx,
@@ -397,6 +410,64 @@ def _calculate_assigned_utility_duties(
             break
 
     return tuple(duties)
+
+
+def _net_assisted_utilities(
+    T_vals: np.ndarray,
+    net_profile: np.ndarray,
+    hot_utilities: StreamCollection,
+    cold_utilities: StreamCollection,
+    *,
+    idx: int | None,
+    by_price: bool,
+) -> tuple[float, float]:
+    """Charge only the net utility of assisted heat transfer.
+
+    The utilities are assigned on the assisted grand composite curve, so
+    they also carry the pocket heat the transfer moves; that heat is taken
+    to run in a loop of its own (the user's answer of 2026-12-21, finding 11
+    of the 2026-12-16 review). Each side's duty beyond its target without
+    assisted transfer (``net_profile``, that grand composite curve) is taken
+    off the levels that carry more than they do without it, in proportion
+    to what each carries more, so the levels serve the net. Returns the hot
+    and cold targets the duties now meet.
+    """
+    table = ProblemTable({ProblemTableLabel.T: T_vals})
+    table[ProblemTableLabel.H_NET] = net_profile
+    profiles = get_seperated_gcc_heat_load_profiles(T_col=T_vals, H_net=net_profile)
+    separated = profiles["updates"]
+    plain_cold = np.asarray(separated[ProblemTableLabel.H_NET_COLD], dtype=float)
+    plain_hot = np.asarray(separated[ProblemTableLabel.H_NET_HOT], dtype=float)
+    plain_hot_duties, plain_cold_duties = _calculate_utility_duties_for_load_profiles(
+        hot_utilities=hot_utilities,
+        cold_utilities=cold_utilities,
+        T_vals=T_vals,
+        H_net_cold=plain_cold,
+        H_net_hot=plain_hot,
+        pinch_idx=table.pinch_idx(ProblemTableLabel.H_NET),
+        idx=idx,
+        by_price=by_price,
+    )
+    hot_target = abs(float(plain_cold[0]))
+    cold_target = abs(float(plain_hot[-1]))
+    for utilities, plain, target in (
+        (hot_utilities, plain_hot_duties, hot_target),
+        (cold_utilities, plain_cold_duties, cold_target),
+    ):
+        duties = [
+            float(StreamCollection._value_at_idx(u.heat_flow, idx)) for u in utilities
+        ]
+        excess = sum(duties) - target
+        more = [max(duty - base, 0.0) for duty, base in zip(duties, plain, strict=True)]
+        if excess <= tol or sum(more) <= tol:
+            continue
+        share = min(excess / sum(more), 1.0)
+        _apply_utility_duties(
+            utilities,
+            tuple(duty - share * extra for duty, extra in zip(duties, more)),
+            idx=idx,
+        )
+    return hot_target, cold_target
 
 
 def _price_at(utility, idx: int | None) -> float:

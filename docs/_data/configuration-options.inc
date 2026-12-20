@@ -83,7 +83,7 @@ Direct Integration
 
    "``DIRECT_BALANCED_CC_ENABLED``","boolean","``True``","","","Build the balanced composite curves in direct integration. They are always built when area or capital cost is targeted."
    "``DIRECT_VERTICAL_GCC_ENABLED``","boolean","``False``","","","Target utilities on the grand composite curve of vertical heat transfer between the composite curves: it sets the utility targets, which levels supply and take heat, not only a curve."
-   "``DIRECT_ASSISTED_HT_ENABLED``","boolean","``False``","","","Build an assisted-integration grand composite curve by partly cutting pockets; it then sets the utility targets."
+   "``DIRECT_ASSISTED_HT_ENABLED``","boolean","``False``","","","Build an assisted-integration grand composite curve by partly cutting pockets; it then splits the utility targets between levels. The pocket heat it moves runs in a loop of its own, so only the net utility is charged."
    "``DIRECT_ASSISTED_HT_DT``","number","``10.0``","delta_degC",">= 0","Pockets spanning at least this temperature range are partly cut for assisted heat transfer; narrower pockets are kept."
    "``DIRECT_UTILITY_ORDER``","string","``price``","","","The order utilities are targeted in: ""price"" uses the cheapest first and, at one price, the coldest hot and hottest cold utility first; ""temperature"" uses the coldest hot and hottest cold first whatever their price, as a case written by utility placement does."
 

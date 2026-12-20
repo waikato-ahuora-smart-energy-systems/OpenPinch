@@ -7,6 +7,14 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- With ``DIRECT_ASSISTED_HT_ENABLED`` only the net utility is charged
+  (finding 11 of the 2026-12-16 review): the pocket heat assisted transfer
+  moves runs in a loop of its own, so each side's duty beyond its target is
+  taken off the levels that carry more than they do without the option.
+  ``basic_pinch`` is charged 750 kW of hot and 1,000 kW of cold utility,
+  32.5 $/h, where it was charged 1,110 and 1,360 kW, 46.9 $/h; ``pulp_mill``
+  takes 4,381 kW of LPS and raises 32,269 kW of HTHW, 6,418 $/h, where it
+  took 6,127 and 34,015 kW, 6,523 $/h.
 - Utility targeting uses the cheapest utility first and, at one price, the
   coldest hot and hottest cold utility first (Low G-UTIL-6 of the
   2026-12-16 review, the user's answer 3), so targeting and network design
