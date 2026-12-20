@@ -25,6 +25,7 @@ from .cascade import get_process_heat_cascade
 from .direct import _create_net_hot_and_cold_stream_collections_for_site_analysis
 from .utilities import (
     _apply_utility_duties,
+    _net_assisted_utilities,
     compute_utility_cost,
     compute_utility_emissions,
     is_default_utility,
@@ -353,7 +354,10 @@ def _uncapped_direct_utilities(
     for utility in (*hot, *cold):
         utility._maximum_heat_flow = None
     pt = direct_target.pt
-    return target_utilities_for_load_profiles(
+    direct = direct_target.config.direct
+    # In the order the child's own target used (DIRECT_UTILITY_ORDER).
+    by_price = direct.utility_order == "price"
+    hot, cold = target_utilities_for_load_profiles(
         hot_utilities=hot,
         cold_utilities=cold,
         T_vals=pt[ProblemTableLabel.T],
@@ -362,9 +366,26 @@ def _uncapped_direct_utilities(
         pinch_idx=pt.pinch_idx(ProblemTableLabel.H_NET_A),
         is_real_temperatures=False,
         idx=idx,
-        # In the order the child's own target used (DIRECT_UTILITY_ORDER).
-        by_price=direct_target.config.direct.utility_order == "price",
+        by_price=by_price,
     )
+    if direct.assisted_ht_enabled:
+        # Netted as the child's own target is (R4.7; Codex review of #818).
+        _net_assisted_utilities(
+            pt[ProblemTableLabel.T],
+            np.asarray(
+                pt[
+                    ProblemTableLabel.H_NET_V
+                    if direct.vertical_gcc_enabled
+                    else ProblemTableLabel.H_NET_NP
+                ],
+                dtype=float,
+            ),
+            hot,
+            cold,
+            idx=idx,
+            by_price=by_price,
+        )
+    return hot, cold
 
 
 def _child_utilities(subzone: Zone, idx: int | None):

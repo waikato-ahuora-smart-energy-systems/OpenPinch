@@ -324,6 +324,33 @@ def test_the_subzone_aggregate_shares_a_cap():
     assert hot["MPS"] == pytest.approx(500.0)
 
 
+def test_a_cap_that_never_binds_leaves_an_assisted_site_as_it_is():
+    # Codex review of #818: the site pooled each child's uncapped utilities,
+    # rebuilt from the assisted curve without the assisted netting, so a
+    # cap of 1,000 MW on basic_pinch's HU raised the site's HU from 3,150 to
+    # 3,510 kW.
+    import copy
+    import json
+
+    with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as f:
+        data = json.load(f)
+    for stream in data["streams"]:
+        stream["zone"] = "A"
+    other = copy.deepcopy(data["streams"][0]) | {"zone": "B", "name": "B1"}
+    data["streams"].append(other)
+    data["options"] = {"DIRECT_ASSISTED_HT_ENABLED": True}
+
+    def site_hot_utility(source):
+        problem = PinchProblem(source, project_name="assisted site")
+        target = problem.target.total_site_heat_integration()
+        return float(target.hot_utilities[0].heat_flow[0])
+
+    capped = copy.deepcopy(data)
+    capped["utilities"][0]["maximum_heat_flow"] = _value(1e6, "kW")
+
+    assert site_hot_utility(capped) == pytest.approx(site_hot_utility(data))
+
+
 def test_zones_that_together_exceed_a_cap_warn():
     # Answer 4: each zone's own target holds the cap as if alone, and says
     # so when the zones together use more than the site-wide limit.
