@@ -712,6 +712,43 @@ def test_a_vapour_design_over_its_capital_budget_is_penalised(monkeypatch):
     assert result.feasibility_penalty > 0.0
 
 
+def test_a_vapour_candidate_of_infinite_capital_is_rejected_under_a_budget(
+    monkeypatch,
+):
+    # As for a Carnot candidate (review finding 16): infinite capital is
+    # over any HPR_CAPITAL_BUDGET and no finite penalty.
+    from OpenPinch.analysis.heat_pumps.common.capital import MachineComponents
+
+    monkeypatch.setattr(
+        hp_shared, "machine_components", lambda *_a, **_k: (MachineComponents(),)
+    )
+    monkeypatch.setattr(hp_shared, "installed_capital", lambda _m: float("inf"))
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, 0.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([0.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        capital_budget=500.0,
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert not result.success
+
+
 def test_the_no_heat_pump_baseline_prices_the_process_utilities_alone():
     # Payback's saving is measured against the operating cost with no heat
     # pump: here 100 kW of hot utility and 100 kW to cooling water.
@@ -1104,6 +1141,38 @@ def test_a_carnot_target_over_its_capital_budget_is_penalised():
 
     assert result.hpr_capital_cost.to("$").value > 1.0
     assert result.feasibility_penalty > 0.0
+
+
+def test_a_carnot_candidate_of_infinite_capital_is_rejected_under_a_budget(
+    monkeypatch,
+):
+    # Review finding 16: one basic_pinch candidate's condenser area is
+    # infinite, so its capital is; under any HPR_CAPITAL_BUDGET that became
+    # an infinite penalty and crashed the Carnot target ("HPR penalty terms
+    # must be finite"). It is a candidate over the budget, rejected.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    monkeypatch.setattr(hp_shared, "installed_capital", lambda _m: float("inf"))
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        capital_budget=1.0,
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert not result.success
 
 
 def test_a_carnot_target_under_payback_prices_its_capital():

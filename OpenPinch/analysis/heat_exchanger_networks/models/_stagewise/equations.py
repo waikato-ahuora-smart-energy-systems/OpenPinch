@@ -107,7 +107,6 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
     # A values-only model keeps no constraints, so their expressions are
     # not built.
     if not owner.values_only:
-        _free.tie_group_shifts(owner)
         for n in range(owner.N_periods):
             owner.m.Equations(
                 [

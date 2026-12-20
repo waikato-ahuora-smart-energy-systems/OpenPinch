@@ -181,11 +181,12 @@ def test_a_carnot_search_sweeps_its_best_point_out_of_a_shallow_basin():
     assert candidates[0].objective == pytest.approx(0.0, abs=1e-9)
 
 
-def test_a_carnot_search_of_one_run_is_not_swept():
-    # A search asked for one run (``maximum_restarts`` 0 or 1) is one local
-    # search by request: a quick target. A sweep costs some 200 evaluations
-    # per variable whatever the search cost, which nearly doubled such a
-    # target (2.2 s to 3.9 s on the basic pinch case).
+def test_a_carnot_search_of_one_run_is_swept_too():
+    # Changed in review row R1.1 (finding 1): a search of one run was not
+    # swept, to keep it quick, and the heat pump guide's one-run Carnot call
+    # on basic_pinch then stopped on the machine off and raised, where a
+    # sweep finds the paying design. A sweep's evaluations stay within the
+    # search budget, which still bounds a quick target.
     candidates = adapter.run_hpr_candidate_search(
         objective=_two_basin_hpr_objective,
         initial_points=None,
@@ -194,8 +195,8 @@ def test_a_carnot_search_of_one_run_is_not_swept():
         optimiser=_stops_in_the_shallow_basin,
     )
 
-    assert candidates[0].point == pytest.approx((0.2,), abs=1e-6)
-    assert candidates[0].objective == pytest.approx(0.05)
+    assert candidates[0].point == pytest.approx((0.7,), abs=1e-6)
+    assert candidates[0].objective == pytest.approx(0.0, abs=1e-9)
 
 
 def test_a_carnot_search_sweeps_again_from_each_polished_point(monkeypatch):
@@ -462,6 +463,66 @@ def test_a_vapour_compression_search_polishes_its_best_point_when_asked():
     )
 
     assert candidates[0].objective < 1e-4
+
+
+def test_a_vapour_compression_search_of_one_run_is_polished_too():
+    # The heat pump guide's one-run water searches on basic_pinch stopped
+    # short of a paying design with the polish skipped (review finding 1);
+    # its evaluations stay within the search budget.
+    def valley(point, _args, debug=False) -> HPRBackendResult:
+        x, y = (float(value) for value in point)
+        return _result(abs(x - y) + 0.1 * abs(x + y - 1.0))
+
+    def stops_in_the_valley(*_args, **_kwargs):
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=0.06, point=(0.2, 0.2)),),
+        )
+
+    candidates = adapter.run_hpr_candidate_search(
+        objective=valley,
+        initial_points=None,
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        args=_base_args(
+            hpr_type="Cascade vapour compression cycles",
+            bb_minimiser="rbf_surrogate",
+            max_multi_start=1,
+        ),
+        optimiser=stops_in_the_valley,
+        final_polish=True,
+    )
+
+    assert candidates[0].objective < 1e-4
+
+
+def test_a_search_runs_first_from_its_best_warm_start():
+    # A one-run search runs from one warm start only. A Carnot heat pump on
+    # basic_pinch has two (the condensers at their most duty with the
+    # evaporators at the bottom of the source, and with them where the
+    # source holds that duty); from the first it fell onto the machine off,
+    # from the second it designs (review finding 1).
+    seen = []
+
+    def records_its_start(problem, **_kwargs):
+        seen.append(tuple(problem.initial_points[0]))
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=1.0, point=(0.9,)),),
+        )
+
+    adapter.run_hpr_candidate_search(
+        objective=lambda point, _args, debug=False: _result(float(point[0])),
+        initial_points=[(0.9,), (0.1,)],
+        bounds=[(0.0, 1.0)],
+        args=_base_args(
+            hpr_type="Cascade vapour compression cycles",
+            bb_minimiser="rbf_surrogate",
+            max_multi_start=1,
+        ),
+        optimiser=records_its_start,
+    )
+
+    assert seen == [(0.1,)]
 
 
 def test_a_simulated_search_polishes_the_best_point_it_evaluated():
@@ -1426,6 +1487,44 @@ def test_a_carnot_target_reports_its_objective_without_the_penalty():
 
     assert result.obj == pytest.approx(0.5 - 60.0 / 200.0)
     assert result.feasibility_penalty == pytest.approx(60.0)
+
+
+def test_a_search_stopped_by_its_budget_that_finds_nothing_names_the_budget():
+    # Review finding 17: the guide's 50 evaluation search said only that no
+    # heat pump improves on the baseline; the budget it stopped at was in
+    # the diagnostics alone, so a cut-short search read as no heat pump.
+    from OpenPinch.contracts.hpr import HPRFailureCategory, HPRSearchBudget
+
+    args = _base_args(
+        hpr_type="Cascade vapour compression cycles",
+        bb_minimiser="rbf_surrogate",
+        max_multi_start=1,
+        search_budget=HPRSearchBudget(maximum_iterations=5, maximum_evaluations=3),
+    )
+
+    def stopped_at_its_budget(**kwargs):
+        # The search as run, its diagnostics marking the budget spent.
+        found = adapter.run_hpr_candidate_search(**kwargs)
+        return adapter._HPRSearchCandidates(
+            tuple(found),
+            found.diagnostics.model_copy(
+                update={"category_counts": {HPRFailureCategory.BUDGET_EXHAUSTION: 1}}
+            ),
+            found.designs,
+        )
+
+    with pytest.raises(HPRTargetingError) as raised:
+        adapter.solve_hpr_placement(
+            lambda _x, _args, **_kwargs: HPRBackendResult.failure(
+                reason=adapter.ZERO_USEFUL_DUTY_REASON
+            ),
+            [(0.5,)],
+            [(0.0, 1.0)],
+            args,
+            candidate_search=stopped_at_its_budget,
+        )
+
+    assert "3 evaluation budget" in str(raised.value)
 
 
 def test_a_refrigerator_with_air_off_says_its_condenser_has_only_the_process():

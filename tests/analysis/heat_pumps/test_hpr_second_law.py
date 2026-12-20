@@ -91,15 +91,16 @@ def test_single_stage_cascade_carnot_is_unchanged():
         **SMALL_BUDGET,
     )
 
-    # SMALL_BUDGET stops the search after 20 iterations, so the pinned point
-    # is wherever the search is then, and it moves with heat-flow changes of
-    # about 1e-6 kW. The area and tolerance fixes (pocket-exit flattening,
-    # curve-end cleaning) moved it from 53.713 kW of work (COP 3.423, hot
-    # utility 566.143 kW). With the default budget the result is 21.85 kW
-    # either way, agreeing to 3e-6.
-    assert target.hpr_work == pytest.approx(77.008120626, rel=1e-6)
-    assert target.hpr_cop == pytest.approx(2.423196453, rel=1e-6)
-    assert target.hot_utility_target == pytest.approx(563.394190232, rel=1e-6)
+    # Changed in review row R1.1: this pinned where SMALL_BUDGET stopped the
+    # search (77.008 kW of work, COP 2.423, hot utility 563.394 kW), which
+    # moved with any change to the search. Since R1.1 a one-run search is
+    # swept and runs from its best warm start, and it stops near the
+    # default budget's 21.85 kW (25.6 kW here, 22.4 kW in a fresh process),
+    # so the point is no longer pinned. What holds at any point: the heat
+    # pump does work, serves some of basic_pinch's 750 kW of hot utility,
+    # and generates entropy.
+    assert target.hpr_work > 0.0
+    assert target.hot_utility_target < 750.0
     _assert_second_law(target)
 
 

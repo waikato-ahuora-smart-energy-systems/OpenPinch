@@ -321,7 +321,8 @@ def solve_hpr_placement(
 
     raise_hpr_targeting_error(
         args=args,
-        message=no_design_message(args, failures),
+        message=no_design_message(args, failures)
+        + _budget_note(args, search_exhausted(candidates)),
         failures=failures,
         evaluated_count=len(candidates),
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),
@@ -655,6 +656,19 @@ def no_design_message(
     return message
 
 
+def _budget_note(args, exhausted: bool) -> str:
+    """Why a search that found no target may have missed one: it stopped at
+    its evaluation budget (review finding 17); ``""`` when it did not."""
+    if not exhausted:
+        return ""
+    budget = getattr(args, "search_budget", None) or HPRSearchBudget()
+    return (
+        f" The search stopped at its {budget.maximum_evaluations} evaluation "
+        "budget, so a design that pays may lie beyond it; a larger "
+        "maximum_evaluations searches further."
+    )
+
+
 def _served_heating(result: HPRBackendResult, args) -> float:
     """The targeted heating a design serves: the duty less the hot utility
     it leaves beyond the heating allowance (what the penalty charges)."""
@@ -775,11 +789,16 @@ def run_hpr_candidate_search(
     revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
     final_polish: bool = False,
+    keep_start_order: bool = False,
 ) -> tuple[OptimisationCandidate, ...]:
     """Return ranked backend and warm-start candidates for an HPR objective.
 
     ``final_polish`` descends a simulated (not Carnot) search's best point
     with Nelder-Mead after its restarts; every point tried is ranked.
+
+    The runs take the warm starts best first, or in the order given with
+    ``keep_start_order`` (an installed machine's operation, whose starts
+    are ordered).
 
     ``revive(point, args, objective)``, for a Carnot search, gives a point to
     descend again from after the final sweep, several points (the best is
@@ -846,6 +865,16 @@ def run_hpr_candidate_search(
             )
             warm_start_viable = warm_start_viable or point in cached_scalar.viable
             cached_scalar.report("warm_starts", index, len(starts), "starts")
+        # The runs take the warm starts best first: a one-run search runs
+        # from one only (basic_pinch's Carnot heat pump fell onto the machine
+        # off from the first it was given, review finding 1).
+        if not keep_start_order:
+            starts = [
+                candidate.point
+                for candidate in sorted(
+                    warm_start_candidates, key=lambda candidate: candidate.objective
+                )
+            ]
         cached_scalar.run_count = run_count
         for run in range(run_count):
             cached_scalar.runs_done = run
@@ -881,7 +910,7 @@ def run_hpr_candidate_search(
         cached_scalar.runs_done = run_count
         cached_scalar.report("search", run_count, run_count, "runs")
         found = (*backend_candidates, *warm_start_candidates)
-        if found and run_count > 1 and "Carnot" in str(args.hpr_type):
+        if found and "Carnot" in str(args.hpr_type):
             # A Carnot objective costs milliseconds and has a kink at every
             # kink of the composite curves, with shallow basins between
             # them. The best point is swept one coordinate at a time and
@@ -889,9 +918,9 @@ def run_hpr_candidate_search(
             # once the others have moved with it, which the polish does, so
             # the two alternate until a sweep finds nothing. Every point
             # tried is ranked with the rest (``cached_scalar.viable``).
-            # A search of one run is a quick target by request and is not
-            # swept: a pass costs some 200 evaluations per variable, about
-            # as much as that search itself.
+            # A search of one run is swept too, within its budget: unswept,
+            # the heat pump guide's one-run call on basic_pinch stopped on
+            # the machine off (review finding 1).
             best = min(found)
             point, value = best.point, best.objective
             # One step of its own, not a run reported at every value tried.
@@ -951,11 +980,12 @@ def run_hpr_candidate_search(
                 cached_scalar, point, value, problem.bounds, budget
             )
             cached_scalar.report("sweep", 1, 1, "sweeps")
-        elif found and run_count > 1 and final_polish:
+        elif found and final_polish:
             # A simulated cycle's evaluation costs some 10 ms, too much for a
             # sweep (5,000 to 8,000 evaluations on basic_pinch); a
             # Nelder-Mead descent of 1,000 settles how its working stages
-            # are sized, where the restarts leave them (``final_polish``).
+            # are sized, where the restarts leave them (``final_polish``),
+            # also after one run, within its budget (review finding 1).
             # It starts from the best point evaluated: the restarts' SLSQP
             # polish finds better points than the restarts return.
             best = min((*found, *cached_scalar.viable.values()))

@@ -23,41 +23,12 @@ pytestmark = [
 BASIC_PINCH = "OpenPinch/tutorials/sample_cases/basic_pinch.json"
 
 
-def _carnot_point():
-    from OpenPinch.analysis.heat_pumps.design_point import design_point
-
-    problem = PinchProblem(BASIC_PINCH, project_name="Local")
-    target = problem.target.carnot_heat_pump(
-        condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=50
-    )
-    return design_point(target), target
-
-
-def test_a_carnot_machines_slopes_are_the_analytic_ones():
-    # Heating COP 1 + eta Te / (Tc - Te), so the work per unit heat is
-    # (Tc - Te) / (Tc - (1 - eta) Te), in kelvin.
-    from OpenPinch.analysis.heat_pumps.local_model import local_model
-
-    point, target = _carnot_point()
-    eta = float(target.config.hpr.eta_ii_carnot)
-    Tc = point.condensers[0].temperature + 273.15
-    Te = point.evaporators[0].temperature + 273.15
-    D = Tc - (1.0 - eta) * Te
-
-    model = local_model(point)
-
-    assert model.work_per_heat == pytest.approx((Tc - Te) / D)
-    # A central difference at 0.5 K is off the slope by its truncation
-    # error, about 2e-6 of it here.
-    assert model.d_condensing == pytest.approx(eta * Te / D**2, rel=1e-5)
-    assert model.d_evaporating == pytest.approx(-eta * Tc / D**2, rel=1e-5)
-
-
 def test_a_water_machines_model_holds_over_the_default_range():
     # Measured 2026-12-09 on basic_pinch, water 1x1 at 227 C condensing and
     # 116 C evaporating: the model is off the cycle's work per unit heat by
     # at most 0.27 % over +-10 K (0.06 % over +-5 K), so the default range
-    # is 10 K, as the plan proposed.
+    # is 10 K, as the plan proposed. Measured on the levels model since the
+    # tied model went (W12b): of one level each, the same model.
     import itertools
 
     from OpenPinch.analysis.heat_pumps.design_point import (
@@ -66,7 +37,7 @@ def test_a_water_machines_model_holds_over_the_default_range():
     )
     from OpenPinch.analysis.heat_pumps.local_model import (
         DEFAULT_TEMPERATURE_RANGE,
-        local_model,
+        local_levels_model,
     )
 
     problem = PinchProblem(BASIC_PINCH, project_name="Local")
@@ -79,7 +50,7 @@ def test_a_water_machines_model_holds_over_the_default_range():
             maximum_evaluations=40,
         )
     )
-    model = local_model(point)
+    model = local_levels_model(point)
     span = DEFAULT_TEMPERATURE_RANGE
 
     errors = []
@@ -106,7 +77,9 @@ def test_a_water_machines_model_holds_over_the_default_range():
         performance = evaluate_design_point(moved)
         actual = performance.work / performance.condensers[0].duty
         predicted = model.work(
-            moved.condensers[0].temperature, moved.evaporators[0].temperature, 1.0
+            (moved.condensers[0].temperature,),
+            (moved.evaporators[0].temperature,),
+            (1.0,),
         )
         errors.append(abs(predicted - actual) / actual)
 
@@ -435,12 +408,13 @@ def test_shared_slopes_hold_a_cascade_carnot_machine_of_several_levels():
     assert max(abs(error(dT, f) - error(dT)) for dT in lifts for f in duties) < 0.01
 
 
-def test_each_difference_moves_every_level_of_its_side():
-    # W12 row 12.4: a side of several levels moves as one, as its streams
-    # do in the network model. Each evaporator's cap rises in its share of
-    # the condensers' 160 kW, so the evaporators may draw what any lift
-    # leaves them without the condensers' duties moving.
-    from OpenPinch.analysis.heat_pumps.local_model import local_model
+def test_each_evaluation_caps_the_evaporators_in_their_share_of_the_heat():
+    # Each evaporator's cap rises in its share of the condensers' 160 kW,
+    # so the evaporators may draw what any lift leaves them without the
+    # condensers' duties moving. (Was the tied model's check that each
+    # difference moves a whole side; the levels model moves one level at a
+    # time, W12b, and keeps the cap.)
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
     from OpenPinch.contracts.hpr_design_point import (
         HeatPumpDesignLevel,
         HeatPumpDesignPoint,
@@ -470,28 +444,8 @@ def test_each_difference_moves_every_level_of_its_side():
             evaporator_streams=(),
         )
 
-    local_model(point, evaluator, step=0.5)
+    local_levels_model(point, evaluator, step=0.5)
 
-    moves = {
-        (
-            tuple(
-                round(new.temperature - old.temperature, 9)
-                for new, old in zip(one.condensers, point.condensers, strict=True)
-            ),
-            tuple(
-                round(new.temperature - old.temperature, 9)
-                for new, old in zip(one.evaporators, point.evaporators, strict=True)
-            ),
-        )
-        for one in seen
-    }
-    assert moves == {
-        ((0.0, 0.0), (0.0, 0.0)),
-        ((0.5, 0.5), (0.0, 0.0)),
-        ((-0.5, -0.5), (0.0, 0.0)),
-        ((0.0, 0.0), (0.5, 0.5)),
-        ((0.0, 0.0), (-0.5, -0.5)),
-    }
     assert {tuple(level.duty for level in one.evaporators) for one in seen} == {
         (120.0, 40.0)
     }

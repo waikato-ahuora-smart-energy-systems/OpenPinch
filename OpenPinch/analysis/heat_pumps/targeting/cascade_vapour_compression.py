@@ -18,7 +18,12 @@ from ....domain.configuration import tol
 from ....domain.fluids import build_coolprop_abstract_state
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
-from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
+from ..common.bundles import (
+    ZERO_USEFUL_DUTY_REASON,
+    HeatPumpTargetInputs,
+    HPRBackendResult,
+    HPRParsedState,
+)
 from ..common.encoding import (
     DutyAllocation,
     DutyAllocationRequest,
@@ -537,10 +542,27 @@ def _compute_tespy_cascade_hp_system_obj(
     allocation = _tespy_primary_duty_allocation(state, args)
     useful_duty = float(allocation.Q_model[0])
     if useful_duty <= tol:
-        return _tespy_candidate_failure(
-            state,
-            "TESPy target candidate requires a positive allocated useful duty.",
-        )
+        # The machine off, ranked at the no-heat-pump cost as a CoolProp
+        # candidate with no duty is (review finding 20), and no target.
+        if artifact_mode is HPREvaluationMode.FINAL:
+            return HPRBackendResult.failure(
+                reason=ZERO_USEFUL_DUTY_REASON
+            ).with_updates(simulation_backend="tespy")
+        return evaluate_vapour_hpr_result(
+            args=args,
+            state=state,
+            work=0.0,
+            work_arr=np.array([0.0]),
+            Q_heat=np.array([0.0]),
+            Q_cool=np.array([0.0]),
+            cop_h=1.0,
+            hpr_streams=StreamCollection(),
+            model=None,
+            penalty_terms=[],
+            dT_subcool=state.dT_subcool,
+            machines=[],
+            artifact_mode=artifact_mode,
+        ).with_updates(simulation_backend="tespy")
 
     try:
         request = HprTargetThermodynamicRequest(
@@ -590,7 +612,9 @@ def _compute_tespy_cascade_hp_system_obj(
         cop_h=evaluated.cop * args.eta_motor,
         hpr_streams=hpr_streams,
         model=None,
-        penalty_terms=[],
+        # The replica's penalty holds the candidate to the practical cycle
+        # limits a CoolProp stage is held to (review finding 20).
+        penalty_terms=[float(np.sum(replica.penalty))],
         dT_subcool=state.dT_subcool,
         dT_superheat=np.array([request.superheat], dtype=float),
         machines=[[replica]],
@@ -685,6 +709,7 @@ def _coolprop_replica(
         Q_heat=request.useful_duty if is_heat_pump else None,
         Q_cool=None if is_heat_pump else request.useful_duty,
         is_heat_pump=is_heat_pump,
+        limits=cycle_limits(args),
     )
     return cycle
 
