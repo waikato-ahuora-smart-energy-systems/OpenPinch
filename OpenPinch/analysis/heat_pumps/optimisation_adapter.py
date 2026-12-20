@@ -951,11 +951,12 @@ def run_hpr_candidate_search(
                 cached_scalar, point, value, problem.bounds, budget
             )
             cached_scalar.report("sweep", 1, 1, "sweeps")
-        elif found and run_count > 1 and final_polish:
+        elif found and final_polish:
             # A simulated cycle's evaluation costs some 10 ms, too much for a
             # sweep (5,000 to 8,000 evaluations on basic_pinch); a
             # Nelder-Mead descent of 1,000 settles how its working stages
-            # are sized, where the restarts leave them (``final_polish``).
+            # are sized, where the restarts leave them (``final_polish``),
+            # also after one run, within its budget (review finding 1).
             # It starts from the best point evaluated: the restarts' SLSQP
             # polish finds better points than the restarts return.
             best = min((*found, *cached_scalar.viable.values()))
