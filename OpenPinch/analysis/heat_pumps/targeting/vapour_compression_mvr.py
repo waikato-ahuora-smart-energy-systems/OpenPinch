@@ -92,6 +92,10 @@ def optimise_vapour_compression_mvr_heat_pump_placement(
         x0_ls=x0_ls,
         bnds=bnds,
         args=args,
+        # As for a vapour compression cascade: a Nelder-Mead descent from
+        # the best point settles the working stages' sizing (review
+        # finding 18).
+        final_polish=True,
     )
 
 

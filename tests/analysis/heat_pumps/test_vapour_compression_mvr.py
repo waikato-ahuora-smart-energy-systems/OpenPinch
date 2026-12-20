@@ -1205,6 +1205,29 @@ def test_vc_mvr_optimise_prepares_seeded_setup(monkeypatch):
     assert args.refrigerant_ls == ["R134A", "R134A"]
 
 
+def test_a_vc_mvr_target_polishes_its_best_point(monkeypatch):
+    # As a vapour compression cascade does: without the Nelder-Mead descent
+    # the default 1x1 water VC+MVR target on basic_pinch found no design
+    # that pays, and with it 195,101 against 207,500 $/y (review finding 18).
+    seen = []
+    monkeypatch.setattr(hp_vc_mvr, "initialise_hpr_seed", lambda *_a: None)
+    monkeypatch.setattr(hp_vc_mvr, "preflight_coolprop_fluid_names", lambda *_a: None)
+    monkeypatch.setattr(
+        hp_vc_mvr, "preflight_coolprop_hpr_targeting", lambda **_k: None
+    )
+    monkeypatch.setattr(
+        hp_vc_mvr,
+        "solve_hpr_placement",
+        lambda **kwargs: seen.append(kwargs.get("final_polish")),
+    )
+
+    hp_vc_mvr.optimise_vapour_compression_mvr_heat_pump_placement(
+        _base_args(n_cond=1, n_evap=1, n_mvr=1, refrigerant_ls=["water"])
+    )
+
+    assert seen == [True]
+
+
 def test_vc_mvr_solve_takes_no_mvr_fluid_as_the_mvr_stages_run_on_water():
     assert (
         "mvr_fluid"
