@@ -905,11 +905,19 @@ def _stream_level(stream, levels) -> int | None:
     degC) of the level with duty whose temperature ``stream`` spans, the
     nearest when none lies within; ``None`` when no level has duty. Levels
     a target merged into one stream are its first (W12 row 12.1)."""
-    ends = [
+    return level_spanning(
         float(stream.supply_temperature.to("degC").value),
         float(stream.target_temperature.to("degC").value),
-    ]
-    low, high = min(ends), max(ends)
+        levels,
+    )
+
+
+def level_spanning(supply: float, target: float, levels) -> int | None:
+    """The index in ``levels`` (one side's levels of a design point, in
+    degC) of the level with duty whose temperature a stream from
+    ``supply`` to ``target`` degC spans, the nearest when none lies
+    within; ``None`` when no level has duty."""
+    low, high = min(supply, target), max(supply, target)
     running = [index for index, level in enumerate(levels) if level.duty > tol]
     if not running:
         return None

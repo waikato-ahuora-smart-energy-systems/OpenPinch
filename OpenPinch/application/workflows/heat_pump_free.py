@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import warnings
 from dataclasses import replace
+from functools import cmp_to_key
 
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.models.free_heat_pump import (
@@ -36,11 +37,12 @@ from ...analysis.heat_pumps.outer_loop import (
     run_outer_loop,
 )
 from ...contracts.hpr_design_point import HeatPumpDesignLevel
-from ...domain.configuration import Configuration
+from ...domain.configuration import Configuration, tol
 from ...domain.enums import HeatExchangerKind, HeatPumpAndRefrigerationCycle
 from ...domain.heat_exchanger_network import FreeHeatPumpRecord
+from ...domain.value import Value
 from .._problem.arguments import temporary_zone_configuration
-from .case_derivation import heat_pump_stream_records
+from .case_derivation import heat_pump_stream_records, level_spanning
 from .heat_pump_design import (
     HeatPumpDesignCase,
     _most_exchangers,
@@ -365,26 +367,36 @@ def _moved(
             for key, role in heat_pump_stream_roles(moved.case, placements).items()
             if machines.get(key) == record.machine
         }
-        # Each side's streams in the order of their levels (W12 row 12.4):
-        # a side of several moves as one group; a side of one is its key.
-        levels = heat_pump_stream_levels(moved.case, placements)
+        # Each side's streams hottest first, and each one's level in each
+        # period (W12b): a machine shared over periods names its streams in
+        # the order of the levels running in each, so a stream may carry
+        # one level in one period and another in the next; its mark gives
+        # the level of the first period it runs in.
+        marks = heat_pump_stream_levels(moved.case, placements)
+        spans = _period_spans(moved.case, tuple(roles))
 
-        def side(of_role):
-            keys = sorted(
-                (key for key, role in roles.items() if role == of_role),
-                key=lambda key: levels.get(key, 0),
+        def side(of_role, levels_of):
+            return _side_levels(
+                tuple(key for key, role in roles.items() if role == of_role),
+                spans,
+                tuple(levels_of(one) for one in points),
+                marks,
             )
-            return keys[0] if len(keys) == 1 else tuple(keys)
 
-        condenser, evaporator = side("condenser"), side("evaporator")
+        condensers, condenser_levels = side("condenser", lambda one: one.condensers)
+        evaporators, evaporator_levels = side("evaporator", lambda one: one.evaporators)
+        # A side of one is its key.
+        condenser = condensers[0] if len(condensers) == 1 else condensers
+        evaporator = evaporators[0] if len(evaporators) == 1 else evaporators
+
+        def chosen(levels, n):
+            return tuple(level for level, _runs in levels[n])
+
         # The network frees each level by its stream (user 2026-12-18), so
-        # it gets the model and the chain of the levels with streams.
-        with_streams = tuple(
-            tuple(
-                levels.get(key, 0)
-                for key in ((keys,) if isinstance(keys, str) else keys)
-            )
-            for keys in (condenser, evaporator)
+        # it gets in each period the model of the levels the streams carry.
+        period_models = tuple(
+            one.levels(chosen(condenser_levels, n), chosen(evaporator_levels, n))
+            for n, one in enumerate(models)
         )
         upper = 1.0 + size_range
         if record.load_fraction:
@@ -452,11 +464,7 @@ def _moved(
                             evaporator_upper,
                         ),
                     ),
-                    model=(
-                        tuple(one.levels(*with_streams) for one in models)
-                        if shared
-                        else model.levels(*with_streams)
-                    ),
+                    model=period_models if shared else period_models[0],
                     electricity_price=record.electricity_cost / record.work,
                     capital_price=record.annual_capital_cost / record.condenser_duty,
                     air=air_box,
@@ -466,7 +474,9 @@ def _moved(
                     turndown=_turndown(points[0]) if shared else 0.0,
                     # No stage lifts less than HPR_MIN_STAGE_LIFT, or than
                     # it does now if already less (user, 2026-12-18).
-                    stage_slack=_stage_slack(points, *with_streams),
+                    stage_slack=_stage_slack(
+                        points, condenser_levels, evaporator_levels
+                    ),
                     site_processes=(
                         _site_processes(moved.case, multiplier, roles) if site else None
                     ),
@@ -483,24 +493,22 @@ def _moved(
         if solved is None:
             return None
 
-        # Each level its own move (user 2026-12-18). A level with no duty
-        # has no stream, so a side may have fewer streams than levels: it
-        # follows its nearest level on its side, carrying no heat.
-        def moves(keys, n, count):
-            if isinstance(keys, str):
-                return [solved[keys][n]] * count
-            by_level = {levels.get(key, 0): solved[key][n] for key in keys}
-            return [
-                by_level[min(by_level, key=lambda k: (abs(k - index), k))]
-                for index in range(count)
-            ]
-
+        # Each level its own move (user 2026-12-18), the move of the stream
+        # running at it in that period (``_level_moves``).
         moved_points = tuple(
             _solved_point(
                 one,
                 performances[n],
-                moves(condenser, n, len(one.condensers)),
-                moves(evaporator, n, len(one.evaporators)),
+                _level_moves(
+                    condensers, condenser_levels[n], solved, n, len(one.condensers)
+                ),
+                _level_moves(
+                    evaporators,
+                    evaporator_levels[n],
+                    solved,
+                    n,
+                    len(one.evaporators),
+                ),
                 solved[air][n] if air_box is not None else None,
             )
             for n, one in enumerate(points)
@@ -577,10 +585,11 @@ def run_at_point(
     design point ``performance`` evaluates; for a machine shared over
     periods, each a tuple with one per period (plan row 6.8).
 
-    Each condenser stream shifts by the condensing temperature's move and
-    each evaporator stream by the evaporating one's, segments and all, and
-    each side's streams scale together to the cycle's duty there, keeping
-    their shape, period by period. The record keeps the machine's prices
+    Each condenser stream shifts by the move of the condensing level it
+    carries and each evaporator stream by its evaporating level's,
+    segments and all, and scales to that level's duty there, keeping its
+    shape, period by period: over several periods a stream may carry a
+    different level in each (W12b). The record keeps the machine's prices
     per kW: its electricity on the cycle's work (period-weighted), its
     compressor on the condenser duty (the largest over periods).
     ``run.target`` stays the target at ``start``.
@@ -597,8 +606,8 @@ def run_at_point(
     record = run.record
     held = record.condenser_duty / max(_duty(one.condensers) for one in starts)
 
-    # By level, then period: a stream follows the level it names (its
-    # mark's ``level``, W12 rows 12.1 and 12.4; 0 when it names none).
+    # By level, then period: in each period a stream follows the level it
+    # carries there (``_record_levels``; W12 rows 12.1 and 12.4, W12b).
     def scales(side) -> list[list[float]]:
         return [
             [
@@ -666,8 +675,15 @@ def run_at_point(
             _take_profile(records[0], profiles[0])
             continue
         for record in records:
-            level = record["heat_pump"].get("level") or 0
-            shifts, scale = by_level_shifts[level], by_level_scales[level]
+            # Each period, the level the stream carries there (W12b); the
+            # air has one "level", its own.
+            levels = (
+                _record_levels(record, [getattr(one, f"{role}s") for one in starts])
+                if role in ("condenser", "evaporator")
+                else [0] * len(starts)
+            )
+            shifts = [by_level_shifts[level][n] for n, level in enumerate(levels)]
+            scale = [by_level_scales[level][n] for n, level in enumerate(levels)]
             for part in (record, *(record.get("segments") or ())):
                 for end in ("t_supply", "t_target"):
                     if part.get(end) is not None:
@@ -691,6 +707,55 @@ def run_at_point(
             _period_shares(run.case, len(performances)),
         ),
     )
+
+
+def _record_levels(record: dict, sides) -> list[int]:
+    """A machine stream ``record``'s level in each period's ``sides`` (one
+    side's levels of each period's design point): the level whose
+    temperature its ends there span (``level_spanning``, over its segments'
+    ends for a segmented stream), or its mark's ``level`` (0 when it names
+    none) in a period it carries no heat in. A machine shared over periods
+    names its streams in the order of the levels running in each, so a
+    stream may carry another level than its mark's (W12b). A bare number
+    is in degC, the unit a case writes its heat pump streams in."""
+    periods = len(sides)
+
+    def per_period(quantity, unit: str) -> list[float]:
+        if isinstance(quantity, dict):
+            values = quantity.get("values") or [quantity["value"]]
+            given = quantity.get("unit")
+        else:
+            values, given = [quantity], None
+        converted = [
+            float(value) if given is None else float(Value(value, given).to(unit).value)
+            for value in values
+        ]
+        return [converted[n % len(converted)] for n in range(periods)]
+
+    parts = record.get("segments") or [record]
+    ends = [
+        per_period(part[end], "degC")
+        for part in parts
+        for end in ("t_supply", "t_target")
+        if part.get(end) is not None
+    ]
+    heats = [
+        per_period(part["heat_flow"], "kW")
+        for part in parts
+        if part.get("heat_flow") is not None
+    ]
+    mark = (record.get("heat_pump") or {}).get("level") or 0
+    levels = []
+    for n, side in enumerate(sides):
+        temperatures = [end[n] for end in ends]
+        runs = any(abs(heat[n]) > tol for heat in heats)
+        level = (
+            level_spanning(min(temperatures), max(temperatures), side)
+            if runs and temperatures
+            else None
+        )
+        levels.append(mark if level is None else level)
+    return levels
 
 
 def _say(arguments, message: str) -> None:
@@ -739,6 +804,44 @@ def _spread(model: LocalLevelsModel, temperature_range: float) -> float:
     return slopes * temperature_range / (1.0 - max(model.work_per_heat))
 
 
+def _side_levels(keys, spans, sides, marks):
+    """``keys`` (one side's streams of a machine) hottest first, and in
+    each period each one's ``(level, runs)`` in that period's ``sides``:
+    the level whose temperature its ``spans`` there (supply and target
+    degC, heat kW, one per period) reaches (``level_spanning``). One that
+    carries no heat in a period takes there the hottest level no running
+    stream takes, so the period's model has no level twice. Of two
+    streams, the hotter is the one at the hotter level in the first period
+    both run in; by their marks when none."""
+
+    def running(key, n, side):
+        supply, target, heat = spans[key][n]
+        return level_spanning(supply, target, side) if heat > tol else None
+
+    found = {
+        key: [running(key, n, side) for n, side in enumerate(sides)] for key in keys
+    }
+
+    def hotter(a, b):
+        for at_a, at_b in zip(found[a], found[b], strict=True):
+            if at_a is not None and at_b is not None and at_a != at_b:
+                return at_a - at_b
+        return marks.get(a, 0) - marks.get(b, 0)
+
+    ordered = tuple(sorted(keys, key=cmp_to_key(hotter)))
+    periods = []
+    for n, side in enumerate(sides):
+        here = [found[key][n] for key in ordered]
+        free = iter(sorted(set(range(len(side))) - set(here)))
+        periods.append(
+            tuple(
+                (level, True) if level is not None else (next(free), False)
+                for level in here
+            )
+        )
+    return ordered, tuple(periods)
+
+
 def _turndown(point) -> float:
     """The turndown share of capacity (``HPR_TURNDOWN_DUTY``) the machine
     at ``point`` was targeted under: its options', else the default."""
@@ -746,27 +849,81 @@ def _turndown(point) -> float:
 
 
 def _stage_slack(points, condensers, evaporators) -> tuple[float, ...]:
-    """How far each stage of the machine's chain (its ``condensers`` and
-    then its ``evaporators`` levels, each hottest first) may close before
-    it lifts less than ``HPR_MIN_STAGE_LIFT`` (its points' options, else
-    the default), in the period where it has least; a stage already below
-    it may not close."""
+    """How far each stage of the machine's chain (its condenser and then
+    its evaporator streams, each hottest first; ``condensers`` and
+    ``evaporators`` give each period's ``(level, runs)`` of each, as
+    ``_side_levels`` does) may close before it lifts less than
+    ``HPR_MIN_STAGE_LIFT`` (its points' options, else the default), in the
+    period where it has least of those both its levels run in (of every
+    period when none); a stage already below it may not close."""
     chains = [
-        [one.condensers[k].temperature for k in condensers]
-        + [one.evaporators[k].temperature for k in evaporators]
-        for one in points
+        [(one.condensers[k].temperature, runs) for k, runs in condensers[n]]
+        + [(one.evaporators[k].temperature, runs) for k, runs in evaporators[n]]
+        for n, one in enumerate(points)
     ]
     floors = [
         float(Configuration.from_options(one.options).hpr.min_stage_lift)
         for one in points
     ]
-    return tuple(
-        min(
-            max(chain[k] - chain[k + 1] - floor, 0.0)
+
+    def least(k: int) -> float:
+        lifts = [
+            (
+                max(chain[k][0] - chain[k + 1][0] - floor, 0.0),
+                chain[k][1] and chain[k + 1][1],
+            )
             for chain, floor in zip(chains, floors, strict=True)
+        ]
+        # A stage counts in the periods both its levels run in: a level a
+        # stream stands in for where it carries no heat closes nothing.
+        running = [lift for lift, both in lifts if both]
+        return min(running or [lift for lift, _both in lifts])
+
+    return tuple(least(k) for k in range(len(chains[0]) - 1))
+
+
+def _period_spans(case, keys):
+    """Each of ``keys``' (process streams of ``case``'s master zone)
+    supply and target temperatures (degC) and heat (kW) in each period."""
+    master = case.master_zone
+    streams = dict(master.hot_streams.items()) | dict(master.cold_streams.items())
+    periods = range(len(getattr(case, "period_ids", None) or ()) or 1)
+
+    def at(value, unit: str, n: int) -> float:
+        converted = value.to(unit)
+        if getattr(converted, "num_periods", 1) > 1:
+            return float(converted[n].value)
+        return float(converted.value)
+
+    return {
+        key: tuple(
+            (
+                at(streams[key].supply_temperature, "degC", n),
+                at(streams[key].target_temperature, "degC", n),
+                at(streams[key].heat_flow, "kW", n),
+            )
+            for n in periods
         )
-        for k in range(len(chains[0]) - 1)
-    )
+        for key in keys
+    }
+
+
+def _level_moves(keys, levels, solved, n: int, count: int):
+    """Each of a side's ``count`` levels' solved ``(shift, scale)`` in
+    period ``n``: the move of the stream of ``keys`` running at it there
+    (``levels``, that period's ``(level, runs)`` of each key, as
+    ``_side_levels`` gives them). A level no stream runs at follows its
+    nearest running level on its side, carrying no heat; with no stream
+    running in the period, every stream's level counts."""
+    by_level = {
+        level: solved[key][n]
+        for key, (level, runs) in zip(keys, levels, strict=True)
+        if runs
+    } or {level: solved[key][n] for key, (level, _runs) in zip(keys, levels)}
+    return [
+        by_level[min(by_level, key=lambda k: (abs(k - index), k))]
+        for index in range(count)
+    ]
 
 
 def _solved_point(point, performance, condensers, evaporators, air):

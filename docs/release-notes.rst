@@ -36,8 +36,13 @@ Changed results
   local model gives it. Neighbouring levels stay at least
   ``HPR_MIN_STAGE_LIFT`` apart (or as far apart as they start, if less),
   which also keeps them in order; a level with no duty has no stream and
-  follows its nearest level on its side. The loop settles only when every
-  level and every condenser duty is within its tolerance. So every default
+  follows its nearest level on its side. A machine shared over periods
+  names its streams by the levels running in each period, so one stream
+  may carry a different level in each (on the crude preheat train it
+  does): each stream takes, in each period, the model, the minimum lift,
+  the move and the duty of the level it carries there. The loop settles
+  only when every level and every condenser duty is within its
+  tolerance. So every default
   Carnot heat pump design now moves its machine. Vapour compression and
   VC+MVR machines are still freed with one condenser and one evaporator
   only.
