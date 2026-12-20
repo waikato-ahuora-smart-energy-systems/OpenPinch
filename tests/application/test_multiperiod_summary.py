@@ -210,6 +210,35 @@ def test_a_zone_shut_down_in_a_period_counts_as_a_zero_row():
     }
 
 
+def test_a_site_needing_no_utility_in_a_period_keeps_its_recovery_that_period():
+    """No zone needs utility in one period, so there is no Total Site row,
+    but the site still recovers heat: its row is the site's aggregate of
+    its zones (Codex review of #814)."""
+
+    def utility_row(target: TargetResults) -> TargetResults:
+        return target.model_copy(update={"integration_type": "Utility"})
+
+    running = TargetOutput(
+        name="Site",
+        period_id="run",
+        targets=[
+            _target(period_id="run", qh=20.0, qr=10.0),
+            utility_row(_target(period_id="run", qh=20.0, qr=10.0)),
+        ],
+    )
+    balanced = TargetOutput(
+        name="Site",
+        period_id="balanced",
+        targets=[_target(period_id="balanced", qh=0.0, qc=0.0, qr=30.0)],
+    )
+
+    output = weighted_average_output([running, balanced], [1.0, 1.0])
+    total_site = next(t for t in output.targets if t.integration_type == "Utility")
+
+    assert total_site.Qr.value == pytest.approx(20.0, rel=1e-12)
+    assert total_site.Qh.value == pytest.approx(10.0, rel=1e-12)
+
+
 def test_total_site_targets_a_period_in_which_the_whole_site_is_shut_down():
     """Every stream at 0 kW in one period: that period has no Total Site row,
     and the year weights the running period alone (review finding 8)."""

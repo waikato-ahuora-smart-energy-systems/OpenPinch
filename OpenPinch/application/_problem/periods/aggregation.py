@@ -373,7 +373,8 @@ def _fill_shutdown_rows(outputs: Sequence[TargetOutput]) -> list[TargetOutput]:
                     "targets": [
                         *output.targets,
                         *(
-                            _shutdown_row(template, output.period_id, period_idx)
+                            _site_aggregate_row(template, output)
+                            or _shutdown_row(template, output.period_id, period_idx)
                             for template in missing
                         ),
                     ]
@@ -381,6 +382,39 @@ def _fill_shutdown_rows(outputs: Sequence[TargetOutput]) -> list[TargetOutput]:
             )
         filled.append(output)
     return filled
+
+
+def _site_aggregate_row(
+    template: TargetResults, output: TargetOutput
+) -> TargetResults | None:
+    """A missing Total Site row as its zone's aggregate of its subzones.
+
+    Total Site targeting has nothing to integrate when no subzone needs a
+    utility in the period, so it makes no row; the zone's utility use and
+    recovery are then its subzones' together, its Process row. ``None``
+    when the period has no such row.
+    """
+    if template.integration_type != "Utility":
+        return None
+    base = next(
+        (
+            target
+            for target in output.targets
+            if target.scope == template.scope
+            and target.zone_type == template.zone_type
+            and target.integration_type == "Process"
+            and target.target_method == template.target_method
+        ),
+        None,
+    )
+    if base is None:
+        return None
+    return base.model_copy(
+        update={
+            "integration_type": template.integration_type,
+            "row_type": template.row_type,
+        }
+    )
 
 
 def _shutdown_row(

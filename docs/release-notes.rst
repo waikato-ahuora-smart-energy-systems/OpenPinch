@@ -68,7 +68,10 @@ Changed results
   zero row in that period's share of the weighted average, so
   ``summary_frame``, ``report``, ``metrics`` and ``export_excel`` with the
   weighted average no longer raise "Period outputs must contain identical
-  target rows" (finding 8). With the whole site off in a period,
+  target rows" (finding 8). A site whose zones need no utility in a
+  period has no Total Site row either; that row is the site's aggregate
+  of its zones, so its heat recovery still counts. With the whole site off
+  in a period,
   ``all_periods.total_site_heat_integration()`` returns that period with no
   Total Site row where it raised ``RuntimeError``; the year weights the
   running periods only, so a site off half the year reports half its
