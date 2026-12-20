@@ -674,6 +674,7 @@ def retarget_residual_utilities(
     cold_utilities,
     is_real_temperatures: bool,
     period_idx: int,
+    by_price: bool = True,
 ):
     """Reassign the utilities' duties to a residual heating and cooling profile.
 
@@ -695,4 +696,5 @@ def retarget_residual_utilities(
         pinch_idx=pinch_idx,
         is_real_temperatures=is_real_temperatures,
         idx=period_idx,
+        by_price=by_price,
     )

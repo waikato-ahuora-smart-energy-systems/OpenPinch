@@ -1532,7 +1532,8 @@ class _ResidualAllocationAdapter(_ExactTargetReplayAdapter):
         from ...analysis.targeting.residual import allocate_residual_utilities
 
         hot, cold = placement_utility_collections(period, placement)
-        hot, cold = allocate_residual_utilities(self.data, hot, cold)
+        # Placement is a temperature cascade, as its residual case targets.
+        hot, cold = allocate_residual_utilities(self.data, hot, cold, by_price=False)
         snapshot, required_hot, required_cold = _residual_placement_snapshot(self.data)
         return allocation_result(
             hot_utilities=hot,

@@ -307,6 +307,55 @@ def test_a_capped_cheaper_hot_utility_leaves_a_colder_one_what_it_can_serve():
     assert targeted.get_stream_by_name("Dear").heat_flow.value == pytest.approx(250)
 
 
+def test_a_residual_case_targets_in_its_own_order() -> None:
+    # Codex review of #818: a frozen heat pump residual was targeted by
+    # price whatever its DIRECT_UTILITY_ORDER, so a placed residual case
+    # (by temperature) disagreed with its placement.
+    from OpenPinch.analysis.targeting.residual import allocate_residual_utilities
+    from OpenPinch.domain.hpr import HPRResidualProfile
+
+    def hot_utilities():
+        return StreamCollection(
+            [
+                Stream(
+                    "Cheap",
+                    310.0,
+                    309.99,
+                    heat_flow=0.0,
+                    price=10.0,
+                    is_process_stream=False,
+                ),
+                Stream(
+                    "Dear",
+                    205.0,
+                    204.99,
+                    heat_flow=0.0,
+                    price=50.0,
+                    is_process_stream=False,
+                ),
+            ]
+        )
+
+    profile = HPRResidualProfile(
+        temperatures=(300.0, 200.0, 100.0),
+        net=(750.0, 300.0, 0.0),
+        heating=(750.0, 300.0, 0.0),
+        cooling=(0.0, 0.0, 0.0),
+        temperature_basis="shifted",
+    )
+    data = SimpleNamespace(profile=profile)
+
+    try:
+        hot, _cold = allocate_residual_utilities(
+            data, hot_utilities(), StreamCollection(), by_price=False
+        )
+        dear = float(hot.get_stream_by_name("Dear").heat_flow[0])
+    except TypeError:
+        dear = None
+    # By temperature the colder level serves all it can reach (300 kW).
+    assert dear == pytest.approx(300.0)
+
+
 def test_target_utilities_replaces_stale_duties_on_zero_load_sides() -> None:
     hot = StreamCollection(
         [Stream("HU", 300.0, 299.99, heat_flow=25.0, is_process_stream=False)]
