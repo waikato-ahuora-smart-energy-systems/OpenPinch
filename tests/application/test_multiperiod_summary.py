@@ -61,6 +61,8 @@ def _target(
         area=Value(area, "m^2") if area is not None else None,
         num_units=qh / 10.0,
         capital_cost=Value(qh * 100.0, "$"),
+        # An area target's total is its annualised capital plus utility cost.
+        annualized_capital_cost=Value(qh * 4.0, "$/y"),
         total_cost=Value(qh * 10.0, "$/y"),
         exergy_sources=Value(qh * 0.8, "kW"),
         exergy_sinks=Value(qh * 0.6, "kW"),
@@ -136,6 +138,31 @@ def test_weighted_average_output_aggregates_values_utilities_and_metadata():
         "Steam": pytest.approx(25.0),
         "Fuel": pytest.approx(6.0),
     }
+
+
+def test_weighted_total_cost_is_peak_capital_plus_weighted_utility_cost():
+    """The year's total cost is the installed (peak) annualised capital plus
+    the period-weighted annual utility cost, not the dearest period's total
+    (review 2026-12-16 finding 2)."""
+    base = _target(period_id="base", qh=10.0).model_copy(
+        update={"annualized_capital_cost": Value(40.0, "$/y")}
+    )
+    peak = _target(period_id="peak", qh=30.0).model_copy(
+        update={"annualized_capital_cost": Value(60.0, "$/y")}
+    )
+
+    output = weighted_average_output(
+        [
+            TargetOutput(name="Site", period_id="base", targets=[base]),
+            TargetOutput(name="Site", period_id="peak", targets=[peak]),
+        ],
+        [1.0, 3.0],
+    )
+    target = output.targets[0]
+
+    # Totals 100 and 300 $/y, so utility 60 and 240 $/y: 60 + (15 + 180).
+    assert target.total_cost.value == pytest.approx(255.0, rel=1e-12)
+    assert target.annualized_capital_cost.value == pytest.approx(60.0, rel=1e-12)
 
 
 def test_weighted_average_ete_is_weighted_by_the_exergy_released():

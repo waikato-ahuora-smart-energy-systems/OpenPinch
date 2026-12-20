@@ -425,6 +425,7 @@ def _weighted_average_target(
             data[field] = None
         elif field not in {
             "period_id",
+            "total_cost",
             "degree_of_integration",
             "ETE",
             "hpr_cop",
@@ -444,6 +445,7 @@ def _weighted_average_target(
             "cold_utilities",
         }:
             raise ValueError(f"No derived aggregation implementation for {field!r}.")
+    data["total_cost"] = _year_total_cost(targets, weights, data)
     # Ratios over a year are ratios of totals, not averages of ratios.
     data["degree_of_integration"] = _ratio_of_totals(
         targets, "degree_of_integration", "Qr", weights, basis_is_numerator=True
@@ -554,6 +556,31 @@ def _weighted_report_value(
         raise ValueError(f"Cannot aggregate partially missing field {attr_path!r}.")
     weighted = _weighted_average(values, weights)
     return Value(weighted, unit) if unit is not None else weighted
+
+
+def _year_total_cost(
+    targets: Sequence[TargetResults],
+    weights: np.ndarray,
+    data: Mapping[str, Any],
+) -> Value | float | None:
+    """Return the installed (peak) annualised capital plus weighted utility cost.
+
+    Each period's total is its annualised capital plus its annual utility cost;
+    the year buys the equipment once, sized for its peak period, and pays each
+    period's utility at that period's weight.
+    """
+    totals, unit, missing = _collect_report_values(targets, "total_cost")
+    if missing == len(targets):
+        return None
+    if missing:
+        raise ValueError("Cannot aggregate partially missing field 'total_cost'.")
+    capital, capital_unit, _missing = _collect_report_values(
+        targets, "annualized_capital_cost"
+    )
+    capital = [_in_unit(value, capital_unit, unit)[0] for value in capital]
+    utility = [total - annual for total, annual in zip(totals, capital)]
+    year = max(capital) + _weighted_average(utility, weights)
+    return Value(year, unit) if unit is not None else year
 
 
 def _max_report_value(

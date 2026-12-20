@@ -131,8 +131,14 @@ class TargetResults(BaseModel):
     capital_cost: ReportValue | None = report_field(
         "capital_cost", "maximum", None, representation="quantity"
     )
+    # Equipment is installed for the peak period, so the year carries the
+    # largest annualised capital; total cost is that plus the period-weighted
+    # annual utility cost.
+    annualized_capital_cost: ReportValue | None = report_field(
+        "annualized_capital_cost", "maximum", None, representation="quantity"
+    )
     total_cost: ReportValue | None = report_field(
-        "total_cost", "maximum", None, representation="quantity"
+        "total_cost", "derived", None, representation="quantity"
     )
     exergy_sources: ReportValue | None = report_field(
         "exergy_sources", "weighted_mean", None, representation="quantity"

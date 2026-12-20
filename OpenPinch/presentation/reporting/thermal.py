@@ -27,6 +27,7 @@ def direct_result(target, *, is_total=False):
             "area": _metric(target, "area"),
             "num_units": target.num_units,
             "capital_cost": _metric(target, "capital_cost"),
+            "annualized_capital_cost": _metric(target, "annualized_capital_cost"),
             "total_cost": _metric(target, "total_cost"),
         }
     )

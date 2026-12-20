@@ -113,6 +113,11 @@ OUTPUT_UNIT_RULES: dict[str, OutputUnitRule] = {
     ),
     "area": OutputUnitRule("m^2", "m^2", unit_groups=("area",)),
     "capital_cost": OutputUnitRule("$", "$", unit_groups=("capital_cost", "currency")),
+    "annualized_capital_cost": OutputUnitRule(
+        "$/y",
+        "$/y",
+        unit_groups=("annual_cost", "currency"),
+    ),
     "total_cost": OutputUnitRule(
         "$/y",
         "$/y",

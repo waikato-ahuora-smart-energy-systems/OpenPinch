@@ -195,6 +195,7 @@ class DirectIntegrationTarget(GraphBackedTarget, UtilitySummaryTarget):
     area: Optional[float] = None
     num_units: Optional[float] = None
     capital_cost: Optional[float] = None
+    annualized_capital_cost: Optional[float] = None
     total_cost: Optional[float] = None
     work_target: Optional[float] = None
     turbine_efficiency_target: Optional[float] = None
