@@ -90,8 +90,20 @@ def carnot_opt_setup(
         x_evap=(0.0, 1.0),
         x_heat_split=(0.0, 1.0),
     )
-    lifted = _evaporators_at_the_duty(x0, args) if args.is_heat_pumping else None
+    lifted = (
+        _evaporators_at_the_duty(x0, args)
+        if args.is_heat_pumping and _one_run(args)
+        else None
+    )
     return (x0 if lifted is None else np.vstack([x0, lifted])), bounds
+
+
+def _one_run(args: HeatPumpTargetInputs) -> bool:
+    """Whether the search runs once (``max_multi_start`` 0 or 1). Its one
+    run starts from one warm start only; several runs explore anyway, and
+    a second start moved a budget-limited search (a two-period retrofit's
+    Carnot design from 0.383 to 0.631)."""
+    return int(getattr(args, "max_multi_start", 1) or 1) <= 1
 
 
 def _evaporators_at_the_duty(

@@ -197,13 +197,31 @@ def test_a_carnot_heat_pump_also_starts_where_its_source_holds_its_duty():
         parse_carnot_state_variables,
     )
 
-    args = _base_args(n_cond=1, n_evap=1, Q_heat_max=80.0)
+    # A one-run search: a search of several runs keeps its one start (below).
+    args = _base_args(n_cond=1, n_evap=1, Q_heat_max=80.0, max_multi_start=1)
 
     starts, _bounds = carnot_opt_setup(args)
 
     states = [parse_carnot_state_variables(x, args) for x in np.atleast_2d(starts)]
     T_evap = [float(T) for state in states for T in state.T_evap]
     assert T_evap == pytest.approx([40.0, 90.0])
+
+
+def test_a_carnot_heat_pump_search_of_several_runs_keeps_its_one_warm_start():
+    # The second start is for a one-run search, which runs from one start
+    # only. With several runs the restarts explore anyway, and the extra
+    # start moved a budget-limited search: a two-period retrofit's Carnot
+    # design went from 0.383 to 0.631 and its net benefit from 31,176 to
+    # 23,956 $/y.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        carnot_opt_setup,
+    )
+
+    starts, _bounds = carnot_opt_setup(
+        _base_args(n_cond=1, n_evap=1, Q_heat_max=80.0, max_multi_start=5)
+    )
+
+    assert np.atleast_2d(starts).shape[0] == 1
 
 
 def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):

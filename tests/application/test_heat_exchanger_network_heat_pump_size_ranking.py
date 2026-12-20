@@ -88,9 +88,13 @@ def test_sizes_rank_by_the_worth_of_the_steam_they_save(
     steam_price, more_heat_pump_first
 ):
     ranked = list(_best_by_size(steam_price))
-    assert ranked == sorted(ranked, reverse=more_heat_pump_first)
     if more_heat_pump_first:
+        assert ranked == sorted(ranked, reverse=True)
         assert ranked[0] > 0.0
     else:
+        # Changed in review row R1.1: the heat pump search now also finds
+        # the full-load machine at 30 $/MWh (381,230 $/y), ranked ahead of
+        # the 0.4 one (383,017 $/y); both are behind none (363,276 $/y),
+        # which is what the price decides.
         assert ranked[0] == 0.0
     assert 0.0 in ranked

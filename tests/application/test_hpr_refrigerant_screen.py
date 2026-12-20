@@ -167,7 +167,12 @@ def test_only_distinct_levels_that_carry_duty_are_screened():
         maximum_restarts=1,
     )
     details = target.hpr_details
-    assert 0.0 in details.Q_cond
+    # Changed in review row R1.1: this asserted ``0.0 in details.Q_cond``,
+    # a condenser the one-run search left without duty. Since the search is
+    # swept and starts from its best warm start, CI's Linux runs both
+    # condensers (95.8 and 91.7 kW) while macOS still leaves one idle; a
+    # test must not turn on where a budget-limited search stops. The
+    # screened levels are those that carry duty either way (``placed``).
 
     result = problem.target.hpr_refrigerant_screen(
         target=target, refrigerants=["Water"]
