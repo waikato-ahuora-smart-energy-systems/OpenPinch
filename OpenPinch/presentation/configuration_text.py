@@ -193,6 +193,15 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "assisted heat transfer; narrower pockets are kept."
         ),
     ),
+    "DIRECT_UTILITY_ORDER": FieldText(
+        "Utility targeting order", None,
+        (
+            "The order utilities are targeted in: \"price\" uses the cheapest first "
+            "and, at one price, the coldest hot and hottest cold utility first; "
+            "\"temperature\" uses the coldest hot and hottest cold first whatever "
+            "their price, as a case written by utility placement does."
+        ),
+    ),
     "COSTING_UTILITY_PRICE": FieldText(
         "Default utility price", "$/MWh",
         (

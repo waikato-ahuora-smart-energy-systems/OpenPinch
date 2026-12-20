@@ -29,6 +29,7 @@ def get_utility_targets(
     cold_utilities: StreamCollection = None,
     is_direct_integration: bool = True,
     idx: int | None = None,
+    by_price: bool = True,
 ) -> Tuple[ProblemTable, ProblemTable, StreamCollection, StreamCollection]:
     """Target utility usage and compute GCC variants for a zone.
 
@@ -62,6 +63,7 @@ def get_utility_targets(
             pinch_idx=pt.pinch_idx(ProblemTableLabel.H_NET_A),
             is_real_temperatures=False,
             idx=idx,
+            by_price=by_price,
         )
         _warn_on_unmet_utility_demand(
             hot_required=abs(float(pt[ProblemTableLabel.H_NET_COLD][0])),
@@ -125,8 +127,11 @@ def target_utilities_for_load_profiles(
     pinch_idx: Tuple[int, int],
     is_real_temperatures: bool = False,
     idx: int | None = None,
+    by_price: bool = True,
 ) -> Tuple[StreamCollection, StreamCollection]:
-    """Targets multiple utilities for precomputed hot- and cold-side load profiles."""
+    """Targets multiple utilities for precomputed hot- and cold-side load
+    profiles, the cheapest first (``by_price``, then by temperature), or by
+    temperature alone."""
     hot_duties, cold_duties = _calculate_utility_duties_for_load_profiles(
         hot_utilities=hot_utilities,
         cold_utilities=cold_utilities,
@@ -136,6 +141,7 @@ def target_utilities_for_load_profiles(
         pinch_idx=pinch_idx,
         is_real_temperatures=is_real_temperatures,
         idx=idx,
+        by_price=by_price,
     )
     hot_utilities = _apply_utility_duties(hot_utilities, hot_duties, idx=idx)
     cold_utilities = _apply_utility_duties(cold_utilities, cold_duties, idx=idx)
@@ -219,6 +225,7 @@ def _calculate_utility_duties_for_load_profiles(
     pinch_idx: Tuple[int, int],
     is_real_temperatures: bool = False,
     idx: int | None = None,
+    by_price: bool = True,
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Calculate duties without mutating reusable candidate utility streams."""
     hot_duties = (0.0,) * len(hot_utilities)
@@ -237,6 +244,7 @@ def _calculate_utility_duties_for_load_profiles(
             is_hot_ut=True,
             is_real_temperatures=is_real_temperatures,
             idx=idx,
+            by_price=by_price,
         )
     if abs(H_net_hot[-1]) > tol:
         if len(cold_utilities) == 0:
@@ -252,6 +260,7 @@ def _calculate_utility_duties_for_load_profiles(
             is_hot_ut=False,
             is_real_temperatures=is_real_temperatures,
             idx=idx,
+            by_price=by_price,
         )
     return hot_duties, cold_duties
 
@@ -284,6 +293,7 @@ def _calculate_assigned_utility_duties(
     is_hot_ut: bool,
     is_real_temperatures: bool,
     idx: int | None,
+    by_price: bool = True,
 ) -> tuple[float, ...]:
     """Return ordered utility duties using the canonical targeting algorithm."""
     # Assisted heat transfer can keep a pocket below the pinch whose heating
@@ -336,19 +346,25 @@ def _calculate_assigned_utility_duties(
             levels.append((float(t_hi[idx]), float(t_lo[idx])))
         else:
             levels.append((float(t_lo[idx]), float(t_hi[idx])))
-    # Use the least valuable utility first: the coldest hot utility and the
-    # hottest cold utility, by shifted level in this period. The collection's
-    # own order compares whole multi-period values and can differ from this.
+    # The cheapest utility first, at this period's price (the user's answer 3
+    # of 2026-12-17, as network design's price placement); at one price, the
+    # least valuable first: the coldest hot utility and the hottest cold
+    # utility, by shifted level in this period. The collection's own order
+    # compares whole multi-period values and can differ from this.
     # A default HU/CU added during input preparation is a backup for what the
     # given utilities cannot supply (for example because of maximum_heat_flow
     # caps), so it always goes last. A user utility named HU/CU is not one.
     collection_order = (
         range(len(utilities) - 1, -1, -1) if is_hot_ut else range(len(utilities))
     )
+    # By temperature alone (DIRECT_UTILITY_ORDER "temperature"), every
+    # utility ranks at one price.
+    prices = [_price_at(u, idx) if by_price else 0.0 for u in utilities]
     indices = sorted(
         collection_order,
         key=lambda i: (
             is_default_utility(utilities[i]),
+            prices[i],
             *(
                 (levels[i][0], levels[i][1])
                 if is_hot_ut
@@ -381,6 +397,15 @@ def _calculate_assigned_utility_duties(
             break
 
     return tuple(duties)
+
+
+def _price_at(utility, idx: int | None) -> float:
+    """``utility``'s price ($/MWh) in one period; a utility with none ranks
+    as free, so temperature alone orders it."""
+    price = getattr(utility, "_price", None)
+    if price is None:
+        return 0.0
+    return float(StreamCollection._value_at_idx(price, idx))
 
 
 def _maximise_utility_duty(

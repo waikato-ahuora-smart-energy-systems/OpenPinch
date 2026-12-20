@@ -136,6 +136,7 @@ def compute_direct_integration_targets(
         cold_utilities=zone.cold_utilities,
         is_direct_integration=True,
         idx=idx,
+        by_price=direct.utility_order == "price",
     )
     zone.net_hot_streams, zone.net_cold_streams = (
         _create_net_hot_and_cold_stream_collections_for_site_analysis(

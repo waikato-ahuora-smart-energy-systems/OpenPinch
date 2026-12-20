@@ -139,6 +139,20 @@ def test_direct_case_keeps_the_nearest_original_utility_properties():
         )
 
 
+def test_a_placed_case_targets_its_utilities_by_temperature():
+    # The user's answer of 2026-12-21 (R4.6): targeting orders by price,
+    # but placement places its levels as a temperature cascade and each
+    # level takes the price of its nearest utility, so the case it writes
+    # keeps that order; by price its levels would disagree with the
+    # placement's allocation.
+    problem = PinchProblem("basic_pinch.json")
+
+    placed = problem.target.utility_placement(isothermal=2, options=_OPTIONS)
+
+    options = placed.to_problem_json().get("options") or {}
+    assert options.get("DIRECT_UTILITY_ORDER") == "temperature"
+
+
 def test_total_site_case_keeps_price_and_htc_with_unshifted_levels():
     problem = PinchProblem("basic_pinch.json")
     original = {

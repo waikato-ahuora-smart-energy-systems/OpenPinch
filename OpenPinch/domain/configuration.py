@@ -155,6 +155,7 @@ class DirectConfig:
     vertical_gcc_enabled: bool
     assisted_ht_enabled: bool
     assisted_ht_dt: float
+    utility_order: str
 
 
 @_frozen_group

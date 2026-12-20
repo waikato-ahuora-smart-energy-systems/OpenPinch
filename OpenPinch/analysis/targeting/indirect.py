@@ -362,6 +362,8 @@ def _uncapped_direct_utilities(
         pinch_idx=pt.pinch_idx(ProblemTableLabel.H_NET_A),
         is_real_temperatures=False,
         idx=idx,
+        # In the order the child's own target used (DIRECT_UTILITY_ORDER).
+        by_price=direct_target.config.direct.utility_order == "price",
     )
 
 

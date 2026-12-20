@@ -179,7 +179,10 @@ def test_without_staging_the_above_side_heats_by_price():
 
 
 def test_the_above_side_holds_each_hot_level_at_its_target():
-    problem = _problem(HEATING)
+    # Targeted by temperature, so LPS (dearer than HPS) holds a target that
+    # price alone would not give it: since R4.6 (the user's answer 3 of
+    # 2026-12-17) targeting orders by price, which would put all on HPS.
+    problem = _problem(HEATING, {"DIRECT_UTILITY_ORDER": "temperature"})
     targets = _targets(problem)
     assert targets["LPS"] == pytest.approx(40.0, rel=1e-6)
 

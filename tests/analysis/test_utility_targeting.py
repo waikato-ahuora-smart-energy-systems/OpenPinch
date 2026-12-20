@@ -765,3 +765,50 @@ def test_compute_utility_cost_prices_each_utilitys_carbon():
     assert compute_utility_cost(
         [steam], period_idx=0, carbon_price=100.0
     ) == pytest.approx(5.0)
+
+
+def _basic_pinch_with_lps(price, options=None):
+    """basic_pinch with an LPS at 160 degC beside its HU at 30 $/MWh."""
+    with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as f:
+        data = json.load(f)
+    data["utilities"].insert(
+        1,
+        {
+            "name": "LPS",
+            "type": "Hot",
+            "t_supply": {"value": 160, "unit": "degC"},
+            "t_target": {"value": 159.9, "unit": "degC"},
+            "dt_cont": {"value": 1, "unit": "degC"},
+            "price": {"value": price, "unit": "$/MWh"},
+            "htc": {"value": 1, "unit": "kW/m^2/degC"},
+            "heat_flow": None,
+        },
+    )
+    if options:
+        data["options"] = dict(options)
+    return PinchProblem(data, project_name="price order")
+
+
+def test_utility_targeting_uses_the_cheaper_hot_utility_first():
+    # The user's answer 3 of 2026-12-17 (Low G-UTIL-6): hot utilities in
+    # order of price, then temperature, as network design's price
+    # placement. LPS at 60 $/MWh took 140 kW ahead of HU at 30, 36.7 $/h
+    # where all 750 kW on HU, which is feasible, is 32.5.
+    target = _basic_pinch_with_lps(60.0).target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert duties["LPS"] == pytest.approx(0.0, abs=1e-6)
+    # basic_pinch's own hot target is 749.999995 kW (its streams' rounding).
+    assert duties["HU"] == pytest.approx(750.0, abs=1e-3)
+
+
+def test_a_case_can_target_its_utilities_by_temperature():
+    # The user's answer of 2026-12-21 (R4.6): a case utility placement
+    # writes keeps the temperature cascade its levels were placed by, so
+    # DIRECT_UTILITY_ORDER "temperature" uses the coldest hot utility first
+    # whatever its price, as targeting did before.
+    problem = _basic_pinch_with_lps(60.0, {"DIRECT_UTILITY_ORDER": "temperature"})
+    target = problem.target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert duties["LPS"] == pytest.approx(140.0, abs=1e-6)

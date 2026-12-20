@@ -7,6 +7,18 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- Utility targeting uses the cheapest utility first and, at one price, the
+  coldest hot and hottest cold utility first (Low G-UTIL-6 of the
+  2026-12-16 review, the user's answer 3), so targeting and network design
+  choose the same utility. It used the coldest hot utility first whatever
+  its price: ``basic_pinch`` with an LPS at 160 degC and 60 $/MWh beside its
+  HU at 30 put 140 kW on LPS, 36.7 $/h, where all 750 kW on HU, 32.5 $/h, is
+  feasible; it now puts all of it on HU. The new option
+  ``DIRECT_UTILITY_ORDER`` (``"price"``, the default, or
+  ``"temperature"``) chooses. Utility placement reads and writes its cases
+  with ``"temperature"``, so placement stays a temperature cascade and a
+  placed case targets its levels as they were placed. No packaged sample
+  case's targets change.
 - A pinch design that places utility by price (``HENS_UTILITY_PLACEMENT``
   ``"price"``, the default for one process) now takes a sliding utility
   through slices in series, as placement by temperature did, so one hot
