@@ -60,9 +60,10 @@ Changed results
   the paying design it missed (finding 1 of the 2026-12-16 review). A
   one-run Carnot search is swept and a one-run vapour compression search
   polished, within the search budget; a Carnot heat pump has a second warm
-  start with its evaporators where the source holds the condensers' duty;
-  the runs start from the best warm start; and a Carnot design with no
-  duty at all now has every level idle, so the revivals restart it. On
+  start with its evaporators where the source holds the condensers' duty,
+  for a one-run search; the runs start from the best warm start; and a
+  Carnot design with no duty at all now has every level idle, so the
+  revivals restart it. On
   ``basic_pinch`` at a quarter load, with the heat pump guide's budgets and
   heat at the case's own steam price: the one-run Carnot gateway call
   raised "no heat pump design that improves on the baseline" at seeds 0, 2
@@ -70,8 +71,9 @@ Changed results
   seed; the water vapour compression call (one run, 50 evaluations) raised
   and gives 203,283 against 207,500 $/y; the water VC+MVR call raised and
   gives 197,265 $/y. The default 3x2 vapour compression cascade under
-  ``total_annualised_cost`` found no heat pump and gives 194,915 $/y
-  (finding 19).
+  ``total_annualised_cost`` found no heat pump and gives 203,275 $/y
+  (finding 19). A Carnot search of several runs keeps its one warm start,
+  as before.
 - A VC+MVR target now polishes its best point, as a vapour compression
   cascade does, and also starts with its MVR stages off. The default
   water 1x1 VC+MVR target on ``basic_pinch`` raised and gives 195,201
