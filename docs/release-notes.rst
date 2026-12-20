@@ -56,6 +56,50 @@ Changed results
   returns rates at 5, 8 and 10 % too. A one-step retrofit of that case drops
   no candidate (four of 31 before) and finds a better first step: 1,281,347
   $/y net annual benefit where it found 1,117,782.
+- The weighted-average row's Total Cost is the installed (peak period's)
+  annualised capital plus the period-weighted annual utility cost, where it
+  was the dearest period's total, so its capital and utility cost did not
+  add up to it (finding 2 of the 2026-12-16 review). The area target rows
+  report the annualised capital on its own as ``annualized_capital_cost``.
+  On the packaged multiperiod cases: crude preheat 395,002 $/y (564,390
+  before), dairy chilling 1,446,144 $/y (1,879,487) and zonal site
+  64,341 $/y (71,327).
+- A zone with no heat in one period (a shutdown or a seasonal unit) is a
+  zero row in that period's share of the weighted average, so
+  ``summary_frame``, ``report``, ``metrics`` and ``export_excel`` with the
+  weighted average no longer raise "Period outputs must contain identical
+  target rows" (finding 8). A site whose zones need no utility in a
+  period has no Total Site row either; that row is the site's aggregate
+  of its zones, so its heat recovery still counts. A period with no
+  surplus for an ORC has no ORC row; that row is the period's own row with
+  no ORC. With the whole site off
+  in a period,
+  ``all_periods.total_site_heat_integration()`` returns that period with no
+  Total Site row where it raised ``RuntimeError``; the year weights the
+  running periods only, so a site off half the year reports half its
+  running utility.
+- The weighted-average degree of integration is the weighted heat recovery
+  over the weighted zero-dt_min recovery limit of every period, so a period
+  that recovers nothing against a positive limit now counts (finding 9):
+  two equal periods recovering 1,000 kW of 1,000 kW and 0 kW of 80 kW
+  report 92.6 % for the year, where they reported 100 %. Report rows carry
+  that limit as ``heat_recovery_limit``. When every period recovers heat
+  the value does not change (crude preheat 93.63 %).
+- A shared multiperiod heat pump (vapour compression, or a Carnot machine
+  priced under its capital) is one machine installed for the year, so
+  every period row in ``hpr_details.period_outputs`` now reports that
+  machine's capital, where only the selected period did and the others
+  kept their own designs' (finding 21; answer 5 of 2026-12-17). On the
+  crude preheat train (water, 1x1, heat priced as electricity) the base
+  row's capital is 623,108 $ (378,949 before) and its total annualised
+  cost 596,068 $/y (573,021), the idle turndown row carries the capital
+  too (234,349 $/y), and the rows at their weights add up to the year's
+  604,357 $/y (578,764 before). A network designed with such a machine,
+  and a heat pump retrofit starting from one, record it at the internal
+  capital of the machine installed, each component at its peak, where
+  they took the largest of the periods' own: 383,158 $ against 320,963 $
+  (19.4 % more) for a machine whose peak volume flow and peak power fall
+  in different periods.
 
 Heat pump targets
 ~~~~~~~~~~~~~~~~~

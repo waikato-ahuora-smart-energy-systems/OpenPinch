@@ -61,6 +61,8 @@ def _target(
         area=Value(area, "m^2") if area is not None else None,
         num_units=qh / 10.0,
         capital_cost=Value(qh * 100.0, "$"),
+        # An area target's total is its annualised capital plus utility cost.
+        annualized_capital_cost=Value(qh * 4.0, "$/y"),
         total_cost=Value(qh * 10.0, "$/y"),
         exergy_sources=Value(qh * 0.8, "kW"),
         exergy_sinks=Value(qh * 0.6, "kW"),
@@ -136,6 +138,212 @@ def test_weighted_average_output_aggregates_values_utilities_and_metadata():
         "Steam": pytest.approx(25.0),
         "Fuel": pytest.approx(6.0),
     }
+
+
+def test_weighted_total_cost_is_peak_capital_plus_weighted_utility_cost():
+    """The year's total cost is the installed (peak) annualised capital plus
+    the period-weighted annual utility cost, not the dearest period's total
+    (review 2026-12-16 finding 2)."""
+    base = _target(period_id="base", qh=10.0).model_copy(
+        update={"annualized_capital_cost": Value(40.0, "$/y")}
+    )
+    peak = _target(period_id="peak", qh=30.0).model_copy(
+        update={"annualized_capital_cost": Value(60.0, "$/y")}
+    )
+
+    output = weighted_average_output(
+        [
+            TargetOutput(name="Site", period_id="base", targets=[base]),
+            TargetOutput(name="Site", period_id="peak", targets=[peak]),
+        ],
+        [1.0, 3.0],
+    )
+    target = output.targets[0]
+
+    # Totals 100 and 300 $/y, so utility 60 and 240 $/y: 60 + (15 + 180).
+    assert target.total_cost.value == pytest.approx(255.0, rel=1e-12)
+    assert target.annualized_capital_cost.value == pytest.approx(60.0, rel=1e-12)
+
+
+def test_weighted_total_cost_refuses_a_period_without_its_annualised_capital():
+    base = _target(period_id="base", qh=10.0)
+    peak = _target(period_id="peak", qh=30.0).model_copy(
+        update={"annualized_capital_cost": None}
+    )
+
+    with pytest.raises(ValueError, match="annualized_capital_cost"):
+        weighted_average_output(
+            [
+                TargetOutput(name="Site", period_id="base", targets=[base]),
+                TargetOutput(name="Site", period_id="peak", targets=[peak]),
+            ],
+            [1.0, 3.0],
+        )
+
+
+def test_a_zone_shut_down_in_a_period_counts_as_a_zero_row():
+    """A zone with no heat in one period has no row that period; the year
+    counts it as zero there (review 2026-12-16 finding 8)."""
+    running = TargetOutput(
+        name="Site",
+        period_id="run",
+        targets=[
+            _target(scope="Site", period_id="run", qh=20.0),
+            _target(scope="Site/B", period_id="run", qh=10.0),
+        ],
+    )
+    shut = TargetOutput(
+        name="Site",
+        period_id="shut",
+        targets=[_target(scope="Site", period_id="shut", qh=20.0)],
+    )
+
+    output = weighted_average_output([running, shut], [1.0, 3.0])
+    zone_b = next(target for target in output.targets if target.scope == "Site/B")
+
+    assert zone_b.Qh.value == pytest.approx(2.5, rel=1e-12)
+    assert zone_b.utility_cost.value == pytest.approx(5.0, rel=1e-12)
+    # The equipment is still installed: 40 $/y capital plus 0.25 x 60 $/y.
+    assert zone_b.total_cost.value == pytest.approx(55.0, rel=1e-12)
+    assert {u.name: u.heat_flow.value for u in zone_b.hot_utilities} == {
+        "Steam": pytest.approx(2.5, rel=1e-12)
+    }
+
+
+def test_a_site_needing_no_utility_in_a_period_keeps_its_recovery_that_period():
+    """No zone needs utility in one period, so there is no Total Site row,
+    but the site still recovers heat: its row is the site's aggregate of
+    its zones (Codex review of #814)."""
+
+    def utility_row(target: TargetResults) -> TargetResults:
+        return target.model_copy(update={"integration_type": "Utility"})
+
+    running = TargetOutput(
+        name="Site",
+        period_id="run",
+        targets=[
+            _target(period_id="run", qh=20.0, qr=10.0),
+            utility_row(_target(period_id="run", qh=20.0, qr=10.0)),
+        ],
+    )
+    balanced = TargetOutput(
+        name="Site",
+        period_id="balanced",
+        targets=[_target(period_id="balanced", qh=0.0, qc=0.0, qr=30.0)],
+    )
+
+    output = weighted_average_output([running, balanced], [1.0, 1.0])
+    total_site = next(t for t in output.targets if t.integration_type == "Utility")
+
+    assert total_site.Qr.value == pytest.approx(20.0, rel=1e-12)
+    assert total_site.Qh.value == pytest.approx(10.0, rel=1e-12)
+
+
+def test_a_period_without_an_orc_row_keeps_its_process_duties():
+    """A period with no surplus for an ORC has no ORC row; it still heats and
+    recovers, so its row is its own base row with no ORC (Codex review of
+    #814)."""
+    base = _target(period_id="run", qh=20.0, qr=10.0)
+    orc = base.model_copy(
+        update={
+            "target_method": "Organic Rankine Cycle",
+            "orc_fluid": "Pentane",
+            "orc_net_power": Value(8.0, "kW"),
+        }
+    )
+    idle_base = _target(period_id="idle", qh=40.0, qr=30.0)
+
+    output = weighted_average_output(
+        [
+            TargetOutput(name="Site", period_id="run", targets=[base, orc]),
+            TargetOutput(name="Site", period_id="idle", targets=[idle_base]),
+        ],
+        [1.0, 1.0],
+    )
+    weighted_orc = next(
+        t for t in output.targets if t.target_method == "Organic Rankine Cycle"
+    )
+
+    assert weighted_orc.Qh.value == pytest.approx(30.0, rel=1e-12)
+    assert weighted_orc.Qr.value == pytest.approx(20.0, rel=1e-12)
+    assert weighted_orc.orc_net_power.value == pytest.approx(4.0, rel=1e-12)
+    assert weighted_orc.orc_fluid == "Pentane"
+
+
+def test_total_site_targets_a_period_in_which_the_whole_site_is_shut_down():
+    """Every stream at 0 kW in one period: that period has no Total Site row,
+    and the year weights the running period alone (review finding 8)."""
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": zone,
+                    "name": name,
+                    "t_supply": supply,
+                    "t_target": target,
+                    "heat_flow": {"values": [flow, 0.0], "unit": "kW"},
+                }
+                for zone, name, supply, target, flow in (
+                    ("A", "H1", 150.0, 50.0, 1000.0),
+                    ("A", "C1", 40.0, 140.0, 800.0),
+                    ("B", "H2", 200.0, 100.0, 500.0),
+                    ("B", "C2", 60.0, 180.0, 900.0),
+                )
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": 250.0, "t_target": 249.0},
+                {"name": "CU", "type": "Cold", "t_supply": 10.0, "t_target": 20.0},
+            ],
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["on", "off"],
+                "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+            },
+        },
+        project_name="Site",
+    )
+
+    outputs = problem.target.all_periods.total_site_heat_integration()
+    weighted = aggregation.summary_results(problem, periods="weighted_average")
+
+    def site_utility(output):
+        return next(
+            target
+            for target in output.targets
+            if target.scope == "Site" and target.integration_type == "Utility"
+        )
+
+    assert site_utility(weighted).Qh.value == pytest.approx(
+        0.5 * site_utility(outputs["on"]).Qh.value, rel=1e-12
+    )
+
+
+def test_weighted_degree_of_integration_counts_a_period_with_no_recovery():
+    """Year DOI is the weighted recovery over the weighted limit: a period that
+    recovers nothing against an 80 kW limit still counts (review finding 9)."""
+    recovering = _target(period_id="A", qr=1000.0).model_copy(
+        update={
+            "degree_of_integration": Value(100.0, "%"),
+            "heat_recovery_limit": Value(1000.0, "kW"),
+        }
+    )
+    idle = _target(period_id="B", qr=0.0).model_copy(
+        update={
+            "degree_of_integration": Value(0.0, "%"),
+            "heat_recovery_limit": Value(80.0, "kW"),
+        }
+    )
+
+    output = weighted_average_output(
+        [
+            TargetOutput(name="Site", period_id="A", targets=[recovering]),
+            TargetOutput(name="Site", period_id="B", targets=[idle]),
+        ],
+        [1.0, 1.0],
+    )
+
+    assert output.targets[0].degree_of_integration.value == pytest.approx(
+        100.0 * 500.0 / 540.0, rel=1e-12
+    )
 
 
 def test_weighted_average_ete_is_weighted_by_the_exergy_released():

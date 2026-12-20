@@ -441,6 +441,7 @@ def build_area_cost_target_data(
         "area": area,
         "num_units": num_units,
         "capital_cost": capital_cost,
+        "annualized_capital_cost": annual_capital_cost,
         "total_cost": annual_capital_cost + annual_utility_cost,
     }
 

@@ -348,6 +348,165 @@ def _zero_load_hpr_row(base: TargetResults, template: TargetResults) -> TargetRe
     return type(template).model_validate(data)
 
 
+def _fill_shutdown_rows(outputs: Sequence[TargetOutput]) -> list[TargetOutput]:
+    """Add a zero row for each target row a period lacks.
+
+    A zone with no heat in a period (a shutdown or a seasonal unit) produces
+    no Total Site row, and a site with no heat none at all. That period
+    counts as running nothing: its row is a copy of another period's row
+    with every duty, cost and capital zero.
+    """
+    templates: dict[tuple, TargetResults] = {}
+    for output in outputs:
+        for target in output.targets:
+            templates.setdefault(_target_key(target), target)
+    filled = []
+    for output in outputs:
+        present = {_target_key(target) for target in output.targets}
+        missing = [
+            template for key, template in templates.items() if key not in present
+        ]
+        if missing:
+            period_idx = next((target.period_idx for target in output.targets), None)
+            output = output.model_copy(
+                update={
+                    "targets": [
+                        *output.targets,
+                        *(
+                            _site_aggregate_row(template, output)
+                            or _no_orc_row(template, output)
+                            or _shutdown_row(template, output.period_id, period_idx)
+                            for template in missing
+                        ),
+                    ]
+                }
+            )
+        filled.append(output)
+    return filled
+
+
+def _site_aggregate_row(
+    template: TargetResults, output: TargetOutput
+) -> TargetResults | None:
+    """A missing Total Site row as its zone's aggregate of its subzones.
+
+    Total Site targeting has nothing to integrate when no subzone needs a
+    utility in the period, so it makes no row; the zone's utility use and
+    recovery are then its subzones' together, its Process row. ``None``
+    when the period has no such row.
+    """
+    if template.integration_type != "Utility":
+        return None
+    base = next(
+        (
+            target
+            for target in output.targets
+            if target.scope == template.scope
+            and target.zone_type == template.zone_type
+            and target.integration_type == "Process"
+            and target.target_method == template.target_method
+        ),
+        None,
+    )
+    if base is None:
+        return None
+    return base.model_copy(
+        update={
+            "integration_type": template.integration_type,
+            "row_type": template.row_type,
+        }
+    )
+
+
+def _no_orc_row(template: TargetResults, output: TargetOutput) -> TargetResults | None:
+    """A missing ORC row as the period's own base row with no ORC.
+
+    A period with no surplus below the pinch has no ORC target, but its
+    process still heats and recovers; only its ORC duties, power and costs
+    are zero, as a zero-load heat pump row's are. ``None`` when the row is
+    not an ORC row or the period has no base row.
+    """
+    if template.target_method != _ORC_TARGET_METHOD:
+        return None
+    base = next(
+        (
+            target
+            for target in output.targets
+            if target.scope == template.scope
+            and target.zone_type == template.zone_type
+            and target.integration_type == template.integration_type
+            and target.target_method not in (_ORC_TARGET_METHOD, *_HPR_TARGET_METHODS)
+        ),
+        None,
+    )
+    if base is None:
+        return None
+    zero = _shutdown_row(template, base.period_id, base.period_idx)
+    return base.model_copy(
+        update={
+            "target_method": template.target_method,
+            "row_type": template.row_type,
+            **{
+                field: getattr(zero, field)
+                for field in type(template).model_fields
+                if field.startswith("orc_")
+            },
+        }
+    )
+
+
+_ORC_TARGET_METHOD = "Organic Rankine Cycle"
+
+
+def _shutdown_row(
+    template: TargetResults, period_id: str | None, period_idx: int | None
+) -> TargetResults:
+    data: dict[str, Any] = {}
+    for field, spec in metric_specifications(type(template)).items():
+        value = getattr(template, field, None)
+        if field == "period_id":
+            data[field] = period_id
+        elif field == "period_idx":
+            data[field] = period_idx
+        elif spec.aggregation is AggregationPolicy.CONSENSUS or isinstance(value, str):
+            data[field] = value
+        elif field in ("hot_utilities", "cold_utilities"):
+            data[field] = [
+                HeatUtility(
+                    name=utility.name,
+                    heat_flow=Value(0.0, utility.heat_flow.to_dict()["unit"]),
+                )
+                for utility in value or []
+            ]
+        elif field == "pinch_temp":
+            data[field] = PinchTemp(cold_temp=None, hot_temp=None)
+        elif field in _HPR_ZERO_NONE_FIELDS or field in _RATIO_FIELDS:
+            data[field] = None
+        elif isinstance(value, Value):
+            data[field] = Value(0.0, value.to_dict()["unit"])
+        elif isinstance(value, tuple) and all(_is_number(item) for item in value):
+            data[field] = tuple(0.0 for _ in value)
+        elif _is_number(value):
+            data[field] = 0.0
+        elif isinstance(value, list):
+            data[field] = []
+        else:
+            data[field] = None
+    return type(template).model_validate(data)
+
+
+# A period that runs nothing has no ratio of its own; the year's ratio is
+# a ratio of totals, to which it adds nothing.
+_RATIO_FIELDS = frozenset(
+    {
+        "degree_of_integration",
+        "ETE",
+        "turbine_efficiency_target",
+        "orc_thermal_efficiency",
+    }
+)
+
+
 def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -357,7 +516,7 @@ def _aligned_target_groups(
 ) -> list[list[TargetResults]]:
     if not outputs:
         raise ValueError("At least one period output is required.")
-    outputs = _fill_zero_load_hpr_rows(outputs)
+    outputs = _fill_shutdown_rows(_fill_zero_load_hpr_rows(outputs))
 
     first_targets = list(outputs[0].targets)
     first_keys = [_target_key(target) for target in first_targets]
@@ -425,6 +584,7 @@ def _weighted_average_target(
             data[field] = None
         elif field not in {
             "period_id",
+            "total_cost",
             "degree_of_integration",
             "ETE",
             "hpr_cop",
@@ -444,9 +604,14 @@ def _weighted_average_target(
             "cold_utilities",
         }:
             raise ValueError(f"No derived aggregation implementation for {field!r}.")
+    data["total_cost"] = _year_total_cost(targets, weights, data)
     # Ratios over a year are ratios of totals, not averages of ratios.
     data["degree_of_integration"] = _ratio_of_totals(
-        targets, "degree_of_integration", "Qr", weights, basis_is_numerator=True
+        targets,
+        "degree_of_integration",
+        "heat_recovery_limit",
+        weights,
+        basis_is_numerator=False,
     )
     data["ETE"] = _ratio_of_totals(
         targets, "ETE", "exergy_released", weights, basis_is_numerator=False
@@ -554,6 +719,31 @@ def _weighted_report_value(
         raise ValueError(f"Cannot aggregate partially missing field {attr_path!r}.")
     weighted = _weighted_average(values, weights)
     return Value(weighted, unit) if unit is not None else weighted
+
+
+def _year_total_cost(
+    targets: Sequence[TargetResults],
+    weights: np.ndarray,
+    data: Mapping[str, Any],
+) -> Value | float | None:
+    """Return the installed (peak) annualised capital plus weighted utility cost.
+
+    Each period's total is its annualised capital plus its annual utility cost;
+    the year buys the equipment once, sized for its peak period, and pays each
+    period's utility at that period's weight.
+    """
+    totals, unit, missing = _collect_report_values(targets, "total_cost")
+    if missing == len(targets):
+        return None
+    if missing:
+        raise ValueError("Cannot aggregate partially missing field 'total_cost'.")
+    capital, capital_unit, _missing = _collect_report_values(
+        targets, "annualized_capital_cost"
+    )
+    capital = [_in_unit(value, capital_unit, unit)[0] for value in capital]
+    utility = [total - annual for total, annual in zip(totals, capital)]
+    year = max(capital) + _weighted_average(utility, weights)
+    return Value(year, unit) if unit is not None else year
 
 
 def _max_report_value(

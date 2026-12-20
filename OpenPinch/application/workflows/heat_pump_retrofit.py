@@ -56,8 +56,8 @@ def heat_pump_machine(
     ``period_outputs``, the duties are the largest of any period, the work
     each period's at its share of the weights (none where the machine is
     off) and the COP the heat so delivered over that work; a
-    "vapour_compression" machine installs each of its machines at the
-    largest internal capital any period needs.
+    "vapour_compression" machine costs the internal capital of the machine
+    installed for every period, which each period output carries.
     """
 
     def duty(streams) -> float:
@@ -87,8 +87,9 @@ def heat_pump_machine(
         evaporator = max(
             (duty(o["hpr_cold_streams"]) for o in running.values()), default=0.0
         )
-        # Each machine installed for the period that needs it largest: the
-        # solve's own costs are the selected period's alone.
+        # A shared design's period outputs carry the installed machine's
+        # internal capital, each component at its peak (Codex review of
+        # #804); the largest guards an output that does not.
         each = [internal] + [
             tuple(o.get("hpr_machine_internal_capital_costs") or ())
             for o in running.values()
