@@ -70,6 +70,7 @@ OUTPUT_UNIT_RULES: dict[str, OutputUnitRule] = {
     "Qh": OutputUnitRule("kW", "kW", unit_groups=("heat_flow",)),
     "Qc": OutputUnitRule("kW", "kW", unit_groups=("heat_flow",)),
     "Qr": OutputUnitRule("kW", "kW", unit_groups=("heat_flow",)),
+    "heat_recovery_limit": OutputUnitRule("kW", "kW", unit_groups=("heat_flow",)),
     "heat_recovery_dt_min": OutputUnitRule(
         "delta_degC",
         "delta_degC",
@@ -113,6 +114,11 @@ OUTPUT_UNIT_RULES: dict[str, OutputUnitRule] = {
     ),
     "area": OutputUnitRule("m^2", "m^2", unit_groups=("area",)),
     "capital_cost": OutputUnitRule("$", "$", unit_groups=("capital_cost", "currency")),
+    "annualized_capital_cost": OutputUnitRule(
+        "$/y",
+        "$/y",
+        unit_groups=("annual_cost", "currency"),
+    ),
     "total_cost": OutputUnitRule(
         "$/y",
         "$/y",

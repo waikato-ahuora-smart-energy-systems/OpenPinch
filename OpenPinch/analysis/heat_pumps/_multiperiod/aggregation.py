@@ -114,6 +114,7 @@ _INSTALLED_CAPITAL_FIELDS = (
     "hpr_utility_annualized_capital_cost",
     "hpr_machine_capital_costs",
     "hpr_machine_annualized_capital_costs",
+    "hpr_machine_internal_capital_costs",
 )
 
 

@@ -70,6 +70,11 @@ class TargetResults(BaseModel):
     Qh: ReportValue = report_field("Qh", "weighted_mean", representation="quantity")
     Qc: ReportValue = report_field("Qc", "weighted_mean", representation="quantity")
     Qr: ReportValue = report_field("Qr", "weighted_mean", representation="quantity")
+    # The heat recovery possible at zero dt_min: the degree of integration's
+    # denominator, so a year's degree is weighted recovery over weighted limit.
+    heat_recovery_limit: ReportValue | None = report_field(
+        "heat_recovery_limit", "weighted_mean", None, representation="quantity"
+    )
     utility_cost: ReportValue | None = report_field(
         "utility_cost", "weighted_mean", None, representation="quantity"
     )
@@ -131,8 +136,14 @@ class TargetResults(BaseModel):
     capital_cost: ReportValue | None = report_field(
         "capital_cost", "maximum", None, representation="quantity"
     )
+    # Equipment is installed for the peak period, so the year carries the
+    # largest annualised capital; total cost is that plus the period-weighted
+    # annual utility cost.
+    annualized_capital_cost: ReportValue | None = report_field(
+        "annualized_capital_cost", "maximum", None, representation="quantity"
+    )
     total_cost: ReportValue | None = report_field(
-        "total_cost", "maximum", None, representation="quantity"
+        "total_cost", "derived", None, representation="quantity"
     )
     exergy_sources: ReportValue | None = report_field(
         "exergy_sources", "weighted_mean", None, representation="quantity"
