@@ -362,6 +362,8 @@ def test_compute_direct_integration_targets_uses_empty_area_payload_when_disable
                 assisted_ht_enabled=False,
                 assisted_ht_dt=0.0,
                 balanced_cc_enabled=False,
+                # DIRECT_UTILITY_ORDER (R4.6) is read by direct targeting.
+                utility_order="price",
             ),
             targeting=SimpleNamespace(area_cost_enabled=False),
             costing=SimpleNamespace(annual_op_time=8300.0, carbon_price=0.0),
@@ -460,6 +462,8 @@ def test_compute_direct_integration_targets_uses_unshifted_real_table_for_limit(
                 assisted_ht_enabled=False,
                 assisted_ht_dt=0.0,
                 balanced_cc_enabled=False,
+                # DIRECT_UTILITY_ORDER (R4.6) is read by direct targeting.
+                utility_order="price",
             ),
             targeting=SimpleNamespace(area_cost_enabled=False),
             costing=SimpleNamespace(annual_op_time=8300.0, carbon_price=0.0),

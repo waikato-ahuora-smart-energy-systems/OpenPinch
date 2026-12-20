@@ -682,7 +682,7 @@ def _extract_period(
     period_id: str,
 ) -> PlacementPeriodInput:
     isolated = type(problem)(
-        source=problem.to_problem_json(),
+        source=_by_temperature(problem.to_problem_json()),
         project_name=problem.project_name,
     )
     kwargs = {"period_id": period_id}
@@ -1218,7 +1218,7 @@ def run_problem_utility_placement(
             if problem._validated_data.residual_basis is not None
             else _ExactTargetReplayAdapter
         )(
-            source=problem.to_problem_json(),
+            source=_by_temperature(problem.to_problem_json()),
             project_name=problem.project_name,
             request=resolved_request,
             problem_type=type(problem),
@@ -1243,7 +1243,10 @@ def run_problem_utility_placement(
                 if level.is_fallback and level.template_key.name not in observed
             )
 
-    optimized_input = problem.to_problem_json()
+    # The levels are placed as a temperature cascade, each at its nearest
+    # utility's price: the case targets them in that order (the user's
+    # answer of 2026-12-21), not by price.
+    optimized_input = _by_temperature(problem.to_problem_json())
     sources = _utility_sources(problem, selected_zone, optimized_input["utilities"])
     optimized_input["utilities"] = [
         _optimized_utility(
@@ -1278,6 +1281,16 @@ def run_problem_utility_placement(
         }
     )
     return optimized_case
+
+
+def _by_temperature(source: dict) -> dict:
+    """``source`` targeting its utilities by temperature alone: utility
+    placement is a temperature cascade, from the case it reads to the case it
+    writes (the user's answer of 2026-12-21)."""
+    return source | {
+        "options": dict(source.get("options") or {})
+        | {"DIRECT_UTILITY_ORDER": "temperature"}
+    }
 
 
 def _installed_result(result, case):
@@ -1519,7 +1532,8 @@ class _ResidualAllocationAdapter(_ExactTargetReplayAdapter):
         from ...analysis.targeting.residual import allocate_residual_utilities
 
         hot, cold = placement_utility_collections(period, placement)
-        hot, cold = allocate_residual_utilities(self.data, hot, cold)
+        # Placement is a temperature cascade, as its residual case targets.
+        hot, cold = allocate_residual_utilities(self.data, hot, cold, by_price=False)
         snapshot, required_hot, required_cold = _residual_placement_snapshot(self.data)
         return allocation_result(
             hot_utilities=hot,

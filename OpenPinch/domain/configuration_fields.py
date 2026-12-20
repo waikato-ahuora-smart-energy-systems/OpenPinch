@@ -51,6 +51,7 @@ HENS_STAGE_PACKING_VALUES = frozenset({"auto", "none", "pdm", "tdm", "all"})
 # temperature (least valuable level first), or by price; "auto" is by price
 # for a design of one process zone and by temperature for a site's.
 HENS_UTILITY_PLACEMENT_VALUES = frozenset({"auto", "temperature", "price"})
+DIRECT_UTILITY_ORDER_VALUES = frozenset({"price", "temperature"})
 # What a multiperiod HEN is synthesised from before it is fitted to every period.
 HENS_DESIGN_BASIS_VALUES = frozenset({"all", "period", "median"})
 # Which utility levels a total site network design uses: the case's own, or
@@ -456,6 +457,9 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "DIRECT_VERTICAL_GCC_ENABLED": _spec(bool, False, "direct", "vertical_gcc_enabled"),
     "DIRECT_ASSISTED_HT_ENABLED": _spec(bool, False, "direct", "assisted_ht_enabled"),
     "DIRECT_ASSISTED_HT_DT": _spec(float, 10.0, "direct", "assisted_ht_dt", numeric_min=0.0),
+    # The order utilities are targeted in: "price" (then temperature, the
+    # user's answer 3 of 2026-12-17) or "temperature" (a placed case's).
+    "DIRECT_UTILITY_ORDER": _spec(str, "price", "direct", "utility_order", validator=partial(_string_choice, choices=DIRECT_UTILITY_ORDER_VALUES)),
 
     # Costing and economics.
     "COSTING_UTILITY_PRICE": _spec(float, 100.0, "costing", "utility_price", numeric_min=0.0),

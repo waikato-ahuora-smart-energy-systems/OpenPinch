@@ -183,7 +183,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Assisted heat transfer GCC", None,
         (
             "Build an assisted-integration grand composite curve by partly cutting "
-            "pockets; it then sets the utility targets."
+            "pockets; it then splits the utility targets between levels. The "
+            "pocket heat it moves runs in a loop of its own, so only the net "
+            "utility is charged."
         ),
     ),
     "DIRECT_ASSISTED_HT_DT": FieldText(
@@ -191,6 +193,15 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         (
             "Pockets spanning at least this temperature range are partly cut for "
             "assisted heat transfer; narrower pockets are kept."
+        ),
+    ),
+    "DIRECT_UTILITY_ORDER": FieldText(
+        "Utility targeting order", None,
+        (
+            "The order utilities are targeted in: \"price\" uses the cheapest first "
+            "and, at one price, the coldest hot and hottest cold utility first; "
+            "\"temperature\" uses the coldest hot and hottest cold first whatever "
+            "their price, as a case written by utility placement does."
         ),
     ),
     "COSTING_UTILITY_PRICE": FieldText(

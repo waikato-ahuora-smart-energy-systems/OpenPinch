@@ -474,6 +474,9 @@ def _residual_utility_summary(
         pinch_idx=net_pt.pinch_idx(ProblemTableLabel.H_NET),
         is_real_temperatures=False,
         idx=period_idx,
+        # In the case's own order (DIRECT_UTILITY_ORDER; Codex review of
+        # #818).
+        by_price=base_target.config.direct.utility_order == "price",
     )
     hot_pinch, cold_pinch = net_pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET)
     utility_cost = compute_utility_cost(

@@ -104,7 +104,12 @@ def _site(processes=("Heating", "Cooling"), *, periods=False) -> PinchProblem:
                     {"name": zone, "type": "Process Zone"} for zone in processes
                 ],
             },
-            "options": (
+            # The unit site's levels are targeted by temperature: Heating's
+            # target holds LPS (dearer than HPS), the level-held family these
+            # tests are built on. Since R4.6 targeting orders by price unless
+            # DIRECT_UTILITY_ORDER says "temperature".
+            "options": {"DIRECT_UTILITY_ORDER": "temperature"}
+            | (
                 {
                     "PROBLEM_PERIOD_IDS": ["base", "peak"],
                     "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
