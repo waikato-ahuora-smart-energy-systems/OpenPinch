@@ -184,6 +184,11 @@ Total Site, utilities and placement
 - ``levels="placed"`` in a site design takes stream temperatures given as
   plain numbers, as the first-solve guide writes them, where the level moves
   after the sweep raised ``TypeError``.
+- ``total_site_heat_exchanger_network`` designs every zone directly under
+  the site as a process, as the Total Site target takes them, so a Unit
+  Operation there is no longer left out with its streams (finding 29 of the
+  2026-12-16 review). A site within the site is refused with a message
+  naming it, where it was dropped too.
 
 For contributors
 ~~~~~~~~~~~~~~~~
