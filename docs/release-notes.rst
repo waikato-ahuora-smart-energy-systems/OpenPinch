@@ -56,6 +56,33 @@ Changed results
   returns rates at 5, 8 and 10 % too. A one-step retrofit of that case drops
   no candidate (four of 31 before) and finds a better first step: 1,281,347
   $/y net annual benefit where it found 1,117,782.
+- A heat pump search of one run (``maximum_restarts`` 0 or 1) now finds
+  the paying design it missed (finding 1 of the 2026-12-16 review). A
+  one-run Carnot search is swept and a one-run vapour compression search
+  polished, within the search budget; a Carnot heat pump has a second warm
+  start with its evaporators where the source holds the condensers' duty;
+  the runs start from the best warm start; and a Carnot design with no
+  duty at all now has every level idle, so the revivals restart it. On
+  ``basic_pinch`` at a quarter load, with the heat pump guide's budgets and
+  heat at the case's own steam price: the one-run Carnot gateway call
+  raised "no heat pump design that improves on the baseline" at seeds 0, 2
+  and 3 and now gives 0.2355 against 0.4333 with no heat pump at every
+  seed; the water vapour compression call (one run, 50 evaluations) raised
+  and gives 203,283 against 207,500 $/y; the water VC+MVR call raised and
+  gives 197,265 $/y. The default 3x2 vapour compression cascade under
+  ``total_annualised_cost`` found no heat pump and gives 194,915 $/y
+  (finding 19).
+- A VC+MVR target now polishes its best point, as a vapour compression
+  cascade does, and also starts with its MVR stages off. The default
+  water 1x1 VC+MVR target on ``basic_pinch`` raised and gives 195,201
+  $/y.
+- A TESPy target is held to the practical cycle limits (pressure ratio,
+  discharge and suction pressures, stage lift) as a CoolProp stage is, and
+  is ranked against no heat pump (finding 20). The R245fa 1x1 target on
+  ``basic_pinch`` returned a heat pump at 209,415 $/y against 207,500 $/y
+  with none; it now reports no heat pump.
+- An installed machine's operation in a shared multiperiod design runs
+  from its starts in the order given, the period's own design first.
 
 Heat pump targets
 ~~~~~~~~~~~~~~~~~
@@ -79,6 +106,13 @@ Heat pump targets
   at ``HPR_MIN_STAGE_LIFT``, or at the lift it starts with if that is
   less. It held no minimum, so with each level free two condensers of
   basic_pinch's machine closed to 1.2 K apart.
+- A heat pump search that stops at its evaluation budget and finds no
+  design now says so in its error, naming the budget (finding 17); it
+  said only that no heat pump improves on the baseline.
+- ``HPR_CAPITAL_BUDGET`` no longer crashes a Carnot target with "HPR
+  penalty terms must be finite" (finding 16). A candidate of infinite
+  installed capital (an exchanger of infinite area) is rejected, for
+  Carnot and vapour compression cycles alike.
 
 New features
 ~~~~~~~~~~~~
