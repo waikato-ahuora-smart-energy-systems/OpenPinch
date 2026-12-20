@@ -711,7 +711,8 @@ def test_the_vertical_gcc_sets_pulp_mills_utility_split(vertical, split):
     data.setdefault("options", {})["DIRECT_VERTICAL_GCC_ENABLED"] = vertical
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        target = PinchProblem(data, project_name="pulp").target.direct_heat_integration()
+        problem = PinchProblem(data, project_name="pulp")
+        target = problem.target.direct_heat_integration()
 
     hot = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
     cold = {u.name: float(u.heat_flow[0]) for u in target.cold_utilities}

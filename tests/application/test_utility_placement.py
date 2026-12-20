@@ -1352,6 +1352,45 @@ def test_process_placement_reports_the_installed_levels() -> None:
     assert reported == pytest.approx({name: installed[name] for name in reported})
 
 
+def test_process_placement_reports_the_installed_systems_entropy() -> None:
+    # Finding 6: the reported generation was the shifted levels', 0.047881
+    # kW/K where the returned case's utilities give 0.049849 (4.1 % low).
+    from OpenPinch.analysis.utility_placement.thermodynamics import (
+        stream_entropy_change,
+    )
+
+    problem = PinchWorkspace(
+        source="chocolate_factory.json", project_name="Site"
+    ).use_case("baseline")
+    case = problem.target.utility_placement(
+        isothermal=4,
+        sensible=0,
+        zone="Almond",
+        period_ids=("0",),
+        options=_tiny_options(),
+    )
+    thermodynamic = case.utility_placement_result.best.period_results[0].thermodynamic
+    target = case.target.direct_heat_integration(zone="Almond", period_id="0")
+
+    utility_entropy = sum(
+        stream_entropy_change(
+            float(get_scalar_value(u.heat_flow)),
+            float(get_scalar_value(u.supply_temperature)) + 273.15,
+            float(get_scalar_value(u.target_temperature)) + 273.15,
+        )
+        for u in (*target.hot_utilities, *target.cold_utilities)
+        if float(get_scalar_value(u.heat_flow)) > 0.0
+    )
+    assert thermodynamic.utility_entropy.value == pytest.approx(utility_entropy)
+    assert thermodynamic.total_entropy_generation.value == pytest.approx(
+        thermodynamic.process_entropy.value + utility_entropy
+    )
+    assert thermodynamic.exergy_destruction.value == pytest.approx(
+        thermodynamic.ambient_temperature.value
+        * thermodynamic.total_entropy_generation.value
+    )
+
+
 def test_capped_process_dispatch_uses_available_levels_before_fallback() -> None:
     problem = PinchWorkspace(
         source="chocolate_factory.json", project_name="Site"
