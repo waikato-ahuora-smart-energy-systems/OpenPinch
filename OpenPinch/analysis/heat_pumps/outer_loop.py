@@ -26,7 +26,9 @@ class OuterLoopSettings:
     each temperature, ``size_range`` a fraction of the condenser duty), the
     most passes, when a point counts as unmoved, and the share of its
     starting condenser duty below which a machine is dropped
-    (``drop_size``: the network shrinking it away says it does not pay)."""
+    (``drop_size``: the network shrinking it away says it does not pay),
+    and the share of the best cost within which a dearer step still moves
+    the point on at the same range (``cost_tolerance``)."""
 
     temperature_range: float = 10.0
     size_range: float = 0.25
@@ -34,6 +36,10 @@ class OuterLoopSettings:
     tolerance_temperature: float = 0.1
     tolerance_size: float = 0.001
     drop_size: float = 0.05
+    # A step dearer than the best by less than this share of it moves the
+    # point on at the same range (W12b): the check of nearly the same point
+    # varies by about 1 % on the crude preheat train.
+    cost_tolerance: float = 0.01
 
 
 @dataclass(frozen=True)
@@ -106,6 +112,13 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
                 # it is ranked anyway.
                 dropped = True
                 break
+        elif trial is not None and trial.cost < best.cost * (
+            1.0 + settings.cost_tolerance
+        ):
+            # Within the check's own scatter: no worse than the best by what
+            # the check can tell, so the loop goes on from there at the same
+            # range, keeping the best network (W12b, crude x1.5).
+            point = moved
         else:
             # The local model led the network astray: a smaller step from
             # the same point.

@@ -103,6 +103,13 @@ Changed results
   ranges back up to their settings, where one dearer pass halved them for
   good. On basic_pinch at dt_cont multiplier 1.5 the loop had run out of
   passes still shrinking the machine, 1.35 % dearer than it ends now.
+- A free heat pump pass dearer than the best by less than 1 % no longer
+  halves the loop's ranges: the loop goes on from it at the same ranges,
+  still returning the cheapest network it checked. Two checks of nearly
+  the same point differ by about 1 % on the crude preheat train, where a
+  pass 204 $/y dearer had halved the ranges for good and left a machine
+  at 195 kW that now shrinks to 43 kW (best network with a heat pump at
+  dt_cont multiplier 1.5: 364,271 to 362,142 $/y).
 - A rating or retrofit on a segmented stream no longer reports a solver
   failure as infeasibility when a utility exchanger on it runs at zero
   duty, which more area makes likely (finding 28 of the 2026-12-16
