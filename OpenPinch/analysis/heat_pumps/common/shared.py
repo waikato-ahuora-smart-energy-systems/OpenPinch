@@ -438,6 +438,20 @@ def _stream_count(streams: StreamCollection | StreamCollectionNumericView) -> in
     return len(streams)
 
 
+INFINITE_CAPITAL_REASON = (
+    "Heat pump candidate has infinite installed capital (an exchanger of "
+    "infinite area), over any HPR_CAPITAL_BUDGET."
+)
+
+
+def _infinite_under_a_budget(capital: float, args: HeatPumpTargetInputs) -> bool:
+    """Whether a candidate's installed capital is infinite with a budget set:
+    over any budget, and no finite penalty (review finding 16)."""
+    return getattr(args, "capital_budget", None) is not None and not np.isfinite(
+        capital
+    )
+
+
 def _over_capital_budget(capital: float, args: HeatPumpTargetInputs) -> list:
     """The penalty term for installed capital over ``HPR_CAPITAL_BUDGET``: its
     relative excess as a share of the targeted duty, so it is penalised as a
@@ -556,17 +570,16 @@ def evaluate_carnot_hpr_result(
                 wrong_side_duties=(cond.Q_ext_bottom, evap.Q_ext_top),
             ),
         )
+    capital = None if machine is None else installed_capital(machine)
+    if capital is not None and _infinite_under_a_budget(capital, args):
+        return HPRBackendResult.failure(reason=INFINITE_CAPITAL_REASON)
     cycle_terms = [
         *_normalise_hpr_penalty_terms(penalty_terms),
         cond.Q_ext_bottom,
         evap.Q_ext_top,
         _air_to_air(cond, evap),
         *_unserved_fixed_heating(cond.Q_ext_top, args),
-        *(
-            []
-            if machine is None
-            else _over_capital_budget(installed_capital(machine), args)
-        ),
+        *([] if capital is None else _over_capital_budget(capital, args)),
     ]
     Q_ext_heat, Q_ext_cold, penalty, obj = _build_hpr_accounting(
         work=float(w_net),
