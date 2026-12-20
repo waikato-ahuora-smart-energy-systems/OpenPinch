@@ -539,65 +539,6 @@ def test_a_condenser_free_to_grow_serves_more_of_the_cold_stream():
     assert 400.0 < recovered < 531.5
 
 
-def _two_condenser_case() -> dict:
-    # The one-condenser case with its condenser's duty split over two
-    # levels, 150 and 140 degC, as a 2x1 machine's condensers.
-    source = _one_condenser_case()
-    (condenser,) = [s for s in source["streams"] if s["name"] == "HP_H1"]
-    condenser["heat_flow"]["value"] = 150.0
-    second = {
-        **condenser,
-        "name": "HP_H2",
-        "t_supply": _degc(140.01),
-        "t_target": _degc(140.0),
-        "heat_flow": {"value": 150.0, "unit": "kW"},
-    }
-    source["streams"].append(second)
-    return source
-
-
-def test_the_streams_of_one_group_share_one_scale_per_period():
-    # W12 row 12.2: a side of a machine with several levels moves as one.
-    boxed = _model(
-        {
-            "Plant.HP_H1": FreeStream(scale=(0.5, 2.0), group="condensers"),
-            "Plant.HP_H2": FreeStream(scale=(0.5, 2.0), group="condensers"),
-        },
-        source=_two_condenser_case(),
-        stages=1,
-    )
-
-    hot = boxed.solver_arrays.axis_maps["hot_process_streams"]
-    first, second = hot["Plant.HP_H1"], hot["Plant.HP_H2"]
-    assert boxed.free_scale_h[0][first] is boxed.free_scale_h[0][second]
-
-
-@pytest.mark.solver
-@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
-def test_the_streams_of_one_group_end_with_one_shift():
-    # Each condenser alone would rise to the top of its box, 10 K and 2 K;
-    # tied, both rise by the 2 K the narrower box allows.
-    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
-        solved_point,
-    )
-
-    boxed = _model(
-        {
-            "Plant.HP_H1": FreeStream(shift=10.0, group="condensers"),
-            "Plant.HP_H2": FreeStream(shift=2.0, group="condensers"),
-        },
-        source=_two_condenser_case(),
-        stages=1,
-    )
-
-    boxed.optimise(False)
-
-    point = solved_point(boxed)
-    ((first, _),) = point["Plant.HP_H1"]
-    ((second, _),) = point["Plant.HP_H2"]
-    assert first == pytest.approx(second, abs=1e-4)
-
-
 def _cooled_case() -> dict:
     # A hot stream from 150 to 50 degC that only the cold utility can cool:
     # the one cold stream, at 200 degC, is above it.

@@ -69,68 +69,26 @@ def test_the_free_solve_offers_only_the_networks_heaters_and_coolers(monkeypatch
     assert offered == {"heaters": [[0], [1], [0]], "coolers": [[0], [0], [0], [1]]}
 
 
-def test_a_side_of_several_levels_is_freed_as_one_group(monkeypatch):
-    # W12 row 12.4: each side's streams form one group of free streams, and
-    # the machine's block spans them.
-    from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
-    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
-        FreeStream,
+def _one_by_one_levels():
+    """A 1x1 machine's levels model, by hand."""
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+
+    return LocalLevelsModel(
+        condensing_temperatures=(160.0,),
+        evaporating_temperatures=(95.0,),
+        work_per_heat=(0.3,),
+        d_condensing=(0.002,),
+        d_evaporating=(-0.002,),
+        draw_per_heat=((0.7,),),
+        draw_d_condensing=((-0.002,),),
+        draw_d_evaporating=((0.002,),),
     )
-    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
-
-    asked = {}
-
-    def free_stream_point(
-        problem,
-        network,
-        *,
-        dt_cont_multiplier,
-        free_streams,
-        heat_pumps,
-        site_processes=None,
-    ):
-        asked["free_streams"] = dict(free_streams)
-        asked["heat_pumps"] = tuple(heat_pumps)
-        return {key: [(2.0, 1.1)] for key in free_streams}
-
-    monkeypatch.setattr(free_heat_pump, "free_stream_point", free_stream_point)
-
-    solved = free_heat_pump.free_heat_pump_point(
-        None,
-        None,
-        dt_cont_multiplier=1.0,
-        condenser=(("Plant.HP_H1", "Plant.HP_H2"), 5.0, (0.5, 1.5)),
-        evaporator=(("Plant.HP_C1", "Plant.HP_C2"), 5.0, (0.2, 2.0)),
-        model=LocalHeatPumpModel(
-            condensing_temperature=160.0,
-            evaporating_temperature=95.0,
-            work_per_heat=0.3,
-            d_condensing=0.002,
-            d_evaporating=-0.002,
-        ),
-        electricity_price=100.0,
-        capital_price=50.0,
-    )
-
-    condensing = FreeStream(shift=5.0, scale=(0.5, 1.5), group="condensers")
-    evaporating = FreeStream(shift=5.0, scale=(0.2, 2.0), group="evaporators")
-    assert asked["free_streams"] == {
-        "Plant.HP_H1": condensing,
-        "Plant.HP_H2": condensing,
-        "Plant.HP_C1": evaporating,
-        "Plant.HP_C2": evaporating,
-    }
-    ((block,),) = [asked["heat_pumps"]]
-    assert block.condenser == ("Plant.HP_H1", "Plant.HP_H2")
-    assert block.evaporator == ("Plant.HP_C1", "Plant.HP_C2")
-    assert set(solved) == set(asked["free_streams"])
 
 
 def test_the_machines_block_keeps_its_stages_slack(monkeypatch):
     # HPR_MIN_STAGE_LIFT in the free heat pump (user, 2026-12-18): the slack
     # each stage has to the minimum lift goes into the machine's block.
     from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
-    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
 
     asked = {}
 
@@ -146,13 +104,7 @@ def test_the_machines_block_keeps_its_stages_slack(monkeypatch):
         dt_cont_multiplier=1.0,
         condenser=("Plant.HP_H1", 5.0, (0.5, 1.5)),
         evaporator=("Plant.HP_C1", 5.0, (0.2, 2.0)),
-        model=LocalHeatPumpModel(
-            condensing_temperature=160.0,
-            evaporating_temperature=95.0,
-            work_per_heat=0.3,
-            d_condensing=0.002,
-            d_evaporating=-0.002,
-        ),
+        model=_one_by_one_levels(),
         electricity_price=100.0,
         capital_price=50.0,
         stage_slack=(45.0,),
@@ -260,7 +212,6 @@ def test_a_site_free_solve_is_built_as_a_site_seeds_task(monkeypatch):
 def test_a_site_machine_is_freed_on_its_sites_task(monkeypatch):
     # The machine's own solve passes the site's process levels on.
     from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
-    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
 
     asked = {}
 
@@ -277,13 +228,7 @@ def test_a_site_machine_is_freed_on_its_sites_task(monkeypatch):
         dt_cont_multiplier=1.0,
         condenser=("HP condenser.HP_H1", 0.0, (0.5, 1.5)),
         evaporator=("HP evaporator.HP_C1", 0.0, (0.2, 2.0)),
-        model=LocalHeatPumpModel(
-            condensing_temperature=160.0,
-            evaporating_temperature=95.0,
-            work_per_heat=0.3,
-            d_condensing=0.002,
-            d_evaporating=-0.002,
-        ),
+        model=_one_by_one_levels(),
         electricity_price=100.0,
         capital_price=50.0,
         site_processes=site_processes,

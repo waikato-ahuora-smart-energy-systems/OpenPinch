@@ -31,7 +31,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisSolverError,
 )
 from OpenPinch.analysis.heat_pumps.design_point import design_point
-from OpenPinch.analysis.heat_pumps.local_model import local_model
+from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
 from tests.application.heat_pump_stream_cases import basic_source, full_load_target
 
 pytestmark = [
@@ -61,7 +61,7 @@ def _machine():
     block = HeatPumpBlock(
         condenser="Plant.HP_H1",
         evaporator="Plant.HP_C1",
-        model=local_model(design_point(target)),
+        model=local_levels_model(design_point(target)),
         electricity_price=float(costing.hpr_ele_price)
         * float(costing.annual_op_time)
         / 1e3,
@@ -114,9 +114,9 @@ def test_the_work_follows_the_local_model_as_the_streams_shift():
 
     assert work == pytest.approx(
         block.model.work(
-            block.model.condensing_temperature + 5.0,
-            block.model.evaporating_temperature,
-            model.Qtot_sh_period[0][condenser],
+            (block.model.condensing_temperatures[0] + 5.0,),
+            block.model.evaporating_temperatures,
+            (model.Qtot_sh_period[0][condenser],),
         )
     )
 
@@ -235,17 +235,21 @@ def _two_period_case() -> PinchProblem:
 
 
 def _two_period_block() -> HeatPumpBlock:
-    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
 
+    # A 1x1 levels model whose draw closes the balance at any move.
     return HeatPumpBlock(
         condenser="Plant.HP_H1",
         evaporator="Plant.HP_C1",
-        model=LocalHeatPumpModel(
-            condensing_temperature=150.0,
-            evaporating_temperature=90.0,
-            work_per_heat=0.2,
-            d_condensing=0.004,
-            d_evaporating=-0.004,
+        model=LocalLevelsModel(
+            condensing_temperatures=(150.0,),
+            evaporating_temperatures=(90.0,),
+            work_per_heat=(0.2,),
+            d_condensing=(0.004,),
+            d_evaporating=(-0.004,),
+            draw_per_heat=((0.8,),),
+            draw_d_condensing=((-0.004,),),
+            draw_d_evaporating=((0.004,),),
         ),
         electricity_price=800.0,
         capital_price=60.0,
@@ -321,7 +325,7 @@ def test_each_period_takes_its_own_local_model():
     )
 
     first = _two_period_block().model
-    second = first.model_copy(update={"work_per_heat": 0.3})
+    second = first.model_copy(update={"work_per_heat": (0.3,)})
     block = HeatPumpBlock(
         condenser="Plant.HP_H1",
         evaporator="Plant.HP_C1",
@@ -491,25 +495,20 @@ def _two_by_two_case() -> PinchProblem:
 
 
 def test_a_block_over_a_side_costs_its_levels_together():
-    # W12 row 12.3: the machine's work is its 160 kW of condenser heat
-    # times the work per heat, and its compressor is sized on that 160 kW.
+    # W12 row 12.3: the machine's work is each condenser level's heat times
+    # its work per heat, 0.35 x 100 + 0.25 x 60 kW (the levels model since
+    # the tied model went, W12b), and its compressor is sized on the
+    # levels' 160 kW together.
     import pyomo.environ as pyo
 
     from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
         heat_pump_block,
     )
-    from OpenPinch.analysis.heat_pumps.local_model import LocalHeatPumpModel
 
     block = HeatPumpBlock(
         condenser=("Plant.HP_H1", "Plant.HP_H2"),
         evaporator=("Plant.HP_C1", "Plant.HP_C2"),
-        model=LocalHeatPumpModel(
-            condensing_temperature=160.0,
-            evaporating_temperature=95.0,
-            work_per_heat=0.3,
-            d_condensing=0.002,
-            d_evaporating=-0.002,
-        ),
+        model=_two_by_two_levels(),
         electricity_price=100.0,
         capital_price=50.0,
     )
@@ -517,7 +516,7 @@ def test_a_block_over_a_side_costs_its_levels_together():
 
     cost = pyo.value(heat_pump_block.annual_cost(model))
 
-    assert cost == pytest.approx(100.0 * 0.3 * 160.0 + 50.0 * 160.0)
+    assert cost == pytest.approx(100.0 * (0.35 * 100.0 + 0.25 * 60.0) + 50.0 * 160.0)
 
 
 def _two_by_two_levels():
