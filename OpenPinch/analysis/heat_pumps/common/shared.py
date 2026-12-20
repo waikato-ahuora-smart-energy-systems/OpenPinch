@@ -792,13 +792,14 @@ def evaluate_vapour_hpr_result(
         ),
         args=args,
     )
+    capital = sum(installed_capital(machine) for machine in components)
+    if _infinite_under_a_budget(capital, args):
+        return HPRBackendResult.failure(reason=INFINITE_CAPITAL_REASON)
     all_penalty_terms = [
         *_normalise_hpr_penalty_terms(penalty_terms),
         cond_wrong_side,
         evap_wrong_side,
-        *_over_capital_budget(
-            sum(installed_capital(machine) for machine in components), args
-        ),
+        *_over_capital_budget(capital, args),
     ]
     if getattr(args, "is_heat_pumping", True):
         # Heat a heat pump's condensers reject to air is heat the process could
