@@ -343,6 +343,51 @@ def test_a_sensible_utility_served_first_releases_its_heat_along_its_range():
     assert duties["Level"] == pytest.approx(300.0 - duties["Cheap"] / 2.0)
 
 
+def test_a_segmented_utility_served_first_releases_its_heat_by_segment():
+    # Codex review of #818: a cheap utility capped at 400 kW whose 300 to
+    # 200 degC and 200 to 100 degC segments carry 30 % and 70 % of its duty
+    # gives 280 kW below 200 degC; spread evenly over its range it gave 200,
+    # so the 200 degC level got 100 kW where only 20 is unserved there.
+    from OpenPinch.domain.stream_segment import StreamSegment
+
+    cheap = Stream(
+        name="Cheap",
+        segments=[
+            StreamSegment(
+                supply_temperature=300.0, target_temperature=200.0, heat_flow=30.0
+            ),
+            StreamSegment(
+                supply_temperature=200.0, target_temperature=100.0, heat_flow=70.0
+            ),
+        ],
+        price=10.0,
+        maximum_heat_flow=400.0,
+        is_process_stream=False,
+    )
+    level = Stream(
+        "Level", 200.0, 199.99, heat_flow=0.0, price=20.0, is_process_stream=False
+    )
+    backup = Stream(
+        "Backup", 400.0, 399.99, heat_flow=0.0, price=90.0, is_process_stream=False
+    )
+
+    utilities = StreamCollection([cheap, level, backup])
+    duties = _calculate_assigned_utility_duties(
+        T_vals=np.asarray([300.0, 200.0, 100.0]),
+        H_vals=np.asarray([750.0, 300.0, 0.0]),
+        u_ls=utilities,
+        pinch_row=2,
+        is_hot_ut=True,
+        is_real_temperatures=False,
+        idx=None,
+    )
+
+    found = dict(zip((u.name for u in utilities), duties, strict=True))
+    assert sum(duties) == pytest.approx(750.0)
+    # Below 200 degC the level serves what Cheap's 70 % segment leaves.
+    assert found["Level"] == pytest.approx(300.0 - 0.7 * found["Cheap"])
+
+
 def test_a_residual_case_targets_in_its_own_order() -> None:
     # Codex review of #818: a frozen heat pump residual was targeted by
     # price whatever its DIRECT_UTILITY_ORDER, so a placed residual case

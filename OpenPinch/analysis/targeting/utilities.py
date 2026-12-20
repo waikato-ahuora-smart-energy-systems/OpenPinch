@@ -411,7 +411,13 @@ def _calculate_assigned_utility_duties(
         if Q_ut_max > tol:
             duties[utility_index] = float(Q_ut_max)
             Q_assigned += Q_ut_max
-            H_residual = _served(T_segment, H_residual, Ts, Tt, Q_ut_max, is_hot_ut)
+            H_residual = _served(
+                T_segment,
+                H_residual,
+                _pieces(u, idx, is_real_temperatures, default=(Ts, Tt)),
+                Q_ut_max,
+                is_hot_ut,
+            )
 
         if abs(segment_limit - Q_assigned) < tol:
             break
@@ -419,22 +425,52 @@ def _calculate_assigned_utility_duties(
     return tuple(duties)
 
 
+def _pieces(utility, idx, is_real_temperatures, *, default):
+    """``utility``'s heat profile as (end, end, share of duty) pieces: each
+    segment of a segmented utility at its own share in the period (as
+    ``_apply_utility_duties`` keeps them), else one piece over ``default``.
+    """
+    if not utility.has_segments:
+        return ((default[0], default[1], 1.0),)
+    period = 0 if idx is None else idx
+    segments = utility.segments
+    duties = [float(StreamCollection._value_at_idx(s.heat_flow, idx)) for s in segments]
+    total = sum(duties)
+    if total > tol:
+        shares = [duty / total for duty in duties]
+    else:
+        cached = utility._segment_targeting_fractions.get(period)
+        shares = list(cached) if cached else [1.0 / len(segments)] * len(segments)
+    pieces = []
+    for segment, share in zip(segments, shares, strict=True):
+        if is_real_temperatures:
+            ends = (segment.minimum_temperature, segment.maximum_temperature)
+        else:
+            ends = (
+                segment.shifted_minimum_temperature,
+                segment.shifted_maximum_temperature,
+            )
+        low, high = (float(StreamCollection._value_at_idx(t, idx)) for t in ends)
+        pieces.append((low, high, share))
+    return tuple(pieces)
+
+
 def _served(
     T_segment: np.ndarray,
     H_segment: np.ndarray,
-    supply: float,
-    target: float,
+    pieces,
     duty: float,
     is_hot_ut: bool,
 ) -> np.ndarray:
-    """The cumulative demand left once a utility running from ``supply`` to
-    ``target`` serves ``duty``.
+    """The cumulative demand left once a utility serves ``duty``.
 
-    The utility gives its heat (a cold utility takes it) evenly along its
+    ``pieces`` are the utility's (end, end, share) pieces (``_pieces``). Each
+    gives its share of the heat (a cold utility takes it) evenly along its
     range, an isothermal one at its level; what an interval does not need
     passes on towards the pinch, as heat cascades: down for a hot utility,
-    up for a cold one. So a sensible utility serves the intervals along its
-    whole range, not only those nearest its supply (Codex review of #818).
+    up for a cold one. So a sensible or segmented utility serves the
+    intervals along its whole profile, not only those nearest its supply
+    (Codex review of #818).
 
     ``H_segment`` is cumulative from the pinch: for the hot side it falls
     to the pinch at its last row, for the cold side it rises from the pinch
@@ -445,31 +481,33 @@ def _served(
     if H.size < 2:
         return H
     upper, lower = T[:-1], T[1:]
-    low, high = min(supply, target), max(supply, target)
-    span = high - low
-    if span > tol:
-        given = np.clip(np.minimum(upper, high) - np.maximum(lower, low), 0, None)
-        given = given * (duty / span)
-        # The part of the range beyond the segment enters at its far end.
-        beyond = (
-            max(high - max(low, upper[0]), 0.0)
-            if is_hot_ut
-            else max(min(high, lower[-1]) - low, 0.0)
-        ) * (duty / span)
-    else:
-        # An isothermal level gives its heat where it sits, or at the far end
+    given = np.zeros(len(upper))
+    beyond = 0.0
+    for first, second, share in pieces:
+        low, high = min(first, second), max(first, second)
+        part = float(duty) * float(share)
+        span = high - low
+        if span > tol:
+            overlap = np.clip(np.minimum(upper, high) - np.maximum(lower, low), 0, None)
+            given += overlap * (part / span)
+            # The part of the range beyond the segment enters at its far end.
+            beyond += (
+                max(high - max(low, upper[0]), 0.0)
+                if is_hot_ut
+                else max(min(high, lower[-1]) - low, 0.0)
+            ) * (part / span)
+            continue
+        # An isothermal piece gives its heat where it sits, or at the far end
         # of the segment when it lies beyond it.
-        given = np.zeros(len(upper))
         inside = np.flatnonzero(
             (lower < high) & (high <= upper)
             if is_hot_ut
             else (lower <= low) & (low < upper)
         )
         if inside.size:
-            given[inside[0]] = duty
-            beyond = 0.0
+            given[inside[0]] += part
         else:
-            beyond = duty
+            beyond += part
     if is_hot_ut:
         demand = H[:-1] - H[1:]
         order = range(len(demand))
