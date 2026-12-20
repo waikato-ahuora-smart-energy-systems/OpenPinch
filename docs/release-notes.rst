@@ -70,7 +70,9 @@ Changed results
   weighted average no longer raise "Period outputs must contain identical
   target rows" (finding 8). A site whose zones need no utility in a
   period has no Total Site row either; that row is the site's aggregate
-  of its zones, so its heat recovery still counts. With the whole site off
+  of its zones, so its heat recovery still counts. A period with no
+  surplus for an ORC has no ORC row; that row is the period's own row with
+  no ORC. With the whole site off
   in a period,
   ``all_periods.total_site_heat_integration()`` returns that period with no
   Total Site row where it raised ``RuntimeError``; the year weights the

@@ -239,6 +239,37 @@ def test_a_site_needing_no_utility_in_a_period_keeps_its_recovery_that_period():
     assert total_site.Qh.value == pytest.approx(10.0, rel=1e-12)
 
 
+def test_a_period_without_an_orc_row_keeps_its_process_duties():
+    """A period with no surplus for an ORC has no ORC row; it still heats and
+    recovers, so its row is its own base row with no ORC (Codex review of
+    #814)."""
+    base = _target(period_id="run", qh=20.0, qr=10.0)
+    orc = base.model_copy(
+        update={
+            "target_method": "Organic Rankine Cycle",
+            "orc_fluid": "Pentane",
+            "orc_net_power": Value(8.0, "kW"),
+        }
+    )
+    idle_base = _target(period_id="idle", qh=40.0, qr=30.0)
+
+    output = weighted_average_output(
+        [
+            TargetOutput(name="Site", period_id="run", targets=[base, orc]),
+            TargetOutput(name="Site", period_id="idle", targets=[idle_base]),
+        ],
+        [1.0, 1.0],
+    )
+    weighted_orc = next(
+        t for t in output.targets if t.target_method == "Organic Rankine Cycle"
+    )
+
+    assert weighted_orc.Qh.value == pytest.approx(30.0, rel=1e-12)
+    assert weighted_orc.Qr.value == pytest.approx(20.0, rel=1e-12)
+    assert weighted_orc.orc_net_power.value == pytest.approx(4.0, rel=1e-12)
+    assert weighted_orc.orc_fluid == "Pentane"
+
+
 def test_total_site_targets_a_period_in_which_the_whole_site_is_shut_down():
     """Every stream at 0 kW in one period: that period has no Total Site row,
     and the year weights the running period alone (review finding 8)."""

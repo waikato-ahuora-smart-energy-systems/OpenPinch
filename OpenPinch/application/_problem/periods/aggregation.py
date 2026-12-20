@@ -374,6 +374,7 @@ def _fill_shutdown_rows(outputs: Sequence[TargetOutput]) -> list[TargetOutput]:
                         *output.targets,
                         *(
                             _site_aggregate_row(template, output)
+                            or _no_orc_row(template, output)
                             or _shutdown_row(template, output.period_id, period_idx)
                             for template in missing
                         ),
@@ -415,6 +416,46 @@ def _site_aggregate_row(
             "row_type": template.row_type,
         }
     )
+
+
+def _no_orc_row(template: TargetResults, output: TargetOutput) -> TargetResults | None:
+    """A missing ORC row as the period's own base row with no ORC.
+
+    A period with no surplus below the pinch has no ORC target, but its
+    process still heats and recovers; only its ORC duties, power and costs
+    are zero, as a zero-load heat pump row's are. ``None`` when the row is
+    not an ORC row or the period has no base row.
+    """
+    if template.target_method != _ORC_TARGET_METHOD:
+        return None
+    base = next(
+        (
+            target
+            for target in output.targets
+            if target.scope == template.scope
+            and target.zone_type == template.zone_type
+            and target.integration_type == template.integration_type
+            and target.target_method not in (_ORC_TARGET_METHOD, *_HPR_TARGET_METHODS)
+        ),
+        None,
+    )
+    if base is None:
+        return None
+    zero = _shutdown_row(template, base.period_id, base.period_idx)
+    return base.model_copy(
+        update={
+            "target_method": template.target_method,
+            "row_type": template.row_type,
+            **{
+                field: getattr(zero, field)
+                for field in type(template).model_fields
+                if field.startswith("orc_")
+            },
+        }
+    )
+
+
+_ORC_TARGET_METHOD = "Organic Rankine Cycle"
 
 
 def _shutdown_row(
