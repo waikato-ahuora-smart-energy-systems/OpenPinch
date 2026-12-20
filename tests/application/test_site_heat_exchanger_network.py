@@ -259,8 +259,36 @@ def test_a_site_within_the_site_is_refused():
     source["streams"].append(_stream("Annex/Kiln", "H4", 150.0, 40.0, 65.0))
     site = PinchProblem(source=source)
 
+    # Through the site design itself, which checks before any design runs
+    # (the pooled designs keep working: Codex review of #817).
     with pytest.raises(ValueError, match="Annex"):
-        site.design._process_zones()
+        site.design.total_site_heat_exchanger_network()
+
+
+def test_a_pooled_design_of_a_case_with_a_site_within_it_still_runs(monkeypatch):
+    # heat_exchanger_network pools every stream, so a site within the site
+    # is no obstacle; it only counts processes to warn (Codex review of #817).
+    from OpenPinch.application._problem.accessors import design
+
+    monkeypatch.setattr(
+        design.DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
+    )
+    source = _site().to_problem_json()
+    source["zone_tree"]["children"].append(
+        {
+            "name": "Annex",
+            "type": "Site",
+            "children": [{"name": "Kiln", "type": "Process Zone"}],
+        }
+    )
+    source["streams"].append(_stream("Annex/Kiln", "H4", 150.0, 40.0, 65.0))
+    site = PinchProblem(source=source)
+
+    try:
+        designed = site.design.heat_exchanger_network()
+    except ValueError as error:
+        designed = f"refused: {error}"
+    assert designed == "designed"
 
 
 def test_a_pooled_design_of_a_site_warns_that_processes_may_match(monkeypatch):
