@@ -495,6 +495,36 @@ def test_a_vapour_compression_search_of_one_run_is_polished_too():
     assert candidates[0].objective < 1e-4
 
 
+def test_a_search_runs_first_from_its_best_warm_start():
+    # A one-run search runs from one warm start only. A Carnot heat pump on
+    # basic_pinch has two (the condensers at their most duty with the
+    # evaporators at the bottom of the source, and with them where the
+    # source holds that duty); from the first it fell onto the machine off,
+    # from the second it designs (review finding 1).
+    seen = []
+
+    def records_its_start(problem, **_kwargs):
+        seen.append(tuple(problem.initial_points[0]))
+        return OptimisationResult(
+            method=OptimisationMethod.RBF,
+            candidates=(OptimisationCandidate(objective=1.0, point=(0.9,)),),
+        )
+
+    adapter.run_hpr_candidate_search(
+        objective=lambda point, _args, debug=False: _result(float(point[0])),
+        initial_points=[(0.9,), (0.1,)],
+        bounds=[(0.0, 1.0)],
+        args=_base_args(
+            hpr_type="Cascade vapour compression cycles",
+            bb_minimiser="rbf_surrogate",
+            max_multi_start=1,
+        ),
+        optimiser=records_its_start,
+    )
+
+    assert seen == [(0.1,)]
+
+
 def test_a_simulated_search_polishes_the_best_point_it_evaluated():
     # The restarts' SLSQP polish finds better points than the restarts
     # return; on basic_pinch seed 7 the polish started from the machine off

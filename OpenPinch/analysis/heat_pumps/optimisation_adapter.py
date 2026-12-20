@@ -846,6 +846,15 @@ def run_hpr_candidate_search(
             )
             warm_start_viable = warm_start_viable or point in cached_scalar.viable
             cached_scalar.report("warm_starts", index, len(starts), "starts")
+        # The runs take the warm starts best first: a one-run search runs
+        # from one only (basic_pinch's Carnot heat pump fell onto the machine
+        # off from the first it was given, review finding 1).
+        starts = [
+            candidate.point
+            for candidate in sorted(
+                warm_start_candidates, key=lambda candidate: candidate.objective
+            )
+        ]
         cached_scalar.run_count = run_count
         for run in range(run_count):
             cached_scalar.runs_done = run
