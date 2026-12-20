@@ -185,6 +185,27 @@ def test_a_design_with_no_duty_is_revived_at_the_corners_of_its_profiles():
     assert len(starts) > 0
 
 
+def test_a_carnot_heat_pump_also_starts_where_its_source_holds_its_duty():
+    # The warm start puts the condensers at their most duty and the
+    # evaporators at the bottom of the source: the largest lift. From there
+    # a one-run search on basic_pinch fell onto the machine off. A second
+    # start keeps the condensers and lifts the evaporators to where the
+    # source above them holds the condensers' duty: here 80 kW, which the
+    # source holds above 90 C (review finding 1).
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        carnot_opt_setup,
+        parse_carnot_state_variables,
+    )
+
+    args = _base_args(n_cond=1, n_evap=1, Q_heat_max=80.0)
+
+    starts, _bounds = carnot_opt_setup(args)
+
+    states = [parse_carnot_state_variables(x, args) for x in np.atleast_2d(starts)]
+    T_evap = [float(T) for state in states for T in state.T_evap]
+    assert T_evap == pytest.approx([40.0, 90.0])
+
+
 def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
     # With seed 1 the default search on Four-stream-Yee-and-Grossmann-1990-1
     # stopped on one condenser of three and missed the best design by 13 %.

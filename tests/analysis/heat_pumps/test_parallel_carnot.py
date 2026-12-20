@@ -322,11 +322,14 @@ def test_parse_parallel_carnot_state_variables_decodes_temperatures_and_duty():
 
 
 def test_parallel_carnot_optimise_normalises_stage_count_and_delegates(monkeypatch):
+    # A refrigerator since review row R1.1: a heat pump's second warm start
+    # reads the profiles' duties, which this delegation check does not set.
     args = SimpleNamespace(
         n_cond=1,
         n_evap=3,
         T_cold=np.array([100.0, 75.0, 50.0]),
         T_hot=np.array([90.0, 65.0, 40.0]),
+        is_heat_pumping=False,
     )
     captured = {}
 

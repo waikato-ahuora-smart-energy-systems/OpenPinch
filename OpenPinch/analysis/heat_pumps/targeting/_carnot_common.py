@@ -69,18 +69,53 @@ def normalise_carnot_stage_counts(
 def carnot_opt_setup(
     args: HeatPumpTargetInputs,
 ) -> tuple[np.ndarray, list]:
-    """Return the initial point and bounds of the Carnot optimisation vector."""
+    """Return the warm starts and bounds of the Carnot optimisation vector.
+
+    The first start puts every condenser at all the duty it can deliver and
+    the evaporators at the bottom of the source: the largest lift. A heat
+    pump has a second, its evaporators lifted to where the source above
+    them holds the condensers' duty (``_evaporators_at_the_duty``): from the
+    first alone a one-run search on basic_pinch fell onto the machine off
+    (review finding 1). The search runs from the better first.
+    """
     n_stages = int(args.n_cond)
     layout = _carnot_layout(args)
-    # Start every condenser stage at all the duty it can deliver.
-    return layout.pack(
+    x0 = layout.pack(
         x_cond=[0.0] * layout.n_cond,
         x_evap=[0.0] * layout.n_evap,
         x_heat_split=[1.0] * n_stages,
-    ), layout.build_bounds(
+    )
+    bounds = layout.build_bounds(
         x_cond=(0.0, 1.0),
         x_evap=(0.0, 1.0),
         x_heat_split=(0.0, 1.0),
+    )
+    lifted = _evaporators_at_the_duty(x0, args) if args.is_heat_pumping else None
+    return (x0 if lifted is None else np.vstack([x0, lifted])), bounds
+
+
+def _evaporators_at_the_duty(
+    x0: np.ndarray, args: HeatPumpTargetInputs
+) -> np.ndarray | None:
+    """``x0`` with its evaporators where the source above them holds the
+    condensers' duty, each evaporator (hottest first) at an equal further
+    share of it; ``None`` when the condensers have no duty or the source
+    none to give. Where the source holds less, the coldest evaporators sit
+    at its bottom."""
+    layout = _carnot_layout(args)
+    duty = float(np.sum(parse_carnot_state_variables(x0, args).Q_heat_available))
+    T = np.asarray(args.T_hot, dtype=float)
+    # The heat the source holds above each of its temperatures.
+    above = -np.asarray(_available_source(args), dtype=float)
+    if duty <= 0.0 or above[-1] <= 0.0:
+        return None
+    shares = duty * np.arange(1, layout.n_evap + 1) / layout.n_evap
+    T_evap = np.interp(np.minimum(shares, above[-1]), above, T)
+    parts = layout.unpack(x0)
+    return layout.pack(
+        x_cond=parts["x_cond"],
+        x_evap=map_T_arr_to_x_arr(T_evap[::-1], T[-1], T[0]),
+        x_heat_split=parts["x_heat_split"],
     )
 
 
@@ -104,6 +139,24 @@ def _most_work(args: HeatPumpTargetInputs) -> float:
     return float(args.Q_cool_max) * lift / (eta * t_evap)
 
 
+def _air_allowance(args: HeatPumpTargetInputs) -> float:
+    """The duty air can give or take where it is a partner.
+
+    Air can be a refrigerator's heat sink and a heat pump's heat source, but
+    never a heat pump's load or a refrigerator's duty. Where it is a partner
+    it adds generous availability; the cascade decides how much air is used.
+    """
+    if not getattr(args, "ambient_air_enabled", True):
+        return 0.0
+    return float(args.Q_heat_max + args.Q_cool_max)
+
+
+def _available_source(args: HeatPumpTargetInputs) -> np.ndarray:
+    """The source profile's enthalpies with a heat pump's air added."""
+    cool_air = _air_allowance(args) if args.is_heat_pumping else 0.0
+    return args.H_hot + args.z_amb_hot * cool_air
+
+
 def parse_carnot_state_variables(
     x: np.ndarray,
     args: HeatPumpTargetInputs,
@@ -112,14 +165,7 @@ def parse_carnot_state_variables(
     parts = _carnot_layout(args).unpack(x)
     T_cond = map_x_arr_to_T_arr(parts["x_cond"], args.T_cold[0], args.T_cold[-1])
     T_evap = map_x_arr_to_T_arr(parts["x_evap"], args.T_hot[-1], args.T_hot[0])
-    # Air can be a refrigerator's heat sink and a heat pump's heat source, but
-    # never a heat pump's load or a refrigerator's duty. Where it is a partner
-    # it adds generous availability; the cascade decides how much air is used.
-    air_allowance = (
-        float(args.Q_heat_max + args.Q_cool_max)
-        if getattr(args, "ambient_air_enabled", True)
-        else 0.0
-    )
+    air_allowance = _air_allowance(args)
     # A refrigerator's condenser also rejects its work, which can exceed the
     # duty at a large lift: air must have room for that too (review finding 6).
     heat_air = (
@@ -127,9 +173,8 @@ def parse_carnot_state_variables(
         if args.is_heat_pumping
         else air_allowance + (_most_work(args) if air_allowance > 0.0 else 0.0)
     )
-    cool_air = air_allowance if args.is_heat_pumping else 0.0
     H_cold_available = args.H_cold + args.z_amb_cold * heat_air
-    H_hot_available = args.H_hot + args.z_amb_hot * cool_air
+    H_hot_available = _available_source(args)
     Q_heat_available = limit_available_duty(
         get_Q_vals_at_T_hpr_from_bckgrd_profile(
             T_cond,
