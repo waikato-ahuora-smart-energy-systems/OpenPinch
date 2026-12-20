@@ -410,13 +410,17 @@ def _corners(T) -> np.ndarray:
 
 
 def _idle_levels(result: HPRBackendResult) -> tuple[np.ndarray, np.ndarray]:
-    """Which condensers and evaporators of a design are idle."""
+    """Which condensers and evaporators of a design are idle: every level of
+    a design with no duty at all (the machine off), else each level below
+    ``IDLE_LEVEL_FRACTION`` of its side's duty."""
     Q_cond = np.asarray(result.Q_cond, dtype=float) + np.asarray(
         0.0 if result.Q_cond_he is None else result.Q_cond_he, dtype=float
     )
     Q_evap = np.asarray(result.Q_evap, dtype=float) + np.asarray(
         0.0 if result.Q_evap_he is None else result.Q_evap_he, dtype=float
     )
+    if not (np.any(Q_cond) or np.any(Q_evap)):
+        return np.ones(Q_cond.shape, dtype=bool), np.ones(Q_evap.shape, dtype=bool)
     return ~_active_levels(Q_cond), ~_active_levels(Q_evap)
 
 

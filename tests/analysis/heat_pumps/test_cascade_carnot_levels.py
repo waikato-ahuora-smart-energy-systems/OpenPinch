@@ -156,6 +156,35 @@ def test_corner_revivals_of_a_long_profile_are_thinned_to_a_bounded_count():
     assert 0 < len(starts) <= 2_000
 
 
+def test_a_design_with_no_duty_is_revived_at_the_corners_of_its_profiles():
+    # A one-run search on basic_pinch fell from its warm start onto the
+    # machine off, where no level carries duty, and stopped there: each
+    # level carried no less than 1 % of nothing, so none was idle and no
+    # revival restarted it (review finding 1). With no duty every level is
+    # idle.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        _carnot_layout,
+        revive_at_profile_corners,
+    )
+
+    args = _base_args(n_cond=1, n_evap=1)
+    off = SimpleNamespace(
+        success=True,
+        T_cond=[120.0],
+        Q_cond=[0.0],
+        Q_cond_he=None,
+        T_evap=[80.0],
+        Q_evap=[0.0],
+        Q_evap_he=None,
+    )
+
+    starts = revive_at_profile_corners(
+        np.zeros(_carnot_layout(args).size), args, lambda *_a, **_k: off
+    )
+
+    assert len(starts) > 0
+
+
 def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
     # With seed 1 the default search on Four-stream-Yee-and-Grossmann-1990-1
     # stopped on one condenser of three and missed the best design by 13 %.
