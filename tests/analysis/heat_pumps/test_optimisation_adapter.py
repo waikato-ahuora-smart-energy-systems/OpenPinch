@@ -181,11 +181,12 @@ def test_a_carnot_search_sweeps_its_best_point_out_of_a_shallow_basin():
     assert candidates[0].objective == pytest.approx(0.0, abs=1e-9)
 
 
-def test_a_carnot_search_of_one_run_is_not_swept():
-    # A search asked for one run (``maximum_restarts`` 0 or 1) is one local
-    # search by request: a quick target. A sweep costs some 200 evaluations
-    # per variable whatever the search cost, which nearly doubled such a
-    # target (2.2 s to 3.9 s on the basic pinch case).
+def test_a_carnot_search_of_one_run_is_swept_too():
+    # Changed in review row R1.1 (finding 1): a search of one run was not
+    # swept, to keep it quick, and the heat pump guide's one-run Carnot call
+    # on basic_pinch then stopped on the machine off and raised, where a
+    # sweep finds the paying design. A sweep's evaluations stay within the
+    # search budget, which still bounds a quick target.
     candidates = adapter.run_hpr_candidate_search(
         objective=_two_basin_hpr_objective,
         initial_points=None,
@@ -194,8 +195,8 @@ def test_a_carnot_search_of_one_run_is_not_swept():
         optimiser=_stops_in_the_shallow_basin,
     )
 
-    assert candidates[0].point == pytest.approx((0.2,), abs=1e-6)
-    assert candidates[0].objective == pytest.approx(0.05)
+    assert candidates[0].point == pytest.approx((0.7,), abs=1e-6)
+    assert candidates[0].objective == pytest.approx(0.0, abs=1e-9)
 
 
 def test_a_carnot_search_sweeps_again_from_each_polished_point(monkeypatch):
