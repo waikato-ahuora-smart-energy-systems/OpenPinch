@@ -275,6 +275,38 @@ def test_assign_utility_replaces_stale_duty_when_cap_is_zero() -> None:
     assert targeted.get_stream_by_name("HU").heat_flow.value == pytest.approx(100.0)
 
 
+def test_a_capped_cheaper_hot_utility_leaves_a_colder_one_what_it_can_serve():
+    # Codex review of #818: by price, a cheap hot utility capped at 500 kW
+    # goes first. Its 500 kW serves the 450 kW above 200 degC and 50 below,
+    # so the dearer level at 205 degC can serve the other 250 kW. Taking the
+    # 500 kW off every interval left that level nothing.
+    cheap = Stream(
+        "Cheap",
+        310.0,
+        309.99,
+        heat_flow=0.0,
+        price=10.0,
+        maximum_heat_flow=500.0,
+        is_process_stream=False,
+    )
+    dear = Stream(
+        "Dear", 205.0, 204.99, heat_flow=0.0, price=50.0, is_process_stream=False
+    )
+
+    targeted = _assign_utility(
+        T_vals=np.asarray([300.0, 200.0, 100.0]),
+        H_vals=np.asarray([750.0, 300.0, 0.0]),
+        u_ls=StreamCollection([cheap, dear]),
+        pinch_row=2,
+        is_hot_ut=True,
+        is_real_temperatures=False,
+        idx=None,
+    )
+
+    assert targeted.get_stream_by_name("Cheap").heat_flow.value == pytest.approx(500)
+    assert targeted.get_stream_by_name("Dear").heat_flow.value == pytest.approx(250)
+
+
 def test_target_utilities_replaces_stale_duties_on_zero_load_sides() -> None:
     hot = StreamCollection(
         [Stream("HU", 300.0, 299.99, heat_flow=25.0, is_process_stream=False)]

@@ -386,17 +386,23 @@ def _calculate_assigned_utility_duties(
         ),
     )
     Q_assigned = 0.0
+    # The demand no utility serves yet, interval by interval: a utility
+    # taken out of temperature order (by price) serves the intervals within
+    # its reach nearest its level first, which no colder hot (hotter cold)
+    # utility could, so a capped one leaves the rest to them (Codex review
+    # of #818). In temperature order this is the earlier scalar reduction.
+    H_residual = np.asarray(H_segment, dtype=float)
     for utility_index in indices:
         u = utilities[utility_index]
         Ts, Tt = levels[utility_index]
 
         Q_ut_max = _maximise_utility_duty(
             T_segment,
-            H_segment,
+            H_residual,
             Ts,
             Tt,
             is_hot_ut,
-            Q_assigned,
+            0.0,
         )
         if u.maximum_heat_flow is not None:
             maximum_duty = StreamCollection._value_at_idx(u._maximum_heat_flow, idx)
@@ -405,11 +411,62 @@ def _calculate_assigned_utility_duties(
         if Q_ut_max > tol:
             duties[utility_index] = float(Q_ut_max)
             Q_assigned += Q_ut_max
+            H_residual = _served(T_segment, H_residual, Ts, Q_ut_max, is_hot_ut)
 
         if abs(segment_limit - Q_assigned) < tol:
             break
 
     return tuple(duties)
+
+
+def _served(
+    T_segment: np.ndarray,
+    H_segment: np.ndarray,
+    level: float,
+    duty: float,
+    is_hot_ut: bool,
+) -> np.ndarray:
+    """The cumulative demand left once a utility at ``level`` serves
+    ``duty``: a hot utility serves the intervals below its level, hottest
+    first; a cold utility those above it, coldest first.
+
+    ``H_segment`` is cumulative from the pinch: for the hot side it falls
+    to the pinch at its last row, for the cold side it rises from the pinch
+    at its first. An interval the level cuts is served in proportion.
+    """
+    T = np.asarray(T_segment, dtype=float)
+    H = np.asarray(H_segment, dtype=float)
+    if H.size < 2:
+        return H
+    upper, lower = T[:-1], T[1:]
+    width = np.where(upper > lower, upper - lower, 1.0)
+    if is_hot_ut:
+        demand = H[:-1] - H[1:]
+        reach = np.where(
+            upper > lower,
+            np.clip((level - lower) / width, 0, 1),
+            (upper <= level + tol).astype(float),
+        )
+        order = range(len(demand))
+    else:
+        demand = H[1:] - H[:-1]
+        reach = np.where(
+            upper > lower,
+            np.clip((upper - level) / width, 0, 1),
+            (lower >= level - tol).astype(float),
+        )
+        order = range(len(demand) - 1, -1, -1)
+    demand = np.maximum(demand, 0.0)
+    left = float(duty)
+    for k in order:
+        if left <= 0.0:
+            break
+        take = min(left, float(demand[k] * reach[k]))
+        demand[k] -= take
+        left -= take
+    if is_hot_ut:
+        return H[-1] + np.concatenate([np.cumsum(demand[::-1])[::-1], [0.0]])
+    return H[0] + np.concatenate([[0.0], np.cumsum(demand)])
 
 
 def _net_assisted_utilities(
