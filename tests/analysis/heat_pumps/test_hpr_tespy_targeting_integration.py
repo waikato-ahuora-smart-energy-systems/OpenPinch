@@ -139,6 +139,51 @@ def test_a_tespy_candidate_is_held_to_the_practical_cycle_limits() -> None:
     assert result.feasibility_penalty > 0.0
 
 
+def test_a_tespy_candidate_with_no_duty_is_the_machine_off_in_the_search() -> None:
+    # Review finding 20: on process_mvr TESPy returned a heat pump at 38,799
+    # against 16,600 $/y with none, as a candidate with no duty failed
+    # outright and the search never ranked the machine off. In the search it
+    # is the machine off at the no-heat-pump cost, as a CoolProp one is.
+    from OpenPinch.contracts.hpr import HPREvaluationMode
+
+    args, prepared = _prepared_args()
+    point = _candidate(args)
+    point[3] = 0.0  # the 1x1 heat pump's heat split: no duty
+    coordinator = _coordinator(FakeHprTargetEvaluator())
+
+    result = cascade._compute_tespy_cascade_hp_system_obj(
+        point,
+        args,
+        coordinator=coordinator,
+        prepared=prepared,
+        artifact_mode=HPREvaluationMode.SEARCH,
+    )
+    coordinator.close()
+
+    assert result.success
+
+
+def test_a_tespy_candidate_with_no_duty_is_no_heat_pump_as_a_target() -> None:
+    # Ranked best, the machine off is no target: the search's candidates
+    # stop there, as a CoolProp candidate with no duty does.
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+
+    args, prepared = _prepared_args()
+    point = _candidate(args)
+    point[3] = 0.0  # the 1x1 heat pump's heat split: no duty
+    coordinator = _coordinator(FakeHprTargetEvaluator())
+
+    result = cascade._compute_tespy_cascade_hp_system_obj(
+        point,
+        args,
+        coordinator=coordinator,
+        prepared=prepared,
+    )
+    coordinator.close()
+
+    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+
+
 @pytest.mark.parametrize("is_heat_pumping", [True, False])
 def test_tespy_request_uses_current_mode_and_allocated_primary_duty(
     is_heat_pumping: bool,
