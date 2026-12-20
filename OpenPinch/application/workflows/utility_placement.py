@@ -46,6 +46,7 @@ from ...analysis.utility_placement.replay import (
     placement_utility_collections,
 )
 from ...analysis.utility_placement.service import optimise_utility_placement
+from ...analysis.utility_placement.thermodynamics import stream_entropy_change
 from ...analysis.utility_placement.units import (
     INTERNAL_TEMPERATURE,
     INTERNAL_TEMPERATURE_DIFFERENCE,
@@ -1331,8 +1332,6 @@ def _installed_thermodynamic(thermodynamic, levels):
     """``thermodynamic`` with the utilities' entropy change at ``levels``'
     (installed) temperatures, and the generation and exergy destruction
     that follow; the process entropy is the streams' own and stays."""
-    from ...analysis.utility_placement.thermodynamics import stream_entropy_change
-
     utility_entropy = math.fsum(
         stream_entropy_change(
             float(level.allocated_duty.value),
