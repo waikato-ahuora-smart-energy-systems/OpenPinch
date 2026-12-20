@@ -695,6 +695,32 @@ def test_the_vertical_gcc_does_not_turn_on_a_rounding_residue():
     assert hot == pytest.approx(1850.0)
 
 
+@pytest.mark.parametrize(
+    ("vertical", "split"),
+    [
+        (False, {"LPS": 4381.1, "HTHW raised": 32269.49, "CW": 26144.17}),
+        (True, {"LPS": 0.0, "HTHW raised": 0.0, "CW": 58413.67}),
+    ],
+)
+def test_the_vertical_gcc_sets_pulp_mills_utility_split(vertical, split):
+    # The user's answer A of 2026-12-17 (finding 10): vertical heat transfer
+    # is a targeting choice, so the option moves duty between levels; the
+    # hot and cold totals do not change.
+    with open("OpenPinch/tutorials/sample_cases/pulp_mill.json") as f:
+        data = json.load(f)
+    data.setdefault("options", {})["DIRECT_VERTICAL_GCC_ENABLED"] = vertical
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        target = PinchProblem(data, project_name="pulp").target.direct_heat_integration()
+
+    hot = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    cold = {u.name: float(u.heat_flow[0]) for u in target.cold_utilities}
+    found = {"LPS": hot["LPS"], "HTHW raised": cold["HTHW"], "CW": cold["CW"]}
+    assert found == pytest.approx(split, abs=0.01)
+    assert sum(hot.values()) == pytest.approx(155528.90, abs=0.01)
+    assert sum(cold.values()) == pytest.approx(58413.67, abs=0.01)
+
+
 def test_the_vertical_gcc_keeps_a_micro_duty_load():
     # A fixed 1e-6 kW tolerance took a real sub-watt load for rounding
     # (raised by the review of #619): the tolerance scales with the duties.
