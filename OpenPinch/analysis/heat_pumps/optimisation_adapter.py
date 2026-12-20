@@ -321,7 +321,8 @@ def solve_hpr_placement(
 
     raise_hpr_targeting_error(
         args=args,
-        message=no_design_message(args, failures),
+        message=no_design_message(args, failures)
+        + _budget_note(args, search_exhausted(candidates)),
         failures=failures,
         evaluated_count=len(candidates),
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),
@@ -653,6 +654,19 @@ def no_design_message(
             f" (for example: {reason}); the fluid may not suit this lift."
         )
     return message
+
+
+def _budget_note(args, exhausted: bool) -> str:
+    """Why a search that found no target may have missed one: it stopped at
+    its evaluation budget (review finding 17); ``""`` when it did not."""
+    if not exhausted:
+        return ""
+    budget = getattr(args, "search_budget", None) or HPRSearchBudget()
+    return (
+        f" The search stopped at its {budget.maximum_evaluations} evaluation "
+        "budget, so a design that pays may lie beyond it; a larger "
+        "maximum_evaluations searches further."
+    )
 
 
 def _served_heating(result: HPRBackendResult, args) -> float:

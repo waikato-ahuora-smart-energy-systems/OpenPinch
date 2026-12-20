@@ -1489,6 +1489,44 @@ def test_a_carnot_target_reports_its_objective_without_the_penalty():
     assert result.feasibility_penalty == pytest.approx(60.0)
 
 
+def test_a_search_stopped_by_its_budget_that_finds_nothing_names_the_budget():
+    # Review finding 17: the guide's 50 evaluation search said only that no
+    # heat pump improves on the baseline; the budget it stopped at was in
+    # the diagnostics alone, so a cut-short search read as no heat pump.
+    from OpenPinch.contracts.hpr import HPRFailureCategory, HPRSearchBudget
+
+    args = _base_args(
+        hpr_type="Cascade vapour compression cycles",
+        bb_minimiser="rbf_surrogate",
+        max_multi_start=1,
+        search_budget=HPRSearchBudget(maximum_iterations=5, maximum_evaluations=3),
+    )
+
+    def stopped_at_its_budget(**kwargs):
+        # The search as run, its diagnostics marking the budget spent.
+        found = adapter.run_hpr_candidate_search(**kwargs)
+        return adapter._HPRSearchCandidates(
+            tuple(found),
+            found.diagnostics.model_copy(
+                update={"category_counts": {HPRFailureCategory.BUDGET_EXHAUSTION: 1}}
+            ),
+            found.designs,
+        )
+
+    with pytest.raises(HPRTargetingError) as raised:
+        adapter.solve_hpr_placement(
+            lambda _x, _args, **_kwargs: HPRBackendResult.failure(
+                reason=adapter.ZERO_USEFUL_DUTY_REASON
+            ),
+            [(0.5,)],
+            [(0.0, 1.0)],
+            args,
+            candidate_search=stopped_at_its_budget,
+        )
+
+    assert "3 evaluation budget" in str(raised.value)
+
+
 def test_a_refrigerator_with_air_off_says_its_condenser_has_only_the_process():
     # Review finding 75 (E-HEN-14): with ambient air off a vapour
     # compression refrigerator on the dairy case failed with "failed to
