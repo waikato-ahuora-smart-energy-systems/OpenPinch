@@ -590,7 +590,9 @@ def _compute_tespy_cascade_hp_system_obj(
         cop_h=evaluated.cop * args.eta_motor,
         hpr_streams=hpr_streams,
         model=None,
-        penalty_terms=[],
+        # The replica's penalty holds the candidate to the practical cycle
+        # limits a CoolProp stage is held to (review finding 20).
+        penalty_terms=[float(np.sum(replica.penalty))],
         dT_subcool=state.dT_subcool,
         dT_superheat=np.array([request.superheat], dtype=float),
         machines=[[replica]],
@@ -685,6 +687,7 @@ def _coolprop_replica(
         Q_heat=request.useful_duty if is_heat_pump else None,
         Q_cool=None if is_heat_pump else request.useful_duty,
         is_heat_pump=is_heat_pump,
+        limits=cycle_limits(args),
     )
     return cycle
 

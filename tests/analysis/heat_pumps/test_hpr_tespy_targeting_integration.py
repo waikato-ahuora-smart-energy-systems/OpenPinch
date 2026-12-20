@@ -120,6 +120,25 @@ def test_tespy_objective_uses_evaluator_power_cop_profiles_and_accounting(
     assert record.internal_hx_approach_temperature == 3.0
 
 
+def test_a_tespy_candidate_is_held_to_the_practical_cycle_limits() -> None:
+    # Review finding 20: the guide's TESPy target was accepted at 0.0063 bar
+    # water suction against the 0.5 bar limit, with no penalty. A TESPy
+    # candidate is held to the limits a CoolProp stage is: here a pressure
+    # ratio over 1.01.
+    args, prepared = _prepared_args(max_pressure_ratio=1.01)
+    coordinator = _coordinator(FakeHprTargetEvaluator())
+
+    result = cascade._compute_tespy_cascade_hp_system_obj(
+        _candidate(args),
+        args,
+        coordinator=coordinator,
+        prepared=prepared,
+    )
+    coordinator.close()
+
+    assert result.feasibility_penalty > 0.0
+
+
 @pytest.mark.parametrize("is_heat_pumping", [True, False])
 def test_tespy_request_uses_current_mode_and_allocated_primary_duty(
     is_heat_pumping: bool,
