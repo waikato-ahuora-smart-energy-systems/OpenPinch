@@ -7,6 +7,13 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- Process-scope utility placement reports each period's levels where the
+  returned case installs them, its source utility's ``dt_cont`` outside
+  the shifted temperature it was placed at (finding 6 of the 2026-12-16
+  review): on the guide's chocolate factory Almond example ``hot_iso_1``
+  is reported at 175.04 degC where it was 173.04, and ``cold_iso_4`` at
+  19.96 where it was 21.96. The candidate's own levels keep the placed
+  temperatures.
 - A utility's ``maximum_heat_flow`` is a site-wide limit (finding 5 and
   Low G-UTIL-7 of the 2026-12-16 review). The Total Site target pools each
   process's utility use and generation first and applies the cap after its

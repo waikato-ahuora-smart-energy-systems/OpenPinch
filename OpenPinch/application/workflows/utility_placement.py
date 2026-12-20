@@ -1258,6 +1258,11 @@ def run_problem_utility_placement(
     from .._problem.targeting.provenance import make_provenance
 
     retarget_comparison = _finalize_placement_case(optimized_case, result)
+    if result.request.base_target is UtilityPlacementBaseTarget.DIRECT:
+        # The levels are placed at shifted temperatures and installed their
+        # source's dt_cont further out: the result reports what the case
+        # holds (finding 6 of the 2026-12-16 review).
+        result = _installed_result(result, optimized_case)
     selected = problem._resolve_target_zone(zone)
     optimized_case._utility_placement_result = result.model_copy(
         update={
@@ -1272,6 +1277,54 @@ def run_problem_utility_placement(
         }
     )
     return optimized_case
+
+
+def _installed_result(result, case):
+    """``result`` with each level of its best candidate at the temperatures
+    ``case`` installs it at, found by side and name."""
+    installed = {}
+    for utility in case.to_problem_json()["utilities"]:
+        sides = (
+            ("Hot", "Cold")
+            if utility["type"] == StreamType.Both.value
+            else (utility["type"],)
+        )
+        temperatures = tuple(
+            _level_temperature(QuantityValue.model_validate(utility[key]))
+            for key in ("t_supply", "t_target")
+        )
+        for side in sides:
+            installed[(side, utility["name"])] = temperatures
+
+    def moved(level, side):
+        found = installed.get((side, level.template_key.name))
+        if found is None:
+            return level
+        supply, target = found
+        return level.model_copy(
+            update={
+                "supply_temperature": QuantityValue(
+                    value=supply, unit=INTERNAL_TEMPERATURE
+                ),
+                "target_temperature": QuantityValue(
+                    value=target, unit=INTERNAL_TEMPERATURE
+                ),
+            }
+        )
+
+    periods = tuple(
+        period.model_copy(
+            update={
+                "hot_levels": tuple(moved(level, "Hot") for level in period.hot_levels),
+                "cold_levels": tuple(
+                    moved(level, "Cold") for level in period.cold_levels
+                ),
+            }
+        )
+        for period in result.best.period_results
+    )
+    best = result.best.model_copy(update={"period_results": periods})
+    return result.model_copy(update={"best": best})
 
 
 def _utility_sources(problem, selected_zone, raw_utilities, period_idx=None):

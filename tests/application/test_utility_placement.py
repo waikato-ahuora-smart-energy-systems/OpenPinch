@@ -37,6 +37,7 @@ from OpenPinch.contracts.utility_placement import (
     UtilityPlacementRequest,
 )
 from OpenPinch.domain.enums import GraphType, ProblemTableLabel, ZoneType
+from OpenPinch.domain.value import Value
 from OpenPinch.domain.value_resolution import get_scalar_value
 from OpenPinch.domain.zone import Zone
 from tests.strategies.utility_placement import residual_profile_envelopes
@@ -1318,6 +1319,39 @@ def test_returned_case_retargets_exact_duties_in_every_selected_period() -> None
         )
 
 
+def test_process_placement_reports_the_installed_levels() -> None:
+    # Finding 6 of the 2026-12-16 review: on the guide's Almond example the
+    # result put hot_iso_1 at 173.04 degC (shifted, dt_cont 0) where the
+    # returned case installs it at 175.04 (its source's 2 K further out).
+    problem = PinchWorkspace(
+        source="chocolate_factory.json", project_name="Site"
+    ).use_case("baseline")
+    case = problem.target.utility_placement(
+        isothermal=4,
+        sensible=0,
+        zone="Almond",
+        period_ids=("0",),
+        options=_tiny_options(),
+    )
+    evidence = case.utility_placement_result.best.period_results[0]
+
+    installed = {
+        u["name"]: Value(u["t_supply"]["value"], u["t_supply"]["unit"]).to("degC").value
+        for u in case.to_problem_json()["utilities"]
+    }
+    reported = {
+        level.template_key.name: Value(
+            level.supply_temperature.value, level.supply_temperature.unit
+        )
+        .to("degC")
+        .value
+        for level in (*evidence.hot_levels, *evidence.cold_levels)
+        if level.template_key.name in installed
+    }
+    assert reported
+    assert reported == pytest.approx({name: installed[name] for name in reported})
+
+
 def test_capped_process_dispatch_uses_available_levels_before_fallback() -> None:
     problem = PinchWorkspace(
         source="chocolate_factory.json", project_name="Site"
@@ -1403,9 +1437,11 @@ def test_notebook_scopes_cover_residual_profile_temperature_support(
         level for level in result_period.cold_levels if level.allocated_duty.value > 0
     ]
 
-    for hot, cold in zip(
-        result_period.hot_levels, result_period.cold_levels, strict=True
-    ):
+    # A generated pair coincides where it is placed (shifted, the candidate's
+    # levels). The period's levels are reported where the case installs them
+    # since finding 6 (2026-12-16 review): at process scope the hot level
+    # its source's dt_cont above, the cold one below, so they no longer meet.
+    for hot, cold in zip(result.best.hot_levels, result.best.cold_levels, strict=True):
         assert cold.kind is hot.kind
         assert cold.supply_temperature.value == pytest.approx(
             hot.target_temperature.value
