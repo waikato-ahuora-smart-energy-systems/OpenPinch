@@ -15,7 +15,7 @@ from functools import partial
 from ....contracts.synthesis.task import HeatExchangerNetworkSynthesisTask
 from ....domain.enums import HeatExchangerKind, HeatExchangerNetworkDesignMethod
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
-from ...heat_pumps.local_model import LocalHeatPumpModel, LocalLevelsModel
+from ...heat_pumps.local_model import LocalLevelsModel
 from ..execution.executor import LocalSynthesisExecutor
 from ..execution.task_builders import (
     stage_count_from_network,
@@ -39,7 +39,7 @@ def free_heat_pump_point(
     dt_cont_multiplier: float,
     condenser: tuple[str | tuple[str, ...], float, tuple[float, float]],
     evaporator: tuple[str | tuple[str, ...], float, tuple[float, float]],
-    model: LocalHeatPumpModel | tuple[LocalHeatPumpModel, ...],
+    model: LocalLevelsModel | tuple[LocalLevelsModel, ...],
     electricity_price: float,
     capital_price: float,
     air: tuple[str, tuple[float, float]] | None = None,
@@ -49,9 +49,10 @@ def free_heat_pump_point(
 ) -> dict[str, tuple[tuple[float, float], ...]] | None:
     """One machine freed on ``network``'s topology: its condenser and
     evaporator, each ``(stream key, shift K, (least scale, most scale))``
-    (a tuple of each level's key for a side of several levels, which moves
-    as one group), in a heat pump block with ``model`` (one per period for a machine
-    shared over periods), the prices of its electricity ($/y per kW of
+    (a tuple of each level's key for a side of several levels, each level
+    in that box of its own), in a heat pump block with the levels
+    ``model`` (one per period for a machine shared over periods), the
+    prices of its electricity ($/y per kW of
     work) and annualised compressor ($/y per kW of condenser capacity) and
     its ``turndown``; and the air its evaporator draws on, ``(stream key,
     (least scale, most scale))``, which stays at ambient temperature (plan
@@ -59,26 +60,13 @@ def free_heat_pump_point(
     (``(0.0, 1.0)`` for one whose box has zero width), or ``None`` when the
     model did not solve. With ``site_processes`` the machine is freed on
     its site's task (``free_stream_point``)."""
-    # A side of several levels names each level's stream: they form one
-    # group that moves as one (W12 row 12.4); a side of one is as before.
+    # A side of several levels names each level's stream, and each level
+    # moves on its own over the whole range (user 2026-12-18), the minimum
+    # lift (the block's stage slack) keeping neighbouring levels apart.
     boxes = {}
-    models = model if isinstance(model, tuple) else (model,)
-    each = isinstance(models[0], LocalLevelsModel)
-    for keys, shift, scale, group, side in (
-        (*condenser, "condensers", "condensing_temperatures"),
-        (*evaporator, "evaporators", "evaporating_temperatures"),
-    ):
-        if isinstance(keys, str):
-            boxes[keys] = FreeStream(shift=shift, scale=scale)
-            continue
-        if each:
-            # Each level free (user 2026-12-18): the whole range, the
-            # minimum lift (the block's stage slack) keeping levels apart.
-            for key in keys:
-                boxes[key] = FreeStream(shift=shift, scale=scale)
-            continue
-        for key in keys:
-            boxes[key] = FreeStream(shift=shift, scale=scale, group=group)
+    for keys, shift, scale in (condenser, evaporator):
+        for key in (keys,) if isinstance(keys, str) else keys:
+            boxes[key] = FreeStream(shift=shift, scale=scale)
     if air is not None:
         boxes[air[0]] = FreeStream(shift=0.0, scale=air[1])
     solved = free_stream_point(
