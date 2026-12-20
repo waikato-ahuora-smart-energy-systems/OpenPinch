@@ -92,7 +92,8 @@ Changed results
   names its streams by the levels running in each period, so one stream
   may carry a different level in each (on the crude preheat train it
   does): each stream takes, in each period, the model, the minimum lift,
-  the move and the duty of the level it carries there. The loop settles
+  the move and the duty of the level it carries there, and the minimum
+  lift holds between the levels running in each period. The loop settles
   only when every level and every condenser duty is within its
   tolerance. So every default
   Carnot heat pump design now moves its machine. Vapour compression and

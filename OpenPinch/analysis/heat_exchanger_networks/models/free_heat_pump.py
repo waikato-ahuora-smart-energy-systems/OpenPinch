@@ -46,6 +46,7 @@ def free_heat_pump_point(
     turndown: float = 0.0,
     site_processes=None,
     stage_slack: tuple[float, ...] = (),
+    period_stages: tuple[tuple[tuple[int, int, float], ...], ...] = (),
 ) -> dict[str, tuple[tuple[float, float], ...]] | None:
     """One machine freed on ``network``'s topology: its condenser and
     evaporator, each ``(stream key, shift K, (least scale, most scale))``
@@ -59,7 +60,11 @@ def free_heat_pump_point(
     row 6.8). Each stream's solved ``(shift, scale)`` in each period by key
     (``(0.0, 1.0)`` for one whose box has zero width), or ``None`` when the
     model did not solve. With ``site_processes`` the machine is freed on
-    its site's task (``free_stream_point``)."""
+    its site's task (``free_stream_point``). ``stage_slack`` holds each
+    neighbouring pair of the chain (the condensers, then the evaporators)
+    in every period; ``period_stages``, when given, holds instead each
+    period's own ``(upper, lower, slack)`` stages by place in the chain
+    (``HeatPumpBlock``)."""
     # A side of several levels names each level's stream, and each level
     # moves on its own over the whole range (user 2026-12-18), the minimum
     # lift (the block's stage slack) keeping neighbouring levels apart.
@@ -83,6 +88,7 @@ def free_heat_pump_point(
                 capital_price=capital_price,
                 turndown=turndown,
                 stage_slack=tuple(stage_slack),
+                period_stages=tuple(tuple(period) for period in period_stages),
             ),
         ),
         site_processes=site_processes,

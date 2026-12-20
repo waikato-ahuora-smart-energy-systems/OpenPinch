@@ -474,7 +474,7 @@ def _moved(
                     turndown=_turndown(points[0]) if shared else 0.0,
                     # No stage lifts less than HPR_MIN_STAGE_LIFT, or than
                     # it does now if already less (user, 2026-12-18).
-                    stage_slack=_stage_slack(
+                    period_stages=_period_stages(
                         points, condenser_levels, evaporator_levels
                     ),
                     site_processes=(
@@ -848,38 +848,35 @@ def _turndown(point) -> float:
     return float(Configuration.from_options(point.options).hpr.turndown_duty)
 
 
-def _stage_slack(points, condensers, evaporators) -> tuple[float, ...]:
-    """How far each stage of the machine's chain (its condenser and then
+def _period_stages(points, condensers, evaporators):
+    """Each period's stages between the machine's levels running there, as
+    ``(upper, lower, slack)``: places in the chain (its condenser and then
     its evaporator streams, each hottest first; ``condensers`` and
     ``evaporators`` give each period's ``(level, runs)`` of each, as
-    ``_side_levels`` does) may close before it lifts less than
-    ``HPR_MIN_STAGE_LIFT`` (its points' options, else the default), in the
-    period where it has least of those both its levels run in (of every
-    period when none); a stage already below it may not close."""
-    chains = [
-        [(one.condensers[k].temperature, runs) for k, runs in condensers[n]]
-        + [(one.evaporators[k].temperature, runs) for k, runs in evaporators[n]]
-        for n, one in enumerate(points)
-    ]
-    floors = [
-        float(Configuration.from_options(one.options).hpr.min_stage_lift)
-        for one in points
-    ]
-
-    def least(k: int) -> float:
-        lifts = [
-            (
-                max(chain[k][0] - chain[k + 1][0] - floor, 0.0),
-                chain[k][1] and chain[k + 1][1],
-            )
-            for chain, floor in zip(chains, floors, strict=True)
+    ``_side_levels`` does), and how far that stage may close before it
+    lifts less than ``HPR_MIN_STAGE_LIFT`` (that period's options, else the
+    default) in that period; a stage already below it may not close. A
+    stream that does not run in a period is in none of its stages, so the
+    running levels on either side hold their own minimum lift (W12b)."""
+    stages = []
+    for n, one in enumerate(points):
+        chain = [
+            (place, one.condensers[level].temperature)
+            for place, (level, runs) in enumerate(condensers[n])
+            if runs
+        ] + [
+            (len(condensers[n]) + place, one.evaporators[level].temperature)
+            for place, (level, runs) in enumerate(evaporators[n])
+            if runs
         ]
-        # A stage counts in the periods both its levels run in: a level a
-        # stream stands in for where it carries no heat closes nothing.
-        running = [lift for lift, both in lifts if both]
-        return min(running or [lift for lift, _both in lifts])
-
-    return tuple(least(k) for k in range(len(chains[0]) - 1))
+        floor = float(Configuration.from_options(one.options).hpr.min_stage_lift)
+        stages.append(
+            tuple(
+                (upper, lower, max(hot - cold - floor, 0.0))
+                for (upper, hot), (lower, cold) in zip(chain, chain[1:])
+            )
+        )
+    return tuple(stages)
 
 
 def _period_spans(case, keys):

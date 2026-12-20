@@ -76,13 +76,17 @@ def test_a_sides_streams_are_ordered_hottest_first_where_both_run():
     assert ordered == ("HP_H1", "HP_H2")
 
 
-def test_a_stages_slack_counts_the_periods_both_its_levels_run_in():
-    # The stage from HP_H1 to HP_H2 lifts 22 K in period 2, 2 K over the
-    # 20 K minimum; in period 1 HP_H2 runs in no level, so its stand-in
-    # level (221 degC, above HP_H1's) closes nothing.
+def test_each_period_holds_the_stages_between_the_levels_running_there():
+    # In period 1 HP_H2 runs in no level, so its stand-in (221 degC) is in
+    # no stage: HP_H1 at 181 degC lifts to the evaporator at 144 degC,
+    # 17 K over the 20 K minimum. In period 2 HP_H1 to HP_H2 lifts 22 K
+    # (2 K over) and HP_H2 to the evaporator 41 K (21 K over). Each stage is
+    # (upper, lower, slack) by place in the chain (HP_H1, HP_H2, the
+    # evaporator). Codex on #819: a stage through a stand-in let the
+    # running levels on either side close past the minimum.
     from types import SimpleNamespace
 
-    from OpenPinch.application.workflows.heat_pump_free import _stage_slack
+    from OpenPinch.application.workflows.heat_pump_free import _period_stages
 
     points = (
         SimpleNamespace(
@@ -99,9 +103,9 @@ def test_a_stages_slack_counts_the_periods_both_its_levels_run_in():
     condensers = (((2, True), (0, False)), ((0, True), (1, True)))
     evaporators = (((0, True),), ((0, True),))
 
-    slack = _stage_slack(points, condensers, evaporators)
+    stages = _period_stages(points, condensers, evaporators)
 
-    assert slack == (2.0, 21.0)
+    assert stages == (((0, 2, 17.0),), ((0, 1, 2.0), (1, 2, 21.0)))
 
 
 def test_each_level_takes_the_move_of_the_stream_running_there():
