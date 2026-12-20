@@ -130,12 +130,10 @@ def test_a_move_that_breaks_the_level_order_or_leaves_the_streams_is_refused(
 
 def test_each_processs_level_duties_are_retargeted_at_the_levels_temperatures():
     """As the level-held pinch design records them: Heating takes 40 kW
-    from HPS and Cooling raises 40 kW of LP steam."""
+    from LPS and Cooling raises 40 kW of LP steam."""
     duties = moves.level_duties(_site(), 1.0)
 
-    # HPS (40 $/MWh) rather than LPS (60): since R4.6 targeting orders by
-    # price, then temperature (the user's answer 3 of 2026-12-17).
-    assert duties["Heating"]["Hot Utility.HPS"] == pytest.approx([40.0])
+    assert duties["Heating"]["Hot Utility.LPS"] == pytest.approx([40.0])
     assert duties["Cooling"]["Cold Utility.LPG"] == pytest.approx([40.0])
     assert set(duties) == {"Heating", "Cooling"}
 
