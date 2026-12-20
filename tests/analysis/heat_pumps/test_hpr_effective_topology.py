@@ -164,10 +164,17 @@ def test_a_vapour_compression_target_reports_its_effective_topology():
     assert "1 of 1 stages used" in topology.label
 
 
-def test_an_mvr_target_reports_its_mvr_stages():
+def test_an_mvr_target_reports_its_mvr_stages(monkeypatch):
     # R1233zd(E) found a paying MVR design here only from some seeds: moving
     # the warm start's evaporator by 0.01 K lost it. Cyclopentane at a 0.3
     # load keeps its MVR stage for seed shifts of 0 to 0.05 K.
+    # Since review row R1.1 a VC+MVR search also starts with the MVR stage
+    # off, and from there finds a cheaper design that leaves it idle
+    # (179,491 $/y). This test is about how MVR stages are reported, so the
+    # search keeps its one warm start.
+    import OpenPinch.analysis.heat_pumps.targeting.vapour_compression_mvr as vc_mvr
+
+    monkeypatch.setattr(vc_mvr, "_with_the_mvr_off_start", lambda x0, _args: x0)
     target = PinchProblem("basic_pinch.json").target.mvr_heat_pump(
         mvr_fluids=[_SUBCRITICAL_HYDROCARBON],
         mvr_stages=1,

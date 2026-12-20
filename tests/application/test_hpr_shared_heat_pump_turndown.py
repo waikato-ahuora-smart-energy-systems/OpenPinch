@@ -71,6 +71,10 @@ def test_a_shared_heat_pump_no_period_can_run_is_no_target():
             options={
                 "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
                 "HPR_TURNDOWN_DUTY": 0.9,
+                # Since review row R1.1 the peak period finds an operation
+                # at the default pressure-ratio turndown; held to 0.99 of
+                # its design pressure ratio, no period can run it.
+                "HPR_TURNDOWN_PRESSURE_RATIO": 0.99,
             },
             refrigerants=["water"],
             load_fraction=0.25,

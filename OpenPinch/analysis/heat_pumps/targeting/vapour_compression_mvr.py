@@ -89,9 +89,33 @@ def optimise_vapour_compression_mvr_heat_pump_placement(
     )
     return solve_hpr_placement(
         f_obj=_compute_vc_mvr_system_obj,
-        x0_ls=x0_ls,
+        x0_ls=_with_the_mvr_off_start(x0_ls, args),
         bnds=bnds,
         args=args,
+        # As for a vapour compression cascade: a Nelder-Mead descent from
+        # the best point settles the working stages' sizing (review
+        # finding 18).
+        final_polish=True,
+    )
+
+
+def _with_the_mvr_off_start(
+    x0: np.ndarray | None, args: HeatPumpTargetInputs
+) -> np.ndarray | None:
+    """The warm start, then the warm start with no vapour sent to the MVR
+    stages: the vapour compression stages alone at the Carnot seed's levels.
+
+    The paying basic_pinch design leaves the MVR stage almost idle, which a
+    one-run search from the first start did not reach (review finding 1).
+    """
+    if x0 is None:
+        return x0
+    layout = _vc_mvr_layout(args)
+    parts = layout.unpack(x0)
+    misc = np.array(parts["x_misc"], dtype=float)
+    misc[0] = 0.0
+    return np.vstack(
+        [np.asarray(x0, dtype=float), layout.pack(**{**parts, "x_misc": misc})]
     )
 
 
