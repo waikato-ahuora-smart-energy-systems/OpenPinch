@@ -245,6 +245,13 @@ Documentation
   (one branch each way in network evolution, ``HENS_SITE_TIME_LIMIT`` 300 s):
   it finishes in about 5 minutes, where without them it ran for more than
   20.
+- The heat pumps in network design guide has a section "A machine with
+  several levels": each level moves on its own as in a cascade of Carnot
+  cycles, neighbouring levels stay ``HPR_MIN_STAGE_LIFT`` apart, a level
+  with no duty follows its nearest level on its side, and a kept pass
+  regrows the ranges where a dearer one halves them. Its list of machines
+  the free heat pump keeps fixed no longer names Carnot machines of
+  several levels or refrigerators, which it frees.
 
 0.12.0 (2026-12-16)
 -------------------

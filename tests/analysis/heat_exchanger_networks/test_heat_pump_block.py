@@ -630,3 +630,117 @@ def test_each_evaporator_level_takes_its_modelled_draw():
         ),
         rel=1e-6,
     )
+
+
+def _two_kink_case() -> PinchProblem:
+    """A heating profile with two kinks, 200 kW from 100 to 130 degC and
+    100 kW from 170 to 180 degC, and a 2x1 machine's streams: condensers
+    at 160 and 150 degC (100 and 200 kW), its evaporator at 80 degC on a
+    hot stream from 110 to 60 degC. Steam at 200 $/MWh."""
+
+    def degc(value):
+        return {"value": value, "unit": "degC"}
+
+    def stream(name, supply, target, duty, mark=None):
+        record = {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": degc(supply),
+            "t_target": degc(target),
+            "heat_flow": {"value": duty, "unit": "kW"},
+            "dt_cont": {"value": 1.0, "unit": "delta_degC"},
+        }
+        if mark is not None:
+            role, level = mark
+            record["heat_pump"] = {"machine": "HP", "role": role, "level": level}
+        return record
+
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": degc(supply),
+            "t_target": degc(target),
+            "dt_cont": {"value": 1.0, "unit": "degC"},
+            "price": {"value": price, "unit": "$/MWh"},
+            "htc": {"value": 1.0, "unit": "kW/m^2/degC"},
+        }
+
+    return PinchProblem(
+        {
+            "streams": [
+                stream("C1", 100.0, 130.0, 200.0),
+                stream("C2", 170.0, 180.0, 100.0),
+                stream("H1", 110.0, 60.0, 400.0),
+                stream("HP_H1", 160.01, 160.0, 100.0, ("condenser", 0)),
+                stream("HP_H2", 150.01, 150.0, 200.0, ("condenser", 1)),
+                stream("HP_C1", 79.99, 80.0, 220.0, ("evaporator", 0)),
+            ],
+            "utilities": [
+                utility("HU", "Hot", 260.0, 259.9, 200.0),
+                utility("CU", "Cold", 10.0, 10.1, 10.0),
+            ],
+        },
+        project_name="two kinks",
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_two_by_one_machine_moves_its_condensers_apart_on_two_kinks():
+    # W12 row 12.7, deferred to W12b: freed, each condenser level moves on
+    # its own. The upper one rises to serve the 170 to 180 degC kink in
+    # place of steam; the lower one need not rise as far, so the 10 K gap
+    # between them widens (tied, they would move together). The stage
+    # between them, under the 20 K minimum lift, may not close.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        free_streams,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=300.0),),
+    )
+    block = HeatPumpBlock(
+        condenser=("Plant.HP_H1", "Plant.HP_H2"),
+        evaporator="Plant.HP_C1",
+        model=local_levels_model(point),
+        electricity_price=100.0,
+        capital_price=0.0,
+        stage_slack=(0.0, 50.0),
+    )
+    model = _model(
+        _two_kink_case(),
+        free_streams={
+            "Plant.HP_H1": FreeStream(shift=40.0),
+            "Plant.HP_H2": FreeStream(shift=40.0),
+            "Plant.HP_C1": FreeStream(scale=(0.3, 2.0)),
+        },
+        heat_pumps=[block],
+    )
+
+    model.optimise(False)
+
+    assert model.mSuccess == 1
+    hot = model.solver_arrays.axis_maps["hot_process_streams"]
+    upper, lower = (
+        pyo.value(free_streams.shift(model, "hot", 0, hot[key]))
+        for key in ("Plant.HP_H1", "Plant.HP_H2")
+    )
+    # Measured 2026-12-20 on macOS: +40 K and +22 K. Asserted loosely, as a
+    # local solve on CI's Linux may end elsewhere.
+    assert upper > 20.0
+    assert upper - lower > 5.0

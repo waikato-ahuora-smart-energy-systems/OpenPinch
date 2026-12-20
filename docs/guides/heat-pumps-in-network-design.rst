@@ -393,8 +393,10 @@ stops those loops early. The passes of the machines that settled ranged
 from 3 to 16.
 
 The machine is freed on the topology evolution adopted; the search over
-topologies keeps the target's streams. A machine with more than one
-condenser or evaporator, a machine shared over periods that is off in one, a refrigerator, a heat pump on a site's utility system, a design
+topologies keeps the target's streams. A vapour compression machine with
+more than one condenser or evaporator (a Carnot machine of any levels is
+freed, see `A machine with several levels`_), a machine shared over
+periods that is off in one, a heat pump on a site's utility system, a design
 without network evolution, one with an overdesign margin or with utility
 levels held in evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), and a network
 with heaters or coolers between stages or one whose heat pump streams may
@@ -452,6 +454,41 @@ placement; other analyses require original physical streams. Their input JSON
 retains the residual basis, but ordinary JSON serialization does not persist a
 solved result cache: reconstructing it creates an unsolved case. A derived target
 belongs to its derived case, rather than becoming a local handle on the source.
+
+A machine with several levels
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A Carnot machine of several condensers and evaporators, the default 3
+condensers and 2 evaporators included, is freed as the machine of one of
+each is: every level moves on its own. The machine is taken as a cascade
+of Carnot cycles, in which a condenser and the evaporator it feeds within
+the cascade are one saturation temperature, so each level's temperature
+and each condenser level's duty are free in the network solve, and the
+cycle sets what each evaporator level draws. The model of the work and
+the draws is first order in every level's temperature and linear in each
+condenser level's duty, taken from the cycle at the pass's point.
+
+Two rules keep the machine one machine:
+
+- Neighbouring levels, the condensers hottest first and then the
+  evaporators, stay ``HPR_MIN_STAGE_LIFT`` (20 K) apart, or as far apart
+  as they start if that is less: a stage may widen, but it closes no
+  further than its slack to the minimum. Levels cannot cross.
+- A level with no duty at the pass's point has no stream in the network,
+  so the network cannot move it: it follows its nearest level on its side,
+  by that level's move.
+
+Every level moves within the pass's whole range
+(``HENS_HEAT_PUMP_TEMPERATURE_RANGE``), as a machine of one level does.
+A pass whose fixed-stream network is kept doubles the ranges back, never
+past their settings; a dearer one halves them, so the loop narrows only
+while it fails.
+
+On a heating profile with two kinks, 200 kW from 100 to 130 degC and
+100 kW from 170 to 180 degC, a 2x1 machine with condensers at 160 and
+150 degC lifts its upper condenser 40 K, to serve the upper kink in place
+of steam, and its lower one 22 K: the gap between them widens from 10 to
+28 K, which a machine whose levels moved together could not do.
 
 Next steps
 ----------
