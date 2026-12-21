@@ -258,21 +258,23 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
     draws, the share of the point's evaporator duties, and the coldest the
     rest (R11): the loop's points cap the evaporators in their split of the
     condensers' heat, as a Carnot machine's (W12 row 12.4); at a target's
-    own point the duties are what it draws."""
+    own point the duties are what it draws. A refrigerator's lower
+    condensers likewise reject their share of what it rejects, the top one
+    the rest."""
     heat_pump = point.duty == "heat_pump"
-    caps = np.array([level.duty for level in point.evaporators], float)
-    shares = caps[:-1] / caps.sum() if caps.sum() > 0.0 else caps[:-1] * 0.0
+    following = point.evaporators if heat_pump else point.condensers
+    caps = np.array([level.duty for level in following], float)
+    # The levels whose process duties the cycle takes: a heat pump's warmer
+    # evaporators, a refrigerator's lower condensers.
+    controlled = caps[:-1] if heat_pump else caps[1:]
+    shares = controlled / caps.sum() if caps.sum() > 0.0 else controlled * 0.0
 
-    def solved(warm) -> CascadeVapourCompressionCycle:
+    def solved(duties) -> CascadeVapourCompressionCycle:
+        request = _duty_request(duties) if duties.size else StageDutyRequest()
         allocation = (
-            DutyAllocationRequest(
-                heat=_request(point.condensers),
-                cool=_request(_levels(T_evap[:-1], warm))
-                if warm.size
-                else StageDutyRequest(),
-            )
+            DutyAllocationRequest(heat=_request(point.condensers), cool=request)
             if heat_pump
-            else DutyAllocationRequest(cool=_request(point.evaporators))
+            else DutyAllocationRequest(heat=request, cool=_request(point.evaporators))
         )
         cycle = _VAPOUR_COMPRESSION[point.cycle]()
         cycle.solve(
@@ -295,14 +297,17 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
             raise ValueError(f"The {point.cycle} did not solve at this design point.")
         return cycle
 
-    def drawn(cycle) -> float:
-        return float(
-            _process_levels(T_cond, T_evap, cycle.Q_heat_arr, cycle.Q_cool_arr)[1].sum()
+    def total(cycle) -> float:
+        """What the following side carries: a heat pump's draw, a
+        refrigerator's rejected heat."""
+        Q_heat, Q_cool = _process_levels(
+            T_cond, T_evap, cycle.Q_heat_arr, cycle.Q_cool_arr
         )
+        return float((Q_cool if heat_pump else Q_heat).sum())
 
     cycle = (
-        _in_shares(solved, drawn, shares, float(caps.sum()))
-        if heat_pump and shares.size
+        _in_shares(solved, total, shares, float(caps.sum()))
+        if shares.size
         else solved(shares)
     )
     Q_heat, Q_cool = _process_levels(T_cond, T_evap, cycle.Q_heat_arr, cycle.Q_cool_arr)
@@ -481,7 +486,11 @@ def _levels(temperatures, duties) -> tuple[HeatPumpDesignLevel, ...]:
 
 def _request(levels, scale: float = 1.0) -> StageDutyRequest:
     """Each level at its whole duty, times ``scale``."""
-    duties = np.array([level.duty for level in levels], float) * scale
+    return _duty_request(np.array([level.duty for level in levels], float) * scale)
+
+
+def _duty_request(duties) -> StageDutyRequest:
+    """Each stage at its whole duty of ``duties``."""
     return StageDutyRequest(
         Q_base=float(duties.sum()), x_split=np.ones_like(duties), Q_available=duties
     )

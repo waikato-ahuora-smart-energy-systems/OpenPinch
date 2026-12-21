@@ -846,3 +846,80 @@ def test_a_cascade_moved_one_level_is_the_cycle_solved_at_its_new_levels():
     )
     assert performance.work == pytest.approx(fresh.hpr_details.w_net, rel=1e-6)
     assert draws[1] == pytest.approx(float(fresh.hpr_details.Q_cool[-1]), rel=1e-6)
+
+
+def test_a_refrigerator_cascades_lower_condenser_rejects_its_share():
+    # R11: a refrigerator holds its evaporators at their duties; a
+    # cascade's lower condensers reject their share of what the machine
+    # rejects, the share of the point's condenser duties, the top one the
+    # rest: the refrigerator's side of a heat pump's warmer evaporators.
+    from OpenPinch.analysis.heat_pumps.common.encoding import (
+        DutyAllocationRequest,
+        StageDutyRequest,
+    )
+    from OpenPinch.analysis.heat_pumps.common.preprocessing import machine_inputs
+    from OpenPinch.analysis.heat_pumps.common.shared import cycle_limits
+    from OpenPinch.analysis.heat_pumps.cycles.cascade_vapour_compression_cycle import (
+        CascadeVapourCompressionCycle,
+    )
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+    from OpenPinch.domain.configuration import Configuration
+    from OpenPinch.domain.configuration_fields import (
+        validate_internal_configuration_options,
+    )
+
+    config = Configuration.from_options({})
+    config.update_values(
+        **validate_internal_configuration_options({"HPR_TYPE": _CASCADE})
+    )
+    args = machine_inputs(config)
+
+    def request(duty: float) -> StageDutyRequest:
+        return StageDutyRequest(
+            Q_base=duty, x_split=np.ones(1), Q_available=np.array([duty])
+        )
+
+    fresh = CascadeVapourCompressionCycle()
+    fresh.solve(
+        T_evap=np.array([-10.0]),
+        T_cond=np.array([60.0, 35.0]),
+        dtcont=args.dtcont_hp,
+        duty_allocation=DutyAllocationRequest(cool=request(100.0), heat=request(30.0)),
+        dT_subcool=np.array([2.0, 1.0]),
+        dT_ihx_gas_side=np.zeros(2),
+        dt_ihx=args.dt_hp_ihx,
+        limits=cycle_limits(args),
+        eta_comp=args.eta_comp,
+        eta_motor=args.eta_motor,
+        refrigerant=["ammonia", "ammonia"],
+        dt_cascade_hx=args.dt_cascade_hx,
+        is_heat_pump=False,
+    )
+    rejected = [float(q) for q in fresh.Q_heat_arr]
+    point = HeatPumpDesignPoint(
+        cycle=_CASCADE,
+        duty="refrigeration",
+        # Twice what it rejects, in its split: the loop's caps.
+        condensers=(
+            HeatPumpDesignLevel(temperature=60.0, duty=2.0 * rejected[0]),
+            HeatPumpDesignLevel(temperature=35.0, duty=2.0 * rejected[1]),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=-10.0, duty=100.0),),
+        state={
+            "refrigerants": ["ammonia", "ammonia"],
+            "subcooling": [2.0, 1.0],
+            "ihx_gas_rise": [0.0, 0.0],
+            "superheat": [0.0],
+        },
+    )
+
+    performance = evaluate_design_point(point)
+
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        rejected, rel=1e-6
+    )
+    assert performance.work == pytest.approx(float(fresh.work), rel=1e-6)
