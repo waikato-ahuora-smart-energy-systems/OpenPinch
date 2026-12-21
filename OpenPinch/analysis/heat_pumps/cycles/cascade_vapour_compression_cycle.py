@@ -2,32 +2,68 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 import numpy as np
 
+from ....domain.fluids import same_fluid
 from ..common.encoding import DutyAllocationRequest
 from ._multi_cycle_base import _MultiVapourCompressionCycleBase
 from .limits import CycleLimits
 from .vapour_compression_cycle import VapourCompressionCycle
 
-__all__ = ["CascadeVapourCompressionCycle", "cascade_stage_levels"]
+__all__ = [
+    "CascadeVapourCompressionCycle",
+    "cascade_link_approaches",
+    "cascade_stage_levels",
+]
+
+
+def cascade_link_approaches(
+    refrigerants: Sequence[str], dt_cascade_hx: float
+) -> np.ndarray:
+    """The approach at each cascade exchanger, hottest link first, for
+    stages running ``refrigerants`` (hottest first).
+
+    Stages of one fluid are one circuit, modelled as two with a 0 K
+    approach; stages of different fluids keep ``dt_cascade_hx`` (user,
+    2026-12-18).
+    """
+    return np.array(
+        [
+            0.0 if same_fluid(upper, lower) else float(dt_cascade_hx)
+            for upper, lower in zip(refrigerants, refrigerants[1:])
+        ],
+        dtype=float,
+    )
 
 
 def cascade_stage_levels(
-    T_cond: np.ndarray, T_evap: np.ndarray, dt_cascade_hx: float
+    T_cond: np.ndarray,
+    T_evap: np.ndarray,
+    dt_cascade_hx: float | Sequence[float],
 ) -> tuple[np.ndarray, np.ndarray]:
     """Each stage's evaporating and condensing temperatures, hottest stage
     first, for process condensing levels ``T_cond`` and evaporating levels
     ``T_evap`` (each hottest first).
 
-    A stage above another condenser level evaporates ``dt_cascade_hx`` below
-    it; a stage below an evaporator level condenses that far above it.
+    A stage above another condenser level evaporates the link's approach
+    below it; a stage below an evaporator level condenses that far above
+    it. ``dt_cascade_hx`` is one approach for every link or one per link,
+    hottest first (``cascade_link_approaches``).
     """
     T_cond = np.asarray(T_cond, dtype=float)
     T_evap = np.asarray(T_evap, dtype=float)
-    T_cond_all = np.sort(np.concatenate([T_cond, T_evap[:-1] + dt_cascade_hx]))[::-1]
-    T_evap_all = np.sort(np.concatenate([T_cond[1:] - dt_cascade_hx, T_evap]))[::-1]
+    n_cond = T_cond.size
+    links = np.broadcast_to(
+        np.asarray(dt_cascade_hx, dtype=float), (n_cond + T_evap.size - 2,)
+    )
+    T_cond_all = np.sort(np.concatenate([T_cond, T_evap[:-1] + links[n_cond - 1 :]]))[
+        ::-1
+    ]
+    T_evap_all = np.sort(np.concatenate([T_cond[1:] - links[: n_cond - 1], T_evap]))[
+        ::-1
+    ]
     return T_evap_all, T_cond_all
 
 
@@ -425,22 +461,9 @@ class CascadeVapourCompressionCycle(_MultiVapourCompressionCycleBase):
             self._max_work *= inf + 1
             return self._max_work
 
-        T_evap_all, T_cond_all = cascade_stage_levels(
-            T_cond, T_evap, self._dt_cascade_hx
-        )
-
-        self._num_cycles = T_evap_all.size
         n_heat = T_cond.size
         n_cool = T_evap.size
-
-        dT_superheat_all = self._normalize_dT_superheat(dT_superheat, n_heat, n_cool)
-        dT_subcool_all = self._normalize_dT_subcool(dT_subcool, n_heat, n_cool)
-        Q_heat_all = self._normalize_Q_heat(
-            Q_heat, n_heat, n_cool, is_heat_pump=is_heat_pump
-        )
-        Q_cool_all = self._normalize_Q_cool(
-            Q_cool, n_heat, n_cool, is_heat_pump=is_heat_pump
-        )
+        self._num_cycles = n_heat + n_cool - 1
 
         if isinstance(refrigerant, list):
             if len(refrigerant) == self._num_cycles:
@@ -454,6 +477,21 @@ class CascadeVapourCompressionCycle(_MultiVapourCompressionCycleBase):
                 )
         else:
             refrigerant_all = [refrigerant] * self._num_cycles
+
+        T_evap_all, T_cond_all = cascade_stage_levels(
+            T_cond,
+            T_evap,
+            cascade_link_approaches(refrigerant_all, self._dt_cascade_hx),
+        )
+
+        dT_superheat_all = self._normalize_dT_superheat(dT_superheat, n_heat, n_cool)
+        dT_subcool_all = self._normalize_dT_subcool(dT_subcool, n_heat, n_cool)
+        Q_heat_all = self._normalize_Q_heat(
+            Q_heat, n_heat, n_cool, is_heat_pump=is_heat_pump
+        )
+        Q_cool_all = self._normalize_Q_cool(
+            Q_cool, n_heat, n_cool, is_heat_pump=is_heat_pump
+        )
 
         if np.isscalar(dT_ihx_gas_side):
             ihx_gas_dt_all = np.full(self._num_cycles, dT_ihx_gas_side, dtype=float)
