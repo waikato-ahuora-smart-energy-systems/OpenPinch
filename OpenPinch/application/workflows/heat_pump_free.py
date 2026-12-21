@@ -113,9 +113,9 @@ def evaluated(point):
 
 def freeable(run: HeatPumpDesignCase) -> bool:
     """Whether the loop can free ``run``'s machine: a heat pump or a
-    refrigerator whose levels the evaluator takes, a Carnot machine of any
-    levels (each side moves as one, W12 row 12.4) or another with one
-    condenser and one evaporator; over several periods, one that runs in
+    refrigerator whose levels the evaluator takes, a Carnot machine or a
+    vapour compression cascade of any levels (W12 row 12.4, R11) or another
+    with one condenser and one evaporator; over several periods, one that runs in
     each (plan row 6.8: it moves at its own point in each period; a period
     it is off in is not modelled yet). The air a heat pump's evaporator
     draws on, or a refrigerator's condenser rejects to, if any, is freed

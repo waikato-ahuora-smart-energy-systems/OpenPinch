@@ -551,7 +551,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Free heat pump temperature range", "delta_degC",
         (
             "How far one step of the free heat pump may move each of its "
-            "temperatures. A step that costs more halves the range."
+            "temperatures; a vapour compression cascade of more than one "
+            "stage moves half as far. A step that costs more halves the "
+            "range."
         ),
     ),
     "HENS_HEAT_PUMP_SIZE_RANGE": FieldText(
