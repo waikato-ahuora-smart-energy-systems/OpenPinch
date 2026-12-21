@@ -18,6 +18,13 @@ Changed results
   ``crude_preheat_train`` (carbon 50 $/t, cooling water at 10 $/MWh and
   0.01 kg/kWh) has ``hpr_operating_cost`` 308,157 $/y, its utility cost
   over the year, where it was 258,118 against 308,157.
+- A heat pump network design sizes its heat pump at the cooling price its
+  target charges (finding 24 of the 2026-12-16 review): the drawn price of
+  a cold utility repriced to the ambient sink now carries the sink's
+  emission factor, as the target accounts it, not the utility's own. On
+  ``zonal_site`` Chemical Plant O2 (steam raising repriced to cooling
+  water, carbon 50 $/t) the drawn cooling price is 60 $/MWh at 0.30
+  kg/kWh, the target's own, where it was 55 at 0.20.
 - An ORC target prices its cooling at the case's cooling alike:
   ``COSTING_ORC_COOLING_PRICE`` and ``COSTING_ORC_COOLING_EMISSION_FACTOR``
   now default to unset, which takes the price and factor of the cold

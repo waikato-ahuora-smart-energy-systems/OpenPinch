@@ -4,6 +4,19 @@ from __future__ import annotations
 
 import numpy as np
 
+from ...targeting.utilities import ACCOUNTED_EMISSION_FACTOR
+
+
+def _accounted_factors(utility) -> np.ndarray:
+    """The emission factor (kg/kWh) ``utility``'s duty is accounted at, one
+    value or one per period: the factor rejection pricing accounted it at
+    where it did (a repriced cold utility emits as the ambient sink it
+    leaves through; review finding 24), else its own."""
+    accounted = getattr(utility, ACCOUNTED_EMISSION_FACTOR, None)
+    if accounted:
+        return np.atleast_1d(np.asarray(accounted, float))
+    return np.atleast_1d(np.asarray(getattr(utility, "emission_factor", 0.0), float))
+
 
 def drawn_price(utilities, weights=None, carbon_price: float = 0.0) -> float | None:
     """The price ($/MWh) of the heat ``utilities`` carry: each period's
@@ -17,9 +30,7 @@ def drawn_price(utilities, weights=None, carbon_price: float = 0.0) -> float | N
     cheapest = None
     for utility in utilities or ():
         prices = np.atleast_1d(np.asarray(utility.price.to("$/MWh").value, float))
-        factors = np.atleast_1d(
-            np.asarray(getattr(utility, "emission_factor", 0.0), float)
-        )
+        factors = _accounted_factors(utility)
         duties = np.atleast_1d(np.asarray(utility.heat_flow.value, float))
         periods = max(prices.size, duties.size, factors.size)
         prices, duties = np.resize(prices, periods), np.resize(duties, periods)
@@ -55,9 +66,7 @@ def drawn_emission_factor(utilities, weights=None, carbon_price: float = 0.0) ->
     cheapest = None
     for utility in utilities or ():
         prices = np.atleast_1d(np.asarray(utility.price.to("$/MWh").value, float))
-        factors = np.atleast_1d(
-            np.asarray(getattr(utility, "emission_factor", 0.0), float)
-        )
+        factors = _accounted_factors(utility)
         duties = np.atleast_1d(np.asarray(utility.heat_flow.value, float))
         periods = max(prices.size, duties.size, factors.size)
         prices, duties = np.resize(prices, periods), np.resize(duties, periods)
