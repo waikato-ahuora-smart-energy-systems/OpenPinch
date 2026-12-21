@@ -2,7 +2,8 @@
 
 Each machine is its compressors and its exchangers. Internal exchangers are
 sized from their own temperatures: the IHX from its end temperatures, the
-cascade exchanger at ``dt_cascade_hx``. The process-side exchangers are sized
+cascade exchanger at ``dt_cascade_hx``, none between stages of one fluid (one
+circuit, ``shares_circuit_above``). The process-side exchangers are sized
 interval by interval against the background profiles they exchange with: the
 condensers against the closest part of the sink below them, the evaporators
 against the closest part of the source above them, with the working fluid's
@@ -392,7 +393,8 @@ def _internal_areas(stage: Any, args: HeatPumpTargetInputs) -> list[float]:
             ihx_duty * 1000.0 / (args.u_gas * lmtd) if lmtd > tol else float("inf")
         )
     cascade_heat = float(getattr(stage, "Q_cas_heat", 0.0) or 0.0)
-    if cascade_heat > tol:
+    # Stages of one fluid are one circuit, with no exchanger between them.
+    if cascade_heat > tol and not getattr(stage, "shares_circuit_above", False):
         dt = float(getattr(args, "dt_cascade_hx", 0.0))
         areas[1] = (
             cascade_heat * 1000.0 / (args.u_two_phase * dt)

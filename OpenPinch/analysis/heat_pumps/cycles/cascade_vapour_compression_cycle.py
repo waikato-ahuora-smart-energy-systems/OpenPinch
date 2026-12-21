@@ -536,6 +536,10 @@ class CascadeVapourCompressionCycle(_MultiVapourCompressionCycleBase):
 
         if not is_heat_pump:
             self._subcycles.reverse()
+        for upper, lower in zip(self._subcycles, self._subcycles[1:]):
+            lower.shares_circuit_above = same_fluid(
+                upper.refrigerant, lower.refrigerant
+            )
 
         # Finish analysis
         work = sum(cycle.work for cycle in self._subcycles)
