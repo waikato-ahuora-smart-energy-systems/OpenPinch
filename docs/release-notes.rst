@@ -449,6 +449,9 @@ Row R7 of the 2026-12-16 review.
   ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` (it showed 0) and ``[]`` for
   ``HPR_MVR_FLUIDS`` (it showed ``['Water']``, which the key refuses), and a
   test holds every row to the code's default (G-APP-5).
+- The compact ``summary_frame()`` keeps four significant figures for a value
+  below one (G-APP-6): 10.128 kW in MW shows as 0.01013 MW, where it showed
+  0.01 MW, and a duty under 5 kW no longer shows as 0.00 MW.
 
 For contributors
 ~~~~~~~~~~~~~~~~
