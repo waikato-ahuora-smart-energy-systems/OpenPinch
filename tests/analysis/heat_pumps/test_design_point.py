@@ -925,6 +925,58 @@ def test_a_refrigerator_cascades_lower_condenser_rejects_its_share():
     assert performance.work == pytest.approx(float(fresh.work), rel=1e-6)
 
 
+def test_a_cascades_idle_top_condenser_is_a_dead_stage_wherever_it_sits():
+    # A target often leaves its top condensers without duty, at about the
+    # temperature of the next (two water condensers at 105.9 degC on the
+    # air-source case): the stages above the hottest condenser with duty
+    # carry nothing, so the machine is the cascade below them, wherever an
+    # idle level sits, even past the next one, as a pass's differences
+    # move it.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignLevel
+
+    point = design_point(
+        _cascade_target(
+            [190.0, 165.0, 140.0],
+            [115.0, 90.0],
+            [0.0, 60.0, 40.0],
+            [50.0],
+            ["water"] * 4,
+            [0.0] * 4,
+        )
+    )
+    crossed = point.model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=160.0, duty=0.0),
+                *point.condensers[1:],
+            )
+        }
+    )
+    below = point.model_copy(
+        update={
+            "condensers": point.condensers[1:],
+            "state": {
+                "refrigerants": ["water"] * 3,
+                "subcooling": point.state["subcooling"][1:],
+                "ihx_gas_rise": [0.0] * 3,
+                "superheat": [0.0],
+            },
+        }
+    )
+
+    performance = evaluate_design_point(crossed)
+
+    expected = evaluate_design_point(below)
+    assert performance.work == pytest.approx(expected.work, rel=1e-9)
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        [0.0, *(level.duty for level in expected.condensers)], rel=1e-9
+    )
+
+
 def test_a_level_moved_past_its_fluids_limits_is_not_evaluated():
     # R11, user 2026-12-18 "Hold the fluid": each stage keeps its fluid, so
     # a level moved past what it can run (here water discharging over

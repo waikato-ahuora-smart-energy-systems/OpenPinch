@@ -212,6 +212,11 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     T_cond = np.array([level.temperature for level in point.condensers], float)
     T_evap = np.array([level.temperature for level in point.evaporators], float)
     if point.cycle in _VAPOUR_COMPRESSION:
+        top, bottom = _dead_stages(point)
+        if top or bottom:
+            return _with_dead_stages(
+                point, evaluate_design_point(_live(point, top, bottom)), top, bottom
+            )
         return _vapour_compression(point, args, T_cond, T_evap)
     if point.cycle == _MVR:
         return _vapour_compression_mvr(point, args, T_cond, T_evap)
@@ -341,6 +346,68 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         evaporator_streams=_profiles(streams, StreamType.Cold),
         air_duty=float(point.air_duty),
         air_streams=_air_streams(point, args),
+    )
+
+
+def _dead_stages(point) -> tuple[int, int]:
+    """How many of a cascade's top condensers and bottom evaporators carry
+    no duty, its last on each side aside: the stages beyond the hottest
+    condenser and the coldest evaporator with duty carry nothing, whatever
+    their levels (a target often leaves its top levels idle at about the
+    next one's temperature)."""
+    top = 0
+    while top < len(point.condensers) - 1 and point.condensers[top].duty <= 0.0:
+        top += 1
+    bottom = 0
+    while (
+        bottom < len(point.evaporators) - 1
+        and point.evaporators[-1 - bottom].duty <= 0.0
+    ):
+        bottom += 1
+    return top, bottom
+
+
+def _live(point, top: int, bottom: int):
+    """``point`` without its ``top`` condensers and ``bottom`` evaporators,
+    and the state of the stages they ran: a state value per stage, per
+    condenser or per evaporator is cut alike, a single one kept."""
+    n_cond, n_evap = len(point.condensers), len(point.evaporators)
+    n_stages = n_cond + n_evap - 1
+
+    def cut(values):
+        if not isinstance(values, list) or len(values) == 1:
+            return values
+        if len(values) == n_stages:
+            return values[top : n_stages - bottom]
+        if len(values) == n_cond:
+            return values[top:]
+        if len(values) == n_evap:
+            return values[: n_evap - bottom]
+        return values
+
+    return point.model_copy(
+        update={
+            "condensers": point.condensers[top:],
+            "evaporators": point.evaporators[: n_evap - bottom],
+            "state": {key: cut(value) for key, value in point.state.items()},
+        }
+    )
+
+
+def _with_dead_stages(point, performance, top: int, bottom: int):
+    """``performance`` of the live cascade with ``point``'s dead levels
+    back at no duty."""
+
+    def idle(levels):
+        return tuple(level.model_copy(update={"duty": 0.0}) for level in levels)
+
+    n_evap = len(point.evaporators)
+    return performance.model_copy(
+        update={
+            "condensers": idle(point.condensers[:top]) + performance.condensers,
+            "evaporators": performance.evaporators
+            + idle(point.evaporators[n_evap - bottom :]),
+        }
     )
 
 
