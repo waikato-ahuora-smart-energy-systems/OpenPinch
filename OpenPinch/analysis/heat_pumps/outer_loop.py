@@ -65,10 +65,17 @@ class OuterLoopOutcome:
     dropped: bool = False
 
 
-def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings):
+def run_outer_loop(
+    point, today, *, evaluate, solve_free, solve_fixed, settings, model_evaluate=None
+):
     """Move ``point`` from ``today``'s fixed-stream network.
 
-    ``evaluate`` is the design point evaluator; ``solve_free(point,
+    ``evaluate`` is the design point evaluator a point the network moves
+    the machine to is checked with; ``model_evaluate`` (``evaluate`` by
+    default) the one the point the loop stands at, and its local model's
+    differences, are solved with: one that solves past the machine's
+    limits, since a target sits on one as often as not (#825).
+    ``solve_free(point,
     performance, model, temperature_range, size_range)`` returns the point
     the network moves the machine to, or ``None`` when that network did not
     solve, which ends the loop; ``solve_fixed(point, performance)``
@@ -86,9 +93,11 @@ def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings)
     while passes < settings.passes:
         passes += 1
         try:
-            performance = _each(evaluate, point)
+            performance = _each(model_evaluate or evaluate, point)
             # Each level free (user 2026-12-18): one way to move.
-            model = _each(lambda one: local_levels_model(one, evaluate), point)
+            model = _each(
+                lambda one: local_levels_model(one, model_evaluate or evaluate), point
+            )
         except ValueError:
             # The cycle does not solve where the model's differences reach:
             # no step can be taken from here.
