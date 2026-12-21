@@ -101,11 +101,12 @@ def design_hens(case, arguments):
 _LEAST_EVAPORATOR_SCALE = 1e-3
 
 
-def evaluated(point):
-    """The machine at ``point`` (``evaluate_design_point``); ``ValueError``
+def evaluated(point, *, within_limits: bool = True):
+    """The machine at ``point`` (``evaluate_design_point``, refusing one
+    past the machine's limits when ``within_limits``); ``ValueError``
     when it does no work there, a lift of zero, which is no heat pump and
     which its record cannot price per kW of work."""
-    performance = evaluate_design_point(point)
+    performance = evaluate_design_point(point, within_limits=within_limits)
     if not performance.work > 0.0:
         raise ValueError("The machine does no work at this design point.")
     return performance
@@ -595,6 +596,9 @@ def _moved(
         start,
         incumbent,
         evaluate=evaluated,
+        # A target sits on a limit as often as not: the point the loop
+        # stands at, and its model's differences, are solved past them.
+        model_evaluate=lambda point: evaluated(point, within_limits=False),
         solve_free=solve_free,
         solve_fixed=solve_fixed,
         settings=settings,

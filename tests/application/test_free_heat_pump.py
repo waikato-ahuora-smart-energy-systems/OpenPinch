@@ -278,6 +278,51 @@ def test_the_loop_moves_on_within_the_cost_tolerance_the_case_sets(monkeypatch):
     assert seen == [0.03]
 
 
+def test_the_loop_models_its_point_past_the_limits_and_checks_within(monkeypatch):
+    # Unit lane on #825: a target sits on a limit as often as not, so the
+    # loop models the point it stands at with the cycle solved past its
+    # limits; a point the network moves the machine to is checked within.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.contracts.hpr_design_point import HeatPumpPerformance
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    asked = []
+
+    def evaluate(point, *, within_limits=True):
+        asked.append(within_limits)
+        return HeatPumpPerformance(
+            work=1.0,
+            condensers=point.condensers,
+            evaporators=point.evaporators,
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    monkeypatch.setattr(heat_pump_free, "evaluate_design_point", evaluate)
+
+    def loop(start, today, *, evaluate, model_evaluate, **kwargs):
+        model_evaluate(_vc_point(200.0, 120.0))
+        evaluate(_vc_point(200.0, 120.0))
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        _half_load_run(),
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert asked == [False, True]
+
+
 def test_a_vapour_compression_cascade_moves_half_the_temperature_range(monkeypatch):
     # R11 step 3: a cascade's levels model is off its cycle by up to 1.6 %
     # with one level moved 10 K (a link between two fluids, one near its
