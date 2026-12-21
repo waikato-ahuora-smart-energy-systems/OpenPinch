@@ -175,6 +175,10 @@ class PlotAccessor:
             zone_identifier = graph_set.get("zone_address") or graph_set.get(
                 "zone_name", graph_key
             )
+            period = _graph_key_period(graph_key)
+            if period is not None:
+                # One label per period after an all-periods run (G-PRES-2).
+                zone_identifier = f"{zone_identifier} [{period}]"
             for graph in graph_set.get("graphs", []):
                 if (
                     selected_graph_type is not None
@@ -628,8 +632,22 @@ def _graph_set_matches_zone_selector(
     graph_key: str,
     graph_set: dict[str, Any],
 ) -> bool:
-    """Return ``True`` when one graph set matches a user-facing zone selector."""
+    """Return ``True`` when one graph set matches a user-facing zone selector.
+
+    An all-periods run keys each graph set ``"<key> [<period_id>]"``; there a
+    selector ending in the same ``[<period_id>]``, or the period id alone,
+    selects by the rest (review G-PRES-2).
+    """
     text = str(selector).strip()
+    period = _graph_key_period(graph_key)
+    if period is not None and text != graph_key:
+        if text == period:
+            return True
+        selected_period = _graph_key_period(text)
+        if selected_period is not None:
+            if selected_period != period:
+                return False
+            text = text[: -len(f" [{period}]")].strip()
     suffix = text.split("/", 1)[-1]
     candidates = (
         graph_key,
@@ -647,6 +665,14 @@ def _graph_set_matches_zone_selector(
         if "/" in candidate_text and suffix == candidate_text.split("/", 1)[-1]:
             return True
     return False
+
+
+def _graph_key_period(graph_key: str) -> str | None:
+    """The period id of an all-periods graph key, ``"<key> [<period_id>]"``."""
+    key = str(graph_key)
+    if not key.endswith("]") or " [" not in key:
+        return None
+    return key[key.rindex(" [") + 2 : -1] or None
 
 
 def _check_include_plotlyjs(include_plotlyjs: Any) -> None:

@@ -911,6 +911,43 @@ def test_weighted_summary_matches_sample_period_weights(source):
     assert row["Period ID"] == WEIGHTED_AVERAGE_PERIOD_ID
 
 
+def test_an_all_periods_plot_is_selected_by_zone_name_and_period():
+    """Review G-PRES-2: after an all-periods run, ``zone_name="Site [peak]"``
+    raised KeyError; only the full key with the target type worked."""
+    problem = PinchProblem(source="crude_preheat_train_multiperiod.json")
+    problem.target.all_periods.direct_heat_integration()
+    peak = problem.plot.data()["Site/Direct Integration [peak]"]["graphs"]
+    peak_gcc = next(g for g in peak if g["type"] == "Grand Composite Curve")
+
+    selected = problem.plot.grand_composite_curve(
+        zone_name="Site [peak]", return_graph_data=True
+    )
+
+    assert selected == peak_gcc
+
+
+def test_an_all_periods_gallery_names_each_period(tmp_path):
+    """Review G-PRES-2: the gallery listed three Grand Composite Curves with
+    the same label, ``..._1.html`` to ``..._3.html``, and no period."""
+    problem = PinchProblem(source="crude_preheat_train_multiperiod.json")
+    problem.target.all_periods.direct_heat_integration()
+
+    index = problem.plot.export_gallery(
+        tmp_path,
+        plot=problem.plot.grand_composite_curve,
+        include_plotlyjs="cdn",
+    )
+
+    stems = sorted(path.stem for path in tmp_path.glob("*.html") if path != index)
+    assert [any(period in stem for stem in stems) for period in PERIODS] == [
+        True
+    ] * len(PERIODS)
+    assert all(f"[{period}]" in index.read_text() for period in PERIODS)
+
+
+PERIODS = ("turndown", "base", "peak")
+
+
 def test_weighted_summary_surfaces_metrics_report_and_export(tmp_path):
     problem = PinchProblem(
         source="crude_preheat_train_multiperiod.json",

@@ -452,6 +452,10 @@ Row R7 of the 2026-12-16 review.
 - The compact ``summary_frame()`` keeps four significant figures for a value
   below one (G-APP-6): 10.128 kW in MW shows as 0.01013 MW, where it showed
   0.01 MW, and a duty under 5 kW no longer shows as 0.00 MW.
+- After an all-periods run, a plot takes a zone and period as
+  ``zone_name="Site [peak]"``, or the period alone as ``zone_name="peak"``;
+  both raised ``KeyError`` (G-PRES-2). The gallery's labels and file names
+  name each period, where three periods' curves had one label.
 
 For contributors
 ~~~~~~~~~~~~~~~~
