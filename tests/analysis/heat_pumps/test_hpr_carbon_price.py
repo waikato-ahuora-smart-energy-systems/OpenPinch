@@ -36,11 +36,14 @@ def test_heat_pump_electricity_takes_its_carbon_cost():
 
 def test_cooling_water_is_priced_with_its_carbon_against_electricity():
     # Cooling water at 0.025 x 100 = 2.5 $/MWh plus 50 x 0.1 = 7.5 $/MWh,
-    # over electricity's 100 + 50 x 0.4 = 120 $/MWh.
+    # over electricity's 100 + 50 x 0.4 = 120 $/MWh. The ratio is named:
+    # unset, it is now the case's cooling water's (review finding 22), and
+    # these inputs carry no case.
     args = _target_inputs(
         {
             "COSTING_CARBON_PRICE": 50.0,
             "COSTING_ELE_EMISSION_FACTOR": 0.4,
+            "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.025,
             "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": 0.1,
         }
     )

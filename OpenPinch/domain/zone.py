@@ -465,7 +465,9 @@ class Zone:
         return child.get_subzone(rest)
 
     def calc_utility_cost(self):
-        """Calculate and cache the annual utility cost across assigned utilities."""
+        """Calculate and cache the utility cost ($/h, one value per period)
+        of the zone's assigned utilities: each one's price on its duty,
+        before carbon. A target's ``calc_utility_cost`` adds the carbon."""
         self._utility_cost = sum([u.utility_cost for u in self.utility_streams])
         return self._utility_cost
 

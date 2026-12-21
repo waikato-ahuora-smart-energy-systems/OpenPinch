@@ -11,6 +11,7 @@ import numpy as np
 
 from ....analysis.targeting.utilities import (
     ACCOUNTED_EMISSION_FACTOR,
+    AMBIENT_SINK,
     is_default_utility,
     mark_default_utility,
 )
@@ -286,7 +287,7 @@ def _price_rejection_at_ambient(
 
 
 _INPUT_PRICE = "_input_price"
-_AMBIENT_SINK = "_ambient_sink"
+_AMBIENT_SINK = AMBIENT_SINK
 
 
 def ambient_sinks(cold_utilities) -> dict[int, dict]:
@@ -344,6 +345,26 @@ def _emission_factor(utility: UtilitySchema, config: Configuration) -> float:
     if _value_is_missing(factor):
         return float(config.costing.utility_emission_factor)
     return float(factor.value)
+
+
+def _import_off_an_export(price: Value, factor: float) -> tuple[Value, float]:
+    """The price and emission factor of the hot side of a ``Both`` main
+    whose price is an export credit (negative): the credit's size in each
+    such period, and a negative factor's size. Steam a scope draws from the
+    main is steam it could have sold, so it costs the sale and the buyer's
+    CO2 (review finding 23; the user, 2026-12-21: "export earns money,
+    import costs money"). A scope then pays the credit on what it uses
+    beyond what it raises at that level and earns it on what it raises
+    beyond what it uses; steam used up to what it raises nets to nothing.
+    A main with no credit keeps both."""
+    prices = price.period_values.astype(float)
+    if np.all(prices >= 0.0):
+        return price, factor
+    sized = np.abs(prices)
+    return (
+        Value(sized if sized.size > 1 else float(sized[0]), unit=str(price.unit)),
+        abs(float(factor)),
+    )
 
 
 def _refuse_a_credit_off_an_export(utility: Stream) -> None:
@@ -535,6 +556,14 @@ def _complete_utility_data(
         if _value_is_missing(price_value):
             # Same as the default utilities: a price in $/MWh, not $/y.
             utility.price = config.costing.utility_price
+            # Once per utility as a problem is prepared (review answer 6).
+            warnings.warn(
+                f"Utility {utility.name} has no price, so it is priced at "
+                f"COSTING_UTILITY_PRICE ({config.costing.utility_price:g} $/MWh); "
+                "give it a price to cost it otherwise.",
+                UserWarning,
+                stacklevel=2,
+            )
 
         htc_value = standardise_input_value(
             utility.htc,
@@ -752,6 +781,15 @@ def _create_utilities_list(
                 emission_factor=_emission_factor(selected, config),
             )
         else:
+            price = standardise_input_value(
+                selected.price, field_name="price", config=config
+            )
+            factor = _emission_factor(selected, config)
+            if (
+                selected.type == StreamType.Both.value
+                and utility_type == StreamType.Hot.value
+            ):
+                price, factor = _import_off_an_export(price, factor)
             created = Stream(
                 name=selected.name,
                 supply_temperature=supply_value,
@@ -787,15 +825,11 @@ def _create_utilities_list(
                     config=config,
                 ),
                 maximum_heat_flow=maximum_heat_flow,
-                price=standardise_input_value(
-                    selected.price,
-                    field_name="price",
-                    config=config,
-                ),
+                price=price,
                 is_process_stream=False,
                 fluid_name=selected.fluid_name,
                 fluid_phase=selected.fluid_phase,
-                emission_factor=_emission_factor(selected, config),
+                emission_factor=factor,
             )
         _refuse_a_credit_off_an_export(created)
         if any(selected is default for default in defaults):

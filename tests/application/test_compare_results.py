@@ -24,7 +24,27 @@ def test_heat_integration_targets_compare_by_utility_and_recovery():
         assert row["hot_utility"] == target.hot_utility_target
         assert row["cold_utility"] == target.cold_utility_target
         assert row["heat_recovery"] == target.heat_recovery_target
-        assert row["utility_cost"] == target.utility_cost
+        # In $/y, a design's unit, where it was the target's $/h (review
+        # 2026-12-16 finding 25).
+        assert row["utility_cost"] == (
+            target.utility_cost * target.config.costing.annual_op_time
+        )
+
+
+def test_a_targets_utility_cost_compares_in_a_designs_unit():
+    # Review 2026-12-16 finding 25: a target's $/h sat in the column a
+    # design fills in $/y (67.5 beside 458,788 on the Four-stream case).
+    from OpenPinch.domain.value import Value
+
+    target = PinchProblem(
+        "Four-stream-Yee-and-Grossmann-1990-1.json"
+    ).target.direct_heat_integration()
+    hours = target.config.costing.annual_op_time
+
+    row = PinchProblem.compare({"Target": target}).loc["Target"]
+
+    assert row["utility_cost"] == Value(target.utility_cost * hours, "$/y")
+    assert row["utility_cost"].unit == "$/y"
 
 
 def test_a_target_compares_by_its_emissions_beside_its_cost():

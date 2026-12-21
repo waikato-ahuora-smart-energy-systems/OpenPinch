@@ -7,6 +7,8 @@ Core in-memory state of OpenPinch: unit-aware values, streams and stream collect
 - `Value` (`value.py`): scalar or multiperiod quantity on a Pint registry with unit conversion, arithmetic and `to_dict` / `from_dict`; `ureg` and `Q_` are the registry and quantity factory.
 - `Stream` (`stream.py`): hot, cold or utility stream with supply and target states, derived thermodynamic values, period context and optional ordered segments.
 - `Stream.emission_factor` (`stream.py`): CO2 emitted per kWh a utility delivers, kg/kWh, set at construction (`emission_factor=`, 0 for a process stream) and kept by copies.
+- `ACCOUNTED_EMISSION_FACTOR`, `accounted_emission_factor` (`emission_accounting.py`): the factor a utility's duty is accounted at in a period, its own unless rejection pricing set another on it (a repriced cold utility emits as the ambient sink it leaves through).
+- `UtilitySummaryTarget.calc_utility_cost()` (`targets.py`): the utility cost ($/h) of the target's utilities in its period as targeting reports it, each one's price on its duty plus `COSTING_CARBON_PRICE` times its accounted factor, cached as `utility_cost` (review 2026-12-16 Low G-ECON-6). `Zone.calc_utility_cost()` is the zone's utilities' cost per period before carbon.
 - `StreamCollection` (`stream_collection.py`): ordered, keyed set of streams with lazy sorting, filtered subset getters, numeric views, `to_dict` and its inverse `from_dict` (one period's rows back to streams; segments are not rebuilt).
 - `ProblemTable` (`problem_table.py`): NumPy-backed table with label and enum column access, pinch row search, interval insertion and in-place `update`.
 - `Zone` (`zone.py`): hierarchical analysis boundary owning stream collections, subzones, targets and graphs.

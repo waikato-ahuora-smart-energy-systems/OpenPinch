@@ -649,6 +649,9 @@ class PinchProblem:
         table, one row per label: a heat integration target's hot and cold
         utility, recovery and utility cost; a heat pump target's as well,
         with its ``summary()`` values; a design's costs, units and utility.
+        Each column holds one unit, which its values carry: costs in $/y (a
+        target's $/h over ``COSTING_ANNUAL_OP_TIME``), duties in kW and
+        emissions in t/y.
         """
         from ._problem.output.comparison import compare_results
 

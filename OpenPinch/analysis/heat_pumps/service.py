@@ -10,6 +10,7 @@ import numpy as np
 from ...analysis.economics import effective_electricity_price
 from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
+from ...analysis.targeting.utilities import ambient_cooling
 from ...contracts.hpr import HPRSearchBudget
 from ...domain.configuration import Configuration, tol
 from ...domain.enums import (
@@ -321,6 +322,8 @@ def _compute_single_period_hpr_target(
             len(zone.period_ids or ()),
             carbon_price=zone.config.costing.carbon_price,
         ),
+        # The heat it rejects leaves as the case's does (finding 22).
+        cooling=ambient_cooling(zone.cold_utilities, idx),
     )
     pt = _calc_hpr_cascade(
         pt=pt,
@@ -513,6 +516,7 @@ def _get_hpr_targets(
     background_is_utility: bool = False,
     heat_price: float | None = None,
     heat_emission_factor: float = 0.0,
+    cooling: tuple[float, float] | None = None,
 ) -> HeatPumpTargetOutputs:
     normalized_backend = normalize_hpr_simulation_backend(simulation_backend)
     args = construct_HPRTargetInputs(
@@ -529,6 +533,7 @@ def _get_hpr_targets(
         background_is_utility=background_is_utility,
         heat_price=heat_price,
         heat_emission_factor=heat_emission_factor,
+        cooling=cooling,
     )
     handler = _placement_handler(args.hpr_type)
     if getattr(args, "simulation_backend", normalized_backend) == "tespy":

@@ -7,6 +7,57 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A heat pump or refrigeration target prices the heat it rejects to
+  ambient at the case's cooling (finding 22 of the 2026-12-16 review): the
+  price and emission factor of the cold utility that sets the cooling
+  price, so its ``hpr_operating_cost`` is its ``utility_cost`` over the
+  year. It priced it at ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``
+  (0.025 of electricity) at ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``
+  (0). Both options now default to unset; set, they still override the
+  case. A one-evaluation water heat pump at half load on
+  ``crude_preheat_train`` (carbon 50 $/t, cooling water at 10 $/MWh and
+  0.01 kg/kWh) has ``hpr_operating_cost`` 308,157 $/y, its utility cost
+  over the year, where it was 258,118 against 308,157.
+- A heat pump network design sizes its heat pump at the cooling price its
+  target charges (finding 24 of the 2026-12-16 review): the drawn price of
+  a cold utility repriced to the ambient sink now carries the sink's
+  emission factor, as the target accounts it, not the utility's own. On
+  ``zonal_site`` Chemical Plant O2 (steam raising repriced to cooling
+  water, carbon 50 $/t) the drawn cooling price is 60 $/MWh at 0.30
+  kg/kWh, the target's own, where it was 55 at 0.20.
+- ``calc_utility_cost()`` on a target returns, and keeps, the utility
+  cost targeting reports, its carbon in, in $/h (Low G-ECON-6 of the
+  2026-12-16 review). It summed the utilities' prices alone and wrote that
+  over ``utility_cost``: on ``zonal_site`` Chemical Plant O2 at a carbon
+  price of 50 $/t it turned 10.8 $/h into 8.1; it now gives 10.8.
+- An ORC target prices its cooling at the case's cooling alike:
+  ``COSTING_ORC_COOLING_PRICE`` and ``COSTING_ORC_COOLING_EMISSION_FACTOR``
+  now default to unset, which takes the price and factor of the cold
+  utility that sets the cooling price. A Carnot ORC on
+  ``crude_preheat_train`` (cooling water at 10 $/MWh) has
+  ``orc_cooling_cost_change`` -6,857 $/y, the change in its target's
+  utility cost over the year, where it was -1,714 at 2.5 $/MWh. A shared
+  multiperiod ORC prices each period's cooling at that period's price,
+  where it priced the whole year at the price of the period asked for.
+- A negative price on a ``Both`` steam main pays only the net export
+  (finding 23 of the 2026-12-16 review). The user's answer, 2026-12-21:
+  export earns money, import costs money. Steam drawn from such a main
+  now costs the credit's size, its negative emission factor counted at
+  its size, so each scope pays the credit on the steam it uses beyond what
+  it raises at that level, earns it on what it raises beyond what it uses,
+  and nets steam used up to what it raises to nothing. Every kW drawn from
+  the main earned the credit before. ``zonal_site`` with LPS at -20 $/MWh
+  and -0.2 kg/kWh (carbon 50 $/t): the Hospital, which only imports
+  18.1 kW of LPS, costs 0.633 $/h where it earned 0.456; the site's
+  Subzone Aggregate, a net LPS export of 165.5 kW, costs -4.743 $/h where
+  it was -6.363. The site design's utility balance already charged only
+  net imports at the hot side's price, which is now the credit's size.
+- ``PinchProblem.compare`` puts each column in one unit, carried by every
+  value (finding 25 of the 2026-12-16 review): costs in $/y, a target's
+  utility cost over its operating year, duties in kW, emissions in t/y.
+  On the Four-stream case a target's ``utility_cost`` read 67.5, its $/h,
+  in the column a design fills in $/y; it now reads 67,500 $/y at the
+  case's 1,000 h.
 - With ``DIRECT_ASSISTED_HT_ENABLED`` only the net utility is charged
   (finding 11 of the 2026-12-16 review): the pocket heat assisted transfer
   moves runs in a loop of its own, so each side's duty beyond its target is
@@ -286,6 +337,9 @@ Network retrofit
 Inputs, turbines and the dashboard
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A utility given no price warns once, naming it and the price it takes,
+  ``COSTING_UTILITY_PRICE`` (100 $/MWh by default; answer 6 of the
+  2026-12-16 review). It took that price without a word.
 - A process stream that changes phase at one temperature (``t_supply``
   equal to ``t_target``) is accepted when its ``h_supply`` and ``h_target``
   say which way it runs, and is widened by ``THERMAL_DT_PHASE_CHANGE`` with
@@ -409,6 +463,12 @@ For contributors
 Documentation
 ~~~~~~~~~~~~~
 
+- The heat pump network design guide says which capital a network heat
+  pump is recorded at (Low G-ECON-8 of the 2026-12-16 review): the
+  target's own where it priced its machine, a Carnot target's internal
+  capital under ``"total_annualised_cost"`` included, and
+  ``heat_pump_cost`` per kW of condenser only for a Carnot target that
+  prices none. It said ``heat_pump_cost`` priced every cycle.
 - The code blocks of the multiperiod network design, network duty
   optimisation and site network design guides load their case, so each runs
   as written. The site network design example takes tutorial 22's options

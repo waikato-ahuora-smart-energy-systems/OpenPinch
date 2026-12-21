@@ -54,8 +54,12 @@ def construct_HPRTargetInputs(
     background_is_utility: bool = False,
     heat_price: float | None = None,
     heat_emission_factor: float = 0.0,
+    cooling: tuple[float, float] | None = None,
 ) -> HeatPumpTargetInputs:
-    """Prepare normalised background cascades and solver arguments for HPR targeting."""
+    """Prepare normalised background cascades and solver arguments for HPR
+    targeting. ``cooling`` is the price ($/MWh, before carbon) and emission
+    factor of the case's utility that rejects heat to ambient, which prices
+    the heat pump's cooling unless the configuration sets its own."""
     T_vals, H_hot, H_cold = T_vals.copy(), H_hot.copy(), H_cold.copy()
     hpr = config.hpr
     T_hot, T_cold = _apply_temperature_shift_for_hpr_stream_dtmin_cont(
@@ -105,7 +109,10 @@ def construct_HPRTargetInputs(
         simulation_backend=normalize_hpr_simulation_backend(simulation_backend),
         heat_emission_factor=float(heat_emission_factor),
         **_configured_fields(
-            config, T_min=float(np.min(T_vals)), heat_price=heat_price
+            config,
+            T_min=float(np.min(T_vals)),
+            heat_price=heat_price,
+            cooling=cooling,
         ),
     )
 
@@ -115,13 +122,16 @@ def _configured_fields(
     *,
     T_min: float,
     heat_price: float | None = None,
+    cooling: tuple[float, float] | None = None,
 ) -> dict:
     """The fields of ``HeatPumpTargetInputs`` that pass ``config`` through:
-    the cycle's settings, efficiencies, limits and prices."""
+    the cycle's settings, efficiencies, limits and prices; ``cooling`` is
+    the case's ambient cooling (``cooling_water_price_basis``)."""
     hpr = config.hpr
     costing = config.costing
     environment = config.environment
     thermal = config.thermal
+    cw_ratio, cw_factor = cooling_water_price_basis(costing, cooling)
     return dict(
         hpr_type=hpr.type,
         hpr_capital_recovery=costing.hpr_capital_recovery_enabled,
@@ -181,13 +191,11 @@ def _configured_fields(
         allow_integrated_expander=hpr.integrated_expander_enabled,
         initialise_simulated_cycle=hpr.initialise_simulated_cycle,
         heat_to_power_ratio=heat_to_power_ratio(costing, heat_price),
-        cooling_water_to_power_ratio=_with_carbon(
-            costing.hpr_price_ratio_cooling_water_to_ele,
-            costing.hpr_cooling_water_emission_factor,
-            costing,
-        ),
+        cooling_water_to_power_ratio=_with_carbon(cw_ratio, cw_factor, costing),
         refrigeration_to_power_ratio=_with_carbon(
-            default_refrigeration_to_power_ratio(T_min=T_min, costing=costing),
+            default_refrigeration_to_power_ratio(
+                T_min=T_min, costing=costing, cw_ratio=cw_ratio
+            ),
             costing.hpr_refrigeration_emission_factor,
             costing,
         ),
@@ -195,7 +203,7 @@ def _configured_fields(
         dt_cooling_water=costing.hpr_cooling_water_dt_min,
         ele_price=effective_electricity_price(costing),
         ele_emission_factor=costing.ele_emission_factor,
-        cooling_water_emission_factor=costing.hpr_cooling_water_emission_factor,
+        cooling_water_emission_factor=cw_factor,
         refrigeration_emission_factor=costing.hpr_refrigeration_emission_factor,
         annual_op_time=costing.annual_op_time,
         discount_rate=costing.discount_rate,
@@ -297,7 +305,33 @@ def heat_to_power_ratio(costing, heat_price: float | None) -> float:
     return max(float(heat_price), 0.0) / electricity
 
 
-def default_refrigeration_to_power_ratio(*, T_min: float, costing) -> float:
+def cooling_water_price_basis(
+    costing, cooling: tuple[float, float] | None = None
+) -> tuple[float, float]:
+    """The cooling water price ratio to electricity, before carbon, and its
+    emission factor (kg/kWh): ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``
+    and ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR`` where set, else those
+    of ``cooling``, the price ($/MWh, before carbon) and factor of the
+    case's utility that rejects heat to ambient (review finding 22), the
+    price over ``COSTING_HPR_ELE_PRICE``. With neither, and for the ratio
+    when electricity is free, 0."""
+    ratio = costing.hpr_price_ratio_cooling_water_to_ele
+    factor = costing.hpr_cooling_water_emission_factor
+    electricity = float(costing.hpr_ele_price)
+    if ratio is None:
+        ratio = (
+            max(float(cooling[0]), 0.0) / electricity
+            if cooling is not None and electricity > 0.0
+            else 0.0
+        )
+    if factor is None:
+        factor = float(cooling[1]) if cooling is not None else 0.0
+    return float(ratio), float(factor)
+
+
+def default_refrigeration_to_power_ratio(
+    *, T_min: float, costing, cw_ratio: float | None = None
+) -> float:
     """Electricity per unit of heat removed by the default refrigeration utility.
 
     The default refrigeration is crude and static for a problem: it
@@ -305,9 +339,12 @@ def default_refrigeration_to_power_ratio(*, T_min: float, costing) -> float:
     temperature ``T_min`` (degC), rejects heat at the cooling-water level
     (supply temperature plus its minimum approach), and runs at
     ``hpr_refrigeration_eta_ii`` of the Carnot COP. It never costs less than
-    cooling water.
+    cooling water, whose ratio is ``cw_ratio`` (``costing``'s own when
+    ``None``, 0 when unset).
     """
-    cw_ratio = max(float(costing.hpr_price_ratio_cooling_water_to_ele), 0.0)
+    if cw_ratio is None:
+        cw_ratio = costing.hpr_price_ratio_cooling_water_to_ele or 0.0
+    cw_ratio = max(float(cw_ratio), 0.0)
     T_evap = float(T_min) - float(costing.hpr_refrigeration_dt) + 273.15
     T_cond = (
         float(costing.hpr_cooling_water_temperature)

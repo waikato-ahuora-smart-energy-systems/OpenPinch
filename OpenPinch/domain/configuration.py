@@ -174,8 +174,8 @@ class CostingConfig:
     hpr_ele_price: float
     ele_emission_factor: float
     hpr_price_ratio_heat_to_ele: float | None
-    hpr_price_ratio_cooling_water_to_ele: float
-    hpr_cooling_water_emission_factor: float
+    hpr_price_ratio_cooling_water_to_ele: float | None
+    hpr_cooling_water_emission_factor: float | None
     hpr_cooling_water_temperature: float
     hpr_cooling_water_dt_min: float
     hpr_refrigeration_eta_ii: float
@@ -186,8 +186,8 @@ class CostingConfig:
     hpr_hot_utility_capital_cost: float
     hpr_refrigeration_capital_cost: float
     orc_ele_price: float
-    orc_cooling_price: float
-    orc_cooling_emission_factor: float
+    orc_cooling_price: float | None
+    orc_cooling_emission_factor: float | None
     orc_equipment_cost: float
     orc_installation_factor: float
     orc_cost_exp: float

@@ -8,6 +8,12 @@ from typing import Tuple
 import numpy as np
 
 from ...domain.configuration import tol
+
+# Kept here too: the input preparation and the heat pump prices read it.
+from ...domain.emission_accounting import (
+    ACCOUNTED_EMISSION_FACTOR as ACCOUNTED_EMISSION_FACTOR,
+)
+from ...domain.emission_accounting import accounted_emission_factor
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_collection import StreamCollection
@@ -756,20 +762,25 @@ def _duty(utility, period_idx: int) -> float:
     return float(duties[min(period_idx, duties.size - 1)])
 
 
-# Where a cold utility's duty is accounted at another factor than its own
-# (heat priced at the ambient price leaves through the ambient sink and
-# emits as it), the utility holds that factor in each period here.
-ACCOUNTED_EMISSION_FACTOR = "_accounted_emission_factor"
+# The cold utility whose price is the ambient (cooling) price holds that
+# price by period index here: the utility rejection pricing takes as
+# rejecting heat to ambient.
+AMBIENT_SINK = "_ambient_sink"
 
 
-def accounted_emission_factor(utility, period_idx: int) -> float:
-    """The emission factor (kg/kWh) ``utility``'s duty is accounted at in
-    one period: its own, unless rejection pricing accounted it at another
-    (``ACCOUNTED_EMISSION_FACTOR``)."""
-    accounted = getattr(utility, ACCOUNTED_EMISSION_FACTOR, None)
-    if accounted:
-        return float(accounted[min(period_idx, len(accounted) - 1)])
-    return float(getattr(utility, "emission_factor", 0.0))
+def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | None:
+    """The price ($/MWh, before carbon) and emission factor (kg/kWh) of the
+    heat ``cold_utilities`` reject to ambient in period ``period_idx``: those
+    of the utility rejection pricing took as the ambient sink; ``None``
+    when none is marked."""
+    for utility in cold_utilities or ():
+        prices = getattr(utility, AMBIENT_SINK, None) or {}
+        if period_idx in prices:
+            return (
+                float(prices[period_idx]),
+                accounted_emission_factor(utility, period_idx),
+            )
+    return None
 
 
 def _carbon_cost(utility, period_idx: int, carbon_price: float) -> float:

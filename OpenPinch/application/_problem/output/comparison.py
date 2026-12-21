@@ -15,26 +15,37 @@ from ....domain.value import Value
 from .design_view import HeatExchangerNetworkDesignView, network_units
 
 
+def _valued(value: Any, unit: str) -> Value | None:
+    """``value`` with its unit, so a column names it; ``None`` kept."""
+    return None if value is None else Value(float(value), unit)
+
+
 def _metrics(result: Any) -> dict[str, Any]:
-    """One result's standard metrics, by its kind."""
+    """One result's standard metrics, by its kind. Each column holds one
+    unit, which every value carries: costs in $/y (a target's $/h over
+    its operating year; review finding 25) and duties in kW."""
     if isinstance(result, HeatExchangerNetworkDesignView):
         network = result.selected_network
         return {
-            "total_annual_cost": network.total_annual_cost,
-            "capital_cost": network.capital_cost,
-            "utility_cost": network.utility_cost,
+            "total_annual_cost": _valued(network.total_annual_cost, "$/y"),
+            "capital_cost": _valued(network.capital_cost, "$/y"),
+            "utility_cost": _valued(network.utility_cost, "$/y"),
             # The selected network's, as its costs are (Codex review of #795).
             "utility_emissions": Value(result._emissions(network), "t/y"),
             "units": network_units(network),
-            "hot_utility": result.total_hot_utility,
-            "cold_utility": result.total_cold_utility,
+            "hot_utility": _valued(result.total_hot_utility, "kW"),
+            "cold_utility": _valued(result.total_cold_utility, "kW"),
         }
     if isinstance(result, UtilitySummaryTarget):
+        hours = float(result.config.costing.annual_op_time)
         metrics = {
-            "hot_utility": result.hot_utility_target,
-            "cold_utility": result.cold_utility_target,
-            "heat_recovery": result.heat_recovery_target,
-            "utility_cost": result.utility_cost,
+            "hot_utility": _valued(result.hot_utility_target, "kW"),
+            "cold_utility": _valued(result.cold_utility_target, "kW"),
+            "heat_recovery": _valued(result.heat_recovery_target, "kW"),
+            "utility_cost": _valued(
+                None if result.utility_cost is None else result.utility_cost * hours,
+                "$/y",
+            ),
             "utility_emissions": result.utility_emissions,
         }
         if getattr(result, "work_target", None) is not None:

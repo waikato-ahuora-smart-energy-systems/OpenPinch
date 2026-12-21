@@ -107,7 +107,9 @@ are ignored:
 - ``heat_flow`` (``ΔH``, ``Duty``), ``heat_capacity_flowrate`` (``CP``,
   streams only, used for the heat flow when it is not given), ``dt_cont``
   (``ΔTcont``), ``htc`` and
-  ``price`` (utilities only).
+  ``price`` (utilities only). A utility given no price is priced at
+  ``COSTING_UTILITY_PRICE`` (100 $/MWh by default), with one warning that
+  names it and that price.
 
 A column with an unrecognised header is ignored with a warning, and two
 columns for the same field are an error. A header row with no recognised name
@@ -276,7 +278,11 @@ process uses saves its import, which the site utility balance of a total
 site design accounts for. A negative price on steam raising is a credit
 for exporting it, a neighbour being taken to buy it: the steam raised
 beyond what the scope uses on that level earns it, in targets, process
-designs and site designs alike. A cold utility alone at its level exports
+designs and site designs alike. On a ``Both`` main with such a price, the
+steam a scope draws from the main costs the credit's size (a negative
+emission factor counted at its size), as the sale it gives up: the steam
+it uses beyond what it raises pays the credit, and steam used up to what
+it raises nets to nothing (the user, 2026-12-21). A cold utility alone at its level exports
 all it raises; the site balance credits only the steam a level dumps, never
 more than the processes raise there. A cold utility below ambient is refrigeration: it
 costs its own price for the work, plus the ambient price on the heat it
