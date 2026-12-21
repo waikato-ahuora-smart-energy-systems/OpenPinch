@@ -445,6 +445,10 @@ Row R7 of the 2026-12-16 review.
   when the cooling water's sloped line fits under the curve. The warning
   stays for a given utility that cannot reach at either end. The packaged
   ``dairy_chilling_multiperiod`` case no longer warns on every load.
+- The Excel input template's Default column shows 0.25 for
+  ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` (it showed 0) and ``[]`` for
+  ``HPR_MVR_FLUIDS`` (it showed ``['Water']``, which the key refuses), and a
+  test holds every row to the code's default (G-APP-5).
 
 For contributors
 ~~~~~~~~~~~~~~~~
