@@ -500,8 +500,9 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     # ORC prices and installed capital: C = F_inst * C_eq * (W_net / 1 MW)^exp
     # per unit, about $3,000/kW installed at 1 MW (2025 USD, +/-30 %).
     "COSTING_ORC_ELE_PRICE": _spec(float, 100.0, "costing", "orc_ele_price", numeric_min=0.0),
-    "COSTING_ORC_COOLING_PRICE": _spec(float, 2.5, "costing", "orc_cooling_price", numeric_min=0.0),
-    "COSTING_ORC_COOLING_EMISSION_FACTOR": _spec(float, 0.0, "costing", "orc_cooling_emission_factor", numeric_min=0.0),
+    # None: the case's cooling, as the heat pump's (review finding 22).
+    "COSTING_ORC_COOLING_PRICE": _spec(float | None, None, "costing", "orc_cooling_price", numeric_min=0.0),
+    "COSTING_ORC_COOLING_EMISSION_FACTOR": _spec(float | None, None, "costing", "orc_cooling_emission_factor", numeric_min=0.0),
     "COSTING_ORC_EQUIPMENT_COST": _spec(float, 2.3e6, "costing", "orc_equipment_cost", numeric_min=0.0),
     "COSTING_ORC_INSTALLATION_FACTOR": _spec(float, 1.3, "costing", "orc_installation_factor", numeric_min=0.0),
     "COSTING_ORC_COST_EXP": _spec(float, 0.75, "costing", "orc_cost_exp", numeric_min=0.0),

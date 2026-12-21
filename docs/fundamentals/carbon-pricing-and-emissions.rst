@@ -59,7 +59,8 @@ Each factor sits beside the price it applies to.
    * - ``COSTING_HPR_REFRIGERATION_EMISSION_FACTOR``
      - The default refrigeration a refrigeration target leaves.
    * - ``COSTING_ORC_COOLING_EMISSION_FACTOR``
-     - An ORC condenser's cooling.
+     - An ORC condenser's cooling, when set. Unset (the default), it is the
+       factor of the case's cold utility that rejects heat to ambient.
 
 Factors are scalars, the same in every period.
 

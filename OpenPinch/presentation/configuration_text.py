@@ -355,12 +355,18 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "ORC cooling price", "$/MWh",
         (
             "Price of cooling in ORC costing, for both the process cooling saved and "
-            "the condenser cooling added."
+            "the condenser cooling added. Unset (the default), it is the price of "
+            "the case's cold utility that rejects heat to ambient; set, it "
+            "overrides that."
         ),
     ),
     "COSTING_ORC_COOLING_EMISSION_FACTOR": FieldText(
         "ORC cooling emission factor", "kg/kWh",
-        "CO2 emitted per kWh of cooling in ORC costing.",
+        (
+            "CO2 emitted per kWh of cooling in ORC costing. Unset (the default), it "
+            "is the factor of the case's cold utility that rejects heat to ambient; "
+            "set, it overrides that."
+        ),
     ),
     "COSTING_ORC_EQUIPMENT_COST": FieldText(
         "ORC equipment cost at 1 MW", "$",

@@ -31,6 +31,7 @@ from ..targeting.grand_composite import (
 )
 from ..targeting.utilities import (
     _apply_utility_duties,
+    ambient_cooling,
     compute_utility_cost,
     compute_utility_emissions,
     target_utilities_for_load_profiles,
@@ -52,13 +53,33 @@ __all__ = [
 ]
 
 
+def orc_cooling_basis(
+    costing, cooling: tuple[float, float] | None = None
+) -> tuple[float, float]:
+    """The ORC's cooling price ($/MWh, before carbon) and emission factor
+    (kg/kWh): ``COSTING_ORC_COOLING_PRICE`` and
+    ``COSTING_ORC_COOLING_EMISSION_FACTOR`` where set, else those of
+    ``cooling``, the case's utility that rejects heat to ambient (review
+    finding 22); with neither, 0."""
+    price, factor = costing.orc_cooling_price, costing.orc_cooling_emission_factor
+    if price is None:
+        price = max(float(cooling[0]), 0.0) if cooling is not None else 0.0
+    if factor is None:
+        factor = float(cooling[1]) if cooling is not None else 0.0
+    return float(price), float(factor)
+
+
 def orc_target_inputs(
     config: Configuration,
     args: dict | None = None,
+    *,
+    cooling: tuple[float, float] | None = None,
 ) -> OrcTargetInputs:
-    """Collect the ORC settings of one zone's configuration."""
+    """Collect the ORC settings of one zone's configuration; ``cooling`` is
+    the case's ambient cooling (``orc_cooling_basis``)."""
     orc = config.orc
     costing = config.costing
+    cooling_price, cooling_factor = orc_cooling_basis(costing, cooling)
     crf = (
         compute_capital_recovery_factor(costing.discount_rate, costing.service_life)
         if costing.orc_capital_recovery_enabled
@@ -78,9 +99,7 @@ def orc_target_inputs(
             costing.orc_ele_price, costing.ele_emission_factor, costing.carbon_price
         ),
         cooling_price=effective_price(
-            costing.orc_cooling_price,
-            costing.orc_cooling_emission_factor,
-            costing.carbon_price,
+            cooling_price, cooling_factor, costing.carbon_price
         ),
         annual_hours=float(costing.annual_op_time),
         equipment_cost=float(costing.orc_equipment_cost),
@@ -124,7 +143,9 @@ def compute_direct_orc_target(
     shared_over_periods = _shared_over_periods(zone)
     if source is None and not shared_over_periods:
         return None
-    inputs = orc_target_inputs(zone.config, args)
+    # Its cooling leaves as the case's does (review finding 22).
+    cooling = ambient_cooling(zone.cold_utilities, idx)
+    inputs = orc_target_inputs(zone.config, args, cooling=cooling)
     _warn_condenser_below_cold_utilities(
         base_target.cold_utilities, inputs.T_cond, period_idx=idx
     )
@@ -182,21 +203,26 @@ def compute_direct_orc_target(
             "period_idx": idx,
             **utilities,
             **_orc_summary(result, model=model),
-            "orc_emissions_change": _orc_emissions_change(result, zone.config),
+            "orc_emissions_change": _orc_emissions_change(result, zone.config, cooling),
         }
     )
 
 
-def _orc_emissions_change(result: OrcSearchResult, config: Configuration) -> Value:
+def _orc_emissions_change(
+    result: OrcSearchResult,
+    config: Configuration,
+    cooling: tuple[float, float] | None = None,
+) -> Value:
     """The CO2 change (t/y) of an ORC against no ORC, as its costs count it:
-    its condenser's cooling less the process cooling it relieves, at
-    ``COSTING_ORC_COOLING_EMISSION_FACTOR``, less the grid electricity its
+    its condenser's cooling less the process cooling it relieves, at the
+    cooling factor (``orc_cooling_basis``), less the grid electricity its
     net power displaces, at ``COSTING_ELE_EMISSION_FACTOR``."""
     design, costing = result.design, config.costing
-    cooling = float(design.Q_out_total) - float(design.Q_in_total)
-    kg_per_hour = cooling * float(costing.orc_cooling_emission_factor) - float(
-        design.W_net_total
-    ) * float(costing.ele_emission_factor)
+    factor = orc_cooling_basis(costing, cooling)[1]
+    duty = float(design.Q_out_total) - float(design.Q_in_total)
+    kg_per_hour = duty * factor - float(design.W_net_total) * float(
+        costing.ele_emission_factor
+    )
     return Value(kg_per_hour * float(costing.annual_op_time) / 1000.0, "t/y")
 
 

@@ -18,6 +18,13 @@ Changed results
   ``crude_preheat_train`` (carbon 50 $/t, cooling water at 10 $/MWh and
   0.01 kg/kWh) has ``hpr_operating_cost`` 308,157 $/y, its utility cost
   over the year, where it was 258,118 against 308,157.
+- An ORC target prices its cooling at the case's cooling alike:
+  ``COSTING_ORC_COOLING_PRICE`` and ``COSTING_ORC_COOLING_EMISSION_FACTOR``
+  now default to unset, which takes the price and factor of the cold
+  utility that sets the cooling price. A Carnot ORC on
+  ``crude_preheat_train`` (cooling water at 10 $/MWh) has
+  ``orc_cooling_cost_change`` -6,857 $/y, the change in its target's
+  utility cost over the year, where it was -1,714 at 2.5 $/MWh.
 - With ``DIRECT_ASSISTED_HT_ENABLED`` only the net utility is charged
   (finding 11 of the 2026-12-16 review): the pocket heat assisted transfer
   moves runs in a loop of its own, so each side's duty beyond its target is

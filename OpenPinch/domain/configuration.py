@@ -186,8 +186,8 @@ class CostingConfig:
     hpr_hot_utility_capital_cost: float
     hpr_refrigeration_capital_cost: float
     orc_ele_price: float
-    orc_cooling_price: float
-    orc_cooling_emission_factor: float
+    orc_cooling_price: float | None
+    orc_cooling_emission_factor: float | None
     orc_equipment_cost: float
     orc_installation_factor: float
     orc_cost_exp: float

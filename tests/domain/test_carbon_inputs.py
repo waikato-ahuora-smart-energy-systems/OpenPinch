@@ -61,16 +61,16 @@ def test_an_empty_emission_factor_takes_the_default():
 def test_the_carbon_price_and_every_emission_factor_default_to_zero():
     costing = Configuration().costing
 
-    # The heat pump's cooling water factor is no longer here: unset, it is
-    # the case's cooling water's (review 2026-12-16 finding 22).
+    # The heat pump's and the ORC's cooling factors are no longer here:
+    # unset, each is the case's cooling water's (review 2026-12-16 finding 22).
     assert costing.hpr_cooling_water_emission_factor is None
+    assert costing.orc_cooling_emission_factor is None
     assert (
         costing.carbon_price,
         costing.utility_emission_factor,
         costing.ele_emission_factor,
         costing.hpr_refrigeration_emission_factor,
-        costing.orc_cooling_emission_factor,
-    ) == (0.0,) * 5
+    ) == (0.0,) * 4
 
 
 def test_a_segmented_utility_carries_its_emission_factor_on_every_segment():
