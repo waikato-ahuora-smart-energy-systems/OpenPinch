@@ -478,6 +478,8 @@ For contributors
   at a negative rate, not only its type, and its duplicate is gone (G-CI-5).
 - ``releasing.rst`` says a pull request into ``develop`` runs a selected
   subset of unit tests without the coverage floor (G-CI-5).
+- A test holds a multiperiod network's annual utility cost to the period
+  weights (G-CI-4): an unweighted mean moved it 2.1 % unseen.
 
 - The tied heat pump model is gone: ``local_model`` and
   ``LocalHeatPumpModel`` in ``OpenPinch.analysis.heat_pumps.local_model``,
