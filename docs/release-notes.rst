@@ -467,6 +467,10 @@ Row R7 of the 2026-12-16 review.
   the most each level may draw, not what the machine draws (G-HENS-5): a
   point gave 187.5 kW where the machine's ``evaporator_duty`` was 116.4. The
   record is unchanged.
+- Direct MVR with a target exactly at a later stage's saturation
+  temperature raises the phase error (``phase.target_below_saturation``), as
+  a target just below does, where it raised
+  ``coolprop.required_state_unavailable`` (G-HPC-7).
 - The refrigeration net load profiles name their series Refrigeration
   Condenser and Refrigeration Evaporator, where they were titled Hot Utility
   and Cold Utility and read as the plant's utility demand (G-PRES-3).
