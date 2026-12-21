@@ -463,6 +463,10 @@ Row R7 of the 2026-12-16 review.
   designed it at (G-HENS-4): a call at 1.0 showed 0.25, the multiplier
   times the approach share its fixed-structure solve ran at, which the
   network still records for later ratings.
+- The free heat pump record says that its points' evaporator duties are
+  the most each level may draw, not what the machine draws (G-HENS-5): a
+  point gave 187.5 kW where the machine's ``evaporator_duty`` was 116.4. The
+  record is unchanged.
 - The refrigeration net load profiles name their series Refrigeration
   Condenser and Refrigeration Evaporator, where they were titled Hot Utility
   and Cold Utility and read as the plant's utility demand (G-PRES-3).

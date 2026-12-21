@@ -104,7 +104,13 @@ class FreeHeatPumpRecord(BaseModel):
     its JSON form (``contracts.hpr_design_point``), the passes taken,
     whether the point settled within the tolerances, and whether the loop
     dropped the machine (it shrank under a twentieth of its starting
-    size: it does not pay)."""
+    size: it does not pay).
+
+    As in any design point, a heat pump's evaporator duties are the most
+    each level may draw (one evaporator: the condensers' duty), not what it
+    draws; the cycle sets that, and the machine's ``evaporator_duty`` and
+    its exchangers carry it (review G-HENS-5: 187.5 kW in the point where
+    the machine drew 116.4)."""
 
     model_config = ConfigDict(extra="forbid")
 
