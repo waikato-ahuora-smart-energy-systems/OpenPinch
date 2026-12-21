@@ -133,7 +133,14 @@ HPR utilities are priced relative to the HPR electricity price
   add no ``AIR`` streams, and cooling water still applies.
 - Cooling water takes heat at ``COSTING_HPR_COOLING_WATER_TEMPERATURE``
   (default 25 °C) plus ``COSTING_HPR_COOLING_WATER_DT_MIN`` (default 5 K) and
-  costs ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` (default 0.025).
+  costs what the case's cooling costs: the price and emission factor of the
+  cold utility that rejects heat to ambient (the one that sets the cooling
+  price, named in ``provenance.effective_settings["AMBIENT_SINK"]``), so a
+  target's ``hpr_operating_cost`` is its ``utility_cost`` over the year and
+  its ``hpr_emissions`` its ``utility_emissions``.
+  ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` (a ratio to
+  ``COSTING_HPR_ELE_PRICE``, before carbon) and
+  ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR`` override them when set.
 - Cooling below cooling water uses a default refrigeration utility. It
   evaporates ``COSTING_HPR_REFRIGERATION_DT`` (default 5 K) below the
   minimum shifted temperature of the targeted zone's problem table, rejects

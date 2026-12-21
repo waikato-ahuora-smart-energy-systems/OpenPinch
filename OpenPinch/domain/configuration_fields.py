@@ -479,8 +479,10 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "COSTING_ELE_EMISSION_FACTOR": _spec(float, 0.0, "costing", "ele_emission_factor", numeric_min=0.0),
     # HPR prices, relative to the electricity price.
     "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": _spec(float | None, None, "costing", "hpr_price_ratio_heat_to_ele", numeric_min=0.0),
-    "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": _spec(float, 0.025, "costing", "hpr_price_ratio_cooling_water_to_ele", numeric_min=0.0),
-    "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": _spec(float, 0.0, "costing", "hpr_cooling_water_emission_factor", numeric_min=0.0),
+    # None: the price and factor of the case's utility that rejects heat to
+    # ambient (review 2026-12-16 finding 22).
+    "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": _spec(float | None, None, "costing", "hpr_price_ratio_cooling_water_to_ele", numeric_min=0.0),
+    "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": _spec(float | None, None, "costing", "hpr_cooling_water_emission_factor", numeric_min=0.0),
     # Default cold utilities: cooling water, then refrigeration below it.
     "COSTING_HPR_COOLING_WATER_TEMPERATURE": _spec(float, 25.0, "costing", "hpr_cooling_water_temperature"),
     "COSTING_HPR_COOLING_WATER_DT_MIN": _spec(float, 5.0, "costing", "hpr_cooling_water_dt_min", numeric_min=0.0),

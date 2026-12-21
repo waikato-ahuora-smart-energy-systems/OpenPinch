@@ -11,6 +11,7 @@ import numpy as np
 
 from ....analysis.targeting.utilities import (
     ACCOUNTED_EMISSION_FACTOR,
+    AMBIENT_SINK,
     is_default_utility,
     mark_default_utility,
 )
@@ -286,7 +287,7 @@ def _price_rejection_at_ambient(
 
 
 _INPUT_PRICE = "_input_price"
-_AMBIENT_SINK = "_ambient_sink"
+_AMBIENT_SINK = AMBIENT_SINK
 
 
 def ambient_sinks(cold_utilities) -> dict[int, dict]:

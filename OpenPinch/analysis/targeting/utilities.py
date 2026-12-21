@@ -761,6 +761,26 @@ def _duty(utility, period_idx: int) -> float:
 # emits as it), the utility holds that factor in each period here.
 ACCOUNTED_EMISSION_FACTOR = "_accounted_emission_factor"
 
+# The cold utility whose price is the ambient (cooling) price holds that
+# price by period index here: the utility rejection pricing takes as
+# rejecting heat to ambient.
+AMBIENT_SINK = "_ambient_sink"
+
+
+def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | None:
+    """The price ($/MWh, before carbon) and emission factor (kg/kWh) of the
+    heat ``cold_utilities`` reject to ambient in period ``period_idx``: those
+    of the utility rejection pricing took as the ambient sink; ``None``
+    when none is marked."""
+    for utility in cold_utilities or ():
+        prices = getattr(utility, AMBIENT_SINK, None) or {}
+        if period_idx in prices:
+            return (
+                float(prices[period_idx]),
+                accounted_emission_factor(utility, period_idx),
+            )
+    return None
+
 
 def accounted_emission_factor(utility, period_idx: int) -> float:
     """The emission factor (kg/kWh) ``utility``'s duty is accounted at in

@@ -7,6 +7,17 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A heat pump or refrigeration target prices the heat it rejects to
+  ambient at the case's cooling (finding 22 of the 2026-12-16 review): the
+  price and emission factor of the cold utility that sets the cooling
+  price, so its ``hpr_operating_cost`` is its ``utility_cost`` over the
+  year. It priced it at ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``
+  (0.025 of electricity) at ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``
+  (0). Both options now default to unset; set, they still override the
+  case. A one-evaluation water heat pump at half load on
+  ``crude_preheat_train`` (carbon 50 $/t, cooling water at 10 $/MWh and
+  0.01 kg/kWh) has ``hpr_operating_cost`` 308,157 $/y, its utility cost
+  over the year, where it was 258,118 against 308,157.
 - With ``DIRECT_ASSISTED_HT_ENABLED`` only the net utility is charged
   (finding 11 of the 2026-12-16 review): the pocket heat assisted transfer
   moves runs in a loop of its own, so each side's duty beyond its target is
