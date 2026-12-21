@@ -536,6 +536,14 @@ def _complete_utility_data(
         if _value_is_missing(price_value):
             # Same as the default utilities: a price in $/MWh, not $/y.
             utility.price = config.costing.utility_price
+            # Once per utility as a problem is prepared (review answer 6).
+            warnings.warn(
+                f"Utility {utility.name} has no price, so it is priced at "
+                f"COSTING_UTILITY_PRICE ({config.costing.utility_price:g} $/MWh); "
+                "give it a price to cost it otherwise.",
+                UserWarning,
+                stacklevel=2,
+            )
 
         htc_value = standardise_input_value(
             utility.htc,

@@ -107,7 +107,9 @@ are ignored:
 - ``heat_flow`` (``ΔH``, ``Duty``), ``heat_capacity_flowrate`` (``CP``,
   streams only, used for the heat flow when it is not given), ``dt_cont``
   (``ΔTcont``), ``htc`` and
-  ``price`` (utilities only).
+  ``price`` (utilities only). A utility given no price is priced at
+  ``COSTING_UTILITY_PRICE`` (100 $/MWh by default), with one warning that
+  names it and that price.
 
 A column with an unrecognised header is ignored with a warning, and two
 columns for the same field are an error. A header row with no recognised name

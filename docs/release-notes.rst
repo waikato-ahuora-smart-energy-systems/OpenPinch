@@ -315,6 +315,9 @@ Network retrofit
 Inputs, turbines and the dashboard
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- A utility given no price warns once, naming it and the price it takes,
+  ``COSTING_UTILITY_PRICE`` (100 $/MWh by default; answer 6 of the
+  2026-12-16 review). It took that price without a word.
 - A process stream that changes phase at one temperature (``t_supply``
   equal to ``t_target``) is accepted when its ``h_supply`` and ``h_target``
   say which way it runs, and is widened by ``THERMAL_DT_PHASE_CHANGE`` with
