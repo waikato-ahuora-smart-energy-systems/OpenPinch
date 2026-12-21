@@ -37,6 +37,19 @@ Changed results
   ``crude_preheat_train`` (cooling water at 10 $/MWh) has
   ``orc_cooling_cost_change`` -6,857 $/y, the change in its target's
   utility cost over the year, where it was -1,714 at 2.5 $/MWh.
+- A negative price on a ``Both`` steam main pays only the net export
+  (finding 23 of the 2026-12-16 review). The user's answer, 2026-12-21:
+  export earns money, import costs money. Steam drawn from such a main
+  now costs the credit's size, its negative emission factor counted at
+  its size, so each scope pays the credit on the steam it uses beyond what
+  it raises at that level, earns it on what it raises beyond what it uses,
+  and nets steam used up to what it raises to nothing. Every kW drawn from
+  the main earned the credit before. ``zonal_site`` with LPS at -20 $/MWh
+  and -0.2 kg/kWh (carbon 50 $/t): the Hospital, which only imports
+  18.1 kW of LPS, costs 0.633 $/h where it earned 0.456; the site's
+  Subzone Aggregate, a net LPS export of 165.5 kW, costs -4.743 $/h where
+  it was -6.363. The site design's utility balance already charged only
+  net imports at the hot side's price, which is now the credit's size.
 - ``PinchProblem.compare`` puts each column in one unit, carried by every
   value (finding 25 of the 2026-12-16 review): costs in $/y, a target's
   utility cost over its operating year, duties in kW, emissions in t/y.
