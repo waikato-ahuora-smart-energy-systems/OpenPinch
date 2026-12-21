@@ -481,6 +481,11 @@ Row R7 of the 2026-12-16 review.
 - The dashboard's selector reads "Select target", since it lists targets,
   and orders them by the numbers in their names, so O2 comes before O10
   (G-PRES-6).
+- A cascade, parallel or VC+MVR vapour compression target whose
+  ``HPR_REFRIGERANTS`` names a refrigerant that is not natural (R134a,
+  R410A) warns and names it; the fluid is still targeted as given
+  (G-HPC-8). ``NATURAL_REFRIGERANTS`` and ``synthetic_refrigerants`` live in
+  ``OpenPinch.domain.fluids``; the refrigerant screen re-exports the list.
 
 For contributors
 ~~~~~~~~~~~~~~~~

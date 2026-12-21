@@ -1,5 +1,6 @@
 """Preprocessing helpers for heat pump and refrigeration targeting."""
 
+import warnings
 from typing import Tuple
 
 import numpy as np
@@ -10,6 +11,7 @@ from ....analysis.numerics import delta_vals, linear_interpolation
 from ....contracts.hpr import HPRSearchBudget
 from ....domain.configuration import Configuration, tol
 from ....domain.enums import HeatPumpAndRefrigerationCycle, ProblemTableLabel
+from ....domain.fluids import synthetic_refrigerants
 from ....domain.problem_table import ProblemTable
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
@@ -132,6 +134,17 @@ def _configured_fields(
     environment = config.environment
     thermal = config.thermal
     cw_ratio, cw_factor = cooling_water_price_basis(costing, cooling)
+    if hpr.type in _VAPOUR_CYCLES:
+        synthetic = synthetic_refrigerants(hpr._normalise_config_list(hpr.refrigerants))
+        if synthetic:
+            warnings.warn(
+                f"HPR_REFRIGERANTS names refrigerants that are not natural: "
+                f"{', '.join(synthetic)}. OpenPinch offers water, ammonia, "
+                "CO2 and the hydrocarbons; a synthetic fluid is targeted as "
+                "given.",
+                UserWarning,
+                stacklevel=2,
+            )
     return dict(
         hpr_type=hpr.type,
         hpr_capital_recovery=costing.hpr_capital_recovery_enabled,

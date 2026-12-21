@@ -119,6 +119,31 @@ def same_fluid(first: str, second: str) -> bool:
     return _fluid_identity(first) == _fluid_identity(second)
 
 
+NATURAL_REFRIGERANTS = (
+    "Water",
+    "Ammonia",
+    "CarbonDioxide",
+    "n-Propane",
+    "n-Butane",
+    "IsoButane",
+    "n-Pentane",
+    "Isopentane",
+    "Neopentane",
+)
+
+
+def synthetic_refrigerants(values) -> list[str]:
+    """The fluid specs in ``values``, as given, with a component CoolProp
+    names that is not in :data:`NATURAL_REFRIGERANTS` (R134a, the R32/R125
+    of R410A)."""
+    natural = set(NATURAL_REFRIGERANTS)
+    return [
+        value
+        for value in values
+        if not set(_fluid_identity(coolprop_fluid_spelling(value))[1]) <= natural
+    ]
+
+
 _WATER_NAMES = frozenset({"WATER", "H2O", "R718"})
 
 
@@ -129,9 +154,11 @@ def is_water(value: str) -> bool:
 
 
 __all__ = [
+    "NATURAL_REFRIGERANTS",
     "build_coolprop_abstract_state",
     "coolprop_fluid_spelling",
     "is_water",
     "same_fluid",
+    "synthetic_refrigerants",
     "validate_coolprop_fluid_name",
 ]
