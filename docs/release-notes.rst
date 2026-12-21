@@ -456,6 +456,9 @@ Row R7 of the 2026-12-16 review.
   ``zone_name="Site [peak]"``, or the period alone as ``zone_name="peak"``;
   both raised ``KeyError`` (G-PRES-2). The gallery's labels and file names
   name each period, where three periods' curves had one label.
+- A design's ``ranking()`` names each network's own method (G-HENS-6): a
+  seed that ``thermal_derivative((seed,))`` returns unchanged as the cheapest
+  is labelled by the seed's method, where it took the thermal derivative's.
 - The refrigeration net load profiles name their series Refrigeration
   Condenser and Refrigeration Evaporator, where they were titled Hot Utility
   and Cold Utility and read as the plant's utility demand (G-PRES-3).

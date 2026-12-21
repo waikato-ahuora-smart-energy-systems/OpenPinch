@@ -118,7 +118,11 @@ class HeatExchangerNetworkDesignView:
             rows.append(
                 {
                     "rank": rank,
-                    "method": str(outcome.task.method),
+                    # The network's own method: a seed ranked among a
+                    # method's networks keeps its label (review G-HENS-6).
+                    "method": str(
+                        getattr(network, "method", None) or outcome.task.method
+                    ),
                     # The multiplier the network was designed at; a task
                     # solving its duties again runs at it times the share.
                     "dt_cont_multiplier": float(
