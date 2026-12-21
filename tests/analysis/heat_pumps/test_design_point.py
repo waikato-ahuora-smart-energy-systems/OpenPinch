@@ -600,20 +600,6 @@ def test_each_period_of_a_shared_refrigerator_records_its_condensers_air(
     assert [p.air_duty for p in points] == pytest.approx([30.0, 55.0])
 
 
-def test_a_machine_beyond_one_condenser_and_one_evaporator_is_not_evaluated_yet():
-    # One condenser and one evaporator first (decided 2026-12-08); a cascade's
-    # warmer evaporators and its condensers' split follow in a later row.
-    from OpenPinch.analysis.heat_pumps.design_point import (
-        design_point,
-        evaluate_design_point,
-    )
-
-    point = design_point(_two_condenser_vapour_compression())
-
-    with pytest.raises(ValueError, match="one condenser and one evaporator"):
-        evaluate_design_point(point)
-
-
 def test_a_carnot_machine_of_several_levels_is_evaluated_at_its_levels():
     # W12 row 12.4: a Carnot cascade with two condensers and two
     # evaporators delivers each condenser's duty, and its evaporators draw
@@ -676,4 +662,111 @@ def test_a_points_superheat_is_carried_and_applied():
     assert point.state["superheat"] == [5.0]
     assert evaluate_design_point(point).work != pytest.approx(
         evaluate_design_point(design_point(target)).work
+    )
+
+
+_CASCADE = "Cascade vapour compression cycles"
+
+
+def _cascade_target(T_cond, T_evap, Q_heat, Q_cool_warm, refrigerants, ihx):
+    """A stub of a vapour compression cascade's target: the cycle solved at
+    process levels ``T_cond`` over ``T_evap`` (hottest first), its
+    condensers at ``Q_heat`` and its warmer evaporators at ``Q_cool_warm``,
+    each stage on its fluid of ``refrigerants``, recorded as targeting
+    records one (one duty per stage), at the default options."""
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.common.encoding import (
+        DutyAllocationRequest,
+        StageDutyRequest,
+    )
+    from OpenPinch.analysis.heat_pumps.common.preprocessing import machine_inputs
+    from OpenPinch.analysis.heat_pumps.common.shared import cycle_limits
+    from OpenPinch.analysis.heat_pumps.cycles.cascade_vapour_compression_cycle import (
+        CascadeVapourCompressionCycle,
+    )
+    from OpenPinch.domain.configuration import Configuration
+    from OpenPinch.domain.configuration_fields import (
+        validate_internal_configuration_options,
+    )
+
+    config = Configuration.from_options({})
+    config.update_values(
+        **validate_internal_configuration_options({"HPR_TYPE": _CASCADE})
+    )
+    args = machine_inputs(config)
+
+    def request(duties) -> StageDutyRequest:
+        if not duties:
+            return StageDutyRequest()
+        duties = np.array(duties, float)
+        return StageDutyRequest(
+            Q_base=float(duties.sum()),
+            x_split=np.ones_like(duties),
+            Q_available=duties,
+        )
+
+    subcooling = np.linspace(3.0, 1.0, len(T_cond))
+    cycle = CascadeVapourCompressionCycle()
+    cycle.solve(
+        T_evap=np.array(T_evap, float),
+        T_cond=np.array(T_cond, float),
+        dtcont=args.dtcont_hp,
+        duty_allocation=DutyAllocationRequest(
+            heat=request(Q_heat), cool=request(Q_cool_warm)
+        ),
+        dT_subcool=subcooling,
+        dT_ihx_gas_side=np.array(ihx, float),
+        dt_ihx=args.dt_hp_ihx,
+        limits=cycle_limits(args),
+        eta_comp=args.eta_comp,
+        eta_motor=args.eta_motor,
+        refrigerant=list(refrigerants),
+        dt_cascade_hx=args.dt_cascade_hx,
+        is_heat_pump=True,
+    )
+    assert cycle.solved and cycle.penalty == pytest.approx(0.0)
+    return SimpleNamespace(
+        hpr_cycle=_CASCADE,
+        hpr_details=SimpleNamespace(
+            T_cond=np.array(T_cond, float),
+            T_evap=np.array(T_evap, float),
+            Q_cond=None,
+            Q_evap=None,
+            Q_heat=cycle.Q_heat_arr,
+            Q_cool=cycle.Q_cool_arr,
+            w_net=float(cycle.work),
+            refrigerants=tuple(refrigerants),
+            dT_subcool=subcooling,
+            dT_ihx_gas_side=np.array(ihx, float),
+            dT_superheat=None,
+            mvr_source_split=None,
+            Q_amb_hot=0.0,
+        ),
+        provenance=SimpleNamespace(effective_settings={}),
+    )
+
+
+def test_a_two_condenser_cascade_evaluated_at_its_own_point_reproduces_it():
+    # R11: a vapour compression cascade of several levels is evaluated at
+    # its process levels, its stages and links following, each stage on
+    # its own fluid (here water over butane, linked at HPR_DT_CASCADE_HX).
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    target = _cascade_target(
+        [150.0, 110.0], [60.0], [100.0, 60.0], [], ["water", "n-Butane"], [0.0, 15.0]
+    )
+
+    performance = evaluate_design_point(design_point(target))
+
+    details = target.hpr_details
+    assert performance.work == pytest.approx(details.w_net, rel=1e-6)
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        [100.0, 60.0], rel=1e-6
+    )
+    assert [level.duty for level in performance.evaporators] == pytest.approx(
+        [float(details.Q_cool[-1])], rel=1e-6
     )
