@@ -538,6 +538,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HENS_HEAT_PUMP_PASSES": _spec(int, 15, "hens", "heat_pump_passes", numeric_min=1.0),
     "HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE": _spec(float, 0.1, "hens", "heat_pump_tolerance_temperature", validator=_positive_float),
     "HENS_HEAT_PUMP_TOLERANCE_SIZE": _spec(float, 0.001, "hens", "heat_pump_tolerance_size", validator=_positive_float),
+    "HENS_HEAT_PUMP_COST_TOLERANCE": _spec(float, 0.01, "hens", "heat_pump_cost_tolerance", validator=_share_below_one),
     "HENS_SITE_LEVELS": _spec(str, "given", "hens", "site_levels", validator=partial(_string_choice, choices=HENS_SITE_LEVELS_VALUES)),
     "HENS_SITE_LEVEL_COUNTS": _spec(List[int], [2, 3, 4, 5], "hens", "site_level_counts", validator=_site_level_counts),
     "HENS_SITE_LEVEL_EARLY_STOP": _spec(bool, False, "hens", "site_level_early_stop"),

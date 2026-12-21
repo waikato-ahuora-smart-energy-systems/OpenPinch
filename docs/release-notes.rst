@@ -145,7 +145,8 @@ Changed results
   the same point differ by about 1 % on the crude preheat train, where a
   pass 204 $/y dearer had halved the ranges for good and left a machine
   at 195 kW that now shrinks to 43 kW (best network with a heat pump at
-  dt_cont multiplier 1.5: 364,271 to 362,142 $/y).
+  dt_cont multiplier 1.5: 364,271 to 362,142 $/y). The share is
+  ``HENS_HEAT_PUMP_COST_TOLERANCE`` (0.01); 0 gives the old loop.
 - A rating or retrofit on a segmented stream no longer reports a solver
   failure as infeasibility when a utility exchanger on it runs at zero
   duty, which more area makes likely (finding 28 of the 2026-12-16
