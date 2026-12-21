@@ -19,6 +19,7 @@ from ....domain.problem_table import ProblemTable
 from ....domain.stream_value_state import resolve_period_weights
 from ....domain.zone import Zone
 from ...targeting.cascade import get_process_heat_cascade
+from ...targeting.utilities import ambient_cooling
 from ..common.bundles import HPRPeriodCase
 from ..common.load_selection import resolve_hpr_target_load
 from ..common.preprocessing import construct_HPRTargetInputs
@@ -115,6 +116,7 @@ def build_multiperiod_hpr_cases(
                     len(zone.period_ids or ()),
                     carbon_price=zone.config.costing.carbon_price,
                 ),
+                cooling=ambient_cooling(zone.cold_utilities, period_idx),
             ),
         )
         period_cases.append(

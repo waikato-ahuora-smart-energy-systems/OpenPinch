@@ -60,3 +60,22 @@ def test_heat_pump_operating_cost_is_its_utility_cost_over_the_year():
     assert float(target.hpr_operating_cost.to("$/y").value) == pytest.approx(
         float(target.utility_cost) * hours, rel=1e-8
     )
+
+
+def test_each_period_of_a_shared_design_is_priced_at_the_case_cooling_water():
+    from OpenPinch.analysis.heat_pumps._multiperiod.preparation import (
+        build_multiperiod_hpr_cases,
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = PinchProblem("dairy_chilling_multiperiod.json")
+        zone = problem._require_prepared_root_zone().subzones["Dairy"]
+        cases = build_multiperiod_hpr_cases(
+            zone=zone, is_heat_pumping=False, is_direct=True
+        )
+
+    # Its cooling water at 5 $/MWh, over electricity's 100 $/MWh.
+    assert [case.solver_case.args.cooling_water_to_power_ratio for case in cases] == (
+        pytest.approx([0.05] * len(cases))
+    )
