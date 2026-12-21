@@ -21,6 +21,7 @@ from ....domain.configuration import tol as _tol
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
 from ....domain.stream_collection import StreamCollection, StreamCollectionNumericView
 from ....domain.value import Value
+from ..cycles.cascade_vapour_compression_cycle import cascade_link_approaches
 from ..cycles.limits import CycleLimits
 from ..optimisation_adapter import (
     build_hpr_accounting as _build_hpr_accounting,
@@ -1376,8 +1377,10 @@ def fit_cascade_stage_limits(
 
     The levels run hottest first through ``T_cond`` then ``T_evap``, and stage
     ``i`` with ``args.refrigerant_ls[i]`` lifts from level ``i + 1`` to level
-    ``i``. A stage condensing at an evaporator level sits ``dt_cascade_hx``
+    ``i``. A stage condensing at an evaporator level sits its link's approach
     above it; one evaporating below a condenser level sits that far below it.
+    The approach is ``dt_cascade_hx``, or 0 K between stages of one fluid
+    (``cascade_link_approaches``).
     The limits are those the cycle penalises: the discharge pressure, the
     suction pressure, the pressure ratio and the minimum lift.
 
@@ -1408,13 +1411,17 @@ def fit_cascade_stage_limits(
     def fluid(stage: int) -> str:
         return refrigerants[min(stage, len(refrigerants) - 1)]
 
+    # The link at level ``i`` joins stages ``i - 1`` and ``i``: no approach
+    # between stages of one fluid (user 2026-12-18).
+    links = cascade_link_approaches([fluid(s) for s in range(n_stages)], dt_hx)
+
     def above(stage: int) -> float:
         # A stage's condensing temperature over its upper level.
-        return dt_hx if stage >= n_cond else 0.0
+        return links[stage - 1] if stage >= n_cond else 0.0
 
     def below(stage: int) -> float:
         # A stage's evaporating temperature under its lower level.
-        return dt_hx if stage + 1 < n_cond else 0.0
+        return links[stage] if stage + 1 < n_cond else 0.0
 
     ceilings = np.full(levels.shape, np.inf)
     for stage in range(n_stages - 1, -1, -1):
