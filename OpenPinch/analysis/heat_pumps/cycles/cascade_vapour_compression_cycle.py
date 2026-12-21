@@ -50,7 +50,10 @@ def cascade_stage_levels(
     A stage above another condenser level evaporates the link's approach
     below it; a stage below an evaporator level condenses that far above
     it. ``dt_cascade_hx`` is one approach for every link or one per link,
-    hottest first (``cascade_link_approaches``).
+    hottest first (``cascade_link_approaches``). Stage ``i`` lifts from level
+    ``i + 1`` to level ``i`` of the levels in order, so each link's approach
+    stays on the two stages it joins (Codex on #822: sorting the offset
+    levels could move one onto another stage).
     """
     T_cond = np.asarray(T_cond, dtype=float)
     T_evap = np.asarray(T_evap, dtype=float)
@@ -58,12 +61,8 @@ def cascade_stage_levels(
     links = np.broadcast_to(
         np.asarray(dt_cascade_hx, dtype=float), (n_cond + T_evap.size - 2,)
     )
-    T_cond_all = np.sort(np.concatenate([T_cond, T_evap[:-1] + links[n_cond - 1 :]]))[
-        ::-1
-    ]
-    T_evap_all = np.sort(np.concatenate([T_cond[1:] - links[: n_cond - 1], T_evap]))[
-        ::-1
-    ]
+    T_cond_all = np.concatenate([T_cond, T_evap[:-1] + links[n_cond - 1 :]])
+    T_evap_all = np.concatenate([T_cond[1:] - links[: n_cond - 1], T_evap])
     return T_evap_all, T_cond_all
 
 

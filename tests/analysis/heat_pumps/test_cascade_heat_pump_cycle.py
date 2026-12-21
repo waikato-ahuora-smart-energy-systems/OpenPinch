@@ -71,6 +71,17 @@ def test_a_link_between_stages_of_one_fluid_has_no_approach():
     )
 
 
+def test_each_link_keeps_its_approach_on_its_own_stages():
+    # Codex on #822: levels closer than the approach, sorted after the
+    # per-link offsets, moved a link's temperature onto another stage.
+    T_evap_all, T_cond_all = cascade_mod.cascade_stage_levels(
+        np.array([80.0, 60.0, 58.0]), np.array([20.0]), np.array([5.0, 0.0])
+    )
+
+    assert T_evap_all.tolist() == pytest.approx([55.0, 58.0, 20.0])
+    assert T_cond_all.tolist() == pytest.approx([80.0, 60.0, 58.0])
+
+
 def test_cascade_requires_solution_before_dependent_properties():
     cycle = CascadeVapourCompressionCycle()
     with pytest.raises(RuntimeError):
