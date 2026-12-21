@@ -199,14 +199,21 @@ electricity cost, compressor capital) and its total annual cost is
 
    utility cost + exchanger capital
      + work x COSTING_HPR_ELE_PRICE x COSTING_ANNUAL_OP_TIME
-     + annualised (heat_pump_cost x condenser capacity)
+     + annualised (machine capital)
 
 ``utility_cost`` holds the network's utilities and the machine's
 electricity, and ``capital_cost`` the network's own exchangers; the
 condenser and the evaporator are exchangers of the network and are priced
-there. ``heat_pump_cost`` prices the compressor
-and its motor for every cycle for now; left at 0 the design warns that the
-compressor is free.
+there. The machine capital is the target's own wherever the target priced
+its machine: a vapour compression or MVR target's installed capital, and
+a Carnot target's internal capital (its motor and the areas inside the
+machine) under ``HPR_OBJECTIVE`` ``"total_annualised_cost"`` or
+``"payback"`` or with an ``HPR_CAPITAL_BUDGET``, all without the
+condenser and evaporator. Only a target that prices no machine, Carnot
+under ``"auto"`` or ``"operating_cost"``, takes ``heat_pump_cost`` x
+condenser capacity. Left at 0, ``heat_pump_cost`` raises a warning that the
+compressor is free, also where the target's own capital is used and the
+warning does not apply.
 
 The network names the heat pump's condenser and evaporator streams, which
 the problem does not hold: the design added them to a case of its own. The

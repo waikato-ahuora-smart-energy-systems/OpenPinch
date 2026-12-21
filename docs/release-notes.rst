@@ -25,6 +25,11 @@ Changed results
   ``zonal_site`` Chemical Plant O2 (steam raising repriced to cooling
   water, carbon 50 $/t) the drawn cooling price is 60 $/MWh at 0.30
   kg/kWh, the target's own, where it was 55 at 0.20.
+- ``calc_utility_cost()`` on a target returns, and keeps, the utility
+  cost targeting reports, its carbon in, in $/h (Low G-ECON-6 of the
+  2026-12-16 review). It summed the utilities' prices alone and wrote that
+  over ``utility_cost``: on ``zonal_site`` Chemical Plant O2 at a carbon
+  price of 50 $/t it turned 10.8 $/h into 8.1; it now gives 10.8.
 - An ORC target prices its cooling at the case's cooling alike:
   ``COSTING_ORC_COOLING_PRICE`` and ``COSTING_ORC_COOLING_EMISSION_FACTOR``
   now default to unset, which takes the price and factor of the cold
@@ -433,6 +438,12 @@ For contributors
 Documentation
 ~~~~~~~~~~~~~
 
+- The heat pump network design guide says which capital a network heat
+  pump is recorded at (Low G-ECON-8 of the 2026-12-16 review): the
+  target's own where it priced its machine, a Carnot target's internal
+  capital under ``"total_annualised_cost"`` included, and
+  ``heat_pump_cost`` per kW of condenser only for a Carnot target that
+  prices none. It said ``heat_pump_cost`` priced every cycle.
 - The code blocks of the multiperiod network design, network duty
   optimisation and site network design guides load their case, so each runs
   as written. The site network design example takes tutorial 22's options
