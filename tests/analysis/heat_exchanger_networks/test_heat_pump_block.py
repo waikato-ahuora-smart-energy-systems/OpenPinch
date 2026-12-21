@@ -797,3 +797,71 @@ def test_a_two_by_one_machine_moves_its_condensers_apart_on_two_kinks():
     # local solve on CI's Linux may end elsewhere.
     assert upper > 20.0
     assert upper - lower > 5.0
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_two_by_one_vapour_compression_cascade_moves_its_condensers_apart():
+    # R11: a water cascade's levels model, each level free, its stage
+    # between the condensers following them (a 0 K link, one fluid). The
+    # upper condenser rises to serve the 170 to 180 degC kink, the lower one
+    # less far. Water evaporates at 80 degC under 0.5 bar, so the suction
+    # floor is lowered to 0.4 bar for this machine.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        free_streams,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=300.0),),
+        state={
+            "refrigerants": ["water", "water"],
+            "subcooling": [0.0, 0.0],
+            "ihx_gas_rise": [0.0, 0.0],
+            "superheat": [0.0],
+        },
+        options={"HPR_SCREEN_MIN_SUCTION_PRESSURE": 0.4},
+    )
+    block = HeatPumpBlock(
+        condenser=("Plant.HP_H1", "Plant.HP_H2"),
+        evaporator="Plant.HP_C1",
+        model=local_levels_model(point),
+        electricity_price=100.0,
+        capital_price=0.0,
+        stage_slack=(0.0, 50.0),
+    )
+    model = _model(
+        _two_kink_case(),
+        free_streams={
+            "Plant.HP_H1": FreeStream(shift=40.0),
+            "Plant.HP_H2": FreeStream(shift=40.0),
+            "Plant.HP_C1": FreeStream(scale=(0.3, 2.0)),
+        },
+        heat_pumps=[block],
+    )
+
+    model.optimise(False)
+
+    assert model.mSuccess == 1
+    hot = model.solver_arrays.axis_maps["hot_process_streams"]
+    upper, lower = (
+        pyo.value(free_streams.shift(model, "hot", 0, hot[key]))
+        for key in ("Plant.HP_H1", "Plant.HP_H2")
+    )
+    # Measured 2026-12-22 on macOS: +40 K and +22 K. Asserted loosely, as a
+    # local solve on CI's Linux may end elsewhere.
+    assert upper > 20.0
+    assert upper - lower > 5.0
