@@ -800,3 +800,49 @@ def test_a_cascades_warmer_evaporator_draws_its_own_duty_at_its_own_point():
     assert [level.duty for level in performance.evaporators] == pytest.approx(
         [50.0, float(details.Q_cool[-1])], rel=1e-6
     )
+
+
+def test_a_cascade_moved_one_level_is_the_cycle_solved_at_its_new_levels():
+    # R11 step 2: the process levels given, the links following, each stage
+    # on its fluid. The loop's points cap the evaporators in their share of
+    # the condensers' heat, as a Carnot machine's (W12 row 12.4): the
+    # warmer evaporator draws its share of what the machine draws.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignLevel
+
+    levels = dict(
+        T_cond=[190.0, 165.0, 140.0],
+        T_evap=[115.0, 90.0],
+        Q_heat=[100.0, 60.0, 40.0],
+        refrigerants=["water"] * 4,
+        ihx=[0.0] * 4,
+    )
+    point = design_point(_cascade_target(Q_cool_warm=[50.0], **levels))
+    drawn = [level.duty for level in point.evaporators]
+    share = drawn[0] / sum(drawn)
+    moved = point.model_copy(
+        update={
+            "condensers": (
+                point.condensers[0],
+                HeatPumpDesignLevel(temperature=170.0, duty=60.0),
+                point.condensers[2],
+            ),
+            "evaporators": tuple(
+                level.model_copy(update={"duty": level.duty * 200.0 / sum(drawn)})
+                for level in point.evaporators
+            ),
+        }
+    )
+
+    performance = evaluate_design_point(moved)
+
+    draws = [level.duty for level in performance.evaporators]
+    assert draws[0] / sum(draws) == pytest.approx(share, rel=1e-6)
+    fresh = _cascade_target(
+        Q_cool_warm=[draws[0]], **(levels | {"T_cond": [190.0, 170.0, 140.0]})
+    )
+    assert performance.work == pytest.approx(fresh.hpr_details.w_net, rel=1e-6)
+    assert draws[1] == pytest.approx(float(fresh.hpr_details.Q_cool[-1]), rel=1e-6)

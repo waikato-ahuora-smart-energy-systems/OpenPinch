@@ -252,39 +252,59 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
     solved, with the fluids, subcooling and internal heat exchanger of
     ``state``: a heat pump's condensers at their duties and its evaporators
     following, a refrigerator's evaporators at theirs and its condensers
-    following."""
+    following.
+
+    A cascade's warmer evaporators draw their share of what the machine
+    draws, the share of the point's evaporator duties, and the coldest the
+    rest (R11): the loop's points cap the evaporators in their split of the
+    condensers' heat, as a Carnot machine's (W12 row 12.4); at a target's
+    own point the duties are what it draws."""
     heat_pump = point.duty == "heat_pump"
-    allocation = (
-        DutyAllocationRequest(
-            heat=_request(point.condensers),
-            # A cascade's warmer evaporators draw their own process duties
-            # (R11); the coldest draws the rest.
-            cool=_request(point.evaporators[:-1])
-            if len(point.evaporators) > 1
-            else StageDutyRequest(),
+    caps = np.array([level.duty for level in point.evaporators], float)
+    shares = caps[:-1] / caps.sum() if caps.sum() > 0.0 else caps[:-1] * 0.0
+
+    def solved(warm) -> CascadeVapourCompressionCycle:
+        allocation = (
+            DutyAllocationRequest(
+                heat=_request(point.condensers),
+                cool=_request(_levels(T_evap[:-1], warm))
+                if warm.size
+                else StageDutyRequest(),
+            )
+            if heat_pump
+            else DutyAllocationRequest(cool=_request(point.evaporators))
         )
-        if heat_pump
-        else DutyAllocationRequest(cool=_request(point.evaporators))
+        cycle = _VAPOUR_COMPRESSION[point.cycle]()
+        cycle.solve(
+            T_evap=T_evap,
+            T_cond=T_cond,
+            dtcont=args.dtcont_hp,
+            duty_allocation=allocation,
+            dT_subcool=np.array(point.state["subcooling"], float),
+            dT_superheat=np.array(point.state.get("superheat", 0.0), float),
+            dT_ihx_gas_side=np.array(point.state["ihx_gas_rise"], float),
+            dt_ihx=args.dt_hp_ihx,
+            limits=cycle_limits(args),
+            eta_comp=args.eta_comp,
+            eta_motor=args.eta_motor,
+            refrigerant=list(point.state["refrigerants"]),
+            dt_cascade_hx=args.dt_cascade_hx,
+            is_heat_pump=heat_pump,
+        )
+        if not cycle.solved:
+            raise ValueError(f"The {point.cycle} did not solve at this design point.")
+        return cycle
+
+    def drawn(cycle) -> float:
+        return float(
+            _process_levels(T_cond, T_evap, cycle.Q_heat_arr, cycle.Q_cool_arr)[1].sum()
+        )
+
+    cycle = (
+        _in_shares(solved, drawn, shares, float(caps.sum()))
+        if heat_pump and shares.size
+        else solved(shares)
     )
-    cycle = _VAPOUR_COMPRESSION[point.cycle]()
-    cycle.solve(
-        T_evap=T_evap,
-        T_cond=T_cond,
-        dtcont=args.dtcont_hp,
-        duty_allocation=allocation,
-        dT_subcool=np.array(point.state["subcooling"], float),
-        dT_superheat=np.array(point.state.get("superheat", 0.0), float),
-        dT_ihx_gas_side=np.array(point.state["ihx_gas_rise"], float),
-        dt_ihx=args.dt_hp_ihx,
-        limits=cycle_limits(args),
-        eta_comp=args.eta_comp,
-        eta_motor=args.eta_motor,
-        refrigerant=list(point.state["refrigerants"]),
-        dt_cascade_hx=args.dt_cascade_hx,
-        is_heat_pump=heat_pump,
-    )
-    if not cycle.solved:
-        raise ValueError(f"The {point.cycle} did not solve at this design point.")
     Q_heat, Q_cool = _process_levels(T_cond, T_evap, cycle.Q_heat_arr, cycle.Q_cool_arr)
     streams = cycle.build_stream_collection(
         include_cond=True,
@@ -301,6 +321,32 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         air_duty=float(point.air_duty),
         air_streams=_air_streams(point, args),
     )
+
+
+# How closely a cascade's draw settles, relative to it, and in how many
+# steps at most.
+_DRAW_TOLERANCE = 1e-10
+_DRAW_STEPS = 20
+
+
+def _in_shares(solved, drawn, shares, guess: float):
+    """``solved(shares * D)``, the cycle whose warmer evaporators draw
+    ``shares`` of its draw ``D = drawn(cycle)``: secant steps on ``D`` from
+    ``guess``. At fixed temperatures the machine is linear in its duties,
+    so the second step lands on it."""
+    previous = None
+    for _step in range(_DRAW_STEPS):
+        cycle = solved(shares * guess)
+        gap = drawn(cycle) - guess
+        if abs(gap) <= _DRAW_TOLERANCE * max(abs(guess), 1.0):
+            return cycle
+        step = gap
+        if previous is not None and guess != previous[0]:
+            slope = (gap - previous[1]) / (guess - previous[0])
+            step = -gap / slope if slope != 0.0 else gap
+        previous = (guess, gap)
+        guess += step
+    raise ValueError("The cascade's draw did not settle at this design point.")
 
 
 def _vapour_compression_mvr(point, args, T_cond, T_evap) -> HeatPumpPerformance:
