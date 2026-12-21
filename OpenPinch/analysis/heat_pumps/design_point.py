@@ -255,7 +255,14 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
     following."""
     heat_pump = point.duty == "heat_pump"
     allocation = (
-        DutyAllocationRequest(heat=_request(point.condensers))
+        DutyAllocationRequest(
+            heat=_request(point.condensers),
+            # A cascade's warmer evaporators draw their own process duties
+            # (R11); the coldest draws the rest.
+            cool=_request(point.evaporators[:-1])
+            if len(point.evaporators) > 1
+            else StageDutyRequest(),
+        )
         if heat_pump
         else DutyAllocationRequest(cool=_request(point.evaporators))
     )

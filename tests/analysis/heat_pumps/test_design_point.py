@@ -770,3 +770,33 @@ def test_a_two_condenser_cascade_evaluated_at_its_own_point_reproduces_it():
     assert [level.duty for level in performance.evaporators] == pytest.approx(
         [float(details.Q_cool[-1])], rel=1e-6
     )
+
+
+def test_a_cascades_warmer_evaporator_draws_its_own_duty_at_its_own_point():
+    # R11: an intermediate level has an internal duty, passed up the
+    # cascade, and an external one, to the process; a 3x2 cascade's warmer
+    # evaporator draws its process duty, the coldest the rest.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+
+    target = _cascade_target(
+        [190.0, 165.0, 140.0],
+        [115.0, 90.0],
+        [100.0, 60.0, 40.0],
+        [50.0],
+        ["water"] * 4,
+        [0.0] * 4,
+    )
+
+    performance = evaluate_design_point(design_point(target))
+
+    details = target.hpr_details
+    assert performance.work == pytest.approx(details.w_net, rel=1e-6)
+    assert [level.duty for level in performance.condensers] == pytest.approx(
+        [100.0, 60.0, 40.0], rel=1e-6
+    )
+    assert [level.duty for level in performance.evaporators] == pytest.approx(
+        [50.0, float(details.Q_cool[-1])], rel=1e-6
+    )
