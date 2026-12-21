@@ -178,11 +178,16 @@ def _period_state(state: dict, output: dict) -> dict:
     return period
 
 
-def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
+def evaluate_design_point(
+    point: HeatPumpDesignPoint, *, within_limits: bool = True
+) -> HeatPumpPerformance:
     """The machine at ``point``, solved with its cycle.
 
     ``ValueError`` for a VC+MVR refrigerator or a cycle without an
-    evaluator yet.
+    evaluator yet, and, ``within_limits``, for a vapour compression
+    machine past its pressure, pressure ratio or wet discharge limits
+    (R11); without, such a point is solved as the cycle runs there, as the
+    levels model's differences about a target on a limit are (#825).
     """
     if point.duty != "heat_pump" and point.cycle not in (
         *_CARNOT,
@@ -214,10 +219,13 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     if point.cycle in _VAPOUR_COMPRESSION:
         top, bottom = _dead_stages(point)
         if top or bottom:
-            return _with_dead_stages(
-                point, evaluate_design_point(_live(point, top, bottom)), top, bottom
+            live = evaluate_design_point(
+                _live(point, top, bottom), within_limits=within_limits
             )
-        return _vapour_compression(point, args, T_cond, T_evap)
+            return _with_dead_stages(point, live, top, bottom)
+        return _vapour_compression(
+            point, args, T_cond, T_evap, within_limits=within_limits
+        )
     if point.cycle == _MVR:
         return _vapour_compression_mvr(point, args, T_cond, T_evap)
     cycle = _carnot(point, args, T_cond, T_evap)
@@ -252,7 +260,9 @@ def evaluate_design_point(point: HeatPumpDesignPoint) -> HeatPumpPerformance:
     )
 
 
-def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
+def _vapour_compression(
+    point, args, T_cond, T_evap, *, within_limits: bool
+) -> HeatPumpPerformance:
     """A vapour compression machine at ``point``: the cycle the target
     solved, with the fluids, subcooling and internal heat exchanger of
     ``state``: a heat pump's condensers at their duties and its evaporators
@@ -311,7 +321,7 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
                 if breach != "lift"
             }
         )
-        if breaches:
+        if within_limits and breaches:
             raise ValueError(
                 f"The {point.cycle} breaks its {', '.join(breaches)} limit at "
                 "this design point."

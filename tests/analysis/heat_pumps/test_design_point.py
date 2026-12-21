@@ -1009,3 +1009,39 @@ def test_a_level_moved_past_its_fluids_limits_is_not_evaluated():
 
     with pytest.raises(ValueError, match="pressure"):
         evaluate_design_point(moved)
+
+
+def test_a_point_past_its_limits_is_solved_when_limits_are_not_asked():
+    # Unit lane on #825: a target sits on a limit as often as not (the
+    # search presses against HPR_MAX_PRESSURE_RATIO), so the levels model's
+    # differences 0.5 K about it may cross one. They are solved as the
+    # cycle runs there; only a point the network moves to is refused.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignLevel
+
+    point = design_point(
+        _cascade_target(
+            [150.0, 110.0],
+            [60.0],
+            [100.0, 60.0],
+            [],
+            ["water", "n-Butane"],
+            [0.0, 15.0],
+        )
+    )
+    moved = point.model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=280.0, duty=100.0),
+                point.condensers[1],
+            )
+        }
+    )
+
+    performance = evaluate_design_point(moved, within_limits=False)
+
+    assert performance.condensers[0].temperature == 280.0
+    assert performance.condensers[0].duty == pytest.approx(100.0)
