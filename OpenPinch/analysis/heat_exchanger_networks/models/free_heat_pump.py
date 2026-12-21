@@ -27,7 +27,7 @@ from ._stagewise.heat_pump_block import HeatPumpBlock
 from .problem import _cleanup_model
 from .stagewise import StageWiseModel
 
-__all__ = ["free_heat_pump_point", "free_stream_point"]
+__all__ = ["free_heat_pump_point", "free_stream_point", "site_duty_network"]
 
 _EVOLUTION = HeatExchangerNetworkDesignMethod.NetworkEvolution
 
@@ -124,6 +124,50 @@ def free_stream_point(
     utilities between stages and an empty stage at each end, as
     ``targeting._stage.build_seeded_quality_tasks`` builds one.
     """
+    return _solved_task(
+        problem,
+        network,
+        dt_cont_multiplier=dt_cont_multiplier,
+        model_factory=partial(
+            StageWiseModel, free_streams=free_streams, heat_pumps=heat_pumps
+        ),
+        site_processes=site_processes,
+        read=lambda internal, model: solved_point(model),
+    )
+
+
+def site_duty_network(
+    problem,
+    network: HeatExchangerNetwork,
+    *,
+    dt_cont_multiplier: float,
+    site_processes: Mapping,
+) -> HeatExchangerNetwork | None:
+    """``network``'s topology with its duties re-solved on ``problem``, a
+    site, at ``dt_cont_multiplier``: the site seed's task
+    ``free_stream_point`` builds with ``site_processes``, every stream
+    fixed, and the network it solves to, priced by the site balance
+    (``site_total_annual_cost``); ``None`` when the model did not solve.
+    The free heat pump checks a site machine's pass by it (review row
+    R10, user 2026-12-18)."""
+    return _solved_task(
+        problem,
+        network,
+        dt_cont_multiplier=dt_cont_multiplier,
+        model_factory=StageWiseModel,
+        site_processes=site_processes,
+        read=lambda internal, model: internal.extract_candidate_network(
+            model, run_id="free-heat-pump-check"
+        ),
+    )
+
+
+def _solved_task(
+    problem, network, *, dt_cont_multiplier, model_factory, site_processes, read
+):
+    """``read(internal problem, solved model)`` of the evolution task on
+    ``network``'s topology (a site seed's with ``site_processes``), built
+    with ``model_factory``, or ``None`` when the model did not solve."""
     restrictions = topology_restrictions_from_network(
         network, downstream_method=_EVOLUTION
     )
@@ -156,19 +200,13 @@ def free_stream_point(
             internal.z_restriction[0],
             *_utility_restriction(network, internal.solver_arrays.axis_maps),
         ]
-    internal.load_model(
-        model_factories={
-            "stagewise": partial(
-                StageWiseModel, free_streams=free_streams, heat_pumps=heat_pumps
-            )
-        }
-    )
+    internal.load_model(model_factories={"stagewise": model_factory})
     model = internal.case
     try:
         model.optimise(False)
         if getattr(model, "mSuccess", 0) != 1:
             return None
-        return solved_point(model)
+        return read(internal, model)
     finally:
         _cleanup_model(model)
 
