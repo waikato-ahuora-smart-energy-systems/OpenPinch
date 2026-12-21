@@ -568,6 +568,14 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "its temperature tolerance."
         ),
     ),
+    "HENS_HEAT_PUMP_COST_TOLERANCE": FieldText(
+        "Free heat pump cost tolerance", None,
+        (
+            "A step of the free heat pump that costs more than the best "
+            "network by less than this fraction of it moves the point on at "
+            "the same range; 0 halves the range on any dearer step."
+        ),
+    ),
     "HENS_SITE_LEVELS": FieldText(
         "Total site utility levels", None,
         (
