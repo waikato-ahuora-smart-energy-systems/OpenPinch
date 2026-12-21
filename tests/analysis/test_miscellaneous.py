@@ -57,12 +57,6 @@ def test_crf_zero_years_raises():
         compute_capital_recovery_factor(0.08, 0)
 
 
-def test_crf_negative_interest():
-    """Negative interest should compute (though rarely used)."""
-    result = compute_capital_recovery_factor(-0.01, 10)
-    assert isinstance(result, float)
-
-
 def test_g_ineq_penalty_square_default():
     assert g_ineq_penalty(2.0) == pytest.approx(40.0)
 

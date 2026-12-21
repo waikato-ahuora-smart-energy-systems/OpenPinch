@@ -87,19 +87,19 @@ def test_notebook_extra_declares_jupyter_runtime_dependencies():
     assert _optional_deps()["notebook"] == [
         "ipykernel>=7.2.0",
         "nbformat>=5.10.4",
-        "plotly",
-        "openpyxl",
-        "pyxlsb",
+        "plotly>=6.8.0",
+        "openpyxl>=3.1.5",
+        "pyxlsb>=1.0.10",
     ]
 
 
 def test_dashboard_brayton_and_tespy_extras_are_declared():
     optional_deps = _optional_deps()
     assert optional_deps["dashboard"] == [
-        "streamlit",
-        "plotly",
-        "openpyxl",
-        "pyxlsb",
+        "streamlit>=1.51.0",
+        "plotly>=6.8.0",
+        "openpyxl>=3.1.5",
+        "pyxlsb>=1.0.10",
     ]
     assert optional_deps["brayton_cycle"] == ["OpenPinch[tespy]"]
     assert optional_deps["tespy"] == [TESPY_REQUIREMENT]
@@ -391,3 +391,20 @@ def test_declared_synthesis_dependencies_match_the_synthesis_extra():
     assert sorted(dependency.package for dependency in SYNTHESIS_DEPENDENCIES) == (
         sorted(_dependency_name(dep) for dep in _optional_deps()["synthesis"])
     )
+
+
+def test_every_extra_dependency_has_one_floor():
+    """Review G-CI-5: the dashboard and notebook extras gave plotly,
+    streamlit, openpyxl and pyxlsb no floor, and plotly's differed by extra."""
+    floors: dict[str, set[str]] = {}
+    for requirements in _optional_deps().values():
+        for requirement in requirements:
+            name = _dependency_name(requirement)
+            if name == "openpinch":
+                continue
+            floor = re.search(r">=\s*([^,;\s]+)", requirement)
+            floors.setdefault(name, set()).add(floor.group(1) if floor else "")
+
+    assert {
+        name: found for name, found in floors.items() if len(found) != 1 or "" in found
+    } == {}

@@ -470,6 +470,15 @@ Row R7 of the 2026-12-16 review.
 For contributors
 ~~~~~~~~~~~~~~~~
 
+- Every optional extra's dependency has a floor, the same in every extra
+  (G-CI-5): ``plotly>=6.8.0``, ``openpyxl>=3.1.5`` and ``pyxlsb>=1.0.10``
+  in the ``dashboard`` and ``notebook`` extras, which gave none. A packaging
+  test holds this; no lane installs the extras at their floors.
+- ``test_crf_negative_interest`` checks the capital recovery factor's value
+  at a negative rate, not only its type, and its duplicate is gone (G-CI-5).
+- ``releasing.rst`` says a pull request into ``develop`` runs a selected
+  subset of unit tests without the coverage floor (G-CI-5).
+
 - The tied heat pump model is gone: ``local_model`` and
   ``LocalHeatPumpModel`` in ``OpenPinch.analysis.heat_pumps.local_model``,
   ``FreeStream.group`` and ``tie_group_shifts`` in the stage-wise model's
