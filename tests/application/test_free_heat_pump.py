@@ -989,10 +989,10 @@ def test_a_machine_kept_fixed_by_default_says_nothing():
 def test_a_vapour_compression_machine_with_two_condensers_keeps_its_streams_fixed(
     monkeypatch,
 ):
-    # One condenser and one evaporator first for vapour compression
-    # (decided 2026-12-08; a Carnot machine of any levels is freed since
-    # W12 row 12.4): a machine with more levels is designed with fixed
-    # streams, and the design says so.
+    # A Carnot machine of any levels is freed since W12 row 12.4, a vapour
+    # compression cascade since R11; another machine with more levels than
+    # one condenser and one evaporator is designed with fixed streams, and
+    # the design says so.
     run = heat_pump_design_case(
         PinchProblem(source=basic_source(), project_name="basic"),
         1.0,
@@ -1013,7 +1013,10 @@ def test_a_vapour_compression_machine_with_two_condensers_keeps_its_streams_fixe
     view = object()
     with pytest.warns(
         UserWarning,
-        match="a Carnot heat pump, or another with one condenser and one evaporator",
+        match=(
+            "a Carnot heat pump or a vapour compression cascade of any "
+            "levels, or another with one condenser and one evaporator"
+        ),
     ):
         kept = heat_pump_design._freed(
             run, view, arguments={"depth": 1, "options": {"HENS_HEAT_PUMP_FREE": True}}
