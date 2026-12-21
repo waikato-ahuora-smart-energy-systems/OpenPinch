@@ -184,7 +184,8 @@ so that Ommen's 1 MW ammonia example costs the IEA HPT Annex 68 level for
 ``HPR_U_GAS`` (400) by the heat pump side's phase, a stage's sensible
 sections counting as gas above its own condensing temperature and liquid
 below it. The IHX uses its own end
-temperatures and the cascade exchanger ``HPR_DT_CASCADE_HX``. The condensers
+temperatures and the cascade exchanger ``HPR_DT_CASCADE_HX``; stages of one
+fluid are one circuit, with no cascade exchanger. The condensers
 and evaporators are matched interval by interval against the closest part of
 the sink below them and the source above them, with ``HPR_DT_CONT`` and the
 process streams' ``THERMAL_DT_CONT`` added. Heat a machine rejects to, or
