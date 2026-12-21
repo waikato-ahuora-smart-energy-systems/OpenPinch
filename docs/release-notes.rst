@@ -35,9 +35,14 @@ Changed results
   level), in capital costing and at the design point. A 2x1 water cascade
   on ``basic_pinch`` costs 243,885 $/y where it cost 244,005; the default
   3x2 vapour compression heat pump 240,887 where it cost 243,667; on the
-  pulp mill 50,084,510 and 47,805,089 where they cost 50,449,160 and
-  48,422,098. ``crude_preheat_train`` has ``basic_pinch``'s streams and
-  gives the same numbers. A 2x1 ammonia cascade finds no design on any of
+  pulp mill the 2x1 water cascade 50,084,510 where it cost 50,449,160. The
+  pulp mill's default 3x2 costs 49,074,669 where it cost 48,422,098, at the
+  default ``HPR_SEARCH_SEED``: its search, not its model, stops at a dearer
+  design (the earlier design still scores 48,422,098). That search is
+  budget-limited and the seed alone moves it by up to 2 M$/y; over seeds 0
+  to 5 it averages 48.48 M$/y where it averaged 49.61, and is dearer only
+  at seeds 0 and 3. ``crude_preheat_train`` has ``basic_pinch``'s streams
+  and gives the same numbers. A 2x1 ammonia cascade finds no design on any of
   the three, as before. The refrigerant screen still screens each stage at
   the full approach, before its fluid is chosen: closing a link only
   narrows the stages it joins, so a fluid the screen passes still works.
@@ -51,7 +56,7 @@ Changed results
   and a shared multiperiod machine keeps its stages' fluids in every
   period. The default ``mvr_heat_pump()`` on ``basic_pinch`` costs 240,861
   $/y on water stages, where it cost 247,249 on water and two ammonia
-  stages; on the pulp mill 50,427,440 where it cost 51,826,988.
+  stages; on the pulp mill 50,427,441 where it cost 51,826,988.
 - A heat pump or refrigeration target prices the heat it rejects to
   ambient at the case's cooling (finding 22 of the 2026-12-16 review): the
   price and emission factor of the cold utility that sets the cooling
