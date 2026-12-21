@@ -923,3 +923,37 @@ def test_a_refrigerator_cascades_lower_condenser_rejects_its_share():
         rejected, rel=1e-6
     )
     assert performance.work == pytest.approx(float(fresh.work), rel=1e-6)
+
+
+def test_a_level_moved_past_its_fluids_limits_is_not_evaluated():
+    # R11, user 2026-12-18 "Hold the fluid": each stage keeps its fluid, so
+    # a level moved past what it can run (here water discharging over
+    # HPR_MAX_DISCHARGE_PRESSURE and HPR_MAX_PRESSURE_RATIO) is refused, as
+    # targeting refuses such a design; the loop counts the pass as dearer.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        design_point,
+        evaluate_design_point,
+    )
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignLevel
+
+    point = design_point(
+        _cascade_target(
+            [150.0, 110.0],
+            [60.0],
+            [100.0, 60.0],
+            [],
+            ["water", "n-Butane"],
+            [0.0, 15.0],
+        )
+    )
+    moved = point.model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=280.0, duty=100.0),
+                point.condensers[1],
+            )
+        }
+    )
+
+    with pytest.raises(ValueError, match="pressure"):
+        evaluate_design_point(moved)

@@ -295,6 +295,22 @@ def _vapour_compression(point, args, T_cond, T_evap) -> HeatPumpPerformance:
         )
         if not cycle.solved:
             raise ValueError(f"The {point.cycle} did not solve at this design point.")
+        # Each stage holds its fluid (user 2026-12-18, R11): one run past
+        # what its fluid can, as targeting refuses such a design. A stage's
+        # lift is the network's to hold (HPR_MIN_STAGE_LIFT).
+        breaches = sorted(
+            {
+                breach
+                for stage in cycle.subcycles
+                for breach in stage.limit_breaches
+                if breach != "lift"
+            }
+        )
+        if breaches:
+            raise ValueError(
+                f"The {point.cycle} breaks its {', '.join(breaches)} limit at "
+                "this design point."
+            )
         return cycle
 
     def total(cycle) -> float:
