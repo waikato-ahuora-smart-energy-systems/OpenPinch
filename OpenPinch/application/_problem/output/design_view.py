@@ -124,10 +124,15 @@ class HeatExchangerNetworkDesignView:
                         getattr(network, "method", None) or outcome.task.method
                     ),
                     # The multiplier the network was designed at; a task
-                    # solving its duties again runs at it times the share.
+                    # solving its duties again runs at it times the share,
+                    # and a freed heat pump network keeps its call's beside
+                    # that (review G-HENS-4).
                     "dt_cont_multiplier": float(
-                        (getattr(network, "summary_metrics", None) or {}).get(
-                            "dt_cont_multiplier", outcome.task.dt_cont_multiplier
+                        (getattr(network, "source_metadata", None) or {}).get(
+                            "design_dt_cont_multiplier",
+                            (getattr(network, "summary_metrics", None) or {}).get(
+                                "dt_cont_multiplier", outcome.task.dt_cont_multiplier
+                            ),
                         )
                     ),
                     "total_annual_cost": network.total_annual_cost,

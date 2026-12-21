@@ -459,6 +459,10 @@ Row R7 of the 2026-12-16 review.
 - A design's ``ranking()`` names each network's own method (G-HENS-6): a
   seed that ``thermal_derivative((seed,))`` returns unchanged as the cheapest
   is labelled by the seed's method, where it took the thermal derivative's.
+- A freed heat pump network's ranking row shows the multiplier its call
+  designed it at (G-HENS-4): a call at 1.0 showed 0.25, the multiplier
+  times the approach share its fixed-structure solve ran at, which the
+  network still records for later ratings.
 - The refrigeration net load profiles name their series Refrigeration
   Condenser and Refrigeration Evaporator, where they were titled Hot Utility
   and Cold Utility and read as the plant's utility demand (G-PRES-3).

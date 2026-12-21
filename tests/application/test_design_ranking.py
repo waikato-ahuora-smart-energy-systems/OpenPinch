@@ -88,3 +88,23 @@ def test_the_ranking_shows_the_multiplier_a_network_was_designed_at(monkeypatch)
     frame = HeatExchangerNetworkDesignView(result=object()).ranking()
 
     assert frame.loc[0, "dt_cont_multiplier"] == 1.0
+
+
+def test_a_freed_network_shows_the_multiplier_of_its_call(monkeypatch):
+    """Review G-HENS-4: a freed heat pump network's fixed solve records the
+    multiplier times the share (0.25) for later ratings; the ranking shows
+    the call's 1.0, which the network keeps beside it."""
+    outcome = _outcome("network_evolution_method", 0.25, 300_000.0, 5)
+    outcome.network.summary_metrics = {
+        "dt_cont_multiplier": 0.25,
+        "min_exchanger_approach_share": 1.0,
+    }
+    outcome.network.source_metadata = {"design_dt_cont_multiplier": 1.0}
+    monkeypatch.setattr(
+        "OpenPinch.analysis.heat_exchanger_networks.results.selection.ranked_networks",
+        lambda result, n=None: (outcome,),
+    )
+
+    frame = HeatExchangerNetworkDesignView(result=object()).ranking()
+
+    assert frame.loc[0, "dt_cont_multiplier"] == 1.0
