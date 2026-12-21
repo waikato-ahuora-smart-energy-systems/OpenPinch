@@ -138,12 +138,14 @@ def _air_role(point) -> str:
 
 def _takes_levels(point) -> bool:
     """Whether the evaluator takes ``point``'s levels: any for a Carnot
-    machine, one condenser and one evaporator for another."""
-    carnot = (
+    machine or a vapour compression cascade (R11), one condenser and one
+    evaporator for another."""
+    any_levels = (
         HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
         HeatPumpAndRefrigerationCycle.ParallelCarnot.value,
+        HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
     )
-    return point.cycle in carnot or (
+    return point.cycle in any_levels or (
         len(point.condensers) == 1 and len(point.evaporators) == 1
     )
 

@@ -1022,6 +1022,38 @@ def test_a_vapour_compression_machine_with_two_condensers_keeps_its_streams_fixe
     assert kept == (run, view)
 
 
+def test_a_vapour_compression_cascade_can_be_freed(monkeypatch):
+    # R11: the evaluator takes a vapour compression cascade's levels, its
+    # stages and links following, so the loop frees a 3x2 cascade as it
+    # frees a Carnot machine of several levels.
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels={"condensers": 3, "evaporators": 2},
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+    one = _vc_point(200.0, 120.0)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "design_point",
+        lambda target: one.model_copy(
+            update={
+                "cycle": HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                "condensers": one.condensers * 3,
+                "evaporators": one.evaporators * 2,
+            }
+        ),
+    )
+
+    assert heat_pump_free.freeable(run)
+
+
 _VC_SEGMENTS = (
     {"t_supply": 224.75, "t_target": 196.3, "heat_flow": 5.7},
     {"t_supply": 196.3, "t_target": 174.76, "heat_flow": 4.67},
