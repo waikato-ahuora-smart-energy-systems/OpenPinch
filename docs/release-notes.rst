@@ -37,6 +37,12 @@ Changed results
   ``crude_preheat_train`` (cooling water at 10 $/MWh) has
   ``orc_cooling_cost_change`` -6,857 $/y, the change in its target's
   utility cost over the year, where it was -1,714 at 2.5 $/MWh.
+- ``PinchProblem.compare`` puts each column in one unit, carried by every
+  value (finding 25 of the 2026-12-16 review): costs in $/y, a target's
+  utility cost over its operating year, duties in kW, emissions in t/y.
+  On the Four-stream case a target's ``utility_cost`` read 67.5, its $/h,
+  in the column a design fills in $/y; it now reads 67,500 $/y at the
+  case's 1,000 h.
 - With ``DIRECT_ASSISTED_HT_ENABLED`` only the net utility is charged
   (finding 11 of the 2026-12-16 review): the pocket heat assisted transfer
   moves runs in a loop of its own, so each side's duty beyond its target is
