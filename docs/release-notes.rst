@@ -12,11 +12,15 @@ Changed results
   each process level is one saturation temperature and moves on its own,
   the stages and the links between them following (0 K between stages of
   one fluid, ``HPR_DT_CASCADE_HX`` between different fluids). Each stage
-  keeps its fluid (user, 2026-12-18): a point where a stage carrying heat
-  breaks a pressure ratio, discharge or suction pressure limit, or
-  discharges wet, is refused, as targeting refuses such a design, and the
-  pass counts as dearer; this holds for a machine of one condenser and one
-  evaporator too. A heat pump's warmer evaporators draw their share of what
+  keeps its fluid (user, 2026-12-18): a point the network moves it to
+  where a stage carrying heat breaks a pressure ratio, discharge or suction
+  pressure limit, or discharges wet, is refused, as targeting refuses such
+  a design, and the pass counts as dearer; this holds for a machine of one
+  condenser and one evaporator too. The point the loop stands at, and its
+  model's differences, are solved past those limits, since a target sits on
+  one as often as not. Each condenser and evaporator stream takes the
+  cycle's profile at its own level, its desuperheat following its stage's
+  lift. A heat pump's warmer evaporators draw their share of what
   it draws, a refrigerator's lower condensers reject their share of what it
   rejects. Idle levels above the hottest condenser or below the coldest
   evaporator with duty run stages that carry nothing, wherever they sit. A
