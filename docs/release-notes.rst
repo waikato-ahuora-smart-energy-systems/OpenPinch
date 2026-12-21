@@ -434,6 +434,18 @@ Total Site, utilities and placement
   LPS falls from 4,381 kW to 0, HTHW raising from 32,269 kW to 0, and cooling
   water takes all 58,414 kW.
 
+Documents and the Low list
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Row R7 of the 2026-12-16 review.
+
+- A default cold utility added beside cooling water whose cold end reaches
+  the process's limit is no longer warned as "cannot cool to the process's
+  limit" (G-APP-4): the default is only a backup there, and takes nothing
+  when the cooling water's sloped line fits under the curve. The warning
+  stays for a given utility that cannot reach at either end. The packaged
+  ``dairy_chilling_multiperiod`` case no longer warns on every load.
+
 For contributors
 ~~~~~~~~~~~~~~~~
 
