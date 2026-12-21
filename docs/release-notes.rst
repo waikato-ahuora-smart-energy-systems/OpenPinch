@@ -7,6 +7,18 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A VC+MVR heat pump's open MVR stages take their net condensate back as
+  their feed (G-HPC-6 of the 2026-12-16 review). The feed was saturated
+  liquid at the first MVR pressure while the condensate left at its
+  condensing temperature less any subcooling, so source heat plus shaft
+  work beat the process heat by the condensate's sensible heat: 30 kW
+  (2.9 %) for one 20 K stage over a 60 to 105 degC water stage with no
+  MVR subcooling, 47 kW for two, 52 kW for three 15 K stages. The balance
+  now closes, and the same source heat raises more steam: the COP of those
+  three machines is 4.05, 3.68 and 3.60 where it was 3.97, 3.58 and 3.49.
+  A machine subcooling by its lift was balanced and is unchanged. Targets
+  of ``mvr_heat_pump()`` move with it; their search totals vary by seed
+  and are refreshed with the notebooks.
 - A vapour compression cascade link between stages of one fluid has no
   approach (user, 2026-12-18): such stages are one circuit, modelled as two
   meeting at 0 K, with no cascade exchanger to buy. Stages of different

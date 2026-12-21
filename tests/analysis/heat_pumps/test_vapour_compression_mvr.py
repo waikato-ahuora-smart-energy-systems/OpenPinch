@@ -887,6 +887,37 @@ def test_vc_mvr_cascade_propagates_post_injection_mass_and_component_heat():
     assert cascade.mvr_stage_mass_out[-1] == pytest.approx(0.0)
 
 
+def test_vc_mvr_cascade_returns_its_condensate_so_heat_in_meets_heat_out():
+    # Review 2026-12-16 G-HPC-6: the open stages were fed saturated liquid
+    # at the first MVR pressure while the condensate left at 120 and 140
+    # degC, so source heat plus shaft work beat the process heat by 46 kW.
+    # The condensate now returns as the feed and the first law closes.
+    pytest.importorskip("CoolProp")
+    cascade = VapourCompressionMvrCascade()
+
+    cascade.solve(
+        T_evap_vc=np.array([60.0]),
+        T_cond_vc=np.array([105.0]),
+        dT_lift_mvr=np.array([20.0, 20.0]),
+        Q_heat_vc=np.array([1000.0]),
+        mvr_source_split=0.8,
+        mvr_process_split=np.array([0.5]),
+        dT_subcool_mvr=np.array([0.0, 0.0]),
+        eta_comp=0.7,
+        eta_mvr_comp=0.7,
+        eta_motor=0.95,
+        eta_vc_motor=0.95,
+        refrigerant="water",
+        dt_cascade_hx=5.0,
+    )
+
+    assert cascade.solved is True
+    shaft = sum(cycle.shaft_power for cycle in cascade.vc_cycles) + sum(
+        cycle.shaft_work for cycle in cascade.mvr_cycles
+    )
+    assert cascade.Q_evap + shaft == pytest.approx(cascade.Q_heat, abs=0.05)
+
+
 def test_vc_mvr_cascade_infeasible_ordering_returns_finite_penalty():
     cascade = VapourCompressionMvrCascade()
 
@@ -1132,6 +1163,7 @@ def test_vc_mvr_cascade_negative_total_work_returns_penalty(monkeypatch):
     class _SolvedMvrCycle:
         solved = True
         work = 5.0
+        shaft_work = 5.0
         source_m_dot = 1.0
         process_m_dot_out = 0.0
         penalty = None
@@ -1997,12 +2029,18 @@ def test_serial_mvr_subcools_only_the_net_condensate(split):
     net2 = to_next * (1 + r2) - to_next * r2
     hsub1 = CP.PropsSI("H", "T", T1 + 273.15 - sub, "P", pressure(T1), "Water")
     hsub2 = CP.PropsSI("H", "T", T2 + 273.15 - sub, "P", pressure(T2), "Water")
-    expected = (
+    saturated_feed = (
         m * (1 + r1) * split * (hv1 - hl1)
         + net1 * (hl1 - hsub1)
         + to_next * (1 + r2) * (hv2 - hl2)
         + net2 * (hl2 - hsub2)
     )
+    # The condensate returns as the feed (G-HPC-6): what source heat and
+    # shaft work leave undelivered raises the feed's enthalpy per kg, and
+    # every duty scales with the larger feed that the same source heat makes.
+    shaft = m * (h1 - hv0) + to_next * (h2 - hv1)
+    rise = (1000.0 + shaft - saturated_feed) / m
+    expected = saturated_feed * (hv0 - hl0) / (hv0 - hl0 - rise)
 
     # At split 0 stage 1 condenses nothing, so its injection water comes from
     # stage 2's condensate; the hand balance takes it at stage 1's saturation,
