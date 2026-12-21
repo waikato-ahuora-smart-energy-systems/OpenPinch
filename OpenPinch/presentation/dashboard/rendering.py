@@ -279,7 +279,7 @@ def render_streamlit_dashboard(
                     figure = build_plotly_figure(graph)
                     st.plotly_chart(
                         figure,
-                        use_container_width=True,
+                        width="stretch",
                         config={"displaylogo": False},
                         key=f"graph_{base_key}_{selected_target_name}_{idx}",
                     )

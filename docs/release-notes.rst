@@ -459,6 +459,10 @@ Row R7 of the 2026-12-16 review.
 - The refrigeration net load profiles name their series Refrigeration
   Condenser and Refrigeration Evaporator, where they were titled Hot Utility
   and Cold Utility and read as the plant's utility demand (G-PRES-3).
+- The dashboard's charts pass ``width="stretch"``, not
+  ``use_container_width``, which Streamlit has deprecated (G-PRES-5). The
+  ``dashboard`` and ``full`` extras need ``streamlit>=1.51.0``, the first
+  release whose charts take ``width``.
 
 For contributors
 ~~~~~~~~~~~~~~~~
