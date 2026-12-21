@@ -89,6 +89,31 @@ def test_the_heating_allowance_is_computed_once_on_the_target_inputs():
     assert args.heating_allowance == allowance
 
 
+def test_a_fixed_load_counts_the_heating_its_condensers_fall_short_of():
+    # Review 2026-12-16 G-HPT-9: least_work accepted a 1x1 Carnot heat pump on
+    # basic_pinch serving 749.925 of 750 kW. Its condenser sat 8.7e-7 K below
+    # the 226 degC top of the demand over a 0.01 K span; the cascade's 1e-6 K
+    # grid read that span as 0.010001 K, credited the condenser 1e-4 more
+    # duty and left 9.4e-6 kW unserved. A condenser serves no more than its
+    # duty, so 0.075 kW is unserved however the grid reads it.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.common.shared import _unserved_fixed_heating
+
+    args = SimpleNamespace(
+        objective="least_work",
+        is_heat_pumping=True,
+        Q_hpr_target=749.999995,
+        heating_allowance=0.0,
+    )
+
+    (unserved,) = _unserved_fixed_heating(
+        9.385567921071925e-06, args, np.array([749.92499311531])
+    )
+
+    assert unserved == pytest.approx(749.999995 - 749.92499311531, abs=1e-9)
+
+
 def test_a_target_names_the_objective_that_ranked_it_and_its_unit(monkeypatch):
     # Decided 2026-12-14: the reported objective's unit differs by objective,
     # so the output says which one ranked the design. A Carnot target under

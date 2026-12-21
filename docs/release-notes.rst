@@ -498,6 +498,13 @@ Row R7 of the 2026-12-16 review.
   R410A) warns and names it; the fluid is still targeted as given
   (G-HPC-8). ``NATURAL_REFRIGERANTS`` and ``synthetic_refrigerants`` live in
   ``OpenPinch.domain.fluids``; the refrigerant screen re-exports the list.
+- A Carnot heat pump whose load is fixed (``least_work``, ``payback`` or
+  ``HPR_ENFORCE_HEATING_DUTY``) counts as unserved at least the targeted
+  heating less its condensers' duty (G-HPT-9). A condenser 8.7e-7 K below
+  the top of the demand over its 0.01 K span was read by the cascade's
+  1e-6 K grid as 1e-4 wider, so on ``basic_pinch`` a 1x1 machine under
+  ``least_work`` served 749.925 of 750 kW and left 0.075 kW to hot utility
+  while the search saw 9.4e-6 kW unserved.
 
 For contributors
 ~~~~~~~~~~~~~~~~
