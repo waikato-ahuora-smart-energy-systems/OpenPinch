@@ -764,6 +764,26 @@ def test_mvr_mass_flow_stream_collection_does_not_emit_serial_source_heat():
     assert len(evap_streams) == 0
 
 
+def test_a_water_stage_feeds_the_mvr_with_no_approach():
+    # The MVR stages run on water: a water VC stage below them is one fluid,
+    # so its link has no approach (user 2026-12-18).
+    pytest.importorskip("CoolProp")
+    cascade = VapourCompressionMvrCascade()
+    cascade.solve(
+        T_evap_vc=np.array([60.0]),
+        T_cond_vc=np.array([100.0]),
+        dT_lift_mvr=np.array([15.0]),
+        Q_heat_vc=np.array([1000.0]),
+        mvr_source_split=0.25,
+        refrigerant=["water"],
+        dt_cascade_hx=5.0,
+    )
+
+    assert cascade.solved
+    assert cascade.T_evap_mvr == pytest.approx([100.0])
+    assert cascade.vc_cycles[0].shares_circuit_above
+
+
 def test_vc_mvr_cascade_routes_split_and_excludes_internal_streams():
     pytest.importorskip("CoolProp")
     cascade = VapourCompressionMvrCascade()
@@ -1719,6 +1739,124 @@ def test_vc_mvr_cascade_duty_is_a_fraction_of_availability_without_penalty():
     assert cascade.solved is True
     np.testing.assert_allclose(cascade.internal_heat + cascade.direct_vc_heat, [300.0])
     assert sum(cascade.penalty) == pytest.approx(0.0)
+
+
+def test_vc_mvr_stages_take_their_fluids_by_temperature():
+    # Review 2026-12-16 finding 18: given by position, the second stage ran
+    # ammonia above its critical point (132 C), as a cascade's stages do not.
+    args = _base_args(
+        n_cond=2,
+        n_evap=1,
+        n_mvr=1,
+        refrigerant_ls=["water", "ammonia"],
+        do_refrigerant_sort=True,
+        T_cold=np.array([180.0, 130.0, 30.0]),
+        eta_mvr_comp=0.7,
+        eta_mvr_motor=0.95,
+    )
+    layout = hp_vc_mvr._vc_mvr_layout(args)
+    x = np.full(layout.size, 0.5)
+    x[layout.cond_slice] = 0.0
+
+    state = hp_vc_mvr._parse_vc_mvr_state_variables(x, args)
+
+    assert hp_vc_mvr._unpack_vc_mvr_state(state, args)["T_cond_vc"] == (
+        pytest.approx([180.0, 180.0])
+    )
+    assert state.refrigerants == ("water", "water")
+
+
+def test_vc_mvr_stages_run_the_fluids_their_temperatures_chose(monkeypatch):
+    args = _base_args(
+        n_cond=2,
+        n_evap=1,
+        n_mvr=1,
+        refrigerant_ls=["water", "ammonia"],
+        do_refrigerant_sort=True,
+        T_cold=np.array([180.0, 130.0, 30.0]),
+        eta_mvr_comp=0.7,
+        eta_mvr_motor=0.95,
+    )
+    layout = hp_vc_mvr._vc_mvr_layout(args)
+    x = np.full(layout.size, 0.5)
+    x[layout.cond_slice] = 0.0
+    run = []
+
+    class Recorded(VapourCompressionMvrCascade):
+        def solve(self, **kwargs):
+            run.append(list(kwargs["refrigerant"]))
+            return super().solve(**kwargs)
+
+    monkeypatch.setattr(hp_vc_mvr, "VapourCompressionMvrCascade", Recorded)
+
+    hp_vc_mvr._compute_vc_mvr_system_obj(x, args)
+
+    assert run == [["water", "water"]]
+
+
+def test_vc_mvr_parse_starts_the_mvr_at_a_water_stages_condensing_level():
+    # One fluid with the MVR steam: the link has no approach (user 2026-12-18).
+    args = _base_args(
+        n_cond=1,
+        n_evap=1,
+        n_mvr=1,
+        refrigerant_ls=["water"],
+        dt_cascade_hx=5.0,
+        eta_mvr_comp=0.7,
+        eta_mvr_motor=0.95,
+    )
+    x = np.full(hp_vc_mvr._vc_mvr_layout(args).size, 0.5)
+
+    unpacked = hp_vc_mvr._unpack_vc_mvr_state(
+        hp_vc_mvr._parse_vc_mvr_state_variables(x, args), args
+    )
+
+    assert unpacked["T_evap_mvr"] == pytest.approx(unpacked["T_cond_vc"][:1])
+
+
+def test_vc_mvr_warm_start_holds_stages_to_the_fluids_their_levels_take():
+    # Review finding 18: held to the positional ammonia, the second stage of
+    # a 175 C Carnot seed was capped below ammonia's critical point.
+    args = _base_args(
+        n_cond=2,
+        n_evap=1,
+        n_mvr=1,
+        refrigerant_ls=["water", "ammonia"],
+        do_refrigerant_sort=True,
+        T_cold=np.array([180.0, 130.0, 30.0]),
+        H_cold=np.array([200.0, 100.0, 0.0]),
+        eta_mvr_comp=0.7,
+        eta_mvr_motor=0.95,
+    )
+    init_res = SimpleNamespace(
+        T_cond=np.array([175.0, 170.0]),
+        Q_cond=np.array([60.0, 40.0]),
+        T_evap=np.array([120.0]),
+        Q_evap=np.array([80.0]),
+        Q_amb_hot=0.0,
+        Q_amb_cold=0.0,
+    )
+
+    x0, _ = hp_vc_mvr._get_vc_mvr_opt_setup(init_res=init_res, args=args)
+
+    state = hp_vc_mvr._parse_vc_mvr_state_variables(x0, args)
+    assert hp_vc_mvr._unpack_vc_mvr_state(state, args)["T_cond_vc"] == (
+        pytest.approx([175.0, 170.0])
+    )
+
+
+def test_vc_mvr_stages_choose_only_among_the_named_mvr_fluids():
+    # HPR_MVR_FLUIDS names the vapour compression stages' fluids: a stage
+    # choosing by temperature takes none of the case's other refrigerants.
+    args = _base_args(
+        refrigerant_ls=["water", "ammonia"],
+        refrigerant_candidates=["water", "ammonia"],
+        mvr_fluid_ls=["R245fa", "R1234ze(E)"],
+    )
+
+    hp_vc_mvr.use_mvr_cascade_fluids(args)
+
+    assert args.refrigerant_candidates == ["R245fa", "R1234ze(E)"]
 
 
 def test_vc_mvr_parse_floors_evaporation_at_the_refrigerant_minimum():

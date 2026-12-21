@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 
 import numpy as np
@@ -32,13 +33,18 @@ from ..common.shared import (
     is_negligible_useful_duty,
     limit_parallel_pressure_ratios,
     post_solve_error,
+    stage_refrigerants,
     subcritical_stage_condensing_temperatures,
     validate_vapour_hp_refrigerant_ls,
     vapour_seed_evaporating_temperatures,
 )
 from ..common.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.topology import effective_topology
-from ..cycles.vapour_compression_mvr_cascade import VapourCompressionMvrCascade
+from ..cycles.cascade_vapour_compression_cycle import cascade_link_approaches
+from ..cycles.vapour_compression_mvr_cascade import (
+    MVR_FLUID,
+    VapourCompressionMvrCascade,
+)
 from ..optimisation_adapter import (
     initialise_hpr_seed,
     normalise_hpr_penalty_terms,
@@ -123,11 +129,13 @@ def use_mvr_cascade_fluids(args: HeatPumpTargetInputs) -> None:
     """Let ``mvr_fluid_ls``, when given, replace the VC stage refrigerants.
 
     The MVR stages always run on water; ``mvr_fluid_ls`` (``HPR_MVR_FLUIDS``)
-    names the fluids of the vapour compression stages below them.
+    names the fluids of the vapour compression stages below them, and the
+    only ones a stage may take by temperature (``stage_refrigerants``).
     """
     fluids = _normalise_fluid_list(getattr(args, "mvr_fluid_ls", []))
     if fluids:
         args.refrigerant_ls = fluids
+        args.refrigerant_candidates = list(fluids)
 
 
 def _num_vc_stages(args: HeatPumpTargetInputs) -> int:
@@ -197,12 +205,22 @@ def _get_vc_mvr_opt_setup(
         1.0,
     )
     x_evap = map_T_arr_to_x_arr(T_evap_seed, args.T_hot[-1], args.T_hot[0])
-    # The search penalises a pressure ratio over the limit: seed the closed
-    # stages within it so even a small search starts unpenalised.
-    T_cond_limited = subcritical_stage_condensing_temperatures(
-        map_x_arr_to_T_arr(x_cond, *condensing_temperature_search_range(args)),
+    T_cond_carnot = map_x_arr_to_T_arr(
+        x_cond, *condensing_temperature_search_range(args)
+    )
+    # The limits are those of the fluids the stages would run on at the
+    # Carnot levels (``stage_refrigerants``): held to the positional ones,
+    # the second stage of basic_pinch's 175.7 C seed was capped below
+    # ammonia's critical point (review finding 18).
+    seed_args = copy.copy(args)
+    seed_args.refrigerant_ls = stage_refrigerants(
+        map_x_arr_to_T_arr(x_evap, args.T_hot[-1], args.T_hot[0]),
+        T_cond_carnot,
         args,
     )
+    # The search penalises a pressure ratio over the limit: seed the closed
+    # stages within it so even a small search starts unpenalised.
+    T_cond_limited = subcritical_stage_condensing_temperatures(T_cond_carnot, seed_args)
     x_cond = np.clip(
         map_T_arr_to_x_arr(T_cond_limited, *condensing_temperature_search_range(args)),
         0.0,
@@ -211,9 +229,9 @@ def _get_vc_mvr_opt_setup(
     T_evap_limited = limit_parallel_pressure_ratios(
         T_cond_limited,
         floor_stage_evaporating_temperatures(
-            map_x_arr_to_T_arr(x_evap, args.T_hot[-1], args.T_hot[0]), args
+            map_x_arr_to_T_arr(x_evap, args.T_hot[-1], args.T_hot[0]), seed_args
         ),
-        args,
+        seed_args,
     )
     x_evap = map_T_arr_to_x_arr(T_evap_limited[::-1], args.T_hot[-1], args.T_hot[0])
     x_subcool = np.zeros(n_mvr + n_vc, dtype=float)
@@ -256,7 +274,13 @@ def _parse_vc_mvr_state_variables(
             args.T_hot[0],
         ),
         args,
+        # A stage may run on any listed fluid (``stage_refrigerants``).
+        any_listed=True,
     )
+    # Each vapour compression stage runs the fluid that suits its levels, as
+    # a cascade's stages do; given by position, the default 3x2 machine ran
+    # ammonia above its critical point on basic_pinch (review finding 18).
+    fluids = stage_refrigerants(T_evap_vc, T_cond_vc, args)
     Q_heat_available = limit_available_duty(
         get_Q_vals_at_T_hpr_from_bckgrd_profile(
             T_cond_vc,
@@ -280,7 +304,11 @@ def _parse_vc_mvr_state_variables(
     T_evap_mvr, T_cond_mvr = _derive_provisional_mvr_temperatures(
         T_cond_vc=T_cond_vc,
         dT_lift_mvr=dT_lift_mvr,
-        dt_cascade_hx=args.dt_cascade_hx,
+        # No approach where the top stage runs water, one fluid with the
+        # MVR steam (user 2026-12-18).
+        dt_cascade_hx=float(
+            cascade_link_approaches([MVR_FLUID, fluids[0]], args.dt_cascade_hx)[0]
+        ),
     )
     dT_subcool_mvr = x_subcool_mvr * dT_lift_mvr
     return HPRParsedState(
@@ -294,6 +322,7 @@ def _parse_vc_mvr_state_variables(
         Q_heat_available=Q_heat_available,
         x_mvr_source_split=float(x_mvr_source_split),
         x_mvr_process_split=x_mvr_process_split,
+        refrigerants=tuple(fluids),
     )
 
 
@@ -336,7 +365,7 @@ def _compute_vc_mvr_system_obj(
             eta_mvr_comp=args.eta_mvr_comp,
             eta_motor=args.eta_mvr_motor,
             eta_vc_motor=args.eta_motor,
-            refrigerant=args.refrigerant_ls,
+            refrigerant=list(state_vars.refrigerants or args.refrigerant_ls),
             dt_cascade_hx=args.dt_cascade_hx,
             dtcont=args.dtcont_hp,
         )
