@@ -582,7 +582,10 @@ def _moved(
         # The site task once, at the point kept (user 2026-12-18): evolved
         # from the network's seed, each process's levels re-targeted there.
         outcome = _evolved_once(outcome, check, arguments)
-        if outcome is None:
+        # It starts from the network's seed, not from the duty re-solve
+        # that kept the point, so it may cost more than the start: then
+        # the start is kept (Codex review of #823).
+        if outcome is None or outcome.cost >= incumbent.cost:
             return None
     kept_run, kept_view = outcome.network
     # The machine kept records where the loop moved it from and to.

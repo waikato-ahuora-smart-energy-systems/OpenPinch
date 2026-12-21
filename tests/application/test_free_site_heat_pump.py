@@ -265,6 +265,61 @@ def test_a_site_run_re_solves_duties_each_pass_and_evolves_once(monkeypatch):
     assert calls == {"duties": 3, "evolution": 1}
 
 
+def test_a_site_run_keeps_its_start_when_the_final_evolution_is_dearer(
+    monkeypatch,
+):
+    # Codex review of #823: the one evolution at the point kept starts from
+    # the network's seed, not from the duty re-solve that kept the point,
+    # so it may cost more than the design the loop started from; then that
+    # design is kept.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = heat_pump_design_case(
+        recovering_two_level_site(),
+        1.0,
+        placement="utility",
+        load={"fraction": 0.5},
+        levels={"condensers": 1, "evaporators": 1},
+        search=ONE_EVALUATION,
+        cost_per_kw=200.0,
+    )
+    topology, dear = _site_network(1000.0), _site_network(1.0e9)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [
+            SimpleNamespace(network=dear if result == "evolved" else topology)
+        ],
+    )
+
+    def grown(problem, network, *, condenser, evaporator, **kwargs):
+        return {
+            key: ((0.0, min(1.1, box[1])),)
+            for key, _shift, box in (condenser, evaporator)
+        }
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", grown)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "site_duty_network",
+        lambda problem, network, **kwargs: _site_network(-1.0e7),
+    )
+    monkeypatch.setattr(
+        type(run.case.design),
+        "network_evolution",
+        lambda self, initial_networks=None, **kwargs: SimpleNamespace(result="evolved"),
+    )
+    view = SimpleNamespace(result=None)
+
+    kept = heat_pump_free.free_site_heat_pump(
+        run, view, arguments={"options": {"HENS_HEAT_PUMP_PASSES": 1}}
+    )
+
+    assert kept == (run, view, None)
+
+
 def test_a_site_design_with_a_heat_pump_ranks_its_freed_machine(monkeypatch):
     from OpenPinch.application.workflows import heat_pump_design
 
