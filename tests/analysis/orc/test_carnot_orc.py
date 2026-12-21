@@ -258,6 +258,32 @@ def test_a_shared_design_runs_one_machine_in_every_period():
     assert costs.power_value == pytest.approx(power * inputs.power_value)
 
 
+def test_a_shared_design_prices_each_periods_cooling_at_its_own_rate():
+    # Codex review of #821: with cooling at the case's price (review finding
+    # 22), periods can price cooling differently; the year priced every
+    # period at the requested period's rate.
+    from OpenPinch.analysis.orc.shared import SharedOrcPeriod, shared_carnot_orc
+
+    full = orc_heat_source_from_gcc(T_GCC, H_GCC)
+    half = orc_heat_source_from_gcc(T_GCC, H_GCC / 2.0)
+    periods = (
+        SharedOrcPeriod("peak", 0.25, full, cooling_value=40.0),
+        SharedOrcPeriod("turndown", 0.75, half, cooling_value=10.0),
+    )
+    inputs = _inputs(n_stages=2, cooling_price=99.0)
+
+    _installed, operation, costs = shared_carnot_orc(
+        np.array([0.5, 0.5, 1.0, 1.0]), periods, inputs
+    )
+
+    def net(design):
+        return design.Q_out_total - design.Q_in_total
+
+    expected = 0.25 * net(operation["peak"]) * 40.0
+    expected += 0.75 * net(operation["turndown"]) * 10.0
+    assert costs.cooling_cost_change == pytest.approx(expected, rel=1e-12)
+
+
 def test_the_shared_search_finds_a_paying_machine_for_the_year():
     from OpenPinch.analysis.orc.search import initial_points
     from OpenPinch.analysis.orc.shared import (

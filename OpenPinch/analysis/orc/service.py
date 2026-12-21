@@ -265,7 +265,18 @@ def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...
                 tol=tol,
             )
             if source is not None:
-                periods.append(SharedOrcPeriod(pid, float(weights[at]) / total, source))
+                # Each period's cooling at its own price (Codex review of #821).
+                cooling = ambient_cooling(zone.cold_utilities, at)
+                periods.append(
+                    SharedOrcPeriod(
+                        pid,
+                        float(weights[at]) / total,
+                        source,
+                        cooling_value=orc_target_inputs(
+                            zone.config, args, cooling=cooling
+                        ).cooling_value,
+                    )
+                )
     finally:
         zone.targets.clear()
         zone.targets.update(saved)

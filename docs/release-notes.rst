@@ -36,7 +36,9 @@ Changed results
   utility that sets the cooling price. A Carnot ORC on
   ``crude_preheat_train`` (cooling water at 10 $/MWh) has
   ``orc_cooling_cost_change`` -6,857 $/y, the change in its target's
-  utility cost over the year, where it was -1,714 at 2.5 $/MWh.
+  utility cost over the year, where it was -1,714 at 2.5 $/MWh. A shared
+  multiperiod ORC prices each period's cooling at that period's price,
+  where it priced the whole year at the price of the period asked for.
 - A negative price on a ``Both`` steam main pays only the net export
   (finding 23 of the 2026-12-16 review). The user's answer, 2026-12-21:
   export earns money, import costs money. Steam drawn from such a main
