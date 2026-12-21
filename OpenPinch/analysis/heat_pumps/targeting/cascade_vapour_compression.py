@@ -53,6 +53,7 @@ from ..common.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.topology import topology_from_stages
 from ..cycles.cascade_vapour_compression_cycle import (
     CascadeVapourCompressionCycle,
+    cascade_link_approaches,
     cascade_stage_levels,
 )
 from ..cycles.vapour_compression_cycle import VapourCompressionCycle
@@ -441,9 +442,41 @@ def _condenser_stage_evaporating_temperatures(
     T_evap: np.ndarray,
     args: HeatPumpTargetInputs,
 ) -> np.ndarray:
-    """Evaporating temperature of each process condenser's own stage."""
-    dt_cascade_hx = float(getattr(args, "dt_cascade_hx", 0.0))
-    return np.concatenate([T_cond[1:] - dt_cascade_hx, T_evap[:1]])
+    """Evaporating temperature of each process condenser's own stage: the
+    next condenser level less its link's approach, 0 K between stages of
+    one fluid (user 2026-12-18), then the warmest process evaporator."""
+    n_cond = T_cond.size
+    if n_cond < 2:
+        return np.asarray(T_evap[:1], dtype=float)
+    # TESPy has chosen its working fluid already, and runs it on every stage.
+    fluids = (
+        list(args.refrigerant_ls)
+        if getattr(args, "simulation_backend", "coolprop") == "tespy"
+        else _cascade_stage_fluids(T_cond, T_evap, args)
+    )
+    # A shorter list runs its last fluid on the stages below, as the cycle.
+    fluids += fluids[-1:] * (n_cond + T_evap.size - 1 - len(fluids))
+    links = cascade_link_approaches(fluids, float(getattr(args, "dt_cascade_hx", 0.0)))
+    return np.concatenate([T_cond[1:] - links[: n_cond - 1], T_evap[:1]])
+
+
+def _cascade_stage_fluids(
+    T_cond: np.ndarray,
+    T_evap: np.ndarray,
+    args: HeatPumpTargetInputs,
+) -> list[str]:
+    """The fluid each stage runs at these process levels (hottest first).
+
+    Chosen at the stage levels with ``dt_cascade_hx`` at every link
+    (``stage_refrigerants``); the cycle then closes the links between stages
+    of one fluid, which only narrows those stages, so the fluids still work.
+    """
+    return stage_refrigerants(
+        *cascade_stage_levels(
+            T_cond, T_evap, float(getattr(args, "dt_cascade_hx", 0.0))
+        ),
+        args,
+    )
 
 
 def _cascade_process_control_counts(
@@ -503,10 +536,7 @@ def _build_and_solve_cascade_cycle(
     is_heat_pumping: bool,
 ) -> CascadeVapourCompressionCycle:
     hp = CascadeVapourCompressionCycle()
-    fluids = stage_refrigerants(
-        *cascade_stage_levels(state_vars.T_cond, state_vars.T_evap, args.dt_cascade_hx),
-        args,
-    )
+    fluids = _cascade_stage_fluids(state_vars.T_cond, state_vars.T_evap, args)
     hp.solve(
         T_evap=state_vars.T_evap,
         T_cond=state_vars.T_cond,

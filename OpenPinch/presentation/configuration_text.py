@@ -1175,7 +1175,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR cascade heat exchanger approach", "delta_degC",
         (
             "Temperature difference between a lower cycle's condenser and the upper "
-            "cycle's evaporator in cascades."
+            "cycle's evaporator in cascades, where the two run different fluids. "
+            "Stages of one fluid are one circuit and meet at 0 K."
         ),
     ),
     "HPR_AMBIENT_AIR_ENABLED": FieldText(

@@ -43,6 +43,12 @@ warmer stage, and the top stage rejects the remainder. A stage's subcooling heat
 must fit in its own process duty, so a stage that only passes heat up does not
 subcool.
 
+Where two stages run different fluids, the lower stage condenses
+``HPR_DT_CASCADE_HX`` (default 5 K) above the upper stage's evaporator, across
+a cascade exchanger. Two stages of one fluid are in practice one circuit: they
+are modelled as two circuits meeting at 0 K, with no cascade exchanger to buy.
+The same holds where a water stage feeds the steam of an MVR stage above it.
+
 A shared multiperiod vapour-compression design
 (``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED``) is one installed machine, designed
 once and operated in each period. Each period is first solved alone; the
@@ -60,7 +66,7 @@ Each stage's fluid comes from ``HPR_REFRIGERANTS``. With
 ``HPR_REFRIGERANT_SORT_ENABLED`` on (the default) the fluids are sorted by
 critical temperature, hottest first, and the stages take them in that order
 from the top, the last repeating (water, then ammonia for the default list). A
-cascade stage whose fluid cannot work between its evaporating and condensing
+cascade or VC+MVR stage whose fluid cannot work between its evaporating and condensing
 temperatures takes instead the listed fluid of lowest critical temperature that
 can. A fluid can work a stage when it condenses below its critical point and
 its saturation pressures meet the pressure ratio, discharge pressure and
@@ -71,11 +77,14 @@ one stage, from 137.5 to 157.1 degC, where its positional fluid, ammonia,
 cannot condense. Every listed fluid is a candidate, also when the list is
 longer than the stages. An evaporator is floored where the coldest listed
 fluid can still evaporate, and the warm start is fitted to the fluids its
-stages would run on at the Carnot levels. With sorting off the list is one fluid per stage, in
-order, as given; each fluid set of a refrigerant screen runs that way.
-Parallel and VC+MVR cycles take their fluids in order, and so does a shared
-multiperiod cascade, one installed machine whose stages keep their fluids in
-every period.
+stages would run on at the Carnot levels. The fluids are chosen at stage
+levels with ``HPR_DT_CASCADE_HX`` at every link; closing a link between
+stages of one fluid only narrows those stages, so the fluids still work. A
+VC+MVR machine's stages choose among ``HPR_MVR_FLUIDS`` when it is given. With
+sorting off the list is one fluid per stage, in order, as given; each fluid set
+of a refrigerant screen runs that way. Parallel cycles take their fluids in
+order, and so does a shared multiperiod cascade or VC+MVR machine, one
+installed machine whose stages keep their fluids in every period.
 
 A CoolProp stage may condense above its fluid's critical temperature. It then
 runs transcritical: its high pressure is the critical isochore's pressure at

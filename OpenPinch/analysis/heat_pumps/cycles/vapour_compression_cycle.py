@@ -157,6 +157,9 @@ class VapourCompressionCycle:
         self._T_evap: Optional[float] = None
         self._T_cond: Optional[float] = None
         self.temperature_unit = "K"
+        # Set by a cascade: the stage this one passes heat up to runs the
+        # same fluid, so the two are one circuit with no cascade exchanger.
+        self.shares_circuit_above: bool = False
 
     @staticmethod
     def _get_fluid_state(value: str | Any):

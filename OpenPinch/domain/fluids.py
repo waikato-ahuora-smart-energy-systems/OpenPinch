@@ -97,6 +97,28 @@ def coolprop_fluid_spelling(value: str) -> str:
     return upper
 
 
+@functools.cache
+def _fluid_identity(value: str) -> tuple:
+    """A fluid spec's backend, CoolProp component names and mole fractions."""
+    state = build_coolprop_abstract_state(value)
+    return (
+        state.backend_name(),
+        tuple(state.fluid_names()),
+        tuple(round(float(x), 12) for x in state.get_mole_fractions()),
+    )
+
+
+def same_fluid(first: str, second: str) -> bool:
+    """Return whether two fluid specs name the same fluid to CoolProp.
+
+    ``water``, ``WATER`` and ``HEOS::Water`` are one fluid, as are ``R717``
+    and ``ammonia``; a mixture is the same only at the same fractions.
+    """
+    if first == second:
+        return True
+    return _fluid_identity(first) == _fluid_identity(second)
+
+
 _WATER_NAMES = frozenset({"WATER", "H2O", "R718"})
 
 
@@ -110,5 +132,6 @@ __all__ = [
     "build_coolprop_abstract_state",
     "coolprop_fluid_spelling",
     "is_water",
+    "same_fluid",
     "validate_coolprop_fluid_name",
 ]

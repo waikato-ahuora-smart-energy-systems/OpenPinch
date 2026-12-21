@@ -243,6 +243,41 @@ def test_a_cascade_machine_has_both_compressors_and_its_cascade_exchanger():
         T_evap=np.array([5.0]),
         T_cond=np.array([80.0, 45.0]),
         dtcont=0.0,
+        # Was Ammonia on both stages: one fluid is one circuit with no
+        # cascade exchanger since same-fluid links closed (user 2026-12-18).
+        refrigerant=["Ammonia", "R134a"],
+        dT_ihx_gas_side=0.0,
+        dt_cascade_hx=5.0,
+        Q_heat=np.array([100.0, 0.0]),
+    )
+    args = _base_args(
+        dt_cascade_hx=5.0, u_two_phase=2000.0, u_liquid=1000.0, u_gas=400.0
+    )
+
+    (machine,) = machine_components(
+        [cascade._subcycles], process_areas=(10.0, 20.0, 0.0, 0.0), args=args
+    )
+
+    assert [c.fluid for c in machine.compressors] == ["Ammonia", "R134a"]
+    assert [c.volume_flow for c in machine.compressors] == pytest.approx(
+        [stage.suction_volume_flow for stage in cascade._subcycles]
+    )
+    cascade_heat = cascade._subcycles[1].Q_cas_heat
+    assert cascade_heat > 0.0
+    # Idle exchangers (no IHX here) keep their places at 0.
+    assert sorted(area for area in machine.exchanger_areas if area > 0.0) == (
+        pytest.approx(sorted([10.0, 20.0, cascade_heat * 1e3 / (2000.0 * 5.0)]))
+    )
+
+
+def test_a_cascade_of_one_fluid_is_one_circuit_with_no_cascade_exchanger():
+    # Stages of one fluid are one circuit (user 2026-12-18): the 0 K link is
+    # no exchanger, where sizing it would need an infinite area.
+    cascade = CascadeVapourCompressionCycle()
+    cascade.solve(
+        T_evap=np.array([5.0]),
+        T_cond=np.array([80.0, 45.0]),
+        dtcont=0.0,
         refrigerant=["Ammonia", "Ammonia"],
         dT_ihx_gas_side=0.0,
         dt_cascade_hx=5.0,
@@ -256,15 +291,9 @@ def test_a_cascade_machine_has_both_compressors_and_its_cascade_exchanger():
         [cascade._subcycles], process_areas=(10.0, 20.0, 0.0, 0.0), args=args
     )
 
-    assert [c.fluid for c in machine.compressors] == ["Ammonia", "Ammonia"]
-    assert [c.volume_flow for c in machine.compressors] == pytest.approx(
-        [stage.suction_volume_flow for stage in cascade._subcycles]
-    )
-    cascade_heat = cascade._subcycles[1].Q_cas_heat
-    assert cascade_heat > 0.0
-    # Idle exchangers (no IHX here) keep their places at 0.
+    assert cascade._subcycles[1].Q_cas_heat > 0.0
     assert sorted(area for area in machine.exchanger_areas if area > 0.0) == (
-        pytest.approx(sorted([10.0, 20.0, cascade_heat * 1e3 / (2000.0 * 5.0)]))
+        pytest.approx([10.0, 20.0])
     )
 
 

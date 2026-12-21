@@ -6,14 +6,19 @@ from typing import List, Optional
 
 import numpy as np
 
+from ....domain.fluids import same_fluid
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ..common.encoding import DutyAllocationRequest
+from .cascade_vapour_compression_cycle import cascade_link_approaches
 from .limits import CycleLimits
 from .mechanical_vapour_recompression_cycle import MechanicalVapourRecompressionCycle
 from .vapour_compression_cycle import VapourCompressionCycle
 
 __all__ = ["VapourCompressionMvrCascade"]
+
+# The MVR stages recompress process or utility steam.
+MVR_FLUID = "Water"
 
 
 class VapourCompressionMvrCascade:
@@ -358,10 +363,19 @@ class VapourCompressionMvrCascade:
                 self._max_work += max(failed_work, 1.0)
                 return self._max_work
 
+        # A water stage below the MVR stages is one circuit with them, so its
+        # link has no approach (user 2026-12-18).
+        self._vc_cycles[0].shares_circuit_above = same_fluid(
+            refrigerant_all[0], MVR_FLUID
+        )
         T_evap_mvr, T_cond_mvr = self._derive_mvr_temperatures(
             vc_cycle=self._vc_cycles[0],
             dT_lift_mvr=dT_lift_mvr,
-            dt_cascade_hx=float(dt_cascade_hx),
+            dt_cascade_hx=float(
+                cascade_link_approaches([MVR_FLUID, refrigerant_all[0]], dt_cascade_hx)[
+                    0
+                ]
+            ),
         )
         self._T_evap_mvr = T_evap_mvr
         self._T_cond_mvr = T_cond_mvr
@@ -396,7 +410,7 @@ class VapourCompressionMvrCascade:
                 dT_subcool=dT_subcool_mvr[j],
                 eta_mvr_comp=eta_mvr_comp,
                 eta_motor=eta_motor,
-                fluid="Water",
+                fluid=MVR_FLUID,
                 process_split=self._process_split[j],
                 **solve_kwargs,
             )
