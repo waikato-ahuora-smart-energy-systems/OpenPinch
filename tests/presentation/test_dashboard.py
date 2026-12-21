@@ -577,8 +577,51 @@ def test_dashboard_charts_use_width_not_the_removed_container_argument(monkeypat
     )
 
     assert [
-        ("use_container_width" in kwargs, kwargs.get("width")) for kwargs in chart_kwargs
+        ("use_container_width" in kwargs, kwargs.get("width"))
+        for kwargs in chart_kwargs
     ] == [(False, "stretch")]
+
+
+def test_dashboard_target_selector_is_named_and_sorted_by_number(monkeypatch):
+    """Review G-PRES-6: the selector said "Select zone" but listed targets,
+    sorted as text, so O10 and O11 came before O2."""
+    boxes = []
+
+    class _Sidebar(_SidebarExtra):
+        def selectbox(self, label, options, index=0, **kwargs):
+            boxes.append((label, list(options)))
+            return options[index]
+
+    class _Recording(_StreamlitStubExtra):
+        def __init__(self):
+            super().__init__()
+            self.sidebar = _Sidebar(self)
+
+    monkeypatch.setitem(sys.modules, "streamlit", _Recording())
+    zone = Zone(name="Plant")
+    for name in ("O10", "O2", "O1"):
+        child = Zone(name=name)
+        zone.add_zone(child)
+        child.add_target(
+            DirectIntegrationTarget(
+                zone_name=name,
+                type="Direct Integration",
+                pt=ProblemTable({ProblemTableLabel.T: []}),
+                pt_real=ProblemTable({ProblemTableLabel.T: []}),
+                cold_pinch=80.0,
+                hot_pinch=120.0,
+                hot_utility_target=100.0,
+                cold_utility_target=50.0,
+                heat_recovery_target=75.0,
+                degree_of_int=0.5,
+            )
+        )
+
+    dashboard.render_streamlit_dashboard(zone, graph_data={})
+
+    label, options = boxes[0]
+    assert label == "Select target"
+    assert [option.split("/")[0] for option in options] == ["O1", "O2", "O10"]
 
 
 def test_segment_trace_vertical_colour_and_zero_length_cases():

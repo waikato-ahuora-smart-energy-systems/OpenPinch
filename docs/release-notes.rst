@@ -463,6 +463,9 @@ Row R7 of the 2026-12-16 review.
   ``use_container_width``, which Streamlit has deprecated (G-PRES-5). The
   ``dashboard`` and ``full`` extras need ``streamlit>=1.51.0``, the first
   release whose charts take ``width``.
+- The dashboard's selector reads "Select target", since it lists targets,
+  and orders them by the numbers in their names, so O2 comes before O10
+  (G-PRES-6).
 
 For contributors
 ~~~~~~~~~~~~~~~~

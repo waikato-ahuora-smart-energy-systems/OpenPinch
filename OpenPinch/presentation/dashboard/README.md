@@ -7,6 +7,7 @@ Renders a solved zone as a Streamlit page: a sidebar of target metrics and utili
 - `render_streamlit_dashboard` (`rendering.py`): renders the dashboard for a `Zone`; takes optional `graph_data`, `page_title`, `value_rounding`, `key` (a namespace for two dashboards on one page whose zones share an address; `PinchProblem.show_dashboard(key=...)` passes it) and `periods` (period id to its solved zone and graph data: a "Select period" box in the sidebar chooses the one shown, in place of the zone and graph data given; `PinchProblem.show_dashboard` passes it after only an all-periods run).
 - `render_table_export` (`exports.py`): renders a path input and button that save a problem-table dataframe as an Excel file.
 - `dashboard.css` (data): stylesheet injected into the page.
+- The sidebar's "Select target" box lists every reportable target beneath the zone, ordered by the numbers in their names (O2 before O10). [rendering.py:_natural_key]
 - Private helpers: `_require_streamlit`, `_require_openpyxl` (`dependencies.py`) guard optional imports; `_DashboardGraphSet` (`state.py`) groups targets' graphs.
 - Subdirectories: none.
 
