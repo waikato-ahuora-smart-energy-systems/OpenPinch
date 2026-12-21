@@ -300,9 +300,7 @@ def test_a_vapour_cycle_on_a_synthetic_refrigerant_warns_and_names_it():
     config = Configuration(
         options={"HPR_REFRIGERANTS": ["R134a", "R717", "R410A.mix", "propane"]}
     )
-    config.update_values(
-        HPR_TYPE=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value
-    )
+    config.update_values(HPR_TYPE=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value)
 
     with pytest.warns(UserWarning, match="not natural") as caught:
         hp_pre._configured_fields(config, T_min=0.0)

@@ -91,6 +91,12 @@ higher than eta times the heating Carnot COP, eta * T_h / (T_h - T_l), by
 1 - eta. Cascade Carnot cycles use the entropic mean temperatures of their
 condenser and evaporator duties as T_h and T_l.
 
+A Carnot target is a model of a real machine at ``HPR_ETA_II_CARNOT`` (0.5
+by default), not a bound on one: a simulated vapour compression cycle can
+beat it, most often at small lifts, where real cycles reach a larger share
+of the Carnot COP. Screen with it, then size the machine on a vapour
+compression target; raise ``HPR_ETA_II_CARNOT`` for a more generous model.
+
 Load, economics and target-specific plots
 -----------------------------------------
 
@@ -508,8 +514,11 @@ operation within those sizes. A running compressor moves at least
 ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25 by
 default); a period with no such operation runs without the machine, on its
 utilities. The machine's capital is charged once, in the year's figures
-(``weighted_output``), and a machine no period can run is no heat pump. Carnot
-cycles still share one design vector across the periods.
+(``weighted_output``), and a machine no period can run is no heat pump. A
+shared Carnot machine is designed and operated the same way, level by level:
+each condenser and evaporator level installed at its peak duty and the work at
+its peak, each period running it within those sizes or idling;
+``design_vector`` holds those installed duties, then the work.
 
 Create a fresh :class:`OpenPinch.PinchProblem` for each technology so their
 committed targets and design vectors cannot contaminate one another. Notebook

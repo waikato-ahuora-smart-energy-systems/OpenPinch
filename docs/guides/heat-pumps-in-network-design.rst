@@ -238,14 +238,16 @@ own rating problem.
 
 On the basic pinch sample (steam at 30 $/MWh, cooling at 10 $/MWh,
 electricity at 100 $/MWh) with the compressor at 200 $/kW, the best heat
-pump network, around 0.4 of the load at multiplier 1.0 where the machine
-draws 44.1 kW (36,614 $/y of electricity), costs 343,219 $/y against
-299,602 $/y for the best design without a heat pump, at multiplier 0.75,
-which is selected. With steam at 200 $/MWh the design without it costs
-930,071 $/y and the full-load heat pump design is selected: at multiplier
-0.75 the machine draws 176.7 kW and the network costs 385,795 $/y. At half
-load (``"load": {"fraction": 0.5}``) the best heat pump network costs
-348,861 $/y, at multiplier 0.75 with the machine drawing 51.5 kW.
+pump network, designed at 0.42 of the load at multiplier 0.75, frees its
+machine down to 0.02 of the load, where it draws 3.8 kW (3,156 $/y of
+electricity), and costs 307,521 $/y against 299,602 $/y for the best design
+without a heat pump, also at multiplier 0.75, which is selected. With steam
+at 200 $/MWh the design without it costs 930,071 $/y and the full-load heat
+pump design is selected: at multiplier 0.75 the freed machine serves 0.68
+of the load, draws 156.1 kW and the network costs 338,186 $/y. At half load
+(``"load": {"fraction": 0.5}``) the best heat pump network costs 352,157
+$/y, at multiplier 0.75, where freeing grows the machine to 0.68 of the
+load, drawing 161.4 kW.
 
 The size of a heat pump is not a variable of the design (unless the
 heat pump is freed, below): each size is its own target and its own
@@ -278,35 +280,35 @@ with one cost, over every multiplier:
      - Its size, multiplier
      - Selected
    * - 10
-     - 222,146
-     - 243,960
-     - 0.42, 0.75
+     - 222,022
+     - none
+     - none
      - no heat pump
    * - 30
      - 299,602
-     - 343,219
-     - 0.4, 1.0
+     - 307,521
+     - 0.42, 0.75
      - no heat pump
    * - 40
      - 336,621
-     - 375,575
+     - 348,648
      - 0.37, 1.5
      - no heat pump
    * - 100
      - 559,165
-     - 384,650
-     - full load, 0.75
+     - 337,888
+     - full load, 1.0
      - full load
    * - 200
      - 930,071
-     - 385,795
+     - 338,186
      - full load, 0.75
      - full load
 
-Each size ranks at each multiplier where its target finds a heat pump
-(at 10 $/MWh none at 0.37 of the load, multiplier 1.5), so ``design.top()``
-shows the best network of every size. Up to 40 $/MWh the part load is the
-best heat pump and none pays; from somewhere between 40 and 100 $/MWh the
+Each size ranks at each multiplier where its target finds a heat pump (at
+10 $/MWh no target finds one: none beats the steam), so ``design.top()``
+shows the best network of every size. At 30 and 40 $/MWh the part load is
+the best heat pump and none pays; from somewhere between 40 and 100 $/MWh the
 full load, which saves the most steam, is the best heat pump and is
 selected. A full-load case whose design finds no network is designed once
 more with the machine at 0.9999 of its size: a level condensing over

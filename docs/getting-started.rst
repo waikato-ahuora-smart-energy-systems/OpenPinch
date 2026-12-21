@@ -86,8 +86,9 @@ Named Scenarios
 
 Method arguments are one-call overrides, except for load-time keys (the
 ``problem`` and ``input_units`` option groups, ``THERMAL_DT_CONT``,
-``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC`` and ``COSTING_UTILITY_PRICE``),
-which a per-call ``options`` argument rejects with ``ValueError``.
+``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC``, ``COSTING_UTILITY_PRICE``,
+``COSTING_UTILITY_EMISSION_FACTOR`` and ``COSTING_CARBON_PRICE``), which a
+per-call ``options`` argument rejects with ``ValueError``.
 ``update_options(...)`` changes the stored fallback for later calls. Configuration supplies engineering values; it
 does not select which core method runs.
 

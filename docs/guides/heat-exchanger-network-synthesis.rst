@@ -13,7 +13,9 @@ brings Pyomo, HiGHS and Ipopt, which pinch design and network evolution need:
 
 The thermal derivative's default solver, Couenne, comes with the ``couenne``
 extra through the IDAES solver download; without it that step runs on
-MindtPy (HiGHS and Ipopt), with a warning:
+MindtPy (HiGHS and Ipopt), with a warning. MindtPy's outer approximation is
+exact only on convex models: on the non-convex thermal derivative it may stop
+at a worse network than Couenne, or find none. Install Couenne with:
 
 .. code-block:: bash
 

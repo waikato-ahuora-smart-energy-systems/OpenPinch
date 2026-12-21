@@ -451,6 +451,22 @@ Documents and the Low list
 
 Row R7 of the 2026-12-16 review.
 
+- The heat pump pages describe a Carnot target as a model of a real machine
+  at ``HPR_ETA_II_CARNOT`` (0.5), which real cycles can beat at small
+  lifts, not as a bound. The worked numbers on those pages and in the
+  network design and retrofit guides are measured again. Heat pump capital
+  is 14.2 times Ommen's purchased cost (4.16, scaled to the Annex 68
+  level), not 4.16. Default-utility capital is in a heat pump's annual cost
+  only with ``COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED``. A shared
+  multi-period Carnot machine is designed and operated, not one shared
+  vector. The refrigerant screen defaults to the natural refrigerants, as
+  the reference now says throughout. A performance map request without a
+  motor efficiency takes the target's. The load-time key lists name
+  ``COSTING_CARBON_PRICE`` and ``COSTING_UTILITY_EMISSION_FACTOR``. The
+  synthesis guide and the support page say that MindtPy, which runs the
+  thermal derivative without Couenne, is exact only on convex models. The
+  notebook README counts 22 notebooks and the CLI guide lists every
+  notebook's extra.
 - A default cold utility added beside cooling water whose cold end reaches
   the process's limit is no longer warned as "cannot cool to the process's
   limit" (G-APP-4): the default is only a backup there, and takes nothing

@@ -20,8 +20,9 @@ default``. A per-call ``options`` argument applies to that call only;
 ``update_options(...)`` changes the stored value for later calls.
 
 The ``problem`` and ``input_units`` groups, ``THERMAL_DT_CONT``,
-``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC`` and ``COSTING_UTILITY_PRICE`` are
-applied when the problem is loaded. Change them with ``update_options(...)``
+``THERMAL_DT_PHASE_CHANGE``, ``THERMAL_HTC``, ``COSTING_UTILITY_PRICE``,
+``COSTING_UTILITY_EMISSION_FACTOR`` and ``COSTING_CARBON_PRICE`` are applied
+when the problem is loaded. Change them with ``update_options(...)``
 or a workspace scenario; a per-call ``options`` argument rejects them with a
 ``ValueError``.
 

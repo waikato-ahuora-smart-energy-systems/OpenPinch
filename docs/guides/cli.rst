@@ -22,8 +22,9 @@ and a Jupyter front end (or open the notebooks in VS Code):
    python -m pip install openpinch
    python -m pip install "openpinch[notebook]" jupyterlab
 
-Notebooks 15 to 17 also need ``openpinch[synthesis]`` and notebook 18 needs
-``openpinch[dashboard]``; see :doc:`../examples/notebook-series`.
+Notebooks 15 to 17, 20 and 22 also need ``openpinch[synthesis]``, notebook 18
+needs ``openpinch[dashboard]`` and notebook 09's optional screen
+``openpinch[tespy]``; see :doc:`../examples/notebook-series`.
 
 Sample Asset
 ------------
