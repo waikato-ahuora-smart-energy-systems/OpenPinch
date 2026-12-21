@@ -1621,6 +1621,143 @@ def test_a_segmented_condenser_takes_the_cycles_profile_at_the_point():
     ]
 
 
+def test_each_segmented_condenser_of_a_cascade_takes_its_levels_profile():
+    # Codex on #825: a cascade's condensers each change shape when a level
+    # moves (its stage's lift sets its desuperheat), so each segmented
+    # condenser takes the cycle's profile at its own level, not a shifted
+    # and scaled copy of its old one.
+    from OpenPinch.application.workflows.heat_pump_design import HeatPumpDesignCase
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignPoint,
+        HeatPumpPerformance,
+        HeatPumpStreamProfile,
+    )
+    from OpenPinch.domain.heat_exchanger_network import NetworkHeatPump
+
+    def degc(value):
+        return {"value": value, "unit": "degC"}
+
+    def segment(supply, target, heat):
+        return {"t_supply": supply, "t_target": target, "heat_flow": heat}
+
+    def part(name, supply, target, heat):
+        return HeatPumpStreamProfile(
+            name=name,
+            supply_temperature=supply,
+            target_temperature=target,
+            heat_flow=heat,
+            heat_transfer_coefficient=1.0,
+            contribution=0.0,
+        )
+
+    mark = {"machine": "HP", "placement": "process"}
+    case = PinchProblem(
+        source={
+            "streams": [
+                {
+                    "zone": "Plant",
+                    "name": name,
+                    "segments": segments,
+                    "heat_pump": mark | {"role": "condenser", "level": level},
+                }
+                for name, level, segments in (
+                    (
+                        "V1",
+                        0,
+                        [segment(230.0, 200.01, 10.0), segment(200.01, 200.0, 90.0)],
+                    ),
+                    (
+                        "V2",
+                        1,
+                        [segment(200.0, 175.01, 8.0), segment(175.01, 175.0, 92.0)],
+                    ),
+                )
+            ]
+            + [
+                {
+                    "zone": "Plant",
+                    "name": "E",
+                    "t_supply": degc(120.0),
+                    "t_target": degc(120.01),
+                    "heat_flow": {"value": 160.0, "unit": "kW"},
+                    "heat_pump": mark | {"role": "evaporator"},
+                },
+                {
+                    "zone": "Plant",
+                    "name": "C",
+                    "t_supply": degc(160.0),
+                    "t_target": degc(220.0),
+                    "heat_flow": {"value": 150.0, "unit": "kW"},
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": degc(260.0)}
+                | {"t_target": degc(259.0), "heat_flow": None},
+                {"name": "CU", "type": "Cold", "t_supply": degc(20.0)}
+                | {"t_target": degc(25.0), "heat_flow": None},
+            ],
+        },
+        project_name="cascade",
+    )
+    run = HeatPumpDesignCase(
+        multiplier=1.0,
+        target=None,
+        case=case,
+        record=NetworkHeatPump(
+            machine="HP",
+            cycle="Cascade vapour compression cycles",
+            condenser_duty=200.0,
+            evaporator_duty=160.0,
+            work=40.0,
+            cop=5.0,
+            electricity_cost=1000.0,
+            capital_cost=2000.0,
+            annual_capital_cost=200.0,
+        ),
+    )
+
+    def point(upper, lower):
+        return HeatPumpDesignPoint(
+            cycle="Cascade vapour compression cycles",
+            condensers=(
+                HeatPumpDesignLevel(temperature=upper, duty=100.0),
+                HeatPumpDesignLevel(temperature=lower, duty=100.0),
+            ),
+            evaporators=(HeatPumpDesignLevel(temperature=120.0, duty=160.0),),
+        )
+
+    upper = (part("V1", 245.0, 205.01, 14.0), part("V1", 205.01, 205.0, 86.0))
+    lower = (part("V2", 199.0, 172.01, 6.0), part("V2", 172.01, 172.0, 94.0))
+    performance = HeatPumpPerformance(
+        work=40.0,
+        condensers=point(205.0, 172.0).condensers,
+        evaporators=(HeatPumpDesignLevel(temperature=120.0, duty=160.0),),
+        condenser_streams=(
+            part("V1", 245.0, 205.0, 100.0).model_copy(update={"segments": upper}),
+            part("V2", 199.0, 172.0, 100.0).model_copy(update={"segments": lower}),
+        ),
+        evaporator_streams=(),
+    )
+
+    moved = run_at_point(run, point(200.0, 175.0), point(205.0, 172.0), performance)
+
+    streams = {
+        record["name"]: [
+            tuple(
+                pytest.approx(_quantity(s[key]))
+                for key in ("t_supply", "t_target", "heat_flow")
+            )
+            for s in record["segments"]
+        ]
+        for record in moved.case.to_problem_json()["streams"]
+        if record["name"] in ("V1", "V2")
+    }
+    assert streams == {
+        "V1": [(245.0, 205.01, 14.0), (205.01, 205.0, 86.0)],
+        "V2": [(199.0, 172.01, 6.0), (172.01, 172.0, 94.0)],
+    }
+
+
 def _solvers_available() -> bool:
     """HiGHS for the heuristic pinch design, Ipopt for evolution."""
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend
