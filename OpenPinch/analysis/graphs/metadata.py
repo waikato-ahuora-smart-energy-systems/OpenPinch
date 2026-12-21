@@ -88,6 +88,16 @@ GRAPH_SERIES_META: dict[str, _GraphSeriesMeta] = {
         description="Heat Pump Evaporator",
         composite_title="Heat Pump Evaporator",
     ),
+    ProblemTableLabel.H_HOT_RFRG.value: _GraphSeriesMeta(
+        label="Refrigeration Condenser",
+        description="Refrigeration Condenser",
+        composite_title="Refrigeration Condenser",
+    ),
+    ProblemTableLabel.H_COLD_RFRG.value: _GraphSeriesMeta(
+        label="Refrigeration Evaporator",
+        description="Refrigeration Evaporator",
+        composite_title="Refrigeration Evaporator",
+    ),
     ProblemTableLabel.H_NET_ORC.value: _GraphSeriesMeta(
         label="GCC with ORC",
         description="Grand Composite Curve with the ORC evaporators",

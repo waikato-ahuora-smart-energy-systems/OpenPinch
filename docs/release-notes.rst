@@ -456,6 +456,9 @@ Row R7 of the 2026-12-16 review.
   ``zone_name="Site [peak]"``, or the period alone as ``zone_name="peak"``;
   both raised ``KeyError`` (G-PRES-2). The gallery's labels and file names
   name each period, where three periods' curves had one label.
+- The refrigeration net load profiles name their series Refrigeration
+  Condenser and Refrigeration Evaporator, where they were titled Hot Utility
+  and Cold Utility and read as the plant's utility demand (G-PRES-3).
 
 For contributors
 ~~~~~~~~~~~~~~~~
