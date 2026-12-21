@@ -22,6 +22,7 @@ from .design_point import evaluate_design_point
 
 __all__ = [
     "DEFAULT_TEMPERATURE_RANGE",
+    "VAPOUR_COMPRESSION_CASCADE_RANGE_SHARE",
     "LocalLevelsModel",
     "local_levels_model",
 ]
@@ -31,6 +32,17 @@ DEFAULT_TEMPERATURE_RANGE = 10.0
 ``basic_pinch``, water 1x1 at 227 degC condensing and 116 degC evaporating:
 the model is off the cycle's work per unit heat by at most 0.27 % over
 +-10 K, 0.06 % over +-5 K and 0.02 % over +-2.5 K."""
+
+VAPOUR_COMPRESSION_CASCADE_RANGE_SHARE = 0.5
+"""The share of the temperature range a vapour compression cascade of more
+than one stage moves a pass (R11 step 3). Measured 2026-12-22, each level
+moved alone: over +-10 K the model is off the cycle's work by up to 1.6 %
+on a water over n-butane 2x1 (150/110 over 60 degC, its link level moving
+butane near its critical point) and 1.4 % on the air-source case's water
+over ammonia 3x2 target; over +-5 K by at most 0.6 %. Same-fluid water
+cascades (``basic_pinch``'s 2x1 and 3x2 targets) stay under 0.6 % at 10 K
+and 0.1 % at 5 K. Each condenser level's duty alone is exact: the cycle is
+linear in its duties."""
 
 FINITE_DIFFERENCE_STEP = 0.5
 """The temperature step of the central differences (K)."""

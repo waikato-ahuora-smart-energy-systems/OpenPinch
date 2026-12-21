@@ -30,7 +30,10 @@ from ...analysis.heat_pumps.design_point import (
     evaluate_design_point,
     period_points,
 )
-from ...analysis.heat_pumps.local_model import LocalLevelsModel
+from ...analysis.heat_pumps.local_model import (
+    VAPOUR_COMPRESSION_CASCADE_RANGE_SHARE,
+    LocalLevelsModel,
+)
 from ...analysis.heat_pumps.outer_loop import (
     FixedSolve,
     OuterLoopOutcome,
@@ -134,6 +137,16 @@ def _air_role(point) -> str:
     """The role of the machine's air: the source a heat pump's evaporators
     draw on, or the sink a refrigerator's condensers reject to."""
     return "ambient_sink" if point.duty == "refrigeration" else "ambient_source"
+
+
+def _cascade(start) -> bool:
+    """Whether the machine at ``start`` (a point, or one per period) is a
+    vapour compression cascade of more than one stage."""
+    point = start[0] if isinstance(start, tuple) else start
+    return (
+        point.cycle == HeatPumpAndRefrigerationCycle.CascadeVapourComp.value
+        and len(point.condensers) + len(point.evaporators) > 2
+    )
 
 
 def _takes_levels(point) -> bool:
@@ -341,10 +354,6 @@ def _moved(
         cost_tolerance=float(hens.heat_pump_cost_tolerance),
     )
     placements = ("process", "utility") if site else ("process",)
-    if site:
-        # A site machine's levels stay at the site's levels: their duties
-        # alone are free (user 2026-12-17).
-        settings = replace(settings, temperature_range=0.0)
     # A machine shared over periods starts at its target's point in each
     # (plan row 6.8, per-period temperatures).
     start = (
@@ -352,6 +361,18 @@ def _moved(
         if len(run.case.period_ids) > 1
         else design_point(run.target)
     )
+    if _cascade(start):
+        # A vapour compression cascade's levels model holds over half the
+        # range (R11 step 3, ``VAPOUR_COMPRESSION_CASCADE_RANGE_SHARE``).
+        settings = replace(
+            settings,
+            temperature_range=settings.temperature_range
+            * VAPOUR_COMPRESSION_CASCADE_RANGE_SHARE,
+        )
+    if site:
+        # A site machine's levels stay at the site's levels: their duties
+        # alone are free (user 2026-12-17).
+        settings = replace(settings, temperature_range=0.0)
 
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = run_at_point(run, start, point, performance)

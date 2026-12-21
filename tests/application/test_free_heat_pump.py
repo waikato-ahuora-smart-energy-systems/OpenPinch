@@ -278,6 +278,55 @@ def test_the_loop_moves_on_within_the_cost_tolerance_the_case_sets(monkeypatch):
     assert seen == [0.03]
 
 
+def test_a_vapour_compression_cascade_moves_half_the_temperature_range(monkeypatch):
+    # R11 step 3: a cascade's levels model is off its cycle by up to 1.6 %
+    # with one level moved 10 K (a link between two fluids, one near its
+    # critical point), and by at most 0.6 % at 5 K: a vapour compression
+    # cascade moves half HENS_HEAT_PUMP_TEMPERATURE_RANGE a pass.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    one = _vc_point(200.0, 120.0)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "design_point",
+        lambda target: one.model_copy(
+            update={
+                "cycle": HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                "condensers": one.condensers * 2,
+            }
+        ),
+    )
+    seen = []
+
+    def loop(*args, settings, **kwargs):
+        seen.append(settings.temperature_range)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        _half_load_run(),
+        SimpleNamespace(result=None),
+        arguments={
+            "options": {
+                "HENS_HEAT_PUMP_FREE": True,
+                "HENS_HEAT_PUMP_TEMPERATURE_RANGE": 8.0,
+            }
+        },
+    )
+
+    assert seen == [4.0]
+
+
 def test_a_dropped_machine_says_so_in_its_record(monkeypatch):
     # Plan row 6.9: a machine the loop drops (shrunk under 5 % of its
     # starting size) records that it was dropped.
