@@ -407,6 +407,18 @@ Total Site, utilities and placement
   attribute 'hpr_work'``. A site design with ``heat_pump=`` on the
   multiperiod zonal site, which imports no heat in any period, now warns
   that no heat pump network was made and returns the networks without one.
+- The free heat pump checks each pass on a site's utility machine by
+  re-solving the moved site network's duties, priced by the site balance,
+  and evolves the site once, from the point it keeps (row R10 of the
+  2026-12-16 review, user 2026-12-18). It evolved the site at every pass.
+  On the recovering two-level site with a Carnot machine at half load
+  (depth 1, compressor 200 $/kW) the free design takes 23.6 and 23.2 s
+  against 19.1 and 17.0 s fixed (1.2x and 1.4x), where it took 65.9 and
+  32.1 s against 34.0 and 19.0 (1.9x and 1.7x, 2.7x when measured in row
+  12.13): its four checks take 1.2 s where they took 13.9 to 30.5 s, and
+  the one evolution 3.8 s. It keeps the same five passes and the same best
+  network, 318,043 $/y with the machine grown to 800 kW. At full load it
+  moves in one pass and checks nothing, as before.
 - ``levels="placed"`` in a site design takes stream temperatures given as
   plain numbers, as the first-solve guide writes them, where the level moves
   after the sweep raised ``TypeError``.

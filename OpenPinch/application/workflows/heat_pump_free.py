@@ -17,6 +17,7 @@ from functools import cmp_to_key
 from ...analysis.heat_exchanger_networks.errors import WorkflowContractError
 from ...analysis.heat_exchanger_networks.models.free_heat_pump import (
     free_heat_pump_point,
+    site_duty_network,
 )
 from ...analysis.heat_exchanger_networks.results.selection import ranked_networks
 from ...analysis.heat_exchanger_networks.solver.arrays import (
@@ -520,23 +521,36 @@ def _moved(
         moved = run_at_point(run, start, point, performance)
         at = moved.case.design
         if site:
-            # The site task at the point (user 2026-12-17): evolved from the
-            # network's seed, each process's levels re-targeted there, and
-            # priced by the site balance.
-            from .site_level_moves import move_seed
-
+            # The site network's duties re-solved at the point, each
+            # process's levels re-targeted there, priced by the site balance
+            # (user 2026-12-18, "Yes, evolve once"): the site is evolved
+            # once, from the point kept, after the loop.
             try:
-                fixed = at.network_evolution(
-                    [move_seed(moved.case, check)],
-                    options=arguments.get("options"),
-                    width=arguments.get("width"),
-                    depth=arguments.get("depth"),
-                )
+                with temporary_zone_configuration(
+                    moved.case._require_prepared_root_zone(), configuration
+                ):
+                    network = site_duty_network(
+                        moved.case,
+                        check,
+                        dt_cont_multiplier=run.multiplier,
+                        site_processes=_site_processes(
+                            moved.case,
+                            run.multiplier,
+                            tuple(
+                                key
+                                for key, machine in heat_pump_stream_machines(
+                                    moved.case, placements
+                                ).items()
+                                if machine == moved.record.machine
+                            ),
+                        ),
+                    )
             except (WorkflowContractError, ValueError):
                 return None
-            network = ranked_networks(fixed.result)[0].network
+            if network is None:
+                return None
             return FixedSolve(
-                network=(moved, fixed),
+                network=(moved, network),
                 cost=site_cost(network) + moved.record.annual_cost,
             )
         try:
@@ -564,6 +578,15 @@ def _moved(
     )
     if outcome.network is None:
         return None
+    if site and outcome.network is not incumbent.network:
+        # The site task once, at the point kept (user 2026-12-18): evolved
+        # from the network's seed, each process's levels re-targeted there.
+        outcome = _evolved_once(outcome, check, arguments)
+        # It starts from the network's seed, not from the duty re-solve
+        # that kept the point, so it may cost more than the start: then
+        # the start is kept (Codex review of #823).
+        if outcome is None or outcome.cost >= incumbent.cost:
+            return None
     kept_run, kept_view = outcome.network
     # The machine kept records where the loop moved it from and to.
     free = FreeHeatPumpRecord(
@@ -577,6 +600,32 @@ def _moved(
         kept_run, record=kept_run.record.model_copy(update={"free": free})
     )
     return kept_run, kept_view, outcome
+
+
+def _evolved_once(outcome: OuterLoopOutcome, check, arguments):
+    """``outcome`` with the site task at its point in place of the duty
+    re-solve that kept it: the site evolved from ``check``'s seed with each
+    process's levels re-targeted there (``move_seed``), at the design's
+    width and depth, and its site cost with the machine's; ``None`` when
+    that task fails."""
+    from .site_level_moves import move_seed
+
+    moved, _network = outcome.network
+    try:
+        fixed = moved.case.design.network_evolution(
+            [move_seed(moved.case, check)],
+            options=arguments.get("options"),
+            width=arguments.get("width"),
+            depth=arguments.get("depth"),
+        )
+    except (WorkflowContractError, ValueError):
+        return None
+    network = ranked_networks(fixed.result)[0].network
+    return replace(
+        outcome,
+        network=(moved, fixed),
+        cost=site_cost(network) + moved.record.annual_cost,
+    )
 
 
 def run_at_point(
