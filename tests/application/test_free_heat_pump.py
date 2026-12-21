@@ -243,6 +243,41 @@ def test_a_freed_machine_records_where_the_loop_started_and_ended(monkeypatch):
     )
 
 
+def test_the_loop_moves_on_within_the_cost_tolerance_the_case_sets(monkeypatch):
+    # User 2026-12-21: the loop's cost tolerance is a key, so a case
+    # whose check scatters more or less than crude's can set its own.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    seen = []
+
+    def loop(*args, settings, **kwargs):
+        seen.append(settings.cost_tolerance)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        _half_load_run(),
+        SimpleNamespace(result=None),
+        arguments={
+            "options": {
+                "HENS_HEAT_PUMP_FREE": True,
+                "HENS_HEAT_PUMP_COST_TOLERANCE": 0.03,
+            }
+        },
+    )
+
+    assert seen == [0.03]
+
+
 def test_a_dropped_machine_says_so_in_its_record(monkeypatch):
     # Plan row 6.9: a machine the loop drops (shrunk under 5 % of its
     # starting size) records that it was dropped.

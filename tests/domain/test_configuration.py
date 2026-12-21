@@ -355,3 +355,10 @@ def test_the_free_heat_pump_is_on_with_the_measured_passes():
         hens.heat_pump_tolerance_temperature,
         hens.heat_pump_tolerance_size,
     ) == (True, 10.0, 0.25, 15, 0.1, 0.001)
+
+
+def test_the_free_heat_pump_moves_on_within_a_percent_of_its_best():
+    # W12b (user 2026-12-21, exposed as a key): a pass dearer than the
+    # best by less than 1 %, the scatter of the check on the crude preheat
+    # train, moves the point on at the same range.
+    assert Configuration().hens.heat_pump_cost_tolerance == 0.01
