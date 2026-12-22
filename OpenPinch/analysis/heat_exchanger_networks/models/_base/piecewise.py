@@ -215,12 +215,17 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                 and model.z_i_active_period[n][i] <= 0
             ):
                 continue
-            profile = profile_from_solver_arrays(
-                model.solver_arrays,
-                side="hot",
-                parent_index=i,
-                period_index=n,
-            ).clipped(model.T_h_in_period[n][i], model.T_h_out_period[n][i])
+            # A free tail's runs on past its target (R12).
+            profile = (
+                _free.stream_profile(model, "hot", n, i)
+                if _free.tail(model, "hot", i) is not None
+                else profile_from_solver_arrays(
+                    model.solver_arrays,
+                    side="hot",
+                    parent_index=i,
+                    period_index=n,
+                ).clipped(model.T_h_in_period[n][i], model.T_h_out_period[n][i])
+            )
             for k in range(model.K):
                 initial_q = profile.total_duty * k / max(model.S, 1)
                 coordinate = (
@@ -228,7 +233,13 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                     if k == 0
                     else model.m.Var(
                         value=initial_q,
-                        lb=0.0,
+                        # A free tail's outlet is no warmer than its
+                        # condensing end: it gives up its latent heat.
+                        lb=(
+                            _free.tail_least_heat(profile)
+                            if k == model.S and _free.tail(model, "hot", i) is not None
+                            else 0.0
+                        ),
                         ub=profile.total_duty,
                     )
                 )
@@ -586,7 +597,11 @@ def _set_piecewise_match_outlet_equations(model) -> None:
     for n in range(model.N_periods):
         for i in range(model.I):
             hot_profile = (
-                profile_from_solver_arrays(
+                # A free tail's runs on past its target (R12).
+                _free.stream_profile(model, "hot", n, i)
+                if _hot_parent_segmented(model, i)
+                and _free.tail(model, "hot", i) is not None
+                else profile_from_solver_arrays(
                     model.solver_arrays,
                     side="hot",
                     parent_index=i,

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from .._base import piecewise as _piecewise
 
 
@@ -18,10 +20,20 @@ from .._base import piecewise as _piecewise
 class FreeStream:
     """The box a free stream moves in: its temperatures within ``shift`` K
     of the given ones, its duty within ``scale`` (lower, upper) times the
-    given one."""
+    given one.
+
+    ``tail``, for a vapour compression condenser's segmented stream (R12):
+    ``(heat capacity flowrate, evaporating temperature)``, its subcooled
+    liquid's flowrate (kW/K at the given scale) and its circuit's
+    evaporating temperature in the stream's given frame (K). Its outlet is
+    then free along its profile, past the given outlet at that flowrate,
+    from the end of its condensing segment down to no lower than that
+    evaporating temperature plus the least approach of a match it may make;
+    its duty follows its outlet."""
 
     shift: float = 0.0
     scale: tuple[float, float] = (1.0, 1.0)
+    tail: tuple[float, float] | None = None
 
 
 def index_boxes(owner) -> None:
@@ -40,7 +52,7 @@ def index_boxes(owner) -> None:
     moving = {
         key: box
         for key, box in owner.free_streams.items()
-        if box.shift != 0.0 or box.scale != (1.0, 1.0)
+        if box.shift != 0.0 or box.scale != (1.0, 1.0) or box.tail is not None
     }
     owner.free_hot = {
         maps["hot_process_streams"][key]: box
@@ -198,6 +210,13 @@ def profile(owner, side: str, n: int, index: int):
     )
     if _box(owner, side, index) is None:
         return given
+    if tail(owner, side, index) is not None:
+        # Its tail runs to the solved outlet, in its given frame.
+        supply, _target = _ends(owner, side, n, index)
+        outlet = float(owner.T_h_by_period[n][index][owner.S].value) - solved_shift(
+            owner, side, n, index
+        )
+        given = stream_profile(owner, side, n, index).clipped(supply, outlet)
     return moved_profile(
         given,
         solved_shift(owner, side, n, index),
@@ -240,10 +259,15 @@ def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ..
     if box is None:
         return (values,)
     supply, target, cp, duty = values
+    # A free tail's outlet reaches its floor, its duty its tail heat more.
+    ends = [(target, duty)]
+    if box.tail is not None and side == "hot":
+        ends.append((tail_floor(owner, n, index), duty + tail_heat(owner, n, index)))
     return tuple(
-        (supply + shift, target + shift, cp * scale, duty * scale)
+        (supply + shift, end + shift, cp * scale, end_duty * scale)
         for shift in (-box.shift, box.shift)
         for scale in box.scale
+        for end, end_duty in ends
     )
 
 
@@ -276,7 +300,11 @@ def create_scale_variables(owner) -> None:
 
 
 def duty(owner, side: str, n: int, index: int):
-    """A stream's duty in period ``n``: a free stream's times its scale."""
+    """A stream's duty in period ``n``: a free stream's times its scale; a
+    free tail's, the heat its profile gives up to its outlet."""
+    if tail(owner, side, index) is not None:
+        coordinates = owner.Q_coordinate_h_by_period[n][index]
+        return _scaled(owner, side, n, index, coordinates[owner.S])
     given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
     return _scaled(owner, side, n, index, given)
 
@@ -286,7 +314,11 @@ def largest_duty(owner, side: str, n: int, index: int) -> float:
     when it is fixed, so a bound on it is today's."""
     given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
     box = _box(owner, side, index)
-    return given if box is None else given * box.scale[1]
+    if box is None:
+        return given
+    if box.tail is not None:
+        given = given + tail_heat(owner, n, index)
+    return given * box.scale[1]
 
 
 def cp(owner, side: str, n: int, index: int):
@@ -354,6 +386,9 @@ def _temperatures(owner, side: str, n: int, index: int) -> tuple[float, ...]:
     supply, target = _ends(owner, side, n, index)
     box = _box(owner, side, index)
     shift = 0.0 if box is None else box.shift
+    if tail(owner, side, index) is not None:
+        # A free tail's outlet reaches its floor.
+        target = min(target, tail_floor(owner, n, index))
     return (supply - shift, supply + shift, target - shift, target + shift)
 
 
@@ -371,6 +406,91 @@ def inlet(owner, side: str, n: int, index: int):
     if box is None or box.shift == 0.0:
         return owner.m.Param(value=supply)
     return owner.m.Var(value=supply, lb=supply - box.shift, ub=supply + box.shift)
+
+
+CONDENSING_SPAN = 0.05
+"""The widest a condensing segment spans (K); a cycle writes 0.01 K."""
+
+
+def tail(owner, side: str, index: int) -> tuple[float, float] | None:
+    """A condenser's free tail, ``(heat capacity flowrate, evaporating
+    temperature)``, or None (``FreeStream.tail``)."""
+    box = _box(owner, side, index)
+    return None if box is None or side != "hot" else box.tail
+
+
+def tail_floor(owner, n: int, index: int) -> float:
+    """The lowest a free tail's outlet may reach in period ``n``, in its
+    stream's given frame: its circuit's evaporating temperature plus the
+    least approach of a match its stream may make (user 2026-12-23)."""
+    from .._base import approach as _approach
+
+    _capacity, evaporating = tail(owner, "hot", index)
+    feasible = getattr(owner, "z_feasible", None)
+    approaches = [
+        _approach._recovery_approach_temperature(owner, index, j, n)
+        for j in range(owner.J)
+        if feasible is None or any(feasible[index][j])
+    ]
+    return evaporating + (min(approaches) if approaches else 0.0)
+
+
+def tail_heat(owner, n: int, index: int) -> float:
+    """The most heat a free tail adds past its stream's given outlet, at
+    the given scale: its flowrate down to its floor (0 without a tail)."""
+    box_tail = tail(owner, "hot", index)
+    if box_tail is None:
+        return 0.0
+    _supply, target = _ends(owner, "hot", n, index)
+    return box_tail[0] * max(target - tail_floor(owner, n, index), 0.0)
+
+
+def stream_profile(owner, side: str, n: int, index: int):
+    """A process stream's given profile in period ``n``, between its supply
+    and target; a free tail's runs on past its target at the tail's
+    flowrate to the tail's floor."""
+    from ...solver.piecewise import PiecewiseThermalProfile, profile_from_solver_arrays
+
+    given = profile_from_solver_arrays(
+        owner.solver_arrays, side=side, parent_index=index, period_index=n
+    ).clipped(*_ends(owner, side, n, index))
+    if tail_heat(owner, n, index) <= 0.0:
+        return given
+    capacity, _evaporating = tail(owner, side, index)
+    outlet = float(given.temperatures_out[-1])
+    floor = tail_floor(owner, n, index)
+
+    def extended(values, last):
+        return np.append(np.asarray(values, dtype=float), last)
+
+    return PiecewiseThermalProfile(
+        identities=(*given.identities, f"{given.identities[-1]}.tail"),
+        temperatures_in=extended(given.temperatures_in, outlet),
+        temperatures_out=extended(given.temperatures_out, floor),
+        duties=extended(given.duties, capacity * (outlet - floor)),
+        heat_capacity_flowrates=extended(given.heat_capacity_flowrates, capacity),
+        heat_transfer_coefficients=extended(
+            given.heat_transfer_coefficients, given.heat_transfer_coefficients[-1]
+        ),
+        prices=extended(given.prices, given.prices[-1]),
+        temperature_contributions=extended(
+            given.temperature_contributions, given.temperature_contributions[-1]
+        ),
+    )
+
+
+def tail_least_heat(profile) -> float:
+    """The heat a condenser's profile has given up at the end of its
+    condensing segment (its last one spanning no more than
+    ``CONDENSING_SPAN``): its outlet at no subcooling. Its whole heat when
+    it has none."""
+    spans = np.abs(
+        np.asarray(profile.temperatures_in) - np.asarray(profile.temperatures_out)
+    )
+    condensing = [place for place, span in enumerate(spans) if span <= CONDENSING_SPAN]
+    if not condensing:
+        return profile.total_duty
+    return float(profile.cumulative_duties[condensing[-1] + 1])
 
 
 def _box(owner, side: str, index: int) -> FreeStream | None:
