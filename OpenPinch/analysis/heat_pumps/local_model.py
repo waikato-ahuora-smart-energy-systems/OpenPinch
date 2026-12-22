@@ -147,6 +147,21 @@ class LocalLevelsModel(BaseModel):
                 if self.subcooling
                 else {}
             ),
+            **(
+                {
+                    "superheat": pick(self.superheat, evaporators),
+                    "d_superheat": pick(self.d_superheat, evaporators),
+                    "superheated_capacity": pick(
+                        self.superheated_capacity, evaporators
+                    ),
+                    "draw_d_superheat": tuple(
+                        pick(row, evaporators)
+                        for row in pick(self.draw_d_superheat, evaporators)
+                    ),
+                }
+                if self.superheat
+                else {}
+            ),
         )
 
     def _moved(self, slopes_c, slopes_e, condensing, evaporating) -> float:

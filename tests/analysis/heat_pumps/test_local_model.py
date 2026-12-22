@@ -348,6 +348,59 @@ def test_the_levels_model_gives_each_evaporator_levels_superheated_capacity():
     assert model.superheated_capacity == pytest.approx((0.006,), rel=1e-9)
 
 
+def test_a_model_of_some_levels_keeps_their_superheat():
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpPerformance,
+    )
+
+    point = _subcooled_one_by_one().model_copy(
+        update={
+            "evaporators": (
+                HeatPumpDesignLevel(temperature=100.0, duty=50.0),
+                HeatPumpDesignLevel(temperature=80.0, duty=50.0),
+            ),
+            "state": {
+                "refrigerants": ["WATER", "WATER"],
+                "subcooling": [10.0],
+                "ihx_gas_rise": [0.0, 0.0],
+                "superheat": [2.0, 4.0],
+            },
+        }
+    )
+
+    def evaluator(one):
+        # Each evaporator level's superheat costs work on its share.
+        heat = sum(level.duty for level in one.condensers)
+        work = heat * (
+            0.25
+            + 0.0005 * float(one.state["superheat"][0])
+            + 0.0008 * float(one.state["superheat"][1])
+        )
+        return HeatPumpPerformance(
+            work=work,
+            condensers=one.condensers,
+            evaporators=tuple(
+                HeatPumpDesignLevel(
+                    temperature=level.temperature, duty=0.5 * (heat - work)
+                )
+                for level in one.evaporators
+            ),
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    model = local_levels_model(point, evaluator)
+
+    some = model.levels((0,), (1,))
+
+    assert some.work((150.0,), (80.0,), (100.0,), superheat=(7.0,)) == pytest.approx(
+        model.work((150.0,), (100.0, 80.0), (100.0,), superheat=(2.0, 7.0)),
+        rel=1e-12,
+    )
+
+
 def test_a_model_of_some_levels_keeps_their_subcooling():
     # A level with no duty has no stream: the network's model of the levels
     # it has carries those levels' subcooling.
