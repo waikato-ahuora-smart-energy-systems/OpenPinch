@@ -1456,6 +1456,41 @@ def test_a_refrigerators_moved_point_holds_its_evaporators_solved_duties():
     assert moved.evaporators[0].temperature == pytest.approx(119.1)
 
 
+def test_a_moved_point_holds_each_condensers_solved_subcooling():
+    # R12: a condenser whose tail was free comes back (shift, scale,
+    # subcooling): its level carries the scaled duty, tail and all, and is
+    # subcooled that much more; a level without one keeps its subcooling.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows.heat_pump_free import _solved_point
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=240.0),),
+        state={"subcooling": [0.0, 12.0], "superheat": [0.0]},
+    )
+    performance = SimpleNamespace(
+        condensers=point.condensers, evaporators=point.evaporators
+    )
+
+    moved = _solved_point(
+        point,
+        performance,
+        [(1.0, 1.0), (-2.0, 1.1, 6.5)],
+        [(0.5, 1.0)],
+        None,
+    )
+
+    assert moved.condensers[1].duty == pytest.approx(220.0)
+    assert moved.state["subcooling"] == pytest.approx([0.0, 18.5])
+    assert moved.state["superheat"] == [0.0]
+
+
 def test_the_air_a_refrigerator_rejects_to_is_free_up_to_all_its_condensers_heat(
     monkeypatch,
 ):

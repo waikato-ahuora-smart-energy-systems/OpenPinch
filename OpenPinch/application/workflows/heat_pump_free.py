@@ -1012,13 +1012,24 @@ def _solved_point(point, performance, condensers, evaporators, air):
     its condensers and evaporators, and its air's (``None`` for a machine
     on no air). Tied sides give every level its side's move (W12 row 12.4);
     with each level free, each its own (row 12.8). The scales apply to the
-    case at ``point``, whose streams carry ``performance``'s duties."""
+    case at ``point``, whose streams carry ``performance``'s duties. A
+    condenser whose tail was free (R12) moves ``(shift, scale,
+    subcooling)``: its level is subcooled that much more."""
     delivered = tuple(
-        level.duty * scale
-        for level, (_shift, scale) in zip(
-            performance.condensers, condensers, strict=True
-        )
+        level.duty * move[1]
+        for level, move in zip(performance.condensers, condensers, strict=True)
     )
+    update = {}
+    if any(len(move) > 2 for move in condensers):
+        update["state"] = {
+            **point.state,
+            "subcooling": [
+                max(float(at_point) + (move[2] if len(move) > 2 else 0.0), 0.0)
+                for at_point, move in zip(
+                    point.state["subcooling"], condensers, strict=True
+                )
+            ],
+        }
     duty = sum(delivered)
     # The evaporators may draw up to the condensers' duty, in the split
     # the network solved them to: the cycle sets what they draw. One
@@ -1036,10 +1047,11 @@ def _solved_point(point, performance, condensers, evaporators, air):
         duty = drawn
     return point.model_copy(
         update={
+            **update,
             "air_duty": point.air_duty * air[1] if air is not None else point.air_duty,
             "condensers": tuple(
-                HeatPumpDesignLevel(temperature=level.temperature + shift, duty=one)
-                for level, (shift, _scale), one in zip(
+                HeatPumpDesignLevel(temperature=level.temperature + move[0], duty=one)
+                for level, move, one in zip(
                     point.condensers, condensers, delivered, strict=True
                 )
             ),
