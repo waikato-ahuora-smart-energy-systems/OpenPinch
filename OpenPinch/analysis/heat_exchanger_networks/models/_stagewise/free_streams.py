@@ -30,11 +30,19 @@ class FreeStream:
     profile, past the given outlet at that flowrate, from the end of its
     condensing segment down to no lower than that evaporating temperature
     plus the least approach of a match it may make; its duty follows its
-    outlet."""
+    outlet. An evaporator's (R12 step 4) mirrors it: its superheated
+    vapour's flowrate and how far its given outlet sits below its circuit's
+    condensing temperature, its outlet free up to that temperature less the
+    least approach.
+
+    ``least``: the least offset a free tail keeps past its phase change (K),
+    an evaporator's fluid's least superheat: its outlet goes no nearer its
+    evaporating segment's end than that."""
 
     shift: float = 0.0
     scale: tuple[float, float] = (1.0, 1.0)
     tail: tuple[float, float] | None = None
+    least: float = 0.0
 
 
 def index_boxes(owner) -> None:
@@ -548,18 +556,26 @@ def stream_profile(owner, side: str, n: int, index: int):
     )
 
 
-def tail_least_heat(profile) -> float:
-    """The heat a condenser's profile has given up at the end of its
-    condensing segment (its last one spanning no more than
-    ``CONDENSING_SPAN``): its outlet at no subcooling. Its whole heat when
+def tail_least_heat(profile, least: float = 0.0) -> float:
+    """The heat a condenser's profile has given up, or an evaporator's
+    taken, at the end of its condensing or evaporating segment (its last
+    one spanning no more than ``CONDENSING_SPAN``): its outlet at no
+    subcooling or superheat, or ``least`` K on past it along the profile
+    (a fluid's least superheat, ``FreeStream.least``). Its whole heat when
     it has none."""
-    spans = np.abs(
-        np.asarray(profile.temperatures_in) - np.asarray(profile.temperatures_out)
-    )
+    temperatures_in = np.asarray(profile.temperatures_in)
+    temperatures_out = np.asarray(profile.temperatures_out)
+    spans = np.abs(temperatures_in - temperatures_out)
     condensing = [place for place, span in enumerate(spans) if span <= CONDENSING_SPAN]
     if not condensing:
         return profile.total_duty
-    return float(profile.cumulative_duties[condensing[-1] + 1])
+    if least <= 0.0:
+        return float(profile.cumulative_duties[condensing[-1] + 1])
+    onward = np.sign(temperatures_out[-1] - temperatures_in[0])
+    end = float(temperatures_out[condensing[-1]]) + onward * least
+    farthest = float(temperatures_out[-1])
+    end = min(end, farthest) if onward > 0 else max(end, farthest)
+    return float(profile.heat_at_temperature(end))
 
 
 def _box(owner, side: str, index: int) -> FreeStream | None:

@@ -145,6 +145,62 @@ def test_a_hot_stream_above_the_evaporator_pulls_its_outlet_up():
     assert cooled == pytest.approx(160.0 - (110.0 + 27.99), abs=1e-2)
 
 
+def test_the_machines_work_follows_its_tails_superheat():
+    # 5 K more superheat at E's outlet: the levels model's work at its
+    # superheat 5 K more. H stands in for the condenser: only the work's
+    # expression is read.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.heat_pump_block import (
+        HeatPumpBlock,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+
+    levels = LocalLevelsModel(
+        condensing_temperatures=(130.0,),
+        evaporating_temperatures=(80.0,),
+        work_per_heat=(0.25,),
+        d_condensing=(0.0,),
+        d_evaporating=(0.0,),
+        draw_per_heat=((0.75,),),
+        draw_d_condensing=((0.0,),),
+        draw_d_evaporating=((0.0,),),
+        superheat=(10.0,),
+        d_superheat=(0.003,),
+        superheated_capacity=(1.0 / 110.0,),
+        draw_d_superheat=((-0.001,),),
+    )
+    block = HeatPumpBlock(
+        condenser="Plant.H",
+        evaporator="Plant.E",
+        model=levels,
+        electricity_price=100.0,
+        capital_price=0.0,
+    )
+    model = _model({"Plant.E": FreeStream(tail=TAIL)}, heat_pumps=[block])
+    e = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.E"]
+    model.T_c_by_period[0][e][0].value = model.T_c_out_period[0][e] + 5.0
+    model.Q_coordinate_c_by_period[0][e][0].value = 110.0 + 5.0
+
+    work = pyo.value(heat_pump_block.work(model, block, 0))
+
+    assert work == pytest.approx(
+        levels.work((130.0,), (80.0,), (160.0,), superheat=(15.0,)), rel=1e-9
+    )
+
+
+def test_a_tail_keeps_its_fluids_least_superheat():
+    # A fluid whose least superheat is 5 K: E's outlet goes no colder than
+    # 85.01 degC, 105 kW along its profile.
+    model = _model({"Plant.E": FreeStream(tail=TAIL, least=5.0)})
+    e = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.E"]
+
+    assert model.Q_coordinate_c_by_period[0][e][0].lb == pytest.approx(105.0)
+
+
 def test_a_tail_a_heater_may_meet_is_not_free():
     # A stream-end heater holds the stream's target, which a free tail
     # leaves.

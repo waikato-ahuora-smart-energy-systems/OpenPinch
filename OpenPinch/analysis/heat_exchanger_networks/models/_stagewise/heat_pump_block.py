@@ -252,6 +252,27 @@ def _subcooling(owner, n: int, indices, local: LocalLevelsModel):
     )
 
 
+def _superheat(owner, n: int, indices, local: LocalLevelsModel):
+    """Each evaporator level's superheat in period ``n``: a free tail's
+    its model's at the point plus how far its outlet sits above its given
+    one, in the stream's given frame (R12 step 4). None when no level has
+    a free tail, so the model is today's."""
+    if not local.superheat or all(
+        _free.tail(owner, "cold", index) is None for index in indices
+    ):
+        return None
+    return tuple(
+        at_point
+        + (
+            _free.unshifted(owner, "cold", n, index, owner.T_c_by_period[n][index][0])
+            - owner.T_c_out_period[n][index]
+            if _free.tail(owner, "cold", index) is not None
+            else 0.0
+        )
+        for index, at_point in zip(indices, local.superheat, strict=True)
+    )
+
+
 def draws(owner, block: HeatPumpBlock, n: int) -> tuple:
     """Each evaporator level's draw (kW) in period ``n`` from a machine's
     levels model, at every level's shift and each condenser level's duty."""
@@ -265,6 +286,7 @@ def draws(owner, block: HeatPumpBlock, n: int) -> tuple:
         ),
         tuple(_free.duty(owner, "hot", n, i) for i in condensers),
         subcooling=_subcooling(owner, n, condensers, local),
+        superheat=_superheat(owner, n, evaporators, local),
     )
 
 
@@ -282,4 +304,5 @@ def work(owner, block: HeatPumpBlock, n: int):
         ),
         tuple(_free.duty(owner, "hot", n, i) for i in condensers),
         subcooling=_subcooling(owner, n, condensers, local),
+        superheat=_superheat(owner, n, evaporators, local),
     )
