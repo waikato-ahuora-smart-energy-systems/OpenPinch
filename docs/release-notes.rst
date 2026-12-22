@@ -52,14 +52,23 @@ Changed results
   and no nearer saturation than the target's superheat. Each pass moves an
   outlet no further than the level's temperature range, and the levels
   model follows each level's offset (its work within 1.2 % over 10 K on
-  the air-source case's ammonia level). Single machines only: a machine
+  the air-source case's ammonia level). A tail's heat counts towards the
+  condenser's full load and capital budget. Single machines only: a machine
   shared over periods, a site machine, a refrigerator and a level whose
-  stream meets a utility keep their target's. Over six seeds of
+  stream meets a utility keep their target's. A free solve with tails
+  that fails is solved again without them. Over six seeds of
   ``basic_pinch`` (1x1, 2x1, 3x2) and the air-source case (3x2), the best
-  network with a heat pump changes by -1.46 % to +1.11 %; 10 of 23 runs
-  are dearer, 8 by 0.25 % or less. The air-source case's best network is
+  network with a heat pump changes by -1.45 % to +0.48 %; 8 of 23 runs
+  are dearer, 7 by 0.25 % or less. The air-source case's best network is
   0.2 to 0.5 % cheaper in three seeds; no level is superheated past its
   target. Every vapour compression design with a free heat pump may
+  change.
+- The free heat pump's outer loop is more robust to a failed Ipopt solve
+  (user, 2026-12-23): a failed free solve is tried once more at half the
+  range, two in a row ending the loop (one ended it before); and a check
+  of a moved point that fails is tried once more from the duties of the
+  last check that solved (it started only from the incumbent's, which a
+  moved machine's streams may not run at). Free heat pump designs may
   change.
 - A vapour compression cascade link between stages of one fluid has no
   approach (user, 2026-12-18): such stages are one circuit, modelled as two
