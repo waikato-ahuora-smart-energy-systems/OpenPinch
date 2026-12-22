@@ -576,6 +576,10 @@ def _moved(
         )
         return moved_points if shared else moved_points[0]
 
+    # Each solved check's network, the start a failed check is tried again
+    # from.
+    solved_checks = []
+
     def solve_fixed(point, performance):
         moved = run_at_point(run, start, point, performance)
         at = moved.case.design
@@ -612,16 +616,30 @@ def _moved(
                 network=(moved, network),
                 cost=site_cost(network) + moved.record.annual_cost,
             )
-        try:
-            fixed = at._optimise_duties(
-                check,
+
+        def optimised(start_network):
+            return at._optimise_duties(
+                start_network,
                 objective="cost",
                 options=configuration,
                 **(approach or at._design_approach(check, hens)),
             )
+
+        try:
+            fixed = optimised(check)
         except (WorkflowContractError, ValueError):
-            return None
+            if not solved_checks:
+                return None
+            # The check starts from the incumbent's duties, which the moved
+            # streams may not run at (Ipopt "Restoration Phase Failed"):
+            # tried once more from the last solved check's (user
+            # 2026-12-23).
+            try:
+                fixed = optimised(_with_duties(check, solved_checks[-1]))
+            except (WorkflowContractError, ValueError):
+                return None
         network = ranked_networks(fixed.result)[0].network
+        solved_checks.append(network)
         # Solved at the multiplier times the approach share, which it records
         # for a later rating; the ranking shows the call's (G-HENS-4).
         network.source_metadata["design_dt_cont_multiplier"] = float(run.multiplier)
@@ -665,6 +683,42 @@ def _moved(
         kept_run, record=kept_run.record.model_copy(update={"free": free})
     )
     return kept_run, kept_view, outcome
+
+
+def _with_duties(network, source):
+    """``network`` with each exchanger's period duties taken from the
+    exchanger of ``source`` that makes the same match (kind, streams,
+    stage); an exchanger ``source`` lacks keeps its own."""
+
+    def match(exchanger):
+        return (
+            exchanger.kind,
+            exchanger.source_stream,
+            exchanger.sink_stream,
+            exchanger.stage,
+        )
+
+    solved = {match(exchanger): exchanger for exchanger in source.exchangers}
+    exchangers = []
+    for exchanger in network.exchangers:
+        other = solved.get(match(exchanger))
+        if other is not None and len(other.period_states) == len(
+            exchanger.period_states
+        ):
+            exchanger = exchanger.model_copy(
+                update={
+                    "period_states": tuple(
+                        state.model_copy(
+                            update={"duty": float(theirs.duty), "active": theirs.active}
+                        )
+                        for state, theirs in zip(
+                            exchanger.period_states, other.period_states, strict=True
+                        )
+                    )
+                }
+            )
+        exchangers.append(exchanger)
+    return network.model_copy(update={"exchangers": tuple(exchangers)})
 
 
 def _evolved_once(outcome: OuterLoopOutcome, check, arguments):

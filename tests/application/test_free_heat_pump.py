@@ -647,6 +647,77 @@ def test_a_freed_network_records_the_multiplier_its_call_designed_at(monkeypatch
     assert kept_view.result[0].source_metadata == {"design_dt_cont_multiplier": 1.0}
 
 
+def test_a_failed_check_is_tried_once_more_from_the_last_checks_duties(monkeypatch):
+    # User 2026-12-23: the check starts from the incumbent's duties, which
+    # a moved machine's streams may not run at (Ipopt "Restoration Phase
+    # Failed"); a failed check is tried once more from the duties of the
+    # last check that solved, on the same topology.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind, StreamID
+    from OpenPinch.domain.heat_exchanger import HeatExchanger
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from OpenPinch.domain.heat_exchanger_period_state import (
+        HeatExchangerPeriodState,
+    )
+
+    def network(duty, cost):
+        return HeatExchangerNetwork(
+            exchangers=(
+                HeatExchanger(
+                    kind=HeatExchangerKind.RECOVERY,
+                    source_stream="Plant.HP_H1",
+                    sink_stream="Plant.F3",
+                    source_stream_role=StreamID.Process,
+                    sink_stream_role=StreamID.Process,
+                    stage=1,
+                    period_states=(
+                        HeatExchangerPeriodState(
+                            period_id="base", period_idx=0, duty=duty
+                        ),
+                    ),
+                ),
+            ),
+            total_annual_cost=cost,
+            method="network_evolution_method",
+            summary_metrics={"dt_cont_multiplier": 1.0},
+        )
+
+    run = _half_load_run()
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump_point",
+        lambda *args, **kwargs: {
+            "Plant.HP_H1": ((2.0, 1.0),),
+            "Plant.HP_C1": ((3.0, 1.0),),
+        },
+    )
+    started = []
+
+    def check(self, network_, **kwargs):
+        started.append(network_.exchangers[0].period_states[0].duty)
+        if len(started) == 2:
+            raise ValueError("Solver exited with status: error")
+        return SimpleNamespace(result=[network(30.0, 500.0)])
+
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", check)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=n) for n in result],
+    )
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=[network(10.0, 1000.0)]),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert started[:3] == [10.0, 10.0, 30.0]
+
+
 def test_a_rescue_frees_the_machine_at_the_networks_design_approach(monkeypatch):
     # The free solve of a rescue holds the approach the fit failed to keep:
     # each pair's contributions at the design approach's multiplier. The
