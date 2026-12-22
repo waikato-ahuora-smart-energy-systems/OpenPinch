@@ -1,7 +1,7 @@
 # Packaged tutorial notebooks
 
 ## Overview
-Jupyter notebooks (`01` to `19`) shipped inside the wheel; the `__init__.py` holds only a docstring so `importlib.resources` can find the data. `OpenPinch/resources.py` lists, describes and copies them. Each notebook's `metadata["openpinch"]` block gives its title and topics (the title falls back to the file stem) [resources.py:_notebook_metadata], and they run from first solve and core curves through heat pumps, cogeneration, heat exchanger network synthesis, and exports.
+Jupyter notebooks (`01` to `22`) shipped inside the wheel; the `__init__.py` holds only a docstring so `importlib.resources` can find the data. `OpenPinch/resources.py` lists, describes and copies them. Each notebook's `metadata["openpinch"]` block gives its title and topics (the title falls back to the file stem) [resources.py:_notebook_metadata], and they run from first solve and core curves through heat pumps, cogeneration, heat exchanger network synthesis, and exports.
 
 ## Interface
 - Data files: `01_first_solve_and_core_curves.ipynb` to `22_site_and_retrofit_network_design.ipynb`; the numbered sequence covers first solves, focused and total-site targeting, multi-segment streams, workspaces and persistence, multiperiod integration, area, cost and exergy, heat pumps and refrigeration, vapour compression, process MVR, cogeneration, energy transfer, HEN synthesis, results and exports, utility placement, heat pump network design, organic Rankine cycles, and site and retrofit network design.

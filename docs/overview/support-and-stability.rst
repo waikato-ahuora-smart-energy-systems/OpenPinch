@@ -36,7 +36,8 @@ tutorial environment, ``openpinch[dashboard]`` for Streamlit presentation, and
 ``openpinch[synthesis]`` for solver-backed HEN design (Pyomo, HiGHS and
 Ipopt). ``openpinch[couenne]`` adds Couenne through the IDAES solver download
 for the thermal derivative step, which otherwise runs on MindtPy with HiGHS
-and Ipopt; ``openpinch[highs]`` is kept for installs that name it, HiGHS now
+and Ipopt, exact only on convex models, so it may stop at a worse network or
+find none; ``openpinch[highs]`` is kept for installs that name it, HiGHS now
 coming with ``synthesis``. Use
 ``openpinch[tespy]`` for explicitly selected TESPy vapour-compression targeting
 and target-owned part-load map generation. CoolProp remains the base-package

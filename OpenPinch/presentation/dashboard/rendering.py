@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Iterator, Mapping
 from importlib.resources import files
 
@@ -39,6 +40,15 @@ def _collect_targets(zone: Zone) -> dict[str, BaseTargetModel]:
             label = f"{name} ({getattr(target, 'scope', None) or id(target)})"
         collected[label] = target
     return collected
+
+
+def _natural_key(name: str) -> list[tuple[int, int | str]]:
+    """Sort key that orders the numbers in a name by value: O2 before O10."""
+    return [
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in re.split(r"(\d+)", str(name))
+        if part
+    ]
 
 
 def _display(value, *, canonical: str, unit: str, fmt: str) -> str:
@@ -139,9 +149,9 @@ def render_streamlit_dashboard(
     # on every interaction, which builds the zone again (review finding 11).
     base_key = zone.address if key is None else f"{key}:{zone.address}"
 
-    target_names = sorted(targets.keys())
+    target_names = sorted(targets.keys(), key=_natural_key)
     selected_target_name = st.sidebar.selectbox(
-        "Select zone",
+        "Select target",
         target_names,
         index=0 if target_names else None,
         key=f"target_select_{base_key}",
@@ -279,7 +289,7 @@ def render_streamlit_dashboard(
                     figure = build_plotly_figure(graph)
                     st.plotly_chart(
                         figure,
-                        use_container_width=True,
+                        width="stretch",
                         config={"displaylogo": False},
                         key=f"graph_{base_key}_{selected_target_name}_{idx}",
                     )

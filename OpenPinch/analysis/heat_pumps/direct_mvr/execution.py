@@ -397,7 +397,26 @@ def _solve_compression_stage(
     liquid_injection_ratio = 0.0
     injection_applied = False
     fallback_diagnostics: list[_DirectGasMVRFallbackDiagnostic] = []
-    h_stage_target = PropsSI("H", "T", _to_kelvin(t_target), "P", p_out, fluid)
+    try:
+        h_stage_target = PropsSI("H", "T", _to_kelvin(t_target), "P", p_out, fluid)
+    except ValueError:
+        # A target on the outlet's saturation line has no single state:
+        # condensing starts there, so it is the phase error a target just
+        # below gives (review G-HPC-7), not an unavailable state.
+        t_saturation = _saturation_temperature_c(fluid, p_out)
+        if t_saturation is not None and abs(t_target - t_saturation) <= 1e-6:
+            raise _DirectGasMVRPhaseError(
+                reason_code=PHASE_TARGET_BELOW_SATURATION,
+                source_stream=source_stream,
+                period_index=period_index,
+                stage_index=stage_index,
+                fluid=fluid,
+                t_target=t_target,
+                t_saturation=t_saturation,
+                pressure_kpa=_to_kpa(p_out),
+                above_critical_pressure=False,
+            ) from None
+        raise
     if liquid_injection:
         try:
             h_sat_vap = PropsSI("H", "P", p_out, "Q", 1.0, fluid)

@@ -154,6 +154,20 @@ def test_gas_source_names_the_later_stage_that_crosses_saturation():
     assert "stage 2" in str(caught.value)
 
 
+def test_a_target_exactly_at_a_later_stages_saturation_is_a_phase_error():
+    """Review G-HPC-7: superheated steam at 150 C and 1 atm in two 20 K
+    stages, its target exactly the second stage's 140 C saturation, raised
+    ``coolprop.required_state_unavailable``; 139.9 C gave the phase error."""
+    with pytest.raises(DirectGasMVRStageError) as caught:
+        solve_direct_gas_mvr_stream(
+            _steam(140.0, phase="vapour", supply_pressure=P_SAT_100C_KPA),
+            settings=DirectGasMVRSettings(n_stages=2),
+        )
+
+    assert caught.value.reason_code == "phase.target_below_saturation"
+    assert caught.value.stage_index == 2
+
+
 def test_saturated_vapour_source_still_condenses_in_one_stage():
     solved = solve_direct_gas_mvr_stream(
         _saturated_steam(),

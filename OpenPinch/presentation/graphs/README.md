@@ -14,7 +14,7 @@ Turns the serialised graph data of a solved problem into Plotly figures and HTML
 - Subdirectories: none.
 
 ## Invariants
-- `zone_name` is matched against the graph key, name, zone name, zone address and target type, also by the part after the first `/` (selector and candidate alike); no match raises `KeyError` listing the zones. [problem.py:_graph_set_matches_zone_selector] [problem.py:PlotAccessor._select_graphs]
+- `zone_name` is matched against the graph key, name, zone name, zone address and target type, also by the part after the first `/` (selector and candidate alike); no match raises `KeyError` listing the zones. For an all-periods key `<key> [<period_id>]`, a selector ending in ` [<period_id>]` is matched by the rest within that period only, and the period id alone selects the period; the selected graphs' zone labels (gallery entries, file names) end in ` [<period_id>]`. [problem.py:_graph_set_matches_zone_selector] [problem.py:_graph_key_period] [problem.py:PlotAccessor._select_graphs]
 - `graph_type` must be a `GraphType` (otherwise `TypeError`); no match raises `ValueError`, an out-of-range `index` raises `IndexError`, and a negative `index` counts from the end. [problem.py:PlotAccessor._select_graphs] [problem.py:PlotAccessor._select_graph]
 - `show=True` with `return_graph_data=True` raises `ValueError`. [problem.py:PlotAccessor._plot_graph]
 - The `plot` argument of the export methods must be a bound method of this problem's accessor. [problem.py:PlotAccessor._graph_type_for_method]

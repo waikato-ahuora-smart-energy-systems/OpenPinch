@@ -60,3 +60,20 @@ def test_the_cheapest_of_several_seeds_wins_on_the_task_run_for_it(monkeypatch):
 
     assert view.selected_network.total_annual_cost == seeds[1].total_annual_cost
     assert view.selected_network.task_id in view.result.manifest.task_ids
+
+
+def test_a_seed_that_wins_is_ranked_under_its_own_method(monkeypatch):
+    """Review G-HENS-6: a seed returned unchanged was labelled with the
+    thermal derivative's method in the ranking, hiding that the seed won."""
+    _use_fake_default_executor(monkeypatch)
+    monkeypatch.setattr(tdm, "priced_network", lambda network, *_: network)
+    problem = _small_problem()
+    seed = problem.design.pinch_design(
+        options={"HENS_DT_CONT_MULTIPLIERS": [0.2]}
+    ).selected_network
+
+    view = problem.design.thermal_derivative((seed,))
+    top = view.ranking().iloc[0]
+
+    assert view.selected_network.total_annual_cost == seed.total_annual_cost
+    assert top["method"] == str(seed.method)

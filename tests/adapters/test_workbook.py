@@ -718,6 +718,54 @@ def test_excel_input_template_lists_current_option_names():
     assert sorted(names) == sorted(USER_CONFIG_FIELD_SPECS)
 
 
+def test_excel_input_template_default_column_matches_the_code_defaults():
+    """Review G-APP-5: the Options sheet's Default column showed 0 for
+    HENS_MIN_EXCHANGER_APPROACH_SHARE (0.25) and ['Water'] for HPR_MVR_FLUIDS,
+    a value the key refuses."""
+    import ast
+    import math
+    from enum import Enum
+
+    from OpenPinch.domain.configuration_fields import USER_CONFIG_FIELD_SPECS
+
+    template = (
+        Path(__file__).resolve().parents[2]
+        / "Excel_Version"
+        / "Data_input_template.xlsx"
+    )
+    options = pd.read_excel(template, sheet_name="Options", header=None)
+
+    def plain(value):
+        if isinstance(value, Enum):
+            value = value.value
+        if isinstance(value, str):
+            try:
+                value = ast.literal_eval(value)
+            except (ValueError, SyntaxError):
+                return value.strip()
+        if isinstance(value, tuple):
+            value = list(value)
+        if isinstance(value, float) and math.isnan(value):
+            return None
+        return value
+
+    def same(shown, code):
+        if isinstance(shown, bool) or isinstance(code, bool):
+            return shown == code
+        if isinstance(shown, (int, float)) and isinstance(code, (int, float)):
+            return math.isclose(shown, code, rel_tol=1e-9, abs_tol=1e-12)
+        if shown in (None, "") and code in (None, "", []):
+            return True
+        return shown == code
+
+    wrong = []
+    for name, _value, shown in options.itertuples(index=False, name=None):
+        spec = USER_CONFIG_FIELD_SPECS.get(str(name).strip())
+        if spec is not None and not same(plain(shown), plain(spec.default)):
+            wrong.append((name, shown, spec.default))
+    assert wrong == []
+
+
 _EXCEL_ENGINES = ("openpyxl", "pyxlsb", "xlrd", "python_calamine")
 _XLS_SIGNATURE = bytes.fromhex("D0CF11E0A1B11AE1") + bytes(100)
 

@@ -7,6 +7,18 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A VC+MVR heat pump's open MVR stages take their net condensate back as
+  their feed (G-HPC-6 of the 2026-12-16 review). The feed was saturated
+  liquid at the first MVR pressure while the condensate left at its
+  condensing temperature less any subcooling, so source heat plus shaft
+  work beat the process heat by the condensate's sensible heat: 30 kW
+  (2.9 %) for one 20 K stage over a 60 to 105 degC water stage with no
+  MVR subcooling, 47 kW for two, 52 kW for three 15 K stages. The balance
+  now closes, and the same source heat raises more steam: the COP of those
+  three machines is 4.05, 3.68 and 3.60 where it was 3.97, 3.58 and 3.49.
+  A machine subcooling by its lift was balanced and is unchanged. Targets
+  of ``mvr_heat_pump()`` move with it; their search totals vary by seed
+  and are refreshed with the notebooks.
 - The free heat pump in network evolution frees a vapour compression
   cascade of several levels (review row R11), as it frees a Carnot machine:
   each process level is one saturation temperature and moves on its own,
@@ -462,8 +474,95 @@ Total Site, utilities and placement
   LPS falls from 4,381 kW to 0, HTHW raising from 32,269 kW to 0, and cooling
   water takes all 58,414 kW.
 
+Documents and the Low list
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Row R7 of the 2026-12-16 review.
+
+- The heat pump pages describe a Carnot target as a model of a real machine
+  at ``HPR_ETA_II_CARNOT`` (0.5), which real cycles can beat at small
+  lifts, not as a bound. The worked numbers on those pages and in the
+  network design and retrofit guides are measured again. Heat pump capital
+  is 14.2 times Ommen's purchased cost (4.16, scaled to the Annex 68
+  level), not 4.16. Default-utility capital is in a heat pump's annual cost
+  only with ``COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED``. A shared
+  multi-period Carnot machine is designed and operated, not one shared
+  vector. The refrigerant screen defaults to the natural refrigerants, as
+  the reference now says throughout. A performance map request without a
+  motor efficiency takes the target's. The load-time key lists name
+  ``COSTING_CARBON_PRICE`` and ``COSTING_UTILITY_EMISSION_FACTOR``. The
+  synthesis guide and the support page say that MindtPy, which runs the
+  thermal derivative without Couenne, is exact only on convex models. The
+  notebook README counts 22 notebooks and the CLI guide lists every
+  notebook's extra.
+- A default cold utility added beside cooling water whose cold end reaches
+  the process's limit is no longer warned as "cannot cool to the process's
+  limit" (G-APP-4): the default is only a backup there, and takes nothing
+  when the cooling water's sloped line fits under the curve. The warning
+  stays for a given utility that cannot reach at either end. The packaged
+  ``dairy_chilling_multiperiod`` case no longer warns on every load.
+- The Excel input template's Default column shows 0.25 for
+  ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` (it showed 0) and ``[]`` for
+  ``HPR_MVR_FLUIDS`` (it showed ``['Water']``, which the key refuses), and a
+  test holds every row to the code's default (G-APP-5).
+- The compact ``summary_frame()`` keeps four significant figures for a value
+  below one (G-APP-6): 10.128 kW in MW shows as 0.01013 MW, where it showed
+  0.01 MW, and a duty under 5 kW no longer shows as 0.00 MW.
+- After an all-periods run, a plot takes a zone and period as
+  ``zone_name="Site [peak]"``, or the period alone as ``zone_name="peak"``;
+  both raised ``KeyError`` (G-PRES-2). The gallery's labels and file names
+  name each period, where three periods' curves had one label.
+- A design's ``ranking()`` names each network's own method (G-HENS-6): a
+  seed that ``thermal_derivative((seed,))`` returns unchanged as the cheapest
+  is labelled by the seed's method, where it took the thermal derivative's.
+- A freed heat pump network's ranking row shows the multiplier its call
+  designed it at (G-HENS-4): a call at 1.0 showed 0.25, the multiplier
+  times the approach share its fixed-structure solve ran at, which the
+  network still records for later ratings.
+- The free heat pump record says that its points' evaporator duties are
+  the most each level may draw, not what the machine draws (G-HENS-5): a
+  point gave 187.5 kW where the machine's ``evaporator_duty`` was 116.4. The
+  record is unchanged.
+- Direct MVR with a target exactly at a later stage's saturation
+  temperature raises the phase error (``phase.target_below_saturation``), as
+  a target just below does, where it raised
+  ``coolprop.required_state_unavailable`` (G-HPC-7).
+- The refrigeration net load profiles name their series Refrigeration
+  Condenser and Refrigeration Evaporator, where they were titled Hot Utility
+  and Cold Utility and read as the plant's utility demand (G-PRES-3).
+- The dashboard's charts pass ``width="stretch"``, not
+  ``use_container_width``, which Streamlit has deprecated (G-PRES-5). The
+  ``dashboard`` and ``full`` extras need ``streamlit>=1.51.0``, the first
+  release whose charts take ``width``.
+- The dashboard's selector reads "Select target", since it lists targets,
+  and orders them by the numbers in their names, so O2 comes before O10
+  (G-PRES-6).
+- A cascade, parallel or VC+MVR vapour compression target whose
+  ``HPR_REFRIGERANTS`` names a refrigerant that is not natural (R134a,
+  R410A) warns and names it; the fluid is still targeted as given
+  (G-HPC-8). ``NATURAL_REFRIGERANTS`` and ``synthetic_refrigerants`` live in
+  ``OpenPinch.domain.fluids``; the refrigerant screen re-exports the list.
+- A Carnot heat pump whose load is fixed (``least_work``, ``payback`` or
+  ``HPR_ENFORCE_HEATING_DUTY``) counts as unserved at least the targeted
+  heating less its condensers' duty (G-HPT-9). A condenser 8.7e-7 K below
+  the top of the demand over its 0.01 K span was read by the cascade's
+  1e-6 K grid as 1e-4 wider, so on ``basic_pinch`` a 1x1 machine under
+  ``least_work`` served 749.925 of 750 kW and left 0.075 kW to hot utility
+  while the search saw 9.4e-6 kW unserved.
+
 For contributors
 ~~~~~~~~~~~~~~~~
+
+- Every optional extra's dependency has a floor, the same in every extra
+  (G-CI-5): ``plotly>=6.8.0``, ``openpyxl>=3.1.5`` and ``pyxlsb>=1.0.10``
+  in the ``dashboard`` and ``notebook`` extras, which gave none. A packaging
+  test holds this; no lane installs the extras at their floors.
+- ``test_crf_negative_interest`` checks the capital recovery factor's value
+  at a negative rate, not only its type, and its duplicate is gone (G-CI-5).
+- ``releasing.rst`` says a pull request into ``develop`` runs a selected
+  subset of unit tests without the coverage floor (G-CI-5).
+- A test holds a multiperiod network's annual utility cost to the period
+  weights (G-CI-4): an unweighted mean moved it 2.1 % unseen.
 
 - The tied heat pump model is gone: ``local_model`` and
   ``LocalHeatPumpModel`` in ``OpenPinch.analysis.heat_pumps.local_model``,

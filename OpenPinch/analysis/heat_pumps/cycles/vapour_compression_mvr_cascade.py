@@ -380,6 +380,55 @@ class VapourCompressionMvrCascade:
         self._T_evap_mvr = T_evap_mvr
         self._T_cond_mvr = T_cond_mvr
 
+        stage_args = dict(
+            dT_subcool_mvr=dT_subcool_mvr,
+            eta_mvr_comp=eta_mvr_comp,
+            eta_motor=eta_motor,
+        )
+        failed = self._solve_mvr_stages(**stage_args, feed_enthalpy_rise=0.0)
+        if failed is not None:
+            return failed
+        # The open stages' net condensate returns as the first stage's feed
+        # (review 2026-12-16 G-HPC-6): its enthalpy above saturated liquid is
+        # what source heat and shaft work left undelivered, per kg of feed.
+        # Every duty scales with the feed, so one more pass closes the
+        # balance.
+        undelivered = (
+            self._internal_heat[0]
+            + sum(cycle.shaft_work for cycle in self._mvr_cycles)
+            - float(self._mvr_stage_heat.sum())
+        )
+        if undelivered > 0.0:
+            failed = self._solve_mvr_stages(
+                **stage_args,
+                feed_enthalpy_rise=undelivered / self._mvr_stage_mass_in[0],
+            )
+            if failed is not None:
+                return failed
+
+        work = sum(cycle.work for cycle in self.subcycles)
+        if not np.isfinite(float(work)) or float(work) < 0.0:
+            failed_work = abs(float(work))
+            failed_work = failed_work if np.isfinite(failed_work) else 1.0
+            self._max_work = max(failed_work, 1.0)
+            return self._max_work
+        self._solved = True
+        return self.work
+
+    def _solve_mvr_stages(
+        self,
+        *,
+        dT_subcool_mvr: np.ndarray,
+        eta_mvr_comp,
+        eta_motor: float,
+        feed_enthalpy_rise: float,
+    ) -> float | None:
+        """Solve the serial MVR stages from the first stage's source heat;
+        return the penalty work of a stage that fails, else ``None``."""
+        T_evap_mvr = self._T_evap_mvr
+        T_cond_mvr = self._T_cond_mvr
+        n_mvr = T_evap_mvr.size
+        self._mvr_cycles = []
         self._mvr_stage_heat = np.zeros(n_mvr, dtype=float)
         self._mvr_stage_desuperheat = np.zeros(n_mvr, dtype=float)
         self._mvr_stage_latent_heat = np.zeros(n_mvr, dtype=float)
@@ -397,6 +446,7 @@ class VapourCompressionMvrCascade:
                 solve_kwargs = {
                     "Q_source": self._internal_heat[0],
                     "source_heat_is_external": False,
+                    "feed_enthalpy_rise": feed_enthalpy_rise,
                 }
             else:
                 solve_mvr_stage = cycle.solve_from_mass_flow
@@ -434,15 +484,7 @@ class VapourCompressionMvrCascade:
             m_dot_out = float(cycle.process_m_dot_out or 0.0)
             self._mvr_stage_mass_out[j] = m_dot_out
             m_dot_in = m_dot_out
-
-        work = sum(cycle.work for cycle in self.subcycles)
-        if not np.isfinite(float(work)) or float(work) < 0.0:
-            failed_work = abs(float(work))
-            failed_work = failed_work if np.isfinite(failed_work) else 1.0
-            self._max_work = max(failed_work, 1.0)
-            return self._max_work
-        self._solved = True
-        return self.work
+        return None
 
     def build_stream_collection(
         self,

@@ -207,13 +207,16 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
         liquid_injection: bool = True,
         process_split: float = 1.0,
         source_heat_is_external: bool = True,
+        feed_enthalpy_rise: float = 0.0,
     ) -> float:
         """Solve an open MVR stage from source heat.
 
         The generated inlet vapour is saturated at ``T_evap`` plus any supplied
         ``dT_superheat``. When ``source_heat_is_external`` is false, the source
         duty is retained for cycle accounting but omitted from
-        ``build_stream_collection()``.
+        ``build_stream_collection()``. The feed is saturated liquid at the
+        inlet pressure raised by ``feed_enthalpy_rise`` (J/kg), so a feed of
+        returned warm condensate needs less source heat per kg.
         """
         Q_source = float(Q_source)
         if Q_source < 0.0:
@@ -230,6 +233,7 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
             eta_motor=eta_motor,
             fluid=fluid,
             liquid_injection=liquid_injection,
+            feed_enthalpy_rise=feed_enthalpy_rise,
         )
         if specific is None:
             return self._max_work
@@ -378,6 +382,7 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
         eta_motor: float = 1.0,
         fluid: str = "Water",
         liquid_injection: bool = True,
+        feed_enthalpy_rise: float = 0.0,
     ) -> dict[str, object] | None:
         """Return one-kg/s open-stage state points and specific duties.
 
@@ -448,7 +453,7 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
             return None
 
         gas_mass_factor = desuperheating["gas_mass_factor"]
-        q_source = state0.hmass() - state_low_liq.hmass()
+        q_source = state0.hmass() - state_low_liq.hmass() - float(feed_enthalpy_rise)
         q_desuperheat = desuperheating["q_desuperheat"]
         q_liquid_injection = desuperheating["q_liquid_injection"]
         q_latent_condense = gas_mass_factor * max(

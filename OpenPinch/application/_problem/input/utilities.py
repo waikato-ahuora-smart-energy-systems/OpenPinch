@@ -657,7 +657,13 @@ def _add_default_utilities(
                 dt_cont_multiplier=dt_cont_multiplier,
             )
         )
-    _warn_defaults_behind_given(utilities, defaults, config)
+    _warn_defaults_behind_given(
+        utilities,
+        defaults,
+        config,
+        limits={StreamType.Hot.value: hu_t_min, StreamType.Cold.value: cu_t_max},
+        dt_cont_multiplier=dt_cont_multiplier,
+    )
     utilities.extend(defaults)
     return utilities, defaults
 
@@ -666,12 +672,18 @@ def _warn_defaults_behind_given(
     utilities: List[UtilitySchema],
     defaults: List[UtilitySchema],
     config: Configuration,
+    *,
+    limits: dict[str, float],
+    dt_cont_multiplier: float,
 ) -> None:
     """Warn when a default utility is added although the case gives an active,
     uncapped utility of that kind: it cannot reach the process, so the default
     serves the rest at ``COSTING_UTILITY_PRICE`` (review finding 73). A capped
     given utility needing a default for its shortfall is the intended case
-    and is not warned."""
+    and is not warned. Nor is a given utility whose near end reaches the
+    process's limit: the default is only a backup beside it, and takes
+    nothing when the given one's sloped line fits under the curve (review
+    G-APP-4)."""
     for default in defaults:
         kinds = (
             [StreamType.Hot.value, StreamType.Both.value]
@@ -679,14 +691,24 @@ def _warn_defaults_behind_given(
             else [StreamType.Cold.value, StreamType.Both.value]
         )
         given = [
-            utility.name
+            utility
             for utility in utilities
             if utility.type in kinds
             and utility.active
             and not _has_finite_heat_flow_cap(utility, config)
         ]
-        if not given:
+        if not given or any(
+            _near_end_reaches(
+                utility,
+                config,
+                side=default.type,
+                limit=limits[default.type],
+                dt_cont_multiplier=dt_cont_multiplier,
+            )
+            for utility in given
+        ):
             continue
+        given = [utility.name for utility in given]
         side = "hot" if default.type == StreamType.Hot.value else "cold"
         need = "heat to" if side == "hot" else "cool to"
         supply = standardise_input_value(
@@ -701,6 +723,32 @@ def _warn_defaults_behind_given(
             UserWarning,
             stacklevel=3,
         )
+
+
+def _near_end_reaches(
+    utility: UtilitySchema,
+    config: Configuration,
+    *,
+    side: str,
+    limit: float,
+    dt_cont_multiplier: float,
+) -> bool:
+    """Whether a utility's end nearest the process, shifted, reaches the
+    process's limit (a hot utility's colder end, a cold utility's warmer
+    one is the far end)."""
+    t_supply, t_target = _utility_temperature_arrays(
+        utility, config, allow_missing_target=True
+    )
+    dt_cont = standardise_input_value(
+        utility.dt_cont, field_name="dt_cont", config=config
+    )
+    shift = dt_cont.period_values * float(dt_cont_multiplier)
+    tolerance = config.thermal.dt_phase_change
+    if side == StreamType.Hot.value:
+        near = np.maximum(t_supply.period_values, t_target.period_values) - shift
+        return bool(np.min(near) >= limit - tolerance)
+    near = np.minimum(t_supply.period_values, t_target.period_values) + shift
+    return bool(np.max(near) <= limit + tolerance)
 
 
 def _create_default_utility(

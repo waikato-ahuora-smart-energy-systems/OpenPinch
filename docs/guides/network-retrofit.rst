@@ -302,9 +302,9 @@ Heat pumps
    the 240 kW of steam. On Ciric and Floudas, with electricity at $30/MWh
    and the compressor at $300/kW, the linked heat pump (H2 to C2, COP
    1.89) netted $1.23M/y, while the as-piped machine at the full load
-   (17.5 MW, three condensers and two evaporators, COP 2.37) takes all of
-   the steam and nets $2.81M/y, ahead of its own smaller sizes (0.7 of
-   the load: $2.11M/y; 0.4: $1.25M/y).
+   (17.5 MW, COP 2.23) takes all of the steam and nets $2.41M/y, ahead of
+   its own smaller sizes (0.75 of the load: $1.82M/y; at 0.5 the search
+   without a heat pump, $1.29M/y, does better).
 
    Within one search a machine's size is fixed, so it is not traded
    against exchanger area; the sizes are tried instead. The target stands
@@ -408,12 +408,12 @@ Heat pump targets
    as-piped heat pump saves than the ideal one. On the Ciric and Floudas
    case with Carnot cycles at the case's prices (heat at 0.41 of the
    electricity price), the network gap is $2.84M/y. The as-piped heat pump
-   delivers 7.2 MW of the heaters' 17.5 MW at a COP of 3.23, condensing at
-   up to 218 degC, and saves $0.95M/y; the ideal one delivers 6.3 MW of
-   10.6 MW at a COP of 3.91 and saves $1.13M/y. Most
+   delivers 7.9 MW of the heaters' 17.5 MW at a COP of 2.99, condensing at
+   up to 222 degC, and saves $0.86M/y; the ideal one delivers 7.4 MW of
+   10.6 MW at a COP of 3.56 and saves $1.16M/y. Most
    of the heat pump's value is reachable on the existing pipework, and the
    network's own recovery is worth more. Each target runs the HPR search,
-   about 75 s each on this case.
+   about 75 s for the two on this case.
 
    A network of several periods gets one machine per target, shared by
    every period as the retrofit's heat pump step installs it. ``periods``

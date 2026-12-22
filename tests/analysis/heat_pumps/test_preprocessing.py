@@ -292,3 +292,19 @@ def test_only_vapour_compression_cycles_take_a_compressor_model():
     )
 
     assert args.eta_comp == pytest.approx(0.7, abs=0.0)
+
+
+def test_a_vapour_cycle_on_a_synthetic_refrigerant_warns_and_names_it():
+    # Only natural refrigerants are offered (review G-HPC-8): R134a and the
+    # R32/R125 blend are named, the natural fluids beside them are not.
+    config = Configuration(
+        options={"HPR_REFRIGERANTS": ["R134a", "R717", "R410A.mix", "propane"]}
+    )
+    config.update_values(HPR_TYPE=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value)
+
+    with pytest.warns(UserWarning, match="not natural") as caught:
+        hp_pre._configured_fields(config, T_min=0.0)
+
+    message = str(caught[0].message)
+    assert "R134a" in message and "R410A.mix" in message
+    assert "R717" not in message and "propane" not in message

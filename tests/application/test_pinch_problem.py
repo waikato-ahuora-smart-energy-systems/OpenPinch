@@ -3535,6 +3535,15 @@ def test_output_helpers_cover_report_summary_and_formatting_edges():
     assert format_res(name="Utility", value=12.0) == "Utility: 12.00"
 
 
+def test_format_res_keeps_four_significant_figures_below_one():
+    """Review G-APP-6: 10.128 kW in MW printed as "0.01 MW", 1.3 % off, and
+    anything under 5 kW as "0.00 MW"."""
+    assert format_res(value=0.010128, unit="MW") == "0.01013 MW"
+    assert format_res(name="Qh", value=0.0042, unit="MW") == "Qh: 0.004200 MW"
+    assert format_res(value=0.0, unit="MW") == "0.00 MW"
+    assert format_res(value=750.0, unit="kW") == "750.00 kW"
+
+
 def test_comparison_text_columns_keep_none_for_missing_values():
     from OpenPinch.application._problem.output.reporting import (
         _text_columns_as_objects,

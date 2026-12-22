@@ -559,7 +559,7 @@ def test_a_network_that_did_not_fit_is_kept_where_the_moved_machine_lets_it(
         return {"Plant.HP_H1": ((2.0, 1.0),), "Plant.HP_C1": ((3.0, 1.0),)}
 
     monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
-    fitted = SimpleNamespace(total_annual_cost=500.0)
+    fitted = SimpleNamespace(total_annual_cost=500.0, source_metadata={})
     checked = []
 
     def check(self, network, **kwargs):
@@ -588,6 +588,59 @@ def test_a_network_that_did_not_fit_is_kept_where_the_moved_machine_lets_it(
     assert kept_view.result == [fitted]
     assert outcome.cost == 500.0 + kept_run.record.annual_cost
     assert kept_run.record.free.point != kept_run.record.free.start
+
+
+def test_a_freed_network_records_the_multiplier_its_call_designed_at(monkeypatch):
+    """Review G-HENS-4: the fixed solve of an evolution network runs at the
+    call's multiplier times the approach share (1.0 x 0.25) and records
+    that, so the ranking showed 0.25 for a call at 1.0."""
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = _half_load_run()
+    incumbent = SimpleNamespace(
+        total_annual_cost=1000.0,
+        exchangers=[],
+        method="network_evolution_method",
+        summary_metrics={"dt_cont_multiplier": 1.0},
+        source_metadata={},
+    )
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump_point",
+        lambda *args, **kwargs: {
+            "Plant.HP_H1": ((2.0, 1.0),),
+            "Plant.HP_C1": ((3.0, 1.0),),
+        },
+    )
+    fitted = SimpleNamespace(
+        total_annual_cost=500.0,
+        summary_metrics={"dt_cont_multiplier": 0.25},
+        source_metadata={},
+    )
+    calls = []
+
+    def check(self, network, **kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(result=[fitted])
+
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", check)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=n) for n in result],
+    )
+
+    _run, kept_view, _outcome = heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=[incumbent]),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert calls[0]["dt_cont_multiplier"] == pytest.approx(0.25)
+    assert kept_view.result[0].source_metadata == {"design_dt_cont_multiplier": 1.0}
 
 
 def test_a_rescue_frees_the_machine_at_the_networks_design_approach(monkeypatch):

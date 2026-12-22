@@ -5,7 +5,10 @@ OpenPinch separates engineering model choice into descriptive methods:
 
 ``carnot_heat_pump`` and ``carnot_refrigeration``
    Fast thermodynamic screening. Use utility-placement and cascade-topology
-   booleans to express the physical arrangement.
+   booleans to express the physical arrangement. A Carnot cycle is a model
+   of a real machine at ``HPR_ETA_II_CARNOT`` (0.5 of the Carnot COP by
+   default), not a bound: real cycles can beat it, most often at small
+   lifts.
 
 ``vapour_compression_heat_pump`` and ``vapour_compression_refrigeration``
    Refrigerant-specific simulated cycles with explicit refrigerant candidates.
@@ -59,8 +62,9 @@ moves at least ``HPR_TURNDOWN_DUTY`` of its installed volume flow and keeps at
 least ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25
 by default), and a period with no such operation runs without the machine.
 The year pays for the machine installed, and a machine the year pays more for
-than it saves is no heat pump. Carnot cycles share one design vector across the
-periods.
+than it saves is no heat pump. A shared Carnot machine is designed and operated
+the same way, each condenser and evaporator level at its peak duty and the
+work at its peak.
 
 Each stage's fluid comes from ``HPR_REFRIGERANTS``. With
 ``HPR_REFRIGERANT_SORT_ENABLED`` on (the default) the fluids are sorted by
@@ -73,8 +77,8 @@ its saturation pressures meet the pressure ratio, discharge pressure and
 suction pressure limits below; if none can, the stage keeps its fluid and is
 penalised. A cascade whose upper stages carry no duty can so run its working
 stage on the fluid that suits it: on ``basic_pinch`` the cheapest cascade runs
-one stage, from 137.5 to 157.1 degC, where its positional fluid, ammonia,
-cannot condense. Every listed fluid is a candidate, also when the list is
+one stage, from 131.1 to 176.0 degC, on water, where its positional fluid,
+ammonia, cannot condense. Every listed fluid is a candidate, also when the list is
 longer than the stages. An evaporator is floored where the coldest listed
 fluid can still evaporate, and the warm start is fitted to the fluids its
 stages would run on at the Carnot levels. The fluids are chosen at stage
@@ -172,8 +176,8 @@ compressor on. Under ``"total_annualised_cost"`` or ``"payback"``, or with a
 capital budget, its work is priced on the motor cost law alone (the R134a
 family, at no suction volume) and its condensers and evaporators on area, as
 vapour compression's are. Otherwise it carries no capital. On ``basic_pinch``
-``"total_annualised_cost"`` chooses a 500 kW Carnot machine where
-``"operating_cost"`` chooses 750 kW.
+the default cascade under ``"total_annualised_cost"`` serves 300 kW where
+under ``"operating_cost"`` it serves 497 kW.
 
 **Capital budget.** ``HPR_CAPITAL_BUDGET`` caps a heat pump's installed
 capital, in $, under any objective: capital over it is a feasibility penalty,
@@ -452,8 +456,9 @@ the Grand Composite Curve and net-load profiles.
 
 Simulated-cycle integration accounting ranks targets by annualized cost:
 electricity, external heating, cooling water and default refrigeration, the
-heat pump's installed capital, and the installed capital of the default
-utilities the design still needs. The costs cover the whole process at every
+heat pump's installed capital, and, with
+``COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED`` on (off by default), the
+installed capital of the default utilities the design still needs. The costs cover the whole process at every
 load fraction: a heat pump targets the coldest share of the heating, and the
 heating outside it is priced as hot utility, so a target's costs compare
 across load fractions and tend to the plain target's as the load falls. A
@@ -461,7 +466,9 @@ target's ``utility_cost`` ($/h) includes the machine's electricity at the HPR
 electricity price, as a network's does. Heat-pump capital is priced
 from the machine's components: compressors on suction volume flow, their
 motors on shaft power and plate exchangers on area, after Ommen et al. (2015),
-installed at 4.16 times the purchased cost. Heat pumps
+installed at 4.16 times the purchased cost and scaled by 3.418 to the Annex
+68 cost of an industrial heat pump: 14.2 times Ommen's purchased cost in
+all. Heat pumps
 do not always pay, particularly at high lift. Multiperiod summaries weight
 operating quantities and size shared equipment, and the default-utility
 capacity, against the governing period rather than averaging away the peak

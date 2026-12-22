@@ -350,3 +350,33 @@ def test_a_default_cu_behind_a_given_cold_utility_that_cannot_reach_is_warned():
     messages = [str(w.message) for w in caught if "CW" in str(w.message)]
     assert len(messages) == 1
     assert "default cold utility CU" in messages[0]
+
+
+def test_no_default_cu_warning_beside_cooling_water_that_takes_all_the_cooling():
+    """Review G-APP-4: cooling water 15 to 25 C reaches the coldest hot
+    stream's limit at its cold end and takes all the cooling, so the backup
+    CU takes nothing; the warning that it cannot reach was false."""
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        problem = PinchProblem(
+            {
+                "streams": [
+                    _stream("H1", 170.0, 60.0, 330.0),
+                    _stream("H2", 150.0, 30.0, 180.0),
+                    _stream("C1", 20.0, 135.0, 230.0),
+                    _stream("C2", 80.0, 140.0, 240.0),
+                ],
+                "utilities": [
+                    _utility("Steam", "Hot", 250.0, 249.0, 40.0),
+                    _utility("CW", "Cold", 15.0, 25.0, 5.0),
+                ],
+            }
+        )
+        problem.target.direct_heat_integration()
+
+    target = problem.results.targets[0]
+    cooling = {u.name: u.heat_flow.value for u in target.cold_utilities}
+    assert cooling["CW"] == pytest.approx(target.Qc.value, abs=1e-6)
+    assert not [w for w in caught if "default cold utility" in str(w.message)]

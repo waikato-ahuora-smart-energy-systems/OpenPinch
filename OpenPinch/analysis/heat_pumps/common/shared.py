@@ -464,13 +464,23 @@ def _over_capital_budget(capital: float, args: HeatPumpTargetInputs) -> list:
     return [excess * _penalty_duty_scale(args)]
 
 
-def _unserved_fixed_heating(Q_ext_heat: float, args: HeatPumpTargetInputs) -> list:
+def _unserved_fixed_heating(
+    Q_ext_heat: float, args: HeatPumpTargetInputs, Q_cond_total: np.ndarray
+) -> list:
     """A Carnot heat pump's penalty term for the targeted heating it leaves
     to hot utility, where its load is fixed (``fixes_heating_load``); none
-    otherwise."""
+    otherwise.
+
+    The condensers serve no more than their duty, so at least the target
+    less ``Q_cond_total`` is unserved: the cascade's 1e-6 K grid can widen
+    a level's 0.01 K span and credit it 1e-4 more (review 2026-12-16
+    G-HPT-9).
+    """
     if not fixes_heating_load(args) or not getattr(args, "is_heat_pumping", True):
         return []
-    return [max(float(Q_ext_heat) - heating_allowance(args), 0.0)]
+    shortfall = float(args.Q_hpr_target) - float(np.sum(Q_cond_total))
+    unserved = max(float(Q_ext_heat), shortfall)
+    return [max(unserved - heating_allowance(args), 0.0)]
 
 
 def evaluate_carnot_hpr_result(
@@ -579,7 +589,7 @@ def evaluate_carnot_hpr_result(
         cond.Q_ext_bottom,
         evap.Q_ext_top,
         _air_to_air(cond, evap),
-        *_unserved_fixed_heating(cond.Q_ext_top, args),
+        *_unserved_fixed_heating(cond.Q_ext_top, args, Q_cond_total),
         *([] if capital is None else _over_capital_budget(capital, args)),
     ]
     Q_ext_heat, Q_ext_cold, penalty, obj = _build_hpr_accounting(

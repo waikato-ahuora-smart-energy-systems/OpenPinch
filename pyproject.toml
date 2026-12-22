@@ -61,10 +61,10 @@ openpinch = "OpenPinch.__main__:main"
 
 [project.optional-dependencies]
 dashboard = [
-  "streamlit",
-  "plotly",
-  "openpyxl",
-  "pyxlsb",
+  "streamlit>=1.51.0",
+  "plotly>=6.8.0",
+  "openpyxl>=3.1.5",
+  "pyxlsb>=1.0.10",
 ]
 # Kept as an alias of the tespy extra for existing installs.
 brayton_cycle = [
@@ -98,15 +98,15 @@ couenne = [
 notebook = [
   "ipykernel>=7.2.0",
   "nbformat>=5.10.4",
-  "plotly",
-  "openpyxl",
-  "pyxlsb",
-]
-full = [
-  "streamlit",
   "plotly>=6.8.0",
   "openpyxl>=3.1.5",
-  "pyxlsb",
+  "pyxlsb>=1.0.10",
+]
+full = [
+  "streamlit>=1.51.0",
+  "plotly>=6.8.0",
+  "openpyxl>=3.1.5",
+  "pyxlsb>=1.0.10",
   "tespy>=0.10.1.post2",
   "ipykernel>=7.2.0",
   "nbformat>=5.10.4",

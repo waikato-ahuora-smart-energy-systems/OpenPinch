@@ -587,6 +587,9 @@ def _moved(
         except (WorkflowContractError, ValueError):
             return None
         network = ranked_networks(fixed.result)[0].network
+        # Solved at the multiplier times the approach share, which it records
+        # for a later rating; the ranking shows the call's (G-HENS-4).
+        network.source_metadata["design_dt_cont_multiplier"] = float(run.multiplier)
         return FixedSolve(
             network=(moved, fixed),
             cost=network.total_annual_cost + moved.record.annual_cost,
