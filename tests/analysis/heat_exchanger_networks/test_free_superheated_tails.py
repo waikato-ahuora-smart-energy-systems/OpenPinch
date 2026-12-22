@@ -230,6 +230,25 @@ def test_the_machines_work_follows_its_tails_superheat():
     )
 
 
+def test_a_solved_tail_a_hair_past_its_end_is_read_to_it():
+    # Ipopt may leave a tail's temperatures a hair past its end, inside
+    # its tolerance (air_pinch's 3x2 cascade, 4.6e-6 K, 2026-12-23): the
+    # profile a solved model's areas read runs on to them.
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        free_streams,
+    )
+
+    model = _model({"Plant.E": FreeStream(tail=TAIL)})
+    e = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.E"]
+    end = free_streams.tail_end(model, "cold", 0, e)
+    for k in range(model.S + 1):
+        model.T_c_by_period[0][e][k].value = end + 1e-5
+
+    profile = free_streams.profile(model, "cold", 0, e)
+
+    assert profile.temperatures_out[-1] == pytest.approx(end + 1e-5, abs=1e-9)
+
+
 def test_a_tail_keeps_its_fluids_least_superheat():
     # A fluid whose least superheat is 5 K: E's outlet goes no colder than
     # 85.01 degC, 105 kW along its profile.

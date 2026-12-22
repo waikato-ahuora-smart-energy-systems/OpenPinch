@@ -243,19 +243,28 @@ def profile(owner, side: str, n: int, index: int):
     if _box(owner, side, index) is None:
         return given
     if tail(owner, side, index) is not None:
-        # Its tail runs to the solved outlet, in its given frame, an outlet
-        # the solver leaves a hair past its end read at the end.
+        # Its tail runs to the solved outlet, in its given frame: on past
+        # its end to the farthest stage temperature the solver leaves a
+        # hair past it, inside its tolerance.
         supply, _target = _ends(owner, side, n, index)
-        extended = stream_profile(owner, side, n, index)
+        shift = solved_shift(owner, side, n, index)
+        temperatures = (
+            owner.T_h_by_period[n][index]
+            if side == "hot"
+            else owner.T_c_by_period[n][index]
+        )
+        stages = [float(T.value) - shift for T in temperatures]
         solved = (
             owner.T_h_by_period[n][index][owner.S]
             if side == "hot"
             else owner.T_c_by_period[n][index][0]
         )
-        outlet = float(solved.value) - solved_shift(owner, side, n, index)
-        end = float(extended.temperatures_out[-1])
-        outlet = max(outlet, end) if side == "hot" else min(outlet, end)
-        given = extended.clipped(supply, outlet)
+        outlet = float(solved.value) - shift
+        end = tail_end(owner, side, n, index)
+        farthest = min(stages) if side == "hot" else max(stages)
+        past = farthest < end if side == "hot" else farthest > end
+        extended = stream_profile(owner, side, n, index, farthest if past else None)
+        given = extended.clipped(supply, farthest if past else outlet)
     return moved_profile(
         given,
         solved_shift(owner, side, n, index),
@@ -525,20 +534,20 @@ def tail_heat(owner, side: str, n: int, index: int) -> float:
     return tail_capacity(owner, side, n, index) * max(abs(target - end), 0.0)
 
 
-def stream_profile(owner, side: str, n: int, index: int):
+def stream_profile(owner, side: str, n: int, index: int, end: float | None = None):
     """A process stream's given profile in period ``n``, between its supply
     and target; a free tail's runs on past its target at the tail's
-    flowrate to the tail's end."""
+    flowrate to the tail's end (or to ``end``, a solved outlet past it)."""
     from ...solver.piecewise import PiecewiseThermalProfile, profile_from_solver_arrays
 
     given = profile_from_solver_arrays(
         owner.solver_arrays, side=side, parent_index=index, period_index=n
     ).clipped(*_ends(owner, side, n, index))
-    if tail_heat(owner, side, n, index) <= 0.0:
-        return given
-    capacity = tail_capacity(owner, side, n, index)
+    capacity = tail_capacity(owner, side, n, index) if tail(owner, side, index) else 0.0
     outlet = float(given.temperatures_out[-1])
-    floor = tail_end(owner, side, n, index)
+    floor = tail_end(owner, side, n, index) if end is None else end
+    if capacity * (outlet - floor if side == "hot" else floor - outlet) <= 0.0:
+        return given
 
     def extended(values, last):
         return np.append(np.asarray(values, dtype=float), last)
