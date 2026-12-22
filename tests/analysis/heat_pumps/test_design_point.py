@@ -1075,3 +1075,34 @@ def test_a_point_past_its_limits_is_solved_when_limits_are_not_asked():
 
     assert performance.condensers[0].temperature == 280.0
     assert performance.condensers[0].duty == pytest.approx(100.0)
+
+
+def test_each_condenser_levels_circuit_evaporates_below_it():
+    # R12: a condenser level's subcooled liquid flashes in its own circuit,
+    # which evaporates at the next condenser level less its link's approach
+    # (0 K between stages of one fluid), the lowest at the warmest
+    # evaporator: its subcooling's floor.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        circuit_evaporating_temperatures,
+    )
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=240.0),),
+        state={
+            "refrigerants": ["water", "water"],
+            "subcooling": [0.0, 0.0],
+            "ihx_gas_rise": [0.0, 0.0],
+            "superheat": [0.0],
+        },
+    )
+
+    assert circuit_evaporating_temperatures(point) == pytest.approx((150.0, 80.0))

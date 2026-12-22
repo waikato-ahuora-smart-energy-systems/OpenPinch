@@ -37,10 +37,18 @@ from .common.preprocessing import machine_inputs
 from .common.shared import cycle_limits
 from .common.streams import get_ambient_air_stream, get_carnot_hpr_cycle_streams
 from .cycles.carnot_cycles import CascadeCarnotCycle, ParallelCarnotCycles
-from .cycles.cascade_vapour_compression_cycle import CascadeVapourCompressionCycle
+from .cycles.cascade_vapour_compression_cycle import (
+    CascadeVapourCompressionCycle,
+    cascade_link_approaches,
+)
 from .cycles.vapour_compression_mvr_cascade import VapourCompressionMvrCascade
 
-__all__ = ["design_point", "evaluate_design_point", "period_points"]
+__all__ = [
+    "circuit_evaporating_temperatures",
+    "design_point",
+    "evaluate_design_point",
+    "period_points",
+]
 
 _CARNOT = {
     HeatPumpAndRefrigerationCycle.CascadeCarnot.value: CascadeCarnotCycle,
@@ -555,6 +563,22 @@ def _air_streams(point, args) -> tuple[HeatPumpStreamProfile, ...]:
         air = get_ambient_air_stream(0.0, point.air_duty, args)
         return _profiles(air, StreamType.Cold)
     return _profiles(get_ambient_air_stream(point.air_duty, 0.0, args), StreamType.Hot)
+
+
+def circuit_evaporating_temperatures(point: HeatPumpDesignPoint) -> tuple[float, ...]:
+    """The evaporating temperature of each process condenser level's own
+    circuit of a vapour compression point (degC), the floor its subcooled
+    liquid may reach (R12): the next condenser level less its link's
+    approach (0 K between stages of one fluid, user 2026-12-18), the
+    lowest the warmest evaporator; as the cascade's target places them."""
+    args = machine_inputs(_configuration(point))
+    T_cond = [level.temperature for level in point.condensers]
+    links = cascade_link_approaches(
+        list(point.state["refrigerants"]), float(args.dt_cascade_hx)
+    )
+    return tuple(
+        float(lower - link) for lower, link in zip(T_cond[1:], links, strict=False)
+    ) + (float(point.evaporators[0].temperature),)
 
 
 def _configuration(point: HeatPumpDesignPoint) -> Configuration:
