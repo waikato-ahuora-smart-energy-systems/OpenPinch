@@ -174,7 +174,10 @@ def _with_a_subcooled_tail(evaluate, capacity):
             )
 
         condensing = segment(
-            "Condenser.S1", level.temperature, level.temperature - 0.01, level.duty - tail
+            "Condenser.S1",
+            level.temperature,
+            level.temperature - 0.01,
+            level.duty - tail,
         )
         subcooled = segment(
             "Condenser.S2",
@@ -239,6 +242,45 @@ def test_the_levels_models_draws_follow_a_condenser_levels_subcooling():
             for level in _linear_in_subcooling(_subcooled_one_by_one(16.0)).evaporators
         ),
         rel=1e-9,
+    )
+
+
+def _linear_in_superheat(point):
+    # Superheated suction at the same condenser heat: more work, the
+    # evaporator drawing the rest.
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpPerformance,
+    )
+
+    heat = sum(level.duty for level in point.condensers)
+    work = heat * (0.25 + 0.001 * float(point.state["superheat"][0]))
+    return HeatPumpPerformance(
+        work=work,
+        condensers=point.condensers,
+        evaporators=(
+            HeatPumpDesignLevel(
+                temperature=point.evaporators[0].temperature, duty=heat - work
+            ),
+        ),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+
+
+def _superheated_one_by_one(superheat: float):
+    point = _subcooled_one_by_one()
+    return point.model_copy(update={"state": {**point.state, "superheat": [superheat]}})
+
+
+def test_the_levels_model_follows_an_evaporator_levels_superheat():
+    # R12 step 4: superheat is free in the network as subcooling is.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    model = local_levels_model(_superheated_one_by_one(3.0), _linear_in_superheat)
+
+    assert model.work((150.0,), (90.0,), (100.0,), superheat=(8.0,)) == pytest.approx(
+        _linear_in_superheat(_superheated_one_by_one(8.0)).work, rel=1e-9
     )
 
 

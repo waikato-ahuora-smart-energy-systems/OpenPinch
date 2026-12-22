@@ -88,15 +88,17 @@ class LocalLevelsModel(BaseModel):
     its slope with each condenser level's subcooling,
     ``[evaporator][condenser]``."""
 
+    superheat: tuple[float, ...] = ()
+    """Each evaporator level's superheat at the point (K), for a vapour
+    compression machine; none for a Carnot one (R12)."""
+    d_superheat: tuple[float, ...] = ()
+    """The work per unit of the condensers' total heat, its slope with each
+    evaporator level's superheat."""
+
     def _subcooled(self, slopes, subcooling) -> float:
         """The sum of the slopes times each condenser level's change of
         subcooling; none without ``subcooling``."""
-        if subcooling is None:
-            return 0.0
-        return sum(
-            s * (S - S0)
-            for s, S, S0 in zip(slopes, subcooling, self.subcooling, strict=True)
-        )
+        return _offset_moves(slopes, subcooling, self.subcooling)
 
     def levels(
         self, condensers: tuple[int, ...], evaporators: tuple[int, ...]
@@ -160,6 +162,7 @@ class LocalLevelsModel(BaseModel):
         condenser_duties: tuple[float, ...],
         *,
         subcooling: tuple[float, ...] | None = None,
+        superheat: tuple[float, ...] | None = None,
     ) -> float:
         """The machine's work (kW) at each level's temperature and each
         condenser level's duty: sum_i Q_i (w_i + sum_m d_m dT_m), and with
@@ -171,6 +174,7 @@ class LocalLevelsModel(BaseModel):
             evaporating_temperatures,
         )
         moved += self._subcooled(self.d_subcooling, subcooling)
+        moved += _offset_moves(self.d_superheat, superheat, self.superheat)
         return sum(
             duty * (w + moved)
             for duty, w in zip(condenser_duties, self.work_per_heat, strict=True)
@@ -210,6 +214,14 @@ class LocalLevelsModel(BaseModel):
                 strict=True,
             )
         )
+
+
+def _offset_moves(slopes, values, origin) -> float:
+    """The sum of the slopes times each level's change of offset from its
+    saturation temperature; none without ``values``."""
+    if values is None:
+        return 0.0
+    return sum(s * (S - S0) for s, S, S0 in zip(slopes, values, origin, strict=True))
 
 
 def _duty_step(duty: float, duties) -> float:
@@ -293,40 +305,53 @@ def local_levels_model(
 
     slopes_c = [slope("condensers", m) for m in range(len(base.condensers))]
     slopes_e = [slope("evaporators", m) for m in range(len(base.evaporators))]
-    subcooling = tuple(float(value) for value in base.state.get("subcooling", ()))
+
+    def offsets(key: str) -> tuple[float, ...]:
+        """Each level's offset from its saturation temperature, a state
+        ``key`` (``subcooling``, ``superheat``); none for a Carnot point."""
+        return tuple(float(value) for value in base.state.get(key, ()))
+
+    def at_offset(key: str, k: int, dS: float):
+        values = list(offsets(key))
+        values[k] += dS
+        return evaluator(base.model_copy(update={"state": {**base.state, key: values}}))
+
+    def offset_slope(key: str, k: int) -> list[float]:
+        """The work's and each draw's slope with level ``k``'s offset, per
+        unit of the condensers' heat: central, or forward from a level
+        offset less than a step, an offset never being negative."""
+
+        def per_heat(dS: float) -> list[float]:
+            performance = at_offset(key, k, dS)
+            heat = sum(level.duty for level in performance.condensers)
+            return [value / heat for value in outcome(performance)]
+
+        below = min(step, offsets(key)[k])
+        up, down = per_heat(step), per_heat(-below)
+        return [(u - d) / (step + below) for u, d in zip(up, down, strict=True)]
+
+    subcooling = offsets("subcooling")
+    superheat = offsets("superheat")
 
     def at_subcooling(k: int, dS: float):
-        values = list(subcooling)
-        values[k] += dS
-        return evaluator(
-            base.model_copy(update={"state": {**base.state, "subcooling": values}})
-        )
-
-    def subcooled(k: int, dS: float) -> list[float]:
-        performance = at_subcooling(k, dS)
-        heat = sum(level.duty for level in performance.condensers)
-        return [value / heat for value in outcome(performance)]
+        return at_offset("subcooling", k, dS)
 
     def capacity(k: int) -> float:
         """Level ``k``'s subcooled tail's heat over its subcooling, per unit
         of its heat: exact at the point, as the network starts there."""
         taken = max(subcooling[k], step)
         performance = (
-            at_point if taken == subcooling[k] else at_subcooling(k, taken - subcooling[k])
+            at_point
+            if taken == subcooling[k]
+            else at_subcooling(k, taken - subcooling[k])
         )
         level = performance.condensers[k]
         if level.duty <= 0.0:
             return 0.0
         return _subcooled_heat(performance, level.temperature) / taken / level.duty
 
-    def subcooling_slope(k: int) -> list[float]:
-        """Central, or forward from a level subcooled less than a step:
-        subcooling is never negative."""
-        below = min(step, subcooling[k])
-        up, down = subcooled(k, step), subcooled(k, -below)
-        return [(u - d) / (step + below) for u, d in zip(up, down, strict=True)]
-
-    slopes_s = [subcooling_slope(k) for k in range(len(subcooling))]
+    slopes_s = [offset_slope("subcooling", k) for k in range(len(subcooling))]
+    slopes_h = [offset_slope("superheat", k) for k in range(len(superheat))]
 
     duties = [level.duty for level in base.condensers]
     at = outcome(at_point)
@@ -361,6 +386,8 @@ def local_levels_model(
         subcooling=subcooling,
         d_subcooling=tuple(s[0] for s in slopes_s),
         subcooled_capacity=tuple(capacity(k) for k in range(len(subcooling))),
+        superheat=superheat,
+        d_superheat=tuple(s[0] for s in slopes_h),
         draw_d_subcooling=(
             tuple(
                 tuple(s[1 + j] for s in slopes_s) for j in range(len(base.evaporators))
