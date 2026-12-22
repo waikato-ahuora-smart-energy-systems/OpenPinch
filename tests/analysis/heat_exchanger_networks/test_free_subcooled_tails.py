@@ -127,6 +127,22 @@ def test_a_tail_a_cooler_may_meet_is_not_free():
         _model({"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))}, cooled=True)
 
 
+def test_the_interior_cuts_read_a_tail_down_to_its_floor():
+    # A match's branch may end anywhere on the tail, so the cuts read its
+    # profile past the given outlet, to its floor.
+    from OpenPinch.analysis.heat_exchanger_networks.models._base import (
+        interior_approach,
+    )
+
+    model = _model({"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))})
+    v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
+
+    profile = interior_approach._solved_profile(model, "hot", v, 0)
+
+    assert profile.temperatures_out[-1] == pytest.approx(120.0 + KELVIN)
+    assert profile.total_duty == pytest.approx(115.0 + 19.99)
+
+
 def _block(levels=None):
     """V's machine, C standing in for its evaporator: only expressions and
     bounds are read."""
