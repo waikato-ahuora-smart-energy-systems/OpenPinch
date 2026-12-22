@@ -160,9 +160,11 @@ def refuse_verification(owner) -> None:
         )
 
 
-def solved_point(owner) -> dict[str, list[tuple[float, float]]]:
+def solved_point(owner) -> dict[str, list[tuple[float, ...]]]:
     """Each moving free stream's solved (shift in K, scale) per period, by
-    key: the point its streams are fixed at for the network verified."""
+    key: the point its streams are fixed at for the network verified. A
+    free tail's (R12) is (shift, scale, subcooling): its scale on its given
+    duty with its tail's heat in, and how much more it is subcooled (K)."""
     maps = owner.solver_arrays.axis_maps
     point = {}
     for side, boxes in (("hot", owner.free_hot), ("cold", owner.free_cold)):
@@ -173,9 +175,25 @@ def solved_point(owner) -> dict[str, list[tuple[float, float]]]:
                     solved_shift(owner, side, n, index),
                     solved_scale(owner, side, n, index),
                 )
+                if tail(owner, side, index) is None
+                else _solved_tail(owner, n, index)
                 for n in range(owner.N_periods)
             ]
     return point
+
+
+def _solved_tail(owner, n: int, index: int) -> tuple[float, float, float]:
+    """A free tail's solved (shift, scale with its tail's heat, subcooling
+    more than given) in period ``n``."""
+    shift = solved_shift(owner, "hot", n, index)
+    given = owner.Qtot_sh_period[n][index]
+    heat = float(owner.Q_coordinate_h_by_period[n][index][owner.S].value)
+    outlet = float(owner.T_h_by_period[n][index][owner.S].value) - shift
+    return (
+        shift,
+        solved_scale(owner, "hot", n, index) * heat / given,
+        owner.T_h_out_period[n][index] - outlet,
+    )
 
 
 def solved_shift(owner, side: str, n: int, index: int) -> float:

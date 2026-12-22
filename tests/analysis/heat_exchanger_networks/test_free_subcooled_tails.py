@@ -127,6 +127,25 @@ def test_a_tail_a_cooler_may_meet_is_not_free():
         _model({"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))}, cooled=True)
 
 
+def test_a_tails_solved_point_carries_its_heat_and_its_subcooling():
+    # 5 K more subcooling: V gives 120 kW of its given 115, a scale of
+    # 120 / 115 on the level's duty, and its subcooling moves 5 K.
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        solved_point,
+    )
+
+    model = _model({"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))})
+    v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
+    model.T_h_by_period[0][v][model.S].value = model.T_h_out_period[0][v] - 5.0
+    model.Q_coordinate_h_by_period[0][v][model.S].value = 115.0 + 5.0
+
+    ((shift, scale, subcooled),) = solved_point(model)["Plant.V"]
+
+    assert shift == 0.0
+    assert scale == pytest.approx(120.0 / 115.0, rel=1e-9)
+    assert subcooled == pytest.approx(5.0, rel=1e-9)
+
+
 def test_the_interior_cuts_read_a_tail_down_to_its_floor():
     # A match's branch may end anywhere on the tail, so the cuts read its
     # profile past the given outlet, to its floor.
