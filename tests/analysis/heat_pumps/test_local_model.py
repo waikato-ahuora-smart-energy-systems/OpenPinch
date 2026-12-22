@@ -284,6 +284,20 @@ def test_the_levels_model_follows_an_evaporator_levels_superheat():
     )
 
 
+def test_the_levels_models_draws_follow_an_evaporator_levels_superheat():
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    model = local_levels_model(_superheated_one_by_one(3.0), _linear_in_superheat)
+
+    assert model.draws((150.0,), (90.0,), (100.0,), superheat=(8.0,)) == pytest.approx(
+        tuple(
+            level.duty
+            for level in _linear_in_superheat(_superheated_one_by_one(8.0)).evaporators
+        ),
+        rel=1e-9,
+    )
+
+
 def test_a_model_of_some_levels_keeps_their_subcooling():
     # A level with no duty has no stream: the network's model of the levels
     # it has carries those levels' subcooling.

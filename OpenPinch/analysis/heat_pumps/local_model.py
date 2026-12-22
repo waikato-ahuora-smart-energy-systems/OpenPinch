@@ -94,6 +94,10 @@ class LocalLevelsModel(BaseModel):
     d_superheat: tuple[float, ...] = ()
     """The work per unit of the condensers' total heat, its slope with each
     evaporator level's superheat."""
+    draw_d_superheat: tuple[tuple[float, ...], ...] = ()
+    """Each evaporator level's draw per unit of the condensers' total heat,
+    its slope with each evaporator level's superheat,
+    ``[evaporator][evaporator]``."""
 
     def _subcooled(self, slopes, subcooling) -> float:
         """The sum of the slopes times each condenser level's change of
@@ -187,10 +191,13 @@ class LocalLevelsModel(BaseModel):
         condenser_duties: tuple[float, ...],
         *,
         subcooling: tuple[float, ...] | None = None,
+        superheat: tuple[float, ...] | None = None,
     ) -> tuple[float, ...]:
         """Each evaporator level's draw (kW): sum_i Q_i (u_ji + sum_m e_jm
-        dT_m), and with ``subcooling`` sum_i Q_i sum_k g_jk dS_k."""
+        dT_m), and with ``subcooling`` sum_i Q_i sum_k g_jk dS_k (likewise
+        each evaporator level's ``superheat``)."""
         slopes_s = self.draw_d_subcooling or ((),) * len(self.draw_per_heat)
+        slopes_h = self.draw_d_superheat or ((),) * len(self.draw_per_heat)
         return tuple(
             sum(
                 duty
@@ -203,14 +210,16 @@ class LocalLevelsModel(BaseModel):
                         evaporating_temperatures,
                     )
                     + self._subcooled(slopes_sub, subcooling)
+                    + _offset_moves(slopes_sup, superheat, self.superheat)
                 )
                 for duty, u in zip(condenser_duties, row, strict=True)
             )
-            for row, slopes_c, slopes_e, slopes_sub in zip(
+            for row, slopes_c, slopes_e, slopes_sub, slopes_sup in zip(
                 self.draw_per_heat,
                 self.draw_d_condensing,
                 self.draw_d_evaporating,
                 slopes_s,
+                slopes_h,
                 strict=True,
             )
         )
@@ -388,6 +397,13 @@ def local_levels_model(
         subcooled_capacity=tuple(capacity(k) for k in range(len(subcooling))),
         superheat=superheat,
         d_superheat=tuple(s[0] for s in slopes_h),
+        draw_d_superheat=(
+            tuple(
+                tuple(s[1 + j] for s in slopes_h) for j in range(len(base.evaporators))
+            )
+            if slopes_h
+            else ()
+        ),
         draw_d_subcooling=(
             tuple(
                 tuple(s[1 + j] for s in slopes_s) for j in range(len(base.evaporators))
