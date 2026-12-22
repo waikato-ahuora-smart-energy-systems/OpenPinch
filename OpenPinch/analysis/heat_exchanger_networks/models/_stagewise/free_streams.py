@@ -23,13 +23,14 @@ class FreeStream:
     given one.
 
     ``tail``, for a vapour compression condenser's segmented stream (R12):
-    ``(heat capacity flowrate, evaporating temperature)``, its subcooled
-    liquid's flowrate (kW/K at the given scale) and its circuit's
-    evaporating temperature in the stream's given frame (K). Its outlet is
-    then free along its profile, past the given outlet at that flowrate,
-    from the end of its condensing segment down to no lower than that
-    evaporating temperature plus the least approach of a match it may make;
-    its duty follows its outlet."""
+    ``(capacity share, gap)``, its subcooled liquid's heat capacity
+    flowrate per unit of the stream's given duty (1/K) and how far its
+    given outlet sits above its circuit's evaporating temperature (K), both
+    free of the network's units. Its outlet is then free along its
+    profile, past the given outlet at that flowrate, from the end of its
+    condensing segment down to no lower than that evaporating temperature
+    plus the least approach of a match it may make; its duty follows its
+    outlet."""
 
     shift: float = 0.0
     scale: tuple[float, float] = (1.0, 1.0)
@@ -444,14 +445,22 @@ def tail_floor(owner, n: int, index: int) -> float:
     least approach of a match its stream may make (user 2026-12-23)."""
     from .._base import approach as _approach
 
-    _capacity, evaporating = tail(owner, "hot", index)
+    _share, gap = tail(owner, "hot", index)
+    _supply, target = _ends(owner, "hot", n, index)
     feasible = getattr(owner, "z_feasible", None)
     approaches = [
         _approach._recovery_approach_temperature(owner, index, j, n)
         for j in range(owner.J)
         if feasible is None or any(feasible[index][j])
     ]
-    return evaporating + (min(approaches) if approaches else 0.0)
+    return target - gap + (min(approaches) if approaches else 0.0)
+
+
+def tail_capacity(owner, n: int, index: int) -> float:
+    """A free tail's heat capacity flowrate in period ``n`` at the given
+    scale: its share of its stream's given duty."""
+    share, _gap = tail(owner, "hot", index)
+    return share * owner.Qtot_sh_period[n][index]
 
 
 def tail_heat(owner, n: int, index: int) -> float:
@@ -461,7 +470,9 @@ def tail_heat(owner, n: int, index: int) -> float:
     if box_tail is None:
         return 0.0
     _supply, target = _ends(owner, "hot", n, index)
-    return box_tail[0] * max(target - tail_floor(owner, n, index), 0.0)
+    return tail_capacity(owner, n, index) * max(
+        target - tail_floor(owner, n, index), 0.0
+    )
 
 
 def stream_profile(owner, side: str, n: int, index: int):
@@ -475,7 +486,7 @@ def stream_profile(owner, side: str, n: int, index: int):
     ).clipped(*_ends(owner, side, n, index))
     if tail_heat(owner, n, index) <= 0.0:
         return given
-    capacity, _evaporating = tail(owner, side, index)
+    capacity = tail_capacity(owner, n, index)
     outlet = float(given.temperatures_out[-1])
     floor = tail_floor(owner, n, index)
 

@@ -29,6 +29,9 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
 )
 
 KELVIN = 273.15
+# V's tail: 1 kW/K of its 115 kW, its 139.99 degC outlet 21.99 K over its
+# circuit's evaporating temperature, 118 degC (``FreeStream.tail``).
+TAIL = (1.0 / 115.0, 139.99 - 118.0)
 
 
 def _ipopt_available() -> bool:
@@ -124,7 +127,7 @@ def test_a_tail_a_cooler_may_meet_is_not_free():
     # A stream-end cooler holds the stream's target, which a free tail
     # leaves.
     with pytest.raises(ValueError, match="may meet a utility"):
-        _model({"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))}, cooled=True)
+        _model({"Plant.V": FreeStream(tail=TAIL)}, cooled=True)
 
 
 def test_a_tails_solved_point_carries_its_heat_and_its_subcooling():
@@ -134,7 +137,7 @@ def test_a_tails_solved_point_carries_its_heat_and_its_subcooling():
         solved_point,
     )
 
-    model = _model({"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))})
+    model = _model({"Plant.V": FreeStream(tail=TAIL)})
     v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
     model.T_h_by_period[0][v][model.S].value = model.T_h_out_period[0][v] - 5.0
     model.Q_coordinate_h_by_period[0][v][model.S].value = 115.0 + 5.0
@@ -153,7 +156,7 @@ def test_the_interior_cuts_read_a_tail_down_to_its_floor():
         interior_approach,
     )
 
-    model = _model({"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))})
+    model = _model({"Plant.V": FreeStream(tail=TAIL)})
     v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
 
     profile = interior_approach._solved_profile(model, "hot", v, 0)
@@ -193,7 +196,7 @@ def test_a_machines_capacity_covers_its_tails_heat():
     # V may grow 50 % and subcool down to 120 degC, 19.99 kW more.
     block = _block()
     model = _model(
-        {"Plant.V": FreeStream(scale=(0.5, 1.5), tail=(1.0, 118.0 + KELVIN))},
+        {"Plant.V": FreeStream(scale=(0.5, 1.5), tail=TAIL)},
         heat_pumps=[block],
     )
 
@@ -237,9 +240,7 @@ def test_the_machines_work_follows_its_tails_subcooling():
         electricity_price=100.0,
         capital_price=0.0,
     )
-    model = _model(
-        {"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))}, heat_pumps=[block]
-    )
+    model = _model({"Plant.V": FreeStream(tail=TAIL)}, heat_pumps=[block])
     v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
     model.T_h_by_period[0][v][model.S].value = model.T_h_out_period[0][v] - 5.0
     model.Q_coordinate_h_by_period[0][v][model.S].value = 115.0 + 5.0
@@ -260,7 +261,7 @@ def test_a_cold_stream_below_the_condenser_pulls_its_outlet_down():
     import pyomo.environ as pyo
 
     model = _model(
-        {"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))},
+        {"Plant.V": FreeStream(tail=TAIL)},
     )
 
     model.optimise(False)
