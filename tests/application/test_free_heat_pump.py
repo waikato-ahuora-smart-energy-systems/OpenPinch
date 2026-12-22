@@ -1847,6 +1847,20 @@ def test_a_cascades_evaporator_tails_keep_their_starts_superheat_per_level():
     assert [tail[2] for tail in tails.values()] == [2.0, 2.0]
 
 
+def test_an_idle_level_follows_its_running_neighbours_move_but_not_its_tail():
+    # R12: a level no stream runs at follows its nearest running level's
+    # shift and scale, but it has no tail, so it keeps its subcooling
+    # (air_pinch's 3x2: two idle condenser levels took the running level's
+    # +22.7 K, where the cycle does not solve, 2026-12-23).
+    from OpenPinch.application.workflows.heat_pump_free import _level_moves
+
+    moves = _level_moves(
+        ("Plant.HP_H3",), ((2, True),), {"Plant.HP_H3": [(-1.0, 1.1, 22.7)]}, 0, 3
+    )
+
+    assert moves == [(-1.0, 1.1), (-1.0, 1.1), (-1.0, 1.1, 22.7)]
+
+
 def test_a_moved_cascade_holds_its_superheat_per_stage():
     # R12: a cascade target records one superheat for every stage; the
     # moved point holds it per stage, each evaporator level's its own.

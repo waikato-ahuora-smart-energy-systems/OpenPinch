@@ -1029,15 +1029,19 @@ def _level_moves(keys, levels, solved, n: int, count: int):
     period ``n``: the move of the stream of ``keys`` running at it there
     (``levels``, that period's ``(level, runs)`` of each key, as
     ``_side_levels`` gives them). A level no stream runs at follows its
-    nearest running level on its side, carrying no heat; with no stream
-    running in the period, every stream's level counts."""
+    nearest running level on its side, carrying no heat, with its shift
+    and scale alone: it has no tail, so its subcooling or superheat stays
+    (R12). With no stream running in the period, every stream's level
+    counts."""
     by_level = {
         level: solved[key][n]
         for key, (level, runs) in zip(keys, levels, strict=True)
         if runs
     } or {level: solved[key][n] for key, (level, _runs) in zip(keys, levels)}
     return [
-        by_level[min(by_level, key=lambda k: (abs(k - index), k))]
+        by_level[index]
+        if index in by_level
+        else tuple(by_level[min(by_level, key=lambda k: (abs(k - index), k))][:2])
         for index in range(count)
     ]
 
