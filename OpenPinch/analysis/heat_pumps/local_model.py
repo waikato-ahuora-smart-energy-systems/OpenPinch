@@ -73,6 +73,12 @@ class LocalLevelsModel(BaseModel):
     draw_d_evaporating: tuple[tuple[float, ...], ...]
     """Likewise with each evaporator level's temperature,
     ``[evaporator][evaporator]``."""
+    subcooling: tuple[float, ...] = ()
+    """Each condenser level's subcooling at the point (K), for a vapour
+    compression machine; none for a Carnot one (R12)."""
+    d_subcooling: tuple[float, ...] = ()
+    """The work per unit of the condensers' total heat, its slope with each
+    condenser level's subcooling at its heat."""
 
     def levels(
         self, condensers: tuple[int, ...], evaporators: tuple[int, ...]
@@ -121,15 +127,25 @@ class LocalLevelsModel(BaseModel):
         condensing_temperatures: tuple[float, ...],
         evaporating_temperatures: tuple[float, ...],
         condenser_duties: tuple[float, ...],
+        *,
+        subcooling: tuple[float, ...] | None = None,
     ) -> float:
         """The machine's work (kW) at each level's temperature and each
-        condenser level's duty: sum_i Q_i (w_i + sum_m d_m dT_m)."""
+        condenser level's duty: sum_i Q_i (w_i + sum_m d_m dT_m), and with
+        ``subcooling`` each condenser level's, sum_i Q_i sum_k s_k dS_k."""
         moved = self._moved(
             self.d_condensing,
             self.d_evaporating,
             condensing_temperatures,
             evaporating_temperatures,
         )
+        if subcooling is not None:
+            moved += sum(
+                s * (S - S0)
+                for s, S, S0 in zip(
+                    self.d_subcooling, subcooling, self.subcooling, strict=True
+                )
+            )
         return sum(
             duty * (w + moved)
             for duty, w in zip(condenser_duties, self.work_per_heat, strict=True)
@@ -247,6 +263,25 @@ def local_levels_model(
 
     slopes_c = [slope("condensers", m) for m in range(len(base.condensers))]
     slopes_e = [slope("evaporators", m) for m in range(len(base.evaporators))]
+    subcooling = tuple(float(value) for value in base.state.get("subcooling", ()))
+
+    def subcooled(k: int, dS: float) -> list[float]:
+        values = list(subcooling)
+        values[k] += dS
+        performance = evaluator(
+            base.model_copy(update={"state": {**base.state, "subcooling": values}})
+        )
+        heat = sum(level.duty for level in performance.condensers)
+        return [value / heat for value in outcome(performance)]
+
+    def subcooling_slope(k: int) -> list[float]:
+        """Central, or forward from a level subcooled less than a step:
+        subcooling is never negative."""
+        below = min(step, subcooling[k])
+        up, down = subcooled(k, step), subcooled(k, -below)
+        return [(u - d) / (step + below) for u, d in zip(up, down, strict=True)]
+
+    slopes_s = [subcooling_slope(k) for k in range(len(subcooling))]
 
     duties = [level.duty for level in base.condensers]
     at = outcome(at_point)
@@ -278,6 +313,8 @@ def local_levels_model(
         ),
         d_condensing=tuple(s[0] for s in slopes_c),
         d_evaporating=tuple(s[0] for s in slopes_e),
+        subcooling=subcooling,
+        d_subcooling=tuple(s[0] for s in slopes_s),
     )
 
 
