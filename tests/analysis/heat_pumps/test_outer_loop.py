@@ -554,3 +554,24 @@ def test_a_dearer_pass_that_moves_one_level_halves_the_range():
     assert asked == [(start, 10.0), (start, 5.0)]
     assert outcome.point == start
     assert outcome.network == "today"
+
+
+def test_a_pass_that_moves_only_the_subcooling_is_a_move():
+    # R12: the network frees each condenser level's subcooling. A pass that
+    # subcools the level 5 K more, all else as it was, is a move: checked,
+    # and kept as it is cheaper.
+    start = _point(120.0, 60.0, 100.0).model_copy(
+        update={"state": {"subcooling": [10.0]}}
+    )
+    moved = start.model_copy(update={"state": {"subcooling": [15.0]}})
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=lambda point, performance, model, t, s: moved,
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(passes=1),
+    )
+
+    assert outcome.point == moved
