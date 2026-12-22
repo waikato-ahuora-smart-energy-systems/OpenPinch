@@ -380,13 +380,23 @@ def _dead_stages(point) -> tuple[int, int]:
 def _live(point, top: int, bottom: int):
     """``point`` without its ``top`` condensers and ``bottom`` evaporators,
     and the state of the stages they ran: a state value per stage, per
-    condenser or per evaporator is cut alike, a single one kept."""
+    condenser or per evaporator is cut alike, a single one kept. Subcooling
+    per condenser and superheat per evaporator are cut as the cycle reads
+    them, per stage with none past their levels, so one left still means
+    one stage's and not every stage's."""
     n_cond, n_evap = len(point.condensers), len(point.evaporators)
     n_stages = n_cond + n_evap - 1
+    per_stage = {
+        "subcooling": (n_cond, lambda values: values + [0.0] * (n_evap - 1)),
+        "superheat": (n_evap, lambda values: [0.0] * (n_cond - 1) + values),
+    }
 
-    def cut(values):
+    def cut(key, values):
         if not isinstance(values, list) or len(values) == 1:
             return values
+        size, spread = per_stage.get(key, (None, None))
+        if len(values) == size and size != n_stages:
+            values = spread(list(values))
         if len(values) == n_stages:
             return values[top : n_stages - bottom]
         if len(values) == n_cond:
@@ -399,7 +409,7 @@ def _live(point, top: int, bottom: int):
         update={
             "condensers": point.condensers[top:],
             "evaporators": point.evaporators[: n_evap - bottom],
-            "state": {key: cut(value) for key, value in point.state.items()},
+            "state": {key: cut(key, value) for key, value in point.state.items()},
         }
     )
 

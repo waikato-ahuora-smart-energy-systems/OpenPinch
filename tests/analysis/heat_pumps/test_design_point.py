@@ -977,6 +977,36 @@ def test_a_cascades_idle_top_condenser_is_a_dead_stage_wherever_it_sits():
     )
 
 
+def test_a_dead_stage_leaves_the_live_stages_subcooling_as_it_was():
+    # Subcooling given per condenser is the cycle's per stage with none on
+    # the stages below the coldest condenser, and superheat per evaporator
+    # none on the stages above the warmest: [3, 1] over two evaporators is
+    # [3, 1, 0]. Without its idle top condenser the cascade runs [1, 0], not
+    # the single 1 the cycle would give every stage (Codex, PR #825).
+    from OpenPinch.analysis.heat_pumps.design_point import _live, design_point
+
+    point = design_point(
+        _cascade_target(
+            [190.0, 165.0],
+            [115.0, 90.0],
+            [0.0, 60.0],
+            [30.0],
+            ["water"] * 3,
+            [0.0] * 3,
+        )
+    )
+    idle = point.model_copy(
+        update={
+            "state": point.state | {"subcooling": [3.0, 1.0], "superheat": [4.0, 2.0]}
+        }
+    )
+
+    live = _live(idle, 1, 0)
+
+    assert live.state["subcooling"] == [1.0, 0.0]
+    assert live.state["superheat"] == [4.0, 2.0]
+
+
 def test_a_level_moved_past_its_fluids_limits_is_not_evaluated():
     # R11, user 2026-12-18 "Hold the fluid": each stage keeps its fluid, so
     # a level moved past what it can run (here water discharging over
