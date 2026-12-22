@@ -44,6 +44,7 @@ from .cycles.cascade_vapour_compression_cycle import (
 from .cycles.vapour_compression_mvr_cascade import VapourCompressionMvrCascade
 
 __all__ = [
+    "circuit_condensing_temperatures",
     "circuit_evaporating_temperatures",
     "design_point",
     "evaluate_design_point",
@@ -579,6 +580,24 @@ def circuit_evaporating_temperatures(point: HeatPumpDesignPoint) -> tuple[float,
     return tuple(
         float(lower - link) for lower, link in zip(T_cond[1:], links, strict=False)
     ) + (float(point.evaporators[0].temperature),)
+
+
+def circuit_condensing_temperatures(point: HeatPumpDesignPoint) -> tuple[float, ...]:
+    """The condensing temperature of each process evaporator level's own
+    circuit of a vapour compression point (degC), the ceiling its
+    superheated vapour may reach (R12 step 4): the coldest condenser level
+    for the warmest evaporator, each colder one the evaporator level above
+    plus its link's approach (0 K between stages of one fluid); as the
+    cascade's target places them (``cascade_stage_levels``)."""
+    args = machine_inputs(_configuration(point))
+    T_evap = [level.temperature for level in point.evaporators]
+    links = cascade_link_approaches(
+        list(point.state["refrigerants"]), float(args.dt_cascade_hx)
+    )
+    below = links[len(point.condensers) - 1 :]
+    return (float(point.condensers[-1].temperature),) + tuple(
+        float(upper + link) for upper, link in zip(T_evap[:-1], below, strict=False)
+    )
 
 
 def _configuration(point: HeatPumpDesignPoint) -> Configuration:

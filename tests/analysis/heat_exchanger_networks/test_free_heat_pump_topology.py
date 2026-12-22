@@ -148,6 +148,39 @@ def test_a_condensers_tail_is_freed_in_its_box(monkeypatch):
     assert asked["Plant.HP_C1"].tail is None
 
 
+def test_an_evaporators_tail_keeps_its_fluids_least_superheat(monkeypatch):
+    # R12 step 4: an evaporator level's superheated tail goes into its
+    # stream's box with its fluid's least superheat, a third entry.
+    from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+        FreeStream,
+    )
+
+    asked = {}
+
+    def free_stream_point(problem, network, *, free_streams, **kwargs):
+        asked.update(free_streams)
+        return {}
+
+    monkeypatch.setattr(free_heat_pump, "free_stream_point", free_stream_point)
+
+    free_heat_pump.free_heat_pump_point(
+        None,
+        None,
+        dt_cont_multiplier=1.0,
+        condenser=("Plant.HP_H1", 5.0, (0.5, 1.5)),
+        evaporator=("Plant.HP_C1", 5.0, (0.2, 2.0)),
+        model=_one_by_one_levels(),
+        electricity_price=100.0,
+        capital_price=50.0,
+        tails={"Plant.HP_C1": (0.01, 40.0, 5.0)},
+    )
+
+    assert asked["Plant.HP_C1"] == FreeStream(
+        shift=5.0, scale=(0.2, 2.0), tail=(0.01, 40.0), least=5.0
+    )
+
+
 def test_the_machines_block_keeps_each_periods_stages(monkeypatch):
     # W12b: a machine over periods names each period's stages between the
     # levels running there, and they go into the machine's block.

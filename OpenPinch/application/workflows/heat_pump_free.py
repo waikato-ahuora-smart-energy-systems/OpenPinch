@@ -26,6 +26,7 @@ from ...analysis.heat_exchanger_networks.solver.arrays import (
     heat_pump_stream_roles,
 )
 from ...analysis.heat_pumps.design_point import (
+    circuit_condensing_temperatures,
     circuit_evaporating_temperatures,
     design_point,
     evaluate_design_point,
@@ -507,19 +508,36 @@ def _moved(
                     site_processes=(
                         _site_processes(moved.case, multiplier, roles) if site else None
                     ),
-                    # Each condenser level's subcooling free (R12): one
-                    # machine's own point; a shared or a site machine keeps
-                    # its subcooling.
+                    # Each condenser level's subcooling and each evaporator
+                    # level's superheat free (R12): one machine's own
+                    # point; a shared or a site machine keeps them.
                     tails=(
                         None
                         if shared or site
-                        else _tails(
-                            points[0],
-                            period_models[0],
-                            condensers,
-                            condenser_levels[0],
-                            meets,
-                        )
+                        else {
+                            **(
+                                _tails(
+                                    points[0],
+                                    period_models[0],
+                                    condensers,
+                                    condenser_levels[0],
+                                    meets,
+                                )
+                                or {}
+                            ),
+                            **(
+                                _superheated_tails(
+                                    points[0],
+                                    period_models[0],
+                                    evaporators,
+                                    evaporator_levels[0],
+                                    meets,
+                                    start.state.get("superheat", ()),
+                                )
+                                or {}
+                            ),
+                        }
+                        or None
                     ),
                 )
         except ValueError as error:
@@ -1048,6 +1066,36 @@ def _tails(point, model, condensers, levels, meets):
     return tails or None
 
 
+def _superheated_tails(point, model, evaporators, levels, meets, least):
+    """Each running process evaporator level's superheated tail for the
+    free solve, by its stream's key (R12 step 4), the mirror of ``_tails``:
+    its heat capacity flowrate per unit of its level's duty, how far its
+    outlet sits below its circuit's condensing temperature, and its fluid's
+    least superheat (``least``, by level: the target's). A level whose
+    stream meets a utility keeps its target; a point without superheat, or
+    a refrigerator, frees none (``None``)."""
+    if (
+        point.duty != "heat_pump"
+        or "superheat" not in point.state
+        or not model.superheated_capacity
+    ):
+        return None
+    circuits = circuit_condensing_temperatures(point)
+    tails = {}
+    for place, (key, (level, runs)) in enumerate(zip(evaporators, levels, strict=True)):
+        if not runs or key in meets:
+            continue
+        outlet = point.evaporators[level].temperature + float(
+            point.state["superheat"][level]
+        )
+        tails[key] = (
+            model.superheated_capacity[place],
+            circuits[level] - outlet,
+            float(least[level]),
+        )
+    return tails or None
+
+
 def _solved_point(point, performance, condensers, evaporators, air):
     """``point`` moved by one period's solved ``(shift, scale)`` of each of
     its condensers and evaporators, and its air's (``None`` for a machine
@@ -1055,31 +1103,27 @@ def _solved_point(point, performance, condensers, evaporators, air):
     with each level free, each its own (row 12.8). The scales apply to the
     case at ``point``, whose streams carry ``performance``'s duties. A
     condenser whose tail was free (R12) moves ``(shift, scale,
-    subcooling)``: its level is subcooled that much more."""
+    subcooling)``: its level is subcooled that much more; an evaporator's
+    ``(shift, scale, superheat)``, superheated that much more."""
     delivered = tuple(
         level.duty * move[1]
         for level, move in zip(performance.condensers, condensers, strict=True)
     )
-    update = {}
-    if any(len(move) > 2 for move in condensers):
-        update["state"] = {
-            **point.state,
-            "subcooling": [
+    state = dict(point.state)
+    for key, moves in (("subcooling", condensers), ("superheat", evaporators)):
+        if any(len(move) > 2 for move in moves):
+            state[key] = [
                 max(float(at_point) + (move[2] if len(move) > 2 else 0.0), 0.0)
-                for at_point, move in zip(
-                    point.state["subcooling"], condensers, strict=True
-                )
-            ],
-        }
+                for at_point, move in zip(point.state[key], moves, strict=True)
+            ]
+    update = {"state": state} if state != point.state else {}
     duty = sum(delivered)
     # The evaporators may draw up to the condensers' duty, in the split
     # the network solved them to: the cycle sets what they draw. One
     # evaporator takes the condensers' duty itself, as before.
     drew = tuple(
-        level.duty * scale
-        for level, (_shift, scale) in zip(
-            performance.evaporators, evaporators, strict=True
-        )
+        level.duty * move[1]
+        for level, move in zip(performance.evaporators, evaporators, strict=True)
     )
     drawn = sum(drew)
     if point.duty == "refrigeration":
@@ -1098,14 +1142,14 @@ def _solved_point(point, performance, condensers, evaporators, air):
             ),
             "evaporators": tuple(
                 HeatPumpDesignLevel(
-                    temperature=level.temperature + shift,
+                    temperature=level.temperature + move[0],
                     duty=(
                         one * duty / drawn
                         if len(point.evaporators) > 1 and drawn > 0.0
                         else duty
                     ),
                 )
-                for level, (shift, _scale), one in zip(
+                for level, move, one in zip(
                     point.evaporators, evaporators, drew, strict=True
                 )
             ),

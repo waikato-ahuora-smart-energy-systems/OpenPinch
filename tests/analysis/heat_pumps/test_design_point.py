@@ -1106,3 +1106,34 @@ def test_each_condenser_levels_circuit_evaporates_below_it():
     )
 
     assert circuit_evaporating_temperatures(point) == pytest.approx((150.0, 80.0))
+
+
+def test_each_evaporator_levels_circuit_condenses_above_it():
+    # R12 step 4: an evaporator level's superheated vapour is compressed in
+    # its own circuit, which condenses at the evaporator level above plus
+    # its link's approach (0 K between stages of one fluid), the warmest at
+    # the coldest condenser: its superheat's ceiling.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        circuit_condensing_temperatures,
+    )
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(HeatPumpDesignLevel(temperature=150.0, duty=300.0),),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=90.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=140.0),
+        ),
+        state={
+            "refrigerants": ["water", "water"],
+            "subcooling": [0.0],
+            "ihx_gas_rise": [0.0, 0.0],
+            "superheat": [0.0, 0.0],
+        },
+    )
+
+    assert circuit_condensing_temperatures(point) == pytest.approx((150.0, 90.0))
