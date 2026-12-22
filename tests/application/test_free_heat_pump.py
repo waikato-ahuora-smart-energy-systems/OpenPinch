@@ -278,6 +278,100 @@ def test_the_loop_moves_on_within_the_cost_tolerance_the_case_sets(monkeypatch):
     assert seen == [0.03]
 
 
+def test_the_loop_models_its_point_past_the_limits_and_checks_within(monkeypatch):
+    # Unit lane on #825: a target sits on a limit as often as not, so the
+    # loop models the point it stands at with the cycle solved past its
+    # limits; a point the network moves the machine to is checked within.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.contracts.hpr_design_point import HeatPumpPerformance
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    asked = []
+
+    def evaluate(point, *, within_limits=True):
+        asked.append(within_limits)
+        return HeatPumpPerformance(
+            work=1.0,
+            condensers=point.condensers,
+            evaporators=point.evaporators,
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    monkeypatch.setattr(heat_pump_free, "evaluate_design_point", evaluate)
+
+    def loop(start, today, *, evaluate, model_evaluate, **kwargs):
+        model_evaluate(_vc_point(200.0, 120.0))
+        evaluate(_vc_point(200.0, 120.0))
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        _half_load_run(),
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert asked == [False, True]
+
+
+def test_a_vapour_compression_cascade_moves_half_the_temperature_range(monkeypatch):
+    # R11 step 3: a cascade's levels model is off its cycle by up to 1.6 %
+    # with one level moved 10 K (a link between two fluids, one near its
+    # critical point), and by at most 0.6 % at 5 K: a vapour compression
+    # cascade moves half HENS_HEAT_PUMP_TEMPERATURE_RANGE a pass.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    one = _vc_point(200.0, 120.0)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "design_point",
+        lambda target: one.model_copy(
+            update={
+                "cycle": HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                "condensers": one.condensers * 2,
+            }
+        ),
+    )
+    seen = []
+
+    def loop(*args, settings, **kwargs):
+        seen.append(settings.temperature_range)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        _half_load_run(),
+        SimpleNamespace(result=None),
+        arguments={
+            "options": {
+                "HENS_HEAT_PUMP_FREE": True,
+                "HENS_HEAT_PUMP_TEMPERATURE_RANGE": 8.0,
+            }
+        },
+    )
+
+    assert seen == [4.0]
+
+
 def test_a_dropped_machine_says_so_in_its_record(monkeypatch):
     # Plan row 6.9: a machine the loop drops (shrunk under 5 % of its
     # starting size) records that it was dropped.
@@ -989,10 +1083,10 @@ def test_a_machine_kept_fixed_by_default_says_nothing():
 def test_a_vapour_compression_machine_with_two_condensers_keeps_its_streams_fixed(
     monkeypatch,
 ):
-    # One condenser and one evaporator first for vapour compression
-    # (decided 2026-12-08; a Carnot machine of any levels is freed since
-    # W12 row 12.4): a machine with more levels is designed with fixed
-    # streams, and the design says so.
+    # A Carnot machine of any levels is freed since W12 row 12.4, a vapour
+    # compression cascade since R11; another machine with more levels than
+    # one condenser and one evaporator is designed with fixed streams, and
+    # the design says so.
     run = heat_pump_design_case(
         PinchProblem(source=basic_source(), project_name="basic"),
         1.0,
@@ -1013,13 +1107,48 @@ def test_a_vapour_compression_machine_with_two_condensers_keeps_its_streams_fixe
     view = object()
     with pytest.warns(
         UserWarning,
-        match="a Carnot heat pump, or another with one condenser and one evaporator",
+        match=(
+            "a Carnot heat pump or a vapour compression cascade of any "
+            "levels, or another with one condenser and one evaporator"
+        ),
     ):
         kept = heat_pump_design._freed(
             run, view, arguments={"depth": 1, "options": {"HENS_HEAT_PUMP_FREE": True}}
         )
 
     assert kept == (run, view)
+
+
+def test_a_vapour_compression_cascade_can_be_freed(monkeypatch):
+    # R11: the evaluator takes a vapour compression cascade's levels, its
+    # stages and links following, so the loop frees a 3x2 cascade as it
+    # frees a Carnot machine of several levels.
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="carnot",
+        load={"fraction": 0.5},
+        levels={"condensers": 3, "evaporators": 2},
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+    )
+    one = _vc_point(200.0, 120.0)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "design_point",
+        lambda target: one.model_copy(
+            update={
+                "cycle": HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+                "condensers": one.condensers * 3,
+                "evaporators": one.evaporators * 2,
+            }
+        ),
+    )
+
+    assert heat_pump_free.freeable(run)
 
 
 _VC_SEGMENTS = (
@@ -1535,6 +1664,143 @@ def test_a_segmented_condenser_takes_the_cycles_profile_at_the_point():
         )
         for supply, target, heat in [(240.0, 177.76, 12.0), (177.76, 177.75, 150.0)]
     ]
+
+
+def test_each_segmented_condenser_of_a_cascade_takes_its_levels_profile():
+    # Codex on #825: a cascade's condensers each change shape when a level
+    # moves (its stage's lift sets its desuperheat), so each segmented
+    # condenser takes the cycle's profile at its own level, not a shifted
+    # and scaled copy of its old one.
+    from OpenPinch.application.workflows.heat_pump_design import HeatPumpDesignCase
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignPoint,
+        HeatPumpPerformance,
+        HeatPumpStreamProfile,
+    )
+    from OpenPinch.domain.heat_exchanger_network import NetworkHeatPump
+
+    def degc(value):
+        return {"value": value, "unit": "degC"}
+
+    def segment(supply, target, heat):
+        return {"t_supply": supply, "t_target": target, "heat_flow": heat}
+
+    def part(name, supply, target, heat):
+        return HeatPumpStreamProfile(
+            name=name,
+            supply_temperature=supply,
+            target_temperature=target,
+            heat_flow=heat,
+            heat_transfer_coefficient=1.0,
+            contribution=0.0,
+        )
+
+    mark = {"machine": "HP", "placement": "process"}
+    case = PinchProblem(
+        source={
+            "streams": [
+                {
+                    "zone": "Plant",
+                    "name": name,
+                    "segments": segments,
+                    "heat_pump": mark | {"role": "condenser", "level": level},
+                }
+                for name, level, segments in (
+                    (
+                        "V1",
+                        0,
+                        [segment(230.0, 200.01, 10.0), segment(200.01, 200.0, 90.0)],
+                    ),
+                    (
+                        "V2",
+                        1,
+                        [segment(200.0, 175.01, 8.0), segment(175.01, 175.0, 92.0)],
+                    ),
+                )
+            ]
+            + [
+                {
+                    "zone": "Plant",
+                    "name": "E",
+                    "t_supply": degc(120.0),
+                    "t_target": degc(120.01),
+                    "heat_flow": {"value": 160.0, "unit": "kW"},
+                    "heat_pump": mark | {"role": "evaporator"},
+                },
+                {
+                    "zone": "Plant",
+                    "name": "C",
+                    "t_supply": degc(160.0),
+                    "t_target": degc(220.0),
+                    "heat_flow": {"value": 150.0, "unit": "kW"},
+                },
+            ],
+            "utilities": [
+                {"name": "HU", "type": "Hot", "t_supply": degc(260.0)}
+                | {"t_target": degc(259.0), "heat_flow": None},
+                {"name": "CU", "type": "Cold", "t_supply": degc(20.0)}
+                | {"t_target": degc(25.0), "heat_flow": None},
+            ],
+        },
+        project_name="cascade",
+    )
+    run = HeatPumpDesignCase(
+        multiplier=1.0,
+        target=None,
+        case=case,
+        record=NetworkHeatPump(
+            machine="HP",
+            cycle="Cascade vapour compression cycles",
+            condenser_duty=200.0,
+            evaporator_duty=160.0,
+            work=40.0,
+            cop=5.0,
+            electricity_cost=1000.0,
+            capital_cost=2000.0,
+            annual_capital_cost=200.0,
+        ),
+    )
+
+    def point(upper, lower):
+        return HeatPumpDesignPoint(
+            cycle="Cascade vapour compression cycles",
+            condensers=(
+                HeatPumpDesignLevel(temperature=upper, duty=100.0),
+                HeatPumpDesignLevel(temperature=lower, duty=100.0),
+            ),
+            evaporators=(HeatPumpDesignLevel(temperature=120.0, duty=160.0),),
+        )
+
+    upper = (part("V1", 245.0, 205.01, 14.0), part("V1", 205.01, 205.0, 86.0))
+    lower = (part("V2", 199.0, 172.01, 6.0), part("V2", 172.01, 172.0, 94.0))
+    performance = HeatPumpPerformance(
+        work=40.0,
+        condensers=point(205.0, 172.0).condensers,
+        evaporators=(HeatPumpDesignLevel(temperature=120.0, duty=160.0),),
+        condenser_streams=(
+            part("V1", 245.0, 205.0, 100.0).model_copy(update={"segments": upper}),
+            part("V2", 199.0, 172.0, 100.0).model_copy(update={"segments": lower}),
+        ),
+        evaporator_streams=(),
+    )
+
+    moved = run_at_point(run, point(200.0, 175.0), point(205.0, 172.0), performance)
+
+    streams = {
+        record["name"]: [
+            tuple(
+                pytest.approx(_quantity(s[key]))
+                for key in ("t_supply", "t_target", "heat_flow")
+            )
+            for s in record["segments"]
+        ]
+        for record in moved.case.to_problem_json()["streams"]
+        if record["name"] in ("V1", "V2")
+    }
+    assert streams == {
+        "V1": [(245.0, 205.01, 14.0), (205.01, 205.0, 86.0)],
+        "V2": [(199.0, 172.01, 6.0), (172.01, 172.0, 94.0)],
+    }
 
 
 def _solvers_available() -> bool:

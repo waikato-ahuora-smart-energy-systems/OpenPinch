@@ -407,6 +407,31 @@ def test_a_point_whose_local_model_cannot_be_built_ends_the_loop():
     assert not outcome.converged
 
 
+def test_a_start_on_a_limit_is_modelled_with_the_model_evaluator():
+    # Unit lane on #825: a target sits on a limit as often as not, so its
+    # model's differences cross it. The loop models the point it stands at
+    # with ``model_evaluate``, which solves past the limits; only a point
+    # the network moves the machine to is checked with ``evaluate``.
+    start = _point(120.0, 60.0, 100.0)
+
+    def evaluate(point):
+        if point.condensers[0].temperature > 120.0:
+            raise ValueError("The cycle breaks its pressure ratio limit.")
+        return _evaluate(point)
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate,
+        model_evaluate=_evaluate,
+        solve_free=lambda *args: _point(116.0, 60.0, 100.0),
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(passes=1),
+    )
+
+    assert outcome.network == "moved"
+
+
 def test_a_failed_free_solve_ends_the_loop():
     # The network with the machine free did not solve (``solve_free``
     # returns None): there is no step to take, and the best so far stands.

@@ -74,7 +74,10 @@ def test_a_water_machines_model_holds_over_the_default_range():
                 ),
             }
         )
-        performance = evaluate_design_point(moved)
+        # The model's accuracy, not the point's limits: 227 over 116 degC
+        # is a pressure ratio of 14.8, so a corner 10 K further apart is
+        # past HPR_MAX_PRESSURE_RATIO, solved as the loop's model is (#825).
+        performance = evaluate_design_point(moved, within_limits=False)
         actual = performance.work / performance.condensers[0].duty
         predicted = model.work(
             (moved.condensers[0].temperature,),
