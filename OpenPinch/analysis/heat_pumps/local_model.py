@@ -365,10 +365,10 @@ def local_levels_model(
     def capacity(key: str, side: str, k: int) -> float:
         """Level ``k``'s tail past its phase change (``key`` its offset),
         its heat over its offset per unit of the level's duty: exact at the
-        point, as the network starts there; a level offset less than a step
-        taken at a step."""
+        point, as the network starts there; a level offset less than
+        ``TAIL_STEP`` taken there, where its tail is a segment of its own."""
         offset = offsets(key)[k]
-        taken = max(offset, step)
+        taken = max(offset, TAIL_STEP)
         performance = at_point if taken == offset else at_offset(key, k, taken - offset)
         level = getattr(performance, side)[k]
         if level.duty <= 0.0:
@@ -438,6 +438,11 @@ def local_levels_model(
 
 CONDENSING_SPAN = 0.05
 """The widest a condensing segment spans (K); a cycle writes 0.01 K."""
+
+TAIL_STEP = 1.0
+"""The least offset a tail's capacity is read at (K): twice the 0.5 K to
+which a vapour compression cycle builds its streams (``dt_diff_max``), so a
+tail is a segment of its own and not merged into its phase change."""
 
 
 def _tail_heat(streams, temperature: float) -> float:
