@@ -472,76 +472,87 @@ def _moved(
             multiplier = float(
                 free_approach.get("dt_cont_multiplier", multiplier)
             ) / float(hens.min_exchanger_approach_share)
+        # Each condenser level's subcooling and each evaporator level's
+        # superheat free (R12): one machine's own point; a shared or a site
+        # machine keeps them.
+        tails = (
+            None
+            if shared or site
+            else {
+                **(
+                    _tails(
+                        points[0],
+                        period_models[0],
+                        condensers,
+                        condenser_levels[0],
+                        meets,
+                    )
+                    or {}
+                ),
+                **(
+                    _superheated_tails(
+                        points[0],
+                        period_models[0],
+                        evaporators,
+                        evaporator_levels[0],
+                        meets,
+                        start,
+                    )
+                    or {}
+                ),
+            }
+            or None
+        )
+
+        def free(tails):
+            return free_heat_pump_point(
+                moved.case,
+                topology,
+                dt_cont_multiplier=multiplier,
+                condenser=(
+                    condenser,
+                    _held_range(condenser, meets, temperature_range),
+                    (1.0 - size_range, upper),
+                ),
+                evaporator=(
+                    evaporator,
+                    _held_range(evaporator, meets, temperature_range),
+                    (
+                        max(
+                            (1.0 - size_range) * (1.0 - spread),
+                            _LEAST_EVAPORATOR_SCALE,
+                        ),
+                        evaporator_upper,
+                    ),
+                ),
+                model=period_models if shared else period_models[0],
+                electricity_price=record.electricity_cost / record.work,
+                capital_price=record.annual_capital_cost / record.condenser_duty,
+                air=air_box,
+                # Each running period draws at least the turndown share
+                # of the one machine (HPR_TURNDOWN_DUTY), as its target
+                # was designed and operated under.
+                turndown=_turndown(points[0]) if shared else 0.0,
+                # No stage lifts less than HPR_MIN_STAGE_LIFT, or than
+                # it does now if already less (user, 2026-12-18).
+                period_stages=_period_stages(
+                    points, condenser_levels, evaporator_levels
+                ),
+                site_processes=(
+                    _site_processes(moved.case, multiplier, roles) if site else None
+                ),
+                tails=tails,
+            )
+
         try:
             with temporary_zone_configuration(root, configuration):
-                solved = free_heat_pump_point(
-                    moved.case,
-                    topology,
-                    dt_cont_multiplier=multiplier,
-                    condenser=(
-                        condenser,
-                        _held_range(condenser, meets, temperature_range),
-                        (1.0 - size_range, upper),
-                    ),
-                    evaporator=(
-                        evaporator,
-                        _held_range(evaporator, meets, temperature_range),
-                        (
-                            max(
-                                (1.0 - size_range) * (1.0 - spread),
-                                _LEAST_EVAPORATOR_SCALE,
-                            ),
-                            evaporator_upper,
-                        ),
-                    ),
-                    model=period_models if shared else period_models[0],
-                    electricity_price=record.electricity_cost / record.work,
-                    capital_price=record.annual_capital_cost / record.condenser_duty,
-                    air=air_box,
-                    # Each running period draws at least the turndown share
-                    # of the one machine (HPR_TURNDOWN_DUTY), as its target
-                    # was designed and operated under.
-                    turndown=_turndown(points[0]) if shared else 0.0,
-                    # No stage lifts less than HPR_MIN_STAGE_LIFT, or than
-                    # it does now if already less (user, 2026-12-18).
-                    period_stages=_period_stages(
-                        points, condenser_levels, evaporator_levels
-                    ),
-                    site_processes=(
-                        _site_processes(moved.case, multiplier, roles) if site else None
-                    ),
-                    # Each condenser level's subcooling and each evaporator
-                    # level's superheat free (R12): one machine's own
-                    # point; a shared or a site machine keeps them.
-                    tails=(
-                        None
-                        if shared or site
-                        else {
-                            **(
-                                _tails(
-                                    points[0],
-                                    period_models[0],
-                                    condensers,
-                                    condenser_levels[0],
-                                    meets,
-                                )
-                                or {}
-                            ),
-                            **(
-                                _superheated_tails(
-                                    points[0],
-                                    period_models[0],
-                                    evaporators,
-                                    evaporator_levels[0],
-                                    meets,
-                                    start,
-                                )
-                                or {}
-                            ),
-                        }
-                        or None
-                    ),
-                )
+                solved = free(tails)
+                if solved is None and tails is not None:
+                    # The tails' variables can leave Ipopt at a locally
+                    # infeasible point where the model without them solves
+                    # (user 2026-12-23): solved again without them, the
+                    # model before R12.
+                    solved = free(None)
         except ValueError as error:
             # The model refuses to move the machine on this network (one of
             # its streams may meet a segmented stream, say): it stays put.

@@ -1711,7 +1711,10 @@ def test_a_vapour_compression_machines_free_solve_frees_its_tail(monkeypatch):
     asked = {}
 
     def free_point(problem, topology, **kwargs):
-        asked.update(kwargs)
+        # The first solve's alone: the stub fails, and the free solve is
+        # tried again without tails (user 2026-12-23; was every call's).
+        if not asked:
+            asked.update(kwargs)
 
     monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
     start = design_point(run.target)
@@ -1755,6 +1758,64 @@ def test_a_vapour_compression_machines_free_solve_frees_its_tail(monkeypatch):
         rel=1e-9,
     )
     assert least == start.state["superheat"][0]
+
+
+def test_a_free_solve_with_tails_that_fails_is_solved_again_without_them(
+    monkeypatch,
+):
+    # User 2026-12-23: the tails' variables can leave Ipopt at a locally
+    # infeasible point where the model without them solves (basic_pinch 3x2
+    # seed 4, its tails never moving): a free solve with tails that fails
+    # is solved again without them, develop's model, never worse.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="vapour_compression",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+        options={"HPR_REFRIGERANTS": ["water"]},
+    )
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    asked = []
+
+    def free_point(problem, topology, **kwargs):
+        asked.append(kwargs["tails"])
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    start = design_point(run.target)
+
+    def evaluate(point):
+        return evaluate_design_point(point, within_limits=False)
+
+    model = local_levels_model(start, evaluate)
+
+    def loop(point, today, *, solve_free, **kwargs):
+        solve_free(point, evaluate(point), model, 5.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert len(asked) == 2
+    assert asked[0]
+    assert asked[1] is None
 
 
 def test_a_moved_point_holds_each_condensers_solved_subcooling():
