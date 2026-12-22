@@ -165,6 +165,17 @@ def test_the_interior_cuts_read_a_tail_down_to_its_floor():
     assert profile.total_duty == pytest.approx(115.0 + 19.99)
 
 
+def test_a_tails_solve_starts_at_its_given_outlet():
+    # The network starts where the stream is, not at its floor: the
+    # outlet's heat coordinate starts at its given duty (a start at the
+    # floor left Ipopt at a locally infeasible point on basic_pinch's 1x1
+    # water machine, 2026-12-23).
+    model = _model({"Plant.V": FreeStream(tail=TAIL)})
+    v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
+
+    assert model.Q_coordinate_h_by_period[0][v][model.S].value == pytest.approx(115.0)
+
+
 def _block(levels=None):
     """V's machine, C standing in for its evaporator: only expressions and
     bounds are read."""

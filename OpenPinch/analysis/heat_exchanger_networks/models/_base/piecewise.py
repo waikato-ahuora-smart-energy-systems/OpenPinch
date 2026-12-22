@@ -226,8 +226,10 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                     period_index=n,
                 ).clipped(model.T_h_in_period[n][i], model.T_h_out_period[n][i])
             )
+            # A free tail starts at its given outlet, not its floor.
+            given_total = profile.total_duty - _free.tail_heat(model, n, i)
             for k in range(model.K):
-                initial_q = profile.total_duty * k / max(model.S, 1)
+                initial_q = given_total * k / max(model.S, 1)
                 coordinate = (
                     model.m.Param(value=0.0)
                     if k == 0
@@ -625,9 +627,15 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                     if model.z_allowed[i][j][k] <= 0:
                         continue
                     if hot_profile is not None:
+                        # A free tail starts at its given outlet.
+                        hot_start = (
+                            (hot_profile.total_duty - _free.tail_heat(model, n, i))
+                            * (k + 1)
+                            / max(model.S, 1)
+                        )
                         q_in = model.Q_coordinate_h_by_period[n][i][k]
                         q_out = model.m.Var(
-                            value=hot_profile.total_duty * (k + 1) / max(model.S, 1),
+                            value=hot_start,
                             lb=0.0,
                             ub=hot_profile.total_duty,
                         )
@@ -652,7 +660,7 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                                 hot_profile,
                                 integer_capable=integer_capable,
                                 initial_segment=hot_profile.segment_index_at_heat(
-                                    hot_profile.total_duty * (k + 1) / max(model.S, 1)
+                                    hot_start
                                 ),
                             ),
                         )
