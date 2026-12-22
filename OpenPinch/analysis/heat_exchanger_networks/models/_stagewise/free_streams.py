@@ -127,10 +127,11 @@ def refuse_unsupported(owner) -> None:
     # condenser may always reject to cold utility, row 10.8, but the free
     # solve offers only its network's units).
     restriction = getattr(owner, "z_restriction", None) or [None, None, None]
+    # A free tail leaves its stream's target too (R12).
     meets = [
         names["hot", i]
         for i, box in owner.free_hot.items()
-        if box.shift != 0.0
+        if (box.shift != 0.0 or box.tail is not None)
         and _offered(owner.z_cu_feasible[i], restriction[2], i, owner.tol)
     ] + [
         names["cold", j]

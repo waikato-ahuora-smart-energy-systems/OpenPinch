@@ -43,11 +43,13 @@ def _degc(value: float) -> dict:
     return {"value": value, "unit": "degC"}
 
 
-def _subcooled_condenser_problem() -> PinchProblem:
+def _subcooled_condenser_problem(cooled: bool = False) -> PinchProblem:
     """A heat pump's condenser V, which no cold utility may cool: it
     desuperheats from 160 degC, condenses at 150 degC and is subcooled 10 K
-    (1 kW/K), over C, 110 to 148 degC at 4 kW/K, which V cannot heat whole."""
+    (1 kW/K), over C, 110 to 148 degC at 4 kW/K, which V cannot heat whole.
+    ``cooled``: V a process stream, which cold utility may cool."""
     contribution = {"value": 1.0, "unit": "delta_degC"}
+    role = {} if cooled else {"heat_pump": {"machine": "HP", "role": "condenser"}}
     return PinchProblem(
         source={
             "streams": [
@@ -60,7 +62,7 @@ def _subcooled_condenser_problem() -> PinchProblem:
                         {"t_supply": 150.0, "t_target": 149.99, "heat_flow": 100.0},
                         {"t_supply": 149.99, "t_target": 139.99, "heat_flow": 10.0},
                     ],
-                    "heat_pump": {"machine": "HP", "role": "condenser"},
+                    **role,
                 },
                 {
                     "zone": "Plant",
@@ -97,12 +99,14 @@ def _subcooled_condenser_problem() -> PinchProblem:
     )
 
 
-def _model(free_streams, **kwargs) -> StageWiseModel:
+def _model(free_streams, *, cooled: bool = False, **kwargs) -> StageWiseModel:
     return StageWiseModel(
         name="subcooled-tail",
         framework="ESM",
         solver="ipopt-pyomo",
-        solver_arrays=problem_to_solver_arrays(_subcooled_condenser_problem(), 2.0),
+        solver_arrays=problem_to_solver_arrays(
+            _subcooled_condenser_problem(cooled), 2.0
+        ),
         stages=1,
         dTmin=2.0,
         z_restriction=None,
@@ -114,6 +118,13 @@ def _model(free_streams, **kwargs) -> StageWiseModel:
         free_streams=free_streams,
         **kwargs,
     )
+
+
+def test_a_tail_a_cooler_may_meet_is_not_free():
+    # A stream-end cooler holds the stream's target, which a free tail
+    # leaves.
+    with pytest.raises(ValueError, match="may meet a utility"):
+        _model({"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))}, cooled=True)
 
 
 def _block(levels=None):
