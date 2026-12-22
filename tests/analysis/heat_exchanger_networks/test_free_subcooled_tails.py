@@ -281,6 +281,16 @@ def test_a_machines_capacity_holds_its_tail_within_its_scale():
     assert model.heat_pump_capacity[block].ub == pytest.approx(115.0 * 1.5, rel=1e-9)
 
 
+def test_a_fixed_size_machines_capacity_holds_its_tail():
+    # HENS_HEAT_PUMP_SIZE_RANGE 0: V's scale is fixed, but its tail could
+    # still add heat (Codex review of #827): the machine gets a capacity,
+    # bounded at its given 115 kW, which covers the condenser's duty.
+    block = _block()
+    model = _model({"Plant.V": FreeStream(tail=TAIL)}, heat_pumps=[block])
+
+    assert model.heat_pump_capacity[block].ub == pytest.approx(115.0, rel=1e-9)
+
+
 def test_the_machines_work_follows_its_tails_subcooling():
     # 5 K more subcooling at V's outlet: the levels model's work at the
     # level's heat to there and its subcooling 5 K more. C stands in for

@@ -84,7 +84,11 @@ def create_capacity_variables(owner) -> None:
     owner.heat_pump_capacity = {}
     for block in getattr(owner, "heat_pumps", ()):
         condensers = _side(owner, block, "hot")
-        if condensers[0] not in owner.free_scale_h[0]:
+        # A condenser whose scale is fixed may still add heat by its free
+        # tail (R12; Codex review of #827): it gets a capacity too.
+        if condensers[0] not in owner.free_scale_h[0] and not any(
+            _free.tail(owner, "hot", i) is not None for i in condensers
+        ):
             continue
         given = [_given(owner, n, condensers) for n in range(owner.N_periods)]
         # The scale's upper bound caps the whole condenser, a free tail's
