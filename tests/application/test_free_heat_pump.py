@@ -1760,6 +1760,59 @@ def test_a_vapour_compression_machines_free_solve_frees_its_tail(monkeypatch):
     assert least == start.state["superheat"][0]
 
 
+def test_a_free_solves_tails_reach_as_far_as_the_pass_goes(monkeypatch):
+    # The tails' reach is the pass's temperature range, given apart from
+    # each side's shift, which a level meeting a utility holds at 0 (Codex
+    # review of #827).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="vapour_compression",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+        options={"HPR_REFRIGERANTS": ["water"]},
+    )
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    asked = []
+
+    def free_point(problem, topology, **kwargs):
+        asked.append(kwargs.get("tail_reach"))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    start = design_point(run.target)
+
+    def evaluate(point):
+        return evaluate_design_point(point, within_limits=False)
+
+    model = local_levels_model(start, evaluate)
+
+    def loop(point, today, *, solve_free, **kwargs):
+        solve_free(point, evaluate(point), model, 5.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert asked[0] == 5.0
+
+
 def test_a_free_solve_with_tails_that_fails_is_solved_again_without_them(
     monkeypatch,
 ):

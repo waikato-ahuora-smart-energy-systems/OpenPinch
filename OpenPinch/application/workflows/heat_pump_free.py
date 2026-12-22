@@ -542,6 +542,9 @@ def _moved(
                     _site_processes(moved.case, multiplier, roles) if site else None
                 ),
                 tails=tails,
+                # The pass's range, apart from each side's shift, which a
+                # level meeting a utility holds at 0 (Codex review of #827).
+                tail_reach=temperature_range,
             )
 
         try:

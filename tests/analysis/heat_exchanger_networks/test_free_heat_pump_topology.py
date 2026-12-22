@@ -212,6 +212,36 @@ def test_a_machines_tail_reaches_as_far_as_its_side_shifts(monkeypatch):
     assert asked["Plant.HP_C1"].reach == 2.5
 
 
+def test_a_held_sides_tails_reach_as_far_as_the_pass_goes(monkeypatch):
+    # A side whose level meets a utility holds its temperatures (shift 0),
+    # but a level of it that meets only process streams keeps its tail
+    # (Codex review of #827): its reach is the pass's range, given apart.
+    from OpenPinch.analysis.heat_exchanger_networks.models import free_heat_pump
+
+    asked = {}
+
+    def free_stream_point(problem, network, *, free_streams, **kwargs):
+        asked.update(free_streams)
+        return {}
+
+    monkeypatch.setattr(free_heat_pump, "free_stream_point", free_stream_point)
+
+    free_heat_pump.free_heat_pump_point(
+        None,
+        None,
+        dt_cont_multiplier=1.0,
+        condenser=("Plant.HP_H1", 0.0, (0.5, 1.5)),
+        evaporator=("Plant.HP_C1", 2.5, (0.2, 2.0)),
+        model=_one_by_one_levels(),
+        electricity_price=100.0,
+        capital_price=50.0,
+        tails={"Plant.HP_H1": (0.01, 30.0)},
+        tail_reach=2.5,
+    )
+
+    assert asked["Plant.HP_H1"].reach == 2.5
+
+
 def test_the_machines_block_keeps_each_periods_stages(monkeypatch):
     # W12b: a machine over periods names each period's stages between the
     # levels running there, and they go into the machine's block.
