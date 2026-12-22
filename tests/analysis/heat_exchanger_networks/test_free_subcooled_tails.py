@@ -165,6 +165,24 @@ def test_the_interior_cuts_read_a_tail_down_to_its_floor():
     assert profile.total_duty == pytest.approx(115.0 + 19.99)
 
 
+def test_a_tail_already_at_its_floor_runs_no_further():
+    # A target may subcool a condenser to its circuit's evaporating
+    # temperature (air_pinch's 3x2 ammonia condenser, 50 K, 2026-12-23):
+    # its floor, the approach above that, sits over its given outlet, so
+    # its tail adds nothing past it and the outlet stays its floor.
+    from OpenPinch.analysis.heat_exchanger_networks.models._base import (
+        interior_approach,
+    )
+
+    model = _model({"Plant.V": FreeStream(tail=(1.0 / 115.0, 1.0))})
+    v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
+
+    profile = interior_approach._solved_profile(model, "hot", v, 0)
+
+    assert profile.temperatures_out[-1] == pytest.approx(139.99 + KELVIN)
+    assert profile.total_duty == pytest.approx(115.0)
+
+
 def test_a_tails_solve_starts_at_its_given_outlet():
     # The network starts where the stream is, not at its floor: the
     # outlet's heat coordinate starts at its given duty (a start at the

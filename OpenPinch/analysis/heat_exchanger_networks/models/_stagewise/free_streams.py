@@ -483,7 +483,10 @@ def tail_end(owner, side: str, n: int, index: int) -> float:
     stream's given frame: a condenser's no lower than its circuit's
     evaporating temperature plus the least approach of a match its stream
     may make (user 2026-12-23), an evaporator's no higher than its
-    circuit's condensing temperature less that approach (R12 step 4)."""
+    circuit's condensing temperature less that approach (R12 step 4). A
+    given outlet already past that runs no further: its end is the outlet
+    (a target may subcool a condenser to its circuit's evaporating
+    temperature)."""
     from .._base import approach as _approach
 
     _share, gap = tail(owner, side, index)
@@ -495,13 +498,13 @@ def tail_end(owner, side: str, n: int, index: int) -> float:
             for j in range(owner.J)
             if feasible is None or any(feasible[index][j])
         ]
-        return target - gap + (min(approaches) if approaches else 0.0)
+        return min(target - gap + (min(approaches) if approaches else 0.0), target)
     approaches = [
         _approach._recovery_approach_temperature(owner, i, index, n)
         for i in range(owner.I)
         if feasible is None or any(feasible[i][index])
     ]
-    return target + gap - (min(approaches) if approaches else 0.0)
+    return max(target + gap - (min(approaches) if approaches else 0.0), target)
 
 
 def tail_capacity(owner, side: str, n: int, index: int) -> float:
