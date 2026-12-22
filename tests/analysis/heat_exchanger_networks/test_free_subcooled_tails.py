@@ -267,17 +267,18 @@ def _block(levels=None):
     )
 
 
-def test_a_machines_capacity_covers_its_tails_heat():
-    # V may grow 50 % and subcool down to 120 degC, 19.99 kW more.
+def test_a_machines_capacity_holds_its_tail_within_its_scale():
+    # V may grow 50 % and subcool down to 120 degC, 19.99 kW more. Its
+    # scale's upper bound caps the whole condenser, tail included: it holds
+    # the full load and the capital budget (Codex review of #827; was
+    # (115 + 19.99) x 1.5, which let a tail take the machine past them).
     block = _block()
     model = _model(
         {"Plant.V": FreeStream(scale=(0.5, 1.5), tail=TAIL)},
         heat_pumps=[block],
     )
 
-    assert model.heat_pump_capacity[block].ub == pytest.approx(
-        (115.0 + 19.99) * 1.5, rel=1e-9
-    )
+    assert model.heat_pump_capacity[block].ub == pytest.approx(115.0 * 1.5, rel=1e-9)
 
 
 def test_the_machines_work_follows_its_tails_subcooling():
