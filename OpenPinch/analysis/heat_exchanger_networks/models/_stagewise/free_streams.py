@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .._base import approach as _approach
 from .._base import piecewise as _piecewise
 
 
@@ -501,8 +502,6 @@ def tail_end(owner, side: str, n: int, index: int) -> float:
     given outlet already past that runs no further: its end is the outlet
     (a target may subcool a condenser to its circuit's evaporating
     temperature)."""
-    from .._base import approach as _approach
-
     _share, gap = tail(owner, side, index)
     _supply, target = _ends(owner, side, n, index)
     reach = _box(owner, side, index).reach
