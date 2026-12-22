@@ -79,6 +79,10 @@ class LocalLevelsModel(BaseModel):
     d_subcooling: tuple[float, ...] = ()
     """The work per unit of the condensers' total heat, its slope with each
     condenser level's subcooling at its heat."""
+    subcooled_capacity: tuple[float, ...] = ()
+    """Each condenser level's subcooled liquid, its heat capacity flowrate
+    per unit of the level's heat (kW/K per kW): its tail's heat over its
+    subcooling, a level subcooled less than a step taken at a step."""
     draw_d_subcooling: tuple[tuple[float, ...], ...] = ()
     """Each evaporator level's draw per unit of the condensers' total heat,
     its slope with each condenser level's subcooling,
@@ -278,14 +282,29 @@ def local_levels_model(
     slopes_e = [slope("evaporators", m) for m in range(len(base.evaporators))]
     subcooling = tuple(float(value) for value in base.state.get("subcooling", ()))
 
-    def subcooled(k: int, dS: float) -> list[float]:
+    def at_subcooling(k: int, dS: float):
         values = list(subcooling)
         values[k] += dS
-        performance = evaluator(
+        return evaluator(
             base.model_copy(update={"state": {**base.state, "subcooling": values}})
         )
+
+    def subcooled(k: int, dS: float) -> list[float]:
+        performance = at_subcooling(k, dS)
         heat = sum(level.duty for level in performance.condensers)
         return [value / heat for value in outcome(performance)]
+
+    def capacity(k: int) -> float:
+        """Level ``k``'s subcooled tail's heat over its subcooling, per unit
+        of its heat: exact at the point, as the network starts there."""
+        taken = max(subcooling[k], step)
+        performance = (
+            at_point if taken == subcooling[k] else at_subcooling(k, taken - subcooling[k])
+        )
+        level = performance.condensers[k]
+        if level.duty <= 0.0:
+            return 0.0
+        return _subcooled_heat(performance, level.temperature) / taken / level.duty
 
     def subcooling_slope(k: int) -> list[float]:
         """Central, or forward from a level subcooled less than a step:
@@ -328,6 +347,7 @@ def local_levels_model(
         d_evaporating=tuple(s[0] for s in slopes_e),
         subcooling=subcooling,
         d_subcooling=tuple(s[0] for s in slopes_s),
+        subcooled_capacity=tuple(capacity(k) for k in range(len(subcooling))),
         draw_d_subcooling=(
             tuple(
                 tuple(s[1 + j] for s in slopes_s) for j in range(len(base.evaporators))
@@ -336,6 +356,26 @@ def local_levels_model(
             else ()
         ),
     )
+
+
+CONDENSING_SPAN = 0.05
+"""The widest a condensing segment spans (K); a cycle writes 0.01 K."""
+
+
+def _subcooled_heat(performance, temperature: float) -> float:
+    """The heat of the subcooled liquid of the condenser level condensing at
+    ``temperature``: the segments after its condensing segment, in the
+    condenser stream that holds it."""
+    for stream in performance.condenser_streams:
+        segments = stream.segments or (stream,)
+        for place, segment in enumerate(segments):
+            if (
+                abs(segment.supply_temperature - temperature) <= CONDENSING_SPAN
+                and segment.supply_temperature - segment.target_temperature
+                <= CONDENSING_SPAN
+            ):
+                return sum(after.heat_flow for after in segments[place + 1 :])
+    return 0.0
 
 
 def _moved(point, dT_cond, dT_evap) -> HeatPumpDesignPoint:

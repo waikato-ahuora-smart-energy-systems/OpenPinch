@@ -151,6 +151,63 @@ def _linear_in_subcooling(point):
     )
 
 
+def _with_a_subcooled_tail(evaluate, capacity):
+    # The condenser stream as a cycle reports it: a condensing segment of
+    # 0.01 K at the level, then the subcooled liquid, ``capacity`` kW/K per
+    # kW of the level's heat.
+    from OpenPinch.contracts.hpr_design_point import HeatPumpStreamProfile
+
+    def evaluator(point):
+        performance = evaluate(point)
+        level = performance.condensers[0]
+        subcooling = float(point.state["subcooling"][0])
+        tail = capacity * level.duty * subcooling
+
+        def segment(name, supply, target, heat):
+            return HeatPumpStreamProfile(
+                name=name,
+                supply_temperature=supply,
+                target_temperature=target,
+                heat_flow=heat,
+                heat_transfer_coefficient=1.0,
+                contribution=1.0,
+            )
+
+        condensing = segment(
+            "Condenser.S1", level.temperature, level.temperature - 0.01, level.duty - tail
+        )
+        subcooled = segment(
+            "Condenser.S2",
+            level.temperature - 0.01,
+            level.temperature - 0.01 - subcooling,
+            tail,
+        )
+        stream = segment(
+            "Condenser",
+            level.temperature,
+            subcooled.target_temperature,
+            level.duty,
+        ).model_copy(update={"segments": (condensing, subcooled)})
+        return performance.model_copy(update={"condenser_streams": (stream,)})
+
+    return evaluator
+
+
+def test_the_levels_model_gives_each_condenser_levels_subcooled_capacity():
+    # The network's subcooled tail is a stream of its own (R12 step 2):
+    # its heat capacity flowrate per unit of the level's heat comes from
+    # the cycle's own subcooled liquid.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _subcooled_one_by_one()
+
+    model = local_levels_model(
+        point, _with_a_subcooled_tail(_linear_in_subcooling, 0.004)
+    )
+
+    assert model.subcooled_capacity == pytest.approx((0.004,), rel=1e-9)
+
+
 def test_the_levels_model_follows_a_condenser_levels_subcooling():
     # R12 step 1: subcooling is free in the network, so the model gains the
     # work's slope in each condenser level's subcooling at its heat.
