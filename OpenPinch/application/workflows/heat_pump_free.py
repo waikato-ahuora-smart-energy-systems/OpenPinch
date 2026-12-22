@@ -26,6 +26,7 @@ from ...analysis.heat_exchanger_networks.solver.arrays import (
     heat_pump_stream_roles,
 )
 from ...analysis.heat_pumps.design_point import (
+    circuit_evaporating_temperatures,
     design_point,
     evaluate_design_point,
     period_points,
@@ -505,6 +506,20 @@ def _moved(
                     ),
                     site_processes=(
                         _site_processes(moved.case, multiplier, roles) if site else None
+                    ),
+                    # Each condenser level's subcooling free (R12): one
+                    # machine's own point; a shared or a site machine keeps
+                    # its subcooling.
+                    tails=(
+                        None
+                        if shared or site
+                        else _tails(
+                            points[0],
+                            period_models[0],
+                            condensers,
+                            condenser_levels[0],
+                            meets,
+                        )
                     ),
                 )
         except ValueError as error:
@@ -1005,6 +1020,32 @@ def _level_moves(keys, levels, solved, n: int, count: int):
         by_level[min(by_level, key=lambda k: (abs(k - index), k))]
         for index in range(count)
     ]
+
+
+def _tails(point, model, condensers, levels, meets):
+    """Each running process condenser level's subcooled tail for the free
+    solve, by its stream's key (R12): its heat capacity flowrate per unit
+    of its level's duty (the levels ``model``'s, ``model`` the model of the
+    levels ``condensers`` carry, in their order) and how far its outlet
+    sits above its circuit's evaporating temperature. A level whose stream
+    meets a utility keeps its target, and so its tail; a point without
+    subcooling, or a refrigerator, frees none (``None``)."""
+    if (
+        point.duty != "heat_pump"
+        or "subcooling" not in point.state
+        or not model.subcooled_capacity
+    ):
+        return None
+    circuits = circuit_evaporating_temperatures(point)
+    tails = {}
+    for place, (key, (level, runs)) in enumerate(zip(condensers, levels, strict=True)):
+        if not runs or key in meets:
+            continue
+        outlet = point.condensers[level].temperature - float(
+            point.state["subcooling"][level]
+        )
+        tails[key] = (model.subcooled_capacity[place], outlet - circuits[level])
+    return tails or None
 
 
 def _solved_point(point, performance, condensers, evaporators, air):

@@ -1456,6 +1456,118 @@ def test_a_refrigerators_moved_point_holds_its_evaporators_solved_duties():
     assert moved.evaporators[0].temperature == pytest.approx(119.1)
 
 
+def test_the_free_solve_frees_each_running_condensers_tail():
+    # R12: each running condenser level's tail goes free, its flowrate per
+    # unit of the level's duty the levels model's, its floor its circuit's
+    # evaporating temperature: the upper level's 150 degC level below, the
+    # lower level's the evaporator. A level whose stream meets a utility
+    # keeps its target, so its tail stays as it is.
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+    from OpenPinch.application.workflows.heat_pump_free import _tails
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=240.0),),
+        state={
+            "refrigerants": ["water", "water"],
+            "subcooling": [4.0, 12.0],
+            "ihx_gas_rise": [0.0, 0.0],
+            "superheat": [0.0],
+        },
+    )
+    model = LocalLevelsModel(
+        condensing_temperatures=(160.0, 150.0),
+        evaporating_temperatures=(80.0,),
+        work_per_heat=(0.2, 0.2),
+        d_condensing=(0.0, 0.0),
+        d_evaporating=(0.0,),
+        draw_per_heat=((0.8, 0.8),),
+        draw_d_condensing=((0.0, 0.0),),
+        draw_d_evaporating=((0.0,),),
+        subcooling=(4.0, 12.0),
+        d_subcooling=(0.0, 0.0),
+        subcooled_capacity=(0.01, 0.02),
+        draw_d_subcooling=((0.0, 0.0),),
+    )
+    keys = ("Plant.HP_H1", "Plant.HP_H2")
+    levels = ((0, True), (1, True))
+
+    assert _tails(point, model, keys, levels, set()) == {
+        "Plant.HP_H1": (0.01, (160.0 - 4.0) - 150.0),
+        "Plant.HP_H2": (0.02, (150.0 - 12.0) - 80.0),
+    }
+    assert _tails(point, model, keys, levels, {"Plant.HP_H1"}) == {
+        "Plant.HP_H2": (0.02, (150.0 - 12.0) - 80.0),
+    }
+
+
+def test_a_vapour_compression_machines_free_solve_frees_its_tail(monkeypatch):
+    # R12: the free solve of a water machine on basic_pinch frees its
+    # condenser's tail, its flowrate the levels model's, its outlet over
+    # its evaporator. The target's first start alone: only the box is read.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="vapour_compression",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+        options={"HPR_REFRIGERANTS": ["water"]},
+    )
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    asked = {}
+
+    def free_point(problem, topology, **kwargs):
+        asked.update(kwargs)
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    start = design_point(run.target)
+
+    # The first start's lift is past the cycle's pressure ratio limit.
+    def evaluate(point):
+        return evaluate_design_point(point, within_limits=False)
+
+    model = local_levels_model(start, evaluate)
+
+    def loop(point, today, *, solve_free, **kwargs):
+        solve_free(point, evaluate(point), model, 5.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    ((key, (share, gap)),) = asked["tails"].items()
+    assert key == asked["condenser"][0]
+    assert share == pytest.approx(model.subcooled_capacity[0], rel=1e-9)
+    assert gap == pytest.approx(
+        start.condensers[0].temperature
+        - start.state["subcooling"][0]
+        - start.evaporators[0].temperature,
+        rel=1e-9,
+    )
+
+
 def test_a_moved_point_holds_each_condensers_solved_subcooling():
     # R12: a condenser whose tail was free comes back (shift, scale,
     # subcooling): its level carries the scaled duty, tail and all, and is
