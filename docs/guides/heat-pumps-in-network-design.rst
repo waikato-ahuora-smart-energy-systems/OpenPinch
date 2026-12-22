@@ -402,9 +402,10 @@ stops those loops early. The passes of the machines that settled ranged
 from 3 to 16.
 
 The machine is freed on the topology evolution adopted; the search over
-topologies keeps the target's streams. A vapour compression machine with
-more than one condenser or evaporator (a Carnot machine of any levels is
-freed, see `A machine with several levels`_), a machine shared over
+topologies keeps the target's streams. A VC+MVR machine with more than
+one condenser or evaporator besides its MVR stages (a Carnot machine or a
+vapour compression cascade of any levels is freed, see `A machine with
+several levels`_), a machine shared over
 periods that is off in one, a heat pump on a site's utility system, a design
 without network evolution, one with an overdesign margin or with utility
 levels held in evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), and a network
@@ -504,6 +505,25 @@ On a heating profile with two kinks, 200 kW from 100 to 130 degC and
 150 degC lifts its upper condenser 40 K, to serve the upper kink in place
 of steam, and its lower one 22 K: the gap between them widens from 10 to
 28 K, which a machine whose levels moved together could not do.
+
+A vapour compression cascade of several levels is freed the same way.
+Each process level is one saturation temperature and moves on its own;
+where one stage's condenser feeds the next stage's evaporator, the two
+follow the levels, the condensing temperature the evaporating one plus the
+link's approach (0 K between stages of one fluid, ``HPR_DT_CASCADE_HX``
+between different fluids). Each stage keeps its fluid: a point where a
+stage would run past what its fluid can (a pressure ratio, discharge or
+suction pressure, or a wet discharge) is refused, and the pass counts as
+dearer. A heat pump's warmer evaporators draw their share of what the
+machine draws, in the split the network solved, the coldest the rest; a
+refrigerator's lower condensers reject their share likewise. Levels a
+target leaves idle above its hottest condenser with duty, or below its
+coldest evaporator with duty, run stages that carry nothing, so they do
+not count wherever they sit. The cascade's levels model is off its cycle
+by up to 1.6 % with one level moved 10 K (a link between two fluids, one
+near its critical point) and by at most 0.6 % at 5 K, so a cascade moves
+half ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` a pass. Subcooling and superheat
+stay where the target put them.
 
 Next steps
 ----------

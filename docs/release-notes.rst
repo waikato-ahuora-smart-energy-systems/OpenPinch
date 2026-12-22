@@ -19,6 +19,29 @@ Changed results
   A machine subcooling by its lift was balanced and is unchanged. Targets
   of ``mvr_heat_pump()`` move with it; their search totals vary by seed
   and are refreshed with the notebooks.
+- The free heat pump in network evolution frees a vapour compression
+  cascade of several levels (review row R11), as it frees a Carnot machine:
+  each process level is one saturation temperature and moves on its own,
+  the stages and the links between them following (0 K between stages of
+  one fluid, ``HPR_DT_CASCADE_HX`` between different fluids). Each stage
+  keeps its fluid (user, 2026-12-18): a point the network moves it to
+  where a stage carrying heat breaks a pressure ratio, discharge or suction
+  pressure limit, or discharges wet, is refused, as targeting refuses such
+  a design, and the pass counts as dearer; this holds for a machine of one
+  condenser and one evaporator too. The point the loop stands at, and its
+  model's differences, are solved past those limits, since a target sits on
+  one as often as not. Each condenser and evaporator stream takes the
+  cycle's profile at its own level, its desuperheat following its stage's
+  lift. A heat pump's warmer evaporators draw their share of what
+  it draws, a refrigerator's lower condensers reject their share of what it
+  rejects. Idle levels above the hottest condenser or below the coldest
+  evaporator with duty run stages that carry nothing, wherever they sit. A
+  cascade's levels model is off its cycle by up to 1.6 % with one level
+  moved 10 K and by at most 0.6 % at 5 K, so a cascade moves half
+  ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` a pass. Before, a vapour compression
+  machine of more levels than one condenser and one evaporator kept its
+  target's streams, so every such design may change; subcooling and
+  superheat stay where the target put them.
 - A vapour compression cascade link between stages of one fluid has no
   approach (user, 2026-12-18): such stages are one circuit, modelled as two
   meeting at 0 K, with no cascade exchanger to buy. Stages of different

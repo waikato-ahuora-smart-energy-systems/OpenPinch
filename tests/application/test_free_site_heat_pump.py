@@ -60,7 +60,9 @@ def _stub_site_loop(monkeypatch, topology):
         lambda result: [SimpleNamespace(network=topology)],
     )
 
-    def loop(start, incumbent, *, evaluate, solve_free, solve_fixed, settings):
+    def loop(
+        start, incumbent, *, evaluate, solve_free, solve_fixed, settings, **kwargs
+    ):
         given.update(
             start=start,
             incumbent=incumbent,

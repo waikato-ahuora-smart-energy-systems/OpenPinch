@@ -30,7 +30,10 @@ from ...analysis.heat_pumps.design_point import (
     evaluate_design_point,
     period_points,
 )
-from ...analysis.heat_pumps.local_model import LocalLevelsModel
+from ...analysis.heat_pumps.local_model import (
+    VAPOUR_COMPRESSION_CASCADE_RANGE_SHARE,
+    LocalLevelsModel,
+)
 from ...analysis.heat_pumps.outer_loop import (
     FixedSolve,
     OuterLoopOutcome,
@@ -98,11 +101,12 @@ def design_hens(case, arguments):
 _LEAST_EVAPORATOR_SCALE = 1e-3
 
 
-def evaluated(point):
-    """The machine at ``point`` (``evaluate_design_point``); ``ValueError``
+def evaluated(point, *, within_limits: bool = True):
+    """The machine at ``point`` (``evaluate_design_point``, refusing one
+    past the machine's limits when ``within_limits``); ``ValueError``
     when it does no work there, a lift of zero, which is no heat pump and
     which its record cannot price per kW of work."""
-    performance = evaluate_design_point(point)
+    performance = evaluate_design_point(point, within_limits=within_limits)
     if not performance.work > 0.0:
         raise ValueError("The machine does no work at this design point.")
     return performance
@@ -110,9 +114,9 @@ def evaluated(point):
 
 def freeable(run: HeatPumpDesignCase) -> bool:
     """Whether the loop can free ``run``'s machine: a heat pump or a
-    refrigerator whose levels the evaluator takes, a Carnot machine of any
-    levels (each side moves as one, W12 row 12.4) or another with one
-    condenser and one evaporator; over several periods, one that runs in
+    refrigerator whose levels the evaluator takes, a Carnot machine or a
+    vapour compression cascade of any levels (W12 row 12.4, R11) or another
+    with one condenser and one evaporator; over several periods, one that runs in
     each (plan row 6.8: it moves at its own point in each period; a period
     it is off in is not modelled yet). The air a heat pump's evaporator
     draws on, or a refrigerator's condenser rejects to, if any, is freed
@@ -136,14 +140,26 @@ def _air_role(point) -> str:
     return "ambient_sink" if point.duty == "refrigeration" else "ambient_source"
 
 
+def _cascade(start) -> bool:
+    """Whether the machine at ``start`` (a point, or one per period) is a
+    vapour compression cascade of more than one stage."""
+    point = start[0] if isinstance(start, tuple) else start
+    return (
+        point.cycle == HeatPumpAndRefrigerationCycle.CascadeVapourComp.value
+        and len(point.condensers) + len(point.evaporators) > 2
+    )
+
+
 def _takes_levels(point) -> bool:
     """Whether the evaluator takes ``point``'s levels: any for a Carnot
-    machine, one condenser and one evaporator for another."""
-    carnot = (
+    machine or a vapour compression cascade (R11), one condenser and one
+    evaporator for another."""
+    any_levels = (
         HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
         HeatPumpAndRefrigerationCycle.ParallelCarnot.value,
+        HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
     )
-    return point.cycle in carnot or (
+    return point.cycle in any_levels or (
         len(point.condensers) == 1 and len(point.evaporators) == 1
     )
 
@@ -339,10 +355,6 @@ def _moved(
         cost_tolerance=float(hens.heat_pump_cost_tolerance),
     )
     placements = ("process", "utility") if site else ("process",)
-    if site:
-        # A site machine's levels stay at the site's levels: their duties
-        # alone are free (user 2026-12-17).
-        settings = replace(settings, temperature_range=0.0)
     # A machine shared over periods starts at its target's point in each
     # (plan row 6.8, per-period temperatures).
     start = (
@@ -350,6 +362,18 @@ def _moved(
         if len(run.case.period_ids) > 1
         else design_point(run.target)
     )
+    if _cascade(start):
+        # A vapour compression cascade's levels model holds over half the
+        # range (R11 step 3, ``VAPOUR_COMPRESSION_CASCADE_RANGE_SHARE``).
+        settings = replace(
+            settings,
+            temperature_range=settings.temperature_range
+            * VAPOUR_COMPRESSION_CASCADE_RANGE_SHARE,
+        )
+    if site:
+        # A site machine's levels stay at the site's levels: their duties
+        # alone are free (user 2026-12-17).
+        settings = replace(settings, temperature_range=0.0)
 
     def solve_free(point, performance, model, temperature_range, size_range):
         moved = run_at_point(run, start, point, performance)
@@ -575,6 +599,9 @@ def _moved(
         start,
         incumbent,
         evaluate=evaluated,
+        # A target sits on a limit as often as not: the point the loop
+        # stands at, and its model's differences, are solved past them.
+        model_evaluate=lambda point: evaluated(point, within_limits=False),
         solve_free=solve_free,
         solve_fixed=solve_fixed,
         settings=settings,
@@ -718,16 +745,20 @@ def run_at_point(
             if (record.get("heat_pump") or {}).get("machine") == machine
             and record["heat_pump"].get("role") == role
         ]
-        if (
-            len(records) == len(profiles) == 1
-            and records[0].get("segments")
-            and profiles[0].segments
-        ):
-            # A segmented stream's shape changes with the point (a vapour
-            # compression condenser's desuperheat): the cycle's profile.
-            _take_profile(records[0], profiles[0])
-            continue
+        side = f"{role}s"
+        taken = (
+            _profiles_by_record(
+                records, profiles, getattr(starts[0], side), getattr(performance, side)
+            )
+            if profiles
+            else {}
+        )
         for record in records:
+            if id(record) in taken:
+                # A segmented stream's shape changes with the point (a vapour
+                # compression condenser's desuperheat): the cycle's profile.
+                _take_profile(record, taken[id(record)])
+                continue
             # Each period, the level the stream carries there (W12b); the
             # air has one "level", its own.
             levels = (
@@ -1045,6 +1076,68 @@ def _period_shares(case, periods: int) -> list[float]:
     ]
     total = sum(weights)
     return [weight / total for weight in weights]
+
+
+def _profiles_by_record(records, profiles, old, new) -> dict[int, object]:
+    """The cycle's profile each segmented machine stream of ``records``
+    takes at the point, by ``id`` of the record: the one profile at the
+    level the record sits at among ``old`` (the start's levels), where no
+    other record sits there. A stream sits at the running level nearest
+    its segment of most heat: a condenser condenses, an evaporator boils,
+    at its level's temperature, where a lower stage's desuperheat may
+    reach past the level above. Each stage of a cascade changes shape with
+    its own lift (Codex review of #825)."""
+
+    def level_of(parts, levels) -> int | None:
+        supply, target, _heat = max(parts, key=lambda part: abs(part[2]))
+        middle = (supply + target) / 2.0
+        return min(
+            (n for n, level in enumerate(levels) if level.duty > tol),
+            key=lambda n: abs(middle - levels[n].temperature),
+            default=None,
+        )
+
+    by_level: dict[int | None, list] = {}
+    for profile in profiles:
+        if profile.segments:
+            parts = [
+                (part.supply_temperature, part.target_temperature, part.heat_flow)
+                for part in profile.segments
+            ]
+            by_level.setdefault(level_of(parts, new), []).append(profile)
+    levels = [
+        level_of(
+            [
+                (
+                    _first(part["t_supply"], "degC"),
+                    _first(part["t_target"], "degC"),
+                    _first(part["heat_flow"], "kW"),
+                )
+                for part in record["segments"]
+            ],
+            old,
+        )
+        if record.get("segments")
+        else None
+        for record in records
+    ]
+    return {
+        id(record): by_level[level][0]
+        for record, level in zip(records, levels, strict=True)
+        if level is not None
+        and levels.count(level) == 1
+        and len(by_level.get(level, ())) == 1
+    }
+
+
+def _first(quantity, unit: str) -> float:
+    """A case record's quantity, its first period's, in ``unit``: a bare
+    number is in ``unit``, the unit a case writes its heat pump streams
+    in."""
+    if not isinstance(quantity, dict):
+        return float(quantity)
+    value = (quantity.get("values") or [quantity["value"]])[0]
+    return float(Value(value, quantity["unit"]).to(unit).value)
 
 
 def _take_profile(record: dict, profile) -> None:
