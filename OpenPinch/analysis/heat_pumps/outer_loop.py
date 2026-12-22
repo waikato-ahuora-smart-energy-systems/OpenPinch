@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .design_point import level_offsets
 from .local_model import local_levels_model
 
 __all__ = ["FixedSolve", "OuterLoopOutcome", "OuterLoopSettings", "run_outer_loop"]
@@ -205,12 +206,13 @@ def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
         )
         and abs(moved.air_duty - point.air_duty) <= settings.tolerance_size * duty
         # Each level's subcooling and superheat, which the network may free
-        # (R12), within the temperature tolerance too.
+        # (R12), within the temperature tolerance too, read per level however
+        # each state holds them.
         and all(
-            abs(float(a) - float(b)) <= settings.tolerance_temperature
+            abs(a - b) <= settings.tolerance_temperature
             for key in ("subcooling", "superheat")
             for a, b in zip(
-                moved.state.get(key, ()), point.state.get(key, ()), strict=False
+                level_offsets(moved, key), level_offsets(point, key), strict=False
             )
         )
     )

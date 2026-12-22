@@ -556,6 +556,49 @@ def test_a_dearer_pass_that_moves_one_level_halves_the_range():
     assert outcome.network == "today"
 
 
+def test_a_pass_that_moves_a_cascades_superheat_held_for_every_stage_is_a_move():
+    # A CoolProp target holds one superheat for every stage ([0.0]); a
+    # moved point holds it per stage (Codex review of #827): a 2x1 machine
+    # whose evaporator is superheated 5 K more is a move, checked and kept.
+    def evaluate(point):
+        heat = sum(level.duty for level in point.condensers)
+        return HeatPumpPerformance(
+            work=0.2 * heat,
+            condensers=point.condensers,
+            evaporators=(
+                HeatPumpDesignLevel(
+                    temperature=point.evaporators[0].temperature, duty=0.8 * heat
+                ),
+            ),
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    start = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=140.0, duty=50.0),
+            HeatPumpDesignLevel(temperature=120.0, duty=50.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=60.0, duty=80.0),),
+        state={"refrigerants": ["WATER"] * 2, "superheat": [0.0]},
+    )
+    moved = start.model_copy(
+        update={"state": {**start.state, "superheat": [0.0, 5.0]}}
+    )
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate,
+        solve_free=lambda point, performance, model, t, s: moved,
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(passes=1),
+    )
+
+    assert outcome.point == moved
+
+
 def test_a_pass_that_moves_only_the_subcooling_is_a_move():
     # R12: the network frees each condenser level's subcooling. A pass that
     # subcools the level 5 K more, all else as it was, is a move: checked,
