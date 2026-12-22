@@ -83,6 +83,8 @@ def free_heat_pump_point(
                 scale=scale,
                 tail=None if tail is None else tuple(tail[:2]),
                 least=0.0 if tail is None or len(tail) < 3 else float(tail[2]),
+                # The outer loop's step, as the level's temperatures'.
+                reach=float("inf") if tail is None else float(shift),
             )
     if air is not None:
         boxes[air[0]] = FreeStream(shift=0.0, scale=air[1])

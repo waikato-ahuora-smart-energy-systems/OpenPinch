@@ -37,12 +37,17 @@ class FreeStream:
 
     ``least``: the least offset a free tail keeps past its phase change (K),
     an evaporator's fluid's least superheat: its outlet goes no nearer its
-    evaporating segment's end than that."""
+    evaporating segment's end than that.
+
+    ``reach``: the farthest a free tail's outlet moves from its given
+    outlet in one solve, either way (K): the outer loop's step, as its
+    temperatures' (unbounded by default)."""
 
     shift: float = 0.0
     scale: tuple[float, float] = (1.0, 1.0)
     tail: tuple[float, float] | None = None
     least: float = 0.0
+    reach: float = float("inf")
 
 
 def index_boxes(owner) -> None:
@@ -500,6 +505,7 @@ def tail_end(owner, side: str, n: int, index: int) -> float:
 
     _share, gap = tail(owner, side, index)
     _supply, target = _ends(owner, side, n, index)
+    reach = _box(owner, side, index).reach
     feasible = getattr(owner, "z_feasible", None)
     if side == "hot":
         approaches = [
@@ -507,13 +513,15 @@ def tail_end(owner, side: str, n: int, index: int) -> float:
             for j in range(owner.J)
             if feasible is None or any(feasible[index][j])
         ]
-        return min(target - gap + (min(approaches) if approaches else 0.0), target)
+        floor = target - gap + (min(approaches) if approaches else 0.0)
+        return min(max(floor, target - reach), target)
     approaches = [
         _approach._recovery_approach_temperature(owner, i, index, n)
         for i in range(owner.I)
         if feasible is None or any(feasible[i][index])
     ]
-    return max(target + gap - (min(approaches) if approaches else 0.0), target)
+    ceiling = target + gap - (min(approaches) if approaches else 0.0)
+    return max(min(ceiling, target + reach), target)
 
 
 def tail_capacity(owner, side: str, n: int, index: int) -> float:
@@ -588,6 +596,23 @@ def tail_least_heat(profile, least: float = 0.0) -> float:
     farthest = float(temperatures_out[-1])
     end = min(end, farthest) if onward > 0 else max(end, farthest)
     return float(profile.heat_at_temperature(end))
+
+
+def tail_lower_heat(owner, side: str, n: int, index: int, profile) -> float:
+    """The least heat a free tail's outlet coordinate takes along its
+    ``profile``: its phase change's end, its ``least`` on past it, and no
+    further back from its given outlet than its ``reach``."""
+    box = _box(owner, side, index)
+    least = tail_least_heat(profile, box.least)
+    if box.reach == float("inf"):
+        return least
+    supply, target = _ends(owner, side, n, index)
+    back = (
+        min(target + box.reach, supply)
+        if side == "hot"
+        else max(target - box.reach, supply)
+    )
+    return max(least, float(profile.heat_at_temperature(back)))
 
 
 def _box(owner, side: str, index: int) -> FreeStream | None:

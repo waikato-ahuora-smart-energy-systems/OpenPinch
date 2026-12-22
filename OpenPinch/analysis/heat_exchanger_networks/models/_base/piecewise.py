@@ -246,9 +246,10 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                     else model.m.Var(
                         value=initial_q,
                         # A free tail's outlet is no warmer than its
-                        # condensing end: it gives up its latent heat.
+                        # condensing end, nor back past its reach: it gives
+                        # up its latent heat.
                         lb=(
-                            _free.tail_least_heat(profile)
+                            _free.tail_lower_heat(model, "hot", n, i, profile)
                             if k == model.S and _free.tail(model, "hot", i) is not None
                             else 0.0
                         ),
@@ -323,7 +324,7 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                         # evaporating end, its fluid's least superheat on:
                         # it takes up its latent heat.
                         lb=(
-                            _free.tail_least_heat(profile, model.free_cold[j].least)
+                            _free.tail_lower_heat(model, "cold", n, j, profile)
                             if k == 0 and _free.tail(model, "cold", j) is not None
                             else 0.0
                         ),

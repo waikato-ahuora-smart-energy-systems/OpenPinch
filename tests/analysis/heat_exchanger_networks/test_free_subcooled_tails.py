@@ -183,6 +183,34 @@ def test_a_tail_already_at_its_floor_runs_no_further():
     assert profile.total_duty == pytest.approx(115.0)
 
 
+def test_a_tail_runs_no_further_than_its_reach():
+    # The outer loop's step: a tail's outlet moves no further than its
+    # reach from its given outlet in one solve, its floor 18 K below (the
+    # levels model is measured over 10 K; air_pinch's 3x2 jumped 22.7 K,
+    # 2026-12-23).
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        free_streams,
+    )
+
+    model = _model({"Plant.V": FreeStream(tail=TAIL, reach=1.0)})
+    v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
+
+    profile = free_streams.stream_profile(model, "hot", 0, v)
+
+    assert profile.temperatures_out[-1] == pytest.approx(138.99 + KELVIN)
+    assert profile.total_duty == pytest.approx(115.0 + 1.0)
+
+
+def test_a_tail_comes_back_no_further_than_its_reach():
+    # Its reach holds the other way too: the outlet rises no more than 1 K
+    # towards its condensing end, 114 kW along V's profile (5 kW of
+    # desuperheat, 100 kW condensing, 9 kW of subcooled liquid).
+    model = _model({"Plant.V": FreeStream(tail=TAIL, reach=1.0)})
+    v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
+
+    assert model.Q_coordinate_h_by_period[0][v][model.S].lb == pytest.approx(114.0)
+
+
 def test_a_tails_solve_starts_at_its_given_outlet():
     # The network starts where the stream is, not at its floor: the
     # outlet's heat coordinate starts at its given duty (a start at the

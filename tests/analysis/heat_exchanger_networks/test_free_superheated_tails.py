@@ -249,6 +249,15 @@ def test_a_solved_tail_a_hair_past_its_end_is_read_to_it():
     assert profile.temperatures_out[-1] == pytest.approx(end + 1e-5, abs=1e-9)
 
 
+def test_an_evaporators_tail_comes_back_no_further_than_its_reach():
+    # The outer loop's step: E's outlet falls no more than 1 K towards its
+    # evaporating end in one solve, 109 kW along its profile.
+    model = _model({"Plant.E": FreeStream(tail=TAIL, reach=1.0)})
+    e = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.E"]
+
+    assert model.Q_coordinate_c_by_period[0][e][0].lb == pytest.approx(109.0)
+
+
 def test_a_tail_keeps_its_fluids_least_superheat():
     # A fluid whose least superheat is 5 K: E's outlet goes no colder than
     # 85.01 degC, 105 kW along its profile.
