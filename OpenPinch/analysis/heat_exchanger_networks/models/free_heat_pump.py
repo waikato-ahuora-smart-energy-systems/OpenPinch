@@ -47,7 +47,8 @@ def free_heat_pump_point(
     site_processes=None,
     stage_slack: tuple[float, ...] = (),
     period_stages: tuple[tuple[tuple[int, int, float], ...], ...] = (),
-) -> dict[str, tuple[tuple[float, float], ...]] | None:
+    tails: Mapping[str, tuple[float, float]] | None = None,
+) -> dict[str, tuple[tuple[float, ...], ...]] | None:
     """One machine freed on ``network``'s topology: its condenser and
     evaporator, each ``(stream key, shift K, (least scale, most scale))``
     (a tuple of each level's key for a side of several levels, each level
@@ -64,14 +65,19 @@ def free_heat_pump_point(
     neighbouring pair of the chain (the condensers, then the evaporators)
     in every period; ``period_stages``, when given, holds instead each
     period's own ``(upper, lower, slack)`` stages by place in the chain
-    (``HeatPumpBlock``)."""
+    (``HeatPumpBlock``). ``tails`` frees a condenser level's subcooled
+    tail, ``(heat capacity flowrate, evaporating temperature)`` by its
+    stream's key (``FreeStream.tail``, R12); such a stream's solved move
+    is ``(shift, scale, subcooling)``."""
     # A side of several levels names each level's stream, and each level
     # moves on its own over the whole range (user 2026-12-18), the minimum
     # lift (the block's stage slack) keeping neighbouring levels apart.
     boxes = {}
     for keys, shift, scale in (condenser, evaporator):
         for key in (keys,) if isinstance(keys, str) else keys:
-            boxes[key] = FreeStream(shift=shift, scale=scale)
+            boxes[key] = FreeStream(
+                shift=shift, scale=scale, tail=(tails or {}).get(key)
+            )
     if air is not None:
         boxes[air[0]] = FreeStream(shift=0.0, scale=air[1])
     solved = free_stream_point(
