@@ -583,9 +583,7 @@ def test_a_pass_that_moves_a_cascades_superheat_held_for_every_stage_is_a_move()
         evaporators=(HeatPumpDesignLevel(temperature=60.0, duty=80.0),),
         state={"refrigerants": ["WATER"] * 2, "superheat": [0.0]},
     )
-    moved = start.model_copy(
-        update={"state": {**start.state, "superheat": [0.0, 5.0]}}
-    )
+    moved = start.model_copy(update={"state": {**start.state, "superheat": [0.0, 5.0]}})
 
     outcome = run_outer_loop(
         start,
