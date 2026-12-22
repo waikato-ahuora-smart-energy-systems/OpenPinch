@@ -165,6 +165,26 @@ def test_the_levels_model_follows_a_condenser_levels_subcooling():
     )
 
 
+def test_the_levels_models_draws_follow_a_condenser_levels_subcooling():
+    # The evaporators draw what the work no longer takes: the network's
+    # evaporator streams follow the subcooling too.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _subcooled_one_by_one()
+
+    model = local_levels_model(point, _linear_in_subcooling)
+
+    assert model.draws(
+        (150.0,), (90.0,), (100.0,), subcooling=(16.0,)
+    ) == pytest.approx(
+        tuple(
+            level.duty
+            for level in _linear_in_subcooling(_subcooled_one_by_one(16.0)).evaporators
+        ),
+        rel=1e-9,
+    )
+
+
 def test_a_model_of_some_levels_is_the_machines_with_the_others_idle():
     # User 2026-12-18: one way to move, each level free. A level with no
     # duty has no stream, so the network gets the model of the levels it

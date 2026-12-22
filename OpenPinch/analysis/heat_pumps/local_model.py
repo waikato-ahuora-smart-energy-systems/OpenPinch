@@ -79,6 +79,20 @@ class LocalLevelsModel(BaseModel):
     d_subcooling: tuple[float, ...] = ()
     """The work per unit of the condensers' total heat, its slope with each
     condenser level's subcooling at its heat."""
+    draw_d_subcooling: tuple[tuple[float, ...], ...] = ()
+    """Each evaporator level's draw per unit of the condensers' total heat,
+    its slope with each condenser level's subcooling,
+    ``[evaporator][condenser]``."""
+
+    def _subcooled(self, slopes, subcooling) -> float:
+        """The sum of the slopes times each condenser level's change of
+        subcooling; none without ``subcooling``."""
+        if subcooling is None:
+            return 0.0
+        return sum(
+            s * (S - S0)
+            for s, S, S0 in zip(slopes, subcooling, self.subcooling, strict=True)
+        )
 
     def levels(
         self, condensers: tuple[int, ...], evaporators: tuple[int, ...]
@@ -139,13 +153,7 @@ class LocalLevelsModel(BaseModel):
             condensing_temperatures,
             evaporating_temperatures,
         )
-        if subcooling is not None:
-            moved += sum(
-                s * (S - S0)
-                for s, S, S0 in zip(
-                    self.d_subcooling, subcooling, self.subcooling, strict=True
-                )
-            )
+        moved += self._subcooled(self.d_subcooling, subcooling)
         return sum(
             duty * (w + moved)
             for duty, w in zip(condenser_duties, self.work_per_heat, strict=True)
@@ -156,9 +164,12 @@ class LocalLevelsModel(BaseModel):
         condensing_temperatures: tuple[float, ...],
         evaporating_temperatures: tuple[float, ...],
         condenser_duties: tuple[float, ...],
+        *,
+        subcooling: tuple[float, ...] | None = None,
     ) -> tuple[float, ...]:
         """Each evaporator level's draw (kW): sum_i Q_i (u_ji + sum_m e_jm
-        dT_m)."""
+        dT_m), and with ``subcooling`` sum_i Q_i sum_k g_jk dS_k."""
+        slopes_s = self.draw_d_subcooling or ((),) * len(self.draw_per_heat)
         return tuple(
             sum(
                 duty
@@ -170,13 +181,15 @@ class LocalLevelsModel(BaseModel):
                         condensing_temperatures,
                         evaporating_temperatures,
                     )
+                    + self._subcooled(slopes_sub, subcooling)
                 )
                 for duty, u in zip(condenser_duties, row, strict=True)
             )
-            for row, slopes_c, slopes_e in zip(
+            for row, slopes_c, slopes_e, slopes_sub in zip(
                 self.draw_per_heat,
                 self.draw_d_condensing,
                 self.draw_d_evaporating,
+                slopes_s,
                 strict=True,
             )
         )
@@ -315,6 +328,13 @@ def local_levels_model(
         d_evaporating=tuple(s[0] for s in slopes_e),
         subcooling=subcooling,
         d_subcooling=tuple(s[0] for s in slopes_s),
+        draw_d_subcooling=(
+            tuple(
+                tuple(s[1 + j] for s in slopes_s) for j in range(len(base.evaporators))
+            )
+            if slopes_s
+            else ()
+        ),
     )
 
 
