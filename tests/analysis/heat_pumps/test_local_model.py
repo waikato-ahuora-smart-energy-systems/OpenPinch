@@ -242,6 +242,59 @@ def test_the_levels_models_draws_follow_a_condenser_levels_subcooling():
     )
 
 
+def test_a_model_of_some_levels_keeps_their_subcooling():
+    # A level with no duty has no stream: the network's model of the levels
+    # it has carries those levels' subcooling.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpPerformance,
+    )
+
+    point = _subcooled_one_by_one().model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=150.0, duty=60.0),
+                HeatPumpDesignLevel(temperature=130.0, duty=40.0),
+            ),
+            "state": {
+                "refrigerants": ["WATER", "WATER"],
+                "subcooling": [10.0, 5.0],
+                "ihx_gas_rise": [0.0, 0.0],
+                "superheat": [0.0],
+            },
+        }
+    )
+
+    def evaluator(one):
+        # Each level's subcooling saves work on its own heat.
+        work = sum(
+            level.duty * (0.25 - (0.002, 0.003)[k] * float(one.state["subcooling"][k]))
+            for k, level in enumerate(one.condensers)
+        )
+        heat = sum(level.duty for level in one.condensers)
+        return HeatPumpPerformance(
+            work=work,
+            condensers=one.condensers,
+            evaporators=(
+                HeatPumpDesignLevel(
+                    temperature=one.evaporators[0].temperature, duty=heat - work
+                ),
+            ),
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    model = local_levels_model(point, evaluator)
+
+    some = model.levels((1,), (0,))
+
+    assert some.work((130.0,), (90.0,), (40.0,), subcooling=(9.0,)) == pytest.approx(
+        model.work((150.0, 130.0), (90.0,), (0.0, 40.0), subcooling=(10.0, 9.0)),
+        rel=1e-12,
+    )
+
+
 def test_a_model_of_some_levels_is_the_machines_with_the_others_idle():
     # User 2026-12-18: one way to move, each level free. A level with no
     # duty has no stream, so the network gets the model of the levels it

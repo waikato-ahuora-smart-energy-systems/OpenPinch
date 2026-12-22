@@ -124,6 +124,19 @@ class LocalLevelsModel(BaseModel):
                 pick(row, evaporators)
                 for row in pick(self.draw_d_evaporating, evaporators)
             ),
+            **(
+                {
+                    "subcooling": pick(self.subcooling, condensers),
+                    "d_subcooling": pick(self.d_subcooling, condensers),
+                    "subcooled_capacity": pick(self.subcooled_capacity, condensers),
+                    "draw_d_subcooling": tuple(
+                        pick(row, condensers)
+                        for row in pick(self.draw_d_subcooling, evaporators)
+                    ),
+                }
+                if self.subcooling
+                else {}
+            ),
         )
 
     def _moved(self, slopes_c, slopes_e, condensing, evaporating) -> float:
