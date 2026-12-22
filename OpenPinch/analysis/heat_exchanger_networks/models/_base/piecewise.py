@@ -178,12 +178,25 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
     arrays = model.solver_arrays.arrays
     _set_segmented_utility_capacity_constraints(model)
     _set_piecewise_utility_outlet_states(model)
+    # Imported here: free_streams reads this module's helpers.
+    from .._stagewise import free_streams as _free
+
     model._segmented_hot_parents = (
         np.asarray(arrays.get("hot_segment_count", np.ones(model.I)), dtype=int) > 1
     )
     model._segmented_cold_parents = (
         np.asarray(arrays.get("cold_segment_count", np.ones(model.J)), dtype=int) > 1
     )
+    # A free tail runs on past its stream's given profile, so its stream is
+    # piecewise in the model even when it was one segment (R12: an
+    # evaporator at no superheat is its evaporating segment alone).
+    for flags, side in (
+        (model._segmented_hot_parents, "hot"),
+        (model._segmented_cold_parents, "cold"),
+    ):
+        for index in range(len(flags)):
+            if _free.tail(model, side, index) is not None:
+                flags[index] = True
     if not (
         np.any(model._segmented_hot_parents) or np.any(model._segmented_cold_parents)
     ):
@@ -193,9 +206,6 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
         add_piecewise_temperature_mapping,
         profile_from_solver_arrays,
     )
-
-    # Imported here: free_streams reads this module's helpers.
-    from .._stagewise import free_streams as _free
 
     integer_capable = model.solver in backend.INTEGER_SOLVERS
     model.Q_coordinate_h_by_period = [

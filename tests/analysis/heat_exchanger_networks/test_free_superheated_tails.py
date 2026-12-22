@@ -35,13 +35,28 @@ def _degc(value: float) -> dict:
     return {"value": value, "unit": "degC"}
 
 
-def _superheated_evaporator_problem(heated: bool = False) -> PinchProblem:
+def _superheated_evaporator_problem(
+    heated: bool = False, superheated: bool = True
+) -> PinchProblem:
     """A heat pump's evaporator E, which no hot utility may heat: it
     evaporates at 80 degC and is superheated 10 K (1 kW/K), under H, 125 to
     85 degC at 4 kW/K, which E cannot cool whole. ``heated``: E a process
-    stream, which hot utility may heat."""
+    stream, which hot utility may heat. ``superheated`` False: E is not
+    superheated, its one segment the evaporating one."""
     contribution = {"value": 1.0, "unit": "delta_degC"}
     role = {} if heated else {"heat_pump": {"machine": "HP", "role": "evaporator"}}
+    segments = [{"t_supply": 80.0, "t_target": 80.01, "heat_flow": 100.0}]
+    if superheated:
+        segments.append({"t_supply": 80.01, "t_target": 90.01, "heat_flow": 10.0})
+    evaporator = (
+        {"segments": segments}
+        if superheated
+        else {
+            "t_supply": _degc(80.0),
+            "t_target": _degc(80.01),
+            "heat_flow": {"value": 100.0, "unit": "kW"},
+        }
+    )
     return PinchProblem(
         source={
             "streams": [
@@ -49,10 +64,7 @@ def _superheated_evaporator_problem(heated: bool = False) -> PinchProblem:
                     "zone": "Plant",
                     "name": "E",
                     "dt_cont": contribution,
-                    "segments": [
-                        {"t_supply": 80.0, "t_target": 80.01, "heat_flow": 100.0},
-                        {"t_supply": 80.01, "t_target": 90.01, "heat_flow": 10.0},
-                    ],
+                    **evaporator,
                     **role,
                 },
                 {
@@ -90,13 +102,15 @@ def _superheated_evaporator_problem(heated: bool = False) -> PinchProblem:
     )
 
 
-def _model(free_streams, *, heated: bool = False, **kwargs) -> StageWiseModel:
+def _model(
+    free_streams, *, heated: bool = False, superheated: bool = True, **kwargs
+) -> StageWiseModel:
     return StageWiseModel(
         name="superheated-tail",
         framework="ESM",
         solver="ipopt-pyomo",
         solver_arrays=problem_to_solver_arrays(
-            _superheated_evaporator_problem(heated), 2.0
+            _superheated_evaporator_problem(heated, superheated), 2.0
         ),
         stages=1,
         dTmin=2.0,
@@ -143,6 +157,30 @@ def test_a_hot_stream_above_the_evaporator_pulls_its_outlet_up():
     assert outlet == pytest.approx(118.0 + KELVIN, abs=1e-2)
     cooled = sum(pyo.value(duty) for duty in model.Q_c_by_period[0][0])
     assert cooled == pytest.approx(160.0 - (110.0 + 27.99), abs=1e-2)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_an_evaporator_with_no_superheat_takes_a_tail_too():
+    # A cycle's evaporator at no superheat is its evaporating segment
+    # alone, one segment: its free tail makes it piecewise in the free
+    # solve, and H pulls its outlet up to its ceiling, 118 degC, as for
+    # the superheated one (1 kW/K of its 100 kW).
+    import pyomo.environ as pyo
+
+    model = _model(
+        {"Plant.E": FreeStream(tail=(1.0 / 100.0, 120.0 - 80.01))},
+        superheated=False,
+    )
+
+    model.optimise(False)
+
+    # Ipopt stops inside its bounds: 0.01 K (0.01 kW) is its interior.
+    e = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.E"]
+    outlet = pyo.value(model.T_c_by_period[0][e][0])
+    assert outlet == pytest.approx(118.0 + KELVIN, abs=1e-2)
+    cooled = sum(pyo.value(duty) for duty in model.Q_c_by_period[0][0])
+    assert cooled == pytest.approx(160.0 - (100.0 + 37.99), abs=1e-2)
 
 
 def test_the_machines_work_follows_its_tails_superheat():
