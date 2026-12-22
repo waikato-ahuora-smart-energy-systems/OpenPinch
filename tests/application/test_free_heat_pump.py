@@ -235,10 +235,12 @@ def test_a_freed_machine_records_where_the_loop_started_and_ended(monkeypatch):
 
     start = design_point(run.target).model_dump(mode="json")
     free = kept_run.record.free
+    # Two passes: the stub's free solve fails, and is tried once more at
+    # half the range (user 2026-12-23; was one pass).
     assert (free.start, free.point, free.passes, free.converged) == (
         start,
         start,
-        1,
+        2,
         False,
     )
 
@@ -528,7 +530,9 @@ def test_the_loop_frees_the_cheapest_network_within_the_exchanger_cap(monkeypatc
         arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
-    assert freed == [eligible]
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call).
+    assert freed == [eligible] * 2
     assert outcome.cost == 1000.0 + run.record.annual_cost
 
 
@@ -677,7 +681,9 @@ def test_a_rescue_frees_the_machine_at_the_networks_design_approach(monkeypatch)
     )
 
     assert rescued is None
-    ((multiplier, share),) = held
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call): each holds the approach.
+    (multiplier, share), _again = held
     assert multiplier * share == pytest.approx(1.5)
 
 
@@ -983,7 +989,9 @@ def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
         arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
-    assert freed == [("Plant.HP_H1", "Plant.HP_C1")]
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call).
+    assert freed == [("Plant.HP_H1", "Plant.HP_C1")] * 2
 
 
 def test_a_side_whose_stream_meets_a_utility_holds_its_temperatures(monkeypatch):
@@ -1022,7 +1030,9 @@ def test_a_side_whose_stream_meets_a_utility_holds_its_temperatures(monkeypatch)
         arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
-    ((condensing, evaporating),) = seen
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call): the first holds the side's shift.
+    (condensing, evaporating), _again = seen
     assert condensing == 0.0
     assert evaporating > 0.0
 
@@ -2719,7 +2729,11 @@ def test_the_loop_frees_each_side_of_a_machine_of_several_levels(monkeypatch):
         arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
-    assert freed == [(("Plant.HP_H1", "Plant.HP_H2"), ("Plant.HP_C1", "Plant.HP_C2"))]
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call).
+    assert (
+        freed == [(("Plant.HP_H1", "Plant.HP_H2"), ("Plant.HP_C1", "Plant.HP_C2"))] * 2
+    )
 
 
 def test_a_pass_moves_every_level_of_a_side_by_its_one_shift(monkeypatch):

@@ -432,13 +432,16 @@ def test_a_start_on_a_limit_is_modelled_with_the_model_evaluator():
     assert outcome.network == "moved"
 
 
-def test_a_failed_free_solve_ends_the_loop():
+def test_two_failed_free_solves_in_a_row_end_the_loop():
     # The network with the machine free did not solve (``solve_free``
-    # returns None): there is no step to take, and the best so far stands.
+    # returns None): it is tried once more at half the range (user
+    # 2026-12-23: an Ipopt free solve fails where a smaller step solves;
+    # was: one failure ended the loop), and a second failure in a row ends
+    # it, the best so far standing.
     calls = []
 
     def solve_free(point, performance, model, temperature_range, size_range):
-        calls.append(point)
+        calls.append((temperature_range, size_range))
 
     outcome = run_outer_loop(
         _point(120.0, 60.0, 100.0),
@@ -449,7 +452,7 @@ def test_a_failed_free_solve_ends_the_loop():
         settings=OuterLoopSettings(),
     )
 
-    assert len(calls) == 1
+    assert calls == [(10.0, 0.25), (5.0, 0.125)]
     assert outcome.network == "today"
     assert not outcome.converged
 
@@ -486,7 +489,9 @@ def test_every_pass_gives_the_network_the_levels_model():
         settings=OuterLoopSettings(),
     )
 
-    assert [type(model) for model in models] == [LocalLevelsModel]
+    # Two passes: the stub's free solve fails, and is tried once more at
+    # half the range (user 2026-12-23; was one pass).
+    assert [type(model) for model in models] == [LocalLevelsModel] * 2
 
 
 def test_a_pass_that_moves_duty_between_levels_is_a_move():
