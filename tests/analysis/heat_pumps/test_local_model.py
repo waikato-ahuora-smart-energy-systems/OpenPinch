@@ -298,6 +298,56 @@ def test_the_levels_models_draws_follow_an_evaporator_levels_superheat():
     )
 
 
+def test_the_levels_model_gives_each_evaporator_levels_superheated_capacity():
+    # CoolProp's cycles have no superheat, so the superheated vapour's heat
+    # capacity flowrate, per unit of the level's draw, is taken a step in.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import HeatPumpStreamProfile
+
+    def segment(name, supply, target, heat):
+        return HeatPumpStreamProfile(
+            name=name,
+            supply_temperature=supply,
+            target_temperature=target,
+            heat_flow=heat,
+            heat_transfer_coefficient=1.0,
+            contribution=1.0,
+        )
+
+    def evaluator(point):
+        performance = _linear_in_superheat(point)
+        level = performance.evaporators[0]
+        superheat = float(point.state["superheat"][0])
+        tail = 0.006 * level.duty * superheat
+        evaporating = segment(
+            "Evaporator.S1",
+            level.temperature,
+            level.temperature + 0.01,
+            level.duty - tail,
+        )
+        segments = (evaporating,)
+        if superheat > 0.0:
+            segments += (
+                segment(
+                    "Evaporator.S2",
+                    level.temperature + 0.01,
+                    level.temperature + 0.01 + superheat,
+                    tail,
+                ),
+            )
+        stream = segment(
+            "Evaporator",
+            level.temperature,
+            segments[-1].target_temperature,
+            level.duty,
+        ).model_copy(update={"segments": segments})
+        return performance.model_copy(update={"evaporator_streams": (stream,)})
+
+    model = local_levels_model(_superheated_one_by_one(0.0), evaluator)
+
+    assert model.superheated_capacity == pytest.approx((0.006,), rel=1e-9)
+
+
 def test_a_model_of_some_levels_keeps_their_subcooling():
     # A level with no duty has no stream: the network's model of the levels
     # it has carries those levels' subcooling.

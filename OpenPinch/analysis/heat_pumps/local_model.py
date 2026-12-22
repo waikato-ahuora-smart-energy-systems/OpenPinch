@@ -94,6 +94,10 @@ class LocalLevelsModel(BaseModel):
     d_superheat: tuple[float, ...] = ()
     """The work per unit of the condensers' total heat, its slope with each
     evaporator level's superheat."""
+    superheated_capacity: tuple[float, ...] = ()
+    """Each evaporator level's superheated vapour, its heat capacity
+    flowrate per unit of the level's draw (kW/K per kW), as for the
+    subcooled liquid."""
     draw_d_superheat: tuple[tuple[float, ...], ...] = ()
     """Each evaporator level's draw per unit of the condensers' total heat,
     its slope with each evaporator level's superheat,
@@ -342,22 +346,19 @@ def local_levels_model(
     subcooling = offsets("subcooling")
     superheat = offsets("superheat")
 
-    def at_subcooling(k: int, dS: float):
-        return at_offset("subcooling", k, dS)
-
-    def capacity(k: int) -> float:
-        """Level ``k``'s subcooled tail's heat over its subcooling, per unit
-        of its heat: exact at the point, as the network starts there."""
-        taken = max(subcooling[k], step)
-        performance = (
-            at_point
-            if taken == subcooling[k]
-            else at_subcooling(k, taken - subcooling[k])
-        )
-        level = performance.condensers[k]
+    def capacity(key: str, side: str, k: int) -> float:
+        """Level ``k``'s tail past its phase change (``key`` its offset),
+        its heat over its offset per unit of the level's duty: exact at the
+        point, as the network starts there; a level offset less than a step
+        taken at a step."""
+        offset = offsets(key)[k]
+        taken = max(offset, step)
+        performance = at_point if taken == offset else at_offset(key, k, taken - offset)
+        level = getattr(performance, side)[k]
         if level.duty <= 0.0:
             return 0.0
-        return _subcooled_heat(performance, level.temperature) / taken / level.duty
+        streams = getattr(performance, f"{side[:-1]}_streams")
+        return _tail_heat(streams, level.temperature) / taken / level.duty
 
     slopes_s = [offset_slope("subcooling", k) for k in range(len(subcooling))]
     slopes_h = [offset_slope("superheat", k) for k in range(len(superheat))]
@@ -394,9 +395,14 @@ def local_levels_model(
         d_evaporating=tuple(s[0] for s in slopes_e),
         subcooling=subcooling,
         d_subcooling=tuple(s[0] for s in slopes_s),
-        subcooled_capacity=tuple(capacity(k) for k in range(len(subcooling))),
+        subcooled_capacity=tuple(
+            capacity("subcooling", "condensers", k) for k in range(len(subcooling))
+        ),
         superheat=superheat,
         d_superheat=tuple(s[0] for s in slopes_h),
+        superheated_capacity=tuple(
+            capacity("superheat", "evaporators", k) for k in range(len(superheat))
+        ),
         draw_d_superheat=(
             tuple(
                 tuple(s[1 + j] for s in slopes_h) for j in range(len(base.evaporators))
@@ -418,16 +424,17 @@ CONDENSING_SPAN = 0.05
 """The widest a condensing segment spans (K); a cycle writes 0.01 K."""
 
 
-def _subcooled_heat(performance, temperature: float) -> float:
-    """The heat of the subcooled liquid of the condenser level condensing at
-    ``temperature``: the segments after its condensing segment, in the
-    condenser stream that holds it."""
-    for stream in performance.condenser_streams:
+def _tail_heat(streams, temperature: float) -> float:
+    """The heat past the phase change of the level changing phase at
+    ``temperature``: the segments after its condensing (or evaporating)
+    segment, in the stream that holds it; the subcooled liquid of a
+    condenser, the superheated vapour of an evaporator."""
+    for stream in streams:
         segments = stream.segments or (stream,)
         for place, segment in enumerate(segments):
             if (
                 abs(segment.supply_temperature - temperature) <= CONDENSING_SPAN
-                and segment.supply_temperature - segment.target_temperature
+                and abs(segment.supply_temperature - segment.target_temperature)
                 <= CONDENSING_SPAN
             ):
                 return sum(after.heat_flow for after in segments[place + 1 :])
