@@ -298,6 +298,53 @@ def test_the_levels_models_draws_follow_an_evaporator_levels_superheat():
     )
 
 
+def test_a_cascades_levels_model_gives_each_evaporator_level_its_superheat():
+    # R12: a target records one superheat for every stage ([0.0] from
+    # CoolProp); a 2x2 cascade's model holds one per evaporator level, each
+    # level's work slope its own stage's.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+        HeatPumpPerformance,
+    )
+
+    def evaluator(point):
+        stages = [float(value) for value in point.state["superheat"]]
+        stages = stages * 3 if len(stages) == 1 else stages
+        heat = sum(level.duty for level in point.condensers)
+        work = heat * (0.25 + 0.001 * stages[1] + 0.002 * stages[2])
+        draw = heat - work
+        return HeatPumpPerformance(
+            work=work,
+            condensers=point.condensers,
+            evaporators=tuple(
+                HeatPumpDesignLevel(temperature=level.temperature, duty=draw / 2.0)
+                for level in point.evaporators
+            ),
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=140.0, duty=100.0),
+        ),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=90.0, duty=75.0),
+            HeatPumpDesignLevel(temperature=70.0, duty=75.0),
+        ),
+        state={"refrigerants": ["WATER"] * 3, "superheat": [0.0]},
+    )
+
+    model = local_levels_model(point, evaluator)
+
+    assert model.superheat == (0.0, 0.0)
+    assert model.d_superheat == pytest.approx((0.001, 0.002), rel=1e-6)
+
+
 def test_the_levels_model_gives_each_evaporator_levels_superheated_capacity():
     # CoolProp's cycles have no superheat, so the superheated vapour's heat
     # capacity flowrate, per unit of the level's draw, is taken a step in.

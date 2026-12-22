@@ -30,7 +30,9 @@ from ...analysis.heat_pumps.design_point import (
     circuit_evaporating_temperatures,
     design_point,
     evaluate_design_point,
+    level_offsets,
     period_points,
+    with_level_offsets,
 )
 from ...analysis.heat_pumps.local_model import (
     VAPOUR_COMPRESSION_CASCADE_RANGE_SHARE,
@@ -532,7 +534,7 @@ def _moved(
                                     evaporators,
                                     evaporator_levels[0],
                                     meets,
-                                    start.state.get("superheat", ()),
+                                    start,
                                 )
                                 or {}
                             ),
@@ -1055,25 +1057,24 @@ def _tails(point, model, condensers, levels, meets):
     ):
         return None
     circuits = circuit_evaporating_temperatures(point)
+    subcooling = level_offsets(point, "subcooling")
     tails = {}
     for place, (key, (level, runs)) in enumerate(zip(condensers, levels, strict=True)):
         if not runs or key in meets:
             continue
-        outlet = point.condensers[level].temperature - float(
-            point.state["subcooling"][level]
-        )
+        outlet = point.condensers[level].temperature - subcooling[level]
         tails[key] = (model.subcooled_capacity[place], outlet - circuits[level])
     return tails or None
 
 
-def _superheated_tails(point, model, evaporators, levels, meets, least):
+def _superheated_tails(point, model, evaporators, levels, meets, start):
     """Each running process evaporator level's superheated tail for the
     free solve, by its stream's key (R12 step 4), the mirror of ``_tails``:
     its heat capacity flowrate per unit of its level's duty, how far its
     outlet sits below its circuit's condensing temperature, and its fluid's
-    least superheat (``least``, by level: the target's). A level whose
-    stream meets a utility keeps its target; a point without superheat, or
-    a refrigerator, frees none (``None``)."""
+    least superheat (the ``start`` point's at that level: the target's). A
+    level whose stream meets a utility keeps its target; a point without
+    superheat, or a refrigerator, frees none (``None``)."""
     if (
         point.duty != "heat_pump"
         or "superheat" not in point.state
@@ -1081,17 +1082,17 @@ def _superheated_tails(point, model, evaporators, levels, meets, least):
     ):
         return None
     circuits = circuit_condensing_temperatures(point)
+    superheat = level_offsets(point, "superheat")
+    least = level_offsets(start, "superheat")
     tails = {}
     for place, (key, (level, runs)) in enumerate(zip(evaporators, levels, strict=True)):
         if not runs or key in meets:
             continue
-        outlet = point.evaporators[level].temperature + float(
-            point.state["superheat"][level]
-        )
+        outlet = point.evaporators[level].temperature + superheat[level]
         tails[key] = (
             model.superheated_capacity[place],
             circuits[level] - outlet,
-            float(least[level]),
+            least[level],
         )
     return tails or None
 
@@ -1109,14 +1110,20 @@ def _solved_point(point, performance, condensers, evaporators, air):
         level.duty * move[1]
         for level, move in zip(performance.condensers, condensers, strict=True)
     )
-    state = dict(point.state)
+    offset = point
     for key, moves in (("subcooling", condensers), ("superheat", evaporators)):
         if any(len(move) > 2 for move in moves):
-            state[key] = [
-                max(float(at_point) + (move[2] if len(move) > 2 else 0.0), 0.0)
-                for at_point, move in zip(point.state[key], moves, strict=True)
-            ]
-    update = {"state": state} if state != point.state else {}
+            offset = with_level_offsets(
+                offset,
+                key,
+                tuple(
+                    max(at_point + (move[2] if len(move) > 2 else 0.0), 0.0)
+                    for at_point, move in zip(
+                        level_offsets(point, key), moves, strict=True
+                    )
+                ),
+            )
+    update = {"state": offset.state} if offset.state != point.state else {}
     duty = sum(delivered)
     # The evaporators may draw up to the condensers' duty, in the split
     # the network solved them to: the cycle sets what they draw. One

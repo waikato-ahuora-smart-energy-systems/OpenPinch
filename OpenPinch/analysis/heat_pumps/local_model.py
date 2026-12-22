@@ -18,7 +18,7 @@ from ...contracts.hpr_design_point import (
     HeatPumpDesignPoint,
     HeatPumpEvaluator,
 )
-from .design_point import evaluate_design_point
+from .design_point import evaluate_design_point, level_offsets, with_level_offsets
 
 __all__ = [
     "DEFAULT_TEMPERATURE_RANGE",
@@ -336,13 +336,14 @@ def local_levels_model(
 
     def offsets(key: str) -> tuple[float, ...]:
         """Each level's offset from its saturation temperature, a state
-        ``key`` (``subcooling``, ``superheat``); none for a Carnot point."""
-        return tuple(float(value) for value in base.state.get(key, ()))
+        ``key`` (``subcooling``, ``superheat``), however the state holds
+        it; none for a Carnot point."""
+        return level_offsets(base, key)
 
     def at_offset(key: str, k: int, dS: float):
         values = list(offsets(key))
         values[k] += dS
-        return evaluator(base.model_copy(update={"state": {**base.state, key: values}}))
+        return evaluator(with_level_offsets(base, key, tuple(values)))
 
     def offset_slope(key: str, k: int) -> list[float]:
         """The work's and each draw's slope with level ``k``'s offset, per

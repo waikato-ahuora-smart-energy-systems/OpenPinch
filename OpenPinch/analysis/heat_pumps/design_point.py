@@ -48,7 +48,9 @@ __all__ = [
     "circuit_evaporating_temperatures",
     "design_point",
     "evaluate_design_point",
+    "level_offsets",
     "period_points",
+    "with_level_offsets",
 ]
 
 _CARNOT = {
@@ -598,6 +600,52 @@ def circuit_condensing_temperatures(point: HeatPumpDesignPoint) -> tuple[float, 
     return (float(point.condensers[-1].temperature),) + tuple(
         float(upper + link) for upper, link in zip(T_evap[:-1], below, strict=False)
     )
+
+
+def _stage_offsets(point: HeatPumpDesignPoint, key: str) -> list[float]:
+    """A vapour compression point's ``key`` offset at each stage, whichever
+    the state holds: one value for every stage, one per stage, or one per
+    level (subcooling the top stages', superheat the bottom ones', the
+    others none), as the cascade reads them."""
+    n_cond, n_evap = len(point.condensers), len(point.evaporators)
+    n_stages = n_cond + n_evap - 1
+    values = [float(value) for value in point.state.get(key, ())]
+    if not values:
+        return []
+    if len(values) == 1:
+        return values * n_stages
+    if len(values) == n_stages:
+        return values
+    if key == "subcooling" and len(values) == n_cond:
+        return values + [0.0] * (n_evap - 1)
+    if key == "superheat" and len(values) == n_evap:
+        return [0.0] * (n_cond - 1) + values
+    raise ValueError(f"A state's {key} fits neither its stages nor its levels.")
+
+
+def level_offsets(point: HeatPumpDesignPoint, key: str) -> tuple[float, ...]:
+    """Each process level's ``key`` offset from saturation (K, R12): each
+    condenser level's subcooling, the top stages', or each evaporator
+    level's superheat, the bottom ones'; none for a point without it."""
+    stages = _stage_offsets(point, key)
+    if not stages:
+        return ()
+    if key == "subcooling":
+        return tuple(stages[: len(point.condensers)])
+    return tuple(stages[len(point.condensers) - 1 :])
+
+
+def with_level_offsets(
+    point: HeatPumpDesignPoint, key: str, values: tuple[float, ...]
+) -> HeatPumpDesignPoint:
+    """``point`` with each process level's ``key`` offset ``values``, held
+    per stage: the stages past those levels keep theirs (R12)."""
+    stages = _stage_offsets(point, key) or [0.0] * (
+        len(point.condensers) + len(point.evaporators) - 1
+    )
+    first = 0 if key == "subcooling" else len(point.condensers) - 1
+    stages[first : first + len(values)] = [float(value) for value in values]
+    return point.model_copy(update={"state": {**point.state, key: stages}})
 
 
 def _configuration(point: HeatPumpDesignPoint) -> Configuration:
