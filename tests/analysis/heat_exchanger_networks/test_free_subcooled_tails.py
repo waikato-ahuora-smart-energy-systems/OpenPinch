@@ -116,6 +116,46 @@ def _model(free_streams, **kwargs) -> StageWiseModel:
     )
 
 
+def _block(levels=None):
+    """V's machine, C standing in for its evaporator: only expressions and
+    bounds are read."""
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.heat_pump_block import (
+        HeatPumpBlock,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+
+    return HeatPumpBlock(
+        condenser="Plant.V",
+        evaporator="Plant.C",
+        model=levels
+        or LocalLevelsModel(
+            condensing_temperatures=(150.0,),
+            evaporating_temperatures=(118.0,),
+            work_per_heat=(0.25,),
+            d_condensing=(0.0,),
+            d_evaporating=(0.0,),
+            draw_per_heat=((0.75,),),
+            draw_d_condensing=((0.0,),),
+            draw_d_evaporating=((0.0,),),
+        ),
+        electricity_price=100.0,
+        capital_price=10.0,
+    )
+
+
+def test_a_machines_capacity_covers_its_tails_heat():
+    # V may grow 50 % and subcool down to 120 degC, 19.99 kW more.
+    block = _block()
+    model = _model(
+        {"Plant.V": FreeStream(scale=(0.5, 1.5), tail=(1.0, 118.0 + KELVIN))},
+        heat_pumps=[block],
+    )
+
+    assert model.heat_pump_capacity[block].ub == pytest.approx(
+        (115.0 + 19.99) * 1.5, rel=1e-9
+    )
+
+
 def test_the_machines_work_follows_its_tails_subcooling():
     # 5 K more subcooling at V's outlet: the levels model's work at the
     # level's heat to there and its subcooling 5 K more. C stands in for

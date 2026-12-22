@@ -87,10 +87,16 @@ def create_capacity_variables(owner) -> None:
         if condensers[0] not in owner.free_scale_h[0]:
             continue
         given = [_given(owner, n, condensers) for n in range(owner.N_periods)]
+        # A free tail's heat past its given outlet is its condenser's too
+        # (R12); 0 without one.
+        tails = max(
+            sum(_free.tail_heat(owner, n, i) for i in condensers)
+            for n in range(owner.N_periods)
+        )
         owner.heat_pump_capacity[block] = owner.m.Var(
             value=max(given),
             lb=0.0,
-            ub=max(given) * owner.free_hot[condensers[0]].scale[1],
+            ub=(max(given) + tails) * owner.free_hot[condensers[0]].scale[1],
         )
 
 
