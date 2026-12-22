@@ -231,12 +231,16 @@ def profile(owner, side: str, n: int, index: int):
     if _box(owner, side, index) is None:
         return given
     if tail(owner, side, index) is not None:
-        # Its tail runs to the solved outlet, in its given frame.
+        # Its tail runs to the solved outlet, in its given frame, an outlet
+        # the solver leaves a hair past its floor read at the floor.
         supply, _target = _ends(owner, side, n, index)
-        outlet = float(owner.T_h_by_period[n][index][owner.S].value) - solved_shift(
-            owner, side, n, index
+        extended = stream_profile(owner, side, n, index)
+        outlet = max(
+            float(owner.T_h_by_period[n][index][owner.S].value)
+            - solved_shift(owner, side, n, index),
+            float(extended.temperatures_out[-1]),
         )
-        given = stream_profile(owner, side, n, index).clipped(supply, outlet)
+        given = extended.clipped(supply, outlet)
     return moved_profile(
         given,
         solved_shift(owner, side, n, index),
@@ -433,10 +437,21 @@ CONDENSING_SPAN = 0.05
 
 
 def tail(owner, side: str, index: int) -> tuple[float, float] | None:
-    """A condenser's free tail, ``(heat capacity flowrate, evaporating
-    temperature)``, or None (``FreeStream.tail``)."""
+    """A condenser's free tail, ``(capacity share, gap)``, or None
+    (``FreeStream.tail``)."""
     box = _box(owner, side, index)
     return None if box is None or side != "hot" else box.tail
+
+
+def balanced_by_its_stages(owner, index: int) -> bool:
+    """Whether hot stream ``index``'s stage balances alone carry its duty:
+    a free tail meets no cooler (``refuse_unsupported``), so a stream
+    balance beside them would repeat their sum, which left Ipopt at locally
+    infeasible points (R12). With staged utilities on, it keeps its
+    balance."""
+    return tail(owner, "hot", index) is not None and not getattr(
+        owner, "staged_utilities", False
+    )
 
 
 def tail_floor(owner, n: int, index: int) -> float:

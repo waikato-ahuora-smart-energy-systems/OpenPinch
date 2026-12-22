@@ -122,6 +122,7 @@ def _set_multiperiod_stage_wise_superstructure(owner) -> None:
                     - _staged.staged_cooler_duty(owner, n, i)
                     == 0.0
                     for i in range(owner.I)
+                    if not _free.balanced_by_its_stages(owner, i)
                 ]
             )
             owner.m.Equations(

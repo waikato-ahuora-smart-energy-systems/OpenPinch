@@ -176,6 +176,24 @@ def test_a_tails_solve_starts_at_its_given_outlet():
     assert model.Q_coordinate_h_by_period[0][v][model.S].value == pytest.approx(115.0)
 
 
+def test_a_tails_heat_is_its_stages_alone():
+    # A tail stream meets no cooler, so its duty is the heat its stages
+    # take: a stream balance beside its stage balances repeats their sum.
+    # Given both, Ipopt ended at a locally infeasible point on two of four
+    # passes of basic_pinch's 1x1 water machine (2026-12-23); without it,
+    # all four solved. The model drops that one balance.
+    import pyomo.environ as pyo
+
+    def equations(model) -> int:
+        return len(
+            list(model.m.model.component_data_objects(pyo.Constraint, active=True))
+        )
+
+    assert equations(_model({"Plant.V": FreeStream(tail=TAIL)})) == (
+        equations(_model({})) - 1
+    )
+
+
 def _block(levels=None):
     """V's machine, C standing in for its evaporator: only expressions and
     bounds are read."""
