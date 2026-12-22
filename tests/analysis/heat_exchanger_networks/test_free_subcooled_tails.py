@@ -97,7 +97,7 @@ def _subcooled_condenser_problem() -> PinchProblem:
     )
 
 
-def _model(free_streams) -> StageWiseModel:
+def _model(free_streams, **kwargs) -> StageWiseModel:
     return StageWiseModel(
         name="subcooled-tail",
         framework="ESM",
@@ -112,6 +112,56 @@ def _model(free_streams) -> StageWiseModel:
         integers=False,
         tol=1e-6,
         free_streams=free_streams,
+        **kwargs,
+    )
+
+
+def test_the_machines_work_follows_its_tails_subcooling():
+    # 5 K more subcooling at V's outlet: the levels model's work at the
+    # level's heat to there and its subcooling 5 K more. C stands in for
+    # the evaporator: only the work's expression is read.
+    import pyomo.environ as pyo
+
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
+        heat_pump_block,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.heat_pump_block import (
+        HeatPumpBlock,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+
+    levels = LocalLevelsModel(
+        condensing_temperatures=(150.0,),
+        evaporating_temperatures=(118.0,),
+        work_per_heat=(0.25,),
+        d_condensing=(0.0,),
+        d_evaporating=(0.0,),
+        draw_per_heat=((0.75,),),
+        draw_d_condensing=((0.0,),),
+        draw_d_evaporating=((0.0,),),
+        subcooling=(10.0,),
+        d_subcooling=(-0.002,),
+        subcooled_capacity=(1.0 / 115.0,),
+        draw_d_subcooling=((0.002,),),
+    )
+    block = HeatPumpBlock(
+        condenser="Plant.V",
+        evaporator="Plant.C",
+        model=levels,
+        electricity_price=100.0,
+        capital_price=0.0,
+    )
+    model = _model(
+        {"Plant.V": FreeStream(tail=(1.0, 118.0 + KELVIN))}, heat_pumps=[block]
+    )
+    v = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.V"]
+    model.T_h_by_period[0][v][model.S].value = model.T_h_out_period[0][v] - 5.0
+    model.Q_coordinate_h_by_period[0][v][model.S].value = 115.0 + 5.0
+
+    work = pyo.value(heat_pump_block.work(model, block, 0))
+
+    assert work == pytest.approx(
+        levels.work((150.0,), (118.0,), (120.0,), subcooling=(15.0,)), rel=1e-9
     )
 
 
