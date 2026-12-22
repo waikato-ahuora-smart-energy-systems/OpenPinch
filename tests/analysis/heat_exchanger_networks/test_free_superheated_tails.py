@@ -1,0 +1,152 @@
+"""A free superheated tail: an evaporator's outlet free above its evaporating.
+
+R12 step 4 (superheat free in the free heat pump's network), the mirror of
+the subcooled tail: a vapour compression evaporator's superheated vapour is
+the tail of its segmented stream past the evaporating segment. With its
+tail free the stream's outlet moves along the tail's line, its heat
+capacity flowrate the cycle's, up to no higher than its circuit's
+condensing temperature less the exchanger approach and down to no lower
+than its fluid's least superheat, and the stream's duty follows: the
+network chooses the superheat.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
+    FreeStream,
+)
+from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
+    StageWiseModel,
+)
+from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+    problem_to_solver_arrays,
+)
+
+KELVIN = 273.15
+# E's tail: 1 kW/K of its 110 kW, its 90.01 degC outlet 29.99 K under its
+# circuit's condensing temperature, 120 degC (``FreeStream.tail``).
+TAIL = (1.0 / 110.0, 120.0 - 90.01)
+
+
+def _degc(value: float) -> dict:
+    return {"value": value, "unit": "degC"}
+
+
+def _superheated_evaporator_problem(heated: bool = False) -> PinchProblem:
+    """A heat pump's evaporator E, which no hot utility may heat: it
+    evaporates at 80 degC and is superheated 10 K (1 kW/K), under H, 125 to
+    85 degC at 4 kW/K, which E cannot cool whole. ``heated``: E a process
+    stream, which hot utility may heat."""
+    contribution = {"value": 1.0, "unit": "delta_degC"}
+    role = {} if heated else {"heat_pump": {"machine": "HP", "role": "evaporator"}}
+    return PinchProblem(
+        source={
+            "streams": [
+                {
+                    "zone": "Plant",
+                    "name": "E",
+                    "dt_cont": contribution,
+                    "segments": [
+                        {"t_supply": 80.0, "t_target": 80.01, "heat_flow": 100.0},
+                        {"t_supply": 80.01, "t_target": 90.01, "heat_flow": 10.0},
+                    ],
+                    **role,
+                },
+                {
+                    "zone": "Plant",
+                    "name": "H",
+                    "t_supply": _degc(125.0),
+                    "t_target": _degc(85.0),
+                    "heat_flow": {"value": 160.0, "unit": "kW"},
+                    "dt_cont": contribution,
+                },
+            ],
+            "utilities": [
+                {
+                    "name": "HU",
+                    "type": "Hot",
+                    "t_supply": _degc(260.0),
+                    "t_target": _degc(259.0),
+                    "dt_cont": contribution,
+                    "price": {"value": 50.0, "unit": "$/MWh"},
+                    "heat_flow": None,
+                },
+                {
+                    "name": "CU",
+                    "type": "Cold",
+                    "t_supply": _degc(20.0),
+                    "t_target": _degc(25.0),
+                    "dt_cont": contribution,
+                    "price": {"value": 5.0, "unit": "$/MWh"},
+                    "heat_flow": None,
+                },
+            ],
+            "options": {"THERMAL_DT_CONT": 1.0},
+        },
+        project_name="superheated-tail",
+    )
+
+
+def _model(free_streams, *, heated: bool = False, **kwargs) -> StageWiseModel:
+    return StageWiseModel(
+        name="superheated-tail",
+        framework="ESM",
+        solver="ipopt-pyomo",
+        solver_arrays=problem_to_solver_arrays(
+            _superheated_evaporator_problem(heated), 2.0
+        ),
+        stages=1,
+        dTmin=2.0,
+        z_restriction=None,
+        min_dqda=0.0,
+        minimisation_goal="cold utility",
+        non_isothermal_model=True,
+        integers=False,
+        tol=1e-6,
+        free_streams=free_streams,
+        **kwargs,
+    )
+
+
+def _ipopt_available() -> bool:
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+    from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
+        MissingSynthesisDependencyError,
+        MissingSynthesisSolverError,
+    )
+
+    try:
+        backend.require_solver_backend("ipopt-pyomo")
+    except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
+        return False
+    return True
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_hot_stream_above_the_evaporator_pulls_its_outlet_up():
+    # H has more heat than E takes, and cold utility costs: E's tail, free,
+    # runs on at 1 kW/K to its ceiling, its circuit's condensing temperature
+    # (120 degC) less the pair's 2 K, 27.99 K more superheat.
+    import pyomo.environ as pyo
+
+    model = _model({"Plant.E": FreeStream(tail=TAIL)})
+
+    model.optimise(False)
+
+    # Ipopt stops inside its bounds: 0.01 K (0.01 kW) is its interior.
+    e = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.E"]
+    outlet = pyo.value(model.T_c_by_period[0][e][0])
+    assert outlet == pytest.approx(118.0 + KELVIN, abs=1e-2)
+    cooled = sum(pyo.value(duty) for duty in model.Q_c_by_period[0][0])
+    assert cooled == pytest.approx(160.0 - (110.0 + 27.99), abs=1e-2)
+
+
+def test_a_tail_a_heater_may_meet_is_not_free():
+    # A stream-end heater holds the stream's target, which a free tail
+    # leaves.
+    with pytest.raises(ValueError, match="may meet a utility"):
+        _model({"Plant.E": FreeStream(tail=TAIL)}, heated=True)

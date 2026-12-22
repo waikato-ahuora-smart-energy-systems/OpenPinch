@@ -90,7 +90,7 @@ def create_capacity_variables(owner) -> None:
         # A free tail's heat past its given outlet is its condenser's too
         # (R12); 0 without one.
         tails = max(
-            sum(_free.tail_heat(owner, n, i) for i in condensers)
+            sum(_free.tail_heat(owner, "hot", n, i) for i in condensers)
             for n in range(owner.N_periods)
         )
         owner.heat_pump_capacity[block] = owner.m.Var(

@@ -137,7 +137,7 @@ def refuse_unsupported(owner) -> None:
     ] + [
         names["cold", j]
         for j, box in owner.free_cold.items()
-        if box.shift != 0.0
+        if (box.shift != 0.0 or box.tail is not None)
         and _offered(owner.z_hu_feasible[j], restriction[1], j, owner.tol)
     ]
     if meets:
@@ -177,24 +177,28 @@ def solved_point(owner) -> dict[str, list[tuple[float, ...]]]:
                     solved_scale(owner, side, n, index),
                 )
                 if tail(owner, side, index) is None
-                else _solved_tail(owner, n, index)
+                else _solved_tail(owner, side, n, index)
                 for n in range(owner.N_periods)
             ]
     return point
 
 
-def _solved_tail(owner, n: int, index: int) -> tuple[float, float, float]:
-    """A free tail's solved (shift, scale with its tail's heat, subcooling
-    more than given) in period ``n``."""
-    shift = solved_shift(owner, "hot", n, index)
-    given = owner.Qtot_sh_period[n][index]
-    heat = float(owner.Q_coordinate_h_by_period[n][index][owner.S].value)
-    outlet = float(owner.T_h_by_period[n][index][owner.S].value) - shift
-    return (
-        shift,
-        solved_scale(owner, "hot", n, index) * heat / given,
-        owner.T_h_out_period[n][index] - outlet,
-    )
+def _solved_tail(owner, side: str, n: int, index: int) -> tuple[float, float, float]:
+    """A free tail's solved (shift, scale with its tail's heat, offset
+    more than given: a condenser's subcooling, an evaporator's superheat)
+    in period ``n``."""
+    shift = solved_shift(owner, side, n, index)
+    if side == "hot":
+        given = owner.Qtot_sh_period[n][index]
+        heat = float(owner.Q_coordinate_h_by_period[n][index][owner.S].value)
+        outlet = float(owner.T_h_by_period[n][index][owner.S].value) - shift
+        more = owner.T_h_out_period[n][index] - outlet
+    else:
+        given = owner.Qtot_sc_period[n][index]
+        heat = float(owner.Q_coordinate_c_by_period[n][index][0].value)
+        outlet = float(owner.T_c_by_period[n][index][0].value) - shift
+        more = outlet - owner.T_c_out_period[n][index]
+    return (shift, solved_scale(owner, side, n, index) * heat / given, more)
 
 
 def solved_shift(owner, side: str, n: int, index: int) -> float:
@@ -232,14 +236,17 @@ def profile(owner, side: str, n: int, index: int):
         return given
     if tail(owner, side, index) is not None:
         # Its tail runs to the solved outlet, in its given frame, an outlet
-        # the solver leaves a hair past its floor read at the floor.
+        # the solver leaves a hair past its end read at the end.
         supply, _target = _ends(owner, side, n, index)
         extended = stream_profile(owner, side, n, index)
-        outlet = max(
-            float(owner.T_h_by_period[n][index][owner.S].value)
-            - solved_shift(owner, side, n, index),
-            float(extended.temperatures_out[-1]),
+        solved = (
+            owner.T_h_by_period[n][index][owner.S]
+            if side == "hot"
+            else owner.T_c_by_period[n][index][0]
         )
+        outlet = float(solved.value) - solved_shift(owner, side, n, index)
+        end = float(extended.temperatures_out[-1])
+        outlet = max(outlet, end) if side == "hot" else min(outlet, end)
         given = extended.clipped(supply, outlet)
     return moved_profile(
         given,
@@ -283,10 +290,15 @@ def corners(owner, side: str, n: int, index: int) -> tuple[tuple[float, ...], ..
     if box is None:
         return (values,)
     supply, target, cp, duty = values
-    # A free tail's outlet reaches its floor, its duty its tail heat more.
+    # A free tail's outlet reaches its end, its duty its tail heat more.
     ends = [(target, duty)]
-    if box.tail is not None and side == "hot":
-        ends.append((tail_floor(owner, n, index), duty + tail_heat(owner, n, index)))
+    if box.tail is not None:
+        ends.append(
+            (
+                tail_end(owner, side, n, index),
+                duty + tail_heat(owner, side, n, index),
+            )
+        )
     return tuple(
         (supply + shift, end + shift, cp * scale, end_duty * scale)
         for shift in (-box.shift, box.shift)
@@ -327,8 +339,11 @@ def duty(owner, side: str, n: int, index: int):
     """A stream's duty in period ``n``: a free stream's times its scale; a
     free tail's, the heat its profile gives up to its outlet."""
     if tail(owner, side, index) is not None:
-        coordinates = owner.Q_coordinate_h_by_period[n][index]
-        return _scaled(owner, side, n, index, coordinates[owner.S])
+        if side == "hot":
+            outlet = owner.Q_coordinate_h_by_period[n][index][owner.S]
+        else:
+            outlet = owner.Q_coordinate_c_by_period[n][index][0]
+        return _scaled(owner, side, n, index, outlet)
     given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n][index]
     return _scaled(owner, side, n, index, given)
 
@@ -341,7 +356,7 @@ def largest_duty(owner, side: str, n: int, index: int) -> float:
     if box is None:
         return given
     if box.tail is not None:
-        given = given + tail_heat(owner, n, index)
+        given = given + tail_heat(owner, side, n, index)
     return given * box.scale[1]
 
 
@@ -411,8 +426,9 @@ def _temperatures(owner, side: str, n: int, index: int) -> tuple[float, ...]:
     box = _box(owner, side, index)
     shift = 0.0 if box is None else box.shift
     if tail(owner, side, index) is not None:
-        # A free tail's outlet reaches its floor.
-        target = min(target, tail_floor(owner, n, index))
+        # A free tail's outlet reaches its end.
+        end = tail_end(owner, side, n, index)
+        target = min(target, end) if side == "hot" else max(target, end)
     return (supply - shift, supply + shift, target - shift, target + shift)
 
 
@@ -437,73 +453,81 @@ CONDENSING_SPAN = 0.05
 
 
 def tail(owner, side: str, index: int) -> tuple[float, float] | None:
-    """A condenser's free tail, ``(capacity share, gap)``, or None
-    (``FreeStream.tail``)."""
+    """A condenser's or an evaporator's free tail, ``(capacity share,
+    gap)``, or None (``FreeStream.tail``)."""
     box = _box(owner, side, index)
-    return None if box is None or side != "hot" else box.tail
+    return None if box is None else box.tail
 
 
-def balanced_by_its_stages(owner, index: int) -> bool:
-    """Whether hot stream ``index``'s stage balances alone carry its duty:
-    a free tail meets no cooler (``refuse_unsupported``), so a stream
+def balanced_by_its_stages(owner, side: str, index: int) -> bool:
+    """Whether a stream's stage balances alone carry its duty: a free tail
+    meets no stream-end utility (``refuse_unsupported``), so a stream
     balance beside them would repeat their sum, which left Ipopt at locally
     infeasible points (R12). With staged utilities on, it keeps its
     balance."""
-    return tail(owner, "hot", index) is not None and not getattr(
+    return tail(owner, side, index) is not None and not getattr(
         owner, "staged_utilities", False
     )
 
 
-def tail_floor(owner, n: int, index: int) -> float:
-    """The lowest a free tail's outlet may reach in period ``n``, in its
-    stream's given frame: its circuit's evaporating temperature plus the
-    least approach of a match its stream may make (user 2026-12-23)."""
+def tail_end(owner, side: str, n: int, index: int) -> float:
+    """The farthest a free tail's outlet may reach in period ``n``, in its
+    stream's given frame: a condenser's no lower than its circuit's
+    evaporating temperature plus the least approach of a match its stream
+    may make (user 2026-12-23), an evaporator's no higher than its
+    circuit's condensing temperature less that approach (R12 step 4)."""
     from .._base import approach as _approach
 
-    _share, gap = tail(owner, "hot", index)
-    _supply, target = _ends(owner, "hot", n, index)
+    _share, gap = tail(owner, side, index)
+    _supply, target = _ends(owner, side, n, index)
     feasible = getattr(owner, "z_feasible", None)
+    if side == "hot":
+        approaches = [
+            _approach._recovery_approach_temperature(owner, index, j, n)
+            for j in range(owner.J)
+            if feasible is None or any(feasible[index][j])
+        ]
+        return target - gap + (min(approaches) if approaches else 0.0)
     approaches = [
-        _approach._recovery_approach_temperature(owner, index, j, n)
-        for j in range(owner.J)
-        if feasible is None or any(feasible[index][j])
+        _approach._recovery_approach_temperature(owner, i, index, n)
+        for i in range(owner.I)
+        if feasible is None or any(feasible[i][index])
     ]
-    return target - gap + (min(approaches) if approaches else 0.0)
+    return target + gap - (min(approaches) if approaches else 0.0)
 
 
-def tail_capacity(owner, n: int, index: int) -> float:
+def tail_capacity(owner, side: str, n: int, index: int) -> float:
     """A free tail's heat capacity flowrate in period ``n`` at the given
     scale: its share of its stream's given duty."""
-    share, _gap = tail(owner, "hot", index)
-    return share * owner.Qtot_sh_period[n][index]
+    share, _gap = tail(owner, side, index)
+    given = (owner.Qtot_sh_period if side == "hot" else owner.Qtot_sc_period)[n]
+    return share * given[index]
 
 
-def tail_heat(owner, n: int, index: int) -> float:
+def tail_heat(owner, side: str, n: int, index: int) -> float:
     """The most heat a free tail adds past its stream's given outlet, at
-    the given scale: its flowrate down to its floor (0 without a tail)."""
-    box_tail = tail(owner, "hot", index)
-    if box_tail is None:
+    the given scale: its flowrate on to its end (0 without a tail)."""
+    if tail(owner, side, index) is None:
         return 0.0
-    _supply, target = _ends(owner, "hot", n, index)
-    return tail_capacity(owner, n, index) * max(
-        target - tail_floor(owner, n, index), 0.0
-    )
+    _supply, target = _ends(owner, side, n, index)
+    end = tail_end(owner, side, n, index)
+    return tail_capacity(owner, side, n, index) * max(abs(target - end), 0.0)
 
 
 def stream_profile(owner, side: str, n: int, index: int):
     """A process stream's given profile in period ``n``, between its supply
     and target; a free tail's runs on past its target at the tail's
-    flowrate to the tail's floor."""
+    flowrate to the tail's end."""
     from ...solver.piecewise import PiecewiseThermalProfile, profile_from_solver_arrays
 
     given = profile_from_solver_arrays(
         owner.solver_arrays, side=side, parent_index=index, period_index=n
     ).clipped(*_ends(owner, side, n, index))
-    if tail_heat(owner, n, index) <= 0.0:
+    if tail_heat(owner, side, n, index) <= 0.0:
         return given
-    capacity = tail_capacity(owner, n, index)
+    capacity = tail_capacity(owner, side, n, index)
     outlet = float(given.temperatures_out[-1])
-    floor = tail_floor(owner, n, index)
+    floor = tail_end(owner, side, n, index)
 
     def extended(values, last):
         return np.append(np.asarray(values, dtype=float), last)
@@ -512,7 +536,7 @@ def stream_profile(owner, side: str, n: int, index: int):
         identities=(*given.identities, f"{given.identities[-1]}.tail"),
         temperatures_in=extended(given.temperatures_in, outlet),
         temperatures_out=extended(given.temperatures_out, floor),
-        duties=extended(given.duties, capacity * (outlet - floor)),
+        duties=extended(given.duties, capacity * abs(outlet - floor)),
         heat_capacity_flowrates=extended(given.heat_capacity_flowrates, capacity),
         heat_transfer_coefficients=extended(
             given.heat_transfer_coefficients, given.heat_transfer_coefficients[-1]
