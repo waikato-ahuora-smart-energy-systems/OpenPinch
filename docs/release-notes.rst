@@ -42,6 +42,25 @@ Changed results
   machine of more levels than one condenser and one evaporator kept its
   target's streams, so every such design may change; subcooling and
   superheat stay where the target put them.
+- The free heat pump in network evolution frees each vapour compression
+  condenser level's subcooling and each evaporator level's superheat
+  (review row R12). A level's subcooled liquid, or superheated vapour, runs
+  on past its target's outlet at the cycle's heat capacity flowrate: a
+  condenser's outlet no lower than its circuit's evaporating temperature
+  plus the least approach of a match its stream may make, an evaporator's
+  no higher than its circuit's condensing temperature less that approach,
+  and no nearer saturation than the target's superheat. Each pass moves an
+  outlet no further than the level's temperature range, and the levels
+  model follows each level's offset (its work within 1.2 % over 10 K on
+  the air-source case's ammonia level). Single machines only: a machine
+  shared over periods, a site machine, a refrigerator and a level whose
+  stream meets a utility keep their target's. Over six seeds of
+  ``basic_pinch`` (1x1, 2x1, 3x2) and the air-source case (3x2), the best
+  network with a heat pump changes by -1.46 % to +1.11 %; 10 of 23 runs
+  are dearer, 8 by 0.25 % or less. The air-source case's best network is
+  0.2 to 0.5 % cheaper in three seeds; no level is superheated past its
+  target. Every vapour compression design with a free heat pump may
+  change.
 - A vapour compression cascade link between stages of one fluid has no
   approach (user, 2026-12-18): such stages are one circuit, modelled as two
   meeting at 0 K, with no cascade exchanger to buy. Stages of different
