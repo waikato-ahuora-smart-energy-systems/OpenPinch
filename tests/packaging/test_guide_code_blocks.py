@@ -7,14 +7,10 @@ lane, that runs its blocks in order in one namespace, from an empty working
 directory. ``bash`` and ``text`` blocks are not run: they are install and test
 commands and formulas.
 
-Two guides are not in the list yet:
-
-- ``heat-pump-workflows.rst``: its searches do not find their designs at the
-  budgets the page documents (finding 1). It joins in review row R1, once
-  they do.
-- ``site-network-design.rst``: its placed-level site design runs to its
-  300 s ``HENS_SITE_TIME_LIMIT``, too long for every pull request's docs
-  lane (finding G-SITE-5 of the review). It joins once site design is faster.
+One guide is not in the list yet: ``site-network-design.rst``, whose
+placed-level site design runs to its 300 s ``HENS_SITE_TIME_LIMIT``, too long
+for every pull request's docs lane (finding G-SITE-5 of the review). It joins
+once site design is faster.
 """
 
 from __future__ import annotations
@@ -29,7 +25,7 @@ from tests.support.paths import REPOSITORY_ROOT
 
 GUIDES_ROOT = REPOSITORY_ROOT / "docs" / "guides"
 # See the module docstring for when each joins.
-NOT_YET_RUN = frozenset({"heat-pump-workflows.rst", "site-network-design.rst"})
+NOT_YET_RUN = frozenset({"site-network-design.rst"})
 PYTHON_BLOCK = re.compile(r"^(?P<indent>\s*)\.\. code-block:: python\s*$")
 
 

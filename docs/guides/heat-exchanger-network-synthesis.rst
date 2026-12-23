@@ -237,12 +237,11 @@ finished by the cheapest utility that reaches its target. In
   level at its target in those steps too, for a single process. On the
   four-stream Yee and Grossmann case with a second level added on each side,
   the pinch design holds 450 kW of HP steam at a total annual cost of
-  145,644; unheld, its evolved networks use 496 to 588 kW and the design
-  selected is still the pinch design; held, the evolved networks keep
-  450 kW and the best costs 138,442.
+  166,644; unheld, its evolved networks use 481 to 572 kW and one of them
+  is selected, at 154,436; held, the evolved networks keep 450 kW and the
+  best costs 159,442.
   The main MILP network then drops stages that carry a small share of its
-  recovery, which can move that recovery to utility (about 10% more utility
-  on the ten-stream Ahmad case).
+  recovery, which can move that recovery to utility.
 - The default ``HU`` and ``CU`` that input preparation adds as backups take
   part only when they are the only utility on their side.
 - ``HENS_FORBIDDEN_MATCHES`` rules matches out, for layout, safety or
@@ -431,7 +430,7 @@ price decides each duty. ``"auto"`` (the default) is
 ``"price"`` when the design covers one process zone, for example
 ``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process,
 and ``"temperature"`` when it covers more than one. A utility whose temperature slides,
-such as hot water from 90 to 70 C, is then, by temperature, run through slices in series, so
+such as hot water from 90 to 70 C, is run through slices in series in either mode, so
 one utility flow heats (or cools) several process streams in turn and
 reaches streams a single heater on its whole range could not.
 ``HENS_UTILITY_SLICES: false`` turns the slices off: each heater and cooler

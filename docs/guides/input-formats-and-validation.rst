@@ -109,7 +109,10 @@ are ignored:
   (``ΔTcont``), ``htc`` and
   ``price`` (utilities only). A utility given no price is priced at
   ``COSTING_UTILITY_PRICE`` (100 $/MWh by default), with one warning that
-  names it and that price.
+  names it and that price. A case given no utilities at all gets a default
+  hot utility ``HU`` and cold utility ``CU`` at that same price, and this
+  does not warn: give the utilities and their prices whenever the costs
+  matter.
 
 A column with an unrecognised header is ignored with a warning, and two
 columns for the same field are an error. A header row with no recognised name

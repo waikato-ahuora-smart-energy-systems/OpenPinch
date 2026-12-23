@@ -2,8 +2,10 @@ Carbon Pricing and Emissions
 ============================
 
 OpenPinch can put a price on the CO2 a design's utilities emit, and reports
-those emissions beside every utility cost. The carbon price and every
-emission factor default to 0, so results do not change until you set them.
+those emissions beside every utility cost. The carbon price and the
+emission factors default to 0 (the two cooling factors below default to
+unset, and take the factor of the case's ambient cold utility), so results
+do not change until you set them.
 
 The Effective Price
 -------------------

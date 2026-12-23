@@ -156,9 +156,6 @@ HPR utilities are priced relative to the HPR electricity price
   price ratio, and it falls back to the cooling-water ratio when the
   condensing temperature does not exceed the evaporating temperature.
 
-Notebook 08 uses a cooling-water ratio of 0.1 to illustrate inexpensive
-cooling without changing global defaults.
-
 Every ``HPR_*`` and ``COSTING_HPR_*`` option is listed in
 :doc:`../api/configuration-options`.
 
@@ -384,18 +381,23 @@ CoolProp remains the result-identical default when the selector is omitted or
 set explicitly to ``"coolprop"``.
 
 The first TESPy targeting surface is one refrigerant loop with one evaporator
-and one condenser. Disable features that require a different topology. This
-example uses ``process_mvr.json``, where at this small budget the water heat
-pump delivers 1.8 of the 5.0 kW selected, 1.5 kW of it drawn from ambient air:
-a sample of the TESPy surface, not a design. On ``basic_pinch.json`` the same
-call with water delivers 7.2 of 187.5 kW selected and raises
-``HPRTargetingError`` for ammonia, R134a and the R32/R125 mixture (TESPy
-0.12.1), so guard a TESPy call on a new case as notebook 09 does:
+and one condenser. Disable features that require a different topology. A
+TESPy target is ranked against no heat pump, as a CoolProp one is, and on the
+packaged cases none pays yet: on ``process_mvr.json`` and ``basic_pinch.json``
+at a quarter load, water, ammonia, R134a, isobutane, propane and R245fa
+targets raise ``HPRTargetingError`` at this small budget and at the default
+one (TESPy 0.12.1). So guard a TESPy call as notebook 09 does, with
+``screen_heat_pump``, which returns the target's summary, its failure record,
+or the reason it cannot run (TESPy not installed):
 
 .. code-block:: python
 
+   from OpenPinch.presentation.reporting.hpr import screen_heat_pump
+
    tespy_problem = PinchProblem("process_mvr.json", project_name="TESPy Study")
-   tespy_target = tespy_problem.target.vapour_compression_heat_pump(
+   tespy_screen = screen_heat_pump(
+       tespy_problem.target.vapour_compression_heat_pump,
+       "TESPy water heat pump",
        simulation_backend="tespy",
        refrigerants=["water"],
        load_fraction=0.25,
@@ -407,10 +409,12 @@ call with water delivers 7.2 of 187.5 kW selected and raises
        maximum_iterations=20,
        maximum_evaluations=50,
    )
+   tespy_screen["status"]
 
 The selected backend, winning temperatures, duty, working-fluid identity, and
 assumptions are retained in a detached target simulation record. Generate a map
-only when the downstream study needs one:
+only when the downstream study needs one; here from the CoolProp water target
+``vc`` of `Simulated Models`_:
 
 .. code-block:: python
 
@@ -418,7 +422,7 @@ only when the downstream study needs one:
        HprPerformanceMapRequest,
    )
 
-   winning = tespy_target.hpr_details.target_simulation_record
+   winning = vc.hpr_details.target_simulation_record
    source_at_design = (
        winning.nominal_evaporating_temperature
        + winning.source_approach_temperature
@@ -433,13 +437,14 @@ only when the downstream study needs one:
        sink_temperatures=[sink_at_design],
        load_fractions=[0.50, 0.75, 1.00],
    )
-   performance_map = tespy_problem.target.hpr_performance_map(
-       target=tespy_target,
+   performance_map = problem.target.hpr_performance_map(
+       target=vc,
        request=request,
    )
    plain_json_data = performance_map.model_dump(mode="json")
 
-The map backend comes from ``tespy_target`` rather than current configuration.
+The map backend comes from the target (here ``vc``, CoolProp) rather than
+current configuration: a map of a TESPy target is simulated with TESPy.
 An explicit ``reference_capacity`` on the request overrides the winning useful
 duty; otherwise that duty is the fixed reference capacity. Likewise a request
 without ``motor_efficiency`` takes the target's (``HPR_ETA_MOTOR`` for a

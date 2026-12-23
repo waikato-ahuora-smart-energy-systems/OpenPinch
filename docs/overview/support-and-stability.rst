@@ -59,8 +59,8 @@ falls back to CoolProp, and the currently unavailable Brayton runtime raises
 
 Independent ``target.all_periods`` replay and shared installed-design
 optimization are different advanced contracts. Shared design is enabled on a
-scalar target call and publishes a common design vector plus aligned period,
-weight, per-period, and weighted evidence. Shared-vector TESPy optimization is
+scalar target call and publishes one installed design, operated in every
+period, plus aligned period, weight, per-period, and weighted evidence. Shared-vector TESPy optimization is
 outside the supported surface.
 
 Contributor Modules
