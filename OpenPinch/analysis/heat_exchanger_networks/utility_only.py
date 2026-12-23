@@ -239,7 +239,13 @@ def checked_given_network(
             "objective_value": utility + capital,
             # The period-weighted loads the problem gives.
             "summary_metrics": {
-                **(network.summary_metrics or {}),
+                # A given minimum replaces the recorded one and any mark that
+                # it was only a hand-written network's guard.
+                **{
+                    key: value
+                    for key, value in (network.summary_metrics or {}).items()
+                    if min_approach_temperature is None or key != "approach_is_guard"
+                },
                 **{key: reference.summary_metrics[key] for key in loads},
                 # A given minimum is recorded, as a solved network records
                 # it, for later ratings to hold.

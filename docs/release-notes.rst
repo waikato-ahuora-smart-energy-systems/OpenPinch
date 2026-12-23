@@ -31,7 +31,12 @@ Changed results
   default 2000 evaluations against 1.08 M$ at 300, an 8,634 m2 air
   exchanger for about $1,200/y of electricity. Only a
   ``min_approach_temperature`` the user gives, or one the network records
-  it was solved at, now replaces the contributions in the target; the
+  it was solved at, now replaces the contributions in the target. A
+  retrofit design of a hand-written network records the guard it was
+  solved at as such (``summary_metrics["approach_is_guard"]``), as does a
+  rating of such a network with no given approach, so retrofitting that
+  design or rated network again keeps the guard off the machine as well,
+  where it read the 0.1 K as a recorded approach and passed it on; the
   retrofit's model holds the machine's matches as the target placed them
   (each process stream's contribution plus ``HPR_DT_CONT``, the air
   ``HPR_DT_ENV_CONT`` plus ``HPR_DT_CONT``). Air is also matched to a

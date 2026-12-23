@@ -74,3 +74,12 @@ def _records_no_rule(network) -> bool:
         and metrics.get("dt_cont_multiplier") is None
         and metadata.get("dt_cont_multiplier") is None
     )
+
+
+def _held_to_the_guard(network) -> bool:
+    """Whether ``network``'s units are held only to the 0.1 K guard: it
+    records no design rule (written by hand), or it is a retrofit design of
+    such a network, whose recorded approach is marked as that guard."""
+
+    metrics = network.summary_metrics or {}
+    return _records_no_rule(network) or bool(metrics.get("approach_is_guard"))

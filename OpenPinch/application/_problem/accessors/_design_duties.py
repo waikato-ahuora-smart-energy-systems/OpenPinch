@@ -12,12 +12,45 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 from ..output.design_view import HeatExchangerNetworkDesignView
 from ._design_common import (
     _default_area_tolerance,
+    _held_to_the_guard,
     _refuse_site_network,
     _with_released_levels,
 )
 
 if TYPE_CHECKING:
     from ....domain.heat_exchanger_network import HeatExchangerNetwork
+
+
+def _with_guard_marked(view):
+    """``view`` with every network it holds marking the approach it records
+    as a hand-written network's guard (``approach_is_guard``), for a rating
+    held to that guard: a later retrofit of it holds its units to the guard
+    and keeps the guard off a heat pump step."""
+
+    from ....analysis.heat_exchanger_networks.results.selection import (
+        ranked_networks,
+        select_network,
+    )
+
+    def marked(network):
+        return network.model_copy(
+            update={
+                "summary_metrics": dict(network.summary_metrics or {})
+                | {"approach_is_guard": True}
+            }
+        )
+
+    result = view.result
+    ranked = ranked_networks(result)
+    if not ranked:
+        result.network = marked(result.network)
+        return view
+    result.ranked_networks = tuple(
+        outcome.model_copy(update={"network": marked(outcome.network)})
+        for outcome in ranked
+    )
+    select_network(result)
+    return view
 
 
 @dataclass(frozen=True)
@@ -178,6 +211,13 @@ class _DutyDesign:
             solve_tolerance=solve_tolerance,
             area_tolerance=area_tolerance,
         )
+        if (
+            objective == "rating"
+            and min_approach_temperature is None
+            and _held_to_the_guard(network)
+        ):
+            # Rated at the guard alone: the approach it records says so.
+            view = _with_guard_marked(view)
         # The solve returns networks of exchangers alone: a heat pump
         # network's keep its machines and their annual cost.
         return with_heat_pumps(view, network.heat_pumps) if network.heat_pumps else view
