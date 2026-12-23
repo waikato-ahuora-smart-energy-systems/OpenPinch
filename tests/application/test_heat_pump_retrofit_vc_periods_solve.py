@@ -3,12 +3,15 @@
 H1 70 to 35 degC (1500 kW) on a cooler and C1 75 to 95 degC on steam at
 90 $/MWh, 1200 kW in the base and 1500 kW in the peak, electricity at
 50 $/MWh, water and ammonia. The as-piped target is a fixed machine, not
-a search: which machine a budget-limited search finds differs between
-macOS and CI's Linux, and between two runs on macOS (at a 5 K minimum
-stage lift and 600 evaluations one served 1125 kW of the peak, the next
-127 kW). Its condenser delivers 900 kW in the base and 1125 kW in the
-peak, near the first of those (896 and 1125 kW, netting about
-576,000 $/y); the retrofit's own solve runs as it is (a few seconds).
+a search: which machine a budget-limited search finds can differ between
+macOS and CI's Linux, and once differed between two runs on macOS (at a
+5 K minimum stage lift and 600 evaluations one served 1125 kW of the
+peak, the next 127 kW). Its condenser delivers 900 kW in the base and
+1125 kW in the peak, the machine the search at the default 2000
+evaluations finds on macOS on every run since the shared machine's
+periods start at each other's duties (899.7 and 1125.0 kW at a COP of
+4.33, netting about 595,000 $/y, 61 s, 2026-12-24); the retrofit's own
+solve runs as it is (a few seconds).
 """
 
 from __future__ import annotations
