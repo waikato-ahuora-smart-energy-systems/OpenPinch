@@ -36,3 +36,21 @@ def test_a_design_solved_at_the_guard_records_it_as_the_guard():
 
     assert recorded.summary_metrics["approach_temperature"] == 0.1
     assert recorded.summary_metrics["approach_is_guard"] is True
+
+
+def test_a_one_sided_hand_written_networks_base_records_the_guard():
+    # A one-sided process has nothing to recover, so its retrofit's base is
+    # the network checked at the guard, which records the 0.1 K as well.
+    from tests.analysis.heat_exchanger_networks.test_utility_only_rating import (
+        _coolers_only,
+    )
+
+    designed = _coolers_only().design.heat_exchanger_network().selected_network
+    by_hand = designed.model_copy(
+        update={"method": None, "summary_metrics": {}, "source_metadata": {}}
+    )
+
+    base = _coolers_only().design.retrofit(by_hand).frontier[0].network
+
+    assert base.summary_metrics["approach_temperature"] == 0.1
+    assert base.summary_metrics["approach_is_guard"] is True

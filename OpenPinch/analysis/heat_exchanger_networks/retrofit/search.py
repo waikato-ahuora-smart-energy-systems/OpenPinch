@@ -112,7 +112,8 @@ class RetrofitSettings:
     units and new process matches, while a heat pump step's target and
     matches stand off as with no approach (``_Evaluator.machine_approaches``).
     Each design's network records which it was solved at, in its
-    ``summary_metrics``: ``approach_temperature`` for an ``approach``, else
+    ``summary_metrics``: ``approach_temperature`` for an ``approach`` (with
+    ``approach_is_guard`` True when it was the guard), else
     ``dt_cont_multiplier`` with a ``min_exchanger_approach_share`` of 1.
     ``max_added_area_fraction`` caps the area added to an existing exchanger
     as a fraction of its installed area (None: no cap).
@@ -489,6 +490,9 @@ def _one_sided_result(problem, existing: HeatExchangerNetwork, settings):
             "the existing network does not meet its targets at its installed "
             "areas: " + "; ".join(failures) + "."
         )
+    if settings.approach_is_guard:
+        # Checked at a hand-written network's guard, which it records.
+        existing = _with_recorded_rule(existing, settings)
     # The period-weighted loads, as the network and an ordinary retrofit
     # report them.
     metrics = existing.summary_metrics
