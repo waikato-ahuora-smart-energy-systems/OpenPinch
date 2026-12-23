@@ -193,7 +193,7 @@ Utility switching
    most once, and switches get their own ``new_match_candidates`` full
    solves in the ranking. On a case whose heater on 250 degC steam at
    $40/MWh can use 150 degC steam at $20/MWh, a $5,000 switch saves
-   $39,840/y where no other change pays.
+   $39,237/y where no other change pays.
 Relocation
    ``relocation_cost`` (default ``None``: no relocations) is the fixed cost
    of moving an existing recovery exchanger, plus ``split_cost`` per stream
@@ -297,9 +297,9 @@ Heat pumps
    process cooled from 54 degC and heated from 80 degC, with steam at
    $40/MWh and electricity at $100/MWh, a heat pump pays above a COP of
    2.5: the linked heat pump lifted from 20 to 130 degC at a COP of 2.33
-   and was never selected, while the as-piped machine reaches 3.1 to 3.3
-   with three condensers and two evaporators and takes 156 to 187 kW of
-   the 240 kW of steam. On Ciric and Floudas, with electricity at $30/MWh
+   and was never selected, while the as-piped machine reaches 2.95
+   with two condensers and one evaporator and takes 213 kW of the 240 kW
+   of steam. On Ciric and Floudas, with electricity at $30/MWh
    and the compressor at $300/kW, the linked heat pump (H2 to C2, COP
    1.89) netted $1.23M/y, while the as-piped machine at the full load
    (17.5 MW, COP 2.23) takes all of the steam and nets $2.41M/y, ahead of
@@ -314,7 +314,8 @@ Heat pumps
    retrofit takes about 20 s on Ciric and Floudas. ``heat_pump_search``
    bounds each size's target search, by default at
    ``{"maximum_evaluations": 2000}``; ``{}`` asks for the full search,
-   which found the same machine on that case in ten times as long. A level
+   which on that case took ten times as long for a machine netting 0.3 %
+   more. A level
    the target leaves without duty is not added.
    On a problem with several periods the target is one machine designed
    for the coolers and heaters of every period, each as it runs there,
@@ -325,8 +326,8 @@ Heat pumps
    at its weight. On the case above over two equal periods, its heater
    needing 720 kW in the peak, with electricity at $50/MWh and the
    compressor at $100/kW, the condensers deliver 240 kW in the base and
-   317 kW in the peak, the steam is all but gone in both, and the design
-   nets $31,900/y. A vapour compression machine's condensers keep their
+   about 315 kW in the peak, the steam is all but gone in both, and the
+   design nets about $32,000/y. A vapour compression machine's condensers keep their
    segments in every period: on the second case above, its heater needing
    1200 kW in the base and 1500 kW in the peak, the machine at 0.75 of the
    load delivers 900 and 1125 kW at a COP of 4.17 and nets $349,700/y
@@ -335,8 +336,8 @@ Heat pumps
    ambient approach holds in every period both run: on a process heated
    with 800 kW in one period and 1000 kW in the other against 200 kW of
    waste heat, with steam at $60/MWh and electricity at $30/MWh, the
-   machine takes 311 and 437 kW from air, the steam is gone in both
-   periods and the design nets $325,000/y.
+   machine takes about 345 and 480 kW from air and the steam is gone in
+   both periods.
    The step is left out, with a ``UserWarning`` giving the reason, on a
    problem with process components or a site of several process zones
    (the machine's streams cannot be added to the case), and when the
@@ -438,10 +439,10 @@ settings on a real case.
 Each step's sizing is a non-convex solve, and a concave area law
 (``COSTING_HX_AREA_EXP`` below 1) makes it more so: it can stop at a local
 optimum well short of a design in its own candidate set. On the same case
-at an exponent of 0.6, the default search's first step nets $937,591/y,
-while the first step it takes under the linear law, priced at 0.6, nets
-$1,170,878/y; later steps close most of the gap ($1,764,440/y against
-$1,771,056/y). Where one step matters, run the search under both laws and
+at an exponent of 0.6, the default search's first step nets
+$1,373,103/y, ahead of the first step it takes under the linear law, priced
+at 0.6 ($1,295,721/y), but the linear law's later steps end ahead
+($1,959,731/y against $1,894,017/y). Where one step matters, run the search under both laws and
 price the other's designs.
 
 Validation
@@ -475,15 +476,16 @@ Akpomiemie and Smith (2018), simplified crude preheat train
    structure reaches 10,960 kW (24.2 %, every cooler at zero), both as
    published. The search with its defaults reaches 11,023 kW, 0.6 % above
    it, in three structural changes (three new matches, with added area on
-   four exchangers) in 157 solves, at $539k of capital (on Linux it takes
+   four exchangers) in 156 solves, at $539k of capital (on Linux it takes
    another path and ends at 11,194 kW, 2.1 % above): the installed units
    have no design point, so their duties are capped on the cube-root mean
    of their end approaches, a little under the exact log mean that reached
    10,960 kW. The paper does it with
    two (moving one exchanger and adding one) and more area on several. The
    paper's $4,000 fixed cost per unit makes new exchangers cheap. The
-   stepwise search, counting each enlarged exchanger as a step, ends at
-   11,028 kW after seven steps with every new-match position (1,382 solves),
+   stepwise search, counting each enlarged exchanger as a step, reaches
+   the published 10,960 kW after seven steps with every new-match position
+   (552 solves),
    and saves 21.1 % after six with four candidates.
 
    Enhancement (Section 5.1, Tables 5, 6 and 8): with the paper's factors
@@ -522,7 +524,7 @@ Table 5 costs at a 10 K approach):
      - $1.29M/y net, 140 solves
    * - Akpomiemie and Smith
      - 11,985 kW hot utility, 84 solves
-     - 11,023 kW (0.6 % above the published target; 11,194 kW on Linux), 157 solves
+     - 11,023 kW (0.6 % above the published target; 11,194 kW on Linux), 156 solves
 
 Next steps
 ----------

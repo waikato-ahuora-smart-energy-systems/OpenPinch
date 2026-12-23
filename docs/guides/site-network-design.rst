@@ -28,8 +28,9 @@ with its utilities chosen by price and held at the duties targeting gives
 each level. At each dt_cont multiplier it joins one network per process from
 each run into a lowest-cost and a level-held site seed, and refines the
 seeds with network evolution as one problem, with no thermal derivative
-step. Every process keeps each utility level at its seed's duty, heat is
-recovered only between streams of one process, and the site pays for its
+step. Heat is recovered only between streams of one process, the
+evolution holds no process's level duties by default (see
+``HENS_SITE_LEVEL_HOLDS`` below), and the site pays for its
 net utility use after the site utility balance, so the selected network may
 follow price where that is cheaper for the site. ``depth`` sets the evolution's breadth, and from 2
 the MILP pinch design method joins the heuristic for the process networks.

@@ -4,9 +4,9 @@ H1 60 to 30 degC (200 kW) on cooling water and C1 40 to 90 degC on steam
 at 60 $/MWh, 800 kW in one period and 1000 kW in the other, electricity
 at 30 $/MWh: the process has too little heat below the heater, so the
 machine's evaporator takes the rest from air, more in the second period.
-At full load (300 evaluations) the air match carries about 311 and
-437 kW, the steam is gone in both periods and the design nets about
-325,000 $/y (2 s).
+At full load (300 evaluations) the air match carries about 342 and
+478 kW, the steam is gone in both periods and the design nets about
+282,000 $/y (2 s).
 """
 
 from __future__ import annotations

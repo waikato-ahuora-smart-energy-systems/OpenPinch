@@ -241,9 +241,10 @@ Changed results
   lift holds between the levels running in each period. The loop settles
   only when every level and every condenser duty is within its
   tolerance. So every default
-  Carnot heat pump design now moves its machine. Vapour compression and
-  VC+MVR machines are still freed with one condenser and one evaporator
-  only.
+  Carnot heat pump design now moves its machine. A VC+MVR or parallel
+  vapour compression machine is still freed with one condenser and one
+  evaporator only; a vapour compression cascade of any levels is freed
+  since review row R11 (above).
 - A kept free heat pump pass now doubles the loop's temperature and size
   ranges back up to their settings, where one dearer pass halved them for
   good. On basic_pinch at dt_cont multiplier 1.5 the loop had run out of
@@ -675,6 +676,42 @@ Documentation
   regrows the ranges where a dearer one halves them. Its list of machines
   the free heat pump keeps fixed no longer names Carnot machines of
   several levels or refrigerators, which it frees.
+- Notebooks and documentation reviewed against develop (review row R8.1).
+  Notebooks 08, 10 and 11 price heat and cooling at each case's own
+  utilities, where they set ``COSTING_HPR_PRICE_RATIO_*`` options; the one
+  exception is notebook 10's shared VC+MVR call, which keeps heat at the
+  electricity price because at the crude case's own steam price its small
+  search finds no heat pump. Notebook 22's first step says that the site
+  evolution holds no process's level duties by default.
+- The heat pump workflows guide runs in the docs lane. Its TESPy example
+  screens the target with ``screen_heat_pump``, which reports a failure
+  record (or a missing optional dependency) instead of raising: a TESPy
+  target on the packaged cases finds no heat pump that beats none. Its
+  performance map example maps the CoolProp target it names.
+- The heat pumps in network design guide describes the machines the free
+  heat pump frees since rows R10 to R12 (a VC cascade of any levels; a
+  site utility heat pump, checked by the site duties and evolved once;
+  free subcooling and superheat tails) and the ones it keeps fixed (a
+  VC+MVR or parallel VC machine with more than one condenser or
+  evaporator). Its worked site and air-source figures are measured again.
+  Examples on cases where the default 140 K Carnot lift limit finds no
+  heat pump now say they run with ``HPR_MAX_CARNOT_LIFT`` unset.
+- Worked figures measured again where the net-to-ambient utility pricing
+  moved them: the network synthesis guide's four-stream level-hold example
+  (166,644 for the pinch design, where an evolved network that does not
+  hold the levels is now selected at 154,436; 159,442 held) and the
+  utility placement guide's single-run local optimum (0.823 against
+  0.737 kW/K). The network retrofit guide's utility switch, as-piped heat
+  pump (COP 2.95 at the default minimum stage lift), two-period heat pump,
+  concave area law and Akpomiemie and Smith stepwise figures are measured
+  again; under the 0.6 exponent the default search's first step now beats
+  the linear law's, which ends ahead after later steps. The carbon page
+  says the two cooling emission factors default to unset, and the support
+  page describes shared design as one installed design operated in every
+  period.
+- The input formats guide says that a case given no utilities gets a
+  default hot and cold utility at ``COSTING_UTILITY_PRICE`` without a
+  warning (Low G-APP-4 of the 2026-12-16 review).
 
 0.12.0 (2026-12-16)
 -------------------

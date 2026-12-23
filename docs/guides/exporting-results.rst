@@ -48,7 +48,7 @@ Expected Output
   ``app.py`` and run ``streamlit run app.py`` (needs ``openpinch[dashboard]``).
   Called from plain Python or Jupyter it renders nothing and returns
   ``None``, after Streamlit prints a "missing ScriptRunContext" warning for
-  each element it could not draw (about 150 lines for one zone).
+  each element it could not draw (about 110 lines for one zone).
 
 Interpretation
 --------------
