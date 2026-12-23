@@ -7,6 +7,16 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A duty optimisation (``optimise_duties``, a fit to every period and the
+  overdesign ratings) starts Ipopt at the network's own duties with a small
+  barrier parameter (``mu_init`` 1e-4), unless ``HENS_SOLVER_OPTIONS_EVM``
+  sets one. At Ipopt's default of 0.1 the solve could leave those duties
+  for a far worse local optimum: a rating of the network retrofit guide's
+  third step on Ciric and Floudas ran a new exchanger at zero duty and
+  removed it, at 5,022,655 $/y against the 4,260,347 $/y the network runs
+  at. It now rates at 4,244,231 $/y with every unit running, a little
+  better as the 2 % area tolerance allows, as the guide's first two steps
+  do. Network evolution's solves are unchanged.
 - A VC+MVR heat pump's open MVR stages take their net condensate back as
   their feed (G-HPC-6 of the 2026-12-16 review). The feed was saturated
   liquid at the first MVR pressure while the condensate left at its

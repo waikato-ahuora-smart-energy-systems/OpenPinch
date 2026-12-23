@@ -906,3 +906,26 @@ def test_every_frontier_network_of_the_guide_example_verifies():
     assert result.frontier[0].modifications == ()
     for step, design in enumerate(result.frontier):
         assert verify_network_feasibility(design.network) == (), step
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@_needs_live_solver
+def test_a_rating_of_a_retrofit_network_holds_its_own_duties():
+    # The guide example's third step (new H1-C2, H3-C2 and H2-C2; E3
+    # enlarged), as the retrofit returned it, at 4,260,347 $/y. Ipopt's
+    # default barrier start left the network's duties and ended with
+    # new:H2->C2 at zero duty, at 5,022,655 $/y.
+    network = json.loads(
+        (
+            REPOSITORY_ROOT
+            / "tests/fixtures/retrofit/Five-stream-Ciric-and-Floudas-retrofit-step-3.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    rated = _case_problem().design.optimise_duties(network, objective="rating")
+
+    selected = rated.selected_network
+    assert selected.summary_metrics["removed_exchangers"] == ""
+    # A rating widens every area by 2 %, so it does a little better.
+    assert selected.utility_cost == pytest.approx(network["utility_cost"], rel=0.01)
