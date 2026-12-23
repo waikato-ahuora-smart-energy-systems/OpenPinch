@@ -82,3 +82,31 @@ def test_a_given_approach_clears_a_one_sided_bases_guard_mark():
 
     assert base.summary_metrics["approach_temperature"] == 5.0
     assert not base.summary_metrics.get("approach_is_guard")
+
+
+def test_a_rating_at_the_guard_keeps_the_guard_mark():
+    # Codex on #833: a rating with no given approach holds a guard-marked
+    # network to the 0.1 K it records, which is still only the guard: the
+    # rated network keeps the mark, so a later retrofit keeps the guard off
+    # its heat pump.
+    from tests.analysis.heat_exchanger_networks.test_utility_only_rating import (
+        _coolers_only,
+    )
+
+    designed = _coolers_only().design.heat_exchanger_network().selected_network
+    marked = designed.model_copy(
+        update={
+            "method": None,
+            "summary_metrics": {"approach_temperature": 0.1, "approach_is_guard": True},
+            "source_metadata": {},
+        }
+    )
+
+    rated = (
+        _coolers_only()
+        .design.optimise_duties(marked, objective="rating")
+        .selected_network
+    )
+
+    assert rated.summary_metrics["approach_temperature"] == 0.1
+    assert rated.summary_metrics["approach_is_guard"] is True
