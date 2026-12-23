@@ -1293,19 +1293,7 @@ class _Evaluator:
                     | {"area_tolerance": float(settings.area_tolerance)}
                 }
             )
-            if settings.approach is None:
-                # What the model held, for a later rating or retrofit to
-                # read: every pair's contributions at the multiplier, whole
-                # (an approach share of 1).
-                solved = solved.model_copy(
-                    update={
-                        "summary_metrics": dict(solved.summary_metrics)
-                        | {
-                            "dt_cont_multiplier": float(settings.dt_cont_multiplier),
-                            "min_exchanger_approach_share": 1.0,
-                        }
-                    }
-                )
+            solved = _with_recorded_rule(solved, settings)
             widen = 1.0 + float(settings.area_tolerance)
             values = getattr(model, "area_values", None)
             worth = (
@@ -1840,6 +1828,31 @@ def _with_owned_areas(
                 for e in network.exchangers
             )
         }
+    )
+
+
+def _with_recorded_rule(
+    network: HeatExchangerNetwork, settings: RetrofitSettings
+) -> HeatExchangerNetwork:
+    """``network`` recording the rule its solve held, for a later rating or
+    retrofit to read. With no approach: every pair's contributions at the
+    multiplier, whole (an approach share of 1). With a hand-written
+    network's guard (``approach_is_guard``): the solved-at approach the
+    network records is marked as that guard (``approach_is_guard``), so a
+    retrofit of the design holds its units to the guard and keeps it off a
+    heat pump step, as for the network it came from."""
+
+    if settings.approach is None:
+        recorded = {
+            "dt_cont_multiplier": float(settings.dt_cont_multiplier),
+            "min_exchanger_approach_share": 1.0,
+        }
+    elif settings.approach_is_guard:
+        recorded = {"approach_is_guard": True}
+    else:
+        return network
+    return network.model_copy(
+        update={"summary_metrics": dict(network.summary_metrics) | recorded}
     )
 
 
