@@ -107,6 +107,10 @@ class RetrofitSettings:
     both scaled by ``dt_cont_multiplier`` (1 by default; the multiplier, and
     for an evolved network the multiplier times the approach share, that a
     designed existing network records; left at 1 with an ``approach``).
+    With ``approach_is_guard`` the ``approach`` is only the guard of an
+    existing network that records no design rule: it holds the installed
+    units and new process matches, while a heat pump step's target and
+    matches stand off as with no approach (``_Evaluator.machine_approaches``).
     Each design's network records which it was solved at, in its
     ``summary_metrics``: ``approach_temperature`` for an ``approach``, else
     ``dt_cont_multiplier`` with a ``min_exchanger_approach_share`` of 1.
@@ -186,6 +190,10 @@ class RetrofitSettings:
     heat_recovery_loop_cost: float = 0.0
     utility_switch_cost: float | None = None
     dt_cont_multiplier: float = 1.0
+    # Whether ``approach`` is only the guard of a network that records no
+    # design rule (written by hand), not one given or recorded: the heat
+    # pump step's target then keeps the contributions and HPR_DT_CONT.
+    approach_is_guard: bool = False
     # The most exchangers one condenser or evaporator stream of a heat pump
     # step may have (HENS_HEAT_PUMP_STREAM_EXCHANGERS); None: no cap.
     heat_pump_stream_exchangers: int | None = None
@@ -503,19 +511,22 @@ def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
     with the matches that serve the machine's streams, each a new match.
 
     The matches are placed from the base design's solved coolers and
-    heaters. A match stands off by the search's approach, or with none by
-    its process stream's own contribution and the heat pump's.
+    heaters. A match stands off by the search's approach, or with none (or
+    only a hand-written network's guard) by its process stream's own
+    contribution and the heat pump's.
     """
 
     config = evaluator.config
+    # A hand-written network's guard holds its installed units only: the
+    # machine's matches stand off as with no approach, as its target did.
+    own = evaluator.settings.approach is None or evaluator.settings.approach_is_guard
     approach = (
         float(config.thermal.dt_cont) + float(config.hpr.dt_cont)
-        if evaluator.settings.approach is None
+        if own
         else float(evaluator.settings.approach)
     )
     # Each process stream's own contribution and the heat pump's, each side
     # apart: a zone may name a hot and a cold stream alike.
-    own = evaluator.settings.approach is None
     hot_approaches, cold_approaches = (
         (
             {
@@ -530,7 +541,7 @@ def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
     # Air carries the ambient contribution, not a process stream's.
     ambient_approach = (
         float(config.hpr.dt_env_cont) + float(config.hpr.dt_cont)
-        if evaluator.settings.approach is None
+        if own
         else float(evaluator.settings.approach)
     )
     network, added = with_heat_pump_matches(
@@ -1098,6 +1109,44 @@ class _Evaluator:
         with self._count_lock:
             self.failures += 1
 
+    def machine_approaches(self, network) -> dict[str, float] | None:
+        """Each heat pump match of ``network`` at its own approach (K), by
+        exchanger id, when the search's approach is a hand-written
+        network's guard (``approach_is_guard``); otherwise ``None``.
+
+        The guard holds the installed units, so their areas decide; the
+        machine's matches stand off as its as-piped target placed them:
+        a condenser or evaporator by its process stream's contribution plus
+        ``HPR_DT_CONT``, the air by ``HPR_DT_ENV_CONT`` plus ``HPR_DT_CONT``.
+        """
+
+        step = self.heat_pump
+        if step is None or not self.settings.approach_is_guard:
+            return None
+        hpr = self.config.hpr
+        lift = float(hpr.dt_cont)
+        reference = float(self.config.thermal.dt_cont)
+
+        def one_of(name: str, streams) -> bool:
+            return any(name == s.name or name.endswith("." + s.name) for s in streams)
+
+        held = {}
+        for exchanger in _structural_exchangers(network):
+            if exchanger.kind is not HeatExchangerKind.RECOVERY:
+                continue
+            hot, cold = str(exchanger.source_stream), str(exchanger.sink_stream)
+            if one_of(hot, step.ambient_sources):
+                held[exchanger.exchanger_id] = float(hpr.dt_env_cont) + lift
+            elif one_of(hot, step.condensers):
+                held[exchanger.exchanger_id] = (
+                    float(self.cold_contributions.get(cold, reference)) + lift
+                )
+            elif one_of(cold, step.evaporators):
+                held[exchanger.exchanger_id] = (
+                    float(self.hot_contributions.get(hot, reference)) + lift
+                )
+        return held
+
     def hold_idle_periods(self, state: _State) -> bool:
         """Hold each recovery exchanger idle in the periods ``state``'s
         network idles it in, in every solve from here on.
@@ -1115,6 +1164,7 @@ class _Evaluator:
             state.network,
             objective="cost",
             min_approach_temperature=self.settings.approach,
+            exchanger_approach_temperatures=self.machine_approaches(state.network),
             problem_approach=self.settings.approach is None,
         )
         held = fixed_network_structure(request, self.arrays.axis_maps, hold_idle=True)
@@ -1135,6 +1185,7 @@ class _Evaluator:
             state.network,
             objective="cost",
             min_approach_temperature=settings.approach,
+            exchanger_approach_temperatures=self.machine_approaches(state.network),
             problem_approach=settings.approach is None,
         )
         structure = fixed_network_structure(
@@ -1412,6 +1463,7 @@ class _Evaluator:
             state.network,
             objective="cost",
             min_approach_temperature=self.settings.approach,
+            exchanger_approach_temperatures=self.machine_approaches(state.network),
         )
         structure = fixed_network_structure(
             request, self.arrays.axis_maps, hold_idle=self.hold_idle

@@ -169,15 +169,16 @@ def with_heat_pump_matches(
     gap = approach if ambient_approach is None else float(ambient_approach)
 
     def under(air, evaporator) -> bool:
-        # In every period both run, with ``in_periods``, and there must be
-        # one: a match between streams that never run together carries no
-        # duty.
+        # In a period both run, with ``in_periods``: a match between streams
+        # that never run together carries no duty. A shared level may sit
+        # too warm for the air in another period; the fixed-structure model
+        # idles the match there, its supplies too close for its approach.
         together = [
             (a, e)
             for a, e in zip(each_period(air), each_period(evaporator))
             if a is not None and e is not None
         ]
-        return bool(together) and all(
+        return any(
             min(_hot_end(a) - _hot_end(e), _cold_end(a) - _cold_end(e))
             >= gap - _APPROACH_TOLERANCE
             for a, e in together
