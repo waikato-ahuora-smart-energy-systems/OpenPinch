@@ -2097,8 +2097,8 @@ def test_executor_drops_ipopt_options_when_it_falls_back(monkeypatch) -> None:
 
 
 def test_executor_starts_ipopt_warm_under_the_user_options(monkeypatch) -> None:
-    # The fixed-structure solve starts at the network's own duties, so Ipopt
-    # starts with a small barrier parameter; a mu_init the user gives wins.
+    # A rating starts at the network's own duties, so Ipopt starts with a
+    # small barrier parameter; a mu_init the user gives wins.
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend
 
     monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
@@ -2111,7 +2111,16 @@ def test_executor_starts_ipopt_warm_under_the_user_options(monkeypatch) -> None:
     } | {"HENS_SOLVER_OPTIONS_EVM": {"max_iter": 50, "mu_init": 0.1}}
     problem = PinchProblem(payload)
     problem.target.direct_heat_integration()
-    request = _request(min_approach_temperature=10.0)
+    structure = _four_stream_structure()
+    installed = structure.model_copy(
+        update={
+            "exchangers": tuple(
+                exchanger.model_copy(update={"area": 10.0})
+                for exchanger in structure.exchangers
+            )
+        }
+    )
+    request = _request(installed, objective="rating", min_approach_temperature=10.0)
     seen = []
 
     class _Recording(_ScriptedModel):

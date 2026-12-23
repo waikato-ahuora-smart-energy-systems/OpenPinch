@@ -651,11 +651,12 @@ class FixedStructureDutyExecutor:
         factory = self.model_factory or FixedStructureModel
         solver = configured_stage_solver(hens, "HENS_SOLVER_EVM")
         solver_options = stage_solver_options(hens, "evm", solver)
-        if solver == "ipopt-pyomo":
-            # The model starts at the network's own duties. Ipopt's default
-            # barrier start (mu_init 0.1) leaves them: a rating of the
-            # retrofit guide's third step ended with a new exchanger at zero
-            # duty, 18 % dearer than the network runs.
+        if solver == "ipopt-pyomo" and request.objective == "rating":
+            # A rating starts at the network's own duties, the point it
+            # checks. Ipopt's default barrier start (mu_init 0.1) leaves
+            # them: a rating of the retrofit guide's third step ended with a
+            # new exchanger at zero duty, 18 % dearer than the network runs.
+            # The other objectives move a network on purpose and keep it.
             solver_options = {**WARM_START_IPOPT_OPTIONS, **solver_options}
         user_exchangers = _structural_exchangers(request.network)
         excluded: set[int] = set()
