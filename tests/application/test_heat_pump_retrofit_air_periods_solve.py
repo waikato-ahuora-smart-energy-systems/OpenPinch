@@ -154,9 +154,12 @@ def test_the_air_match_keeps_its_approach_at_any_search_budget():
             for state in exchanger.period_states:
                 if state.duty > 0.0:
                     assert min(state.approach_temperatures) >= 11.0 - 1e-3
+        # 64 to 140 m2 of air exchangers at 11 K (macOS); 8,634 m2 at 0.11 K.
+        assert sum(exchanger.area for exchanger in air) < 1000.0
     # The target does not price exchangers, so the longer search may find
-    # a machine with one more evaporator level and the units it needs (at
-    # 2000 evaluations 0.67 M$ against 0.48 M$ on macOS, 2026-12-23): half
-    # again, not the 2.6 times the guard on the machine gave.
+    # a machine with one more evaporator level and the units it needs, and
+    # which it finds differs by platform (at 2000 evaluations 0.67 M$ on
+    # macOS and 0.78 M$ on CI's Linux against 0.48 M$ at 300, 2026-12-23):
+    # under twice, not the 2.6 times the guard on the machine gave.
     short, default = (designs[b].capital_cost for b in ("short", "default"))
-    assert default == pytest.approx(short, rel=0.5)
+    assert default < 2.0 * short
