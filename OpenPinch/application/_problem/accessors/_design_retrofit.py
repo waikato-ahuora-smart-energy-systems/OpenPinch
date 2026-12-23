@@ -13,6 +13,7 @@ from ..arguments import (
 )
 from ._design_common import (
     _default_area_tolerance,
+    _records_no_rule,
     _refuse_site_network,
 )
 
@@ -27,7 +28,8 @@ if TYPE_CHECKING:
 
 # The vapour compression retrofit's levels unless told: on a
 # low-temperature retrofit the zone's default three condensers and two
-# evaporators found no machine where two and one netted 181,000 $/y.
+# evaporators found no machine where two and one netted 59,000 $/y
+# (2026-12-23).
 _RETROFIT_VAPOUR_COMPRESSION_LEVELS = {"HPR_N_COND": 2, "HPR_N_EVAP": 1}
 
 
@@ -293,8 +295,12 @@ class _RetrofitDesign:
         ``existing`` keeps the approach it was designed to: the
         contributions and the screen are scaled by the dt_cont multiplier
         the network records, times its approach share for a thermal
-        derivative or evolution network (1 for a network that records
-        none).
+        derivative or evolution network. A network that records no
+        design rule (written by hand) is held only to the 0.1 K guard, so
+        its installed areas decide; a heat pump step is not: its as-piped
+        target and the machine's matches keep each process stream's
+        contribution plus ``HPR_DT_CONT`` (the air ``HPR_DT_ENV_CONT``
+        plus ``HPR_DT_CONT``), as with a designed network.
         ``max_added_area_fraction`` caps the added area on an existing
         exchanger at that fraction of its installed area (None: no cap).
         With ``relocation_cost`` ($ per move, plus ``split_cost`` per new
@@ -540,7 +546,8 @@ class _RetrofitDesign:
                     retrofit_with_heat_pump,
                     configuration=configuration,
                     # 2000 evaluations unless told: on the guide's case the
-                    # full search found the same machine ten times slower.
+                    # full search took 14 times as long for a machine
+                    # netting 1.6 % less (2026-12-23).
                     limits=(
                         {"maximum_evaluations": 2000}
                         if heat_pump_search is None
@@ -564,6 +571,11 @@ class _RetrofitDesign:
                     area_tolerance=area_tolerance,
                     max_added_area_fraction=max_added_area_fraction,
                     approach=design.get("min_approach_temperature"),
+                    # A hand-written network's guard holds its installed
+                    # units; the heat pump step keeps the contributions.
+                    approach_is_guard=(
+                        min_approach_temperature is None and _records_no_rule(existing)
+                    ),
                     dt_cont_multiplier=recorded,
                     new_unit_cost=float(unit_cost),
                     area_addition_cost=float(area_addition_cost),

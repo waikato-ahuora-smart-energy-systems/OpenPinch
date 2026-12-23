@@ -4,9 +4,9 @@ H1 60 to 30 degC (200 kW) on cooling water and C1 40 to 90 degC on steam
 at 60 $/MWh, 800 kW in one period and 1000 kW in the other, electricity
 at 30 $/MWh: the process has too little heat below the heater, so the
 machine's evaporator takes the rest from air, more in the second period.
-At full load (300 evaluations) the air match carries about 342 and
-478 kW, the steam is gone in both periods and the design nets about
-282,000 $/y (2 s).
+At full load (300 evaluations) the air match carries about 297 and
+422 kW, the steam is gone in both periods and the design nets about
+326,000 $/y (2 s).
 """
 
 from __future__ import annotations
@@ -112,3 +112,54 @@ def test_a_two_period_retrofit_draws_on_air_in_each_period():
     ]
     low, high = (sum(e.period_states[n].duty for e in air) for n in (0, 1))
     assert high > low > 100.0
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@pytest.mark.skipif(not solvers_available(), reason="needs ipopt")
+def test_the_air_match_keeps_its_approach_at_any_search_budget():
+    """The existing network is written by hand, so its units are held only
+    to the 0.1 K guard. The machine's matches are not: the air match stands
+    HPR_DT_ENV_CONT plus HPR_DT_CONT (11 K) off the air at the default
+    budget too. With the guard on the machine the longer search stood the
+    evaporator 0.11 K under the air, an 8,600 m2 exchanger that tripled
+    the capital (2.81 M$ against 1.08 M$ at 300 evaluations)."""
+    designs = {
+        budget: _short_of_heat_in_two_periods()
+        .design.retrofit(
+            _existing(),
+            heat_pump_cycle="carnot",
+            heat_pump_cost=100.0,
+            max_modifications=1,
+            new_unit_cost=0.0,
+            heat_pump_sizes=[1.0],
+            heat_pump_search=search,
+        )
+        .frontier[-1]
+        for budget, search in (
+            ("short", {"maximum_evaluations": 300}),
+            ("default", None),
+        )
+    }
+
+    for design in designs.values():
+        assert [h.machine for h in design.network.heat_pumps] == ["HP"]
+        air = [
+            e
+            for e in design.network.exchangers
+            if e.exchanger_id.startswith("new:HP:AIR")
+        ]
+        assert air
+        for exchanger in air:
+            for state in exchanger.period_states:
+                if state.duty > 0.0:
+                    assert min(state.approach_temperatures) >= 11.0 - 1e-3
+        # 64 to 140 m2 of air exchangers at 11 K (macOS); 8,634 m2 at 0.11 K.
+        assert sum(exchanger.area for exchanger in air) < 1000.0
+    # The target does not price exchangers, so the longer search may find
+    # a machine with one more evaporator level and the units it needs, and
+    # which it finds differs by platform (at 2000 evaluations 0.67 M$ on
+    # macOS and 0.78 M$ on CI's Linux against 0.48 M$ at 300, 2026-12-23):
+    # under twice, not the 2.6 times the guard on the machine gave.
+    short, default = (designs[b].capital_cost for b in ("short", "default"))
+    assert default < 2.0 * short

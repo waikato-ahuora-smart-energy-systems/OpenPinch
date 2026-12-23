@@ -73,7 +73,11 @@ solve:
    records no design rule (one written by hand, as here) is retrofitted by
    area alone: every unit, in the base case and in each design, new units
    included, is held only to the 0.1 K guard unless
-   ``min_approach_temperature`` is given. A designed network keeps the
+   ``min_approach_temperature`` is given. A heat pump step is the
+   exception: its target and the machine's matches keep each stream's
+   contribution plus ``HPR_DT_CONT``, as on a designed network, since the
+   target does not price exchanger area and at the guard a longer search
+   stood an evaporator 0.11 K under the air. A designed network keeps the
    approach it records.
 2. Each step proposes, from every design kept so far, structural changes:
    new matches, joining a stage (which may split a stream) or in a new stage
@@ -277,7 +281,7 @@ Heat pumps
    subcooling segments, and the cascade has two condenser levels and one
    evaporator level unless the problem's options or the retrofit's
    ``options`` set ``HPR_N_COND`` or ``HPR_N_EVAP`` (on a low-temperature
-   case two and one found an 858 kW machine netting $181,000/y where the
+   case two and one found a 264 kW machine netting $59,000/y where the
    zone's default three and two found none); the electricity is in the
    design's utility cost and the network records the machine in
    ``heat_pumps``, with the streams it added (``NetworkHeatPump.streams``),
@@ -302,26 +306,27 @@ Heat pumps
    of steam. On Ciric and Floudas, with electricity at $30/MWh
    and the compressor at $300/kW, the linked heat pump (H2 to C2, COP
    1.89) netted $1.23M/y, while the as-piped machine at the full load
-   (17.5 MW, COP 2.23) takes all of the steam and nets $2.41M/y, ahead of
-   its own smaller sizes (0.75 of the load: $1.82M/y; at 0.5 the search
-   without a heat pump, $1.29M/y, does better).
+   (17.5 MW, COP 2.13) takes all of the steam and nets $2.80M/y, ahead of
+   its own smaller sizes (0.75 of the load: $2.20M/y; 0.5: $1.56M/y, still
+   ahead of the search without a heat pump at $1.29M/y).
 
    Within one search a machine's size is fixed, so it is not traded
    against exchanger area; the sizes are tried instead. The target stands
    its levels close to the streams (``HPR_DT_CONT`` beyond their own
    contributions), so on the first case above the exchangers at the
    default area price cost about as much as the machine saves. The whole
-   retrofit takes about 20 s on Ciric and Floudas. ``heat_pump_search``
+   retrofit takes about 25 s on Ciric and Floudas. ``heat_pump_search``
    bounds each size's target search, by default at
    ``{"maximum_evaluations": 2000}``; ``{}`` asks for the full search,
-   which on that case took ten times as long for a machine netting 0.3 %
-   more. A level
+   which on that case took about 14 times as long (65 s at one
+   modification) for a machine netting 1.6 % less: the target does not
+   price the exchangers its levels need. A level
    the target leaves without duty is not added.
    On a problem with several periods the target is one machine designed
    for the coolers and heaters of every period, each as it runs there,
    each period at its own load and weight. Its streams carry each
-   period's duty, a match is placed only where its approach holds in
-   every period its level runs, the compressor is sized on the largest
+   period's duty, a match with a process stream is placed only where its
+   approach holds in every period its level runs, the compressor is sized on the largest
    condenser duty of any period and the electricity is each period's work
    at its weight. On the case above over two equal periods, its heater
    needing 720 kW in the peak, with electricity at $50/MWh and the
@@ -329,15 +334,18 @@ Heat pumps
    about 315 kW in the peak, the steam is all but gone in both, and the
    design nets about $32,000/y. A vapour compression machine's condensers keep their
    segments in every period: on the second case above, its heater needing
-   1200 kW in the base and 1500 kW in the peak, the machine at 0.75 of the
-   load delivers 900 and 1125 kW at a COP of 4.17 and nets $349,700/y
-   (196 s for three sizes). Air the machine draws on is a stream in every
-   period at that period's duty, matched to an evaporator only where the
-   ambient approach holds in every period both run: on a process heated
+   1200 kW in the base and 1500 kW in the peak, the machine at the full
+   load delivers 1200 and 1500 kW at a COP of 3.52 and nets $358,400/y
+   (233 s for three sizes). Air the machine draws on is a stream in every
+   period at that period's duty, matched to an evaporator where the
+   ambient approach holds in a period both run; in a period the level sits
+   too warm for the air the model idles the match. On a process heated
    with 800 kW in one period and 1000 kW in the other against 200 kW of
    waste heat, with steam at $60/MWh and electricity at $30/MWh, the
-   machine takes about 345 and 480 kW from air and the steam is gone in
-   both periods.
+   machine takes about 330 and 440 kW from air and the steam is gone in
+   both periods. Its first evaporator level runs at 25 degC on the waste
+   heat alone in the low period and at 4 degC on the waste heat and the
+   air in the high one, 11 K under the 15 degC air.
    The step is left out, with a ``UserWarning`` giving the reason, on a
    problem with process components or a site of several process zones
    (the machine's streams cannot be added to the case), and when the
