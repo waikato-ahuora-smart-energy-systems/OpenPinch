@@ -61,6 +61,34 @@ def _within(profile, temperature: float) -> float:
     return min(max(temperature, min(ends)), max(ends))
 
 
+def _solved_profile(owner, side: str, index: int, n: int):
+    """A stream's profile in period ``n`` as the solution holds it: between
+    its supply and target, a free stream's where the solution moved it, a
+    free tail's down to its floor (a branch may end anywhere on it)."""
+    from ...solver.piecewise import moved_profile, profile_from_solver_arrays
+
+    ends = (
+        (owner.T_h_in_period[n][index], owner.T_h_out_period[n][index])
+        if side == "hot"
+        else (owner.T_c_in_period[n][index], owner.T_c_out_period[n][index])
+    )
+    if not _free.is_free(owner, side, index):
+        return profile_from_solver_arrays(
+            owner.solver_arrays, side=side, parent_index=index, period_index=n
+        ).clipped(*ends)
+    shift = _free.solved_shift(owner, side, n, index)
+    if _free.tail(owner, side, index) is not None:
+        return moved_profile(
+            _free.stream_profile(owner, side, n, index),
+            shift,
+            _free.solved_scale(owner, side, n, index),
+        )
+    # A free stream's profile where the solution moved it.
+    return _free.profile(owner, side, n, index).clipped(
+        ends[0] + shift, ends[1] + shift
+    )
+
+
 def install_interior_cuts(owner, M_ij_period) -> None:
     """Check each solution of a model with a segmented stream.
 
@@ -94,26 +122,11 @@ def _add_interior_approach_cuts(owner, M_ij_period) -> bool:
     re-solves.
     """
 
-    from ...solver.piecewise import profile_from_solver_arrays
-
     def value(variable) -> float:
         return _solver_value(owner, variable)
 
     def profile(side: str, index: int, n: int):
-        ends = (
-            (owner.T_h_in_period[n][index], owner.T_h_out_period[n][index])
-            if side == "hot"
-            else (owner.T_c_in_period[n][index], owner.T_c_out_period[n][index])
-        )
-        if not _free.is_free(owner, side, index):
-            return profile_from_solver_arrays(
-                owner.solver_arrays, side=side, parent_index=index, period_index=n
-            ).clipped(*ends)
-        # A free stream's profile where the solution moved it.
-        shift = _free.solved_shift(owner, side, n, index)
-        return _free.profile(owner, side, n, index).clipped(
-            ends[0] + shift, ends[1] + shift
-        )
+        return _solved_profile(owner, side, index, n)
 
     # Without integers a cut holds whatever the branch does next: one whose
     # boundary has left the branch and still binds is released first.

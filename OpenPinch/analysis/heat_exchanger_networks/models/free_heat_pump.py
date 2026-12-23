@@ -47,7 +47,9 @@ def free_heat_pump_point(
     site_processes=None,
     stage_slack: tuple[float, ...] = (),
     period_stages: tuple[tuple[tuple[int, int, float], ...], ...] = (),
-) -> dict[str, tuple[tuple[float, float], ...]] | None:
+    tails: Mapping[str, tuple[float, ...]] | None = None,
+    tail_reach: float | None = None,
+) -> dict[str, tuple[tuple[float, ...], ...]] | None:
     """One machine freed on ``network``'s topology: its condenser and
     evaporator, each ``(stream key, shift K, (least scale, most scale))``
     (a tuple of each level's key for a side of several levels, each level
@@ -64,14 +66,34 @@ def free_heat_pump_point(
     neighbouring pair of the chain (the condensers, then the evaporators)
     in every period; ``period_stages``, when given, holds instead each
     period's own ``(upper, lower, slack)`` stages by place in the chain
-    (``HeatPumpBlock``)."""
+    (``HeatPumpBlock``). ``tails`` frees a condenser level's subcooled
+    tail or an evaporator level's superheated one, ``(capacity share,
+    gap)`` by its stream's key (``FreeStream.tail``, R12), an evaporator's
+    with its fluid's least superheat a third entry (``FreeStream.least``);
+    such a stream's solved move is ``(shift, scale, subcooling or
+    superheat more)``. A tail's outlet moves no further than ``tail_reach``
+    K, the outer loop's pass range (its side's shift when not given): a
+    side held for a level that meets a utility shifts 0 while its other
+    levels' tails still move."""
     # A side of several levels names each level's stream, and each level
     # moves on its own over the whole range (user 2026-12-18), the minimum
     # lift (the block's stage slack) keeping neighbouring levels apart.
     boxes = {}
     for keys, shift, scale in (condenser, evaporator):
         for key in (keys,) if isinstance(keys, str) else keys:
-            boxes[key] = FreeStream(shift=shift, scale=scale)
+            tail = (tails or {}).get(key)
+            boxes[key] = FreeStream(
+                shift=shift,
+                scale=scale,
+                tail=None if tail is None else tuple(tail[:2]),
+                least=0.0 if tail is None or len(tail) < 3 else float(tail[2]),
+                # The outer loop's step, as the level's temperatures'.
+                reach=(
+                    float("inf")
+                    if tail is None
+                    else float(shift if tail_reach is None else tail_reach)
+                ),
+            )
     if air is not None:
         boxes[air[0]] = FreeStream(shift=0.0, scale=air[1])
     solved = free_stream_point(

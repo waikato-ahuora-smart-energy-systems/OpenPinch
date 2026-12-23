@@ -109,6 +109,458 @@ def _cascade_three_by_two():
     )
 
 
+def _subcooled_one_by_one(subcooling: float = 10.0):
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    return HeatPumpDesignPoint(
+        cycle="Vapour compression cycle",
+        condensers=(HeatPumpDesignLevel(temperature=150.0, duty=100.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=90.0, duty=100.0),),
+        state={
+            "refrigerants": ["WATER"],
+            "subcooling": [subcooling],
+            "ihx_gas_rise": [0.0],
+            "superheat": [0.0],
+        },
+    )
+
+
+def _linear_in_subcooling(point):
+    # More subcooling at the same condenser heat: less mass flow, less
+    # work, and the evaporator draws the difference.
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpPerformance,
+    )
+
+    heat = sum(level.duty for level in point.condensers)
+    work = heat * (0.25 - 0.002 * float(point.state["subcooling"][0]))
+    return HeatPumpPerformance(
+        work=work,
+        condensers=point.condensers,
+        evaporators=(
+            HeatPumpDesignLevel(
+                temperature=point.evaporators[0].temperature, duty=heat - work
+            ),
+        ),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+
+
+def _with_a_subcooled_tail(evaluate, capacity):
+    # The condenser stream as a cycle reports it: a condensing segment of
+    # 0.01 K at the level, then the subcooled liquid, ``capacity`` kW/K per
+    # kW of the level's heat.
+    from OpenPinch.contracts.hpr_design_point import HeatPumpStreamProfile
+
+    def evaluator(point):
+        performance = evaluate(point)
+        level = performance.condensers[0]
+        subcooling = float(point.state["subcooling"][0])
+        tail = capacity * level.duty * subcooling
+
+        def segment(name, supply, target, heat):
+            return HeatPumpStreamProfile(
+                name=name,
+                supply_temperature=supply,
+                target_temperature=target,
+                heat_flow=heat,
+                heat_transfer_coefficient=1.0,
+                contribution=1.0,
+            )
+
+        condensing = segment(
+            "Condenser.S1",
+            level.temperature,
+            level.temperature - 0.01,
+            level.duty - tail,
+        )
+        subcooled = segment(
+            "Condenser.S2",
+            level.temperature - 0.01,
+            level.temperature - 0.01 - subcooling,
+            tail,
+        )
+        stream = segment(
+            "Condenser",
+            level.temperature,
+            subcooled.target_temperature,
+            level.duty,
+        ).model_copy(update={"segments": (condensing, subcooled)})
+        return performance.model_copy(update={"condenser_streams": (stream,)})
+
+    return evaluator
+
+
+def test_the_levels_model_gives_each_condenser_levels_subcooled_capacity():
+    # The network's subcooled tail is a stream of its own (R12 step 2):
+    # its heat capacity flowrate per unit of the level's heat comes from
+    # the cycle's own subcooled liquid.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _subcooled_one_by_one()
+
+    model = local_levels_model(
+        point, _with_a_subcooled_tail(_linear_in_subcooling, 0.004)
+    )
+
+    assert model.subcooled_capacity == pytest.approx((0.004,), rel=1e-9)
+
+
+def test_the_levels_model_follows_a_condenser_levels_subcooling():
+    # R12 step 1: subcooling is free in the network, so the model gains the
+    # work's slope in each condenser level's subcooling at its heat.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _subcooled_one_by_one()
+
+    model = local_levels_model(point, _linear_in_subcooling)
+
+    assert model.work((150.0,), (90.0,), (100.0,), subcooling=(16.0,)) == pytest.approx(
+        _linear_in_subcooling(_subcooled_one_by_one(16.0)).work, rel=1e-9
+    )
+
+
+def test_the_levels_models_draws_follow_a_condenser_levels_subcooling():
+    # The evaporators draw what the work no longer takes: the network's
+    # evaporator streams follow the subcooling too.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    point = _subcooled_one_by_one()
+
+    model = local_levels_model(point, _linear_in_subcooling)
+
+    assert model.draws(
+        (150.0,), (90.0,), (100.0,), subcooling=(16.0,)
+    ) == pytest.approx(
+        tuple(
+            level.duty
+            for level in _linear_in_subcooling(_subcooled_one_by_one(16.0)).evaporators
+        ),
+        rel=1e-9,
+    )
+
+
+def _linear_in_superheat(point):
+    # Superheated suction at the same condenser heat: more work, the
+    # evaporator drawing the rest.
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpPerformance,
+    )
+
+    heat = sum(level.duty for level in point.condensers)
+    work = heat * (0.25 + 0.001 * float(point.state["superheat"][0]))
+    return HeatPumpPerformance(
+        work=work,
+        condensers=point.condensers,
+        evaporators=(
+            HeatPumpDesignLevel(
+                temperature=point.evaporators[0].temperature, duty=heat - work
+            ),
+        ),
+        condenser_streams=(),
+        evaporator_streams=(),
+    )
+
+
+def _superheated_one_by_one(superheat: float):
+    point = _subcooled_one_by_one()
+    return point.model_copy(update={"state": {**point.state, "superheat": [superheat]}})
+
+
+def test_the_levels_model_follows_an_evaporator_levels_superheat():
+    # R12 step 4: superheat is free in the network as subcooling is.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    model = local_levels_model(_superheated_one_by_one(3.0), _linear_in_superheat)
+
+    assert model.work((150.0,), (90.0,), (100.0,), superheat=(8.0,)) == pytest.approx(
+        _linear_in_superheat(_superheated_one_by_one(8.0)).work, rel=1e-9
+    )
+
+
+def test_the_levels_models_draws_follow_an_evaporator_levels_superheat():
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+
+    model = local_levels_model(_superheated_one_by_one(3.0), _linear_in_superheat)
+
+    assert model.draws((150.0,), (90.0,), (100.0,), superheat=(8.0,)) == pytest.approx(
+        tuple(
+            level.duty
+            for level in _linear_in_superheat(_superheated_one_by_one(8.0)).evaporators
+        ),
+        rel=1e-9,
+    )
+
+
+def test_a_cascades_levels_model_gives_each_evaporator_level_its_superheat():
+    # R12: a target records one superheat for every stage ([0.0] from
+    # CoolProp); a 2x2 cascade's model holds one per evaporator level, each
+    # level's work slope its own stage's.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+        HeatPumpPerformance,
+    )
+
+    def evaluator(point):
+        stages = [float(value) for value in point.state["superheat"]]
+        stages = stages * 3 if len(stages) == 1 else stages
+        heat = sum(level.duty for level in point.condensers)
+        work = heat * (0.25 + 0.001 * stages[1] + 0.002 * stages[2])
+        draw = heat - work
+        return HeatPumpPerformance(
+            work=work,
+            condensers=point.condensers,
+            evaporators=tuple(
+                HeatPumpDesignLevel(temperature=level.temperature, duty=draw / 2.0)
+                for level in point.evaporators
+            ),
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=140.0, duty=100.0),
+        ),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=90.0, duty=75.0),
+            HeatPumpDesignLevel(temperature=70.0, duty=75.0),
+        ),
+        state={"refrigerants": ["WATER"] * 3, "superheat": [0.0]},
+    )
+
+    model = local_levels_model(point, evaluator)
+
+    assert model.superheat == (0.0, 0.0)
+    assert model.d_superheat == pytest.approx((0.001, 0.002), rel=1e-6)
+
+
+def test_a_tails_capacity_is_taken_past_the_cycles_merging_of_segments():
+    # The cycle builds its streams to 0.5 K (``dt_diff_max``): a superheat
+    # under that merges into the evaporating segment, so the capacity is
+    # taken at a step past it (air_pinch's 3x2 cascade read none,
+    # 2026-12-23).
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import HeatPumpStreamProfile
+
+    def segment(name, supply, target, heat):
+        return HeatPumpStreamProfile(
+            name=name,
+            supply_temperature=supply,
+            target_temperature=target,
+            heat_flow=heat,
+            heat_transfer_coefficient=1.0,
+            contribution=1.0,
+        )
+
+    def evaluator(point):
+        performance = _linear_in_superheat(point)
+        level = performance.evaporators[0]
+        superheat = float(point.state["superheat"][0])
+        tail = 0.006 * level.duty * superheat
+        if superheat <= 0.5:
+            segments = (
+                segment(
+                    "Evaporator.S1",
+                    level.temperature,
+                    level.temperature + superheat,
+                    level.duty,
+                ),
+            )
+        else:
+            segments = (
+                segment(
+                    "Evaporator.S1",
+                    level.temperature,
+                    level.temperature + 0.01,
+                    level.duty - tail,
+                ),
+                segment(
+                    "Evaporator.S2",
+                    level.temperature + 0.01,
+                    level.temperature + 0.01 + superheat,
+                    tail,
+                ),
+            )
+        stream = segment(
+            "Evaporator",
+            level.temperature,
+            segments[-1].target_temperature,
+            level.duty,
+        ).model_copy(update={"segments": segments})
+        return performance.model_copy(update={"evaporator_streams": (stream,)})
+
+    model = local_levels_model(_superheated_one_by_one(0.0), evaluator)
+
+    assert model.superheated_capacity == pytest.approx((0.006,), rel=1e-9)
+
+
+def test_the_levels_model_gives_each_evaporator_levels_superheated_capacity():
+    # CoolProp's cycles have no superheat, so the superheated vapour's heat
+    # capacity flowrate, per unit of the level's draw, is taken a step in.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import HeatPumpStreamProfile
+
+    def segment(name, supply, target, heat):
+        return HeatPumpStreamProfile(
+            name=name,
+            supply_temperature=supply,
+            target_temperature=target,
+            heat_flow=heat,
+            heat_transfer_coefficient=1.0,
+            contribution=1.0,
+        )
+
+    def evaluator(point):
+        performance = _linear_in_superheat(point)
+        level = performance.evaporators[0]
+        superheat = float(point.state["superheat"][0])
+        tail = 0.006 * level.duty * superheat
+        evaporating = segment(
+            "Evaporator.S1",
+            level.temperature,
+            level.temperature + 0.01,
+            level.duty - tail,
+        )
+        segments = (evaporating,)
+        if superheat > 0.0:
+            segments += (
+                segment(
+                    "Evaporator.S2",
+                    level.temperature + 0.01,
+                    level.temperature + 0.01 + superheat,
+                    tail,
+                ),
+            )
+        stream = segment(
+            "Evaporator",
+            level.temperature,
+            segments[-1].target_temperature,
+            level.duty,
+        ).model_copy(update={"segments": segments})
+        return performance.model_copy(update={"evaporator_streams": (stream,)})
+
+    model = local_levels_model(_superheated_one_by_one(0.0), evaluator)
+
+    assert model.superheated_capacity == pytest.approx((0.006,), rel=1e-9)
+
+
+def test_a_model_of_some_levels_keeps_their_superheat():
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpPerformance,
+    )
+
+    point = _subcooled_one_by_one().model_copy(
+        update={
+            "evaporators": (
+                HeatPumpDesignLevel(temperature=100.0, duty=50.0),
+                HeatPumpDesignLevel(temperature=80.0, duty=50.0),
+            ),
+            "state": {
+                "refrigerants": ["WATER", "WATER"],
+                "subcooling": [10.0],
+                "ihx_gas_rise": [0.0, 0.0],
+                "superheat": [2.0, 4.0],
+            },
+        }
+    )
+
+    def evaluator(one):
+        # Each evaporator level's superheat costs work on its share.
+        heat = sum(level.duty for level in one.condensers)
+        work = heat * (
+            0.25
+            + 0.0005 * float(one.state["superheat"][0])
+            + 0.0008 * float(one.state["superheat"][1])
+        )
+        return HeatPumpPerformance(
+            work=work,
+            condensers=one.condensers,
+            evaporators=tuple(
+                HeatPumpDesignLevel(
+                    temperature=level.temperature, duty=0.5 * (heat - work)
+                )
+                for level in one.evaporators
+            ),
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    model = local_levels_model(point, evaluator)
+
+    some = model.levels((0,), (1,))
+
+    assert some.work((150.0,), (80.0,), (100.0,), superheat=(7.0,)) == pytest.approx(
+        model.work((150.0,), (100.0, 80.0), (100.0,), superheat=(2.0, 7.0)),
+        rel=1e-12,
+    )
+
+
+def test_a_model_of_some_levels_keeps_their_subcooling():
+    # A level with no duty has no stream: the network's model of the levels
+    # it has carries those levels' subcooling.
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpPerformance,
+    )
+
+    point = _subcooled_one_by_one().model_copy(
+        update={
+            "condensers": (
+                HeatPumpDesignLevel(temperature=150.0, duty=60.0),
+                HeatPumpDesignLevel(temperature=130.0, duty=40.0),
+            ),
+            "state": {
+                "refrigerants": ["WATER", "WATER"],
+                "subcooling": [10.0, 5.0],
+                "ihx_gas_rise": [0.0, 0.0],
+                "superheat": [0.0],
+            },
+        }
+    )
+
+    def evaluator(one):
+        # Each level's subcooling saves work on its own heat.
+        work = sum(
+            level.duty * (0.25 - (0.002, 0.003)[k] * float(one.state["subcooling"][k]))
+            for k, level in enumerate(one.condensers)
+        )
+        heat = sum(level.duty for level in one.condensers)
+        return HeatPumpPerformance(
+            work=work,
+            condensers=one.condensers,
+            evaporators=(
+                HeatPumpDesignLevel(
+                    temperature=one.evaporators[0].temperature, duty=heat - work
+                ),
+            ),
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    model = local_levels_model(point, evaluator)
+
+    some = model.levels((1,), (0,))
+
+    assert some.work((130.0,), (90.0,), (40.0,), subcooling=(9.0,)) == pytest.approx(
+        model.work((150.0, 130.0), (90.0,), (0.0, 40.0), subcooling=(10.0, 9.0)),
+        rel=1e-12,
+    )
+
+
 def test_a_model_of_some_levels_is_the_machines_with_the_others_idle():
     # User 2026-12-18: one way to move, each level free. A level with no
     # duty has no stream, so the network gets the model of the levels it

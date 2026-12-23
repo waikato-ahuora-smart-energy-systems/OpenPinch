@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .design_point import level_offsets
 from .local_model import local_levels_model
 
 __all__ = ["FixedSolve", "OuterLoopOutcome", "OuterLoopSettings", "run_outer_loop"]
@@ -78,7 +79,8 @@ def run_outer_loop(
     ``solve_free(point,
     performance, model, temperature_range, size_range)`` returns the point
     the network moves the machine to, or ``None`` when that network did not
-    solve, which ends the loop; ``solve_fixed(point, performance)``
+    solve, which is tried once more at half the range, a second failure in
+    a row ending the loop; ``solve_fixed(point, performance)``
     returns the ``FixedSolve`` there, or ``None`` when there is no network
     around the streams there.
     """
@@ -88,7 +90,7 @@ def run_outer_loop(
     # cost tolerance moves without a kept network (W12b).
     best_point = point
     temperature_range, size_range = settings.temperature_range, settings.size_range
-    converged, passes, dropped = False, 0, False
+    converged, passes, dropped, failed_free = False, 0, False, False
     starting_size = _size(point)
     while passes < settings.passes:
         passes += 1
@@ -104,7 +106,15 @@ def run_outer_loop(
             break
         moved = solve_free(point, performance, model, temperature_range, size_range)
         if moved is None:
-            break
+            if failed_free:
+                break
+            # An Ipopt free solve can fail where a smaller step solves (user
+            # 2026-12-23): tried once more at half the range; a second
+            # failure in a row ends the loop.
+            failed_free = True
+            temperature_range, size_range = temperature_range / 2.0, size_range / 2.0
+            continue
+        failed_free = False
         if _agrees(moved, point, settings):
             if best.network is None:
                 # No incumbent (a rescue, W12 row 12.0): the point the
@@ -181,9 +191,9 @@ def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
             for one_moved, one in zip(moved, point, strict=True)
         )
     """Whether ``moved`` is ``point`` within the tolerances: each level's
-    temperature within ``tolerance_temperature`` K, and the condenser duty
-    and the air the evaporators draw on each within ``tolerance_size`` of
-    the point's condenser duty."""
+    temperature, subcooling and superheat within ``tolerance_temperature``
+    K, and the condenser duty and the air the evaporators draw on each
+    within ``tolerance_size`` of the point's condenser duty."""
     levels = zip(
         (*moved.condensers, *moved.evaporators),
         (*point.condensers, *point.evaporators),
@@ -204,4 +214,14 @@ def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
             for a, b in zip(moved.condensers, point.condensers, strict=True)
         )
         and abs(moved.air_duty - point.air_duty) <= settings.tolerance_size * duty
+        # Each level's subcooling and superheat, which the network may free
+        # (R12), within the temperature tolerance too, read per level however
+        # each state holds them.
+        and all(
+            abs(a - b) <= settings.tolerance_temperature
+            for key in ("subcooling", "superheat")
+            for a, b in zip(
+                level_offsets(moved, key), level_offsets(point, key), strict=False
+            )
+        )
     )

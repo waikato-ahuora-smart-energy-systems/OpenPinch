@@ -235,10 +235,12 @@ def test_a_freed_machine_records_where_the_loop_started_and_ended(monkeypatch):
 
     start = design_point(run.target).model_dump(mode="json")
     free = kept_run.record.free
+    # Two passes: the stub's free solve fails, and is tried once more at
+    # half the range (user 2026-12-23; was one pass).
     assert (free.start, free.point, free.passes, free.converged) == (
         start,
         start,
-        1,
+        2,
         False,
     )
 
@@ -528,7 +530,9 @@ def test_the_loop_frees_the_cheapest_network_within_the_exchanger_cap(monkeypatc
         arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
-    assert freed == [eligible]
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call).
+    assert freed == [eligible] * 2
     assert outcome.cost == 1000.0 + run.record.annual_cost
 
 
@@ -643,6 +647,77 @@ def test_a_freed_network_records_the_multiplier_its_call_designed_at(monkeypatch
     assert kept_view.result[0].source_metadata == {"design_dt_cont_multiplier": 1.0}
 
 
+def test_a_failed_check_is_tried_once_more_from_the_last_checks_duties(monkeypatch):
+    # User 2026-12-23: the check starts from the incumbent's duties, which
+    # a moved machine's streams may not run at (Ipopt "Restoration Phase
+    # Failed"); a failed check is tried once more from the duties of the
+    # last check that solved, on the same topology.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from OpenPinch.application.workflows import heat_pump_free
+    from OpenPinch.domain.enums import HeatExchangerKind, StreamID
+    from OpenPinch.domain.heat_exchanger import HeatExchanger
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from OpenPinch.domain.heat_exchanger_period_state import (
+        HeatExchangerPeriodState,
+    )
+
+    def network(duty, cost):
+        return HeatExchangerNetwork(
+            exchangers=(
+                HeatExchanger(
+                    kind=HeatExchangerKind.RECOVERY,
+                    source_stream="Plant.HP_H1",
+                    sink_stream="Plant.F3",
+                    source_stream_role=StreamID.Process,
+                    sink_stream_role=StreamID.Process,
+                    stage=1,
+                    period_states=(
+                        HeatExchangerPeriodState(
+                            period_id="base", period_idx=0, duty=duty
+                        ),
+                    ),
+                ),
+            ),
+            total_annual_cost=cost,
+            method="network_evolution_method",
+            summary_metrics={"dt_cont_multiplier": 1.0},
+        )
+
+    run = _half_load_run()
+    monkeypatch.setattr(
+        heat_pump_free,
+        "free_heat_pump_point",
+        lambda *args, **kwargs: {
+            "Plant.HP_H1": ((2.0, 1.0),),
+            "Plant.HP_C1": ((3.0, 1.0),),
+        },
+    )
+    started = []
+
+    def check(self, network_, **kwargs):
+        started.append(network_.exchangers[0].period_states[0].duty)
+        if len(started) == 2:
+            raise ValueError("Solver exited with status: error")
+        return SimpleNamespace(result=[network(30.0, 500.0)])
+
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", check)
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=n) for n in result],
+    )
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=[network(10.0, 1000.0)]),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert started[:3] == [10.0, 10.0, 30.0]
+
+
 def test_a_rescue_frees_the_machine_at_the_networks_design_approach(monkeypatch):
     # The free solve of a rescue holds the approach the fit failed to keep:
     # each pair's contributions at the design approach's multiplier. The
@@ -677,7 +752,9 @@ def test_a_rescue_frees_the_machine_at_the_networks_design_approach(monkeypatch)
     )
 
     assert rescued is None
-    ((multiplier, share),) = held
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call): each holds the approach.
+    (multiplier, share), _again = held
     assert multiplier * share == pytest.approx(1.5)
 
 
@@ -983,7 +1060,9 @@ def test_the_loop_frees_only_its_own_machines_streams(monkeypatch):
         arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
-    assert freed == [("Plant.HP_H1", "Plant.HP_C1")]
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call).
+    assert freed == [("Plant.HP_H1", "Plant.HP_C1")] * 2
 
 
 def test_a_side_whose_stream_meets_a_utility_holds_its_temperatures(monkeypatch):
@@ -1022,7 +1101,9 @@ def test_a_side_whose_stream_meets_a_utility_holds_its_temperatures(monkeypatch)
         arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
-    ((condensing, evaporating),) = seen
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call): the first holds the side's shift.
+    (condensing, evaporating), _again = seen
     assert condensing == 0.0
     assert evaporating > 0.0
 
@@ -1454,6 +1535,561 @@ def test_a_refrigerators_moved_point_holds_its_evaporators_solved_duties():
 
     assert moved.evaporators[0].duty == pytest.approx(430.6 * 0.75)
     assert moved.evaporators[0].temperature == pytest.approx(119.1)
+
+
+def test_the_free_solve_frees_each_running_condensers_tail():
+    # R12: each running condenser level's tail goes free, its flowrate per
+    # unit of the level's duty the levels model's, its floor its circuit's
+    # evaporating temperature: the upper level's 150 degC level below, the
+    # lower level's the evaporator. A level whose stream meets a utility
+    # keeps its target, so its tail stays as it is.
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+    from OpenPinch.application.workflows.heat_pump_free import _tails
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=240.0),),
+        state={
+            "refrigerants": ["water", "water"],
+            "subcooling": [4.0, 12.0],
+            "ihx_gas_rise": [0.0, 0.0],
+            "superheat": [0.0],
+        },
+    )
+    model = LocalLevelsModel(
+        condensing_temperatures=(160.0, 150.0),
+        evaporating_temperatures=(80.0,),
+        work_per_heat=(0.2, 0.2),
+        d_condensing=(0.0, 0.0),
+        d_evaporating=(0.0,),
+        draw_per_heat=((0.8, 0.8),),
+        draw_d_condensing=((0.0, 0.0),),
+        draw_d_evaporating=((0.0,),),
+        subcooling=(4.0, 12.0),
+        d_subcooling=(0.0, 0.0),
+        subcooled_capacity=(0.01, 0.02),
+        draw_d_subcooling=((0.0, 0.0),),
+    )
+    keys = ("Plant.HP_H1", "Plant.HP_H2")
+    levels = ((0, True), (1, True))
+
+    assert _tails(point, model, keys, levels, set()) == {
+        "Plant.HP_H1": (0.01, (160.0 - 4.0) - 150.0),
+        "Plant.HP_H2": (0.02, (150.0 - 12.0) - 80.0),
+    }
+    assert _tails(point, model, keys, levels, {"Plant.HP_H1"}) == {
+        "Plant.HP_H2": (0.02, (150.0 - 12.0) - 80.0),
+    }
+
+
+def test_a_cascades_condenser_tails_read_its_subcooling_for_every_stage():
+    # R12: a state may hold one subcooling for every stage; each condenser
+    # level's tail starts from it.
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+    from OpenPinch.application.workflows.heat_pump_free import _tails
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=240.0),),
+        state={
+            "refrigerants": ["water", "water"],
+            "subcooling": [4.0],
+            "superheat": [0.0],
+        },
+    )
+    model = LocalLevelsModel(
+        condensing_temperatures=(160.0, 150.0),
+        evaporating_temperatures=(80.0,),
+        work_per_heat=(0.2, 0.2),
+        d_condensing=(0.0, 0.0),
+        d_evaporating=(0.0,),
+        draw_per_heat=((0.8, 0.8),),
+        draw_d_condensing=((0.0, 0.0),),
+        draw_d_evaporating=((0.0,),),
+        subcooling=(4.0, 4.0),
+        d_subcooling=(0.0, 0.0),
+        subcooled_capacity=(0.01, 0.02),
+        draw_d_subcooling=((0.0, 0.0),),
+    )
+
+    tails = _tails(
+        point, model, ("Plant.HP_H1", "Plant.HP_H2"), ((0, True), (1, True)), set()
+    )
+
+    assert tails["Plant.HP_H2"] == (0.02, (150.0 - 4.0) - 80.0)
+
+
+def test_the_free_solve_frees_each_running_evaporators_tail():
+    # R12 step 4: each running evaporator level's superheated tail goes
+    # free, its flowrate per unit of the level's duty the levels model's,
+    # its ceiling its circuit's condensing temperature: the upper level's
+    # the condenser, the lower level's the 90 degC level above; its least
+    # superheat the target's. A level whose stream meets a utility keeps
+    # its target, so its tail stays as it is.
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+    from OpenPinch.application.workflows.heat_pump_free import _superheated_tails
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(HeatPumpDesignLevel(temperature=150.0, duty=300.0),),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=90.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=140.0),
+        ),
+        state={
+            "refrigerants": ["water", "water"],
+            "subcooling": [0.0],
+            "ihx_gas_rise": [0.0, 0.0],
+            "superheat": [3.0, 7.0],
+        },
+    )
+    model = LocalLevelsModel(
+        condensing_temperatures=(150.0,),
+        evaporating_temperatures=(90.0, 60.0),
+        work_per_heat=(0.2,),
+        d_condensing=(0.0,),
+        d_evaporating=(0.0, 0.0),
+        draw_per_heat=((0.4,), (0.4,)),
+        draw_d_condensing=((0.0,), (0.0,)),
+        draw_d_evaporating=((0.0, 0.0), (0.0, 0.0)),
+        superheat=(3.0, 7.0),
+        d_superheat=(0.0, 0.0),
+        superheated_capacity=(0.01, 0.02),
+        draw_d_superheat=((0.0, 0.0), (0.0, 0.0)),
+    )
+    keys = ("Plant.HP_C1", "Plant.HP_C2")
+    levels = ((0, True), (1, True))
+    # The least superheat now comes from the start point, read per level
+    # as its state holds it (cascade targets hold one for every stage).
+    start = point.model_copy(update={"state": {**point.state, "superheat": [0.0, 5.0]}})
+
+    assert _superheated_tails(point, model, keys, levels, set(), start) == {
+        "Plant.HP_C1": (0.01, 150.0 - (90.0 + 3.0), 0.0),
+        "Plant.HP_C2": (0.02, 90.0 - (60.0 + 7.0), 5.0),
+    }
+    assert _superheated_tails(point, model, keys, levels, {"Plant.HP_C2"}, start) == {
+        "Plant.HP_C1": (0.01, 150.0 - (90.0 + 3.0), 0.0)
+    }
+
+
+def test_a_vapour_compression_machines_free_solve_frees_its_tail(monkeypatch):
+    # R12: the free solve of a water machine on basic_pinch frees its
+    # condenser's tail, its flowrate the levels model's, its outlet over
+    # its evaporator. The target's first start alone: only the box is read.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="vapour_compression",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+        options={"HPR_REFRIGERANTS": ["water"]},
+    )
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    asked = {}
+
+    def free_point(problem, topology, **kwargs):
+        # The first solve's alone: the stub fails, and the free solve is
+        # tried again without tails (user 2026-12-23; was every call's).
+        if not asked:
+            asked.update(kwargs)
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    start = design_point(run.target)
+
+    # The first start's lift is past the cycle's pressure ratio limit.
+    def evaluate(point):
+        return evaluate_design_point(point, within_limits=False)
+
+    model = local_levels_model(start, evaluate)
+
+    def loop(point, today, *, solve_free, **kwargs):
+        solve_free(point, evaluate(point), model, 5.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    # R12 step 4 frees the evaporator's superheated tail beside the
+    # condenser's: its outlet under the condenser, its least superheat the
+    # target's.
+    assert set(asked["tails"]) == {asked["condenser"][0], asked["evaporator"][0]}
+    share, gap = asked["tails"][asked["condenser"][0]]
+    assert share == pytest.approx(model.subcooled_capacity[0], rel=1e-9)
+    assert gap == pytest.approx(
+        start.condensers[0].temperature
+        - start.state["subcooling"][0]
+        - start.evaporators[0].temperature,
+        rel=1e-9,
+    )
+    share, gap, least = asked["tails"][asked["evaporator"][0]]
+    assert share == pytest.approx(model.superheated_capacity[0], rel=1e-9)
+    assert gap == pytest.approx(
+        start.condensers[0].temperature
+        - start.evaporators[0].temperature
+        - start.state["superheat"][0],
+        rel=1e-9,
+    )
+    assert least == start.state["superheat"][0]
+
+
+def test_a_free_solves_tails_reach_as_far_as_the_pass_goes(monkeypatch):
+    # The tails' reach is the pass's temperature range, given apart from
+    # each side's shift, which a level meeting a utility holds at 0 (Codex
+    # review of #827).
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="vapour_compression",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+        options={"HPR_REFRIGERANTS": ["water"]},
+    )
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    asked = []
+
+    def free_point(problem, topology, **kwargs):
+        asked.append(kwargs.get("tail_reach"))
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    start = design_point(run.target)
+
+    def evaluate(point):
+        return evaluate_design_point(point, within_limits=False)
+
+    model = local_levels_model(start, evaluate)
+
+    def loop(point, today, *, solve_free, **kwargs):
+        solve_free(point, evaluate(point), model, 5.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert asked[0] == 5.0
+
+
+def test_a_free_solve_with_tails_that_fails_is_solved_again_without_them(
+    monkeypatch,
+):
+    # User 2026-12-23: the tails' variables can leave Ipopt at a locally
+    # infeasible point where the model without them solves (basic_pinch 3x2
+    # seed 4, its tails never moving): a free solve with tails that fails
+    # is solved again without them, develop's model, never worse.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.application.workflows import heat_pump_free
+
+    run = heat_pump_design_case(
+        PinchProblem(source=basic_source(), project_name="basic"),
+        1.0,
+        cycle="vapour_compression",
+        load={"fraction": 0.5},
+        levels=ONE_LEVEL,
+        search=SMALL_SEARCH,
+        cost_per_kw=200.0,
+        options={"HPR_REFRIGERANTS": ["water"]},
+    )
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+    asked = []
+
+    def free_point(problem, topology, **kwargs):
+        asked.append(kwargs["tails"])
+
+    monkeypatch.setattr(heat_pump_free, "free_heat_pump_point", free_point)
+    start = design_point(run.target)
+
+    def evaluate(point):
+        return evaluate_design_point(point, within_limits=False)
+
+    model = local_levels_model(start, evaluate)
+
+    def loop(point, today, *, solve_free, **kwargs):
+        solve_free(point, evaluate(point), model, 5.0, 0.5)
+        return SimpleNamespace(network=None)
+
+    monkeypatch.setattr(heat_pump_free, "run_outer_loop", loop)
+
+    heat_pump_free.free_heat_pump(
+        run,
+        SimpleNamespace(result=None),
+        arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
+    )
+
+    assert len(asked) == 2
+    assert asked[0]
+    assert asked[1] is None
+
+
+def test_a_moved_point_holds_each_condensers_solved_subcooling():
+    # R12: a condenser whose tail was free comes back (shift, scale,
+    # subcooling): its level carries the scaled duty, tail and all, and is
+    # subcooled that much more; a level without one keeps its subcooling.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows.heat_pump_free import _solved_point
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=240.0),),
+        state={"subcooling": [0.0, 12.0], "superheat": [0.0]},
+    )
+    performance = SimpleNamespace(
+        condensers=point.condensers, evaporators=point.evaporators
+    )
+
+    moved = _solved_point(
+        point,
+        performance,
+        [(1.0, 1.0), (-2.0, 1.1, 6.5)],
+        [(0.5, 1.0)],
+        None,
+    )
+
+    assert moved.condensers[1].duty == pytest.approx(220.0)
+    assert moved.state["subcooling"] == pytest.approx([0.0, 18.5])
+    assert moved.state["superheat"] == [0.0]
+
+
+def test_a_moved_point_holds_each_evaporators_solved_superheat():
+    # R12 step 4: an evaporator whose tail was free comes back (shift,
+    # scale, superheat more): its level is superheated that much more; a
+    # level without one keeps its superheat.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows.heat_pump_free import _solved_point
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(HeatPumpDesignLevel(temperature=150.0, duty=300.0),),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=90.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=140.0),
+        ),
+        state={"subcooling": [0.0], "superheat": [2.0, 0.0]},
+    )
+    performance = SimpleNamespace(
+        condensers=point.condensers, evaporators=point.evaporators
+    )
+
+    moved = _solved_point(
+        point, performance, [(0.0, 1.0)], [(1.0, 1.0, 4.5), (0.0, 1.0)], None
+    )
+
+    assert moved.state["superheat"] == pytest.approx([6.5, 0.0])
+    assert moved.state["subcooling"] == [0.0]
+
+
+def test_a_cascades_evaporator_tails_read_its_superheat_for_every_stage():
+    # R12: a cascade target records one superheat for every stage; each
+    # evaporator level's tail starts from it.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        circuit_condensing_temperatures,
+    )
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+    from OpenPinch.application.workflows.heat_pump_free import _superheated_tails
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=170.0, duty=150.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=150.0),
+        ),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=90.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=140.0),
+        ),
+        state={
+            "refrigerants": ["water"] * 3,
+            "subcooling": [0.0, 0.0],
+            "ihx_gas_rise": [0.0] * 3,
+            "superheat": [3.0],
+        },
+    )
+    model = LocalLevelsModel(
+        condensing_temperatures=(170.0, 150.0),
+        evaporating_temperatures=(90.0, 60.0),
+        work_per_heat=(0.2, 0.2),
+        d_condensing=(0.0, 0.0),
+        d_evaporating=(0.0, 0.0),
+        draw_per_heat=((0.4, 0.4), (0.4, 0.4)),
+        draw_d_condensing=((0.0, 0.0), (0.0, 0.0)),
+        draw_d_evaporating=((0.0, 0.0), (0.0, 0.0)),
+        superheat=(3.0, 3.0),
+        d_superheat=(0.0, 0.0),
+        superheated_capacity=(0.01, 0.02),
+        draw_d_superheat=((0.0, 0.0), (0.0, 0.0)),
+    )
+    circuits = circuit_condensing_temperatures(point)
+
+    assert _superheated_tails(
+        point,
+        model,
+        ("Plant.HP_C1", "Plant.HP_C2"),
+        ((0, True), (1, True)),
+        set(),
+        # The least superheat comes from the start point, here the point.
+        point,
+    ) == {
+        "Plant.HP_C1": (0.01, circuits[0] - (90.0 + 3.0), 3.0),
+        "Plant.HP_C2": (0.02, circuits[1] - (60.0 + 3.0), 3.0),
+    }
+
+
+def test_a_cascades_evaporator_tails_keep_their_starts_superheat_per_level():
+    # R12: each evaporator level's least superheat is the start's at that
+    # level, whichever way the start's state holds it (here one value for
+    # every stage, as a CoolProp target records).
+    from OpenPinch.analysis.heat_pumps.local_model import LocalLevelsModel
+    from OpenPinch.application.workflows.heat_pump_free import _superheated_tails
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    def cascade(superheat):
+        return HeatPumpDesignPoint(
+            cycle="Cascade vapour compression cycles",
+            condensers=(
+                HeatPumpDesignLevel(temperature=170.0, duty=150.0),
+                HeatPumpDesignLevel(temperature=150.0, duty=150.0),
+            ),
+            evaporators=(
+                HeatPumpDesignLevel(temperature=90.0, duty=100.0),
+                HeatPumpDesignLevel(temperature=60.0, duty=140.0),
+            ),
+            state={"refrigerants": ["water"] * 3, "superheat": superheat},
+        )
+
+    model = LocalLevelsModel(
+        condensing_temperatures=(170.0, 150.0),
+        evaporating_temperatures=(90.0, 60.0),
+        work_per_heat=(0.2, 0.2),
+        d_condensing=(0.0, 0.0),
+        d_evaporating=(0.0, 0.0),
+        draw_per_heat=((0.4, 0.4), (0.4, 0.4)),
+        draw_d_condensing=((0.0, 0.0), (0.0, 0.0)),
+        draw_d_evaporating=((0.0, 0.0), (0.0, 0.0)),
+        superheat=(6.0, 6.0),
+        d_superheat=(0.0, 0.0),
+        superheated_capacity=(0.01, 0.02),
+        draw_d_superheat=((0.0, 0.0), (0.0, 0.0)),
+    )
+
+    tails = _superheated_tails(
+        cascade([6.0]),
+        model,
+        ("Plant.HP_C1", "Plant.HP_C2"),
+        ((0, True), (1, True)),
+        set(),
+        cascade([2.0]),
+    )
+
+    assert [tail[2] for tail in tails.values()] == [2.0, 2.0]
+
+
+def test_an_idle_level_follows_its_running_neighbours_move_but_not_its_tail():
+    # R12: a level no stream runs at follows its nearest running level's
+    # shift and scale, but it has no tail, so it keeps its subcooling
+    # (air_pinch's 3x2: two idle condenser levels took the running level's
+    # +22.7 K, where the cycle does not solve, 2026-12-23).
+    from OpenPinch.application.workflows.heat_pump_free import _level_moves
+
+    moves = _level_moves(
+        ("Plant.HP_H3",), ((2, True),), {"Plant.HP_H3": [(-1.0, 1.1, 22.7)]}, 0, 3
+    )
+
+    assert moves == [(-1.0, 1.1), (-1.0, 1.1), (-1.0, 1.1, 22.7)]
+
+
+def test_a_moved_cascade_holds_its_superheat_per_stage():
+    # R12: a cascade target records one superheat for every stage; the
+    # moved point holds it per stage, each evaporator level's its own.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows.heat_pump_free import _solved_point
+    from OpenPinch.contracts.hpr_design_point import HeatPumpDesignPoint
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=170.0, duty=150.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=150.0),
+        ),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=90.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=140.0),
+        ),
+        state={"subcooling": [1.0, 2.0], "superheat": [0.0]},
+    )
+    performance = SimpleNamespace(
+        condensers=point.condensers, evaporators=point.evaporators
+    )
+
+    moved = _solved_point(
+        point,
+        performance,
+        [(0.0, 1.0), (0.0, 1.0)],
+        [(1.0, 1.0, 4.5), (0.0, 1.0, 2.0)],
+        None,
+    )
+
+    assert moved.state["superheat"] == pytest.approx([0.0, 4.5, 2.0])
+    assert moved.state["subcooling"] == [1.0, 2.0]
 
 
 def test_the_air_a_refrigerator_rejects_to_is_free_up_to_all_its_condensers_heat(
@@ -2278,7 +2914,11 @@ def test_the_loop_frees_each_side_of_a_machine_of_several_levels(monkeypatch):
         arguments={"options": {"HENS_HEAT_PUMP_FREE": True}},
     )
 
-    assert freed == [(("Plant.HP_H1", "Plant.HP_H2"), ("Plant.HP_C1", "Plant.HP_C2"))]
+    # The stub's free solve fails, and is tried once more at half the range
+    # (user 2026-12-23; was one call).
+    assert (
+        freed == [(("Plant.HP_H1", "Plant.HP_H2"), ("Plant.HP_C1", "Plant.HP_C2"))] * 2
+    )
 
 
 def test_a_pass_moves_every_level_of_a_side_by_its_one_shift(monkeypatch):

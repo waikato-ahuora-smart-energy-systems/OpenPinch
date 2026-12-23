@@ -1075,3 +1075,129 @@ def test_a_point_past_its_limits_is_solved_when_limits_are_not_asked():
 
     assert performance.condensers[0].temperature == 280.0
     assert performance.condensers[0].duty == pytest.approx(100.0)
+
+
+def test_each_condenser_levels_circuit_evaporates_below_it():
+    # R12: a condenser level's subcooled liquid flashes in its own circuit,
+    # which evaporates at the next condenser level less its link's approach
+    # (0 K between stages of one fluid), the lowest at the warmest
+    # evaporator: its subcooling's floor.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        circuit_evaporating_temperatures,
+    )
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=160.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=150.0, duty=200.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=80.0, duty=240.0),),
+        state={
+            "refrigerants": ["water", "water"],
+            "subcooling": [0.0, 0.0],
+            "ihx_gas_rise": [0.0, 0.0],
+            "superheat": [0.0],
+        },
+    )
+
+    assert circuit_evaporating_temperatures(point) == pytest.approx((150.0, 80.0))
+
+
+def test_each_evaporator_levels_circuit_condenses_above_it():
+    # R12 step 4: an evaporator level's superheated vapour is compressed in
+    # its own circuit, which condenses at the evaporator level above plus
+    # its link's approach (0 K between stages of one fluid), the warmest at
+    # the coldest condenser: its superheat's ceiling.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        circuit_condensing_temperatures,
+    )
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(HeatPumpDesignLevel(temperature=150.0, duty=300.0),),
+        evaporators=(
+            HeatPumpDesignLevel(temperature=90.0, duty=100.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=140.0),
+        ),
+        state={
+            "refrigerants": ["water", "water"],
+            "subcooling": [0.0],
+            "ihx_gas_rise": [0.0, 0.0],
+            "superheat": [0.0, 0.0],
+        },
+    )
+
+    assert circuit_condensing_temperatures(point) == pytest.approx((150.0, 90.0))
+
+
+def test_each_levels_offset_reads_however_the_state_holds_it():
+    # R12: a target records one superheat for every stage, or one per
+    # stage, or one per level, as the cascade reads it; each process level
+    # has its own: a 3x2 cascade's four stages, the evaporators the last two.
+    from OpenPinch.analysis.heat_pumps.design_point import level_offsets
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    def point(superheat):
+        return HeatPumpDesignPoint(
+            cycle="Cascade vapour compression cycles",
+            condensers=tuple(
+                HeatPumpDesignLevel(temperature=t, duty=100.0)
+                for t in (170.0, 160.0, 150.0)
+            ),
+            evaporators=tuple(
+                HeatPumpDesignLevel(temperature=t, duty=100.0) for t in (90.0, 60.0)
+            ),
+            state={
+                "refrigerants": ["water"] * 4,
+                "subcooling": [1.0, 2.0, 3.0],
+                "superheat": superheat,
+            },
+        )
+
+    assert level_offsets(point([4.0]), "superheat") == (4.0, 4.0)
+    assert level_offsets(point([1.0, 2.0, 3.0, 4.0]), "superheat") == (3.0, 4.0)
+    assert level_offsets(point([3.0, 4.0]), "superheat") == (3.0, 4.0)
+    assert level_offsets(point([4.0]), "subcooling") == (1.0, 2.0, 3.0)
+
+
+def test_each_levels_offset_is_written_back_per_stage():
+    # R12: levels' new superheat goes into the state per stage, the stages
+    # above the evaporators keeping theirs, as the cascade reads it.
+    from OpenPinch.analysis.heat_pumps.design_point import (
+        level_offsets,
+        with_level_offsets,
+    )
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=tuple(
+            HeatPumpDesignLevel(temperature=t, duty=100.0)
+            for t in (170.0, 160.0, 150.0)
+        ),
+        evaporators=tuple(
+            HeatPumpDesignLevel(temperature=t, duty=100.0) for t in (90.0, 60.0)
+        ),
+        state={"refrigerants": ["water"] * 4, "superheat": [4.0]},
+    )
+
+    moved = with_level_offsets(point, "superheat", (6.0, 9.0))
+
+    assert moved.state["superheat"] == [4.0, 4.0, 6.0, 9.0]
+    assert level_offsets(moved, "superheat") == (6.0, 9.0)
+    assert moved.state["refrigerants"] == ["water"] * 4

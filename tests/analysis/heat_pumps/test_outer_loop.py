@@ -432,13 +432,16 @@ def test_a_start_on_a_limit_is_modelled_with_the_model_evaluator():
     assert outcome.network == "moved"
 
 
-def test_a_failed_free_solve_ends_the_loop():
+def test_two_failed_free_solves_in_a_row_end_the_loop():
     # The network with the machine free did not solve (``solve_free``
-    # returns None): there is no step to take, and the best so far stands.
+    # returns None): it is tried once more at half the range (user
+    # 2026-12-23: an Ipopt free solve fails where a smaller step solves;
+    # was: one failure ended the loop), and a second failure in a row ends
+    # it, the best so far standing.
     calls = []
 
     def solve_free(point, performance, model, temperature_range, size_range):
-        calls.append(point)
+        calls.append((temperature_range, size_range))
 
     outcome = run_outer_loop(
         _point(120.0, 60.0, 100.0),
@@ -449,7 +452,7 @@ def test_a_failed_free_solve_ends_the_loop():
         settings=OuterLoopSettings(),
     )
 
-    assert len(calls) == 1
+    assert calls == [(10.0, 0.25), (5.0, 0.125)]
     assert outcome.network == "today"
     assert not outcome.converged
 
@@ -486,7 +489,9 @@ def test_every_pass_gives_the_network_the_levels_model():
         settings=OuterLoopSettings(),
     )
 
-    assert [type(model) for model in models] == [LocalLevelsModel]
+    # Two passes: the stub's free solve fails, and is tried once more at
+    # half the range (user 2026-12-23; was one pass).
+    assert [type(model) for model in models] == [LocalLevelsModel] * 2
 
 
 def test_a_pass_that_moves_duty_between_levels_is_a_move():
@@ -554,3 +559,65 @@ def test_a_dearer_pass_that_moves_one_level_halves_the_range():
     assert asked == [(start, 10.0), (start, 5.0)]
     assert outcome.point == start
     assert outcome.network == "today"
+
+
+def test_a_pass_that_moves_a_cascades_superheat_held_for_every_stage_is_a_move():
+    # A CoolProp target holds one superheat for every stage ([0.0]); a
+    # moved point holds it per stage (Codex review of #827): a 2x1 machine
+    # whose evaporator is superheated 5 K more is a move, checked and kept.
+    def evaluate(point):
+        heat = sum(level.duty for level in point.condensers)
+        return HeatPumpPerformance(
+            work=0.2 * heat,
+            condensers=point.condensers,
+            evaporators=(
+                HeatPumpDesignLevel(
+                    temperature=point.evaporators[0].temperature, duty=0.8 * heat
+                ),
+            ),
+            condenser_streams=(),
+            evaporator_streams=(),
+        )
+
+    start = HeatPumpDesignPoint(
+        cycle="Cascade vapour compression cycles",
+        condensers=(
+            HeatPumpDesignLevel(temperature=140.0, duty=50.0),
+            HeatPumpDesignLevel(temperature=120.0, duty=50.0),
+        ),
+        evaporators=(HeatPumpDesignLevel(temperature=60.0, duty=80.0),),
+        state={"refrigerants": ["WATER"] * 2, "superheat": [0.0]},
+    )
+    moved = start.model_copy(update={"state": {**start.state, "superheat": [0.0, 5.0]}})
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate,
+        solve_free=lambda point, performance, model, t, s: moved,
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(passes=1),
+    )
+
+    assert outcome.point == moved
+
+
+def test_a_pass_that_moves_only_the_subcooling_is_a_move():
+    # R12: the network frees each condenser level's subcooling. A pass that
+    # subcools the level 5 K more, all else as it was, is a move: checked,
+    # and kept as it is cheaper.
+    start = _point(120.0, 60.0, 100.0).model_copy(
+        update={"state": {"subcooling": [10.0]}}
+    )
+    moved = start.model_copy(update={"state": {"subcooling": [15.0]}})
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=_evaluate,
+        solve_free=lambda point, performance, model, t, s: moved,
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(passes=1),
+    )
+
+    assert outcome.point == moved
