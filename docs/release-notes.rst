@@ -7,6 +7,20 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A shared multiperiod heat pump (designed and operated, vapour
+  compression and Carnot) starts each period's operation of its installed
+  machine also from every other period's design at the duties that design
+  serves in its own period. A design holds each stage's duty as a fraction
+  of the duty its period has available at that level, so another period's
+  design read as it is serves this period's share: in a larger period more
+  than the machine installed, which the operation refused. A two-period VC
+  retrofit (C1 75 to 95 degC at 1200 and 1500 kW, water and ammonia, steam
+  at 60 $/MWh, ``min_approach_temperature`` 0.1) ran its 1200 kW machine
+  at 733.8 kW in the peak, leaving 766 kW on steam; it now runs it at
+  1200 kW there, leaving 300 kW (macOS, 2000 evaluations). Without the
+  given approach the same retrofit already serves the full load in both
+  periods and does not move. Multiperiod heat pump targets and retrofits
+  whose periods' loads differ can move.
 - A heat pump retrofit of a network written by hand no longer holds the
   machine to the network's 0.1 K guard. The guard holds the installed
   units, so their areas decide; it was also passed to the as-piped heat

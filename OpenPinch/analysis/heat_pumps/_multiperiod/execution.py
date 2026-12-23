@@ -32,7 +32,11 @@ from .aggregation import evaluate_multiperiod_candidate, selected_period_case
 from .carnot import design_and_operate_carnot
 from .design_and_operate import design_and_operate
 from .preparation import period_case_by_id
-from .setup import get_multiperiod_hpr_optimisation_setup, multiperiod_idle_point
+from .setup import (
+    get_multiperiod_hpr_optimisation_setup,
+    multiperiod_idle_point,
+    multiperiod_same_duty_point,
+)
 from .state import _PreparedHPRPeriodCase
 
 # Carnot cycles have no components: their machine is each level's duty and
@@ -162,6 +166,7 @@ def solve_design_and_operate(
             args=args,
             idle_point=idle_point,
             period_starts=period_starts,
+            same_duty_point=multiperiod_same_duty_point(args.hpr_type),
         ),
         args,
     )

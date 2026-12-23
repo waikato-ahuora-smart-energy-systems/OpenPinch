@@ -15,8 +15,16 @@ import pytest
 
 import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
 import OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression as hp_cascade
+import OpenPinch.analysis.heat_pumps.targeting.parallel_vapour_compression as hp_parallel
+import OpenPinch.analysis.heat_pumps.targeting.vapour_compression_mvr as hp_vc_mvr
 from OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate import (
     design_and_operate,
+)
+from OpenPinch.analysis.heat_pumps._multiperiod.execution import (
+    solve_design_and_operate,
+)
+from OpenPinch.analysis.heat_pumps._multiperiod.setup import (
+    multiperiod_same_duty_point,
 )
 from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
 from OpenPinch.analysis.heat_pumps.common.bundles import (
@@ -33,8 +41,13 @@ from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
     evaluate_hpr_candidate,
     run_hpr_candidate_search,
 )
-from OpenPinch.contracts.hpr import HPREvaluationMode, HPRSearchBudget
+from OpenPinch.contracts.hpr import (
+    HPREvaluationMode,
+    HPRSearchBudget,
+    HPRTargetingError,
+)
 from OpenPinch.domain.configuration import Configuration
+from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 
 _SCALES = {"base": 1.0, "peak": 1.6}
 
@@ -169,6 +182,119 @@ def test_each_period_runs_the_installed_machine(monkeypatch):
         case.args for case in args.period_cases
     ]
     assert all(machines == installed for machines, _ in operated)
+
+
+def test_a_smaller_own_design_still_starts_at_the_other_periods_duties(monkeypatch):
+    # The peak's own design serves 24 kW and the base's 50 kW, so the base's
+    # compressor is installed. A design stores its duties as fractions of its
+    # period's available duty: the base's point read in the peak serves 80 kW,
+    # over the installed compressor, so the peak never ran the machine near
+    # its capacity (the two-period VC retrofit served 734 of its 1500 kW
+    # peak). The peak's operation also starts from the base's design at the
+    # base's own duties, which runs the installed compressor. Fixed designs
+    # and a stubbed operation: no search decides the result.
+    args = _inputs(evaluations=1, HPR_SIZE_SEARCH_EVALUATIONS=0)
+    base, peak = (case.args for case in args.period_cases)
+    _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, base)
+    f_obj = hp_cascade._compute_cascade_hp_system_obj
+    designs = {
+        id(base): np.array([0.1, 0.3, 0.0, 1.0, 0.0]),
+        id(peak): np.array([0.1, 0.3, 0.0, 0.3, 0.0]),
+    }
+    starts = {}
+
+    def own_design(_f_obj, _x0, _bnds, period_args):
+        point = designs[id(period_args)]
+        return point, f_obj(point, period_args)
+
+    def record_starts(machines, **kwargs):
+        starts[id(kwargs["args"])] = kwargs["initial_points"]
+        return HPRBackendResult.failure(reason="stubbed operation")
+
+    monkeypatch.setattr(dao, "_solve_alone", own_design)
+    monkeypatch.setattr(dao, "operate_installed_machine", record_starts)
+
+    design_and_operate(
+        f_obj=f_obj,
+        x0_ls=None,
+        bnds=bounds,
+        args=args,
+        same_duty_point=multiperiod_same_duty_point(
+            HeatPumpAndRefrigerationCycle.CascadeVapourComp.value
+        ),
+    )
+
+    (installed,) = f_obj(designs[id(base)], base).hpr_machine_components[0].compressors
+    needed = [
+        f_obj(point, peak).hpr_machine_components[0].compressors[0]
+        for point in starts[id(peak)]
+    ]
+    assert any(
+        compressor.volume_flow == pytest.approx(installed.volume_flow, rel=1e-6)
+        and compressor.shaft_power == pytest.approx(installed.shaft_power, rel=1e-6)
+        for compressor in needed
+    )
+
+
+def test_the_designer_is_given_the_cycles_designs_at_their_own_duties():
+    # The shared design hands its designer the cycle's way to carry a design
+    # into another period at the duties it serves in its own.
+    cycle = HeatPumpAndRefrigerationCycle.CascadeVapourComp.value
+    args = _inputs(evaluations=1).model_copy(update={"hpr_type": cycle})
+    base, peak = (case.args for case in args.period_cases)
+    _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, base)
+    f_obj = hp_cascade._compute_cascade_hp_system_obj
+    given = {}
+
+    def designer(**kwargs):
+        given.update(kwargs)
+        return HPRBackendResult.failure(reason="stubbed designer")
+
+    with pytest.raises(HPRTargetingError):
+        solve_design_and_operate(
+            f_obj=f_obj, x0_ls=None, bnds=bounds, args=args, designer=designer
+        )
+
+    design = np.array([0.1, 0.3, 0.0, 1.0, 0.0])
+    carried = given["same_duty_point"](design, base, peak)
+    assert (
+        f_obj(carried, peak).hpr_machine_components[0].compressors
+        == f_obj(design, base).hpr_machine_components[0].compressors
+    )
+
+
+@pytest.mark.parametrize(
+    ("cycle", "objective", "design"),
+    [
+        (
+            HeatPumpAndRefrigerationCycle.ParallelVapourComp.value,
+            hp_parallel._compute_parallel_hp_system_obj,
+            [0.1, 0.3, 0.0, 1.0, 0.0],
+        ),
+        (
+            HeatPumpAndRefrigerationCycle.VapourCompMVR.value,
+            hp_vc_mvr._compute_vc_mvr_system_obj,
+            [0.3, 0.3, 0.0, 0.0, 1.0, 0.0, 0.5, 0.3],
+        ),
+    ],
+)
+def test_a_design_carried_into_another_period_runs_its_own_compressors(
+    cycle, objective, design
+):
+    # Parallel and VC+MVR designs hold their duties as fractions of their
+    # period's available duty too: carried into the 1.6 times larger peak,
+    # the base's design serves its own duties there, on its compressors.
+    base, peak = _period(1.0, 1), _period(1.6, 1)
+
+    carried = multiperiod_same_duty_point(cycle)(np.array(design), base, peak)
+
+    there = objective(np.array(design), base).hpr_machine_components[0].compressors
+    here = objective(carried, peak).hpr_machine_components[0].compressors
+
+    def sizes(compressors):
+        return [size for c in compressors for size in (c.volume_flow, c.shaft_power)]
+
+    assert sizes(here) == pytest.approx(sizes(there), rel=1e-6)
 
 
 def test_a_period_the_installed_machine_cannot_serve_runs_without_it():

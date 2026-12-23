@@ -315,19 +315,14 @@ def _with_one_condenser_starts(
     return np.vstack(starts)
 
 
-def _cascade_idle_point(x: np.ndarray, args: HeatPumpTargetInputs) -> np.ndarray:
-    """``x`` with the machine off: its levels kept, no process heat or cooling.
-
-    The cycle at its lower bounds puts every level at its hottest, which a
-    stage such as ammonia cannot reach (above its critical pressure), so it
-    is infeasible rather than off.
-    """
+def _cascade_layout(args: HeatPumpTargetInputs) -> HPRoptVectorLayout:
+    """The cascade's optimisation vector layout."""
     n_heat, n_cool = _cascade_process_control_counts(
         n_cond=int(args.n_cond),
         n_evap=int(args.n_evap),
         is_heat_pumping=getattr(args, "is_heat_pumping", True),
     )
-    layout = HPRoptVectorLayout(
+    return HPRoptVectorLayout(
         n_cond=int(args.n_cond),
         n_evap=int(args.n_evap),
         n_subcool=int(args.n_cond),
@@ -335,6 +330,16 @@ def _cascade_idle_point(x: np.ndarray, args: HeatPumpTargetInputs) -> np.ndarray
         n_cool_split=n_cool,
         n_ihx=int(args.n_cond) + int(args.n_evap) - 1,
     )
+
+
+def _cascade_idle_point(x: np.ndarray, args: HeatPumpTargetInputs) -> np.ndarray:
+    """``x`` with the machine off: its levels kept, no process heat or cooling.
+
+    The cycle at its lower bounds puts every level at its hottest, which a
+    stage such as ammonia cannot reach (above its critical pressure), so it
+    is infeasible rather than off.
+    """
+    layout = _cascade_layout(args)
     off = np.asarray(x, dtype=float).copy()
     off[layout.heat_split_slice] = 0.0
     off[layout.cool_split_slice] = 0.0

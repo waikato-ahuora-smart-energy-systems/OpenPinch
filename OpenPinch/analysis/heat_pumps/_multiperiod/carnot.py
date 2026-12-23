@@ -326,6 +326,7 @@ def design_and_operate_carnot(
     args: MultiPeriodHPRTargetInputs,
     idle_point: Callable | None = None,
     period_starts: dict | None = None,
+    same_duty_point: Callable | None = None,
 ) -> HPRBackendResult:
     """Return the selected period's result of the installed Carnot machine.
 
@@ -342,6 +343,7 @@ def design_and_operate_carnot(
     than with every period idle.
     """
     from .design_and_operate import (
+        _carried,
         _idle,
         _off_point,
         _own_first,
@@ -369,6 +371,10 @@ def design_and_operate_carnot(
     capital_budget = getattr(cases[0].args, "capital_budget", None)
     peak = _within_budget(installed_carnot_machine(running), capital_budget)
     points = [point for point, _ in alone]
+    starts = [
+        _starts(index, points, x0_ls, _carried(index, points, cases, same_duty_point))
+        for index in range(len(cases))
+    ]
     off = [
         _off_point(point, bnds, case.args, idle_point)
         for point, case in zip(points, cases, strict=True)
@@ -398,7 +404,7 @@ def design_and_operate_carnot(
             operate_installed_carnot(
                 machine,
                 objective=f_obj,
-                initial_points=_starts(index, points, x0_ls),
+                initial_points=starts[index],
                 bounds=bnds,
                 # A trial re-operates with a small search (row 10.6).
                 args=trial_args(case.args) if trial else case.args,
