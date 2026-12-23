@@ -50,6 +50,7 @@ def design_and_operate(
     args: MultiPeriodHPRTargetInputs,
     idle_point: Callable | None = None,
     period_starts: dict | None = None,
+    same_duty_point: Callable | None = None,
 ) -> HPRBackendResult:
     """Return the selected period's result of the designed and operated machine.
 
@@ -85,6 +86,10 @@ def design_and_operate(
         getattr(cases[0].args, "capital_budget", None),
     )
     points = [point for point, _ in alone]
+    starts = [
+        _starts(index, points, x0_ls, _carried(index, points, cases, same_duty_point))
+        for index in range(len(cases))
+    ]
     off = [
         _off_point(point, bnds, case.args, idle_point)
         for point, case in zip(points, cases, strict=True)
@@ -110,7 +115,7 @@ def design_and_operate(
             operate_installed_machine(
                 machines,
                 objective=f_obj,
-                initial_points=_starts(index, points, x0_ls),
+                initial_points=starts[index],
                 bounds=bnds,
                 # A trial re-operates with a small search (row 10.6).
                 args=trial_args(case.args) if trial else case.args,
@@ -448,13 +453,47 @@ def _own_first(own, joined):
     return np.asarray(rows, dtype=float)
 
 
-def _starts(index: int, points: Sequence[np.ndarray], x0_ls) -> np.ndarray:
-    """A period's operation starts from its own design, then the other
-    periods' designs (each fits the installed machine), then the warm
-    starts."""
-    rows = [np.atleast_2d(points[index])] + [
-        np.atleast_2d(point) for other, point in enumerate(points) if other != index
+def _carried(
+    index: int, points: Sequence[np.ndarray], cases, same_duty_point: Callable | None
+) -> list[np.ndarray | None] | None:
+    """Each other period's design carried into period ``index`` at the
+    duties it serves in its own period (``same_duty_point``), by period;
+    ``None`` without ``same_duty_point``."""
+    if same_duty_point is None:
+        return None
+    return [
+        None
+        if other == index
+        else same_duty_point(point, cases[other].args, cases[index].args)
+        for other, point in enumerate(points)
     ]
+
+
+def _starts(
+    index: int,
+    points: Sequence[np.ndarray],
+    x0_ls,
+    carried: Sequence[np.ndarray | None] | None = None,
+) -> np.ndarray:
+    """A period's operation starts from its own design, then each other
+    period's design: first carried at the duties it serves in its own period
+    (``carried``, which runs its compressors as installed where the periods'
+    levels match), then as its duty fractions read here; then the warm
+    starts.
+
+    A design holds each stage's duty as a fraction of the duty its period
+    has available there, so another period's design read here as it is
+    serves this period's share of it, which is more than installed where
+    this period has more heat to serve (the two-period VC retrofit's peak
+    served 734 of its 1500 kW).
+    """
+    rows = [np.atleast_2d(points[index])]
+    for other, point in enumerate(points):
+        if other == index:
+            continue
+        if carried is not None:
+            rows.append(np.atleast_2d(carried[other]))
+        rows.append(np.atleast_2d(point))
     if x0_ls is not None:
         rows.append(np.atleast_2d(np.asarray(x0_ls, dtype=float)))
     return np.vstack(rows)

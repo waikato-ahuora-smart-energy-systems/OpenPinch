@@ -269,6 +269,56 @@ def test_a_cascade_levels_duty_includes_its_recovery_and_engine_duty():
     assert carnot_shortfall(period, smaller, turndown=0.25) == pytest.approx(0.25)
 
 
+def test_a_smaller_carnot_design_still_starts_at_the_other_periods_duties(
+    monkeypatch,
+):
+    # As for vapour compression: a Carnot design holds its condenser duty as
+    # a fraction of its period's available duty, so the base's 50 kW design
+    # read in the 80 kW peak serves 80 kW, over the installed 50 kW level.
+    # The peak's operation also starts from the base's design at its 50 kW.
+    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
+    import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
+    from OpenPinch.analysis.heat_pumps._multiperiod.setup import (
+        multiperiod_same_duty_point,
+    )
+    from OpenPinch.analysis.heat_pumps.targeting.cascade_carnot import (
+        _compute_cascade_carnot_cycle_obj,
+    )
+
+    from .test_design_and_operate import _inputs
+
+    args = _inputs(evaluations=1, HPR_SIZE_SEARCH_EVALUATIONS=0)
+    base, peak = (case.args for case in args.period_cases)
+    f_obj = _compute_cascade_carnot_cycle_obj
+    designs = {
+        id(base): np.array([0.1, 0.3, 1.0]),
+        id(peak): np.array([0.1, 0.3, 0.3]),
+    }
+    starts = {}
+
+    def own_design(_f_obj, _x0, _bnds, period_args):
+        point = designs[id(period_args)]
+        return point, f_obj(point, period_args)
+
+    def record_starts(_machine, **kwargs):
+        starts[id(kwargs["args"])] = kwargs["initial_points"]
+        return HPRBackendResult.failure(reason="stubbed operation")
+
+    monkeypatch.setattr(dao, "_solve_alone", own_design)
+    monkeypatch.setattr(carnot, "operate_installed_carnot", record_starts)
+
+    carnot.design_and_operate_carnot(
+        f_obj=f_obj,
+        x0_ls=None,
+        bnds=[(0.0, 1.0)] * 3,
+        args=args,
+        same_duty_point=multiperiod_same_duty_point(args.hpr_type),
+    )
+
+    duties = [float(f_obj(point, peak).Q_cond[0]) for point in starts[id(peak)]]
+    assert any(duty == pytest.approx(50.0, rel=1e-6) for duty in duties)
+
+
 @pytest.mark.parametrize(
     ("operated_obj", "operated_ok", "runs"),
     [(0.3, True, True), (0.8, True, False), (0.3, False, False)],

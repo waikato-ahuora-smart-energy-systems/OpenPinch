@@ -7,6 +7,18 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A shared multiperiod heat pump (designed and operated, vapour
+  compression and Carnot) starts each period's operation of its installed
+  machine also from every other period's design at the duties that design
+  serves in its own period. A design holds each stage's duty as a fraction
+  of the duty its period has available at that level, so another period's
+  design read as it is serves this period's share: in a larger period more
+  than the machine installed, which the operation refused. A two-period VC
+  retrofit (C1 75 to 95 degC at 1200 and 1500 kW, water and ammonia, steam
+  at 60 $/MWh) ran its 1200 kW machine at 733.8 kW in the peak, leaving
+  766 kW on steam; it now runs it at 1200 kW there, leaving 300 kW (macOS,
+  2000 evaluations). Multiperiod heat pump targets and retrofits whose
+  periods' loads differ can move.
 - A VC+MVR heat pump's open MVR stages take their net condensate back as
   their feed (G-HPC-6 of the 2026-12-16 review). The feed was saturated
   liquid at the first MVR pressure while the condensate left at its
