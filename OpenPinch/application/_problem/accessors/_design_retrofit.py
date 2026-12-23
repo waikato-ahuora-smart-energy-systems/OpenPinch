@@ -13,7 +13,7 @@ from ..arguments import (
 )
 from ._design_common import (
     _default_area_tolerance,
-    _records_no_rule,
+    _held_to_the_guard,
     _refuse_site_network,
 )
 
@@ -571,10 +571,12 @@ class _RetrofitDesign:
                     area_tolerance=area_tolerance,
                     max_added_area_fraction=max_added_area_fraction,
                     approach=design.get("min_approach_temperature"),
-                    # A hand-written network's guard holds its installed
-                    # units; the heat pump step keeps the contributions.
+                    # A hand-written network's guard (or a retrofit design's
+                    # of one, which records it) holds its installed units;
+                    # the heat pump step keeps the contributions.
                     approach_is_guard=(
-                        min_approach_temperature is None and _records_no_rule(existing)
+                        min_approach_temperature is None
+                        and _held_to_the_guard(existing)
                     ),
                     dt_cont_multiplier=recorded,
                     new_unit_cost=float(unit_cost),
