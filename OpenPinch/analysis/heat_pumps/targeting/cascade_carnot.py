@@ -4,6 +4,7 @@ import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode
 from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
+from ..common.layout import HPRoptVectorLayout
 from ..common.shared import (
     evaluate_carnot_hpr_result,
 )
@@ -11,6 +12,7 @@ from ..cycles.carnot_cycles import CascadeCarnotCycle
 from ..optimisation_adapter import solve_hpr_placement
 from ._carnot_common import (
     CarnotTopology,
+    _carnot_layout,
     carnot_opt_setup,
     compute_carnot_objective,
     normalise_carnot_stage_counts,
@@ -66,6 +68,11 @@ def _get_cascade_carnot_hp_opt_setup(
     args: HeatPumpTargetInputs,
 ) -> tuple[np.ndarray, list]:
     return carnot_opt_setup(args)
+
+
+def _cascade_carnot_layout(args: HeatPumpTargetInputs) -> HPRoptVectorLayout:
+    """The cascade Carnot cycle's optimisation vector layout."""
+    return _carnot_layout(args)
 
 
 def _parse_cascade_carnot_cycle_state_variables(

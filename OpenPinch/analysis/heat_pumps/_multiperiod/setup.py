@@ -19,10 +19,11 @@ from ..performance_maps.coolprop_preflight import (
     preflight_coolprop_hpr_targeting,
     representative_hpr_point,
 )
-from ..targeting._carnot_common import _carnot_layout, parse_carnot_state_variables
 from ..targeting.cascade_carnot import (
+    _cascade_carnot_layout,
     _compute_cascade_carnot_cycle_obj,
     _get_cascade_carnot_hp_opt_setup,
+    _parse_cascade_carnot_cycle_state_variables,
     optimise_cascade_carnot_heat_pump_placement,
 )
 from ..targeting.cascade_vapour_compression import (
@@ -36,6 +37,8 @@ from ..targeting.cascade_vapour_compression import (
 from ..targeting.parallel_carnot import (
     _compute_parallel_carnot_hp_opt_obj,
     _get_parallel_carnot_hp_opt_setup,
+    _parallel_carnot_layout,
+    _parse_parallel_carnot_hp_state_variables,
     optimise_parallel_carnot_heat_pump_placement,
 )
 from ..targeting.parallel_vapour_compression import (
@@ -120,12 +123,12 @@ _SAME_DUTY_FAMILIES = {
         _parse_vc_mvr_state_variables,
     ),
     HeatPumpAndRefrigerationCycle.CascadeCarnot.value: (
-        _carnot_layout,
-        parse_carnot_state_variables,
+        _cascade_carnot_layout,
+        _parse_cascade_carnot_cycle_state_variables,
     ),
     HeatPumpAndRefrigerationCycle.ParallelCarnot.value: (
-        _carnot_layout,
-        parse_carnot_state_variables,
+        _parallel_carnot_layout,
+        _parse_parallel_carnot_hp_state_variables,
     ),
 }
 
