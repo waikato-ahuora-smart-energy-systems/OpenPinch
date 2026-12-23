@@ -2096,6 +2096,51 @@ def test_executor_drops_ipopt_options_when_it_falls_back(monkeypatch) -> None:
     assert seen == [("mindtpy", {})]
 
 
+def test_executor_starts_ipopt_warm_under_the_user_options(monkeypatch) -> None:
+    # A rating starts at the network's own duties, so Ipopt starts with a
+    # small barrier parameter; a mu_init the user gives wins.
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+
+    monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
+    monkeypatch.setattr(duty_module, "verify_solution", lambda *_args: ())
+    payload = json.loads(FOUR_STREAM_FIXTURE.read_text(encoding="utf-8"))
+    payload["options"] = {
+        key: value
+        for key, value in payload.get("options", {}).items()
+        if key != "HENS_SOLVER_EVM"
+    } | {"HENS_SOLVER_OPTIONS_EVM": {"max_iter": 50, "mu_init": 0.1}}
+    problem = PinchProblem(payload)
+    problem.target.direct_heat_integration()
+    structure = _four_stream_structure()
+    installed = structure.model_copy(
+        update={
+            "exchangers": tuple(
+                exchanger.model_copy(update={"area": 10.0})
+                for exchanger in structure.exchangers
+            )
+        }
+    )
+    request = _request(installed, objective="rating", min_approach_temperature=10.0)
+    seen = []
+
+    class _Recording(_ScriptedModel):
+        def __init__(self, *, spec, solver, solver_options, **kwargs) -> None:
+            seen.append((solver, solver_options))
+            super().__init__(spec=spec, **kwargs)
+
+    _ScriptedModel.calls = []
+    _ScriptedModel.zero_by_call = [set()]
+
+    FixedStructureDutyExecutor(request, model_factory=_Recording).execute(
+        (_scripted_task(request),),
+        problem=problem,
+        parent_outcomes={},
+        max_parallel=1,
+    )
+
+    assert seen == [("ipopt-pyomo", {"mu_init": 0.1, "max_iter": 50})]
+
+
 def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures():
     # Solver arrays restricted to one period number it 0, whatever its index
     # in the network. A synthesised heater records no approaches, only its

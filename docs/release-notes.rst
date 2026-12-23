@@ -19,6 +19,44 @@ Changed results
   766 kW on steam; it now runs it at 1200 kW there, leaving 300 kW (macOS,
   2000 evaluations). Multiperiod heat pump targets and retrofits whose
   periods' loads differ can move.
+- A heat pump retrofit of a network written by hand no longer holds the
+  machine to the network's 0.1 K guard. The guard holds the installed
+  units, so their areas decide; it was also passed to the as-piped heat
+  pump target as a given approach, in place of the streams'
+  contributions and ``HPR_DT_CONT``. The target does not price exchanger
+  area, so a longer search stood the evaporator 0.11 K under the air: on
+  the two-period air-source case the same machine cost 2.81 M$ at the
+  default 2000 evaluations against 1.08 M$ at 300, an 8,634 m2 air
+  exchanger for about $1,200/y of electricity. Only a
+  ``min_approach_temperature`` the user gives, or one the network records
+  it was solved at, now replaces the contributions in the target; the
+  retrofit's model holds the machine's matches as the target placed them
+  (each process stream's contribution plus ``HPR_DT_CONT``, the air
+  ``HPR_DT_ENV_CONT`` plus ``HPR_DT_CONT``). Air is also matched to a
+  shared machine's evaporator level where the ambient approach holds in a
+  period both run, not only where it holds in every one: the model idles
+  the match where the level sits too warm for the air, as when the level
+  draws on waste heat alone at 25 degC in one period and on air at 4 degC
+  in the next. That case now nets $326,000/y at 300 evaluations (capital
+  0.48 M$) and $314,000/y at the default (0.67 M$, one more evaporator
+  level). On Ciric and Floudas (electricity $30/MWh, compressor $300/kW)
+  the full-load machine nets $2.80M/y where it netted $2.41M/y, 0.75 of
+  the load $2.20M/y (was $1.82M/y), and at 0.5 of the load a machine now
+  beats the search without one ($1.56M/y against $1.29M/y). The
+  low-temperature vapour compression retrofit's 2/1 machine nets
+  $59,000/y (a 264 kW condenser); the two-period one serves the full
+  load in both periods at a COP of 3.52 and nets $358,400/y.
+- A rating (``optimise_duties`` with ``objective="rating"``) starts Ipopt
+  at the network's own duties with a small barrier parameter (``mu_init``
+  1e-4), unless ``HENS_SOLVER_OPTIONS_EVM`` sets one. At Ipopt's default of
+  0.1 the solve could leave those duties
+  for a far worse local optimum: a rating of the network retrofit guide's
+  third step on Ciric and Floudas ran a new exchanger at zero duty and
+  removed it, at 5,022,655 $/y against the 4,260,347 $/y the network runs
+  at. It now rates at 4,244,231 $/y with every unit running, a little
+  better as the 2 % area tolerance allows, as the guide's first two steps
+  do. The other duty objectives, which move a network on purpose, and
+  network evolution keep Ipopt's default start.
 - A VC+MVR heat pump's open MVR stages take their net condensate back as
   their feed (G-HPC-6 of the 2026-12-16 review). The feed was saturated
   liquid at the first MVR pressure while the condensate left at its

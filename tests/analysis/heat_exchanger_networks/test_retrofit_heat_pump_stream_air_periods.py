@@ -1,10 +1,13 @@
-"""Air is matched to an evaporator only where it holds in every period.
+"""Air is matched to an evaporator where it holds in a period both run.
 
 The air is at the ambient temperature in every period, but an evaporator
 of a shared design can sit at a different temperature in each. Air at
 15 degC is matched, at an ambient approach of 10 K, to an evaporator at
-5 degC in the base only if the evaporator stays 10 K below it in every
-period both run: at 8 degC in the peak it does not.
+5 degC in the base though it sits at 8 degC in the peak: the
+fixed-structure model idles the match in a period whose supplies are too
+close for its approach, so the air serves the level where it can. A
+shared machine's level may draw on the air in one period and on a
+process stream alone, too warm for the air, in another.
 """
 
 from __future__ import annotations
@@ -46,8 +49,14 @@ def _air_matches(evaporator_in_periods, air_in_periods) -> set:
     return {(p.match.hot, p.match.cold) for p in added if p.match.hot == "AIR_H1"}
 
 
-def test_air_is_not_matched_where_a_period_breaks_its_approach():
+def test_air_is_matched_where_one_period_holds_its_approach():
     evaporator = (_stream("HP_C1", 5.0), _stream("HP_C1", 8.0))
+
+    assert _air_matches(evaporator, (_air(), _air())) == {("AIR_H1", "HP_C1")}
+
+
+def test_air_is_not_matched_where_no_period_holds_its_approach():
+    evaporator = (_stream("HP_C1", 8.0), _stream("HP_C1", 9.0))
 
     assert _air_matches(evaporator, (_air(), _air())) == set()
 
