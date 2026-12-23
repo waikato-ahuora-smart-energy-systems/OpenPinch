@@ -54,3 +54,31 @@ def test_a_one_sided_hand_written_networks_base_records_the_guard():
 
     assert base.summary_metrics["approach_temperature"] == 0.1
     assert base.summary_metrics["approach_is_guard"] is True
+
+
+def test_a_given_approach_clears_a_one_sided_bases_guard_mark():
+    # Codex on #833: the check keeps the network's metrics and replaces its
+    # approach, so a given approach must drop the mark the guard left, or a
+    # later retrofit reads the user's approach as the guard.
+    from tests.analysis.heat_exchanger_networks.test_utility_only_rating import (
+        _coolers_only,
+    )
+
+    designed = _coolers_only().design.heat_exchanger_network().selected_network
+    marked = designed.model_copy(
+        update={
+            "method": None,
+            "summary_metrics": {"approach_temperature": 0.1, "approach_is_guard": True},
+            "source_metadata": {},
+        }
+    )
+
+    base = (
+        _coolers_only()
+        .design.retrofit(marked, min_approach_temperature=5.0)
+        .frontier[0]
+        .network
+    )
+
+    assert base.summary_metrics["approach_temperature"] == 5.0
+    assert not base.summary_metrics.get("approach_is_guard")
