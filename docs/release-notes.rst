@@ -701,9 +701,14 @@ Documentation
   (166,644 for the pinch design, where an evolved network that does not
   hold the levels is now selected at 154,436; 159,442 held) and the
   utility placement guide's single-run local optimum (0.823 against
-  0.737 kW/K). The carbon page says the two cooling emission factors
-  default to unset, and the support page describes shared design as one
-  installed design operated in every period.
+  0.737 kW/K). The network retrofit guide's utility switch, as-piped heat
+  pump (COP 2.95 at the default minimum stage lift), two-period heat pump,
+  concave area law and Akpomiemie and Smith stepwise figures are measured
+  again; under the 0.6 exponent the default search's first step now beats
+  the linear law's, which ends ahead after later steps. The carbon page
+  says the two cooling emission factors default to unset, and the support
+  page describes shared design as one installed design operated in every
+  period.
 - The input formats guide says that a case given no utilities gets a
   default hot and cold utility at ``COSTING_UTILITY_PRICE`` without a
   warning (Low G-APP-4 of the 2026-12-16 review).

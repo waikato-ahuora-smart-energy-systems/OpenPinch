@@ -3,9 +3,9 @@
 The levels case over two equal periods, its heater needing 720 kW in the
 peak against 600 kW in the base, with electricity at 50 $/MWh. The heat
 pump step designs one machine for both periods' coolers and heaters; its
-condensers deliver about 240 kW in the base and 317 kW in the peak, the
+condensers deliver about 240 kW in the base and 319 kW in the peak, the
 steam heater is left with under 1 kW in each, and the design nets about
-31,900 $/y (4 s with the target stopped at 200 evaluations).
+31,200 $/y (4 s with the target stopped at 200 evaluations).
 """
 
 from __future__ import annotations
