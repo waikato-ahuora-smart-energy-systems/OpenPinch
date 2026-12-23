@@ -1,0 +1,353 @@
+{
+ "exchangers": [
+  {
+   "exchanger_id": "E1",
+   "kind": "recovery",
+   "source_stream": "Process A.H3",
+   "sink_stream": "Process A.C2",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 2,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 1262.2670949224125,
+     "active": true,
+     "approach_temperatures": [
+      10.603101639647134,
+      13.902196886520967
+     ],
+     "source_split_fraction": 1.0,
+     "sink_split_fraction": 0.24052837447095862,
+     "source_inlet_temperature": 430.8817392014046,
+     "source_outlet_temperature": 407.41952554113675,
+     "sink_inlet_temperature": 393.51732865461577,
+     "sink_outlet_temperature": 420.27863756175753
+    }
+   ],
+   "area": 609.7,
+   "match_allowed": true,
+   "capital_cost": 111422.58000000002,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "E2",
+   "kind": "recovery",
+   "source_stream": "Process A.H3",
+   "sink_stream": "Process A.C1",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 3,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 2381.7004741131595,
+     "active": true,
+     "approach_temperatures": [
+      82.74218926982745,
+      64.00000000000003
+     ],
+     "source_split_fraction": 1.0,
+     "sink_split_fraction": 1.0,
+     "source_inlet_temperature": 407.41952554113675,
+     "source_outlet_temperature": 363.15,
+     "sink_inlet_temperature": 299.15,
+     "sink_outlet_temperature": 324.6773362713093
+    }
+   ],
+   "area": 579.2,
+   "match_allowed": true,
+   "capital_cost": 106194.88,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "E3",
+   "kind": "recovery",
+   "source_stream": "Process A.H1",
+   "sink_stream": "Process A.C1",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 2,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 7041.599525886844,
+     "active": true,
+     "approach_temperatures": [
+      31.999999999999957,
+      32.0668249956125
+     ],
+     "source_split_fraction": 0.4086769491567872,
+     "sink_split_fraction": 1.0,
+     "source_inlet_temperature": 432.15,
+     "source_outlet_temperature": 356.7441612669218,
+     "sink_inlet_temperature": 324.6773362713093,
+     "sink_outlet_temperature": 400.15
+    }
+   ],
+   "area": 1994.8506012251028,
+   "match_allowed": true,
+   "capital_cost": 348837.3930499826,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "E4",
+   "kind": "recovery",
+   "source_stream": "Process A.H2",
+   "sink_stream": "Process A.C2",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 3,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 464.23314917015244,
+     "active": true,
+     "approach_temperatures": [
+      32.42628078841495,
+      12.037082522925202
+     ],
+     "source_split_fraction": 1.0,
+     "sink_split_fraction": 1.0,
+     "source_inlet_temperature": 425.9436094430307,
+     "source_outlet_temperature": 403.1870825229252,
+     "sink_inlet_temperature": 391.15,
+     "sink_outlet_temperature": 393.51732865461577
+    }
+   ],
+   "area": 117.96,
+   "match_allowed": true,
+   "capital_cost": 27138.344,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "E7",
+   "kind": "hot_utility",
+   "source_stream": "Hot Utility.HU",
+   "sink_stream": "Process A.C2",
+   "source_stream_role": "Utility",
+   "sink_stream_role": "Process",
+   "stage": null,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 10690.020573535136,
+     "active": true,
+     "approach_temperatures": [
+      235.0,
+      288.51310848309606
+     ],
+     "source_split_fraction": null,
+     "sink_split_fraction": null,
+     "source_inlet_temperature": 773.15,
+     "source_outlet_temperature": 772.15,
+     "sink_inlet_temperature": 483.6368915169039,
+     "sink_outlet_temperature": 538.15
+    }
+   ],
+   "area": 246.75,
+   "match_allowed": true,
+   "capital_cost": 49212.950000000004,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "E5",
+   "kind": "cold_utility",
+   "source_stream": "Process A.H1",
+   "sink_stream": "Cold Utility.CU",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Utility",
+   "stage": null,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 7582.464090067485,
+     "active": true,
+     "approach_temperatures": [
+      70.18365028475922,
+      57.0
+     ],
+     "source_split_fraction": null,
+     "sink_split_fraction": null,
+     "source_inlet_temperature": 383.3336502847592,
+     "source_outlet_temperature": 350.15,
+     "sink_inlet_temperature": 293.15,
+     "sink_outlet_temperature": 313.15
+    }
+   ],
+   "area": 787.5,
+   "match_allowed": true,
+   "capital_cost": 141897.5,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "E6",
+   "kind": "cold_utility",
+   "source_stream": "Process A.H2",
+   "sink_stream": "Cold Utility.CU",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Utility",
+   "stage": null,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 857.5564834676741,
+     "active": true,
+     "approach_temperatures": [
+      90.0370825229252,
+      68.0
+     ],
+     "source_split_fraction": null,
+     "sink_split_fraction": null,
+     "source_inlet_temperature": 403.1870825229252,
+     "source_outlet_temperature": 361.15,
+     "sink_inlet_temperature": 293.15,
+     "sink_outlet_temperature": 313.15
+    }
+   ],
+   "area": 104.6,
+   "match_allowed": true,
+   "capital_cost": 24848.44,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "new:H1->C2",
+   "kind": "recovery",
+   "source_stream": "Process A.H1",
+   "sink_stream": "Process A.C2",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 2,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 4112.936384045678,
+     "active": true,
+     "approach_temperatures": [
+      11.016539616311599,
+      8.192928522014572
+     ],
+     "source_split_fraction": 0.5913230508432128,
+     "sink_split_fraction": 0.7594716255290415,
+     "source_inlet_temperature": 432.15,
+     "source_outlet_temperature": 401.71025717663036,
+     "sink_inlet_temperature": 393.51732865461577,
+     "sink_outlet_temperature": 421.1334603836884
+    }
+   ],
+   "area": 1941.0497317584664,
+   "match_allowed": true,
+   "capital_cost": 339615.92402340117,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "new:H3->C2",
+   "kind": "recovery",
+   "source_stream": "Process A.H3",
+   "sink_stream": "Process A.C2",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 1,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 9967.432430964425,
+     "active": true,
+     "approach_temperatures": [
+      125.22540387475044,
+      9.953887961535953
+     ],
+     "source_split_fraction": 1.0,
+     "sink_split_fraction": 0.7261525427586445,
+     "source_inlet_temperature": 616.15,
+     "source_outlet_temperature": 430.8817392014046,
+     "sink_inlet_temperature": 420.92785123986874,
+     "sink_outlet_temperature": 490.92459612524954
+    }
+   ],
+   "area": 1313.7185691306195,
+   "match_allowed": true,
+   "capital_cost": 232091.36274898818,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "new:H2->C2",
+   "kind": "recovery",
+   "source_stream": "Process A.H2",
+   "sink_stream": "Process A.C2",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 1,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 2329.810367362173,
+     "active": true,
+     "approach_temperatures": [
+      75.83768167991774,
+      5.015758203162031
+     ],
+     "source_split_fraction": 1.0,
+     "sink_split_fraction": 0.27384745724135545,
+     "source_inlet_temperature": 540.15,
+     "source_outlet_temperature": 425.94360944303077,
+     "sink_inlet_temperature": 420.92785123986874,
+     "sink_outlet_temperature": 464.3123183200823
+    }
+   ],
+   "area": 476.5221130867069,
+   "match_allowed": true,
+   "capital_cost": 88595.89018306157,
+   "enhancement_factor": 1.0,
+   "segment_area_contributions": []
+  }
+ ],
+ "run_id": null,
+ "task_id": null,
+ "period_id": null,
+ "method": "network_evolution_method",
+ "stage_count": 3,
+ "objective_value": 5730201.982931286,
+ "total_annual_cost": 5730201.982931286,
+ "utility_cost": 4260346.718925852,
+ "capital_cost": 1469855.2640054335,
+ "summary_metrics": {
+  "hot_utility_load": 10690.020573535136,
+  "cold_utility_load": 8440.02057353516,
+  "recovery_load": 27559.979426464844,
+  "recovery_units": 7,
+  "hot_utility_units": 1,
+  "cold_utility_units": 2,
+  "total_units": 10,
+  "fixed_structure": true,
+  "duty_objective": "cost",
+  "total_area": 8171.851015200896,
+  "removed_exchanger_count": 0,
+  "removed_exchangers": "",
+  "approach_temperature": 0.1,
+  "rating_area_allowance": 1.0201479544968604,
+  "area_tolerance": 0.02
+ },
+ "overdesign": null,
+ "heat_pumps": [],
+ "site": null
+}

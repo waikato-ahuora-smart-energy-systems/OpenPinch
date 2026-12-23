@@ -97,6 +97,9 @@ DEFAULT_FEASIBILITY_APPROACH = 0.1
 objectives when none is given, of a network that records no design rule, and
 of a fit that cannot hold the design approach. Areas, not an approach rule,
 then limit the network (decided 2026-12-01, review finding 43)."""
+WARM_START_IPOPT_OPTIONS: dict[str, Any] = {"mu_init": 1e-4}
+"""Ipopt options for a solve that starts at a network's own duties, under the
+user's ``HENS_SOLVER_OPTIONS_EVM``."""
 
 _METHOD = HeatExchangerNetworkDesignMethod.NetworkEvolution
 
@@ -648,6 +651,13 @@ class FixedStructureDutyExecutor:
         factory = self.model_factory or FixedStructureModel
         solver = configured_stage_solver(hens, "HENS_SOLVER_EVM")
         solver_options = stage_solver_options(hens, "evm", solver)
+        if solver == "ipopt-pyomo" and request.objective == "rating":
+            # A rating starts at the network's own duties, the point it
+            # checks. Ipopt's default barrier start (mu_init 0.1) leaves
+            # them: a rating of the retrofit guide's third step ended with a
+            # new exchanger at zero duty, 18 % dearer than the network runs.
+            # The other objectives move a network on purpose and keep it.
+            solver_options = {**WARM_START_IPOPT_OPTIONS, **solver_options}
         user_exchangers = _structural_exchangers(request.network)
         excluded: set[int] = set()
         removed: list[str] = []
