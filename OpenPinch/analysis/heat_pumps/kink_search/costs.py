@@ -39,7 +39,8 @@ class KinkCosts:
     machine cannot run. ``every_kink`` tries more than the first kink of every
     design, for a fixed load or a refrigerator: the cheapest duty may then lie
     past it. ``load`` is the cooling a refrigerator must serve (kW); the duty
-    that just serves it is a kink too.
+    that just serves it is a kink too. ``suction(x)`` sets the internal heat
+    exchange a design vector is costed with (``DrySuction``).
     """
 
     def __init__(
@@ -50,6 +51,7 @@ class KinkCosts:
         *,
         every_kink: bool = False,
         load: float | None = None,
+        suction: Callable[[np.ndarray], np.ndarray] = lambda x: x,
     ) -> None:
         self.machine = machine
         self.limits = limits
@@ -58,6 +60,7 @@ class KinkCosts:
         # The cheapest design vector costed so far, after its cost.
         self.cheapest: tuple[float, np.ndarray] | None = None
         self._cost_of = cost
+        self._suction = suction
         self._costs: dict[bytes, float] = {}
         self._known: dict[tuple, CostedDesign] = {}
 
@@ -190,6 +193,6 @@ class KinkCosts:
 
     def _vector(self, design: Design) -> np.ndarray | None:
         try:
-            return self.machine.vector(design)
+            return self._suction(self.machine.vector(design))
         except ValueError:
             return None

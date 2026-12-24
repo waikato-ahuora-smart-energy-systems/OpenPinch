@@ -518,11 +518,26 @@ def _cascade_streams(x: np.ndarray, args: HeatPumpTargetInputs):
         return None
 
 
+def _cascade_stages(state_vars: HPRParsedState, args: HeatPumpTargetInputs):
+    """Each stage's fluid, evaporating and condensing temperature (degC) and
+    subcooling (K), hottest first, as the cycle runs them."""
+    fluids = _cascade_stage_fluids(state_vars.T_cond, state_vars.T_evap, args)
+    T_evap, T_cond = cascade_stage_levels(
+        state_vars.T_cond,
+        state_vars.T_evap,
+        cascade_link_approaches(fluids, float(args.dt_cascade_hx)),
+    )
+    subcooling = np.zeros(T_cond.size)
+    subcooling[: state_vars.dT_subcool.size] = state_vars.dT_subcool
+    return list(zip(fluids, T_evap.tolist(), T_cond.tolist(), subcooling.tolist()))
+
+
 # The only search of a CoolProp cascade's design.
 CASCADE_KINK_SEARCH = KinkSearch(
     layout_of=_cascade_layout,
     parse=_parse_cascade_hp_state_variables,
     streams_of=_cascade_streams,
+    stages_of=_cascade_stages,
 )
 
 

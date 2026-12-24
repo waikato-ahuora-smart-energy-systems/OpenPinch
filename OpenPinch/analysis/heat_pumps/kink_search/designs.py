@@ -167,9 +167,13 @@ class Machine:
         heat ``taken`` from it."""
         return [taken.total] * len(levels)
 
+    def parsed(self, x: np.ndarray) -> HPRParsedState:
+        """The state the objective decodes from a design vector."""
+        return self._parse(x, self.args)
+
     def reach(self, x: np.ndarray) -> np.ndarray:
         """The heat each condenser of a design vector can give the sink (kW)."""
-        return np.asarray(self._parse(x, self.args).Q_heat_available, dtype=float)
+        return np.asarray(self.parsed(x).Q_heat_available, dtype=float)
 
     def scaled(self, design: Design, x: np.ndarray, factor: float) -> Design:
         """``design``, whose vector is ``x``, at ``factor`` times its duty,

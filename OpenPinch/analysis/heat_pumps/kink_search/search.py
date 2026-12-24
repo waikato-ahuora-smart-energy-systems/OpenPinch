@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,6 +15,7 @@ from ..optimisation_adapter import HPRObjective, collect_hpr_candidates
 from .costs import FAILED, KinkCosts
 from .descent import Descent
 from .designs import CascadeMachine, Design, Machine, MvrMachine, RefrigeratorMachine
+from .drying import DrySuction, Stage
 from .duty import DutyLimits
 from .levels import machine_limit_levels, profile_levels
 from .moves import CascadeMoves
@@ -80,14 +81,17 @@ class KinkSearch:
 
     ``layout_of(args)`` and ``parse(x, args)`` are the machine's design vector
     and its decoding, ``streams_of(x, args)`` its streams, or ``None`` where
-    its cycle does not solve. ``feeds_mvr`` is for parallel units that feed MVR
-    stages. The search takes its starts from the profiles, not from the caller,
-    and gives the same result at every call.
+    its cycle does not solve. ``stages_of(state, args)`` gives the stages whose
+    suction gas is heated where they would discharge wet (``DrySuction``).
+    ``feeds_mvr`` is for parallel units that feed MVR stages. The search takes
+    its starts from the profiles, not from the caller, and gives the same
+    result at every call.
     """
 
     layout_of: Callable[[HeatPumpTargetInputs], HPRoptVectorLayout]
     parse: Callable[[np.ndarray, HeatPumpTargetInputs], HPRParsedState]
     streams_of: Callable
+    stages_of: Callable[[HPRParsedState, HeatPumpTargetInputs], Iterable[Stage]]
     feeds_mvr: bool = False
 
     def __call__(
@@ -111,6 +115,7 @@ class KinkSearch:
             cost,
             every_kink=not serves_heat or fixes_heating_load(args),
             load=None if serves_heat else refrigeration_load(args),
+            suction=DrySuction(machine, self.stages_of).applied,
         )
         moves = kind.moves(machine, *_levels(machine))
         starts = kind.starts(moves, costs)

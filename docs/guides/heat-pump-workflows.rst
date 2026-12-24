@@ -256,8 +256,9 @@ Simulated Models
 These targets are searched from kink to kink of the process profiles, with no
 restarts: ``maximum_restarts``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER``
 raise ``ValueError`` on them (see
-:doc:`../fundamentals/heat-pump-and-refrigeration-methods`). Other refrigerants can raise ``HPRTargetingError`` on this case when no
-design beats the baseline; ammonia does on this case.
+:doc:`../fundamentals/heat-pump-and-refrigeration-methods`). Other
+refrigerants can raise ``HPRTargetingError`` when no design beats the
+baseline; ammonia does on this case.
 
 Without them the default search budget applies. Wall times of the default
 calls on ``basic_pinch.json``, measured on an Apple M3 Max (14 cores, macOS,

@@ -321,6 +321,16 @@ class VapourCompressionCycle:
         return self._limit_breaches
 
     @property
+    def discharge_above_dew_point(self) -> float:
+        """How far the compressor's discharge lies above its dew point
+        (J/kg): negative where it is wet, infinite above the critical
+        pressure."""
+        if self.Ps[1] >= self._p_crit:
+            return np.inf
+        dew = self._compute_state_from_pressure_quality(self.Ps[1], 1.0)
+        return float(self.Hs[1] - dew.hmass())
+
+    @property
     def penalty(self) -> Optional[float]:
         """Total penalty for excessive subcooling."""
         return self._penalty

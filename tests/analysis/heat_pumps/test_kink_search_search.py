@@ -8,6 +8,7 @@ from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
 from OpenPinch.analysis.heat_pumps.kink_search.search import KinkSearch
 from OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression import (
     _cascade_layout,
+    _cascade_stages,
     _parse_cascade_hp_state_variables,
 )
 from OpenPinch.contracts.hpr import HPRSearchBudget
@@ -36,6 +37,7 @@ def _candidates(args, cost):
         layout_of=_cascade_layout,
         parse=_parse_cascade_hp_state_variables,
         streams_of=lambda x, args: stand_in_streams(x, args, source_share=0.5),
+        stages_of=_cascade_stages,
     )
     return search(objective=objective, args=args)
 
@@ -61,6 +63,15 @@ def test_the_best_candidate_is_the_cheapest_design_of_the_machine():
     assert state.T_cond[0] == pytest.approx(85.5, abs=1.5)
     assert state.T_evap[0] == pytest.approx(52.0, abs=0.1)
     assert state.Q_heat_base > 0.0
+
+
+def test_a_dry_fluid_is_searched_with_its_suction_gas_heated():
+    args = _base_args(n_cond=1, n_evap=1, refrigerant_ls=["R601"])
+
+    best = _candidates(args, lambda state: 500.0 - state.Q_heat_base)[0]
+
+    [rise] = _parse_cascade_hp_state_variables(best.point, args).dT_ihx_gas_side
+    assert rise > 1.0
 
 
 def test_the_machine_off_ranks_first_where_no_design_beats_it():

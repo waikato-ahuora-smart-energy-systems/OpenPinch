@@ -342,11 +342,26 @@ def _vc_mvr_streams(x: np.ndarray, args: HeatPumpTargetInputs):
         return None
 
 
+def _vc_mvr_stages(state_vars: HPRParsedState, args: HeatPumpTargetInputs):
+    """Each vapour compression unit's fluid, evaporating and condensing
+    temperature (degC) and subcooling (K), as the cycle runs them."""
+    first = _num_mvr_stages(args)
+    return list(
+        zip(
+            state_vars.refrigerants,
+            state_vars.T_evap[first:].tolist(),
+            state_vars.T_cond[first:].tolist(),
+            state_vars.dT_subcool[first:].tolist(),
+        )
+    )
+
+
 # The only search of a VC+MVR machine's design.
 VC_MVR_KINK_SEARCH = KinkSearch(
     layout_of=_vc_mvr_layout,
     parse=_parse_vc_mvr_state_variables,
     streams_of=_vc_mvr_streams,
+    stages_of=_vc_mvr_stages,
     feeds_mvr=True,
 )
 

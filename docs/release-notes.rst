@@ -11,7 +11,8 @@ Changed results
   search. It starts on the corners of the process profiles, moves from one
   corner to the next, solves each design's duty where the source runs out,
   the sink is full or the cooling load is served, and then refines between
-  corners. It has no restarts and no random numbers: a case always gives the
+  corners. A stage whose fluid would condense in its compressor, such as
+  pentane, is given the internal heat exchange that just prevents it. It has no restarts and no random numbers: a case always gives the
   same design. Most targets become cheaper and take less time; a few move by
   less than 0.1 % the other way. Each period's own design of a shared
   multiperiod machine is found the same way. Carnot, parallel vapour

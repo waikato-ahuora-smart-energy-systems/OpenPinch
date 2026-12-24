@@ -6,9 +6,13 @@ import pytest
 
 from OpenPinch.analysis.heat_pumps.kink_search.costs import KinkCosts
 from OpenPinch.analysis.heat_pumps.kink_search.designs import Design, Unit
+from OpenPinch.analysis.heat_pumps.kink_search.duty import DutyLimits
+from OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression import (
+    _cascade_layout,
+)
 
 from .helpers import _base_args
-from .kink_search_helpers import stand_in_costs
+from .kink_search_helpers import cascade_machine, stand_in_costs, stand_in_streams
 
 
 def _costs(args, *, source_share: float, cost) -> KinkCosts:
@@ -33,6 +37,28 @@ def test_a_cascade_is_also_costed_where_its_lower_evaporator_would_start():
     cost, costed = costs.at(design)
 
     assert costed.units[0].heat == pytest.approx(48.0, rel=1e-5)
+
+
+def test_a_design_is_costed_with_its_suction_gas_heated():
+    args = _base_args(n_cond=1, n_evap=1)
+    exchangers = _cascade_layout(args).ihx_slice
+
+    def heated(x):
+        x = x.copy()
+        x[exchangers] = 0.25
+        return x
+
+    seen = []
+    costs = KinkCosts(
+        cascade_machine(args),
+        DutyLimits(args, lambda x: stand_in_streams(x, args, source_share=0.5)),
+        lambda x: seen.append(x[exchangers].item()) or 1.0,
+        suction=heated,
+    )
+
+    costs.at(Design(units=(Unit(100.0, 100.0, 50.0),), evaporators=(40.0,), ihx=(0.0,)))
+
+    assert set(seen) == {0.25}
 
 
 def test_every_unit_can_take_all_the_heat_it_can_reach():

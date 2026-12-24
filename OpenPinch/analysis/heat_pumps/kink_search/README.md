@@ -10,10 +10,11 @@ restarts and no random numbers, so a case always gives the same design.
 
 ## Interface
 `__init__.py` re-exports nothing; import from the modules.
-- `KinkSearch` (`search.py`): the search of one machine, called as `run_hpr_candidate_search` is. It takes the machine's layout, the decoder of its design vector and its streams at a vector; `feeds_mvr` marks parallel units that feed MVR stages. Its instances are `CASCADE_KINK_SEARCH` (`../targeting/cascade_vapour_compression.py`) and `VC_MVR_KINK_SEARCH` (`../targeting/vapour_compression_mvr.py`).
+- `KinkSearch` (`search.py`): the search of one machine, called as `run_hpr_candidate_search` is. It takes the machine's layout, the decoder of its design vector, its streams at a vector and its stages (fluid, evaporating and condensing temperature, subcooling) at a decoded state; `feeds_mvr` marks parallel units that feed MVR stages. Its instances are `CASCADE_KINK_SEARCH` (`../targeting/cascade_vapour_compression.py`) and `VC_MVR_KINK_SEARCH` (`../targeting/vapour_compression_mvr.py`).
 - `Design`, `Unit`, `CascadeMachine`, `RefrigeratorMachine`, `MvrMachine` (`designs.py`): a design in degC and kW, and its place in the design vector.
 - `DutyLimits`, `HeatFlows` (`duty.py`): the duty at which a design's source runs out, its sink is full, its next evaporator starts, or a cooling load is just served.
 - `KinkCosts` (`costs.py`): the cost of a design at its own duty kink, each design vector costed once.
+- `DrySuction` (`drying.py`): the internal heat exchange that keeps each stage's discharge dry, set on a design vector.
 - `profile_levels`, `machine_limit_levels` (`levels.py`): the levels worth trying, from the profiles and from the fluids' pressure limits.
 - `CascadeStarts`, `RefrigeratorStarts`, `MvrStarts`: the starts. `CascadeMoves`, `RefrigeratorMoves`, `MvrMoves`: the designs next to one. `CascadeStructures`, `RefrigeratorStructures`, `MvrStructures`: one unit more or less.
 - `Descent` (`descent.py`), `Refinement` (`refinement.py`), `Race` (`race.py`): the descent from kink to kink, the trust region and simplex that end it, and the race that drops the starts that fall behind.
@@ -23,6 +24,7 @@ restarts and no random numbers, so a case always gives the same design.
 - A duty is solved from the profiles, never searched for by itself. It is set one part in a million short of its kink, or past the kink that serves a refrigerator's load, since cooling left unserved is refused [costs.py:KinkCosts._at_kink].
 - A refrigerator's load is its target, or what air and cooling water leave where that is less [../common/shared.py:refrigeration_load].
 - A level lies exactly on its kink; it is not rounded [levels.py:profile_levels].
+- A stage that would discharge wet is costed with at least the internal heat exchange that dries it, as far as the exchanger's approach allows; the search moves the exchange only above that [drying.py:DrySuction, costs.py:KinkCosts._vector].
 - The machine with no duty is costed first, so a design that costs more than none ranks below it. Finding levels at which it runs takes at most a fifth of the evaluations [search.py:_cost_the_machine_off].
 - With a small `maximum_evaluations` the starts are costed in an order that spreads over the kinks, until one runs and a third (one unit) or half (two units) of the evaluations are spent; the rest go to improving them. At the default budget every start is costed [starts.py:CascadeStarts._costed].
 - A feasibility penalty counts a hundredfold in the search, so its best design lies inside its limits; candidates are ranked by their own objective [search.py:KinkSearch].
