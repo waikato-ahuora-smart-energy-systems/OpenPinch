@@ -406,6 +406,19 @@ def test_a_typed_argument_with_its_flat_ones_is_refused(
         )
 
 
+def test_a_kink_searched_target_warns_of_the_cases_restart_settings(monkeypatch):
+    # The case may set them for its Carnot targets, so they are not refused
+    # as they are in a call (user 2026-12-25).
+    def call(problem):
+        problem.update_options({"HPR_SEARCH_SEED": 3, "HPR_LOAD_FRACTION": 0.5})
+        problem.target.vapour_compression_heat_pump()
+
+    with pytest.warns(UserWarning, match="HPR_SEARCH_SEED .* no effect") as caught:
+        _captured(monkeypatch, call)
+
+    assert "HPR_LOAD_FRACTION" not in str(caught[0].message)
+
+
 @pytest.mark.parametrize(
     ("method", "arguments", "named"),
     [

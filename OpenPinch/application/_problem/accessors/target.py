@@ -153,6 +153,21 @@ def _refuse_restart_settings(maximum_restarts, options) -> None:
         )
 
 
+def _warn_of_restart_settings(case_options) -> None:
+    """Warn that a case's own settings of a search with restarts do nothing
+    for a kink-searched target. Its Carnot targets may use them, so they are
+    not refused as they are in a call (user decision 2026-12-25)."""
+    given = [key for key in _RESTART_SETTINGS if key in (case_options or {})]
+    if given:
+        warnings.warn(
+            f"{', '.join(given)} in the case's options has no effect on this "
+            "target: a cascade vapour compression or MVR target is searched "
+            "from kink to kink, with no restarts, seed or optimiser to set.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 # A recorded gateway run keeps the request's cycle, duty, topology and
 # placement under this key of its recorded options, for replay.
 _GATEWAY_REPLAY_KEY = "hpr_gateway"
@@ -922,6 +937,7 @@ class TargetAccessor:
         # A TESPy target keeps the search from restarts.
         if normalized_backend != "tespy" and family_handlers(family).kink_searched:
             _refuse_restart_settings(maximum_restarts, options)
+            _warn_of_restart_settings(self._problem.to_problem_json().get("options"))
         configuration = {"HPR_TYPE": family}
         configuration.update(
             _load_options(

@@ -246,8 +246,8 @@ profile, moves levels from corner to corner while that pays, and refines the
 best few designs between corners. It has no restarts and no random numbers:
 the same case always gives the same design. ``maximum_restarts``
 (``HPR_MAX_MULTISTART``), ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given to
-such a target raise ``ValueError``, and ``maximum_iterations`` has no effect on
-it.
+such a target raise ``ValueError``, set in the case's own options they raise a
+warning, and ``maximum_iterations`` has no effect on it.
 
 The other targets (Carnot, parallel vapour compression, TESPy) use restarts.
 The first starts from the warm start; the others start from Latin hypercube

@@ -40,8 +40,8 @@ Changed results
 - ``maximum_restarts``, ``HprSearchLimits(restarts=...)``,
   ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given
   in a call to one of these targets now raise ``ValueError``. The same keys
-  in a case's own options are not refused, since its Carnot targets may use
-  them. ``maximum_iterations`` has no effect on these targets;
+  in a case's own options raise a warning instead, since its Carnot targets
+  may use them. ``maximum_iterations`` has no effect on these targets;
   ``maximum_evaluations`` still limits them.
 - The configuration reference and the field metadata give the limits a
   number is checked against for nine synthesis options that showed none, or
