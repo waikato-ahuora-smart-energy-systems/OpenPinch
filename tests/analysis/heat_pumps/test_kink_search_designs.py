@@ -12,6 +12,7 @@ from OpenPinch.analysis.heat_pumps.kink_search.designs import (
     RefrigeratorMachine,
     Unit,
 )
+from OpenPinch.analysis.heat_pumps.kink_search.duty import HeatFlows
 from OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression import (
     _cascade_layout,
     _parse_cascade_hp_state_variables,
@@ -48,6 +49,26 @@ def test_a_refrigerators_design_holds_shares_of_its_source_and_sink():
     assert machine.scaled(design, 0.5).cool_splits == (0.5, 0.3)
     assert machine.scaled(design, 1.5).cool_splits == pytest.approx((1.0, 0.9))
     np.testing.assert_allclose(machine.vector(design)[machine.duty_splits], [1.0, 0.6])
+
+
+def test_each_mvr_unit_carries_its_own_evaporator():
+    args = _base_args(n_cond=2, n_evap=2, n_mvr=1)
+    machine = MvrMachine(args, _vc_mvr_layout(args), _parse_vc_mvr_state_variables)
+    design = Design(
+        units=(Unit(95.0, 85.0, 8.0, evaporator=60.0), Unit(80.0, 80.0, 5.0, 45.0))
+    )
+    # 70 kW at 60 to 61 degC and 30 kW at 45 to 46 degC.
+    taken = HeatFlows(
+        np.array([61.0, 46.0]), np.array([60.0, 45.0]), np.array([70, 30])
+    )
+
+    moved = machine.with_evaporators(design, machine.spaced(design, [97.0, 30.0]))
+
+    assert machine.evaporators(design) == (60.0, 45.0)
+    # Each evaporator keeps the shortest lift to its own condenser and stays
+    # within the source, whose coldest level is 40 degC.
+    assert machine.evaporators(moved) == pytest.approx((94.98, 40.0))
+    assert machine.duty_above((60.0, 45.0), taken) == pytest.approx([70.0, 100.0])
 
 
 def test_an_mvr_design_reads_back_with_an_idle_unit_on_each_side():

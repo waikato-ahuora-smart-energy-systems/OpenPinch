@@ -15,7 +15,8 @@ import numpy as np
 from ..common.bundles import HeatPumpTargetInputs, HPRParsedState
 from ..common.encoding import map_T_arr_to_x_arr
 from ..common.layout import HPRoptVectorLayout
-from ..common.shared import condensing_temperature_search_range
+from ..common.shared import condensing_temperature_search_range, cycle_limits
+from .duty import HeatFlows
 
 __all__ = [
     "CascadeMachine",
@@ -35,6 +36,10 @@ _IDLE_STEP_K = 5.0
 _IDLE_MVR_ABOVE_K = 3.0
 _IDLE_MVR_BELOW_K = 2.0
 _IDLE_MVR_LIFT_K = 30.0
+# Levels a stage lifts between are set this far over the minimum lift (K).
+_OVER_SHORTEST_LIFT_K = 0.02
+# Heat taken from this far below an evaporator's level up is its own (K).
+_OWN_HEAT_K = 1e-3
 
 
 @dataclass(frozen=True)
@@ -98,6 +103,9 @@ class Machine:
         self._evaporating_range = float(args.T_hot[-1]), float(args.T_hot[0])
         self.hottest_condenser = max(self._condensing_range)
         self.coldest_condenser = min(self._condensing_range)
+        self.hottest_evaporator = max(self._evaporating_range)
+        self.coldest_evaporator = min(self._evaporating_range)
+        self.shortest_lift = cycle_limits(args).min_lift + _OVER_SHORTEST_LIFT_K
 
     @property
     def duty_splits(self) -> slice:
@@ -111,6 +119,34 @@ class Machine:
     def stage_of(self, design: Design, unit: int) -> int:
         """The machine's stage that a design's unit runs on."""
         return int(self.layout.n_cond) - len(design.units) + unit
+
+    def evaporators(self, design: Design) -> tuple[float, ...]:
+        """The level of each evaporator, hottest first (degC)."""
+        return design.evaporators
+
+    def with_evaporators(self, design: Design, levels: Sequence[float]) -> Design:
+        """``design`` with its evaporators at ``levels``, within their range."""
+        placed = sorted((self.in_source(level) for level in levels), reverse=True)
+        return replace(design, evaporators=tuple(placed))
+
+    def in_source(self, level: float) -> float:
+        """The evaporating level nearest ``level`` that the source allows."""
+        return float(min(max(level, self.coldest_evaporator), self.hottest_evaporator))
+
+    def spaced(self, design: Design, levels: Sequence[float]) -> list[float]:
+        """Evaporating ``levels`` at least the shortest lift below the coldest
+        condenser and each other."""
+        below = design.units[-1].level
+        spaced = []
+        for level in levels:
+            below = min(level, below - self.shortest_lift)
+            spaced.append(below)
+        return spaced
+
+    def duty_above(self, levels: Sequence[float], taken: HeatFlows) -> list[float]:
+        """The heat the source has to give above each evaporator (kW), of the
+        heat ``taken`` from it."""
+        return [taken.total] * len(levels)
 
     def reach(self, x: np.ndarray) -> np.ndarray:
         """The heat each condenser of a design vector can give the sink (kW)."""
@@ -222,6 +258,27 @@ class MvrMachine(Machine):
     def stage_of(self, design: Design, unit: int) -> int:
         idle = int(self.layout.n_cond) - len(design.units)
         return min(design.idle_above, idle) + unit
+
+    def evaporators(self, design: Design) -> tuple[float, ...]:
+        return tuple(unit.evaporator for unit in design.units)
+
+    def with_evaporators(self, design: Design, levels: Sequence[float]) -> Design:
+        units = tuple(
+            replace(unit, evaporator=self.in_source(level))
+            for unit, level in zip(design.units, levels)
+        )
+        return replace(design, units=units)
+
+    def spaced(self, design: Design, levels: Sequence[float]) -> list[float]:
+        return [
+            min(level, unit.level - self.shortest_lift)
+            for level, unit in zip(levels, design.units)
+        ]
+
+    def duty_above(self, levels: Sequence[float], taken: HeatFlows) -> list[float]:
+        return [
+            float(taken.above(np.array([level - _OWN_HEAT_K]))[0]) for level in levels
+        ]
 
     def vector(self, design: Design) -> np.ndarray:
         """The design vector the objective reads as ``design``."""
