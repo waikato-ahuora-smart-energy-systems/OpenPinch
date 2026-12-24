@@ -109,8 +109,9 @@ Changed results
   the load $2.20M/y (was $1.82M/y), and at 0.5 of the load a machine now
   beats the search without one ($1.56M/y against $1.29M/y). The
   low-temperature vapour compression retrofit's 2/1 machine nets
-  $59,000/y (a 264 kW condenser); the two-period one serves the full
-  load in both periods at a COP of 3.52 and nets $358,400/y.
+  $89,500/y (a 372 kW condenser); the two-period one delivers 1013 and
+  1267 kW of the 1200 and 1500 kW heated, at a COP of 4.13, and nets
+  $384,100/y.
 - A rating (``optimise_duties`` with ``objective="rating"``) starts Ipopt
   at the network's own duties with a small barrier parameter (``mu_init``
   1e-4), unless ``HENS_SOLVER_OPTIONS_EVM`` sets one. At Ipopt's default of
@@ -132,8 +133,7 @@ Changed results
   now closes, and the same source heat raises more steam: the COP of those
   three machines is 4.05, 3.68 and 3.60 where it was 3.97, 3.58 and 3.49.
   A machine subcooling by its lift was balanced and is unchanged. Targets
-  of ``mvr_heat_pump()`` move with it; their search totals vary by seed
-  and are refreshed with the notebooks.
+  of ``mvr_heat_pump()`` move with it.
 - The free heat pump in network evolution frees a vapour compression
   cascade of several levels (review row R11), as it frees a Carnot machine:
   each process level is one saturation temperature and moves on its own,

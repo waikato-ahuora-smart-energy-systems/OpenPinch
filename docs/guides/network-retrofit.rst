@@ -281,9 +281,9 @@ Heat pumps
    subcooling segments, and the cascade has two condenser levels and one
    evaporator level unless the problem's options or the retrofit's
    ``options`` set ``HPR_N_COND`` or ``HPR_N_EVAP`` (on a low-temperature
-   case two and one found a 264 kW machine netting $59,000/y where the
-   zone's default three and two found none); the electricity is in the
-   design's utility cost and the network records the machine in
+   case two and one find a 372 kW machine netting $89,500/y, and the zone's
+   default three and two one of 390 kW netting $91,500/y); the electricity
+   is in the design's utility cost and the network records the machine in
    ``heat_pumps``, with the streams it added (``NetworkHeatPump.streams``),
    so the network or its JSON can be given back to ``design.retrofit`` or
    ``design.optimise_duties`` on the same problem. The machine is tried at each of ``heat_pump_sizes``,
@@ -334,9 +334,9 @@ Heat pumps
    about 315 kW in the peak, the steam is all but gone in both, and the
    design nets about $32,000/y. A vapour compression machine's condensers keep their
    segments in every period: on the second case above, its heater needing
-   1200 kW in the base and 1500 kW in the peak, the machine at the full
-   load delivers 1200 and 1500 kW at a COP of 3.52 and nets $358,400/y
-   (about 190 s for three sizes). Air the machine draws on is a stream in every
+   1200 kW in the base and 1500 kW in the peak, the machine asked for the
+   full load delivers 1013 and 1267 kW at a COP of 4.13 and nets $384,100/y
+   (about 105 s for three sizes). Air the machine draws on is a stream in every
    period at that period's duty, matched to an evaporator where the
    ambient approach holds in a period both run; in a period the level sits
    too warm for the air the model idles the match. On a process heated
