@@ -51,7 +51,7 @@ Core in-memory state of OpenPinch: unit-aware values, streams and stream collect
   - `StreamSegment` (`stream_segment.py`): a `Stream` subclass owned by a parent stream; role, activity, fluid and period context are inherited from the parent, and value edits are forwarded to the parent's `update_segment`.
   - `coerce_to_value`, `value_array`, `build_value`, `copy_value`, `period_vector_size`, `validate_num_periods` (`stream_value_state.py`): value coercion, scalar-to-period broadcasting and period-count checks.
   - `resolve_period_weights`, `normalise_period_ids`, `normalise_weights`, `is_period_value_data` (`stream_value_state.py`): period model helpers.
-  - `get_piecewise_linearisation_for_streams`, `get_piecewise_data_points`, `normalise_temperature_heat_profile`, `align_temperature_heat_profiles`, `build_segmented_stream_from_profile` (`stream_linearisation.py`): piecewise-linear approximation of temperature-enthalpy curves and profile conditioning.
+  - `get_piecewise_linearisation_for_streams`, `get_piecewise_data_points`, `normalise_temperature_heat_profile`, `align_temperature_heat_profiles`, `build_segmented_stream_from_profile`, `segment_profile_points` (`stream_linearisation.py`): piecewise-linear approximation of temperature-enthalpy curves and profile conditioning.
 - Subdirectories:
   - [_heat_exchanger_network](./_heat_exchanger_network/README.md): a label key type alias, currently unused.
   - [_problem_table](./_problem_table/README.md): constants and equality for `ProblemTable`.

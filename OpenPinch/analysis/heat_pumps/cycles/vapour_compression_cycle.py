@@ -23,6 +23,9 @@ from .linear_segments import LinearSegments, add_profile_stream
 # below it are CoolProp round-off and must not change the cycle's path.
 _SATURATION_QUALITY_TOL = 1e-9
 
+# Bubble and dew temperatures this close are one saturation temperature.
+_NO_GLIDE_K = 1e-6
+
 __all__ = ["VapourCompressionCycle"]
 
 
@@ -572,16 +575,28 @@ class VapourCompressionCycle:
         h_start: float,
         h_end: float,
         num: int,
+        *,
+        two_phase: bool = False,
     ) -> list[list[float]]:
         """Return ``num`` [h, T] points from ``h_start`` to ``h_end`` on isobar ``P``.
 
-        Pure fluids step in enthalpy. A HEOS mixture's pressure-enthalpy flash
-        costs tens of milliseconds, so a mixture steps in quality inside the
-        two-phase region and in temperature outside it; both give exact points
-        on the same isobar. Segment ends keep their exact enthalpies so that
+        Pure fluids step in enthalpy, at the saturation temperature where the
+        whole part is ``two_phase`` and does not glide. A HEOS mixture's
+        pressure-enthalpy flash costs tens of milliseconds, so a mixture steps
+        in quality inside the two-phase region and in temperature outside it;
+        both give exact points on the same isobar. Segment ends keep their
+        exact enthalpies so that
         adjacent profile blocks still share their boundary point.
         """
         if len(self._flash().fluid_names()) == 1:
+            if two_phase:
+                T_bubble, T_dew = (
+                    float(self._compute_state_from_pressure_quality(P, Q).T())
+                    for Q in (0.0, 1.0)
+                )
+                # A pseudo-pure blend (R407C) has one name and still glides.
+                if abs(T_dew - T_bubble) < _NO_GLIDE_K:
+                    return [[h, T_dew] for h in np.linspace(h_start, h_end, num)]
             return [
                 [h, float(self._compute_state_from_pressure_enthalpy(P=P, h=h).T())]
                 for h in np.linspace(h_start, h_end, num)
@@ -1299,7 +1314,11 @@ class VapourCompressionCycle:
 
             if H[4] > h_sat_liquid and not (H[2] > h_sat_vapor):
                 for point in self._isobar_points(
-                    p_high, min(h_sat_vapor, H[4]), max(h_sat_liquid, H[2]), 21
+                    p_high,
+                    min(h_sat_vapor, H[4]),
+                    max(h_sat_liquid, H[2]),
+                    21,
+                    two_phase=True,
                 ):
                     if not _repeats_last_point(t_h_curve_points, point[0]):
                         t_h_curve_points.append(point)
@@ -1368,7 +1387,11 @@ class VapourCompressionCycle:
 
             if H[3] < h_sat_vapor and not (H[5] < h_sat_liquid):
                 for point in self._isobar_points(
-                    p_low, max(h_sat_liquid, H[3]), min(h_sat_vapor, H[5]), 21
+                    p_low,
+                    max(h_sat_liquid, H[3]),
+                    min(h_sat_vapor, H[5]),
+                    21,
+                    two_phase=True,
                 ):
                     if not _repeats_last_point(t_h_curve_points, point[0]):
                         t_h_curve_points.append(point)
