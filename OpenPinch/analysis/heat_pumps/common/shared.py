@@ -1224,7 +1224,7 @@ def floor_stage_evaporating_temperatures(
         positional = refrigerants[min(first_stage + index, len(refrigerants) - 1)]
         try:
             t_min = min(
-                float(_coolprop.PropsSI("Tmin", refrigerant)) - 273.15
+                _minimum_temperature(refrigerant)
                 for refrigerant in (listed or [positional])
             )
         except (ValueError, TypeError):

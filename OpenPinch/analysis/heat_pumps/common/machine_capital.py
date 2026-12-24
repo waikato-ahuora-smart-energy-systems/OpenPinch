@@ -32,8 +32,13 @@ __all__ = ["machine_components", "process_side_areas"]
 
 # A curve interval cooler or warmer by less than this is a phase change.
 _ISOTHERMAL_K = 0.05
-# Bisection steps placing a heat pump curve on the background curve.
-_BISECTIONS = 40
+# Placing a heat pump curve on the background curve: how closely its offset is
+# bisected, and how far either side of the estimate is tested first, as shares
+# of the background's heat.
+_OFFSET_RESOLUTION = 1e-9
+_ESTIMATE_MARGIN = 1e-7
+# Orders points at one temperature on a curve read by temperature.
+_ISOTHERMAL_ORDER_K = 1e-9
 # A process duty below this share of a curve's heat is cascade round-off.
 _NEGLIGIBLE_PROCESS_DUTY_FRACTION = 1e-4
 
@@ -317,7 +322,7 @@ def _closest_area(
     A condenser heats the sink just below it: its window slides down from the
     top of the sink. An evaporator cools the source just above it: its window
     slides up from the coldest end. The window is the first, by bisection on
-    its offset, where the curves do not cross.
+    its offset from where the curves should touch, where they do not cross.
     """
     T_hp, H_hp = _trim(*heat_pump)
     T_bg, H_bg = background
@@ -345,16 +350,53 @@ def _closest_area(
     low, high = 0.0, total - duty
     if crosses(high):
         return float("inf")
-    if crosses(low):
-        for _ in range(_BISECTIONS):
-            middle = 0.5 * (low + high)
-            low, high = (middle, high) if crosses(middle) else (low, middle)
-        low = high
+    if not crosses(low):
+        high = low
+    # The curves touch near the estimate, so test either side of it first;
+    # were it wrong, the bisection covers what the tests leave.
+    margin = max(_ESTIMATE_MARGIN * total, tol)
+    estimate = _touching_offset((T_hp, H_hp), background, heat_pump_is_hot)
+    for offset in (estimate - margin, estimate + margin):
+        if low < offset < high:
+            low, high = (offset, high) if crosses(offset) else (low, offset)
+    while high - low > _OFFSET_RESOLUTION * total:
+        middle = 0.5 * (low + high)
+        low, high = (middle, high) if crosses(middle) else (low, middle)
     return matched_area(
-        *curves(low),
+        *curves(high),
         extra_dt=extra_dt,
         heat_transfer_coefficient=heat_transfer_coefficient,
     )
+
+
+def _touching_offset(
+    heat_pump: tuple[np.ndarray, np.ndarray],
+    background: tuple[np.ndarray, np.ndarray],
+    heat_pump_is_hot: bool,
+) -> float:
+    """Estimate the offset at which a window just touches the heat pump curve.
+
+    Straight pieces touch at a corner of one of the curves. At a corner's
+    temperature, the heat between the heat pump curve and the background is
+    the furthest the window may reach there.
+    """
+    # Coldest first, so heat rises with temperature.
+    T_hp, H_hp = (values[::-1] for values in heat_pump)
+    T_bg, H_bg = (values[::-1] for values in background)
+
+    def heat_at(T, T_curve, H_curve, *, hottest: bool):
+        # Hair-width steps order the points of an isothermal section, so the
+        # section's hottest (largest heat) or coldest end is read.
+        steps = _ISOTHERMAL_ORDER_K * np.arange(T_curve.size)
+        return np.interp(T, T_curve + steps - (steps[-1] if hottest else 0.0), H_curve)
+
+    inside = (T_bg >= T_hp[0]) & (T_bg <= T_hp[-1])
+    T = np.concatenate([T_hp, T_bg[inside]])
+    H = np.concatenate([H_hp, heat_at(T_bg[inside], T_hp, H_hp, hottest=True)])
+    reach = heat_at(T, T_bg, H_bg, hottest=heat_pump_is_hot) - H
+    if heat_pump_is_hot:
+        return float(H_bg[-1] - H_hp[-1] - np.min(reach))
+    return float(np.max(reach))
 
 
 def _process_heat(stage: Any) -> float:
