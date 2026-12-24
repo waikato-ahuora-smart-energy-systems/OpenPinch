@@ -50,6 +50,8 @@ class KinkCosts:
         self.machine = machine
         self.limits = limits
         self.every_kink = every_kink
+        # The cheapest design vector costed so far, after its cost.
+        self.cheapest: tuple[float, np.ndarray] | None = None
         self._cost_of = cost
         self._costs: dict[bytes, float] = {}
         self._known: dict[tuple, CostedDesign] = {}
@@ -160,6 +162,8 @@ class KinkCosts:
         cost = self._costs.get(key)
         if cost is None:
             cost = self._costs[key] = self._cost_of(x)
+            if self.cheapest is None or cost < self.cheapest[0]:
+                self.cheapest = cost, x.copy()
         return cost
 
     def _vector(self, design: Design) -> np.ndarray | None:
