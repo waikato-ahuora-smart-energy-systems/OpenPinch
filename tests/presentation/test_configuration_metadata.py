@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import pytest
+
+from OpenPinch.domain.configuration_fields import (
+    USER_CONFIG_FIELD_SPECS,
+    validate_configuration_option_value,
+)
 from OpenPinch.presentation.configuration import configuration_field_metadata
 
 
@@ -40,8 +46,6 @@ def test_numeric_list_fields_are_reported_as_number_lists():
 
 
 def test_positive_fields_report_an_exclusive_minimum():
-    from OpenPinch.domain.configuration_fields import USER_CONFIG_FIELD_SPECS
-
     positive = [name for name, spec in USER_CONFIG_FIELD_SPECS.items() if spec.positive]
     assert positive
     for name in positive:
@@ -50,6 +54,36 @@ def test_positive_fields_report_an_exclusive_minimum():
         assert field.numeric_min_exclusive is True, name
 
     assert _field("THERMAL_DT_CONT").numeric_min_exclusive is False
+
+
+@pytest.mark.parametrize("value", [-1.0, 0.0, 0.5, 1.0, 2.0])
+def test_a_numbers_limits_are_the_ones_its_validation_applies(value):
+    # The guide's Limits column showed ">= 0" for HENS_SITE_LEVEL_STEP_MIN,
+    # which refuses 0, and nothing for a share in [0, 1) (G-DOCS-11).
+    for field in configuration_field_metadata():
+        if field.field_type != "number" or field.multiple:
+            continue
+        low, high = field.numeric_min, field.numeric_max
+        shown = (
+            low is None
+            or value > low
+            or (value == low and not field.numeric_min_exclusive)
+        ) and (
+            high is None
+            or value < high
+            or (value == high and not field.numeric_max_exclusive)
+        )
+        whole = USER_CONFIG_FIELD_SPECS[field.name].annotation in (int, int | None)
+        if whole and value % 1:
+            continue
+        try:
+            validate_configuration_option_value(
+                field.name, int(value) if whole else value
+            )
+            accepted = True
+        except ValueError:
+            accepted = False
+        assert shown == accepted, field.name
 
 
 def test_the_vertical_gcc_option_says_it_sets_the_utility_targets():

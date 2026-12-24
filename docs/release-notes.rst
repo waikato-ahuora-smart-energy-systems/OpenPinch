@@ -43,6 +43,11 @@ Changed results
   in a case's own options are not refused, since its Carnot targets may use
   them. ``maximum_iterations`` has no effect on these targets;
   ``maximum_evaluations`` still limits them.
+- The configuration reference and the field metadata give the limits a
+  number is checked against for nine synthesis options that showed none, or
+  showed ``>= 0`` where 0 is refused (``HENS_SITE_LEVEL_STEP_MIN``,
+  ``HENS_SOLVE_TOLERANCE``). A new ``numeric_max_exclusive`` flag is true for
+  a share that must be below 1. What each option accepts does not change.
 - ``HprSearchLimits.screening()`` no longer asks for one restart: it is 20
   iterations and 50 evaluations, for every cycle.
 - A heat pump duty that exactly uses up a segment of the process profile

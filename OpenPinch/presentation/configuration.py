@@ -43,6 +43,7 @@ def configuration_field_metadata() -> list[ConfigurationFieldMetadata]:
                 numeric_max=spec.numeric_max,
                 # positive=True fields reject their minimum (0) itself.
                 numeric_min_exclusive=spec.positive,
+                numeric_max_exclusive=spec.below_max,
                 multiple=multiple,
             )
         )
