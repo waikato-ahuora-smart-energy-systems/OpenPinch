@@ -368,12 +368,21 @@ def _closest_area(
     duty = min(float(H_hp[0]), total)
     if duty <= tol:
         return 0.0
-    T_hp, H_hp = _window(T_hp, H_hp, float(H_hp[0]) - duty, float(H_hp[0]))
+
+    def spanning(T, H, low: float, high: float):
+        # The ends of a window far up a large profile differ from the duty by
+        # the round-off of its heat flows, which can be more than the balance
+        # test allows a sliver of duty.
+        T, H = _window(T, H, low, high)
+        H[0] = duty
+        return T, H
+
+    T_hp, H_hp = spanning(T_hp, H_hp, float(H_hp[0]) - duty, float(H_hp[0]))
 
     def window(offset: float):
         if heat_pump_is_hot:
-            return _window(T_bg, H_bg, total - offset - duty, total - offset)
-        return _window(T_bg, H_bg, offset, offset + duty)
+            return spanning(T_bg, H_bg, total - offset - duty, total - offset)
+        return spanning(T_bg, H_bg, offset, offset + duty)
 
     def curves(offset: float):
         T_win, H_win = window(offset)

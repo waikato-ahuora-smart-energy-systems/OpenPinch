@@ -667,6 +667,21 @@ def test_evaporator_heat_drawn_from_air_is_sized_against_the_air():
     assert (condenser, air_cooler) == (0.0, 0.0)
 
 
+@pytest.mark.parametrize("duty", [3e-6, 7e-6, 1e-5, 3e-5, 1e-4])
+def test_a_sliver_of_duty_on_a_large_sink_is_sized(duty):
+    # The window of a sink of 123 MW spans the duty only to the round-off of
+    # its heat flows, which is more than the balance test allows a duty of
+    # 1e-5 kW: a pulp mill MVR search stopped on "composite curves to be
+    # balanced".
+    args = _air_args(T_cold=np.array([70.0, 50.0]), H_cold=np.array([123_456.789, 0.0]))
+
+    condenser, *_ = process_side_areas(
+        _condenser_stream(80.0, 79.99, duty), args, condensing_temperatures=[80.0]
+    )
+
+    assert condenser == pytest.approx(duty * 1e3 / (2000.0 * 10.0), rel=1e-2)
+
+
 def test_the_condenser_warmer_than_the_air_rejects_heat_to_it():
     # A condenser at 10 C warms a sink from 0 to 5 C, and one at 40 C rejects
     # its heat to air at 20 C; the air was given the 10 C condenser's.

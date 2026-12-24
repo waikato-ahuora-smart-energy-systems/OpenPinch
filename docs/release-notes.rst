@@ -37,6 +37,11 @@ Changed results
   as its duty passed what the waste heat holds. A condenser colder than the
   air (warming a cold process beside one that rejects to air) is treated the
   same way. No finite cost changes, but a search can now find such a design.
+- A heat pump design that leaves a sliver of duty (about 1e-5 kW) on a large
+  process profile no longer stops the search with "composite curves to be
+  balanced". The check compared the duty with a window of the profile that is
+  exact only to the round-off of its heat flows; it was rare, and seen on the
+  pulp mill.
 - ``maximum_restarts``, ``HprSearchLimits(restarts=...)``,
   ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given
   in a call to one of these targets now raise ``ValueError``. The same keys
