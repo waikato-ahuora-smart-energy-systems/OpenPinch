@@ -70,6 +70,14 @@ def get_power_cogeneration_above_pinch(
         target.turbine_result = None
         target.power_value_change = None
         target.power_emissions_change = None
+        warnings.warn(
+            f"Cogeneration target {target.name!r}"
+            f"{format_selected_period_suffix({'period_id': target.period_id})} "
+            "has no turbine work: "
+            f"{_why_no_turbine_work(target, turbine_params, idx=idx)}.",
+            UserWarning,
+            stacklevel=2,
+        )
         return target
 
     turbine = MultiStageSteamTurbine()
@@ -298,6 +306,47 @@ def _result_with_utility_indices(
     )
 
 
+def _turbine_stage(
+    u: Stream, turbine_params: dict, *, idx: int | None
+) -> tuple[float, str]:
+    """The temperature a turbine stage must condense at to supply ``u``, and why
+    the turbine has no such stage: empty where it has one."""
+    t_supply = float(u.supply_temperature[idx])
+    t_target = float(u.target_temperature[idx])
+    # A sensible utility (a hot water loop) is heated by a stage that
+    # condenses above its supply, the hot end, by both contributions.
+    T_stage = (
+        t_target
+        if abs(t_supply - t_target) < 1.0 + tol
+        else t_supply + float(u.effective_delta_t_contribution[idx]) * 2
+    )
+    # A stage condenses steam, so it must lie in water's saturation range
+    # (a hot-oil utility shifted above the critical point is skipped).
+    if t_supply >= T_CRIT or not 0.01 < T_stage < T_CRIT:
+        return T_stage, "outside water's saturation range"
+    P_in = turbine_params["P_in"]
+    if P_in + tol < psat_T(T_stage):
+        return (
+            T_stage,
+            f"which the {P_in:g} bar turbine inlet (POWER_TURB_P_IN) cannot give",
+        )
+    return T_stage, ""
+
+
+def _why_no_turbine_work(
+    target: CogenerationTarget, turbine_params: dict, *, idx: int | None
+) -> str:
+    """Why no hot utility of ``target`` drives the turbine."""
+    reasons = []
+    for u in target.hot_utilities:
+        if float(u.heat_flow[idx]) > tol:
+            T_stage, refusal = _turbine_stage(u, turbine_params, idx=idx)
+            reasons.append(
+                f"{u.name!r} needs steam condensing at {T_stage:.4g} degC, {refusal}"
+            )
+    return "; ".join(reasons) or "no hot utility has a heat flow"
+
+
 def _preprocess_utilities(
     target: CogenerationTarget,
     turbine_params: dict,
@@ -311,29 +360,15 @@ def _preprocess_utilities(
 
     u: Stream
     for i, u in enumerate(target.hot_utilities):
-        t_supply = float(u.supply_temperature[idx])
-        t_target = float(u.target_temperature[idx])
         heat_flow = float(u.heat_flow[idx])
-        dt_cont_act = float(u.effective_delta_t_contribution[idx])
-        if t_supply >= T_CRIT or heat_flow <= tol:
+        if heat_flow <= tol:
+            continue
+        T_stage, refusal = _turbine_stage(u, turbine_params, idx=idx)
+        if refusal:
             continue
 
-        # A sensible utility (a hot water loop) is heated by a stage that
-        # condenses above its supply, the hot end, by both contributions.
-        T_stage = (
-            t_target
-            if abs(t_supply - t_target) < 1.0 + tol
-            else t_supply + dt_cont_act * 2
-        )
-        # A stage condenses steam, so it must lie in water's saturation range
-        # (a hot-oil utility shifted above the critical point is skipped).
-        if not 0.01 < T_stage < T_CRIT:
-            continue
-        if turbine_params["P_in"] + tol < psat_T(T_stage):
-            continue
-
-        stage_temperatures.append(float(T_stage))
-        stage_heat_flows.append(float(heat_flow))
+        stage_temperatures.append(T_stage)
+        stage_heat_flows.append(heat_flow)
         source_indices.append(i)
 
     if not stage_temperatures:

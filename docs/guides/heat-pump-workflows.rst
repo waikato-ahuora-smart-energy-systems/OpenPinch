@@ -304,6 +304,12 @@ on water. ``mvr_fluids`` (``HPR_MVR_FLUIDS``) names the fluids of the vapour
 compression stages below them and must not include water; when it is omitted,
 those stages take ``HPR_REFRIGERANTS``.
 
+The target uses an MVR stage only where it makes the machine better on the
+objective, so asking for one does not mean the design has one:
+``hpr_details.effective_topology`` lists the stages in use. A water compressor
+may lift up to a pressure ratio of ``HPR_MAX_PRESSURE_RATIO`` (15) in one
+stage, and one large compressor often costs less than two smaller ones.
+
 Compressor efficiency models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -520,7 +526,10 @@ its peak suction volume flow, shaft power and pressure ratio, and each
 exchanger at its peak area. Its sizes are then searched on the year's cost,
 from there and from each period's own machine, ``HPR_SIZE_SEARCH_EVALUATIONS``
 trials each (24 by default; 0 installs the peak sizes), and the cheapest is
-installed. Each period runs that machine at its cheapest
+installed. Each trial operates every period, so this search takes most of the
+target's time, and ``maximum_evaluations`` does not limit it: with one
+condenser, one evaporator, three periods and 50 evaluations a target takes about
+40 seconds, and 2 or 3 with 0. Each period runs that machine at its cheapest
 operation within those sizes. A running compressor moves at least
 ``HPR_TURNDOWN_DUTY`` of its installed volume flow and keeps at least
 ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25 by

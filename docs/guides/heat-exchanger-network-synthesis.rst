@@ -63,8 +63,8 @@ it in the ranking, so the selected network is the cheapest one verified.
 Networks as They Are Found
 --------------------------
 
-Pass a ``HeatExchangerNetworkRecord`` as ``record=`` to see the networks while
-synthesis runs. Each network enters the record as soon as it is verified and
+Pass ``problem.design.network_record()`` as ``record=`` to see the networks
+while synthesis runs. Each network enters the record as soon as it is verified and
 costed in its final form: on a multiperiod median or period basis it is first
 fitted to every period, and with an overdesign margin it is rated at the
 margin. The record is thread-safe; another thread polls it:
@@ -74,11 +74,7 @@ margin. The record is thread-safe; another thread polls it:
    import threading
    import time
 
-   from OpenPinch.analysis.heat_exchanger_networks.results.record import (
-       HeatExchangerNetworkRecord,
-   )
-
-   record = HeatExchangerNetworkRecord()
+   record = problem.design.network_record()
 
    def watch():
        version = 0

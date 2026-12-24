@@ -7,6 +7,14 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- The vapour compression unit that feeds the MVR stages of a VC+MVR target may
+  now carry the heat those stages deliver. Its duty was held to what the
+  process takes at the unit's own condensing level, even for heat the MVR
+  stages lift to a hotter one, so a machine that used them was cut short. On
+  the crude preheat train with steam at $100/MWh, water and two MVR stages,
+  the target now uses all three stages and costs $293,100/y against
+  $296,000/y with vapour compression alone. The other cases tried still use no
+  MVR stage: one water compressor does the whole lift for less.
 - Vapour compression, VC+MVR and refrigeration targets on CoolProp have a new
   search. It starts on the corners of the process profiles, moves from one
   corner to the next, solves each design's duty where the source runs out,
@@ -58,6 +66,14 @@ Changed results
   in a case's own options raise a warning instead, since its Carnot targets
   may use them. ``maximum_iterations`` has no effect on these targets;
   ``maximum_evaluations`` still limits them.
+- A cogeneration target with no turbine work now warns and says why: no hot
+  utility has a heat flow, or each one needs steam the turbine cannot give (its
+  condensing temperature is outside water's saturation range or above what
+  ``POWER_TURB_P_IN`` reaches). The warning names the target and the period.
+  ``work_target`` is still ``None``.
+- ``problem.design.network_record()`` makes the empty record that
+  ``heat_exchanger_network(record=...)`` fills, so following a synthesis run
+  needs no import from inside the package.
 - The configuration reference and the field metadata give the limits a
   number is checked against for nine synthesis options that showed none, or
   showed ``>= 0`` where 0 is refused (``HENS_SITE_LEVEL_STEP_MIN``,

@@ -42,6 +42,12 @@ the returned target or in ``problem.results.targets``; ``summary_frame()`` has
 no work or efficiency column. The cogeneration target does not replace the base
 thermal answer.
 
+Where no hot utility can drive a turbine, ``work_target`` is ``None`` and a
+``UserWarning`` gives the reason, with the target and the period: no hot
+utility has a heat flow (heat recovery meets the whole demand), or each one
+needs steam hotter than water's critical point or than the inlet pressure
+``POWER_TURB_P_IN`` can give.
+
 Turbine Models
 --------------
 

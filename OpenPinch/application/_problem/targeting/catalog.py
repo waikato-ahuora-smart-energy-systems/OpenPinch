@@ -132,6 +132,8 @@ METHOD_CATALOG = MappingProxyType(
         ),
         # Reads the problem's inputs only: no targets, solver or synthesis.
         "design.design_basis": _spec(periods="shared", adapter="hen"),
+        # An empty record for heat_exchanger_network to fill.
+        "design.network_record": _spec(periods="shared", adapter="hen"),
         **{
             f"design.{name}": _spec(
                 prerequisites=("direct_heat_integration",),

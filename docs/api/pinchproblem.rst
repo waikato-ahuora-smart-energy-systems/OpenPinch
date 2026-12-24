@@ -116,6 +116,11 @@ Interaction Matrix
      - design view
      - designed
      - HEN solver
+   * - ``design.network_record``
+     - Make an empty record to follow a synthesis run with
+     - ``HeatExchangerNetworkRecord``
+     - none
+     - base
    * - ``design.retrofit``
      - Find cost-effective modifications of an existing network
      - ``HeatExchangerNetworkRetrofitResult``
