@@ -681,6 +681,45 @@ def test_a_pure_fluids_phase_change_is_flashed_at_its_ends_only(monkeypatch):
             assert temperature == pytest.approx(reference, abs=1e-6)
 
 
+def test_a_cycle_at_another_duty_reuses_its_isobars(monkeypatch):
+    # A search scores each design at several duties. The isobars depend on
+    # the fluid, the pressure and the enthalpies only, and tracing them was
+    # most of a candidate's time.
+    def _solved(Q_heat):
+        cycle = VapourCompressionCycle()
+        cycle.solve(
+            T_evap=11.0,
+            T_cond=73.0,
+            dtcont=0.0,
+            dT_superheat=4.0,
+            dT_subcool=9.0,
+            eta_comp=0.75,
+            refrigerant="Ammonia",
+            Q_heat=Q_heat,
+            is_heat_pump=True,
+        )
+        return cycle
+
+    first = _solved(1000.0)
+    profiles = first._build_condenser_profile(), first._build_evaporator_profile()
+    second = _solved(3000.0)
+    flashes = []
+    original = VapourCompressionCycle._compute_state_from_pressure_enthalpy
+
+    def _counting(self, P, h):
+        flashes.append(h)
+        return original(self, P, h)
+
+    monkeypatch.setattr(
+        VapourCompressionCycle, "_compute_state_from_pressure_enthalpy", _counting
+    )
+    repeated = second._build_condenser_profile(), second._build_evaporator_profile()
+
+    assert flashes == []
+    for profile, again in zip(profiles, repeated):
+        assert np.array_equal(profile, again)
+
+
 def test_cycles_with_the_same_mixture_share_one_critical_point_solve():
     spec = "HEOS::R134a[0.5]&R245fa[0.5]"
     shp_mod.critical_point.cache_clear()
