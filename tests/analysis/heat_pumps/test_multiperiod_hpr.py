@@ -1257,10 +1257,10 @@ def test_multiperiod_vc_mvr_preflights_the_mvr_fluids_not_the_unused_refrigerant
     assert [case.args.refrigerant_ls for case in cases] == [["AMMONIA"] * 2] * 2
 
 
-def test_a_shared_cascade_keeps_its_stage_fluids_in_every_period(monkeypatch):
-    # One installed machine runs every period: a stage cannot run on water in
-    # one period and ammonia in another, so a shared design keeps the fluids
-    # its stages get by position (review of #748).
+def test_a_shared_cascades_periods_choose_fluids_for_their_own_designs(monkeypatch):
+    # Each period's own design may run any listed fluid its temperatures suit;
+    # the installed machine then keeps the fluids chosen, one per stage
+    # (``machine_fluids``), rather than those its stages get by position.
     from OpenPinch.analysis.heat_pumps.common.shared import stage_refrigerants
 
     cases = [
@@ -1288,15 +1288,15 @@ def test_a_shared_cascade_keeps_its_stage_fluids_in_every_period(monkeypatch):
     for case in cases:
         assert stage_refrigerants([150.0, 137.5], [170.0, 157.1], case.args) == [
             "WATER",
-            "AMMONIA",
+            "WATER",
         ]
 
 
-def test_a_shared_vc_mvr_machine_keeps_its_stage_fluids_in_every_period(
+def test_a_shared_vc_mvr_machines_periods_choose_fluids_for_their_own_designs(
     monkeypatch,
 ):
-    # VC+MVR stages choose their fluids by temperature (review finding 18);
-    # one installed machine keeps the fluids its stages get by position.
+    # VC+MVR stages choose their fluids by temperature (review finding 18), in
+    # each period's own design of a shared machine too, as a cascade's do.
     from OpenPinch.analysis.heat_pumps.common.shared import stage_refrigerants
 
     cases = _vc_mvr_period_cases(
@@ -1311,7 +1311,7 @@ def test_a_shared_vc_mvr_machine_keeps_its_stage_fluids_in_every_period(
     for case in cases:
         assert stage_refrigerants([150.0, 137.5], [170.0, 157.1], case.args) == [
             "WATER",
-            "AMMONIA",
+            "WATER",
         ]
 
 

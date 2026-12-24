@@ -510,7 +510,10 @@ does not reduce the optimization to that period:
    assert all(output["success"] for output in details.period_outputs.values())
 
 A vapour compression heat pump shared by the periods is one installed machine.
-Each period is first solved alone; the machine installed is each compressor at
+Each period is first solved alone, every stage running the listed fluid that
+suits its temperatures. The machine keeps one fluid per stage: where the
+periods choose differently, a machine is designed for each choice and the one
+with the cheapest year is installed. The machine installed is each compressor at
 its peak suction volume flow, shaft power and pressure ratio, and each
 exchanger at its peak area. Each period then runs that machine at its cheapest
 operation within those sizes. A running compressor moves at least

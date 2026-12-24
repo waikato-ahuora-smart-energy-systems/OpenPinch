@@ -38,6 +38,7 @@ from .aggregation import _as_idle_period, _with_installed_capital, selected_peri
 from .operation import _PER_KW_OBJECTIVES, operate_installed_machine
 from .setup import period_design_search
 from .size_search import search_sizes, trial_args
+from .stage_fluids import keep_stage_fluids, machine_fluids
 
 __all__ = ["design_and_operate"]
 
@@ -60,19 +61,71 @@ def design_and_operate(
     without it the machine off is the cycle at its lower bounds.
     """
     cases = args.period_cases
-    weights = np.asarray([case.weight for case in cases], dtype=float)
-    # Each period's own design search starts from its own warm starts, then
-    # the others': on a tight budget the joined list, largest duty first,
-    # could leave a smaller period no evaluations for its own.
-    alone = [
-        _solve_alone(
+
+    def solve_alone(case):
+        # Each period's own design search starts from its own warm starts, then
+        # the others': on a tight budget the joined list, largest duty first,
+        # could leave a smaller period no evaluations for its own.
+        return _solve_alone(
             f_obj,
             _own_first((period_starts or {}).get(str(case.period_id)), x0_ls),
             bnds,
             case.args,
         )
-        for case in cases
-    ]
+
+    def design_from(alone):
+        return _design_from(
+            alone,
+            f_obj=f_obj,
+            x0_ls=x0_ls,
+            bnds=bnds,
+            args=args,
+            idle_point=idle_point,
+            same_duty_point=same_duty_point,
+        )
+
+    own = [solve_alone(case) for case in cases]
+    designs = {}
+    # One machine for each list of stage fluids the periods choose alone. The
+    # largest period comes first, so it names the fluid of a stage that no
+    # period runs: the machine is sized at its peak.
+    by_load = sorted(
+        range(len(cases)), key=lambda i: cases[i].args.Q_hpr_target, reverse=True
+    )
+    for fluids in machine_fluids([own[i] for i in by_load]):
+        keep_stage_fluids(cases, fluids)
+        designs[fluids] = design_from(
+            [
+                solve_alone(case)
+                if result.success and tuple(result.refrigerants or ()) != fluids
+                else (point, result)
+                for case, (point, result) in zip(cases, own, strict=True)
+            ]
+        )
+    if not designs:
+        return design_from(own)
+    # The first of equals, and a failure only when every machine is one.
+    fluids = min(
+        designs, key=lambda key: (not designs[key].success, float(designs[key].obj))
+    )
+    keep_stage_fluids(cases, fluids)
+    return designs[fluids]
+
+
+def _design_from(
+    alone: Sequence[tuple[np.ndarray, HPRBackendResult]],
+    *,
+    f_obj: Callable,
+    x0_ls: Sequence[float] | np.ndarray | None,
+    bnds: Sequence[Sequence[float]],
+    args: MultiPeriodHPRTargetInputs,
+    idle_point: Callable | None,
+    same_duty_point: Callable | None,
+) -> HPRBackendResult:
+    """The machine that every period's design ``alone`` fits, resized and
+    operated in each period (``design_and_operate``)."""
+    cases = args.period_cases
+    weights = np.asarray([case.weight for case in cases], dtype=float)
     # Periods whose own best is no heat pump size nothing.
     sized = [
         result.hpr_machine_components
