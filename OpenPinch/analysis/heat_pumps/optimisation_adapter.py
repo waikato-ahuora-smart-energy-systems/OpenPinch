@@ -258,11 +258,10 @@ def solve_hpr_placement(
     candidate_search: HPRCandidateSearch | None = None,
     revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
-    final_polish: bool = False,
 ) -> HPRBackendResult:
     """Optimise one HPR case and translate the first successful candidate.
 
-    ``revive``, ``refine`` and ``final_polish`` go to the search
+    ``revive`` and ``refine`` go to the search
     (``run_hpr_candidate_search``)."""
     search = run_hpr_candidate_search if candidate_search is None else candidate_search
     hooks = {
@@ -275,7 +274,6 @@ def solve_hpr_placement(
         initial_points=x0_ls,
         bounds=bnds,
         args=args,
-        final_polish=final_polish,
         **hooks,
     )
     if not candidates:
@@ -793,13 +791,9 @@ def run_hpr_candidate_search(
     optimiser: OptimisationRunner = run_multistart_minimisation,
     revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
-    final_polish: bool = False,
     keep_start_order: bool = False,
 ) -> tuple[OptimisationCandidate, ...]:
     """Return ranked backend and warm-start candidates for an HPR objective.
-
-    ``final_polish`` descends a simulated (not Carnot) search's best point
-    with Nelder-Mead after its restarts; every point tried is ranked.
 
     The runs take the warm starts best first, or in the order given with
     ``keep_start_order`` (an installed machine's operation, whose starts
@@ -985,57 +979,6 @@ def run_hpr_candidate_search(
                 cached_scalar, point, value, problem.bounds, budget
             )
             cached_scalar.report("sweep", 1, 1, "sweeps")
-        elif found and final_polish:
-            # A simulated cycle's evaluation costs some 10 ms, too much for a
-            # sweep (5,000 to 8,000 evaluations on basic_pinch); a
-            # Nelder-Mead descent of 1,000 settles how its working stages
-            # are sized, where the restarts leave them (``final_polish``),
-            # also after one run, within its budget (review finding 1).
-            # It starts from the best point evaluated: the restarts' SLSQP
-            # polish finds better points than the restarts return.
-            best = min((*found, *cached_scalar.viable.values()))
-            starts = [best]
-            # And from the best design running a stage: where the best point
-            # is the machine off, a plateau no descent leaves, the cheaper
-            # design lies in that design's basin (basic_pinch seed 2 found
-            # no heat pump).
-            working = [
-                candidate
-                for signature, candidate in cached_scalar.designs.items()
-                if signature
-            ]
-            if working and min(working).point != best.point:
-                starts.append(min(working))
-            cached_scalar.runs_done = None
-            cached_scalar.report("sweep", 0, 1, "sweeps")
-            for start in starts:
-                _nelder_mead_polish(
-                    cached_scalar,
-                    start.point,
-                    start.objective,
-                    problem.bounds,
-                    budget,
-                    sweep=False,
-                )
-            # With no design running a stage under the machine off, the call
-            # would find no heat pump: each other working design is polished,
-            # cheapest first, until one beats it (basic_pinch seed 2's design
-            # running stages 1 and 2 reached 202,689 against 207,500 $/y).
-            polished = {start.point for start in starts}
-            for candidate in sorted(working):
-                if _a_working_design_beats_the_machine_off(cached_scalar):
-                    break
-                if candidate.point in polished:
-                    continue
-                _nelder_mead_polish(
-                    cached_scalar,
-                    candidate.point,
-                    candidate.objective,
-                    problem.bounds,
-                    budget,
-                    sweep=False,
-                )
-            cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
     return _ranked_search_candidates(
@@ -1172,21 +1115,6 @@ def _best_revival(
     )
 
 
-def _a_working_design_beats_the_machine_off(
-    cached_scalar: _CachedHPRScalarObjective,
-) -> bool:
-    """Whether a design running a stage is cheaper than the machine off (the
-    design that runs none), or no machine-off design was evaluated."""
-    off = cached_scalar.designs.get(())
-    if off is None:
-        return True
-    return any(
-        candidate.objective < off.objective
-        for signature, candidate in cached_scalar.designs.items()
-        if signature
-    )
-
-
 NELDER_MEAD_EVALUATIONS = 1_000
 
 
@@ -1196,12 +1124,9 @@ def _nelder_mead_polish(
     value: float,
     bounds,
     budget: HPRSearchBudget,
-    *,
-    sweep: bool = True,
 ) -> tuple[tuple[float, ...], float]:
-    """Descend ``point`` with Nelder-Mead and, if that is better and
-    ``sweep``, sweep and polish what it reaches; the result is kept only if
-    better."""
+    """Descend ``point`` with Nelder-Mead and, if that is better, sweep and
+    polish what it reaches; the result is kept only if better."""
     result = minimize(
         cached_scalar,
         np.asarray(point, dtype=float),
@@ -1220,8 +1145,6 @@ def _nelder_mead_polish(
     reached_value = float(cached_scalar(reached))
     if not reached_value < value:
         return point, value
-    if not sweep:
-        return reached, reached_value
     return _sweep_and_polish(cached_scalar, reached, reached_value, bounds, budget)
 
 
