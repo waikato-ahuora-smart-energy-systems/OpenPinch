@@ -148,6 +148,20 @@ class Machine:
             spaced.append(below)
         return spaced
 
+    def lifts(self, design: Design) -> list[float]:
+        """How far each evaporator lies below the level above it (K)."""
+        levels = [design.units[-1].level, *design.evaporators]
+        return [above - below for above, below in zip(levels[:-1], levels[1:])]
+
+    def at_lifts(self, design: Design, lifts: Sequence[float]) -> Design:
+        """``design`` with its evaporators ``lifts`` below the levels above."""
+        level = design.units[-1].level
+        placed = []
+        for lift in lifts:
+            level = self.in_source(level - lift)
+            placed.append(level)
+        return replace(design, evaporators=tuple(placed))
+
     def duty_above(self, levels: Sequence[float], taken: HeatFlows) -> list[float]:
         """The heat the source has to give above each evaporator (kW), of the
         heat ``taken`` from it."""

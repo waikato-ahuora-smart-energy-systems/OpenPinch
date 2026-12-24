@@ -50,8 +50,14 @@ class KinkCosts:
         self.machine = machine
         self.limits = limits
         self.every_kink = every_kink
-        self._cost = cost
+        self._cost_of = cost
+        self._costs: dict[bytes, float] = {}
         self._known: dict[tuple, CostedDesign] = {}
+
+    @property
+    def evaluations(self) -> int:
+        """How many design vectors have been costed."""
+        return len(self._costs)
 
     def at(self, design: Design, *, every_kink: bool = False) -> CostedDesign:
         """The cost of ``design`` and the design, its duty set at its kink:
@@ -148,6 +154,13 @@ class KinkCosts:
         units = list(design.units)
         units[unit] = replace(units[unit], heat=units[unit].heat * factor)
         return self._cost(x), replace(design, units=tuple(units))
+
+    def _cost(self, x: np.ndarray) -> float:
+        key = x.tobytes()
+        cost = self._costs.get(key)
+        if cost is None:
+            cost = self._costs[key] = self._cost_of(x)
+        return cost
 
     def _vector(self, design: Design) -> np.ndarray | None:
         try:
