@@ -8,7 +8,7 @@ or the duty before it.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -17,7 +17,14 @@ from ..common.encoding import map_T_arr_to_x_arr
 from ..common.layout import HPRoptVectorLayout
 from ..common.shared import condensing_temperature_search_range
 
-__all__ = ["CascadeMachine", "Design", "MvrMachine", "RefrigeratorMachine", "Unit"]
+__all__ = [
+    "CascadeMachine",
+    "Design",
+    "Machine",
+    "MvrMachine",
+    "RefrigeratorMachine",
+    "Unit",
+]
 
 # An idle condenser waits this far above the hottest working one, and each
 # further idle one this far above it (K).
@@ -60,11 +67,23 @@ class Design:
     mvr_subcool: tuple[float, ...] = ()
 
 
-class _Machine:
+class Machine:
     """What turns designs into vectors for every machine.
 
     ``parse(x, args)`` decodes a design vector as the objective does.
     """
+
+    @property
+    def proportional(self) -> bool:
+        """The heat flows are proportional to the duty at any duty: no
+        evaporator shares the source with another."""
+        return int(self.layout.n_evap) == 1
+
+    @property
+    def evaporators_start_in_turn(self) -> bool:
+        """A lower evaporator takes over the duty once the source above the
+        one before it is used up."""
+        return False
 
     def __init__(
         self,
@@ -79,6 +98,28 @@ class _Machine:
         self._evaporating_range = float(args.T_hot[-1]), float(args.T_hot[0])
         self.hottest_condenser = max(self._condensing_range)
         self.coldest_condenser = min(self._condensing_range)
+
+    @property
+    def duty_splits(self) -> slice:
+        """The part of the design vector that carries the machine's duty."""
+        return self.layout.heat_split_slice
+
+    def vector(self, design: Design) -> np.ndarray:
+        """The design vector the objective reads as ``design``."""
+        raise NotImplementedError
+
+    def stage_of(self, design: Design, unit: int) -> int:
+        """The machine's stage that a design's unit runs on."""
+        return int(self.layout.n_cond) - len(design.units) + unit
+
+    def reach(self, x: np.ndarray) -> np.ndarray:
+        """The heat each condenser of a design vector can give the sink (kW)."""
+        return np.asarray(self._parse(x, self.args).Q_heat_available, dtype=float)
+
+    def scaled(self, design: Design, factor: float) -> Design:
+        """``design`` at ``factor`` times its duty."""
+        units = tuple(replace(unit, heat=unit.heat * factor) for unit in design.units)
+        return replace(design, units=units)
 
     def _at_levels(self, condensers, evaporators) -> np.ndarray:
         x = np.zeros(self.layout.size)
@@ -117,8 +158,12 @@ class _Machine:
         return state
 
 
-class CascadeMachine(_Machine):
+class CascadeMachine(Machine):
     """A vapour compression cascade that serves a heat load."""
+
+    @property
+    def evaporators_start_in_turn(self) -> bool:
+        return int(self.layout.n_evap) > 1
 
     def vector(self, design: Design) -> np.ndarray:
         """The design vector the objective reads as ``design``."""
@@ -140,13 +185,21 @@ class CascadeMachine(_Machine):
         return np.clip(x, 0.0, 1.0)
 
 
-class RefrigeratorMachine(_Machine):
+class RefrigeratorMachine(Machine):
     """A cascade that serves a cooling load.
 
     Its ``cool_splits`` are each evaporator's share of the source it can
     reach. A condenser's ``heat`` is its share of the sink it can reach; the
     top one takes the balance, so it has none.
     """
+
+    @property
+    def duty_splits(self) -> slice:
+        return self.layout.cool_split_slice
+
+    def scaled(self, design: Design, factor: float) -> Design:
+        shares = tuple(min(share * factor, 1.0) for share in design.cool_splits)
+        return replace(design, cool_splits=shares)
 
     def vector(self, design: Design) -> np.ndarray:
         """The design vector the objective reads as ``design``."""
@@ -158,8 +211,17 @@ class RefrigeratorMachine(_Machine):
         return np.clip(x, 0.0, 1.0)
 
 
-class MvrMachine(_Machine):
+class MvrMachine(Machine):
     """Parallel vapour compression units, the top one feeding MVR stages."""
+
+    @property
+    def proportional(self) -> bool:
+        # Each unit has its own evaporator.
+        return True
+
+    def stage_of(self, design: Design, unit: int) -> int:
+        idle = int(self.layout.n_cond) - len(design.units)
+        return min(design.idle_above, idle) + unit
 
     def vector(self, design: Design) -> np.ndarray:
         """The design vector the objective reads as ``design``."""

@@ -44,6 +44,10 @@ def test_a_refrigerators_design_holds_shares_of_its_source_and_sink():
     np.testing.assert_allclose(state.T_evap, [60.0, 45.0])
     np.testing.assert_allclose(state.x_heat_split, [0.3])
     np.testing.assert_allclose(state.x_cool_split, [1.0, 0.6])
+    # Its duty is on its evaporators, each up to all it can reach.
+    assert machine.scaled(design, 0.5).cool_splits == (0.5, 0.3)
+    assert machine.scaled(design, 1.5).cool_splits == pytest.approx((1.0, 0.9))
+    np.testing.assert_allclose(machine.vector(design)[machine.duty_splits], [1.0, 0.6])
 
 
 def test_an_mvr_design_reads_back_with_an_idle_unit_on_each_side():
@@ -68,6 +72,8 @@ def test_an_mvr_design_reads_back_with_an_idle_unit_on_each_side():
     np.testing.assert_allclose(state.T_cond[1:], [98.0, 95.0, 90.0])
     assert state.T_cond[2] - state.dT_subcool[2] == pytest.approx(85.0)
     assert state.T_evap[2] == pytest.approx(60.0)
+    assert machine.stage_of(design, 0) == 1
+    assert machine.proportional
     assert state.x_mvr_source_split == pytest.approx(0.4)
     assert state.dT_subcool[0] == pytest.approx(0.5 * 0.3 * 20.0)
 

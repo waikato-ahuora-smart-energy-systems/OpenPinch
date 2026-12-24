@@ -34,6 +34,18 @@ def _site():
     )
 
 
+def test_a_duty_factor_uses_up_the_source_above_each_upper_evaporator():
+    # 150 kW of source lies above the upper evaporator, at 55 degC, and the
+    # machine takes 60 kW: past 2.5 times its duty the lower one starts.
+    limits = DutyLimits(_site(), lambda x: _streams(500.0 * x[0], 300.0 * x[0]))
+
+    factors = limits.evaporator_starts(
+        np.array([0.2]), slice(0, 1), (55.0, 40.0), below=5.0
+    )
+
+    assert factors == pytest.approx([2.5], rel=1e-5)
+
+
 def test_a_duty_with_a_fixed_part_is_probed_twice():
     # The first 30 kW of its evaporator's heat goes to another level.
     limits = DutyLimits(_site(), lambda x: _streams(100.0 * x[0], 90.0 * x[0] - 30.0))

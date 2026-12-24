@@ -8,7 +8,7 @@ for it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -21,6 +21,8 @@ __all__ = ["DutyLimits", "HeatFlows"]
 _AIR_BAND_K = 10.0
 # A level's own heat counts as reaching it, in spite of rounding (K).
 _AT_LEVEL_K = 1e-7
+# A duty is set this share short of starting the next evaporator.
+_SHORT_OF_START = 1e-6
 
 
 @dataclass(frozen=True)
@@ -91,14 +93,12 @@ class DutyLimits:
     ) -> tuple[float, float] | None:
         """How many times its duty (``x[splits]``) a design can carry before
         the source runs out, and before the sink is full."""
-        base = np.asarray(x, dtype=float)[splits].copy()
+        x = np.asarray(x, dtype=float)
 
         def flows_at(factor: float):
-            y = np.array(x, dtype=float)
-            y[splits] = np.clip(base * factor, 0.0, 1.0)
-            return self.heat_flows(y)
+            return self._flows_at(x, splits, factor)
 
-        largest = 1.0 / max(base.max(), 1e-9)
+        largest = 1.0 / max(x[splits].max(), 1e-9)
         high = min(1.0, largest)
         at_high = flows_at(high)
         if at_high is None:
@@ -122,6 +122,39 @@ class DutyLimits:
         if at_high is None or at_low is None:
             return found
         return self._extrapolated(high, at_high, low, at_low)
+
+    def evaporator_starts(
+        self, x: np.ndarray, splits: slice, levels: Sequence[float], *, below: float
+    ) -> list[float]:
+        """The factors under ``below`` on a design's duty at which the source
+        above one of its evaporators, at ``levels``, is used up and the next
+        one starts."""
+        x = np.asarray(x, dtype=float)
+        probed = min(1.0, 1.0 / max(x[splits].max(), 1e-9))
+        flows = self._flows_at(x, splits, probed)
+        if flows is None or flows[0].total <= 0.0:
+            return []
+        per_factor = flows[0].total / probed
+        found = []
+        for level in levels[:-1]:
+            above = float(np.interp(level, self.source_T, self.source_heat))
+            factor = above / per_factor * (1.0 - _SHORT_OF_START)
+            if not 0.15 * below < factor < 1.1 * below:
+                continue
+            # Short of the start the heat is proportional to the duty.
+            factor *= 0.97
+            flows = self._flows_at(x, splits, factor)
+            if flows is None:
+                continue
+            factor *= above / max(flows[0].total, 1e-9) * (1.0 - _SHORT_OF_START)
+            if 0.15 * below < factor < below * (1.0 - 1e-5):
+                found.append(factor)
+        return found
+
+    def _flows_at(self, x: np.ndarray, splits: slice, factor: float):
+        y = np.array(x, dtype=float)
+        y[splits] = np.clip(y[splits] * factor, 0.0, 1.0)
+        return self.heat_flows(y)
 
     def _extrapolated(self, high, at_high, low, at_low) -> tuple[float, float]:
         factors = []

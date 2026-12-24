@@ -1,0 +1,143 @@
+"""The cost of a design at its own duty kink.
+
+A kink search moves a machine's levels and outlets. Each design it tries is
+costed at the duty where its source runs out or its sink is full, so the duty
+is never searched for.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+
+import numpy as np
+
+from .designs import Design, Machine
+from .duty import DutyLimits
+
+__all__ = ["FAILED", "CostedDesign", "KinkCosts"]
+
+# The cost of a design that cannot run.
+FAILED = 1e30
+# A duty is set this share short of its kink, on its cheap side.
+_SHORT_OF_KINK = 1e-6
+# No duty is taken this small a share of the design's own.
+_SMALLEST_FACTOR = 1e-4
+# The share of its reach an idle unit's duty kink is probed at.
+_IDLE_UNIT_PROBE = 0.1
+_ALL_IT_CAN_REACH = 1.0 - 1e-9
+
+type CostedDesign = tuple[float, Design]
+
+
+class KinkCosts:
+    """Costs designs at their duty kinks, each design once.
+
+    ``cost(x)`` is the cost of a design vector, ``FAILED`` or more where the
+    machine cannot run.
+    """
+
+    def __init__(
+        self,
+        machine: Machine,
+        limits: DutyLimits,
+        cost: Callable[[np.ndarray], float],
+    ) -> None:
+        self.machine = machine
+        self.limits = limits
+        self._cost = cost
+        self._known: dict[tuple, CostedDesign] = {}
+
+    def at(self, design: Design, *, every_kink: bool = False) -> CostedDesign:
+        """The cost of ``design`` and the design, its duty set at its kink:
+        the first one, or with ``every_kink`` the cheapest of its kinks, the
+        most it can carry and its own duty."""
+        key = design, every_kink
+        known = self._known.get(key)
+        if known is None:
+            known = self._known[key] = self._at_kink(design, every_kink)
+        return known
+
+    def _at_kink(self, design: Design, every_kink: bool) -> CostedDesign:
+        x = self._vector(design)
+        splits = self.machine.duty_splits
+        if x is None or x[splits].max() <= 0.0:
+            return FAILED, design
+        found = self.limits.factors(x, splits, proportional=self.machine.proportional)
+        if found is None:
+            return self._cost(x), design
+        kinks = [f for f in found if np.isfinite(f)] + [1.0 / x[splits].max()]
+        factors = {min(kinks) * (1.0 - _SHORT_OF_KINK)}
+        if every_kink:
+            factors |= {f * (1.0 - _SHORT_OF_KINK) for f in kinks} | {1.0}
+        if self.machine.evaporators_start_in_turn:
+            factors.update(
+                self.limits.evaporator_starts(
+                    x, splits, design.evaporators, below=min(factors)
+                )
+            )
+        best = FAILED, design
+        for factor in sorted(factors):
+            if factor <= _SMALLEST_FACTOR:
+                continue
+            y = x.copy()
+            y[splits] = np.clip(x[splits] * factor, 0.0, 1.0)
+            cost = self._cost(y)
+            if cost < best[0]:
+                best = cost, self.machine.scaled(design, factor)
+        return best
+
+    def fill(self, design: Design, unit: int) -> CostedDesign:
+        """The cost and the design with one unit's duty alone at its kink."""
+        key = design, unit, "fill"
+        known = self._known.get(key)
+        if known is None:
+            known = self._known[key] = self._filled(design, unit)
+        return known
+
+    def full(self, design: Design) -> CostedDesign:
+        """The cost and the design with every unit taking all the heat it can
+        reach."""
+        key = design, "full"
+        known = self._known.get(key)
+        if known is None:
+            known = self._known[key] = self._at_full_reach(design)
+        return known
+
+    def _at_full_reach(self, design: Design) -> CostedDesign:
+        x = self._vector(design)
+        if x is None:
+            return FAILED, design
+        reach = self.machine.reach(x)
+        units = []
+        for unit, placed in enumerate(design.units):
+            stage = self.machine.stage_of(design, unit)
+            x[self.machine.duty_splits.start + stage] = _ALL_IT_CAN_REACH
+            units.append(replace(placed, heat=float(reach[stage])))
+        return self._cost(x), replace(design, units=tuple(units))
+
+    def _filled(self, design: Design, unit: int) -> CostedDesign:
+        x = self._vector(design)
+        if x is None:
+            return FAILED, design
+        stage = self.machine.duty_splits.start + self.machine.stage_of(design, unit)
+        if x[stage] <= 0.0:
+            x[stage] = _IDLE_UNIT_PROBE
+        share = x[stage]
+        found = self.limits.factors(x, slice(stage, stage + 1), proportional=False)
+        if found is None:
+            return FAILED, design
+        kinks = [f for f in found if np.isfinite(f)] + [1.0 / share]
+        factor = min(kinks) * (1.0 - _SHORT_OF_KINK)
+        if factor <= _SMALLEST_FACTOR:
+            return FAILED, design
+        x[stage] = min(share * factor, 1.0)
+        units = list(design.units)
+        units[unit] = replace(units[unit], heat=units[unit].heat * factor)
+        return self._cost(x), replace(design, units=tuple(units))
+
+    def _vector(self, design: Design) -> np.ndarray | None:
+        try:
+            return self.machine.vector(design)
+        except ValueError:
+            return None
