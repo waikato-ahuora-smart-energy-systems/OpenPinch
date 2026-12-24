@@ -285,10 +285,19 @@ def _trim(T: np.ndarray, H: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def _window(
     T: np.ndarray, H: np.ndarray, low: float, high: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The part of a curve between heat flows ``low`` and ``high``, from zero."""
-    T_high = float(np.interp(high, H[::-1], T[::-1]))
-    T_low = float(np.interp(low, H[::-1], T[::-1]))
-    keep = (H > low) & (H < high)
+    """The part of a curve between heat flows ``low`` and ``high``, from zero.
+
+    At a temperature gap the curve has two temperatures at one heat flow. An
+    end that lands there takes the one inside the window: the colder at
+    ``high``, the hotter at ``low``. Points within ``tol`` of an end count as
+    at it, and an end only ever moves inwards.
+    """
+    T_up, H_up = T[::-1], H[::-1]
+    first = int(np.searchsorted(H_up, high - tol, side="left"))
+    last = int(np.searchsorted(H_up, low + tol, side="right")) - 1
+    T_high = min(float(np.interp(high, H_up, T_up)), float(T_up[first]))
+    T_low = max(float(np.interp(low, H_up, T_up)), float(T_up[last]))
+    keep = (H > low + tol) & (H < high - tol)
     return (
         np.concatenate([[T_high], T[keep], [T_low]]),
         np.concatenate([[high], H[keep], [low]]) - low,
