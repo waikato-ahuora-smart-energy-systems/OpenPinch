@@ -23,6 +23,8 @@ FAILED = 1e30
 _SHORT_OF_KINK = 1e-6
 # No duty is taken this small a share of the design's own.
 _SMALLEST_FACTOR = 1e-4
+# Duties whose shares differ by less than this differ by rounding alone.
+_SAME_SHARE = 1e-9
 # The share of its reach an idle unit's duty kink is probed at.
 _IDLE_UNIT_PROBE = 0.1
 _ALL_IT_CAN_REACH = 1.0 - 1e-9
@@ -36,7 +38,8 @@ class KinkCosts:
     ``cost(x)`` is the cost of a design vector, ``FAILED`` or more where the
     machine cannot run. ``every_kink`` tries more than the first kink of every
     design, for a fixed load or a refrigerator: the cheapest duty may then lie
-    past it.
+    past it. ``load`` is the cooling a refrigerator must serve (kW); the duty
+    that just serves it is a kink too.
     """
 
     def __init__(
@@ -46,10 +49,12 @@ class KinkCosts:
         cost: Callable[[np.ndarray], float],
         *,
         every_kink: bool = False,
+        load: float | None = None,
     ) -> None:
         self.machine = machine
         self.limits = limits
         self.every_kink = every_kink
+        self.load = load
         # The cheapest design vector costed so far, after its cost.
         self.cheapest: tuple[float, np.ndarray] | None = None
         self._cost_of = cost
@@ -87,10 +92,23 @@ class KinkCosts:
         found = self.limits.factors(x, splits, proportional=self.machine.proportional)
         if found is None:
             return self._cost(x), design
-        kinks = [f for f in found if np.isfinite(f)] + [1.0 / x[splits].max()]
+        source, sink = found
+        if source <= _SMALLEST_FACTOR:
+            # Nothing to draw on: it can only pay on bought heat, so its duty
+            # ends where the sink is full.
+            source = np.inf
+        kinks = [f for f in (source, sink) if np.isfinite(f)]
+        most = 1.0 / x[splits].max()
+        kinks.append(most)
         factors = {min(kinks) * (1.0 - _SHORT_OF_KINK)}
         if every_kink:
             factors |= {f * (1.0 - _SHORT_OF_KINK) for f in kinks} | {1.0}
+        if self.load is not None:
+            # Cooling left unserved is refused, so this kink is just passed.
+            serving = self.limits.serving(x, splits, self.load)
+            serving *= 1.0 + _SHORT_OF_KINK
+            if serving <= most:
+                factors.add(serving)
         if self.machine.evaporators_start_in_turn:
             factors.update(
                 self.limits.evaporator_starts(
@@ -98,11 +116,15 @@ class KinkCosts:
                 )
             )
         best = FAILED, design
+        last = None
         for factor in sorted(factors):
             if factor <= _SMALLEST_FACTOR:
                 continue
             y = x.copy()
             y[splits] = np.clip(x[splits] * factor, 0.0, 1.0)
+            if last is not None and np.abs(y - last).max() < _SAME_SHARE:
+                continue
+            last = y
             cost = self._cost(y)
             if cost < best[0]:
                 best = cost, self.machine.scaled(design, x, factor)

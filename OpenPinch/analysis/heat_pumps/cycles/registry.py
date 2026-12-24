@@ -39,12 +39,15 @@ class CycleFamilyHandlers:
     objective and whether the shared design is designed and operated
     (``None``: no multiperiod support);
     ``topology_identifier`` names the simulated topology, for CoolProp
-    preflight and the accepted target (``None`` for idealised cycles).
+    preflight and the accepted target (``None`` for idealised cycles);
+    ``kink_searched`` is for a family whose CoolProp targets are searched
+    from kink to kink, with no restarts, random numbers or optimiser choice.
     """
 
     placement: str
     multiperiod_setup: str | None = None
     topology_identifier: HPRTopologyIdentifier | None = None
+    kink_searched: bool = False
 
 
 def resolve_handler(path: str | None):
@@ -252,6 +255,7 @@ register_cycle(
                 ":optimise_cascade_heat_pump_placement",
                 multiperiod_setup=f"{_SETUP}:_cascade_vapour_compression_setup",
                 topology_identifier=HPRTopologyIdentifier.CASCADE_VAPOUR_COMPRESSION,
+                kink_searched=True,
             ),
             "parallel": CycleFamilyHandlers(
                 placement=f"{_TARGETING}.parallel_vapour_compression"
@@ -286,6 +290,7 @@ register_cycle(
                 ":optimise_vapour_compression_mvr_heat_pump_placement",
                 multiperiod_setup=f"{_SETUP}:_vapour_compression_mvr_setup",
                 topology_identifier=HPRTopologyIdentifier.VAPOUR_COMPRESSION_MVR,
+                kink_searched=True,
             )
         },
     )

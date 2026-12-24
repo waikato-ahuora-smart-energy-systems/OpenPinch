@@ -36,7 +36,8 @@ def test_a_shared_heat_pump_target_is_off_where_it_cannot_turn_down():
             "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
             # At 0.9 only the peak (a fifth of the year) can run the machine,
             # which then costs the year more than none (no heat pump).
-            "HPR_TURNDOWN_DUTY": 0.3,
+            # At 0.3 the turndown period can run it too.
+            "HPR_TURNDOWN_DUTY": 0.5,
             # The duty axis alone: the turndown period's own design lifts at
             # a ratio of 11, which at the default 0.25 would hold the peak's
             # own design (2.5) below the floor too.
@@ -46,10 +47,9 @@ def test_a_shared_heat_pump_target_is_off_where_it_cannot_turn_down():
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=0,
-        # Fewer and the base and peak periods find no operation within the
-        # cycle limits.
-        maximum_evaluations=10,
+        # At 10 the base and peak periods find no operation within the cycle
+        # limits.
+        maximum_evaluations=50,
     )
 
     outputs = target.hpr_details.period_outputs
@@ -80,6 +80,7 @@ def test_a_shared_heat_pump_no_period_can_run_is_no_target():
             load_fraction=0.25,
             condensers=1,
             evaporators=1,
-            maximum_restarts=0,
-            maximum_evaluations=4,
+            # At 10 the base and peak designs are poor enough for the turndown
+            # period to run the machine alone.
+            maximum_evaluations=50,
         )

@@ -115,7 +115,6 @@ def test_a_vapour_compression_target_evaluated_at_its_own_point_reproduces_it():
         refrigerants=["water"],
         condensers=1,
         evaporators=1,
-        maximum_restarts=0,
         maximum_evaluations=40,
     )
 
@@ -136,7 +135,7 @@ def test_a_vapour_compression_mvr_target_evaluated_at_its_own_point_reproduces_i
     target = problem.target.heat_pump_and_refrigeration(
         "mvr",
         levels={"condensers": 1, "evaporators": 1},
-        search={"restarts": 0, "evaluations": 40},
+        search={"evaluations": 40},
         cycle_options={"refrigerants": ["water"]},
     )
 
@@ -184,7 +183,6 @@ def test_a_point_keeps_its_cycles_compressor_model():
         refrigerants=["water"],
         condensers=1,
         evaporators=1,
-        maximum_restarts=0,
         maximum_evaluations=40,
         options={"HPR_COMPRESSOR_MODEL": "brendel"},
     )
@@ -421,7 +419,6 @@ def _two_condenser_vapour_compression():
         refrigerants=["water"],
         condensers=2,
         evaporators=1,
-        maximum_restarts=0,
         maximum_evaluations=40,
     )
 
@@ -646,7 +643,6 @@ def test_a_points_superheat_is_carried_and_applied():
         refrigerants=["water"],
         condensers=1,
         evaporators=1,
-        maximum_restarts=0,
         maximum_evaluations=40,
     )
     superheated = target.model_copy(

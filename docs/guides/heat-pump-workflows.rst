@@ -241,8 +241,6 @@ Simulated Models
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       maximum_restarts=1,
-       maximum_iterations=20,
        maximum_evaluations=50,
    )
    mvr_cascade = problem.target.mvr_heat_pump(
@@ -250,14 +248,15 @@ Simulated Models
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       maximum_restarts=1,
-       maximum_iterations=3,
        maximum_evaluations=50,
        options={"HPR_REFRIGERANTS": ["water"]},
    )
 
-The ``maximum_*`` arguments cap the optimizer budget so the example finishes
-quickly. Other refrigerants can raise ``HPRTargetingError`` on this case when no
+``maximum_evaluations`` caps the search so the example finishes quickly.
+These targets are searched from kink to kink of the process profiles, with no
+restarts: ``maximum_restarts``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER``
+raise ``ValueError`` on them (see
+:doc:`../fundamentals/heat-pump-and-refrigeration-methods`). Other refrigerants can raise ``HPRTargetingError`` on this case when no
 design beats the baseline; ammonia does on this case.
 
 Without them the default search budget applies. Wall times of the default
@@ -501,8 +500,6 @@ does not reduce the optimization to that period:
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       maximum_restarts=1,
-       maximum_iterations=20,
        maximum_evaluations=50,
        options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
    )

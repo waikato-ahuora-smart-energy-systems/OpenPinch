@@ -6,6 +6,7 @@ import pytest
 
 from OpenPinch.analysis.heat_pumps.kink_search.moves import CascadeMoves
 from OpenPinch.analysis.heat_pumps.kink_search.starts import CascadeStarts
+from OpenPinch.contracts.hpr import HPRSearchBudget
 
 from .helpers import _base_args
 from .kink_search_helpers import stand_in_costs
@@ -36,6 +37,26 @@ def test_two_units_start_on_kinks_or_one_shortest_lift_apart():
     assert [105.0, 85.0] not in levels  # within 8 K of the ladder
     assert [105.0, 50.0] in levels
     assert len(found) <= 6
+
+
+def test_a_small_budget_costs_a_third_of_it_on_starts_spread_over_the_kinks():
+    # Every kink in turn left a bounded search at the coldest ones: a
+    # refrigerator on chocolate_factory found no design in 800 evaluations.
+    args = _base_args(
+        n_cond=1, n_evap=1, search_budget=HPRSearchBudget(maximum_evaluations=30)
+    )
+    sink_levels = [56.0 + 2.0 * k for k in range(30)]
+    starts = _starts(
+        args,
+        lambda state: 1000.0 - state.T_cond[-1],
+        sink_levels=sink_levels,
+        source_levels=[45.0],
+    )
+
+    found = starts.one_unit()
+
+    assert starts.costs.evaluations == 10
+    assert found[0][1].units[0].level > 100.0
 
 
 def test_one_unit_starts_on_every_pair_of_kinks_cheapest_first():

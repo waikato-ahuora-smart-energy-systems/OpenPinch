@@ -103,6 +103,38 @@ def test_a_design_can_be_costed_at_the_duty_that_fills_its_sink_too():
     )
 
 
+def test_a_machine_with_no_source_is_costed_filling_its_sink():
+    # The machine would run on bought heat. That can still pay where displaced
+    # utility plant is credited: a water machine over a source below 0.01 degC
+    # did (Feng et al. case study 1). The sink takes 120 kW below 90 degC.
+    args = _base_args(n_cond=1, n_evap=1)
+    args.H_hot = 0.0 * args.H_hot
+    costs = _costs(args, source_share=1.5, cost=lambda duty: 1000.0 - duty)
+    design = Design(units=(Unit(110.0, 110.0, 30.0),), evaporators=(40.0,), ihx=(0.0,))
+
+    cost, costed = costs.at(design)
+
+    assert costed.units[0].heat == pytest.approx(120.0, rel=2e-6)
+    assert cost == pytest.approx(1000.0 - 120.0, rel=2e-6)
+
+
+def test_duties_that_are_the_same_but_for_rounding_are_costed_once(monkeypatch):
+    # The unit has all it can reach, which also fills the sink and, but for
+    # rounding, empties the source: the duty just short of that, and its own.
+    args = _base_args(n_cond=1, n_evap=1)
+    costs = stand_in_costs(
+        args, source_share=0.1, cost=lambda state: 1.0, every_kink=True
+    )
+    monkeypatch.setattr(
+        costs.limits, "factors", lambda *_args, **_kwargs: (1.0 + 1e-15, 1.0)
+    )
+    design = Design(units=(Unit(110.0, 110.0, 160.0),), evaporators=(40.0,), ihx=(0.0,))
+
+    costs.at(design)
+
+    assert costs.evaluations == 2
+
+
 def test_a_design_is_costed_at_the_duty_that_empties_its_source():
     # 160 kW of source lies above 40 degC.
     args = _base_args(n_cond=1, n_evap=1)

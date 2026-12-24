@@ -18,8 +18,6 @@ _SHORT = dict(
     load_fraction=0.25,
     condensers=1,
     evaporators=1,
-    maximum_restarts=1,
-    maximum_iterations=2,
     maximum_evaluations=20,
     options={
         "COSTING_HPR_CAPITAL_RECOVERY_ENABLED": False,
@@ -91,7 +89,6 @@ def test_an_mvr_target_takes_models_for_both_compressors():
         mvr_compressor_model=fan_map,
         **{
             **_SHORT,
-            "maximum_iterations": 3,
             "maximum_evaluations": 60,
             "options": {**_SHORT["options"], "HPR_REFRIGERANTS": ["Water"]},
         },
@@ -112,7 +109,9 @@ def test_a_compressor_function_drives_a_refrigeration_target():
         seen.append(conditions)
         return 0.62
 
-    target = PinchProblem("basic_pinch.json").target.vapour_compression_refrigeration(
+    # No refrigerator pays in basic_pinch.
+    problem = PinchProblem("chocolate_factory.json")
+    target = problem.target.vapour_compression_refrigeration(
         compressor_model=flat_map, refrigerants=["Ammonia"], **_SHORT
     )
 

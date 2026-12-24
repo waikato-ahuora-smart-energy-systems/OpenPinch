@@ -1698,7 +1698,7 @@ def test_a_vapour_compression_machines_free_solve_frees_its_tail(monkeypatch):
         cycle="vapour_compression",
         load={"fraction": 0.5},
         levels=ONE_LEVEL,
-        search=SMALL_SEARCH,
+        search={"evaluations": 10},
         cost_per_kw=200.0,
         options={"HPR_REFRIGERANTS": ["water"]},
     )
@@ -1775,7 +1775,7 @@ def test_a_free_solves_tails_reach_as_far_as_the_pass_goes(monkeypatch):
         cycle="vapour_compression",
         load={"fraction": 0.5},
         levels=ONE_LEVEL,
-        search=SMALL_SEARCH,
+        search={"evaluations": 10},
         cost_per_kw=200.0,
         options={"HPR_REFRIGERANTS": ["water"]},
     )
@@ -1831,7 +1831,7 @@ def test_a_free_solve_with_tails_that_fails_is_solved_again_without_them(
         cycle="vapour_compression",
         load={"fraction": 0.5},
         levels=ONE_LEVEL,
-        search=SMALL_SEARCH,
+        search={"evaluations": 10},
         cost_per_kw=200.0,
         options={"HPR_REFRIGERANTS": ["water"]},
     )

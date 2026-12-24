@@ -3,6 +3,19 @@
 from scripts import benchmark_hpr_search
 
 
+def test_a_vapour_compression_case_runs_once_without_a_seed_or_restarts():
+    # Its search has neither, and refuses them.
+    settings = benchmark_hpr_search.search_settings
+
+    assert settings("vapour_compression", seed=3, restarts=2) == ({}, {})
+    assert settings("carnot", seed=3, restarts=2) == (
+        {"HPR_SEARCH_SEED": 3},
+        {"maximum_restarts": 2},
+    )
+    assert list(benchmark_hpr_search.seeds("vapour_compression", 8)) == [0]
+    assert list(benchmark_hpr_search.seeds("carnot", 3)) == [0, 1, 2]
+
+
 def test_a_reference_with_other_options_does_not_set_the_best_design():
     # A reference run at another electricity price solves another problem;
     # taking its objective as the best would report the price as a shortfall

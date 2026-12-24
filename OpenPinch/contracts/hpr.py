@@ -360,7 +360,8 @@ class HprLevels(_RequestModel):
 
 class HprSearchLimits(_RequestModel):
     """Optimisation limits: multistart restarts (0 for the first start only),
-    iterations and evaluations."""
+    iterations and evaluations. A cascade vapour compression or MVR target
+    refuses ``restarts`` and does not read ``iterations``."""
 
     # 0 runs the first start only, as HPR_MAX_MULTISTART does.
     restarts: int | None = Field(default=None, strict=True, ge=0)
@@ -369,9 +370,9 @@ class HprSearchLimits(_RequestModel):
 
     @classmethod
     def screening(cls) -> "HprSearchLimits":
-        """A bounded search for screening: one restart, 20 iterations and
+        """A bounded search for screening, for every cycle: 20 iterations and
         50 evaluations."""
-        return cls(restarts=1, iterations=20, evaluations=50)
+        return cls(iterations=20, evaluations=50)
 
 
 _Efficiency = Field(default=None, gt=0.0, le=1.0)

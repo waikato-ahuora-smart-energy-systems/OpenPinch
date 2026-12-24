@@ -571,8 +571,9 @@ def test_notebook_10_uses_five_isolated_scalar_shared_designs() -> None:
     assert source.count('period_id="base"') == 6
     # The Carnot refrigeration screen runs through the gateway, its limits
     # as one HprSearchLimits.
-    assert source.count("maximum_restarts=1") == 5
-    assert source.count("maximum_iterations=20") == 4
+    # The vapour compression and MVR searches have no restarts or iterations.
+    assert source.count("maximum_restarts=1") == 1
+    assert source.count("maximum_iterations=20") == 1
     assert source.count("maximum_evaluations=50") == 4
     assert (
         source.count("HprSearchLimits(restarts=1, iterations=20, evaluations=50)") == 1
@@ -651,8 +652,7 @@ def test_notebook_11_required_mvr_paths_are_explicit_and_bounded() -> None:
 
     assert "mvr_stages=1" in source
     assert "mvr_fluids" not in source
-    assert "maximum_restarts=1" in source
-    assert "maximum_iterations=3" in source
+    assert "maximum_restarts" not in source
     assert "maximum_evaluations=50" in source
     assert "try:" not in source
     assert "except HPRTargetingError" not in source

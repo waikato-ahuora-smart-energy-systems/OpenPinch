@@ -10,6 +10,7 @@ from OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression import (
     _cascade_layout,
     _parse_cascade_hp_state_variables,
 )
+from OpenPinch.contracts.hpr import HPRSearchBudget
 
 from .helpers import _base_args
 from .kink_search_helpers import stand_in_streams
@@ -69,6 +70,21 @@ def test_the_machine_off_ranks_first_where_no_design_beats_it():
 
     assert _parse_cascade_hp_state_variables(best.point, args).Q_heat_base == 0.0
     assert best.objective == 500.0
+
+
+def test_a_small_budget_is_not_all_spent_on_the_machine_off():
+    # No levels run with the machine off, and there are more of them to try
+    # than evaluations.
+    args = _one_unit_args(search_budget=HPRSearchBudget(maximum_evaluations=5))
+
+    best = _candidates(
+        args,
+        lambda state: (
+            float("inf") if state.Q_heat_base == 0.0 else 500.0 - state.Q_heat_base
+        ),
+    )[0]
+
+    assert best.objective < 500.0
 
 
 def test_the_machine_off_is_the_only_candidate_where_nothing_can_run():

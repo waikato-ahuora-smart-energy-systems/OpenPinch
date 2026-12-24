@@ -10,6 +10,7 @@ import numpy as np
 from ....optimisation.models import OptimisationCandidate
 from ..common.bundles import HeatPumpTargetInputs, HPRParsedState, fixes_heating_load
 from ..common.layout import HPRoptVectorLayout
+from ..common.shared import refrigeration_load
 from ..optimisation_adapter import HPRObjective, collect_hpr_candidates
 from .costs import FAILED, KinkCosts
 from .descent import Descent
@@ -37,8 +38,10 @@ _ABOVE_COLDEST_K = 10.0
 # A refrigerator may also reject its heat at these levels, to air or cooling
 # water (degC).
 _REJECTION_LEVELS = (26.0, 31.0, 36.0)
-# The machine off is tried at the levels of up to this many designs.
+# The machine off is tried at the levels of up to this many designs, and for no
+# more than one in this many of the evaluations.
 _LEVELS_TRIED_OFF = 20
+_SHARE_TRIED_OFF = 5
 
 
 @dataclass(frozen=True)
@@ -107,10 +110,12 @@ class KinkSearch:
             limits,
             cost,
             every_kink=not serves_heat or fixes_heating_load(args),
+            load=None if serves_heat else refrigeration_load(args),
         )
         moves = kind.moves(machine, *_levels(machine))
         starts = kind.starts(moves, costs)
-        _cost_the_machine_off(cost, machine, starts.singles())
+        tries = min(_LEVELS_TRIED_OFF, max(starts.budget // _SHARE_TRIED_OFF, 1))
+        _cost_the_machine_off(cost, machine, starts.singles(), tries)
         ties = EvaporatorTies(machine, limits)
         descent = Descent(
             costs, ties, moves, kind.structures(moves, costs), width=kind.width
@@ -124,12 +129,12 @@ class KinkSearch:
 
 
 def _cost_the_machine_off(
-    cost: Callable, machine: Machine, designs: Sequence[Design]
+    cost: Callable, machine: Machine, designs: Sequence[Design], tries: int
 ) -> None:
     """Cost a machine with no duty, for a design to beat. Its levels must still
     give a cycle that solves: the shortest lifts are the likeliest to."""
     shortest = sorted(designs, key=lambda design: sum(machine.lifts(design)))
-    for design in shortest[:_LEVELS_TRIED_OFF]:
+    for design in shortest[:tries]:
         try:
             x = machine.vector(design)
         except ValueError:

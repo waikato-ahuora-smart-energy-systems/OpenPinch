@@ -34,6 +34,7 @@ a docstring.
   - [common](./common/README.md): shared preprocessing, costing, encoding and result assembly.
   - [cycles](./cycles/README.md): thermodynamic cycle models.
   - [direct_mvr](./direct_mvr/README.md): direct gas MVR models, thermodynamics and execution.
+  - [kink_search](./kink_search/README.md): the search of CoolProp cascade, VC+MVR and refrigeration targets, from kink to kink of the profiles; the other targets use `run_hpr_candidate_search`.
   - [performance_maps](./performance_maps/README.md): engine-neutral performance-map generation and TESPy/CoolProp targeting adapters.
   - [targeting](./targeting/README.md): per-topology placement optimisation.
 

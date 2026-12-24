@@ -9,9 +9,11 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from itertools import combinations
+from math import gcd
 
 import numpy as np
 
+from ....contracts.hpr import HPRSearchBudget
 from .costs import FAILED, CostedDesign, KinkCosts
 from .designs import Design, Unit
 from .moves import CascadeMoves
@@ -22,6 +24,11 @@ __all__ = ["LEAST_LIFT_K", "SAME_LEVELS_K", "CascadeStarts"]
 LEAST_LIFT_K = 5.0
 _ONE_UNIT_STARTS = 14
 _TWO_UNIT_STARTS = 6
+# The shares of a small evaluation budget spent once the one-unit starts, and
+# then the two-unit ones, are costed. Steps of the golden ratio spread them.
+_ONE_UNIT_BUDGET = 1.0 / 3.0
+_TWO_UNIT_BUDGET = 0.5
+_GOLDEN = 0.618
 # Pairs of units are tried on this many kinks of the sink, over this many of
 # the best evaporator sets, with these shares of the duty.
 _PAIRED_LEVELS = 9
@@ -50,18 +57,32 @@ class CascadeStarts:
         self.costs = costs
         self.machine = moves.machine
         self.largest_duty = float(np.max(self.machine.args.H_cold))
+        budget = getattr(self.machine.args, "search_budget", None) or HPRSearchBudget()
+        self.budget = budget.maximum_evaluations
 
     def one_unit(self) -> list[CostedDesign]:
         """The best machines with one condenser at work."""
-        tried = [self.costs.at(design) for design in self.singles()]
+        tried = self._costed(self.singles(), _ONE_UNIT_BUDGET)
         return _distinct(tried, _ONE_UNIT_STARTS, self.close)
 
     def two_units(self, one_unit: list[CostedDesign]) -> list[CostedDesign]:
         """The best machines with two condensers at work, over the
         evaporators of the ``one_unit`` starts."""
         pairs = self.pairs([design for _, design in one_unit])
-        tried = [self.costs.at(design) for design in pairs]
+        tried = self._costed(pairs, _TWO_UNIT_BUDGET)
         return _distinct(tried, _TWO_UNIT_STARTS, self._same_levels)
+
+    def _costed(self, designs: list[Design], share: float) -> list[CostedDesign]:
+        """``designs`` costed, spread over their list, until one runs and the
+        search has spent ``share`` of its budget."""
+        costed = {}
+        runs = False
+        for i in _spread_order(len(designs)):
+            if runs and self.costs.evaluations >= share * self.budget:
+                break
+            costed[i] = self.costs.at(designs[i])
+            runs = runs or costed[i][0] < FAILED
+        return [costed[i] for i in sorted(costed)]
 
     def singles(self) -> list[Design]:
         """One condenser over one set of evaporators, on every kink."""
@@ -166,6 +187,14 @@ class CascadeStarts:
             for d in (a, b)
         )
         return max(abs(p - q) for p, q in zip(first, second)) < SAME_LEVELS_K
+
+
+def _spread_order(count: int) -> list[int]:
+    """0 to ``count`` - 1, any first few of them spread over the whole."""
+    step = max(round(_GOLDEN * count), 1)
+    while gcd(step, count) > 1:
+        step += 1
+    return [i * step % count for i in range(count)]
 
 
 def _spread(levels: Sequence[float], count: int) -> list[float]:

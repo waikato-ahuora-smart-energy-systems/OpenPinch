@@ -45,20 +45,14 @@ from ..cycles.vapour_compression_mvr_cascade import (
     MVR_FLUID,
     VapourCompressionMvrCascade,
 )
-from ..optimisation_adapter import (
-    initialise_hpr_seed,
-    normalise_hpr_penalty_terms,
-    solve_hpr_placement,
-)
+from ..kink_search.search import KinkSearch
+from ..optimisation_adapter import normalise_hpr_penalty_terms, solve_hpr_placement
 from ..performance_maps.coolprop_preflight import (
     preflight_coolprop_fluid_names,
     preflight_coolprop_hpr_targeting,
     representative_hpr_point,
 )
 from ..performance_maps.target_records import build_coolprop_target_simulation_record
-from .cascade_carnot import (
-    optimise_cascade_carnot_heat_pump_placement,
-)
 
 __all__ = [
     "optimise_vapour_compression_mvr_heat_pump_placement",
@@ -83,45 +77,19 @@ def optimise_vapour_compression_mvr_heat_pump_placement(
     n_vc = _num_vc_stages(args)
     use_mvr_cascade_fluids(args)
     preflight_coolprop_fluid_names(args, HPRTopologyIdentifier.VAPOUR_COMPRESSION_MVR)
-    init_res = initialise_hpr_seed(optimise_cascade_carnot_heat_pump_placement, args)
     args.refrigerant_ls = validate_vapour_hp_refrigerant_ls(n_vc, args)
-    x0_ls, bnds = _get_vc_mvr_opt_setup(init_res, args)
+    _, bnds = _get_vc_mvr_opt_setup(None, args)
     preflight_coolprop_hpr_targeting(
         args=args,
-        state=_parse_vc_mvr_state_variables(
-            representative_hpr_point(x0_ls, bnds), args
-        ),
+        state=_parse_vc_mvr_state_variables(representative_hpr_point(None, bnds), args),
         topology_id=HPRTopologyIdentifier.VAPOUR_COMPRESSION_MVR,
     )
     return solve_hpr_placement(
         f_obj=_compute_vc_mvr_system_obj,
-        x0_ls=_with_the_mvr_off_start(x0_ls, args),
+        x0_ls=None,
         bnds=bnds,
         args=args,
-        # As for a vapour compression cascade: a Nelder-Mead descent from
-        # the best point settles the working stages' sizing (review
-        # finding 18).
-        final_polish=True,
-    )
-
-
-def _with_the_mvr_off_start(
-    x0: np.ndarray | None, args: HeatPumpTargetInputs
-) -> np.ndarray | None:
-    """The warm start, then the warm start with no vapour sent to the MVR
-    stages: the vapour compression stages alone at the Carnot seed's levels.
-
-    The paying basic_pinch design leaves the MVR stage almost idle, which a
-    one-run search from the first start did not reach (review finding 1).
-    """
-    if x0 is None:
-        return x0
-    layout = _vc_mvr_layout(args)
-    parts = layout.unpack(x0)
-    misc = np.array(parts["x_misc"], dtype=float)
-    misc[0] = 0.0
-    return np.vstack(
-        [np.asarray(x0, dtype=float), layout.pack(**{**parts, "x_misc": misc})]
+        candidate_search=VC_MVR_KINK_SEARCH,
     )
 
 
@@ -372,6 +340,15 @@ def _vc_mvr_streams(x: np.ndarray, args: HeatPumpTargetInputs):
         )
     except ValueError:
         return None
+
+
+# The only search of a VC+MVR machine's design.
+VC_MVR_KINK_SEARCH = KinkSearch(
+    layout_of=_vc_mvr_layout,
+    parse=_parse_vc_mvr_state_variables,
+    streams_of=_vc_mvr_streams,
+    feeds_mvr=True,
+)
 
 
 def _compute_vc_mvr_system_obj(

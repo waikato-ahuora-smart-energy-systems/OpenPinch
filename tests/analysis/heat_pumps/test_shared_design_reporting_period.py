@@ -49,10 +49,11 @@ def test_each_period_designs_from_its_own_starts_first(monkeypatch):
     # Each period's own design search took the joined starts, largest heat
     # pump duty first, so on a tight budget a smaller period could spend it
     # on other periods' starts before reaching its own (raised by the review
-    # of #592).
+    # of #592). A vapour compression cascade's search takes no starts, so this
+    # is a Carnot target.
     import numpy as np
 
-    from OpenPinch.analysis.heat_pumps._multiperiod import design_and_operate
+    from OpenPinch.analysis.heat_pumps._multiperiod import setup as period_setup
     from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
         normalise_initial_points,
     )
@@ -67,7 +68,7 @@ def test_each_period_designs_from_its_own_starts_first(monkeypatch):
         return result
 
     firsts = {}
-    search = design_and_operate.run_hpr_candidate_search
+    search = period_setup.run_hpr_candidate_search
 
     def record_search(**kwargs):
         period = periods[id(kwargs["args"])]
@@ -77,18 +78,17 @@ def test_each_period_designs_from_its_own_starts_first(monkeypatch):
     monkeypatch.setattr(
         execution, "get_multiperiod_hpr_optimisation_setup", record_setup
     )
-    monkeypatch.setattr(design_and_operate, "run_hpr_candidate_search", record_search)
+    monkeypatch.setattr(period_setup, "run_hpr_candidate_search", record_search)
     problem = PinchProblem("crude_preheat_train_multiperiod.json", project_name="x")
 
-    problem.target.vapour_compression_heat_pump(
+    problem.target.carnot_heat_pump(
         period_id="base",
         options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
-        refrigerants=["water"],
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
         maximum_restarts=0,
-        maximum_evaluations=1,
+        maximum_evaluations=100,
     )
 
     assert firsts.keys() == own.keys()
@@ -125,8 +125,7 @@ def test_a_shared_design_preflights_each_period_once(monkeypatch):
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=0,
-        maximum_evaluations=1,
+        maximum_evaluations=20,
     )
 
     assert calls == {"names": 3, "states": 3}

@@ -60,9 +60,11 @@ Pyomo, or HiGHS dependency at this boundary.
 Public Targeting Reliability Contract
 -------------------------------------
 
-The scalar Carnot, vapour-compression, and VC+MVR target methods accept bounded
-search controls through ``maximum_restarts``, ``maximum_iterations``, and
-``maximum_evaluations``. Vapour-compression methods additionally accept
+The scalar Carnot, vapour-compression, and VC+MVR target methods accept a
+bounded search through ``maximum_evaluations``. ``maximum_restarts`` and
+``maximum_iterations`` bound the Carnot, parallel vapour compression and TESPy
+searches; a CoolProp cascade or VC+MVR target has no restarts and refuses
+``maximum_restarts``. Vapour-compression methods additionally accept
 explicit backend and refrigerant selections. The Carnot, vapour-compression, and
 ``mvr_heat_pump`` methods accept explicit condenser and evaporator selections;
 ``mvr_heat_pump`` accepts the fluids of its vapour compression stages

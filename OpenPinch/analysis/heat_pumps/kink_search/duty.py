@@ -23,6 +23,9 @@ _AIR_BAND_K = 10.0
 _AT_LEVEL_K = 1e-7
 # A duty is set this share short of starting the next evaporator.
 _SHORT_OF_START = 1e-6
+# The duty that serves a load is solved to this share of it, in so many steps.
+_SERVED = 1e-7
+_SERVING_STEPS = 12
 
 
 @dataclass(frozen=True)
@@ -122,6 +125,22 @@ class DutyLimits:
         if at_high is None or at_low is None:
             return found
         return self._extrapolated(high, at_high, low, at_low)
+
+    def serving(self, x: np.ndarray, splits: slice, load: float) -> float:
+        """How many times its duty a design takes ``load`` from the source."""
+        x = np.asarray(x, dtype=float)
+        factor = min(1.0, 1.0 / max(x[splits].max(), 1e-9))
+        # An evaporator's share is of what the ones above leave, so the heat
+        # taken is not quite proportional to the duty.
+        for _ in range(_SERVING_STEPS):
+            flows = self._flows_at(x, splits, factor)
+            if flows is None or flows[0].total <= 0.0:
+                return np.inf
+            step = load / flows[0].total
+            factor *= step
+            if abs(step - 1.0) < _SERVED:
+                break
+        return factor
 
     def evaporator_starts(
         self, x: np.ndarray, splits: slice, levels: Sequence[float], *, below: float

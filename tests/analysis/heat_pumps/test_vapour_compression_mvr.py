@@ -1208,33 +1208,14 @@ def test_vc_mvr_cascade_negative_total_work_returns_penalty(monkeypatch):
     assert work == pytest.approx(15.0)
 
 
-def test_vc_mvr_optimise_prepares_seeded_setup(monkeypatch):
-    args = _base_args(
-        n_cond=2,
-        n_evap=1,
-        n_mvr=2,
-        initialise_simulated_cycle=True,
-        refrigerant_ls=["R134A"],
-    )
-    init_res = SimpleNamespace(
-        T_cond=np.array([120.0]),
-        Q_cond=np.array([100.0]),
-        T_evap=np.array([50.0]),
-        Q_amb_hot=1.0,
-        Q_amb_cold=2.0,
-    )
+def test_vc_mvr_optimise_prepares_its_setup(monkeypatch):
+    args = _base_args(n_cond=2, n_evap=1, n_mvr=2, refrigerant_ls=["R134A"])
     marker = SimpleNamespace(success=True)
     captured = {}
     monkeypatch.setattr(
         hp_vc_mvr,
         "preflight_coolprop_hpr_targeting",
         lambda **_kwargs: None,
-    )
-
-    monkeypatch.setattr(
-        hp_vc_mvr,
-        "optimise_cascade_carnot_heat_pump_placement",
-        lambda _args: init_res,
     )
     monkeypatch.setattr(
         hp_vc_mvr,
@@ -1252,19 +1233,19 @@ def test_vc_mvr_optimise_prepares_seeded_setup(monkeypatch):
 
     assert result is marker
     assert captured["f_obj"] is hp_vc_mvr._compute_vc_mvr_system_obj
-    assert captured["x0_ls"] is not None
-    # Two warm starts since review row R1.1 (the second with the MVR stage
-    # off), so each row has a bound per variable.
-    assert len(captured["bnds"]) == captured["x0_ls"].shape[1]
+    assert len(captured["bnds"]) == hp_vc_mvr._vc_mvr_layout(args).size
     assert args.refrigerant_ls == ["R134A", "R134A"]
 
 
-def test_a_vc_mvr_target_polishes_its_best_point(monkeypatch):
-    # As a vapour compression cascade does: without the Nelder-Mead descent
-    # the default 1x1 water VC+MVR target on basic_pinch found no design
-    # that pays, and with it 195,101 against 207,500 $/y (review finding 18).
+def test_a_vc_mvr_target_is_searched_from_kink_to_kink(monkeypatch):
     seen = []
-    monkeypatch.setattr(hp_vc_mvr, "initialise_hpr_seed", lambda *_a: None)
+
+    def no_seed(*_args):
+        raise AssertionError("The kink search takes no Carnot seed.")
+
+    monkeypatch.setattr(
+        hp_vc_mvr, "optimise_cascade_carnot_heat_pump_placement", no_seed, raising=False
+    )
     monkeypatch.setattr(hp_vc_mvr, "preflight_coolprop_fluid_names", lambda *_a: None)
     monkeypatch.setattr(
         hp_vc_mvr, "preflight_coolprop_hpr_targeting", lambda **_k: None
@@ -1272,46 +1253,14 @@ def test_a_vc_mvr_target_polishes_its_best_point(monkeypatch):
     monkeypatch.setattr(
         hp_vc_mvr,
         "solve_hpr_placement",
-        lambda **kwargs: seen.append(kwargs.get("final_polish")),
+        lambda **kwargs: seen.append(kwargs["candidate_search"]),
     )
 
     hp_vc_mvr.optimise_vapour_compression_mvr_heat_pump_placement(
         _base_args(n_cond=1, n_evap=1, n_mvr=1, refrigerant_ls=["water"])
     )
 
-    assert seen == [True]
-
-
-def test_a_vc_mvr_target_also_starts_with_its_mvr_stage_off(monkeypatch):
-    # The paying basic_pinch design runs the vapour compression stage at the
-    # Carnot seed's levels and leaves the MVR stage almost idle; from the
-    # one warm start, half the vapour to MVR, the heat pump guide's 50
-    # evaluation call found no paying design (review finding 1). A second
-    # start sends it none.
-    seen = {}
-    init_res = SimpleNamespace(
-        T_cond=np.array([120.0]),
-        Q_cond=np.array([100.0]),
-        T_evap=np.array([50.0]),
-        Q_evap=np.array([80.0]),
-        Q_amb_hot=0.0,
-        Q_amb_cold=0.0,
-    )
-    monkeypatch.setattr(hp_vc_mvr, "initialise_hpr_seed", lambda *_a: init_res)
-    monkeypatch.setattr(hp_vc_mvr, "preflight_coolprop_fluid_names", lambda *_a: None)
-    monkeypatch.setattr(
-        hp_vc_mvr, "preflight_coolprop_hpr_targeting", lambda **_k: None
-    )
-    monkeypatch.setattr(
-        hp_vc_mvr, "solve_hpr_placement", lambda **kwargs: seen.update(kwargs)
-    )
-    args = _base_args(n_cond=1, n_evap=1, n_mvr=1, refrigerant_ls=["water"])
-
-    hp_vc_mvr.optimise_vapour_compression_mvr_heat_pump_placement(args)
-
-    layout = hp_vc_mvr._vc_mvr_layout(args)
-    starts = np.atleast_2d(seen["x0_ls"])
-    assert [layout.unpack(start)["x_misc"][0] for start in starts] == [0.5, 0.0]
+    assert seen == [hp_vc_mvr.VC_MVR_KINK_SEARCH]
 
 
 def test_vc_mvr_solve_takes_no_mvr_fluid_as_the_mvr_stages_run_on_water():
@@ -1335,20 +1284,8 @@ def test_vc_mvr_vc_stages_take_mvr_fluids_else_the_refrigerant_list(
         refrigerant_ls=["R134A"],
         mvr_fluid_ls=mvr_fluid_ls,
     )
-    init_res = SimpleNamespace(
-        T_cond=np.array([120.0]),
-        Q_cond=np.array([100.0]),
-        T_evap=np.array([50.0]),
-        Q_amb_hot=1.0,
-        Q_amb_cold=2.0,
-    )
     monkeypatch.setattr(
         hp_vc_mvr, "preflight_coolprop_hpr_targeting", lambda **_kwargs: None
-    )
-    monkeypatch.setattr(
-        hp_vc_mvr,
-        "optimise_cascade_carnot_heat_pump_placement",
-        lambda _args: init_res,
     )
     monkeypatch.setattr(hp_vc_mvr, "solve_hpr_placement", lambda **_kwargs: None)
 

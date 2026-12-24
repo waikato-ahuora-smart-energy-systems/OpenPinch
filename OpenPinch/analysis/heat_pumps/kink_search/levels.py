@@ -61,7 +61,7 @@ def profile_levels(
         if hot - cold > _LONG_SLOPE_K and share > _SLOPE_SHARE:
             inside = (0.5,) if share < _LARGE_SLOPE_SHARE else (0.33, 0.67)
             levels += [cold + (hot - cold) * z for z in inside]
-    return sorted({round(t, 3) for t in levels})
+    return sorted(set(levels))
 
 
 def machine_limit_levels(args: HeatPumpTargetInputs) -> list[float]:
@@ -119,4 +119,4 @@ def _main_corners(T: np.ndarray, H: np.ndarray, count: int) -> list[float]:
         if off[furthest] <= 1e-4 * max(float(np.ptp(H)), 1e-9):
             break
         kept.add(furthest)
-    return sorted({round(float(T[k]), 3) for k in kept})
+    return sorted({float(T[k]) for k in kept})

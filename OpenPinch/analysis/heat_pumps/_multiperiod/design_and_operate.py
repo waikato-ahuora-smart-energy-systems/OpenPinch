@@ -32,11 +32,11 @@ from ..common.shared import no_heat_pump_operating_cost
 from ..optimisation_adapter import (
     aggregate_hpr_period_results,
     evaluate_hpr_candidate,
-    run_hpr_candidate_search,
     search_exhausted,
 )
 from .aggregation import _as_idle_period, _with_installed_capital, selected_period_case
 from .operation import _PER_KW_OBJECTIVES, operate_installed_machine
+from .setup import period_design_search
 from .size_search import search_sizes, trial_args
 
 __all__ = ["design_and_operate"]
@@ -428,7 +428,7 @@ def _solve_alone(
 ) -> tuple[np.ndarray, HPRBackendResult]:
     """One period's own best design and its point; the result says whether
     its search stopped at the evaluation budget."""
-    candidates = run_hpr_candidate_search(
+    candidates = period_design_search(args.hpr_type)(
         objective=f_obj, initial_points=x0_ls, bounds=bnds, args=args
     )
     best = min(candidates, key=lambda candidate: candidate.objective)

@@ -48,6 +48,7 @@ from OpenPinch.contracts.hpr import (
 )
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+from OpenPinch.optimisation.models import OptimisationCandidate
 
 _SCALES = {"base": 1.0, "peak": 1.6}
 
@@ -144,6 +145,31 @@ def test_a_designed_and_operated_machine_is_never_dearer_than_periods_alone():
     weighted = result.weighted_output
     bound = _periods_alone_total(args, x0, bounds)
     assert float(weighted.hpr_total_annualized_cost.value) <= bound * (1.0 + 1e-6)
+
+
+@pytest.mark.parametrize(
+    ("hpr_type", "module", "name"),
+    [
+        ("CascadeVapourComp", hp_cascade, "CASCADE_KINK_SEARCH"),
+        ("VapourCompMVR", hp_vc_mvr, "VC_MVR_KINK_SEARCH"),
+    ],
+)
+def test_a_periods_own_design_is_searched_from_kink_to_kink(
+    monkeypatch, hpr_type, module, name
+):
+    args = _period(1.0, evaluations=1)
+    args.hpr_type = HeatPumpAndRefrigerationCycle[hpr_type].value
+    result = HPRBackendResult.failure(reason="stubbed")
+
+    def kink_search(**kwargs):
+        assert kwargs["args"] is args
+        return (OptimisationCandidate(objective=1.0, point=(0.25,)),)
+
+    monkeypatch.setattr(module, name, kink_search)
+
+    point, _ = dao._solve_alone(lambda *_a, **_k: result, None, [(0.0, 1.0)], args)
+
+    assert point.tolist() == [0.25]
 
 
 def test_each_period_runs_the_installed_machine(monkeypatch):

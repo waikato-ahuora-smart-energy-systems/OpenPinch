@@ -3,6 +3,8 @@ condenser but the top one takes a share of the sink."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -46,7 +48,7 @@ _DESIGN = Design(
 )
 
 
-def _costs(moves: RefrigeratorMoves, cost) -> KinkCosts:
+def _costs(moves: RefrigeratorMoves, cost, load: float | None = None) -> KinkCosts:
     """A machine that cools 90 % of what it rejects, costed by ``cost``."""
     args = moves.machine.args
 
@@ -67,7 +69,23 @@ def _costs(moves: RefrigeratorMoves, cost) -> KinkCosts:
         DutyLimits(args, streams_of),
         lambda x: cost(state_of(x)),
         every_kink=True,
+        load=load,
     )
+
+
+def test_a_refrigerator_is_costed_at_the_duty_that_just_serves_its_load():
+    # 152 kW lie above 45 degC, of which air takes all but a 120 kW load. A
+    # duty the least short of it leaves cooling unserved, which is refused.
+    # chocolate_factory's refrigerator took 0.03 % too much.
+    def cost(state):
+        duty = 100.0 * float(np.sum(state.x_cool_split))
+        return duty if duty >= 120.0 else 1e6
+
+    design = replace(_DESIGN, cool_splits=(0.7, 0.7))
+
+    cheapest, _ = _costs(_moves(), cost, load=120.0).at(design)
+
+    assert cheapest == pytest.approx(120.0, rel=1e-5)
 
 
 def test_a_refrigerator_is_refined_in_levels_subcooling_and_shares():

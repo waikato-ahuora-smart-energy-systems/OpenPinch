@@ -42,9 +42,7 @@ def _heat_pump(problem):
             load_fraction=0.5,
             condensers=1,
             evaporators=1,
-            maximum_restarts=0,
-            maximum_iterations=1,
-            maximum_evaluations=1,
+            maximum_evaluations=10,
         )
 
 
