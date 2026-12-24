@@ -175,7 +175,8 @@ class KinkCosts:
         x = self._vector(design)
         if x is None:
             return FAILED, design
-        stage = self.machine.duty_splits.start + self.machine.stage_of(design, unit)
+        number = self.machine.stage_of(design, unit)
+        stage = self.machine.duty_splits.start + number
         if x[stage] <= 0.0:
             x[stage] = _IDLE_UNIT_PROBE
         share = x[stage]
@@ -188,7 +189,8 @@ class KinkCosts:
             return FAILED, design
         x[stage] = min(share * factor, 1.0)
         units = list(design.units)
-        units[unit] = replace(units[unit], heat=units[unit].heat * factor)
+        heat = float(x[stage] * self.machine.reach(x)[number])
+        units[unit] = replace(units[unit], heat=heat)
         return self._cost(x), replace(design, units=tuple(units))
 
     def _cost(self, x: np.ndarray) -> float:

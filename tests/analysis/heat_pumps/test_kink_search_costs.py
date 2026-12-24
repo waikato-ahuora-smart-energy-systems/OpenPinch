@@ -61,6 +61,30 @@ def test_a_design_is_costed_with_its_suction_gas_heated():
     assert set(seen) == {0.25}
 
 
+def test_a_unit_asked_for_more_than_it_can_reach_keeps_the_heat_it_was_costed_at():
+    # It can reach 160 kW, and the source allows 40 kW.
+    args = _base_args(n_cond=1, n_evap=1)
+    costs = _costs(args, source_share=4.0, cost=lambda duty: 1000.0 - duty)
+    design = Design(units=(Unit(110.0, 110.0, 320.0),), evaporators=(40.0,), ihx=(0.0,))
+
+    cost, costed = costs.at(design)
+
+    assert cost == pytest.approx(1000.0 - 40.0, rel=2e-6)
+    assert costed.units[0].heat == pytest.approx(40.0, rel=2e-6)
+
+
+def test_an_idle_unit_that_is_filled_keeps_the_heat_it_was_costed_at():
+    # It can reach 160 kW, and the source allows 40 kW.
+    args = _base_args(n_cond=1, n_evap=1)
+    costs = _costs(args, source_share=4.0, cost=lambda duty: 1000.0 - duty)
+    design = Design(units=(Unit(110.0, 110.0, 0.0),), evaporators=(40.0,), ihx=(0.0,))
+
+    cost, filled = costs.fill(design, 0)
+
+    assert cost == pytest.approx(1000.0 - 40.0, rel=2e-6)
+    assert filled.units[0].heat == pytest.approx(40.0, rel=2e-6)
+
+
 def test_every_unit_can_take_all_the_heat_it_can_reach():
     # The sink takes 60 kW up to 60 degC and 100 kW from there to 110 degC.
     args = _base_args(n_cond=3, n_evap=1)

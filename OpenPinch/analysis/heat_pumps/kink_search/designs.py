@@ -178,11 +178,17 @@ class Machine:
     def scaled(self, design: Design, x: np.ndarray, factor: float) -> Design:
         """``design``, whose vector is ``x``, at ``factor`` times its duty,
         each unit up to all it can reach."""
+        reach = self.reach(x)
         units = []
         for number, unit in enumerate(design.units):
-            share = x[self.duty_splits.start + self.stage_of(design, number)]
-            carried = factor if share * factor <= 1.0 else 1.0 / share
-            units.append(replace(unit, heat=unit.heat * carried))
+            stage = self.stage_of(design, number)
+            share = x[self.duty_splits.start + stage] * factor
+            # A unit with all it can reach keeps a larger duty asked of it, for
+            # a level where it can reach more.
+            heat = share * reach[stage] if 0.0 < share < 1.0 else unit.heat
+            if share >= 1.0:
+                heat = max(heat, reach[stage])
+            units.append(replace(unit, heat=float(heat)))
         return replace(design, units=tuple(units))
 
     def _at_levels(self, condensers, evaporators) -> np.ndarray:
