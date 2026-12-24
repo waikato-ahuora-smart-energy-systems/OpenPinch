@@ -63,7 +63,6 @@ class HPRProfile:
             "load_fraction": self.load_fraction,
             "condensers": self.condensers,
             "evaporators": self.evaporators,
-            "maximum_restarts": self.maximum_restarts,
             "maximum_iterations": (
                 self.maximum_iterations
                 if maximum_iterations is None
@@ -80,6 +79,9 @@ class HPRProfile:
             if sentinel and self.profile_id in HPR_SENTINELS_WITH_AMMONIA
             else self.refrigerants
         )
+        if self.is_cascade_cycle is False:
+            # The others are searched from kink to kink, with no restarts.
+            kwargs["maximum_restarts"] = self.maximum_restarts
         utility_key = (
             "is_utility_refrigeration"
             if self.service_name == "vapour_compression_refrigeration"

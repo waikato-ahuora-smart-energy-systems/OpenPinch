@@ -14,6 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from OpenPinch.domain import stream_linearisation
 from OpenPinch.domain.stream_linearisation import get_piecewise_data_points
 
 
@@ -30,6 +31,23 @@ def test_a_linearised_profile_stays_within_its_tolerance_in_kelvin(duty):
 
     error = np.abs(np.interp(curve[:, 0], kept[:, 0], kept[:, 1]) - curve[:, 1])
     assert error.max() <= 0.1 + 1e-9
+
+
+def test_a_curve_linearised_before_is_not_simplified_again(monkeypatch):
+    # A heat pump search meets each condenser curve at several duties.
+    curve = _cubic(777.0, 81)
+    first = get_piecewise_data_points(curve, is_hot_stream=False, dt_diff_max=0.1)
+    expected = first.copy()
+    # A caller may change what it was given.
+    first[:] = 0.0
+
+    def _again(*args, **kwargs):
+        raise AssertionError("simplified again")
+
+    monkeypatch.setattr(stream_linearisation, "_rdp", _again)
+    kept = get_piecewise_data_points(curve, is_hot_stream=False, dt_diff_max=0.1)
+
+    assert np.array_equal(kept, expected)
 
 
 def _boiling(duty: float, points: int) -> np.ndarray:

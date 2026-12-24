@@ -10,7 +10,10 @@ import pytest
 from OpenPinch.analysis.heat_pumps.common.preprocessing import (
     construct_HPRTargetInputs,
 )
-from OpenPinch.analysis.heat_pumps.common.shared import refrigeration_allowance
+from OpenPinch.analysis.heat_pumps.common.shared import (
+    refrigeration_allowance,
+    refrigeration_load,
+)
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.stream import Stream
 from OpenPinch.domain.stream_collection import StreamCollection
@@ -84,6 +87,15 @@ def test_allowance_is_exact_when_the_split_falls_off_the_temperature_grid():
     )
 
     assert refrigeration_allowance(args) == pytest.approx(300.0 - Q_target, rel=1e-12)
+
+
+def test_the_load_to_serve_is_the_target_or_the_need_where_that_is_less():
+    # Air and cooling water take the 40 kW released down to 25 degC, so 50 kW
+    # is left. A 90 kW target asks for more than is needed.
+    cooling = _cooling(("Warm", 80.0, 40.0, 40.0), ("Cold", 12.0, 2.0, 50.0))
+
+    assert refrigeration_load(_args(cooling, 90.0)) == pytest.approx(50.0)
+    assert refrigeration_load(_args(cooling, 30.0)) == pytest.approx(30.0)
 
 
 def test_heat_pumping_has_no_refrigeration_allowance():

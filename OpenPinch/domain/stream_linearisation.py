@@ -1,5 +1,6 @@
 """Generate piecewise-linear approximations for non-linear thermodynamic streams."""
 
+from functools import lru_cache
 from typing import Any, List
 
 import numpy as np
@@ -296,6 +297,27 @@ def get_piecewise_data_points(
     :returns: Numpy array of new curve points
     """
     curve = np.array(curve)
+    return _linearised(
+        curve.tobytes(), curve.dtype.str, curve.shape, is_hot_stream, dt_diff_max
+    ).copy()
+
+
+################################################################################
+# Helper functions
+################################################################################
+
+
+@lru_cache(maxsize=4096)
+def _linearised(
+    points: bytes,
+    dtype: str,
+    shape: tuple[int, ...],
+    is_hot_stream: bool,
+    dt_diff_max: float,
+) -> np.ndarray:
+    """A curve's breakpoints, remembered: a heat pump search meets each
+    condenser curve at several duties."""
+    curve = np.frombuffer(points, dtype=dtype).reshape(shape)
     try:
         return _get_piecewise_breakpoints(
             curve=curve, epsilon=dt_diff_max, is_hot_stream=is_hot_stream
@@ -308,11 +330,6 @@ def get_piecewise_data_points(
             )
         except (FloatingPointError, RuntimeError, ValueError) as exc:
             raise ValueError("Piecewise linearisation failed.") from exc
-
-
-################################################################################
-# Helper functions
-################################################################################
 
 
 def _rdp(curve: np.array, epsilon: float) -> np.array:

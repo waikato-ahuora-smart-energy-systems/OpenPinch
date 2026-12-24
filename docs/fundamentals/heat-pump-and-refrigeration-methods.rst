@@ -230,15 +230,28 @@ retrofit keeps its plant).
 Bounded Search and Failure Evidence
 -----------------------------------
 
-HPR targeting accepts explicit ``maximum_restarts``, ``maximum_iterations``,
-and ``maximum_evaluations`` limits. These are work bounds, not promises that an
+HPR targeting accepts an explicit ``maximum_evaluations`` limit; Carnot,
+parallel vapour compression and TESPy targets also take ``maximum_restarts``
+and ``maximum_iterations``. These are work bounds, not promises that an
 arbitrary topology will converge. Start with a one-condenser,
 one-evaporator configuration and one MVR stage where applicable, prove that the
 required service succeeds, and only then increase topology complexity or search
 allowances.
 
-The first restart starts from the warm start; the others start from Latin
-hypercube points across the search bounds, so they explore different designs.
+A cascade vapour compression target (heat pump or refrigerator) and a vapour
+compression with MVR target are searched from kink to kink. The best designs
+sit where a level touches a corner of a process profile or a limit of the
+machine, so the search starts there, works each unit's duty out from the
+profile, moves levels from corner to corner while that pays, and refines the
+best few designs between corners. It has no restarts and no random numbers:
+the same case always gives the same design. ``maximum_restarts``
+(``HPR_MAX_MULTISTART``), ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given to
+such a target raise ``ValueError``, and ``maximum_iterations`` has no effect on
+it.
+
+The other targets (Carnot, parallel vapour compression, TESPy) use restarts.
+The first starts from the warm start; the others start from Latin hypercube
+points across the search bounds, so they explore different designs.
 ``HPR_SEARCH_SEED`` shifts the restart seeds and those points, for independent
 repetitions of a target.
 

@@ -13,12 +13,13 @@ from ..common.bundles import HPRPeriodCase
 from ..common.encoding import decode_available_fractions, encode_available_fractions
 from ..common.shared import validate_vapour_hp_refrigerant_ls
 from ..cycles.registry import family_handlers, resolve_handler
-from ..optimisation_adapter import initialise_hpr_seed
+from ..optimisation_adapter import initialise_hpr_seed, run_hpr_candidate_search
 from ..performance_maps.coolprop_preflight import (
     preflight_coolprop_fluid_names,
     preflight_coolprop_hpr_targeting,
     representative_hpr_point,
 )
+from ..targeting import cascade_vapour_compression, vapour_compression_mvr
 from ..targeting.cascade_carnot import (
     _cascade_carnot_layout,
     _compute_cascade_carnot_cycle_obj,
@@ -86,6 +87,16 @@ def get_multiperiod_hpr_optimisation_setup(
         # A setup registered with the two-argument protocol preflights itself.
         return handler(period_cases, selected_case)
     return handler(period_cases, selected_case, preflight=preflight)
+
+
+def period_design_search(hpr_type: str) -> Callable:
+    """The search of one period's own design, as a single-period target of the
+    cycle runs it."""
+    if hpr_type == HeatPumpAndRefrigerationCycle.VapourCompMVR.value:
+        return vapour_compression_mvr.VC_MVR_KINK_SEARCH
+    if hpr_type == HeatPumpAndRefrigerationCycle.CascadeVapourComp.value:
+        return cascade_vapour_compression.CASCADE_KINK_SEARCH
+    return run_hpr_candidate_search
 
 
 def multiperiod_idle_point(hpr_type: str) -> Callable | None:

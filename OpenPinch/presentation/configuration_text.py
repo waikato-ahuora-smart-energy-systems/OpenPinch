@@ -1196,7 +1196,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR optimiser restarts", None,
         (
             "Number of HPR optimiser runs. The first starts from the warm start; "
-            "the rest start from Latin hypercube points across the bounds."
+            "the rest start from Latin hypercube points across the bounds. For "
+            "Carnot, parallel and TESPy targets."
         ),
     ),
     "HPR_SEARCH_SEED": FieldText(
@@ -1204,7 +1205,7 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         (
             "Offset added to the restart seeds and used to draw the Latin "
             "hypercube restart points, so independent repetitions of a target "
-            "can differ."
+            "can differ. For Carnot, parallel and TESPy targets."
         ),
     ),
     "HPR_ETA_PENALTY": FieldText(
@@ -1222,12 +1223,16 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR optimiser", None,
         (
             "Black-box optimiser for HPR targeting: dual_annealing, cmaes, bo or "
-            "rbf_surrogate."
+            "rbf_surrogate. For Carnot, parallel and TESPy targets."
         ),
     ),
     "HPR_INITIALISE_SIMULATED_CYCLE": FieldText(
         "Seed simulated cycles from Carnot", None,
-        "Start simulated vapour compression searches from a Carnot-model placement.",
+        (
+            "Start parallel and TESPy vapour compression searches, and the "
+            "operation of a shared multiperiod machine, from a Carnot-model "
+            "placement."
+        ),
     ),
     "ORC_N_STAGES": FieldText(
         "ORC units", None,

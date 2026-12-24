@@ -45,7 +45,7 @@ def test_a_water_vapour_compression_heat_pump_designs_with_its_desuperheat_match
             "cycle": "vapour_compression",
             "load": {"fraction": 0.25},
             "levels": {"condensers": 1, "evaporators": 1},
-            "search": {"restarts": 0, "evaluations": 1},
+            "search": {"evaluations": 50},
             "cycle_options": {"refrigerants": ["water"]},
         },
         heat_pump_cost=200.0,
@@ -64,4 +64,13 @@ def test_a_water_vapour_compression_heat_pump_designs_with_its_desuperheat_match
         and x.source_stream.endswith("Condenser")
     ]
     assert inlets
-    assert max(inlets) == pytest.approx(224.75, abs=0.1)
+    # The condenser enters it superheated, well above its condensing plateau.
+    (condenser,) = (
+        stream
+        for stream in network.heat_pumps[0].streams
+        if stream["name"] == "Condenser"
+    )
+    supply = condenser["segments"][0]["t_supply"]["value"]
+    plateau = max(condenser["segments"], key=lambda s: s["heat_flow"]["value"])
+    assert supply > plateau["t_supply"]["value"] + 20.0
+    assert max(inlets) == pytest.approx(supply, abs=0.1)

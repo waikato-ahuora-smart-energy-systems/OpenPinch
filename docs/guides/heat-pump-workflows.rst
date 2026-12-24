@@ -26,7 +26,7 @@ One Gateway for Every Cycle
        load=HprLoad(fraction=0.25),
        levels=HprLevels(condensers=1, evaporators=1),
        cycle_options={"compressor_efficiency": 0.7},
-       search=HprSearchLimits(restarts=1),
+       search=HprSearchLimits(restarts=1),  # evaluations=... for the others
    )
 
 - ``load`` takes exactly one of ``fraction``, ``duty`` (kW) or
@@ -241,8 +241,6 @@ Simulated Models
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       maximum_restarts=1,
-       maximum_iterations=20,
        maximum_evaluations=50,
    )
    mvr_cascade = problem.target.mvr_heat_pump(
@@ -250,19 +248,22 @@ Simulated Models
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       maximum_restarts=1,
-       maximum_iterations=3,
        maximum_evaluations=50,
        options={"HPR_REFRIGERANTS": ["water"]},
    )
 
-The ``maximum_*`` arguments cap the optimizer budget so the example finishes
-quickly. Other refrigerants can raise ``HPRTargetingError`` on this case when no
-design beats the baseline; ammonia does on this case.
+``maximum_evaluations`` caps the search so the example finishes quickly.
+These targets are searched from kink to kink of the process profiles, with no
+restarts: ``maximum_restarts``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER``
+raise ``ValueError`` on them (see
+:doc:`../fundamentals/heat-pump-and-refrigeration-methods`). Other
+refrigerants can raise ``HPRTargetingError`` when no design beats the
+baseline; ammonia does on this case.
 
 Without them the default search budget applies. Wall times of the default
 calls on ``basic_pinch.json``, measured on an Apple M3 Max (14 cores, macOS,
-Python 3.14) on 2026-12-13, each in a fresh process with nothing else running:
+Python 3.14), each in a fresh process with nothing else running, on 2026-12-13
+(vapour compression on 2026-12-24):
 
 .. list-table::
    :header-rows: 1
@@ -274,9 +275,9 @@ Python 3.14) on 2026-12-13, each in a fresh process with nothing else running:
    * - ``target.carnot_heat_pump(condensers=1, evaporators=1)``
      - 2 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"], condensers=1, evaporators=1)``
-     - 29 s
+     - 5 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"])``
-     - 47 s
+     - 32 s
    * - ``design.heat_exchanger_network(heat_pump="carnot")``
      - 128 s
 
@@ -501,8 +502,6 @@ does not reduce the optimization to that period:
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       maximum_restarts=1,
-       maximum_iterations=20,
        maximum_evaluations=50,
        options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
    )

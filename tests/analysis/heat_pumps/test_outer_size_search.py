@@ -95,8 +95,6 @@ def _shared_vapour_compression(evaluations: int):
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=1,
-        maximum_iterations=20,
         maximum_evaluations=50,
         options={
             "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,

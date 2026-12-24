@@ -46,11 +46,16 @@ def test_a_water_machines_model_holds_over_the_default_range():
             refrigerants=["water"],
             condensers=1,
             evaporators=1,
-            maximum_restarts=0,
             maximum_evaluations=40,
         )
     )
-    model = local_levels_model(point)
+
+    def past_limits(point):
+        # The search places the machine at its pressure ratio limit, so its
+        # slopes are taken across it, as the loop's are.
+        return evaluate_design_point(point, within_limits=False)
+
+    model = local_levels_model(point, past_limits)
     span = DEFAULT_TEMPERATURE_RANGE
 
     errors = []

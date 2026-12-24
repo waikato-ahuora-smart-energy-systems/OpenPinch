@@ -409,7 +409,7 @@ def test_cascade_optimiser_allows_missing_initial_seed(monkeypatch):
         lambda num_stages, args: ["R134A"] * num_stages,
     )
 
-    def fake_solve_hpr_placement(*, f_obj, x0_ls, bnds, args, final_polish=False):
+    def fake_solve_hpr_placement(*, x0_ls, **_kwargs):
         captured["x0_ls"] = x0_ls
         return SimpleNamespace(success=True)
 
@@ -637,17 +637,17 @@ def test_a_cascade_state_records_the_fluids_its_stages_ran_on():
     assert state.refrigerants == ("WATER", "WATER")
 
 
-def test_a_cascade_target_polishes_its_best_point(monkeypatch):
-    # Every basic_pinch, Five-stream and crude_preheat_train design uses one
-    # stage of four, sized differently by each seed; a Nelder-Mead descent
-    # from the best point settles it.
+def test_a_cascade_target_is_searched_from_kink_to_kink(monkeypatch):
     seen = []
 
     def recording(**kwargs):
-        seen.append(kwargs.get("final_polish"))
+        seen.append(kwargs["candidate_search"])
         raise RuntimeError("stop")
 
-    monkeypatch.setattr(hp_cascade, "initialise_hpr_seed", lambda *_a: None)
+    def no_seed(*_args):
+        raise AssertionError("The kink search takes no Carnot seed.")
+
+    monkeypatch.setattr(hp_cascade, "initialise_hpr_seed", no_seed)
     monkeypatch.setattr(hp_cascade, "preflight_coolprop_fluid_names", lambda *_a: None)
     monkeypatch.setattr(
         hp_cascade, "preflight_coolprop_hpr_targeting", lambda **_k: None
@@ -659,7 +659,7 @@ def test_a_cascade_target_polishes_its_best_point(monkeypatch):
             _base_args(n_cond=2, n_evap=1, refrigerant_ls=["Ammonia"])
         )
 
-    assert seen == [True]
+    assert seen == [hp_cascade.CASCADE_KINK_SEARCH]
 
 
 def test_cascade_one_condenser_delivers_its_duty_once_with_two_evaporators():
@@ -703,8 +703,8 @@ def test_cascade_one_condenser_delivers_its_duty_once_with_two_evaporators():
 
 def test_public_target_with_one_condenser_has_no_phantom_process_condensers():
     pytest.importorskip("CoolProp")
-    # The Carnot seed gives a design straight away, so a very short search is
-    # enough. Keep it short: Pyodide runs this search far slower than CPython.
+    # Its first starts give a design straight away, so a very short search is
+    # enough.
     target = PinchProblem(
         "OpenPinch/tutorials/sample_cases/chocolate_factory.json", project_name="m"
     ).target.vapour_compression_heat_pump(
@@ -712,9 +712,6 @@ def test_public_target_with_one_condenser_has_no_phantom_process_condensers():
         condensers=1,
         evaporators=2,
         refrigerants=["Ammonia"],
-        initialize_from_carnot=True,
-        maximum_restarts=1,
-        maximum_iterations=5,
         maximum_evaluations=10,
     )
 

@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from ....analysis.heat_pumps.cycles.registry import (
     cycle_spec,
+    family_handlers,
     family_value,
     registered_cycles,
 )
@@ -132,6 +133,24 @@ def _load_options(
 def _set_if_not_none(options: dict[str, Any], key: str, value: Any) -> None:
     if value is not None:
         options[key] = value
+
+
+# The settings of a search from random restarts.
+_RESTART_SETTINGS = ("HPR_MAX_MULTISTART", "HPR_SEARCH_SEED", "HPR_BB_MINIMISER")
+
+
+def _refuse_restart_settings(maximum_restarts, options) -> None:
+    """Refuse the settings of a search with restarts, given in a call, for a
+    target searched from kink to kink (user decision 2026-12-24)."""
+    given = [] if maximum_restarts is None else ["maximum_restarts"]
+    given += [key for key in _RESTART_SETTINGS if key in (options or {})]
+    if given:
+        raise ValueError(
+            f"{', '.join(given)} cannot be given here: a cascade vapour "
+            "compression or MVR target is searched from kink to kink, with no "
+            "restarts, seed or optimiser to set. maximum_evaluations bounds "
+            "the search."
+        )
 
 
 # A recorded gateway run keeps the request's cycle, duty, topology and
@@ -899,7 +918,11 @@ class TargetAccessor:
             if simulation_backend is None
             else normalize_hpr_simulation_backend(simulation_backend)
         )
-        configuration = {"HPR_TYPE": family_value(cycle)}
+        family = family_value(cycle)
+        # A TESPy target keeps the search from restarts.
+        if normalized_backend != "tespy" and family_handlers(family).kink_searched:
+            _refuse_restart_settings(maximum_restarts, options)
+        configuration = {"HPR_TYPE": family}
         configuration.update(
             _load_options(
                 load_fraction=load_fraction,

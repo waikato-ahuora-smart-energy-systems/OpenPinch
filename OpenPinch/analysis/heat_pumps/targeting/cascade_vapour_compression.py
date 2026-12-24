@@ -57,6 +57,7 @@ from ..cycles.cascade_vapour_compression_cycle import (
     cascade_stage_levels,
 )
 from ..cycles.vapour_compression_cycle import VapourCompressionCycle
+from ..kink_search.search import KinkSearch
 from ..optimisation_adapter import initialise_hpr_seed, solve_hpr_placement
 from ..performance_maps.coolprop_preflight import (
     preflight_coolprop_fluid_names,
@@ -111,26 +112,22 @@ def optimise_cascade_heat_pump_placement(
 
     num_stages = int(args.n_cond + args.n_evap - 1)
     preflight_coolprop_fluid_names(args, _cascade_topology_id(args))
-    init_res = initialise_hpr_seed(optimise_cascade_carnot_heat_pump_placement, args)
-
     args.refrigerant_ls = validate_vapour_hp_refrigerant_ls(num_stages, args)
-    x0_ls, bnds = _get_cascade_hp_opt_setup(init_res, args)
-    warm_state = _parse_cascade_hp_state_variables(
-        representative_hpr_point(x0_ls, bnds), args
+    _, bnds = _get_cascade_hp_opt_setup(None, args)
+    middle = _parse_cascade_hp_state_variables(
+        representative_hpr_point(None, bnds), args
     )
     preflight_coolprop_hpr_targeting(
         args=args,
-        state=_cascade_stage_preflight_state(warm_state, args),
+        state=_cascade_stage_preflight_state(middle, args),
         topology_id=_cascade_topology_id(args),
     )
     return solve_hpr_placement(
         f_obj=_compute_cascade_hp_system_obj,
-        x0_ls=_with_one_condenser_starts(x0_ls, args),
+        x0_ls=None,
         bnds=bnds,
         args=args,
-        # The restarts leave the working stages' sizing unsettled; a
-        # Nelder-Mead descent from the best point settles it.
-        final_polish=True,
+        candidate_search=CASCADE_KINK_SEARCH,
     )
 
 
@@ -279,40 +276,6 @@ def _get_cascade_hp_opt_setup(
             np.asarray(init_cool, dtype=float)[:n_cool], state.Q_cool_available
         )
     return clip_to_bounds(layout.pack(**pack_kwargs), bnds), bnds
-
-
-def _with_one_condenser_starts(
-    x0: np.ndarray | None,
-    args: HeatPumpTargetInputs,
-) -> np.ndarray | None:
-    """The warm start, then the warm start with all the heat in each
-    condenser in turn; a heat pump with one condenser keeps its one start.
-
-    The cheapest cascade often uses one condenser, which a search from the
-    Carnot warm start found for some seeds only (review finding 23).
-    """
-    is_heat_pumping = getattr(args, "is_heat_pumping", True)
-    n_heat, n_cool = _cascade_process_control_counts(
-        n_cond=int(args.n_cond),
-        n_evap=int(args.n_evap),
-        is_heat_pumping=is_heat_pumping,
-    )
-    if x0 is None or not is_heat_pumping or n_heat < 2:
-        return x0
-    split = HPRoptVectorLayout(
-        n_cond=int(args.n_cond),
-        n_evap=int(args.n_evap),
-        n_subcool=int(args.n_cond),
-        n_heat_split=n_heat,
-        n_cool_split=n_cool,
-        n_ihx=int(args.n_cond) + int(args.n_evap) - 1,
-    ).heat_split_slice
-    starts = [np.asarray(x0, dtype=float)]
-    for condenser in range(n_heat):
-        start = starts[0].copy()
-        start[split] = np.eye(n_heat)[condenser]
-        starts.append(start)
-    return np.vstack(starts)
 
 
 def _cascade_layout(args: HeatPumpTargetInputs) -> HPRoptVectorLayout:
@@ -533,6 +496,49 @@ def _compute_cascade_hp_system_obj(
         debug=debug,
         artifact_mode=artifact_mode,
     )
+
+
+def _cascade_streams(x: np.ndarray, args: HeatPumpTargetInputs):
+    """The cascade's streams at ``x`` as plain numbers, not costed; ``None``
+    where the cycle does not solve."""
+    try:
+        hp = _build_and_solve_cascade_cycle(
+            _parse_cascade_hp_state_variables(x, args), args, args.is_heat_pumping
+        )
+        if not hp.solved:
+            return None
+        return hp.build_stream_collection(
+            include_cond=True,
+            include_evap=True,
+            is_process_stream=False,
+            dtcont=args.dtcont_hp,
+            numeric=True,
+        )
+    except ValueError:
+        return None
+
+
+def _cascade_stages(state_vars: HPRParsedState, args: HeatPumpTargetInputs):
+    """Each stage's fluid, evaporating and condensing temperature (degC) and
+    subcooling (K), hottest first, as the cycle runs them."""
+    fluids = _cascade_stage_fluids(state_vars.T_cond, state_vars.T_evap, args)
+    T_evap, T_cond = cascade_stage_levels(
+        state_vars.T_cond,
+        state_vars.T_evap,
+        cascade_link_approaches(fluids, float(args.dt_cascade_hx)),
+    )
+    subcooling = np.zeros(T_cond.size)
+    subcooling[: state_vars.dT_subcool.size] = state_vars.dT_subcool
+    return list(zip(fluids, T_evap.tolist(), T_cond.tolist(), subcooling.tolist()))
+
+
+# The only search of a CoolProp cascade's design.
+CASCADE_KINK_SEARCH = KinkSearch(
+    layout_of=_cascade_layout,
+    parse=_parse_cascade_hp_state_variables,
+    streams_of=_cascade_streams,
+    stages_of=_cascade_stages,
+)
 
 
 def _build_and_solve_cascade_cycle(

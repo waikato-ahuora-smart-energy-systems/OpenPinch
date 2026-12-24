@@ -27,21 +27,21 @@ def test_real_public_coolprop_target_and_budget(mode, utility, cascade, monkeypa
     import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
 
     counts = []
-    run_search = adapter.run_hpr_candidate_search
+    ranked = adapter._ranked_search_candidates
 
-    def measured_search(**kwargs):
-        candidates = run_search(**kwargs)
+    def counted(*args, **kwargs):
+        candidates = ranked(*args, **kwargs)
         counts.append(candidates.diagnostics.evaluated_count)
         return candidates
 
-    monkeypatch.setattr(adapter, "run_hpr_candidate_search", measured_search)
+    # Every search, from kinks or restarts, ends by ranking its candidates.
+    monkeypatch.setattr(adapter, "_ranked_search_candidates", counted)
     started = monotonic()
     problem = PinchProblem("basic_pinch.json")
     kwargs = dict(
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=1,
         maximum_iterations=2,
         maximum_evaluations=20,
     )
@@ -107,14 +107,11 @@ def test_real_public_multistage_records(topology):
         load_fraction=0.25,
         condensers=2,
         evaporators=1,
-        maximum_restarts=1,
         maximum_iterations=2,
         maximum_evaluations=30,
     )
     if topology == "mvr":
-        # The multistage MVR landscape needs a third iteration on Ubuntu/x86;
-        # retain the smaller bounds for the faster cascade and parallel cases.
-        kwargs.update(maximum_iterations=3, maximum_evaluations=150)
+        kwargs.update(maximum_evaluations=150)
         target = problem.target.mvr_heat_pump(
             **kwargs, options={"HPR_REFRIGERANTS": ["Water"]}
         )

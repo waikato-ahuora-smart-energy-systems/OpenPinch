@@ -86,6 +86,7 @@ __all__ = [
     "calc_simulated_hpr_annualized_costs",
     "hpr_penalty_cost_scale",
     "refrigeration_allowance",
+    "refrigeration_load",
     "heating_allowance",
     "calc_carnot_heat_engine_eta",
     "calc_carnot_heat_pump_cop",
@@ -282,21 +283,33 @@ def refrigeration_allowance(args: HeatPumpTargetInputs) -> float:
     cached = getattr(args, "refrigeration_allowance", None)
     if cached is not None:
         return float(cached)
-    full_need = _cascade_air_duties(
-        args.bckgrd_hot_streams,
-        StreamCollection(),
-        args,
-        _process_air_source_temperature(args),
-        _process_air_sink_temperature(args),
-        _cooling_water_sink_temperature(args),
-        T_background=args.T_hot,
-    ).Q_ext_bottom
-    allowance = max(float(full_need) - float(args.Q_hpr_target), 0.0)
+    allowance = max(_refrigeration_need(args) - float(args.Q_hpr_target), 0.0)
     try:
         args.refrigeration_allowance = allowance
     except (AttributeError, TypeError, ValueError):
         pass
     return allowance
+
+
+def refrigeration_load(args: HeatPumpTargetInputs) -> float:
+    """Return the cooling a refrigerator must serve: its target, or all that
+    air and cooling water leave where that is less."""
+    return min(_refrigeration_need(args), float(args.Q_hpr_target))
+
+
+def _refrigeration_need(args: HeatPumpTargetInputs) -> float:
+    """The cooling left with no machine, after air and cooling water."""
+    return float(
+        _cascade_air_duties(
+            args.bckgrd_hot_streams,
+            StreamCollection(),
+            args,
+            _process_air_source_temperature(args),
+            _process_air_sink_temperature(args),
+            _cooling_water_sink_temperature(args),
+            T_background=args.T_hot,
+        ).Q_ext_bottom
+    )
 
 
 def heating_allowance(args: HeatPumpTargetInputs) -> float:

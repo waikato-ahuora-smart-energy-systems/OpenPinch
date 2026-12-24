@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any, Optional, Sequence
 
 import CoolProp
@@ -320,6 +321,16 @@ class VapourCompressionCycle:
         return self._limit_breaches
 
     @property
+    def discharge_above_dew_point(self) -> float:
+        """How far the compressor's discharge lies above its dew point
+        (J/kg): negative where it is wet, infinite above the critical
+        pressure."""
+        if self.Ps[1] >= self._p_crit:
+            return np.inf
+        dew = self._compute_state_from_pressure_quality(self.Ps[1], 1.0)
+        return float(self.Hs[1] - dew.hmass())
+
+    @property
     def penalty(self) -> Optional[float]:
         """Total penalty for excessive subcooling."""
         return self._penalty
@@ -589,17 +600,14 @@ class VapourCompressionCycle:
         adjacent profile blocks still share their boundary point.
         """
         if len(self._flash().fluid_names()) == 1:
-            if two_phase:
-                T_bubble, T_dew = (
-                    float(self._compute_state_from_pressure_quality(P, Q).T())
-                    for Q in (0.0, 1.0)
-                )
-                # A pseudo-pure blend (R407C) has one name and still glides.
-                if abs(T_dew - T_bubble) < _NO_GLIDE_K:
-                    return [[h, T_dew] for h in np.linspace(h_start, h_end, num)]
+            isobar = (P, h_start, h_end, num, two_phase)
+            temperatures = (
+                _pure_isobar_temperatures(self._refrigerant, *isobar)
+                if isinstance(self._refrigerant, str)
+                else self._trace_pure_isobar(*isobar)
+            )
             return [
-                [h, float(self._compute_state_from_pressure_enthalpy(P=P, h=h).T())]
-                for h in np.linspace(h_start, h_end, num)
+                [h, T] for h, T in zip(np.linspace(h_start, h_end, num), temperatures)
             ]
 
         h_liquid = self._compute_state_from_pressure_quality(P, 0.0).hmass()
@@ -619,6 +627,23 @@ class VapourCompressionCycle:
             ]
         interior = [[float(s.hmass()), float(s.T())] for s in states]
         return [[start[0], start[1]], *interior, [end[0], end[1]]]
+
+    def _trace_pure_isobar(
+        self, P: float, h_start: float, h_end: float, num: int, two_phase: bool
+    ) -> tuple[float, ...]:
+        """The temperatures of a pure fluid's ``_isobar_points``."""
+        if two_phase:
+            T_bubble, T_dew = (
+                float(self._compute_state_from_pressure_quality(P, Q).T())
+                for Q in (0.0, 1.0)
+            )
+            # A pseudo-pure blend (R407C) has one name and still glides.
+            if abs(T_dew - T_bubble) < _NO_GLIDE_K:
+                return (T_dew,) * num
+        return tuple(
+            float(self._compute_state_from_pressure_enthalpy(P=P, h=h).T())
+            for h in np.linspace(h_start, h_end, num)
+        )
 
     def _isobar_end_state(
         self,
@@ -1428,6 +1453,23 @@ class VapourCompressionCycle:
     def _require_solution(self) -> None:
         if not self._solved:
             raise RuntimeError("Solve the cycle before accessing results.")
+
+
+@lru_cache(maxsize=4096)
+def _pure_isobar_temperatures(
+    refrigerant: str,
+    P: float,
+    h_start: float,
+    h_end: float,
+    num: int,
+    two_phase: bool,
+) -> tuple[float, ...]:
+    """A named pure fluid's isobar, remembered: a search scores each design at
+    several duties, which share it."""
+    cycle = VapourCompressionCycle()
+    cycle.state = refrigerant
+    cycle._refrigerant = refrigerant
+    return cycle._trace_pure_isobar(P, h_start, h_end, num, two_phase)
 
 
 def _repeats_last_point(points: list, h: float) -> bool:

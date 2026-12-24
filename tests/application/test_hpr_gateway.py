@@ -404,3 +404,34 @@ def test_a_typed_argument_with_its_flat_ones_is_refused(
             monkeypatch,
             lambda problem: problem.target.carnot_heat_pump(**arguments),
         )
+
+
+@pytest.mark.parametrize(
+    ("method", "arguments", "named"),
+    [
+        ("vapour_compression_heat_pump", {"maximum_restarts": 2}, "maximum_restarts"),
+        (
+            "vapour_compression_heat_pump",
+            {"search": {"restarts": 2}},
+            "maximum_restarts",
+        ),
+        (
+            "vapour_compression_refrigeration",
+            {"options": {"HPR_SEARCH_SEED": 1}},
+            "HPR_SEARCH_SEED",
+        ),
+        (
+            "mvr_heat_pump",
+            {"options": {"HPR_BB_MINIMISER": "cmaes"}},
+            "HPR_BB_MINIMISER",
+        ),
+    ],
+)
+def test_a_kink_searched_target_refuses_the_restart_searchs_settings(
+    monkeypatch, method, arguments, named
+):
+    with pytest.raises(ValueError, match=f"{named} .* no restarts"):
+        _captured(
+            monkeypatch,
+            lambda problem: getattr(problem.target, method)(**arguments),
+        )

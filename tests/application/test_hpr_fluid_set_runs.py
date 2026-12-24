@@ -390,8 +390,6 @@ def test_a_real_screen_runs_through_the_coolprop_target():
     runs = problem.target.vapour_compression_heat_pump(
         refrigerants=screen,
         load_fraction=0.25,
-        maximum_restarts=1,
-        maximum_iterations=2,
         maximum_evaluations=20,
         options={"COSTING_HPR_CAPITAL_RECOVERY_ENABLED": False},
     )

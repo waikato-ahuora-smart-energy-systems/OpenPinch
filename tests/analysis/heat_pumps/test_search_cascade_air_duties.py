@@ -84,9 +84,7 @@ def _recorded_cascades(monkeypatch, case, method, options) -> list:
     monkeypatch.setattr(shared, "_cascade_air_duties", recording)
     problem = PinchProblem(str(SAMPLES / case), project_name="air")
     try:
-        getattr(problem.target, method)(
-            maximum_restarts=0, maximum_evaluations=30, **options
-        )
+        getattr(problem.target, method)(maximum_evaluations=30, **options)
     except HPRTargetingError:
         # A short search may find no design worth having; its cascades were
         # read all the same.
