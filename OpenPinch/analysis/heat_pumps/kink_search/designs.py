@@ -108,6 +108,11 @@ class Machine:
         self.shortest_lift = cycle_limits(args).min_lift + _OVER_SHORTEST_LIFT_K
 
     @property
+    def serves_heat(self) -> bool:
+        """The machine's duty is its condensers' heat."""
+        return self.duty_splits == self.layout.heat_split_slice
+
+    @property
     def duty_splits(self) -> slice:
         """The part of the design vector that carries the machine's duty."""
         return self.layout.heat_split_slice
@@ -152,10 +157,15 @@ class Machine:
         """The heat each condenser of a design vector can give the sink (kW)."""
         return np.asarray(self._parse(x, self.args).Q_heat_available, dtype=float)
 
-    def scaled(self, design: Design, factor: float) -> Design:
-        """``design`` at ``factor`` times its duty."""
-        units = tuple(replace(unit, heat=unit.heat * factor) for unit in design.units)
-        return replace(design, units=units)
+    def scaled(self, design: Design, x: np.ndarray, factor: float) -> Design:
+        """``design``, whose vector is ``x``, at ``factor`` times its duty,
+        each unit up to all it can reach."""
+        units = []
+        for number, unit in enumerate(design.units):
+            share = x[self.duty_splits.start + self.stage_of(design, number)]
+            carried = factor if share * factor <= 1.0 else 1.0 / share
+            units.append(replace(unit, heat=unit.heat * carried))
+        return replace(design, units=tuple(units))
 
     def _at_levels(self, condensers, evaporators) -> np.ndarray:
         x = np.zeros(self.layout.size)
@@ -233,7 +243,7 @@ class RefrigeratorMachine(Machine):
     def duty_splits(self) -> slice:
         return self.layout.cool_split_slice
 
-    def scaled(self, design: Design, factor: float) -> Design:
+    def scaled(self, design: Design, x: np.ndarray, factor: float) -> Design:
         shares = tuple(min(share * factor, 1.0) for share in design.cool_splits)
         return replace(design, cool_splits=shares)
 

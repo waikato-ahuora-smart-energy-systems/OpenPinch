@@ -34,7 +34,9 @@ class KinkCosts:
     """Costs designs at their duty kinks, each design once.
 
     ``cost(x)`` is the cost of a design vector, ``FAILED`` or more where the
-    machine cannot run.
+    machine cannot run. ``every_kink`` tries more than the first kink of every
+    design, for a fixed load or a refrigerator: the cheapest duty may then lie
+    past it.
     """
 
     def __init__(
@@ -42,9 +44,12 @@ class KinkCosts:
         machine: Machine,
         limits: DutyLimits,
         cost: Callable[[np.ndarray], float],
+        *,
+        every_kink: bool = False,
     ) -> None:
         self.machine = machine
         self.limits = limits
+        self.every_kink = every_kink
         self._cost = cost
         self._known: dict[tuple, CostedDesign] = {}
 
@@ -52,11 +57,19 @@ class KinkCosts:
         """The cost of ``design`` and the design, its duty set at its kink:
         the first one, or with ``every_kink`` the cheapest of its kinks, the
         most it can carry and its own duty."""
+        every_kink = every_kink or self.every_kink
         key = design, every_kink
         known = self._known.get(key)
         if known is None:
-            known = self._known[key] = self._at_kink(design, every_kink)
+            known = self._at_kink(design, every_kink)
+            if self.fills_every_unit(design):
+                known = min(known, self.full(design), key=lambda costed: costed[0])
+            self._known[key] = known
         return known
+
+    def fills_every_unit(self, design: Design) -> bool:
+        """Every unit taking all it can reach is one more duty to try."""
+        return self.every_kink and self.machine.serves_heat and len(design.units) > 1
 
     def _at_kink(self, design: Design, every_kink: bool) -> CostedDesign:
         x = self._vector(design)
@@ -84,7 +97,7 @@ class KinkCosts:
             y[splits] = np.clip(x[splits] * factor, 0.0, 1.0)
             cost = self._cost(y)
             if cost < best[0]:
-                best = cost, self.machine.scaled(design, factor)
+                best = cost, self.machine.scaled(design, x, factor)
         return best
 
     def fill(self, design: Design, unit: int) -> CostedDesign:

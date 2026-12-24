@@ -4,44 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-from OpenPinch.analysis.heat_pumps.cycles.linear_segments import LinearSegments
 from OpenPinch.analysis.heat_pumps.kink_search.costs import KinkCosts
-from OpenPinch.analysis.heat_pumps.kink_search.designs import (
-    CascadeMachine,
-    Design,
-    Unit,
-)
-from OpenPinch.analysis.heat_pumps.kink_search.duty import DutyLimits
-from OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression import (
-    _cascade_layout,
-    _parse_cascade_hp_state_variables,
-)
+from OpenPinch.analysis.heat_pumps.kink_search.designs import Design, Unit
 
 from .helpers import _base_args
-
-
-def _duty(x, args) -> float:
-    return _parse_cascade_hp_state_variables(x, args).Q_heat_base
+from .kink_search_helpers import stand_in_costs
 
 
 def _costs(args, *, source_share: float, cost) -> KinkCosts:
-    """A machine that takes ``source_share`` of its duty at 40 degC and gives
-    the duty at 90 degC, for ``cost(duty)``."""
-
-    def streams_of(x):
-        duty = _duty(x, args)
-        streams = LinearSegments()
-        streams.add_profile(profile=[[duty, 90.0], [0.0, 89.9]], is_hot_stream=True)
-        streams.add_profile(
-            profile=[[0.0, 40.0], [source_share * duty, 40.1]], is_hot_stream=False
-        )
-        return streams
-
-    machine = CascadeMachine(
-        args, _cascade_layout(args), _parse_cascade_hp_state_variables
-    )
-    return KinkCosts(
-        machine, DutyLimits(args, streams_of), lambda x: cost(_duty(x, args))
+    """The stand-in cascade, for ``cost(duty)``."""
+    return stand_in_costs(
+        args, source_share=source_share, cost=lambda state: cost(state.Q_heat_base)
     )
 
 
@@ -76,6 +49,27 @@ def test_every_unit_can_take_all_the_heat_it_can_reach():
 
     assert [unit.heat for unit in full.units] == pytest.approx([100.0, 60.0])
     assert cost == pytest.approx(1000.0 - 160.0)
+
+
+def test_a_fixed_load_is_costed_at_every_kink_and_with_every_unit_full():
+    # Only both units taking all they can reach serves the 160 kW load.
+    args = _base_args(n_cond=2, n_evap=1)
+    costs = stand_in_costs(
+        args,
+        source_share=0.1,
+        cost=lambda state: abs(state.Q_heat_base - 160.0),
+        every_kink=True,
+    )
+    design = Design(
+        units=(Unit(110.0, 110.0, 30.0), Unit(60.0, 60.0, 5.0)),
+        evaporators=(40.0,),
+        ihx=(0.0, 0.0),
+    )
+
+    cost, costed = costs.at(design)
+
+    assert cost == pytest.approx(0.0, abs=1e-6)
+    assert [unit.heat for unit in costed.units] == pytest.approx([100.0, 60.0])
 
 
 def test_one_unit_alone_can_be_taken_to_its_kink():

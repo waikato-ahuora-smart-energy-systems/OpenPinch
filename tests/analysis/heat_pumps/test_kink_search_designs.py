@@ -46,8 +46,9 @@ def test_a_refrigerators_design_holds_shares_of_its_source_and_sink():
     np.testing.assert_allclose(state.x_heat_split, [0.3])
     np.testing.assert_allclose(state.x_cool_split, [1.0, 0.6])
     # Its duty is on its evaporators, each up to all it can reach.
-    assert machine.scaled(design, 0.5).cool_splits == (0.5, 0.3)
-    assert machine.scaled(design, 1.5).cool_splits == pytest.approx((1.0, 0.9))
+    x = machine.vector(design)
+    assert machine.scaled(design, x, 0.5).cool_splits == (0.5, 0.3)
+    assert machine.scaled(design, x, 1.5).cool_splits == pytest.approx((1.0, 0.9))
     np.testing.assert_allclose(machine.vector(design)[machine.duty_splits], [1.0, 0.6])
 
 
