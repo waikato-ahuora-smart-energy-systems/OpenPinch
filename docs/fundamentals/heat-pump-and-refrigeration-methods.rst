@@ -87,8 +87,9 @@ stages of one fluid only narrows those stages, so the fluids still work. A
 VC+MVR machine's stages choose among ``HPR_MVR_FLUIDS`` when it is given. With
 sorting off the list is one fluid per stage, in order, as given; each fluid set
 of a refrigerant screen runs that way. Parallel cycles take their fluids in
-order, and so does a shared multiperiod cascade or VC+MVR machine, one
-installed machine whose stages keep their fluids in every period.
+order. A shared multiperiod cascade or VC+MVR machine keeps one fluid per stage
+in every period: those its periods' own designs choose, and where they differ
+the choice with the cheapest year.
 
 A CoolProp stage may condense above its fluid's critical temperature. It then
 runs transcritical: its high pressure is the critical isochore's pressure at
@@ -246,8 +247,8 @@ profile, moves levels from corner to corner while that pays, and refines the
 best few designs between corners. It has no restarts and no random numbers:
 the same case always gives the same design. ``maximum_restarts``
 (``HPR_MAX_MULTISTART``), ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given to
-such a target raise ``ValueError``, and ``maximum_iterations`` has no effect on
-it.
+such a target raise ``ValueError``, set in the case's own options they raise a
+warning, and ``maximum_iterations`` has no effect on it.
 
 The other targets (Carnot, parallel vapour compression, TESPy) use restarts.
 The first starts from the warm start; the others start from Latin hypercube

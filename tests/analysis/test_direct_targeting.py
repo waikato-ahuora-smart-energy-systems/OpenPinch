@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import OpenPinch.analysis.targeting.direct as direct
@@ -249,6 +249,10 @@ def test_prepared_direct_profile_matches_fresh_target_for_generated_utilities(
 
 @settings(max_examples=8, deadline=None)
 @given(temperatures=_utility_temperature_sets())
+# The seed-dependent failure at 1e-8 kW: 1.6e-8 kW apart.
+@example(
+    temperatures=dict(hot_supply=123.0, hot_span=1.0, cold_supply=0.0, cold_span=1.0)
+)
 def test_completed_load_profile_matches_fresh_duties_for_generated_utilities(
     temperatures,
 ) -> None:
@@ -256,13 +260,19 @@ def test_completed_load_profile_matches_fresh_duties_for_generated_utilities(
         _prepared_profile_source(**temperatures)
     )
 
+    # The cached profile already holds the corner where a pocket closes, at
+    # 126.666... C, and the problem table keeps temperatures to 6 decimals. A
+    # utility level put in beside it is read off a line whose end is up to
+    # 5e-7 K out, at most 1.3 kW/K (the cold stream) of duty. Fresh targeting
+    # puts the level in before it closes the pocket, so its line is exact.
+    table_resolution = 0.5e-6 * 1.3
     assert [float(utility.heat_flow[0]) for utility in cached_hot] == pytest.approx(
         [float(utility.heat_flow[0]) for utility in fresh.hot_utilities],
-        abs=1e-8,
+        abs=table_resolution,
     )
     assert [float(utility.heat_flow[0]) for utility in cached_cold] == pytest.approx(
         [float(utility.heat_flow[0]) for utility in fresh.cold_utilities],
-        abs=1e-8,
+        abs=table_resolution,
     )
 
 

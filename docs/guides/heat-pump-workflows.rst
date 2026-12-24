@@ -256,7 +256,9 @@ Simulated Models
 These targets are searched from kink to kink of the process profiles, with no
 restarts: ``maximum_restarts``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER``
 raise ``ValueError`` on them (see
-:doc:`../fundamentals/heat-pump-and-refrigeration-methods`). Other
+:doc:`../fundamentals/heat-pump-and-refrigeration-methods`), and a warning
+when the case's own options set ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` or
+``HPR_BB_MINIMISER``. Other
 refrigerants can raise ``HPRTargetingError`` when no design beats the
 baseline; ammonia does on this case.
 

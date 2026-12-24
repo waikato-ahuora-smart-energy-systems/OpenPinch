@@ -8,6 +8,9 @@ on, and it must not change.
 
 from __future__ import annotations
 
+import warnings
+from types import SimpleNamespace
+
 import pytest
 
 from OpenPinch import PinchProblem
@@ -404,6 +407,41 @@ def test_a_typed_argument_with_its_flat_ones_is_refused(
             monkeypatch,
             lambda problem: problem.target.carnot_heat_pump(**arguments),
         )
+
+
+def test_a_kink_searched_target_warns_of_the_cases_restart_settings(monkeypatch):
+    # The case may set them for its Carnot targets, so they are not refused
+    # as they are in a call (user 2026-12-25).
+    def call(problem):
+        problem.update_options({"HPR_SEARCH_SEED": 3, "HPR_LOAD_FRACTION": 0.5})
+        problem.target.vapour_compression_heat_pump()
+
+    with pytest.warns(UserWarning, match="HPR_SEARCH_SEED .* no effect") as caught:
+        _captured(monkeypatch, call)
+
+    assert "HPR_LOAD_FRACTION" not in str(caught[0].message)
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_a_call_over_every_period_warns_once_of_the_cases_restart_settings(
+    monkeypatch, workers
+):
+    monkeypatch.setattr(
+        target_module.TargetAccessor,
+        "_execute",
+        lambda self, **_: SimpleNamespace(hpr_details=None),
+    )
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.update_options({"HPR_SEARCH_SEED": 3})
+
+    # Two calls: one warning each, however many periods they run.
+    for _ in range(2):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            problem.target.all_periods.vapour_compression_heat_pump(workers=workers)
+
+        messages = [str(warning.message) for warning in caught]
+        assert sum("HPR_SEARCH_SEED" in message for message in messages) == 1
 
 
 @pytest.mark.parametrize(

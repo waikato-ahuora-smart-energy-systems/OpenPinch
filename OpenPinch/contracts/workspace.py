@@ -76,6 +76,7 @@ class ConfigurationFieldMetadata(BaseModel):
     numeric_min: Optional[float] = None
     numeric_max: Optional[float] = None
     numeric_min_exclusive: bool = False
+    numeric_max_exclusive: bool = False
     multiple: bool = False
     unit: Optional[str] = None
     description: str = ""

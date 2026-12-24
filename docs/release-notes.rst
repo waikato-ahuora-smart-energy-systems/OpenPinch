@@ -30,12 +30,29 @@ Changed results
   at its temperatures, and no heat pump was found; it now runs on water. A
   list with ``HPR_REFRIGERANT_SORT_ENABLED`` off is still one fluid per
   stage, as given.
+- A heat pump that draws on waste heat warmer than the air and on the air
+  itself, at two evaporator levels, has its air heater sized for the colder
+  level. The air was given the warmest evaporating heat, which it cannot
+  reach, so the design needed an infinite exchanger and was refused as soon
+  as its duty passed what the waste heat holds. A condenser colder than the
+  air (warming a cold process beside one that rejects to air) is treated the
+  same way. No finite cost changes, but a search can now find such a design.
+- A heat pump design that leaves a sliver of duty (about 1e-5 kW) on a large
+  process profile no longer stops the search with "composite curves to be
+  balanced". The check compared the duty with a window of the profile that is
+  exact only to the round-off of its heat flows; it was rare, and seen on the
+  pulp mill.
 - ``maximum_restarts``, ``HprSearchLimits(restarts=...)``,
   ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given
   in a call to one of these targets now raise ``ValueError``. The same keys
-  in a case's own options are not refused, since its Carnot targets may use
-  them. ``maximum_iterations`` has no effect on these targets;
+  in a case's own options raise a warning instead, since its Carnot targets
+  may use them. ``maximum_iterations`` has no effect on these targets;
   ``maximum_evaluations`` still limits them.
+- The configuration reference and the field metadata give the limits a
+  number is checked against for nine synthesis options that showed none, or
+  showed ``>= 0`` where 0 is refused (``HENS_SITE_LEVEL_STEP_MIN``,
+  ``HENS_SOLVE_TOLERANCE``). A new ``numeric_max_exclusive`` flag is true for
+  a share that must be below 1. What each option accepts does not change.
 - ``HprSearchLimits.screening()`` no longer asks for one restart: it is 20
   iterations and 50 evaluations, for every cycle.
 - A heat pump duty that exactly uses up a segment of the process profile

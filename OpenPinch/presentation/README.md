@@ -15,7 +15,7 @@ Turns solved results into things people read: graphs, dashboards, Excel and CSV 
 
 ## Invariants
 - Every field in `USER_CONFIG_FIELD_SPECS` needs an entry in `CONFIGURATION_FIELD_TEXT`; a missing one raises `KeyError`. [configuration.py:configuration_field_metadata]
-- Fields with `positive` set report an exclusive numeric minimum. [configuration.py:configuration_field_metadata]
+- Fields with `positive` set report an exclusive numeric minimum, and those with `below_max` an exclusive maximum. A number's limits are the ones its validation applies. [configuration.py:configuration_field_metadata]
 - Enum choices are the enum members' string values. [configuration.py:configuration_field_metadata]
 - Optional annotations are unwrapped to their single member; an unrecognised annotation is `string`. [configuration.py:annotation_metadata]
 - Layering: presentation may import only `adapters`, `analysis`, `contracts`, `domain` and `presentation`. [tests/architecture/test_dependency_rules.py:LAYER_ALLOWED_ROOTS]
