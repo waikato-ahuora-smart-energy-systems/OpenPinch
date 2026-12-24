@@ -799,11 +799,11 @@ Documentation
   several levels or refrigerators, which it frees.
 - Notebooks and documentation reviewed against develop (review row R8.1).
   Notebooks 08, 10 and 11 price heat and cooling at each case's own
-  utilities, where they set ``COSTING_HPR_PRICE_RATIO_*`` options; the one
-  exception is notebook 10's shared VC+MVR call, which keeps heat at the
-  electricity price because at the crude case's own steam price its small
-  search finds no heat pump. Notebook 22's first step says that the site
-  evolution holds no process's level duties by default.
+  utilities, where they set ``COSTING_HPR_PRICE_RATIO_*`` options.
+  Notebook 22's first step says that the site evolution holds no process's
+  level duties by default.
+- Notebooks 15, 16 and 17 state the run times they take now: under 2, 2 and
+  5 minutes, where they said 5 to 60, 10 to 90 and 10 to 90.
 - The heat pump workflows guide runs in the docs lane. Its TESPy example
   screens the target with ``screen_heat_pump``, which reports a failure
   record (or a missing optional dependency) instead of raising: a TESPy
