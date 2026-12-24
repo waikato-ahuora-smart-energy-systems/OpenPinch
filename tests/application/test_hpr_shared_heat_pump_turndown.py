@@ -75,6 +75,9 @@ def test_a_shared_heat_pump_no_period_can_run_is_no_target():
                 # at the default pressure-ratio turndown; held to 0.99 of
                 # its design pressure ratio, no period can run it.
                 "HPR_TURNDOWN_PRESSURE_RATIO": 0.99,
+                # The peak machine alone: a period can run its own machine,
+                # which the size search starts from too.
+                "HPR_SIZE_SEARCH_EVALUATIONS": 0,
             },
             refrigerants=["water"],
             load_fraction=0.25,

@@ -4,7 +4,9 @@ Design-and-operate for shared multiperiod designs (review finding 19,
 decided 2026-11-28). The installed machine starts as each period solved
 alone, each component at its peak, which every period's own operation
 fits. Each period then runs that machine at its cheapest operation within
-its sizes (``operate_installed_machine``).
+its sizes (``operate_installed_machine``). The sizes are then searched from
+that machine and from each period's own, and the cheapest year is kept
+(decided 2026-12-25).
 """
 
 from __future__ import annotations
@@ -134,9 +136,9 @@ def _design_from(
     ]
     if not sized:
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+    capital_budget = getattr(cases[0].args, "capital_budget", None)
     peak = _within_budget(
-        tuple(installed_machine(periods) for periods in zip(*sized)),
-        getattr(cases[0].args, "capital_budget", None),
+        tuple(installed_machine(periods) for periods in zip(*sized)), capital_budget
     )
     points = [point for point, _ in alone]
     starts = [
@@ -208,39 +210,54 @@ def _design_from(
             objective = priced
         return operated, outputs, weighted, objective
 
-    operated, outputs, weighted, objective = year(peak)
-    if not any(operation.success for operation in operated):
+    def resized_from(start):
+        """The cheapest year found resizing from the machines ``start`` (row
+        10.6), with its machines; ``None`` where no period can run them."""
+        first = year(start)
+        if not any(operation.success for operation in first[0]):
+            return None
+        tried = {}
+
+        def resized_year(multipliers):
+            resized = _scaled(start, multipliers)
+            if capital_budget is not None and sum(
+                installed_capital(machine) for machine in resized
+            ) > float(capital_budget) * (1.0 + 1e-6):
+                # The search may grow sizes past the budget (Codex review of
+                # #764).
+                return float("inf")
+            result = year(resized, trial=True)
+            if not any(operation.success for operation in result[0]):
+                # A machine no period can run is no heat pump.
+                return float("inf")
+            tried[multipliers] = result
+            return result[3]
+
+        if budget > 0:
+            multipliers, _ = search_sizes(
+                resized_year, _size_count(start), start_cost=first[3], budget=budget
+            )
+            if multipliers in tried:
+                return _scaled(start, multipliers), *tried[multipliers]
+        return start, *first
+
+    # The peak machine can be far from the cheapest: a search from there found
+    # no heat pump on the crude preheat train, and one from its base period's
+    # own machine a year 7 % cheaper than none (VC+MVR). So the sizes are
+    # searched from each period's own machine too; the peak is first of equals.
+    budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)
+    from_machines = [peak]
+    for machines in sized if budget > 0 else ():
+        machines = _within_budget(tuple(machines), capital_budget)
+        if machines not in from_machines:
+            from_machines.append(machines)
+    years = [found for start in from_machines if (found := resized_from(start))]
+    if not years:
         # A machine no period can run is no heat pump.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    # Resize from the peak machine; a machine is kept only for a cheaper year
-    # (row 10.6).
-    tried = {}
-
-    capital_budget = getattr(cases[0].args, "capital_budget", None)
-
-    def resized_year(multipliers):
-        resized = _scaled(peak, multipliers)
-        if capital_budget is not None and sum(
-            installed_capital(machine) for machine in resized
-        ) > float(capital_budget) * (1.0 + 1e-6):
-            # The search may grow sizes past the budget (Codex review of #764).
-            return float("inf")
-        result = year(resized, trial=True)
-        if not any(operation.success for operation in result[0]):
-            # A machine no period can run is no heat pump.
-            return float("inf")
-        tried[multipliers] = result
-        return result[3]
-
-    budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)
-    machines = peak
-    if budget > 0:
-        multipliers, _ = search_sizes(
-            resized_year, _size_count(peak), start_cost=objective, budget=budget
-        )
-        if multipliers in tried:
-            machines = _scaled(peak, multipliers)
-            operated, outputs, weighted, objective = tried[multipliers]
+    machines, operated, outputs, weighted, objective = min(
+        years, key=lambda found: float(found[4])
+    )
     idle = {
         str(case.period_id): _idle(f_obj, point, case.args)
         for case, point in zip(cases, off, strict=True)

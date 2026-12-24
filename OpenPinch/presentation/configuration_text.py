@@ -946,8 +946,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "On a heat pump installed for several periods, how many resized "
             "machines the search tries after installing each size at its peak: "
             "each trial operates every period on the resized machine, and the "
-            "machine kept is never dearer over the year than the peak one. 0 "
-            "keeps the peak machine."
+            "machine kept is never dearer over the year than the peak one. A "
+            "vapour compression machine is searched as many times again from "
+            "each period's own machine. 0 keeps the peak machine."
         ),
     ),
     "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": FieldText(
