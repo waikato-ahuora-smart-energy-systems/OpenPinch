@@ -1435,6 +1435,26 @@ def test_condensing_caps_reuse_the_cached_mixture_critical_point():
     assert (info.misses, info.hits) == (1, 1)
 
 
+def test_flooring_evaporators_looks_up_each_fluids_minimum_temperature_once(
+    monkeypatch,
+):
+    """The floor runs for every candidate; the look-up took about 1 ms of each."""
+    args = SimpleNamespace(refrigerant_ls=["water", "ammonia"])
+    first = hp_shared.floor_stage_evaporating_temperatures(
+        np.array([-10.0, -100.0]), args
+    )
+
+    def looked_up_again(*_args):
+        raise AssertionError("The minimum temperature was looked up again.")
+
+    monkeypatch.setattr(hp_shared._coolprop, "PropsSI", looked_up_again)
+
+    again = hp_shared.floor_stage_evaporating_temperatures(
+        np.array([-10.0, -100.0]), args
+    )
+    np.testing.assert_array_equal(again, first)
+
+
 def test_only_tespy_condensing_search_range_stays_below_the_critical_point():
     # TESPy models subcritical cycles only (ammonia's Tcrit is ~132.3 degC).
     tespy = SimpleNamespace(

@@ -25,6 +25,7 @@ import numpy as np
 from ....domain.configuration import tol
 from ....domain.stream_collection import StreamCollection
 from ...targeting.temperature_driving_force import get_temperature_driving_forces
+from ..cycles.linear_segments import LinearSegments
 from .bundles import HeatPumpTargetInputs
 from .capital import CompressorDuty, MachineComponents, matched_area
 
@@ -32,8 +33,13 @@ __all__ = ["machine_components", "process_side_areas"]
 
 # A curve interval cooler or warmer by less than this is a phase change.
 _ISOTHERMAL_K = 0.05
-# Bisection steps placing a heat pump curve on the background curve.
+# Bisection steps placing a heat pump curve on the background curve, and how
+# far either side of the estimated offset is tested first, as a share of the
+# background's heat.
 _BISECTIONS = 40
+_ESTIMATE_MARGIN = 1e-7
+# Orders points at one temperature on a curve read by temperature.
+_ISOTHERMAL_ORDER_K = 1e-9
 # A process duty below this share of a curve's heat is cascade round-off.
 _NEGLIGIBLE_PROCESS_DUTY_FRACTION = 1e-4
 
@@ -231,9 +237,11 @@ def _stage_condensing_temperature(
 
 
 def _stream_segments(
-    streams: StreamCollection, args: HeatPumpTargetInputs
+    streams: StreamCollection | LinearSegments, args: HeatPumpTargetInputs
 ) -> list[list[tuple[float, float, float]]]:
     """Each stream's linear segments as ``(hot end, cold end, heat)``."""
+    if isinstance(streams, LinearSegments):
+        return streams.levels()
     period = int(getattr(args, "period_idx", 0) or 0)
 
     def value(quantity) -> float:
@@ -346,15 +354,59 @@ def _closest_area(
     if crosses(high):
         return float("inf")
     if crosses(low):
+        # The curves touch near the estimate, so tests either side of it
+        # settle most of the bisection's steps. They only save tests: the
+        # steps, and so the area's last digits, do not depend on them.
+        crossing, clear = low, high
+        margin = max(_ESTIMATE_MARGIN * total, tol)
+        estimate = _touching_offset((T_hp, H_hp), background, heat_pump_is_hot)
+        for offset in (estimate - margin, estimate + margin):
+            if crossing < offset < clear:
+                crossing, clear = (
+                    (offset, clear) if crosses(offset) else (crossing, offset)
+                )
         for _ in range(_BISECTIONS):
             middle = 0.5 * (low + high)
-            low, high = (middle, high) if crosses(middle) else (low, middle)
+            if middle <= crossing or (middle < clear and crosses(middle)):
+                low = middle
+            else:
+                high = middle
         low = high
     return matched_area(
         *curves(low),
         extra_dt=extra_dt,
         heat_transfer_coefficient=heat_transfer_coefficient,
     )
+
+
+def _touching_offset(
+    heat_pump: tuple[np.ndarray, np.ndarray],
+    background: tuple[np.ndarray, np.ndarray],
+    heat_pump_is_hot: bool,
+) -> float:
+    """Estimate the offset at which a window just touches the heat pump curve.
+
+    Straight pieces touch at a corner of one of the curves. At a corner's
+    temperature, the heat between the heat pump curve and the background is
+    the furthest the window may reach there.
+    """
+    # Coldest first, so heat rises with temperature.
+    T_hp, H_hp = (values[::-1] for values in heat_pump)
+    T_bg, H_bg = (values[::-1] for values in background)
+
+    def heat_at(T, T_curve, H_curve, *, hottest: bool):
+        # Hair-width steps order the points of an isothermal section, so the
+        # section's hottest (largest heat) or coldest end is read.
+        steps = _ISOTHERMAL_ORDER_K * np.arange(T_curve.size)
+        return np.interp(T, T_curve + steps - (steps[-1] if hottest else 0.0), H_curve)
+
+    inside = (T_bg >= T_hp[0]) & (T_bg <= T_hp[-1])
+    T = np.concatenate([T_hp, T_bg[inside]])
+    H = np.concatenate([H_hp, heat_at(T_bg[inside], T_hp, H_hp, hottest=True)])
+    reach = heat_at(T, T_bg, H_bg, hottest=heat_pump_is_hot) - H
+    if heat_pump_is_hot:
+        return float(H_bg[-1] - H_hp[-1] - np.min(reach))
+    return float(np.max(reach))
 
 
 def _process_heat(stage: Any) -> float:

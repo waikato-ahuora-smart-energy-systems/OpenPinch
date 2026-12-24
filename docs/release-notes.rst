@@ -412,6 +412,12 @@ Changed results
 Heat pump targets
 ~~~~~~~~~~~~~~~~~
 
+- Vapour compression and VC+MVR heat pump searches score each candidate
+  about 2.2 times faster (8.9 ms against 19.3 ms, the mean of ten
+  problems). Costs and designs are unchanged. A candidate is scored on
+  plain numbers rather than streams with units, its exchangers are placed
+  on the process profile in about half the trials, and a fluid that
+  condenses at one temperature is no longer flashed at 21 points along it.
 - A heat pump target whose duty cuts the heating profile within 1e-6 K of
   one of its points no longer raises "Infeasible temperature interval
   detected in _store_TSP_data". On a steep segment, a duty a fraction of a

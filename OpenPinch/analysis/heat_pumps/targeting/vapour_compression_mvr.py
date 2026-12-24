@@ -384,6 +384,7 @@ def _compute_vc_mvr_system_obj(
             include_evap=True,
             is_process_stream=False,
             dtcont=args.dtcont_hp,
+            numeric=artifact_mode is HPREvaluationMode.SEARCH,
         )
         cycle_evaluated = True
         w_hpr = hp.work

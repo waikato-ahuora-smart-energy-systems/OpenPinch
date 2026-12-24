@@ -12,6 +12,7 @@ from ....domain.stream_collection import StreamCollection
 from ..common.encoding import DutyAllocationRequest
 from .cascade_vapour_compression_cycle import cascade_link_approaches
 from .limits import CycleLimits
+from .linear_segments import LinearSegments
 from .mechanical_vapour_recompression_cycle import MechanicalVapourRecompressionCycle
 from .vapour_compression_cycle import VapourCompressionCycle
 
@@ -495,12 +496,17 @@ class VapourCompressionMvrCascade:
         dtcont: float = 0.0,
         dt_diff_max: float = 0.5,
         include_internal: bool = False,
-    ) -> StreamCollection:
-        """Build external HPR streams, excluding internal cascade heat by default."""
+        numeric: bool = False,
+    ) -> StreamCollection | LinearSegments:
+        """Build external HPR streams, excluding internal cascade heat by default.
+
+        ``numeric`` gives the same external segments as plain numbers, for a
+        search.
+        """
         self._require_solution()
         self._dtcont = dtcont
         self._dt_diff_max = dt_diff_max
-        streams = StreamCollection()
+        streams = LinearSegments() if numeric else StreamCollection()
         for cycle in self._vc_cycles:
             streams += cycle.build_stream_collection(
                 include_cond=include_cond,
@@ -508,9 +514,12 @@ class VapourCompressionMvrCascade:
                 is_process_stream=is_process_stream,
                 dtcont=dtcont,
                 dt_diff_max=dt_diff_max,
+                numeric=numeric,
             )
         if include_cond:
-            streams += self._build_mvr_process_streams(dtcont=dtcont)
+            streams += self._build_mvr_process_streams(dtcont=dtcont, numeric=numeric)
+        if numeric:
+            return streams
         if include_internal and include_evap and self._internal_heat.size:
             heat_flow = self._internal_heat[0]
             if heat_flow > 0.0:
@@ -555,15 +564,19 @@ class VapourCompressionMvrCascade:
                 T_evap_mvr[j + 1] = T_cond_mvr[j]
         return T_evap_mvr, T_cond_mvr
 
-    def _build_mvr_process_streams(self, *, dtcont: float) -> StreamCollection:
-        streams = StreamCollection()
+    def _build_mvr_process_streams(
+        self, *, dtcont: float, numeric: bool = False
+    ) -> StreamCollection | LinearSegments:
+        streams = LinearSegments() if numeric else StreamCollection()
         for j, cycle in enumerate(self._mvr_cycles):
             stage_streams = cycle.build_stream_collection(
                 include_cond=True,
                 include_evap=False,
                 dtcont=dtcont,
+                numeric=numeric,
             )
-            self._set_mvr_stream_stage_names(stage_streams, stage_index=j + 1)
+            if not numeric:
+                self._set_mvr_stream_stage_names(stage_streams, stage_index=j + 1)
             streams += stage_streams
         return streams
 

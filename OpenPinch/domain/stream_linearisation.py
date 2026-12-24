@@ -11,6 +11,7 @@ __all__ = [
     "get_piecewise_data_points",
     "get_piecewise_linearisation_for_streams",
     "normalise_temperature_heat_profile",
+    "segment_profile_points",
 ]
 
 # Well above the rounding in a cumulative duty fraction (about 1e-15) and far below
@@ -249,23 +250,36 @@ def build_segmented_stream_from_profile(
     """Build one parent :class:`Stream` from an ordered linearised profile."""
     from .stream import Stream
 
+    return Stream.from_temperature_heat_profile(
+        name=name,
+        points=segment_profile_points(
+            profile,
+            is_hot_stream=is_hot_stream,
+            minimum_temperature_span=minimum_temperature_span,
+        ),
+        heat_scale=heat_scale,
+        heat_unit=heat_unit,
+        **stream_kwargs,
+    )
+
+
+def segment_profile_points(
+    profile,
+    *,
+    is_hot_stream: bool,
+    minimum_temperature_span: float = 0.01,
+) -> np.ndarray:
+    """The segment end points of a linearised profile, repeated heats dropped."""
     raw_points = np.asarray(profile, dtype=float)
     if raw_points.ndim != 2 or raw_points.shape[1] != 2 or len(raw_points) < 2:
         raise ValueError("A temperature-heat profile requires at least two points.")
     keep = np.concatenate(
         ([True], np.abs(np.diff(raw_points[:, 0])) > np.finfo(float).eps)
     )
-    points = normalise_temperature_heat_profile(
+    return normalise_temperature_heat_profile(
         raw_points[keep],
         is_hot_stream=is_hot_stream,
         minimum_temperature_span=minimum_temperature_span,
-    )
-    return Stream.from_temperature_heat_profile(
-        name=name,
-        points=points,
-        heat_scale=heat_scale,
-        heat_unit=heat_unit,
-        **stream_kwargs,
     )
 
 
@@ -316,8 +330,8 @@ def _rdp(curve: np.array, epsilon: float) -> np.array:
 
     while stack:
         start, end = stack.pop()
-        dmax = 0.0
-        index = start
+        if end - start < 2:
+            continue
         line_vector = curve[end] - curve[start]
         line_length = np.linalg.norm(line_vector)
 
@@ -328,26 +342,22 @@ def _rdp(curve: np.array, epsilon: float) -> np.array:
         # distance in the heat-temperature plane mixed kW with K, so at small
         # duties the tolerance was no temperature tolerance (review finding
         # 16). A chord with no heat span keeps the perpendicular distance.
-        for i in range(start + 1, end):
-            point_vector = curve[i] - curve[start]
-            if abs(line_vector[0]) > np.finfo(float).eps * max(
-                1.0, abs(curve[start][0]), abs(curve[end][0])
-            ):
-                distance = abs(
-                    point_vector[1] - line_vector[1] * point_vector[0] / line_vector[0]
-                )
-            else:
-                # Use a determinant form to avoid NumPy 2D cross deprecation.
-                cross_magnitude = (
-                    line_vector[0] * point_vector[1] - line_vector[1] * point_vector[0]
-                )
-                distance = abs(cross_magnitude) / line_length
-            if distance > dmax:
-                dmax = distance
-                index = i
+        heat, temperature = (curve[start + 1 : end] - curve[start]).T
+        if abs(line_vector[0]) > np.finfo(float).eps * max(
+            1.0, abs(curve[start][0]), abs(curve[end][0])
+        ):
+            distance = np.abs(temperature - line_vector[1] * heat / line_vector[0])
+        else:
+            # Use a determinant form to avoid NumPy 2D cross deprecation.
+            distance = (
+                np.abs(line_vector[0] * temperature - line_vector[1] * heat)
+                / line_length
+            )
+        furthest = int(np.argmax(distance))
+        index = start + 1 + furthest
 
         # Split if distance > epsilon (dt_diff_max)
-        if dmax > epsilon:
+        if distance[furthest] > epsilon:
             stack.append([start, index])
             stack.append([index, end])
         else:
@@ -379,47 +389,44 @@ def _refine_pw_points_for_heating_or_cooling(
     # Convert 2d array to 1d array
     x0 = pw_points[1:-1].flatten()
 
-    # Get arguments for the optimisation
-    args = {
-        "first_point": pw_points[0],
-        "last_point": pw_points[-1],
-    }
+    heat, temperature = curve[:, 0], curve[:, 1]
 
-    def delta_pw_and_data(x, args):
+    def delta_pw_and_data(x):
         """Return the difference between the data and the piecewise points."""
-        # Reshape so the first half are x values and the second half are y values.
-        new_pw_points = np.vstack(
-            (args["first_point"], x.reshape(-1, 2), args["last_point"])
-        )
-        # Interpolate the piecewise points to the original data points
-        int_points = np.interp(curve[:, 0], new_pw_points[:, 0], new_pw_points[:, 1])
-        # Find the difference between the data and the piecewise points
-        return int_points - curve[:, 1]
+        inner = x.reshape(-1, 2)
+        nodes = np.vstack((pw_points[0], inner, pw_points[-1]))
+        return np.interp(heat, nodes[:, 0], nodes[:, 1]) - temperature
 
-    # Define the constraints for the optimisation
-    if hot_stream:
+    # The curve lies on one side of the piecewise points, within eps_lb.
+    worst = np.max if hot_stream else np.min
+    bounds = (-np.inf, eps_lb) if hot_stream else (-eps_lb, np.inf)
 
-        def con(x):
-            return np.max(delta_pw_and_data(x, args))
+    def con(x):
+        return worst(delta_pw_and_data(x))
 
-        nlc = NonlinearConstraint(con, -np.inf, eps_lb)
-    else:
-
-        def con(x):
-            return np.min(delta_pw_and_data(x, args))
-
-        nlc = NonlinearConstraint(con, -eps_lb, np.inf)
-
-    def obj(x, args):
+    def obj(x):
         """Return the L2 norm between the data and the piecewise points."""
-        return np.sum(np.square(delta_pw_and_data(x, args)))
+        return np.sum(np.square(delta_pw_and_data(x)))
+
+    differences = _SharedForwardDifferences(delta_pw_and_data)
+
+    def con_jac(x):
+        return differences(x, lambda delta: worst(delta, axis=-1))
+
+    def obj_jac(x):
+        return differences(x, lambda delta: np.sum(np.square(delta), axis=-1))
 
     # Perform the optimisation
-    res = minimize(fun=obj, x0=x0, constraints=nlc, args=args, method="SLSQP", tol=1e-6)
-    x = res.x
-    refined_pw_points = np.vstack(
-        (args["first_point"], x.reshape(-1, 2), args["last_point"])
+    res = minimize(
+        fun=obj,
+        x0=x0,
+        jac=obj_jac,
+        constraints=NonlinearConstraint(con, *bounds, jac=con_jac),
+        method="SLSQP",
+        tol=1e-6,
     )
+    x = res.x
+    refined_pw_points = np.vstack((pw_points[0], x.reshape(-1, 2), pw_points[-1]))
     # The search does not hold the heat coordinates in order: one that moves
     # them past each other (or out of the profile) is no linearisation, and
     # the simplified points stand (review finding 16).
@@ -428,7 +435,35 @@ def _refine_pw_points_for_heating_or_cooling(
         refined_pw_points = pw_points
     if reversed_order:
         refined_pw_points = np.flipud(refined_pw_points)
-    return refined_pw_points, np.max(np.abs(delta_pw_and_data(x, args)))
+    return refined_pw_points, np.max(np.abs(delta_pw_and_data(x)))
+
+
+class _SharedForwardDifferences:
+    """Forward-difference gradients of several measures of one vector function.
+
+    The objective and the constraint of the refinement are both read off the
+    same differences, so one set of perturbed evaluations serves both. The
+    steps are those SciPy's SLSQP takes by default.
+    """
+
+    def __init__(self, function):
+        self._function = function
+        self._x = None
+
+    def __call__(self, x: np.ndarray, measure) -> np.ndarray:
+        """Return the gradient of ``measure(function(x))`` at ``x``."""
+        if self._x is None or not np.array_equal(x, self._x):
+            step = np.sqrt(np.finfo(float).eps)
+            steps = np.full(x.size, step)
+            lost = (x + steps) - x == 0.0
+            steps[lost] = (step * np.where(x >= 0.0, 1.0, -1.0) * np.abs(x))[lost]
+            self._steps = (x + steps) - x
+            self._base = self._function(x)
+            self._perturbed = np.array(
+                [self._function(point) for point in x + np.diag(steps)]
+            )
+            self._x = x.copy()
+        return (measure(self._perturbed) - measure(self._base)) / self._steps
 
 
 def _get_piecewise_breakpoints(

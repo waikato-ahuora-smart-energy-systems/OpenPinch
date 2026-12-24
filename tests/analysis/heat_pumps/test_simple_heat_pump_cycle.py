@@ -641,6 +641,46 @@ def test_binary_mixture_profiles_are_exact_without_a_ph_flash_per_point(
             assert temperature == pytest.approx(reference, abs=1e-3)
 
 
+def test_a_pure_fluids_phase_change_is_flashed_at_its_ends_only(monkeypatch):
+    # It boils and condenses at one temperature; 21 flashes along each phase
+    # change were most of a search candidate's profiles.
+    cycle = VapourCompressionCycle()
+    cycle.solve(
+        T_evap=0.0,
+        T_cond=60.0,
+        dtcont=0.0,
+        dT_subcool=0.0,
+        dT_ihx_gas_side=0.0,
+        eta_comp=0.75,
+        refrigerant="Ammonia",
+        Q_heat=1000.0,
+        is_heat_pump=True,
+    )
+    flashes = []
+    original = VapourCompressionCycle._compute_state_from_pressure_enthalpy
+
+    def _counting(self, P, h):
+        flashes.append(h)
+        return original(self, P, h)
+
+    monkeypatch.setattr(
+        VapourCompressionCycle, "_compute_state_from_pressure_enthalpy", _counting
+    )
+    cycle._build_condenser_profile()
+    cycle._build_evaporator_profile()
+
+    # The 21 of the condenser's superheated gas.
+    assert len(flashes) <= 21
+    for curve, pressure in (
+        (cycle._condenser_th_curve, cycle.Ps[4]),
+        (cycle._evaporator_th_curve, cycle.Ps[0]),
+    ):
+        assert len(curve) >= 20
+        for h, temperature in curve:
+            reference = original(cycle, pressure, h).T() - 273.15
+            assert temperature == pytest.approx(reference, abs=1e-6)
+
+
 def test_cycles_with_the_same_mixture_share_one_critical_point_solve():
     spec = "HEOS::R134a[0.5]&R245fa[0.5]"
     shp_mod.critical_point.cache_clear()

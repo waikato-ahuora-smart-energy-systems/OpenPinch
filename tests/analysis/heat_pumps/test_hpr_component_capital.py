@@ -521,6 +521,66 @@ def test_a_duty_that_uses_up_a_segment_stops_at_the_temperature_gap(side, round_
     assert area == pytest.approx(100e3 / (2000.0 * lmtd), rel=2e-3)
 
 
+@pytest.mark.parametrize("side", ["condenser", "evaporator"])
+def test_a_curve_is_placed_in_a_few_crossing_tests(side, monkeypatch):
+    # 100 kW at 80 C against a background of 10 kW/K from 20 to 120 C: the
+    # condenser meets the sink at 70 to 80 C and the evaporator the source at
+    # 80 to 90 C, 5 K added. Placing each took 42 crossing tests, most of a
+    # search evaluation's capital costing.
+    from OpenPinch.analysis.heat_pumps.common import machine_capital
+
+    driving_forces = machine_capital.get_temperature_driving_forces
+    calls = []
+
+    def counted(*a, **k):
+        calls.append(1)
+        return driving_forces(*a, **k)
+
+    monkeypatch.setattr(machine_capital, "get_temperature_driving_forces", counted)
+    T, H = np.array([120.0, 60.0, 20.0]), np.array([1000.0, 400.0, 0.0])
+    if side == "condenser":
+        streams = _condenser_stream(80.0, 79.99, 100.0)
+        args = _air_args(T_cold=T, H_cold=H, process_dt_cont=5.0)
+    else:
+        streams = _evaporator_stream(79.99, 80.0, 100.0)
+        args = _air_args(T_hot=T, H_hot=H, process_dt_cont=5.0)
+
+    condenser, evaporator, *_ = process_side_areas(
+        streams, args, condensing_temperatures=[80.0]
+    )
+
+    lmtd = 10.0 / np.log(15.0 / 5.0)
+    area = condenser if side == "condenser" else evaporator
+    assert area == pytest.approx(100e3 / (2000.0 * lmtd), rel=2e-3)
+    assert len(calls) <= 25
+
+
+@pytest.mark.parametrize("side", ["condenser", "evaporator"])
+def test_the_estimated_touch_only_saves_crossing_tests(side, monkeypatch):
+    # The search ranks near-equal designs, so an area that differs in its
+    # last digits sends it elsewhere: the chocolate factory's best machine
+    # came out 1.7 % dearer. The estimate must not move the placement, so
+    # one that is no use gives the same area to the last bit.
+    from OpenPinch.analysis.heat_pumps.common import machine_capital
+
+    if side == "condenser":
+        T, H = np.array([138.2, 60.0, 20.0]), np.array([2481.7, 812.9, 0.0])
+        streams = _condenser_stream(80.0, 79.99, 100.0)
+        args = _air_args(T_cold=T, H_cold=H, process_dt_cont=5.0)
+    else:
+        T, H = np.array([105.3, 69.8, 20.0]), np.array([2449.5, 893.8, 0.0])
+        streams = _evaporator_stream(79.99, 80.0, 100.0)
+        args = _air_args(T_hot=T, H_hot=H, process_dt_cont=5.0)
+
+    def areas():
+        return process_side_areas(streams, args, condensing_temperatures=[80.0])
+
+    estimated = areas()
+    monkeypatch.setattr(machine_capital, "_touching_offset", lambda *_: 0.0)
+
+    assert estimated == areas()
+
+
 def test_a_window_end_never_moves_outside_the_window():
     # The condensing curve ends in a round-off tail, 2e-6 kW from 79.99 down
     # to 50 C, of which 1.7e-7 kW is on the wrong side. The rest leaves at
