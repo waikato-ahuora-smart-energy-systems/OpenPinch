@@ -77,7 +77,7 @@ its saturation pressures meet the pressure ratio, discharge pressure and
 suction pressure limits below; if none can, the stage keeps its fluid and is
 penalised. A cascade whose upper stages carry no duty can so run its working
 stage on the fluid that suits it: on ``basic_pinch`` the cheapest cascade runs
-one stage, from 131.1 to 176.0 degC, on water, where its positional fluid,
+one stage, from 131.2 to 176.0 degC, on water, where its positional fluid,
 ammonia, cannot condense. Every listed fluid is a candidate, also when the list is
 longer than the stages. An evaporator is floored where the coldest listed
 fluid can still evaporate, and the warm start is fitted to the fluids its
