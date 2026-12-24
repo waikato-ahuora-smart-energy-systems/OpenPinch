@@ -19,6 +19,17 @@ Changed results
   evaluations by 3 %. Each period's own design of a shared multiperiod machine
   is found the same way. Carnot, parallel vapour compression and TESPy targets
   keep their search.
+- A shared multiperiod vapour compression or VC+MVR machine takes the fluids
+  its periods choose. Each period is first designed alone with every stage
+  free to run any listed fluid its temperatures suit, as a single-period
+  target is. The machine then keeps one fluid per stage; where the periods
+  choose differently, one machine is designed for each choice and the one
+  with the cheapest year is kept. The stages took the listed fluids by
+  position before, so on the crude preheat train the default water and
+  ammonia list held three of four stages to ammonia, which cannot condense
+  at its temperatures, and no heat pump was found; it now runs on water. A
+  list with ``HPR_REFRIGERANT_SORT_ENABLED`` off is still one fluid per
+  stage, as given.
 - ``maximum_restarts``, ``HprSearchLimits(restarts=...)``,
   ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given
   in a call to one of these targets now raise ``ValueError``. The same keys

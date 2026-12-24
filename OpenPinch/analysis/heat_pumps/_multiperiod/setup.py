@@ -211,10 +211,6 @@ def _cascade_vapour_compression_setup(period_cases, selected_case, *, preflight=
             num_stages,
             case.args,
         )
-        # One installed machine runs every period, so its stages keep these
-        # fluids, one per stage, rather than each period choosing its own
-        # (``stage_refrigerants``).
-        case.args.do_refrigerant_sort = False
     x0_ls, bounds = _get_cascade_hp_opt_setup(
         initial_result,
         selected_case.args,
@@ -279,9 +275,6 @@ def _vapour_compression_mvr_setup(period_cases, selected_case, *, preflight=True
             n_vc,
             case.args,
         )
-        # One installed machine runs every period, so its stages keep these
-        # fluids rather than each period choosing its own, as a cascade's.
-        case.args.do_refrigerant_sort = False
     x0_ls, bounds = _get_vc_mvr_opt_setup(initial_result, selected_case.args)
     if preflight and selected_case.args.simulation_backend == "coolprop":
         point = representative_hpr_point(x0_ls, bounds)
