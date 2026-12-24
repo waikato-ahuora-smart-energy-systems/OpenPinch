@@ -6,7 +6,7 @@ are those the periods' own designs choose, not those the list's order gives.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -62,13 +62,19 @@ def test_a_stage_idle_in_a_period_takes_the_fluid_of_the_period_that_runs_it():
 _RUNNING = {"WATER": 0.6, "AMMONIA": 0.4}
 
 
-def _shared_design(monkeypatch, chosen, operations):
+def _shared_design(
+    monkeypatch,
+    chosen,
+    operations,
+    *,
+    scales=MappingProxyType({"big": 2.0, "small": 0.2}),
+):
     """A design shared by a 100 kW and a 10 kW period, each choosing its
     one stage's fluid by ``chosen`` while it is free to; ``operations`` takes
     the fluids of every operation."""
     args = _inputs(
         evaluations=1,
-        scales={"big": 2.0, "small": 0.2},
+        scales=scales,
         HPR_OBJECTIVE="least_work",
         HPR_SIZE_SEARCH_EVALUATIONS=0,
     )
@@ -136,3 +142,25 @@ def test_a_shared_machine_runs_the_periods_fluids_that_cost_the_year_least(
 
     assert result.refrigerants == ("AMMONIA",)
     assert result.obj == pytest.approx(_RUNNING["AMMONIA"])
+
+
+def test_the_largest_period_names_the_fluid_of_a_stage_no_period_runs(monkeypatch):
+    # The machine is sized at its peak. The crude train's turndown, its
+    # smallest and first period, named ammonia for a stage idle in every
+    # period and the others water: the year cost 0.5 % more.
+    named = []
+
+    def lists(own):
+        named.extend(result.refrigerants[0] for _, result in own)
+        return machine_fluids(own)
+
+    monkeypatch.setattr(dao, "machine_fluids", lists)
+
+    _shared_design(
+        monkeypatch,
+        {100.0: "WATER", 10.0: "AMMONIA"},
+        [],
+        scales={"small": 0.2, "big": 2.0},
+    )
+
+    assert named == ["WATER", "AMMONIA"]

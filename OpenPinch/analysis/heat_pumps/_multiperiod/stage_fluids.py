@@ -20,10 +20,11 @@ def machine_fluids(
     own: Sequence[tuple[np.ndarray, HPRBackendResult]],
 ) -> list[tuple[str, ...]]:
     """The lists of stage fluids the periods' ``own`` designs run, in the
-    periods' order; a period with no design of its own names none.
+    order given; a period with no design of its own names none.
 
     A stage idle in a period may run any fluid, so periods share one list
-    where the stages both work run the same fluids.
+    where the stages both work run the same fluids. A stage idle in all of
+    them keeps the first period's fluid.
     """
     lists: list[tuple[list[str], set[int]]] = []
     for _, result in own:
