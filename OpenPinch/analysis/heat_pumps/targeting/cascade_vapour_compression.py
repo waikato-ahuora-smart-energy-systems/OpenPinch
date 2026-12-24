@@ -535,6 +535,26 @@ def _compute_cascade_hp_system_obj(
     )
 
 
+def _cascade_streams(x: np.ndarray, args: HeatPumpTargetInputs):
+    """The cascade's streams at ``x`` as plain numbers, not costed; ``None``
+    where the cycle does not solve."""
+    try:
+        hp = _build_and_solve_cascade_cycle(
+            _parse_cascade_hp_state_variables(x, args), args, args.is_heat_pumping
+        )
+        if not hp.solved:
+            return None
+        return hp.build_stream_collection(
+            include_cond=True,
+            include_evap=True,
+            is_process_stream=False,
+            dtcont=args.dtcont_hp,
+            numeric=True,
+        )
+    except ValueError:
+        return None
+
+
 def _build_and_solve_cascade_cycle(
     state_vars: HPRParsedState,
     args: HeatPumpTargetInputs,

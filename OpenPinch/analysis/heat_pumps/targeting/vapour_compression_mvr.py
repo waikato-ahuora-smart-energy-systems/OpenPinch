@@ -326,6 +326,54 @@ def _parse_vc_mvr_state_variables(
     )
 
 
+def _build_and_solve_vc_mvr_cascade(
+    state_vars: HPRParsedState, args: HeatPumpTargetInputs
+) -> VapourCompressionMvrCascade:
+    parsed = _unpack_vc_mvr_state(state_vars, args)
+    hp = VapourCompressionMvrCascade()
+    hp.solve(
+        T_evap_vc=parsed["T_evap_vc"],
+        T_cond_vc=parsed["T_cond_vc"],
+        dT_lift_mvr=parsed["dT_lift_mvr"],
+        duty_allocation=DutyAllocationRequest.from_state(state_vars),
+        mvr_source_split=parsed["mvr_source_split"],
+        mvr_process_split=parsed["mvr_process_split"],
+        dT_subcool_vc=parsed["dT_subcool_vc"],
+        dT_subcool_mvr=parsed["dT_subcool_mvr"],
+        dT_ihx_gas_side_vc=state_vars.dT_ihx_gas_side,
+        dt_ihx=args.dt_hp_ihx,
+        limits=cycle_limits(args),
+        eta_comp=args.eta_comp,
+        eta_mvr_comp=args.eta_mvr_comp,
+        eta_motor=args.eta_mvr_motor,
+        eta_vc_motor=args.eta_motor,
+        refrigerant=list(state_vars.refrigerants or args.refrigerant_ls),
+        dt_cascade_hx=args.dt_cascade_hx,
+        dtcont=args.dtcont_hp,
+    )
+    return hp
+
+
+def _vc_mvr_streams(x: np.ndarray, args: HeatPumpTargetInputs):
+    """The machine's streams at ``x`` as plain numbers, not costed; ``None``
+    where the cycle does not solve."""
+    try:
+        hp = _build_and_solve_vc_mvr_cascade(
+            _parse_vc_mvr_state_variables(x, args), args
+        )
+        if not hp.solved:
+            return None
+        return hp.build_stream_collection(
+            include_cond=True,
+            include_evap=True,
+            is_process_stream=False,
+            dtcont=args.dtcont_hp,
+            numeric=True,
+        )
+    except ValueError:
+        return None
+
+
 def _compute_vc_mvr_system_obj(
     x: np.ndarray,
     args: HeatPumpTargetInputs,
@@ -344,31 +392,10 @@ def _compute_vc_mvr_system_obj(
     state_vars = _parse_vc_mvr_state_variables(x, args)
     if not isinstance(state_vars, HPRParsedState):
         state_vars = HPRParsedState.model_validate(state_vars)
-    parsed = _unpack_vc_mvr_state(state_vars, args)
 
     cycle_evaluated = False
     try:
-        hp = VapourCompressionMvrCascade()
-        hp.solve(
-            T_evap_vc=parsed["T_evap_vc"],
-            T_cond_vc=parsed["T_cond_vc"],
-            dT_lift_mvr=parsed["dT_lift_mvr"],
-            duty_allocation=DutyAllocationRequest.from_state(state_vars),
-            mvr_source_split=parsed["mvr_source_split"],
-            mvr_process_split=parsed["mvr_process_split"],
-            dT_subcool_vc=parsed["dT_subcool_vc"],
-            dT_subcool_mvr=parsed["dT_subcool_mvr"],
-            dT_ihx_gas_side_vc=state_vars.dT_ihx_gas_side,
-            dt_ihx=args.dt_hp_ihx,
-            limits=cycle_limits(args),
-            eta_comp=args.eta_comp,
-            eta_mvr_comp=args.eta_mvr_comp,
-            eta_motor=args.eta_mvr_motor,
-            eta_vc_motor=args.eta_motor,
-            refrigerant=list(state_vars.refrigerants or args.refrigerant_ls),
-            dt_cascade_hx=args.dt_cascade_hx,
-            dtcont=args.dtcont_hp,
-        )
+        hp = _build_and_solve_vc_mvr_cascade(state_vars, args)
         if not hp.solved:
             return _finite_failed_vc_mvr_result(
                 reason="VC+MVR cascade candidate is infeasible.",
@@ -442,7 +469,6 @@ def _compute_vc_mvr_system_obj(
         if debug:
             # Debug mode reports the failure but must not change the outcome.
             _LOGGER.debug("VC+MVR candidate failed: %s", exc)
-        parsed = _unpack_vc_mvr_state(state_vars, args)
         fallback_work = max(float(state_vars.Q_heat_base or 0.0), 1.0)
         return _finite_failed_vc_mvr_result(
             reason=str(exc),

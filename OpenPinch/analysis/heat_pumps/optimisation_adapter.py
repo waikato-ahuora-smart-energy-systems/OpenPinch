@@ -116,6 +116,9 @@ class _CachedHPRScalarObjective:
     # Multistart runs finished of ``run_count``, while the search runs.
     runs_done: int | None = None
     run_count: int = 0
+    # Added to a design's value this many times its feasibility penalty: a
+    # search that follows a limit's edge then stops on its feasible side.
+    penalty_weight: float = 0.0
 
     def report(self, stage: str, done: int, total: int, unit: str) -> None:
         """Report search progress with the best viable objective so far."""
@@ -161,6 +164,8 @@ class _CachedHPRScalarObjective:
                 debug=False,
             )
             value = float(result.obj)
+            if self.penalty_weight:
+                value += self.penalty_weight * float(result.feasibility_penalty)
             if result.success and np.isfinite(value):
                 self.viable[key] = OptimisationCandidate(objective=value, point=key)
                 self._record_design(result, key, value)
@@ -1033,7 +1038,51 @@ def run_hpr_candidate_search(
             cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
+    return _ranked_search_candidates(
+        cached_scalar,
+        backend_candidates,
+        warm_start_candidates,
+        warm_start_viable=warm_start_viable,
+    )
 
+
+def collect_hpr_candidates(
+    search: Callable[[Callable[[Sequence[float]], float]], object],
+    *,
+    objective: HPRObjective,
+    args: HPRTargetInputs,
+    penalty_weight: float = 0.0,
+) -> tuple[OptimisationCandidate, ...]:
+    """Run ``search(cost)`` and rank every point it costs, as
+    ``run_hpr_candidate_search`` does its own.
+
+    ``cost(point)`` is a point's objective plus ``penalty_weight`` times its
+    feasibility penalty. The evaluation budget ends the search.
+    """
+    cached_scalar = _CachedHPRScalarObjective(
+        objective=objective,
+        args=args,
+        runs_done=0,
+        run_count=1,
+        penalty_weight=penalty_weight,
+    )
+    try:
+        search(cached_scalar)
+        cached_scalar.report("search", 1, 1, "runs")
+    except _HPRSearchBudgetExhausted:
+        pass
+    return _ranked_search_candidates(cached_scalar, (), ())
+
+
+def _ranked_search_candidates(
+    cached_scalar: _CachedHPRScalarObjective,
+    backend_candidates: Sequence[OptimisationCandidate],
+    warm_start_candidates: Sequence[OptimisationCandidate],
+    *,
+    warm_start_viable: bool = False,
+) -> _HPRSearchCandidates:
+    """A finished search's candidates, best first, and what it found out."""
+    args = cached_scalar.args
     counts = {}
     if cached_scalar.failure_count:
         counts[HPRFailureCategory.CANDIDATE_PHYSICAL_INFEASIBILITY] = (
@@ -1049,7 +1098,7 @@ def run_hpr_candidate_search(
         evaluated_count=len(cached_scalar.cache),
         category_counts=counts,
         representative_failures=tuple(cached_scalar.failures),
-        budget=budget,
+        budget=getattr(args, "search_budget", None) or HPRSearchBudget(),
         warm_start_evaluated=bool(warm_start_candidates),
         warm_start_viable=warm_start_viable,
     )
@@ -1930,6 +1979,7 @@ __all__ = [
     "aggregate_hpr_period_results",
     "build_hpr_accounting",
     "calc_hpr_obj",
+    "collect_hpr_candidates",
     "evaluate_hpr_candidate",
     "normalise_initial_points",
     "normalise_hpr_penalty_terms",

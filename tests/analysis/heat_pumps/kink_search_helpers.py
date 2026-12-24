@@ -18,25 +18,28 @@ def cascade_machine(args) -> CascadeMachine:
     )
 
 
+def stand_in_streams(x, args, *, source_share: float) -> LinearSegments | None:
+    """Takes ``source_share`` of its duty at 40 degC, gives the duty at 90;
+    ``None`` with no duty, as a cycle that does not solve."""
+    duty = _parse_cascade_hp_state_variables(x, args).Q_heat_base
+    if duty < 1e-3:
+        return None
+    streams = LinearSegments()
+    streams.add_profile(profile=[[duty, 90.0], [0.0, 89.9]], is_hot_stream=True)
+    streams.add_profile(
+        profile=[[0.0, 40.0], [source_share * duty, 40.1]], is_hot_stream=False
+    )
+    return streams
+
+
 def stand_in_costs(args, *, source_share: float, cost, every_kink=False) -> KinkCosts:
-    """A machine that takes ``source_share`` of its duty at 40 degC and gives
-    the duty at 90 degC, for ``cost(state)`` of its decoded design vector."""
-
-    def state_of(x):
-        return _parse_cascade_hp_state_variables(x, args)
-
-    def streams_of(x):
-        duty = state_of(x).Q_heat_base
-        streams = LinearSegments()
-        streams.add_profile(profile=[[duty, 90.0], [0.0, 89.9]], is_hot_stream=True)
-        streams.add_profile(
-            profile=[[0.0, 40.0], [source_share * duty, 40.1]], is_hot_stream=False
-        )
-        return streams
-
+    """The machine of ``stand_in_streams`` for ``cost(state)`` of its decoded
+    design vector."""
     return KinkCosts(
         cascade_machine(args),
-        DutyLimits(args, streams_of),
-        lambda x: cost(state_of(x)),
+        DutyLimits(
+            args, lambda x: stand_in_streams(x, args, source_share=source_share)
+        ),
+        lambda x: cost(_parse_cascade_hp_state_variables(x, args)),
         **({"every_kink": True} if every_kink else {}),
     )
