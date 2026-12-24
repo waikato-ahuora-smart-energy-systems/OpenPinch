@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ....domain._stream_collection.numeric_view import StreamCollectionNumericView
 from ....domain.configuration import MIN_SEGMENT_SPAN, tol
-from ....domain.stream_collection import StreamCollection
+from ....domain.stream_collection import StreamCollection, StreamCollectionNumericView
 from ....domain.stream_linearisation import (
     build_segmented_stream_from_profile,
     segment_profile_points,

@@ -18,6 +18,7 @@ import OpenPinch
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_pumps.common import shared
 from OpenPinch.analysis.heat_pumps.common.air import cascade_with_air
+from OpenPinch.analysis.heat_pumps.cycles.linear_segments import LinearSegments
 from OpenPinch.analysis.targeting import cascade
 from OpenPinch.contracts.hpr import HPRTargetingError
 from OpenPinch.domain.enums import ProblemTableLabel
@@ -26,6 +27,8 @@ from OpenPinch.domain.problem_table_intervals import canonical_temperature_value
 from OpenPinch.domain.stream_collection import StreamCollection
 
 SAMPLES = Path(OpenPinch.__file__).parent / "tutorials" / "sample_cases"
+# A vapour compression search scores its candidates on ``LinearSegments``.
+COLLECTIONS = (StreamCollection, LinearSegments)
 DUTIES = ("Q_ext_top", "Q_ext_bottom", "Q_air_source", "Q_air_sink", "Q_cooling_water")
 
 CASES = [
@@ -37,7 +40,7 @@ CASES = [
 
 
 def _view(streams, args):
-    if isinstance(streams, StreamCollection):
+    if isinstance(streams, COLLECTIONS):
         return streams.segment_numeric_view(args.period_idx)
     return streams
 
@@ -65,7 +68,7 @@ def _recorded_cascades(monkeypatch, case, method, options) -> list:
 
     def recording(hot, cold, args, T_air_source, T_air_sink, *rest, **kwargs):
         result = real(hot, cold, args, T_air_source, T_air_sink, *rest, **kwargs)
-        if len(hot) if isinstance(hot, StreamCollection) else hot.cp.size:
+        if len(hot) if isinstance(hot, COLLECTIONS) else hot.cp.size:
             calls.append(
                 (
                     _view(hot, args),
