@@ -86,8 +86,13 @@ def design_and_operate(
 
     own = [solve_alone(case) for case in cases]
     designs = {}
-    # One machine for each list of stage fluids the periods choose alone.
-    for fluids in machine_fluids(own):
+    # One machine for each list of stage fluids the periods choose alone. The
+    # largest period comes first, so it names the fluid of a stage that no
+    # period runs: the machine is sized at its peak.
+    by_load = sorted(
+        range(len(cases)), key=lambda i: cases[i].args.Q_hpr_target, reverse=True
+    )
+    for fluids in machine_fluids([own[i] for i in by_load]):
         keep_stage_fluids(cases, fluids)
         designs[fluids] = design_from(
             [
