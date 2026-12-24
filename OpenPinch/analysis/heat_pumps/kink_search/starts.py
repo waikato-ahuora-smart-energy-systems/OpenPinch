@@ -14,7 +14,7 @@ from math import gcd
 import numpy as np
 
 from ....contracts.hpr import HPRSearchBudget
-from .costs import FAILED, CostedDesign, KinkCosts
+from .costs import FAILED, CostedDesign, KinkCosts, dearer_by
 from .designs import Design, Unit
 from .moves import CascadeMoves
 
@@ -213,7 +213,7 @@ def _distinct(tried: list[CostedDesign], count: int, close) -> list[CostedDesign
         if cost >= FAILED or len(kept) >= count:
             break
         if not any(
-            abs(cost / other - 1.0) < _SAME_COST or close(design, known)
+            abs(dearer_by(cost, other)) < _SAME_COST or close(design, known)
             for other, known in kept
         ):
             kept.append((cost, design))

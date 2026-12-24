@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from dataclasses import replace
 
-from .costs import FAILED, CostedDesign, KinkCosts
+from .costs import FAILED, CostedDesign, KinkCosts, dearer_by
 from .designs import Design
 from .moves import CascadeMoves, Reach
 from .structures import CascadeStructures
@@ -29,8 +29,8 @@ _LARGE_GAIN = 5e-3
 # The descent ends when a cycle of small steps gains less than this share.
 _NO_GAIN = 2e-5
 _SMALL_STEP = 0.3
-# New structures are followed up while this close to the present cost.
-_PROMISING = 1.06
+# New structures are followed up while no dearer than this share.
+_PROMISING = 0.06
 # The least number followed up where every kink of the duty is tried.
 _LEAST_FOLLOWED = 3
 # A unit with a smaller share of the duty than this is dropped if that costs
@@ -75,7 +75,7 @@ class Descent:
                 for tried in self.structures.rounds(now[1]):
                     now = self._followed_up(now, tried)
             now = self._duties(now, reach)
-            gain = before / now[0] - 1.0
+            gain = dearer_by(before, now[0])
             restructure = len(now[1].units) != units
             on_kinks = gain > _LARGE_GAIN or restructure
             if gain < _SMALL_GAIN:
@@ -85,7 +85,7 @@ class Descent:
             yield now
         before = now[0]
         now = self._controls(now)
-        if now[0] < before * (1.0 - _CONTROL_GAIN):
+        if dearer_by(now[0], before) < -_CONTROL_GAIN:
             reach = Reach(step, on_kinks)
             now = self._levels(self._outlets(now, reach), reach)
         yield now
@@ -161,7 +161,7 @@ class Descent:
             fewer = self.costs.at(
                 replace(now[1], units=units[:least] + units[least + 1 :])
             )
-            if fewer[0] > now[0] * (1.0 + _DROP_LOSS):
+            if dearer_by(fewer[0], now[0]) > _DROP_LOSS:
                 break
             now = fewer
         return now
@@ -177,18 +177,18 @@ class Descent:
             cost = new[0]
             if cost >= FAILED or len(followed) >= self.width:
                 break
-            if any(abs(cost / other - 1.0) < 1e-6 for other in followed):
+            if any(abs(dearer_by(cost, other)) < 1e-6 for other in followed):
                 continue
             least = self.costs.every_kink and len(followed) < _LEAST_FOLLOWED
-            if cost > now[0] * _PROMISING and not least:
+            if dearer_by(cost, now[0]) > _PROMISING and not least:
                 break
             followed.append(cost)
             new = self._levels(self._outlets(new, reach), reach)
             new = self._refilled(self._duties(new, reach))
-            if new[0] < now[0] * (1.0 - 1e-6):
+            if dearer_by(new[0], now[0]) < -1e-6:
                 now = new
         return now
 
 
 def _cheaper(now: CostedDesign, other: CostedDesign) -> CostedDesign:
-    return other if other[0] < now[0] * (1.0 - _CHEAPER) else now
+    return other if dearer_by(other[0], now[0]) < -_CHEAPER else now

@@ -15,7 +15,7 @@ import numpy as np
 from .designs import Design, Machine
 from .duty import DutyLimits
 
-__all__ = ["FAILED", "CostedDesign", "KinkCosts"]
+__all__ = ["FAILED", "CostedDesign", "KinkCosts", "dearer_by"]
 
 # The cost of a design that cannot run.
 FAILED = 1e30
@@ -29,7 +29,16 @@ _SAME_SHARE = 1e-9
 _IDLE_UNIT_PROBE = 0.1
 _ALL_IT_CAN_REACH = 1.0 - 1e-9
 
+# Costs below this are none, so that a share of them can be taken ($/y).
+_NO_COST = 1e-9
+
 type CostedDesign = tuple[float, Design]
+
+
+def dearer_by(cost: float, other: float) -> float:
+    """How much dearer ``cost`` is than ``other``, as a share of ``other``:
+    negative where it is cheaper. Costs may be zero or negative."""
+    return (cost - other) / max(abs(other), _NO_COST)
 
 
 class KinkCosts:

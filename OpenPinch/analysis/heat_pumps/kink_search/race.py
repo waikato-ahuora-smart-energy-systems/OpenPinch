@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from .costs import FAILED, CostedDesign
+from .costs import FAILED, CostedDesign, dearer_by
 from .descent import Descent
 from .moves import Reach
 from .refinement import Refinement
@@ -102,6 +102,6 @@ def _leaders(runners: list[_Runner], places: int) -> list[_Runner]:
         cost = runner.now[0]
         if len(leaders) >= places or cost >= FAILED:
             break
-        if all(abs(cost / other.now[0] - 1.0) >= _MET for other in leaders):
+        if all(abs(dearer_by(cost, other.now[0])) >= _MET for other in leaders):
             leaders.append(runner)
     return leaders or ordered[:1]

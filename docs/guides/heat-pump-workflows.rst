@@ -262,7 +262,8 @@ baseline; ammonia does on this case.
 
 Without them the default search budget applies. Wall times of the default
 calls on ``basic_pinch.json``, measured on an Apple M3 Max (14 cores, macOS,
-Python 3.14) on 2026-12-13, each in a fresh process with nothing else running:
+Python 3.14), each in a fresh process with nothing else running, on 2026-12-13
+(vapour compression on 2026-12-24):
 
 .. list-table::
    :header-rows: 1
@@ -274,9 +275,9 @@ Python 3.14) on 2026-12-13, each in a fresh process with nothing else running:
    * - ``target.carnot_heat_pump(condensers=1, evaporators=1)``
      - 2 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"], condensers=1, evaporators=1)``
-     - 29 s
+     - 5 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"])``
-     - 47 s
+     - 32 s
    * - ``design.heat_exchanger_network(heat_pump="carnot")``
      - 128 s
 

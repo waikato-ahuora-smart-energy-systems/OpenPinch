@@ -74,6 +74,16 @@ def test_a_dry_fluid_is_searched_with_its_suction_gas_heated():
     assert rise > 1.0
 
 
+def test_designs_may_cost_nothing():
+    # With free electricity and no capital recovery they do.
+    best = _candidates(
+        _base_args(n_cond=2, n_evap=1, refrigerant_ls=["R134A", "R134A"]),
+        lambda state: 0.0 if state.Q_heat_base > 0.0 else 500.0,
+    )[0]
+
+    assert best.objective == 0.0
+
+
 def test_the_machine_off_ranks_first_where_no_design_beats_it():
     args = _one_unit_args()
 

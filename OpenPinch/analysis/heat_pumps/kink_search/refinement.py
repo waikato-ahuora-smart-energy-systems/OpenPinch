@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.optimize import minimize
 
-from .costs import FAILED, CostedDesign, KinkCosts
+from .costs import FAILED, CostedDesign, KinkCosts, dearer_by
 from .designs import Design
 from .moves import CascadeMoves
 from .ties import EvaporatorTies
@@ -52,7 +52,7 @@ class Refinement:
             for y, ties in self._steps(z, held, radius, step, last, like):
                 tried.append((self._at(y, ties, like), ties))
             best, ties = min(tried, key=lambda each: each[0][0])
-            if best[0] < now[0] * (1.0 - _CHEAPER):
+            if dearer_by(best[0], now[0]) < -_CHEAPER:
                 now, held = best, ties
                 last = self.coordinates.of(now[1]) - z
                 z = z + last
