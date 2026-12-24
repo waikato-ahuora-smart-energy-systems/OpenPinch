@@ -9,24 +9,34 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 
+from .coordinates import Coordinates, HeatingCoordinates
 from .designs import Design, Machine
 
-__all__ = ["CascadeMoves", "LevelMove", "Reach", "levels_around", "with_unit"]
+__all__ = [
+    "SAME_K",
+    "STEPS_K",
+    "SUBCOOLED_K",
+    "CascadeMoves",
+    "LevelMove",
+    "Reach",
+    "levels_around",
+    "with_unit",
+]
 
 # A level or outlet moves to a kink no further away than this (K).
 _FURTHEST_KINK_K = 60.0
 # Levels moved together go less than this far to a kink (K).
 _FURTHEST_JOINT_K = 40.0
 # The steps to each side of a level or outlet, before scaling (K).
-_STEPS_K = (-6.0, -2.0, 2.0, 6.0)
+STEPS_K = (-6.0, -2.0, 2.0, 6.0)
 # How far below its condenser an outlet is tried (K).
 _OUTLET_DEPTHS_K = (0.0, 10.0, 20.0, 30.0, 45.0)
 # How far below the coldest condensing level an outlet may go (K).
 _OUTLET_BELOW_K = 20.0
 # A condenser with less subcooling than this has none to move along (K).
-_SUBCOOLED_K = 0.5
+SUBCOOLED_K = 0.5
 # Levels no further apart than this are the same (K).
-_SAME_K = 1e-3
+SAME_K = 1e-3
 
 
 @dataclass(frozen=True)
@@ -56,6 +66,10 @@ class CascadeMoves:
         self.sink_levels = tuple(sink_levels)
         self.source_levels = tuple(source_levels)
 
+    def coordinates(self) -> Coordinates:
+        """The machine's levels and duties as a refinement moves them."""
+        return HeatingCoordinates(self.machine, self.sink_levels)
+
     def outlets(self, design: Design, unit: int, reach: Reach) -> list[Design]:
         """One condenser's outlet moved."""
         placed = design.units[unit]
@@ -69,7 +83,7 @@ class CascadeMoves:
         return [
             with_unit(design, unit, outlet=outlet)
             for outlet in sorted(tried)
-            if abs(outlet - placed.outlet) > _SAME_K
+            if abs(outlet - placed.outlet) > SAME_K
         ]
 
     def condensers(self, design: Design, unit: int, reach: Reach) -> list[Design]:
@@ -89,7 +103,7 @@ class CascadeMoves:
             tried.append(
                 with_unit(design, unit, level=level, outlet=min(placed.outlet, level))
             )
-            if subcooling > _SUBCOOLED_K:
+            if subcooling > SUBCOOLED_K:
                 tried.append(
                     with_unit(design, unit, level=level, outlet=level - subcooling)
                 )
@@ -131,6 +145,12 @@ class CascadeMoves:
                 if apart or moved[1] == self.machine.coldest_evaporator:
                     tried.append(replace(design, evaporators=tuple(moved)))
         return tried
+
+    def duty_moves(self, design: Design) -> list[LevelMove]:
+        """The moves of a pass over the duties. A lone unit has its duty set
+        by the search's kinks."""
+        units = len(design.units)
+        return [(self.duties, i) for i in range(units)] if units > 1 else []
 
     def duties(self, design: Design, unit: int, reach: Reach) -> list[Design]:
         """One unit's share of the duty made smaller and larger."""
@@ -174,10 +194,10 @@ class CascadeMoves:
 
     def joint_steps(self, design: Design, reach: Reach) -> list[float]:
         """The steps tried for levels that move together."""
-        steps = [step * reach.step for step in _STEPS_K]
+        steps = [step * reach.step for step in STEPS_K]
         if reach.on_kinks:
             to_kinks = [kink - design.units[-1].level for kink in self.sink_levels]
-            steps += [s for s in to_kinks if _SAME_K < abs(s) < _FURTHEST_JOINT_K]
+            steps += [s for s in to_kinks if SAME_K < abs(s) < _FURTHEST_JOINT_K]
         return steps
 
     def in_sink(self, level: float) -> bool:
@@ -199,12 +219,12 @@ def levels_around(
     kinks: Iterable[float], level: float, reach: Reach, *, low: float, high: float
 ) -> list[float]:
     """The kinks near ``level`` and a step to each side of it, in range."""
-    tried = {round(level + step * reach.step, 3) for step in _STEPS_K}
+    tried = {round(level + step * reach.step, 3) for step in STEPS_K}
     if reach.on_kinks:
         tried |= {
             round(kink, 3) for kink in kinks if abs(kink - level) <= _FURTHEST_KINK_K
         }
-    return sorted(t for t in tried if low <= t <= high and abs(t - level) > _SAME_K)
+    return sorted(t for t in tried if low <= t <= high and abs(t - level) > SAME_K)
 
 
 def _stepped(design: Design, unit: int, step: float) -> Design:

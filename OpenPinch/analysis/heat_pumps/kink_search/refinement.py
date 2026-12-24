@@ -10,7 +10,6 @@ from __future__ import annotations
 import numpy as np
 from scipy.optimize import minimize
 
-from .coordinates import HeatingCoordinates
 from .costs import FAILED, CostedDesign, KinkCosts
 from .designs import Design
 from .moves import CascadeMoves
@@ -39,7 +38,7 @@ class Refinement:
     ) -> None:
         self.costs = costs
         self.ties = ties
-        self.coordinates = HeatingCoordinates(costs.machine, moves.sink_levels)
+        self.coordinates = moves.coordinates()
 
     def trust_region(self, now: CostedDesign, budget: int) -> CostedDesign:
         """The design a trust region reaches from ``now``."""
@@ -123,8 +122,7 @@ class Refinement:
         if last is not None:
             yield z + last, held
             yield z + 2.0 * last, held
-        stages = len(self.costs.machine.evaporators(like))
-        for stage in range(stages):
+        for stage in self.ties.stages(like):
             if stage in held:
                 yield z + step, held - {stage}
             else:

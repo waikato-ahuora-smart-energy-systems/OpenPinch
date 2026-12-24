@@ -12,11 +12,12 @@ from dataclasses import replace
 
 import numpy as np
 
-from .designs import Design, Machine
+from .designs import Design, Machine, RefrigeratorMachine, Unit
 
-__all__ = ["HeatingCoordinates"]
+__all__ = ["Coordinates", "HeatingCoordinates", "RefrigeratorCoordinates"]
 
 _PER_LOG_HEAT = 10.0
+_PER_SHARE = 10.0
 
 
 class HeatingCoordinates:
@@ -70,3 +71,56 @@ class HeatingCoordinates:
 
     def _per_unit(self, design: Design) -> int:
         return 3 if len(design.units) > 1 else 2
+
+
+class RefrigeratorCoordinates:
+    """The coordinates of a refrigerator: levels, subcooling and shares."""
+
+    def __init__(
+        self,
+        machine: RefrigeratorMachine,
+        sink_levels: Sequence[float],
+        source_levels: Sequence[float],
+    ) -> None:
+        self.machine = machine
+        self._sink_levels = tuple(sink_levels)
+        self._source_levels = tuple(source_levels)
+
+    def of(self, design: Design) -> np.ndarray:
+        """The coordinates of ``design``."""
+        z = []
+        for number, unit in enumerate(design.units):
+            z += [unit.level, unit.level - unit.outlet]
+            if number:
+                z.append(unit.heat * _PER_SHARE)
+        for level, share in zip(design.evaporators, design.cool_splits):
+            z += [level, share * _PER_SHARE]
+        return np.array(z)
+
+    def design(self, z: np.ndarray, like: Design) -> Design:
+        """The design at ``z``, with the settings of ``like``."""
+        left = iter(float(value) for value in z)
+        units = []
+        for number in range(len(like.units)):
+            level, subcooling = next(left), max(next(left), 0.0)
+            share = _share(next(left)) if number else like.units[0].heat
+            units.append(Unit(level, level - subcooling, share))
+        stages = [(next(left), _share(next(left))) for _ in like.evaporators]
+        levels, shares = zip(*stages)
+        placed = replace(
+            like, units=tuple(units), evaporators=levels, cool_splits=shares
+        )
+        return self.machine.ordered(placed)
+
+    def kinks(self, design: Design) -> list[Sequence[float]]:
+        """The kinks along each coordinate."""
+        top = [self._sink_levels, ()]
+        lower = [self._sink_levels, (), ()] * (len(design.units) - 1)
+        return top + lower + [self._source_levels, ()] * len(design.evaporators)
+
+
+type Coordinates = HeatingCoordinates | RefrigeratorCoordinates
+
+
+def _share(coordinate: float) -> float:
+    return min(max(coordinate / _PER_SHARE, 0.0), 1.0)

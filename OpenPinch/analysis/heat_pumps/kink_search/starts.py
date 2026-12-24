@@ -16,7 +16,7 @@ from .costs import FAILED, CostedDesign, KinkCosts
 from .designs import Design, Unit
 from .moves import CascadeMoves
 
-__all__ = ["LEAST_LIFT_K", "CascadeStarts"]
+__all__ = ["LEAST_LIFT_K", "SAME_LEVELS_K", "CascadeStarts"]
 
 # A machine starts with at least this lift (K).
 LEAST_LIFT_K = 5.0
@@ -38,7 +38,7 @@ _OVER_NEXT_K = 0.01
 # Two starts are one if they cost the same within this share, or if their
 # levels are no further apart than this and their duties about the same.
 _SAME_COST = 1e-6
-_SAME_LEVELS_K = 8.0
+SAME_LEVELS_K = 8.0
 _SAME_DUTY = 0.35
 
 
@@ -165,7 +165,7 @@ class CascadeStarts:
             [*(unit.level for unit in d.units), *self.machine.evaporators(d)]
             for d in (a, b)
         )
-        return max(abs(p - q) for p, q in zip(first, second)) < _SAME_LEVELS_K
+        return max(abs(p - q) for p, q in zip(first, second)) < SAME_LEVELS_K
 
 
 def _spread(levels: Sequence[float], count: int) -> list[float]:

@@ -261,6 +261,22 @@ class RefrigeratorMachine(Machine):
         shares = tuple(min(share * factor, 1.0) for share in design.cool_splits)
         return replace(design, cool_splits=shares)
 
+    def ordered(self, design: Design) -> Design:
+        """``design`` with every level in its range and none above the one
+        before it."""
+        units = []
+        hottest = self.hottest_condenser
+        for unit in design.units:
+            hottest = float(min(max(unit.level, self.coldest_condenser), hottest))
+            outlet = float(min(unit.outlet, hottest))
+            units.append(replace(unit, level=hottest, outlet=outlet))
+        evaporators = []
+        hottest = self.hottest_evaporator
+        for level in design.evaporators:
+            hottest = float(min(max(level, self.coldest_evaporator), hottest))
+            evaporators.append(hottest)
+        return replace(design, units=tuple(units), evaporators=tuple(evaporators))
+
     def vector(self, design: Design) -> np.ndarray:
         """The design vector the objective reads as ``design``."""
         x = self._at_levels([unit.level for unit in design.units], design.evaporators)

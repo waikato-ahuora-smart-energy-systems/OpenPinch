@@ -28,8 +28,16 @@ class EvaporatorTies:
         self.machine = machine
         self.limits = limits
 
+    def stages(self, design: Design) -> range:
+        """The evaporators that can be tied. A refrigerator's cannot: each
+        takes a share of the source above it, not a duty."""
+        serves_heat = self.machine.serves_heat
+        return range(len(self.machine.evaporators(design)) if serves_heat else 0)
+
     def held(self, design: Design) -> frozenset[int]:
         """The evaporators of ``design`` that just suffice for their duty."""
+        if not self.stages(design):
+            return frozenset()
         levels = self.machine.evaporators(design)
         return frozenset(
             stage

@@ -124,14 +124,16 @@ class Descent:
         return now
 
     def _duties(self, now: CostedDesign, reach: Reach) -> CostedDesign:
-        if len(now[1].units) < 2:
-            return now
-        for unit in range(len(now[1].units)):
-            now = self._cheapest(now, self.moves.duties(now[1], unit, reach))
-        return self._refilled(now)
+        moves = self.moves.duty_moves(now[1])
+        for move, moved in moves:
+            now = self._cheapest(now, move(now[1], moved, reach))
+        return self._refilled(now) if moves else now
 
     def _refilled(self, now: CostedDesign) -> CostedDesign:
-        """``now`` with each unit in turn taken to its own duty kink."""
+        """``now`` with each unit in turn taken to its own duty kink. The
+        units of a refrigerator share one duty."""
+        if not self.machine.serves_heat:
+            return now
         for unit in range(len(now[1].units)):
             filled = self.costs.fill(now[1], unit)
             if filled[0] < now[0]:
@@ -149,8 +151,8 @@ class Descent:
 
     def _without_idle_units(self, now: CostedDesign) -> CostedDesign:
         """``now`` less the units that carry next to nothing: each holds a
-        place that a useful one could take."""
-        while len(now[1].units) > 1:
+        place that a useful one could take. A refrigerator needs them all."""
+        while self.machine.serves_heat and len(now[1].units) > 1:
             units = now[1].units
             heats = [unit.heat for unit in units]
             least = heats.index(min(heats))
