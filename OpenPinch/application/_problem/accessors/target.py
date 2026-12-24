@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import warnings
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
+from contextlib import contextmanager
+from contextvars import ContextVar, copy_context
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Mapping, overload
+from itertools import count
+from typing import TYPE_CHECKING, Any, Iterator, Mapping, overload
 
 from pydantic import ValidationError
 
@@ -153,12 +155,29 @@ def _refuse_restart_settings(maximum_restarts, options) -> None:
         )
 
 
+# Counts the targets run so far by one call that runs several.
+_CALL_TARGETS: ContextVar[Iterator[int] | None] = ContextVar(
+    "call_targets", default=None
+)
+
+
+@contextmanager
+def _one_call():
+    """One call that runs a target for each period or fluid set, so what holds
+    for them all is warned of once. Threads share its counter."""
+    token = _CALL_TARGETS.set(_CALL_TARGETS.get() or count())
+    try:
+        yield
+    finally:
+        _CALL_TARGETS.reset(token)
+
+
 def _warn_of_restart_settings(case_options) -> None:
-    """Warn that a case's own settings of a search with restarts do nothing
-    for a kink-searched target. Its Carnot targets may use them, so they are
-    not refused as they are in a call (user decision 2026-12-25)."""
+    """Warn, once a call, that a case's own settings of a search with restarts
+    do nothing for a kink-searched target. Its Carnot targets may use them, so
+    they are not refused as they are in a call (user decision 2026-12-25)."""
     given = [key for key in _RESTART_SETTINGS if key in (case_options or {})]
-    if given:
+    if given and next(_CALL_TARGETS.get() or count()) == 0:
         warnings.warn(
             f"{', '.join(given)} in the case's options has no effect on this "
             "target: a cascade vapour compression or MVR target is searched "
@@ -427,6 +446,7 @@ class AllPeriodsTargetAccessor:
     def __init__(self, target: "TargetAccessor") -> None:
         self._target = target
 
+    @_one_call()
     def _run(
         self, method_name: str, *, workers: int, kwargs: dict[str, Any]
     ) -> dict[str, TargetOutput]:
@@ -1060,6 +1080,7 @@ class TargetAccessor:
 
         return self._run_fluid_sets(plan, run)
 
+    @_one_call()
     def _run_fluid_sets(self, plan, run):
         """Run each planned fluid set with ``run(fluids, condensers,
         evaporators, mvr_stages)``, then hold the state of the run the

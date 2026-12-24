@@ -87,8 +87,9 @@ stages of one fluid only narrows those stages, so the fluids still work. A
 VC+MVR machine's stages choose among ``HPR_MVR_FLUIDS`` when it is given. With
 sorting off the list is one fluid per stage, in order, as given; each fluid set
 of a refrigerant screen runs that way. Parallel cycles take their fluids in
-order, and so does a shared multiperiod cascade or VC+MVR machine, one
-installed machine whose stages keep their fluids in every period.
+order. A shared multiperiod cascade or VC+MVR machine keeps one fluid per stage
+in every period: those its periods' own designs choose, and where they differ
+the choice with the cheapest year.
 
 A CoolProp stage may condense above its fluid's critical temperature. It then
 runs transcritical: its high pressure is the critical isochore's pressure at
