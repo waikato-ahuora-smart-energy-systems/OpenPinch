@@ -10,7 +10,8 @@ against the closest part of the source above them, with the working fluid's
 and the process streams' approaches added. Heat a machine rejects to, or draws
 from, ambient air goes through an air cooler or heater, sized against the air
 temperature with the air side's coefficient in series: the coldest part of the
-condensing curve and the warmest part of the evaporating curve. Heat the cascade
+condensing curve above the air and the warmest part of the evaporating curve
+below it. Heat the cascade
 puts on the wrong side of the process (penalised) has no exchanger.
 """
 
@@ -90,20 +91,26 @@ def process_side_areas(
             np.asarray(args.T_cold, float),
             np.asarray(args.H_cold, float) - float(np.asarray(args.H_cold)[-1]),
         )
+        # The machine's curve is at its real temperatures; air is at
+        # ENV_TEMPERATURE (review finding 37).
+        T_air = float(args.T_env)
+        air_from = Q_wrong
+        # Where the machine also warms a process colder than the air, the air
+        # takes the coldest condensing heat above it.
+        to_air = float(np.interp(T_air, T_hp[::-1], H_hp[::-1]))
+        if Q_air > tol and Q_wrong < to_air <= total - Q_air + tol:
+            air_from = min(to_air, total - Q_air)
         if is_process_duty(total - Q_wrong - Q_air, total):
             condenser = _closest_area(
-                _window(T_hp, H_hp, Q_wrong + Q_air, total),
+                _without((T_hp, H_hp), Q_wrong, air_from, air_from + Q_air, total),
                 (T_sink, H_sink),
                 heat_pump_is_hot=True,
                 extra_dt=extra_dt,
                 heat_transfer_coefficient=condenser_u,
             )
         if Q_air > tol:
-            # The machine's curve is at its real temperatures; air is at
-            # ENV_TEMPERATURE (review finding 37).
-            T_air = float(args.T_env)
             air_cooler = matched_area(
-                *_window(T_hp, H_hp, Q_wrong, Q_wrong + Q_air),
+                *_window(T_hp, H_hp, air_from, air_from + Q_air),
                 np.array([T_air, T_air]),
                 np.array([Q_air, 0.0]),
                 extra_dt=0.0,
@@ -120,20 +127,27 @@ def process_side_areas(
         Q_air = min(Q_air_heating, total - Q_wrong)
         H_src = np.asarray(args.H_hot, float)
         T_src, H_src = _trim(np.asarray(args.T_hot, float), H_src - H_src[-1])
+        T_air = float(args.T_env)
+        air_from, air_to = total - Q_wrong - Q_air, total - Q_wrong
+        # Where the process also feeds evaporators warmer than the air, the
+        # air heats the warmest of those below it.
+        below_air = float(np.interp(T_air, T_hp[::-1], H_hp[::-1]))
+        if Q_air > tol and Q_air - tol <= below_air < air_to:
+            air_to = max(below_air, Q_air)
+            air_from = air_to - Q_air
         if is_process_duty(total - Q_wrong - Q_air, total):
             evaporator = _closest_area(
-                _window(T_hp, H_hp, 0.0, total - Q_wrong - Q_air),
+                _without((T_hp, H_hp), 0.0, air_from, air_to, total - Q_wrong),
                 (T_src, H_src),
                 heat_pump_is_hot=False,
                 extra_dt=extra_dt,
                 heat_transfer_coefficient=evaporator_u,
             )
         if Q_air > tol:
-            T_air = float(args.T_env)
             air_heater = matched_area(
                 np.array([T_air, T_air]),
                 np.array([Q_air, 0.0]),
-                *_window(T_hp, H_hp, total - Q_wrong - Q_air, total - Q_wrong),
+                *_window(T_hp, H_hp, air_from, air_to),
                 extra_dt=0.0,
                 heat_transfer_coefficient=with_air(evaporator_u),
             )
@@ -309,6 +323,27 @@ def _window(
     return (
         np.concatenate([[T_high], T[keep], [T_low]]),
         np.concatenate([[high], H[keep], [low]]) - low,
+    )
+
+
+def _without(
+    curve: tuple[np.ndarray, np.ndarray],
+    bottom: float,
+    low: float,
+    high: float,
+    top: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """A curve between heat flows ``bottom`` and ``top`` with its part between
+    ``low`` and ``high`` taken out, from zero."""
+    if top - high <= tol:
+        return _window(*curve, bottom, low)
+    T_above, H_above = _window(*curve, high, top)
+    if low - bottom <= tol:
+        return T_above, H_above
+    T_below, H_below = _window(*curve, bottom, low)
+    return (
+        np.concatenate([T_above, T_below]),
+        np.concatenate([H_above + (low - bottom), H_below]),
     )
 
 

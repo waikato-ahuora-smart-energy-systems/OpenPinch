@@ -30,6 +30,13 @@ Changed results
   at its temperatures, and no heat pump was found; it now runs on water. A
   list with ``HPR_REFRIGERANT_SORT_ENABLED`` off is still one fluid per
   stage, as given.
+- A heat pump that draws on waste heat warmer than the air and on the air
+  itself, at two evaporator levels, has its air heater sized for the colder
+  level. The air was given the warmest evaporating heat, which it cannot
+  reach, so the design needed an infinite exchanger and was refused as soon
+  as its duty passed what the waste heat holds. A condenser colder than the
+  air (warming a cold process beside one that rejects to air) is treated the
+  same way. No finite cost changes, but a search can now find such a design.
 - ``maximum_restarts``, ``HprSearchLimits(restarts=...)``,
   ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given
   in a call to one of these targets now raise ``ValueError``. The same keys

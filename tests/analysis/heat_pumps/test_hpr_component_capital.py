@@ -667,6 +667,46 @@ def test_evaporator_heat_drawn_from_air_is_sized_against_the_air():
     assert (condenser, air_cooler) == (0.0, 0.0)
 
 
+def test_the_condenser_warmer_than_the_air_rejects_heat_to_it():
+    # A condenser at 10 C warms a sink from 0 to 5 C, and one at 40 C rejects
+    # its heat to air at 20 C; the air was given the 10 C condenser's.
+    args = _air_args(T_cold=np.array([5.0, 0.0]), H_cold=np.array([100.0, 0.0]))
+    streams = _condenser_stream(10.0, 9.99, 100.0)
+    streams += _condenser_stream(40.0, 39.99, 50.0)
+
+    condenser, _, air_cooler, _ = process_side_areas(
+        streams,
+        args,
+        condensing_temperatures=[40.0, 10.0],
+        air_duties=(50.0, 0.0),
+    )
+
+    assert condenser == pytest.approx(100e3 / (2000.0 * 5.0 / np.log(2.0)), rel=1e-3)
+    u = 1.0 / (1.0 / 2000.0 + 1.0 / 50.0)
+    assert air_cooler == pytest.approx(50e3 / (u * 20.0), rel=1e-3)
+
+
+def test_air_heats_the_evaporator_that_is_colder_than_it():
+    # Waste heat at 45 to 35 C feeds an evaporator at 25 C, and air at 20 C
+    # one at 0 C. The air was given the warmest evaporating heat, which it
+    # cannot reach, so the exchanger and the design's capital were infinite
+    # (R9's syn00-vc32 beside its best design).
+    args = _air_args(T_hot=np.array([45.0, 35.0]), H_hot=np.array([100.0, 0.0]))
+    streams = _evaporator_stream(24.99, 25.0, 100.0)
+    streams += _evaporator_stream(-0.01, 0.0, 50.0)
+
+    _, evaporator, _, air_heater = process_side_areas(
+        streams,
+        args,
+        condensing_temperatures=[80.0],
+        air_duties=(0.0, 50.0),
+    )
+
+    assert evaporator == pytest.approx(100e3 / (2000.0 * 10.0 / np.log(2.0)), rel=1e-3)
+    u = 1.0 / (1.0 / 2000.0 + 1.0 / 50.0)
+    assert air_heater == pytest.approx(50e3 / (u * 20.0), rel=1e-3)
+
+
 def test_an_air_heater_is_sized_against_the_configured_air_temperature():
     # As the air cooler: 0 C against air at 20 C is a 20 K difference
     # whatever HPR_DT_CONT is (review finding 37).
