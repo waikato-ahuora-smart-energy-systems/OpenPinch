@@ -6,12 +6,12 @@ site's profiles or of the machine, or by a step to each side.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 
 from .designs import Design, Machine
 
-__all__ = ["CascadeMoves", "Reach"]
+__all__ = ["CascadeMoves", "LevelMove", "Reach", "levels_around", "with_unit"]
 
 # A level or outlet moves to a kink no further away than this (K).
 _FURTHEST_KINK_K = 60.0
@@ -37,6 +37,9 @@ class Reach:
     on_kinks: bool = True
 
 
+type LevelMove = tuple[Callable[[Design, int, Reach], list[Design]], int]
+
+
 class CascadeMoves:
     """The moves of a vapour compression cascade."""
 
@@ -58,13 +61,13 @@ class CascadeMoves:
         placed = design.units[unit]
         lowest = self.machine.coldest_condenser - _OUTLET_BELOW_K
         tried = {
-            *_around(
+            *levels_around(
                 self.sink_levels, placed.outlet, reach, low=lowest, high=placed.level
             ),
             *(placed.level - depth for depth in _OUTLET_DEPTHS_K),
         }
         return [
-            _with_unit(design, unit, outlet=outlet)
+            with_unit(design, unit, outlet=outlet)
             for outlet in sorted(tried)
             if abs(outlet - placed.outlet) > _SAME_K
         ]
@@ -76,7 +79,7 @@ class CascadeMoves:
         kinks = {*self.sink_levels, *self.condenser_kinks(design, unit)}
         subcooling = placed.level - placed.outlet
         tried = []
-        for level in _around(
+        for level in levels_around(
             kinks,
             placed.level,
             reach,
@@ -84,11 +87,11 @@ class CascadeMoves:
             high=self.machine.hottest_condenser,
         ):
             tried.append(
-                _with_unit(design, unit, level=level, outlet=min(placed.outlet, level))
+                with_unit(design, unit, level=level, outlet=min(placed.outlet, level))
             )
             if subcooling > _SUBCOOLED_K:
                 tried.append(
-                    _with_unit(design, unit, level=level, outlet=level - subcooling)
+                    with_unit(design, unit, level=level, outlet=level - subcooling)
                 )
         return tried
 
@@ -99,7 +102,7 @@ class CascadeMoves:
         lifts = self._lifts_from([*(u.level for u in design.units), *others])
         return [
             replace(design, evaporators=tuple(sorted([*others, level], reverse=True)))
-            for level in _around(
+            for level in levels_around(
                 {*self.source_levels, *lifts},
                 levels[stage],
                 reach,
@@ -108,10 +111,17 @@ class CascadeMoves:
             )
         ]
 
+    def level_moves(self, design: Design) -> list[LevelMove]:
+        """The moves of a pass over the levels, in order: each with the unit
+        or the evaporator it moves."""
+        units = [(self.condensers, i) for i in range(len(design.units))]
+        stages = range(len(self.machine.evaporators(design)))
+        return units + [(self.evaporators, i) for i in stages]
+
     def together(self, design: Design, reach: Reach) -> list[Design]:
         """Levels tied by the shortest lift, moved by the same step."""
         tried = []
-        for step in self._joint_steps(design, reach):
+        for step in self.joint_steps(design, reach):
             coldest = len(design.units) - 1
             if self.in_sink(design.units[coldest].level + step):
                 tried.append(self._condenser_with_evaporator(design, coldest, step))
@@ -127,7 +137,7 @@ class CascadeMoves:
         ratio = 1.0 + 0.5 * reach.step
         heat = design.units[unit].heat
         return [
-            _with_unit(design, unit, heat=heat * factor)
+            with_unit(design, unit, heat=heat * factor)
             for factor in (1.0 / ratio**3, 1.0 / ratio, ratio, ratio**3)
         ]
 
@@ -162,7 +172,8 @@ class CascadeMoves:
             evaporators=tuple(levels),
         )
 
-    def _joint_steps(self, design: Design, reach: Reach) -> list[float]:
+    def joint_steps(self, design: Design, reach: Reach) -> list[float]:
+        """The steps tried for levels that move together."""
         steps = [step * reach.step for step in _STEPS_K]
         if reach.on_kinks:
             to_kinks = [kink - design.units[-1].level for kink in self.sink_levels]
@@ -184,7 +195,7 @@ class CascadeMoves:
         return {t + s for t in levels for s in (lift, -lift)}
 
 
-def _around(
+def levels_around(
     kinks: Iterable[float], level: float, reach: Reach, *, low: float, high: float
 ) -> list[float]:
     """The kinks near ``level`` and a step to each side of it, in range."""
@@ -199,12 +210,13 @@ def _around(
 def _stepped(design: Design, unit: int, step: float) -> Design:
     """``design`` with one condenser moved, its outlet kept below it."""
     level = design.units[unit].level + step
-    return _with_unit(
+    return with_unit(
         design, unit, level=level, outlet=min(design.units[unit].outlet, level)
     )
 
 
-def _with_unit(design: Design, unit: int, **changes: float) -> Design:
+def with_unit(design: Design, unit: int, **changes: float) -> Design:
+    """``design`` with one of its units changed."""
     units = list(design.units)
     units[unit] = replace(units[unit], **changes)
     return replace(design, units=tuple(units))

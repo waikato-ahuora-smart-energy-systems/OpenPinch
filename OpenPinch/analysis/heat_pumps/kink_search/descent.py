@@ -72,7 +72,8 @@ class Descent:
             units = len(now[1].units)
             now = self.settled(now, reach)
             if restructure:
-                now = self._followed_up(now, self.structures.around(now[1]))
+                for tried in self.structures.rounds(now[1]):
+                    now = self._followed_up(now, tried)
             now = self._duties(now, reach)
             gain = before / now[0] - 1.0
             restructure = len(now[1].units) != units
@@ -118,10 +119,8 @@ class Descent:
         return now
 
     def _levels(self, now: CostedDesign, reach: Reach) -> CostedDesign:
-        for unit in range(len(now[1].units)):
-            now = self._cheapest(now, self.moves.condensers(now[1], unit, reach))
-        for stage in range(len(self.machine.evaporators(now[1]))):
-            now = self._cheapest(now, self.moves.evaporators(now[1], stage, reach))
+        for move, moved in self.moves.level_moves(now[1]):
+            now = self._cheapest(now, move(now[1], moved, reach))
         return now
 
     def _duties(self, now: CostedDesign, reach: Reach) -> CostedDesign:

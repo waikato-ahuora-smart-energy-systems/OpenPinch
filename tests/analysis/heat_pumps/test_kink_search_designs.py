@@ -52,6 +52,16 @@ def test_a_refrigerators_design_holds_shares_of_its_source_and_sink():
     np.testing.assert_allclose(machine.vector(design)[machine.duty_splits], [1.0, 0.6])
 
 
+def test_an_mvr_units_evaporator_lies_a_lift_below_its_own_condenser():
+    args = _base_args(n_cond=2, n_evap=2, n_mvr=1)
+    machine = MvrMachine(args, _vc_mvr_layout(args), _parse_vc_mvr_state_variables)
+    design = Design(units=(Unit(95.0, 85.0, 8.0, 60.0), Unit(80.0, 80.0, 5.0, 45.0)))
+
+    assert machine.lifts(design) == [35.0, 35.0]
+    # The source's coldest level is 40 degC.
+    assert machine.evaporators(machine.at_lifts(design, [20.0, 50.0])) == (75.0, 40.0)
+
+
 def test_each_mvr_unit_carries_its_own_evaporator():
     args = _base_args(n_cond=2, n_evap=2, n_mvr=1)
     machine = MvrMachine(args, _vc_mvr_layout(args), _parse_vc_mvr_state_variables)

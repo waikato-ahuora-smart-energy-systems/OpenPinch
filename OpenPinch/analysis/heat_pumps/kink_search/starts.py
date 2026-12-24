@@ -16,10 +16,10 @@ from .costs import FAILED, CostedDesign, KinkCosts
 from .designs import Design, Unit
 from .moves import CascadeMoves
 
-__all__ = ["CascadeStarts"]
+__all__ = ["LEAST_LIFT_K", "CascadeStarts"]
 
 # A machine starts with at least this lift (K).
-_LEAST_LIFT_K = 5.0
+LEAST_LIFT_K = 5.0
 _ONE_UNIT_STARTS = 14
 _TWO_UNIT_STARTS = 6
 # Pairs of units are tried on this many kinks of the sink, over this many of
@@ -49,36 +49,48 @@ class CascadeStarts:
         self.moves = moves
         self.costs = costs
         self.machine = moves.machine
-        self._largest_duty = float(np.max(self.machine.args.H_cold))
+        self.largest_duty = float(np.max(self.machine.args.H_cold))
 
     def one_unit(self) -> list[CostedDesign]:
         """The best machines with one condenser at work."""
-        tried = [
-            self.costs.at(self._design([(level, 0.5)], evaporators))
-            for level in self.moves.sink_levels
-            for evaporators in self._evaporator_sets()
-            if level - evaporators[0] >= _LEAST_LIFT_K
-        ]
-        return _distinct(tried, _ONE_UNIT_STARTS, self._close)
+        tried = [self.costs.at(design) for design in self.singles()]
+        return _distinct(tried, _ONE_UNIT_STARTS, self.close)
 
     def two_units(self, one_unit: list[CostedDesign]) -> list[CostedDesign]:
         """The best machines with two condensers at work, over the
         evaporators of the ``one_unit`` starts."""
-        sets = list(dict.fromkeys(design.evaporators for _, design in one_unit))
+        pairs = self.pairs([design for _, design in one_unit])
+        tried = [self.costs.at(design) for design in pairs]
+        return _distinct(tried, _TWO_UNIT_STARTS, self._same_levels)
+
+    def singles(self) -> list[Design]:
+        """One condenser over one set of evaporators, on every kink."""
+        return [
+            self._design([(level, 0.5)], evaporators)
+            for level in self.moves.sink_levels
+            for evaporators in self._evaporator_sets()
+            if level - evaporators[0] >= LEAST_LIFT_K
+        ]
+
+    def pairs(self, singles: list[Design]) -> list[Design]:
+        """Two condensers over the evaporators of ``singles``."""
+        sets = list(dict.fromkeys(design.evaporators for design in singles))
         levels = _spread(self.moves.sink_levels, _PAIRED_LEVELS)
-        tried = [
-            self.costs.at(
-                self._design(
-                    [(upper, 0.25 * shares[0]), (lower, 0.25 * shares[1])], evaporators
-                )
+        pairs = [
+            self._design(
+                [(upper, 0.25 * shares[0]), (lower, 0.25 * shares[1])], evaporators
             )
             for evaporators in sets[:_PAIRED_EVAPORATOR_SETS]
             for lower, upper in combinations(levels, 2)
-            if lower - evaporators[0] >= _LEAST_LIFT_K
+            if lower - evaporators[0] >= LEAST_LIFT_K
             for shares in _PAIR_SHARES
         ]
-        tried += [self.costs.at(ladder) for ladder in self._ladders(sets)]
-        return _distinct(tried, _TWO_UNIT_STARTS, self._same_levels)
+        return pairs + self._ladders(sets)
+
+    def close(self, a: Design, b: Design) -> bool:
+        """Two one-unit designs lie in the same basin."""
+        duties = np.log(a.units[0].heat) - np.log(b.units[0].heat)
+        return abs(duties) < _SAME_DUTY and self._same_levels(a, b)
 
     def _ladders(self, sets: list[tuple[float, ...]]) -> list[Design]:
         """Two condensers and the evaporators each the shortest lift apart,
@@ -141,16 +153,12 @@ class CascadeStarts:
         layout = self.machine.layout
         return Design(
             units=tuple(
-                Unit(level, level, share * self._largest_duty) for level, share in units
+                Unit(level, level, share * self.largest_duty) for level, share in units
             ),
             evaporators=tuple(evaporators),
             cool_splits=(1.0,) * (int(layout.n_evap) - 1),
             ihx=(0.0,) * int(layout.n_ihx),
         )
-
-    def _close(self, a: Design, b: Design) -> bool:
-        duties = np.log(a.units[0].heat) - np.log(b.units[0].heat)
-        return abs(duties) < _SAME_DUTY and self._same_levels(a, b)
 
     def _same_levels(self, a: Design, b: Design) -> bool:
         first, second = (

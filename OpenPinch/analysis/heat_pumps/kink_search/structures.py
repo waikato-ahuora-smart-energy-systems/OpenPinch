@@ -12,17 +12,23 @@ from .costs import CostedDesign, KinkCosts
 from .designs import Design, Unit
 from .moves import CascadeMoves
 
-__all__ = ["CascadeStructures"]
+__all__ = [
+    "APART_K",
+    "FIRST_SHARE",
+    "KEPT_SHARES",
+    "CascadeStructures",
+    "hottest_first",
+]
 
 # A new unit stands this far from every other one, and this far over the
 # hottest evaporator (K).
-_APART_K = 1.0
+APART_K = 1.0
 _OVER_EVAPORATOR_K = 5.0
 # What the units there already keep of their duty when one is added.
-_KEPT_SHARES = (1.0, 0.6)
+KEPT_SHARES = (1.0, 0.6)
 # The share of the units' duty a new one is first given.
-_FIRST_SHARE = 0.2
-_LOWERED_FIRST_SHARE = 0.3
+FIRST_SHARE = 0.2
+_SHARE_OVER_LOWERED = 0.3
 # A level this little short of the shortest lift still has it (K).
 _LIFT_MARGIN_K = 0.01
 # Evaporators that make room for a condenser go this far past its lift (K).
@@ -43,15 +49,21 @@ class CascadeStructures:
         self.costs = costs
         self.machine = moves.machine
 
+    def rounds(self, design: Design) -> list[list[CostedDesign]]:
+        """The machines to try from ``design``, costed: the best of each round
+        are followed up before the next one."""
+        return [self.around(design)]
+
     def around(self, design: Design) -> list[CostedDesign]:
-        """Every machine one condenser away from ``design``, costed."""
+        """Every machine one unit away from ``design``, costed."""
         tried = []
         if len(design.units) < int(self.machine.layout.n_cond):
             for level in self._free_levels(design):
                 tried += self._with_condenser(design, level)
-        return tried + self._without_one(design)
+        return tried + self.without_one(design)
 
-    def _without_one(self, design: Design) -> list[CostedDesign]:
+    def without_one(self, design: Design) -> list[CostedDesign]:
+        """``design`` less each of its units in turn."""
         if len(design.units) < 2:
             return []
         return [
@@ -72,15 +84,15 @@ class CascadeStructures:
         return [
             level
             for level in sorted({*self.moves.sink_levels, *machine})
-            if min(abs(level - unit.level) for unit in design.units) >= _APART_K
+            if min(abs(level - unit.level) for unit in design.units) >= APART_K
             and level >= lowest
         ]
 
     def _with_condenser(self, design: Design, level: float) -> list[CostedDesign]:
         tried = []
-        for kept in _KEPT_SHARES:
+        for kept in KEPT_SHARES:
             others = [replace(unit, heat=unit.heat * kept) for unit in design.units]
-            tried.append(self._filled(design, level, others, share=_FIRST_SHARE))
+            tried.append(self._filled(design, level, others, share=FIRST_SHARE))
         tried += self._with_lower_evaporator(design, level)
         if self.costs.every_kink:
             tried += self._with_room_below(design, level)
@@ -100,9 +112,9 @@ class CascadeStructures:
         lowered = replace(
             design, evaporators=tuple(min(t, highest) for t in design.evaporators)
         )
-        filled = self._filled(lowered, level, list(design.units), share=_FIRST_SHARE)
+        filled = self._filled(lowered, level, list(design.units), share=FIRST_SHARE)
         tried = [filled]
-        placed = self._placed(lowered, level, list(design.units), share=_FIRST_SHARE)[0]
+        placed = self._placed(lowered, level, list(design.units), share=FIRST_SHARE)[0]
         # The lower evaporators may sit just above a step of the source.
         for drop in _DROPS_K:
             first, *lower = placed.evaporators
@@ -117,11 +129,11 @@ class CascadeStructures:
         """Every unit covering its own step of the sink, down to the level of
         the one below it."""
         outlets = [unit.outlet for unit in design.units if unit.level > level]
-        heat = _FIRST_SHARE * _KEPT_SHARES[-1] * sum(u.heat for u in design.units)
+        heat = FIRST_SHARE * sum(u.heat for u in design.units)
         tried = []
         for raised in _RAISES_K:
             for outlet in (level, min([level, *outlets])):
-                units = _hottest_first([*design.units, Unit(level, outlet, heat)])
+                units = hottest_first([*design.units, Unit(level, outlet, heat)])
                 covering = [
                     replace(
                         unit,
@@ -146,13 +158,13 @@ class CascadeStructures:
     ) -> list[CostedDesign]:
         """The last evaporator on the source's next kink below it, for the
         duty of a condenser with lift enough over the first."""
-        coldest = design.evaporators[-1] - _APART_K
+        coldest = design.evaporators[-1] - APART_K
         below = [t for t in self.moves.source_levels if t < coldest]
         if not below or level < self._lifted(design) - _LIFT_MARGIN_K:
             return []
         lowered = replace(design, evaporators=(*design.evaporators[:-1], max(below)))
         return [
-            self._filled(lowered, level, list(design.units), share=_LOWERED_FIRST_SHARE)
+            self._filled(lowered, level, list(design.units), share=_SHARE_OVER_LOWERED)
         ]
 
     def _lifted(self, design: Design) -> float:
@@ -176,15 +188,16 @@ class CascadeStructures:
         new = Unit(
             level=level,
             outlet=min([level, *outlets]),
-            heat=share * sum(unit.heat for unit in others),
+            heat=share * sum(unit.heat for unit in design.units),
         )
         above = [
             replace(unit, outlet=level) if unit.outlet < level < unit.level else unit
             for unit in others
         ]
-        units = _hottest_first([*above, new])
+        units = hottest_first([*above, new])
         return replace(design, units=tuple(units)), units.index(new)
 
 
-def _hottest_first(units: list[Unit]) -> list[Unit]:
+def hottest_first(units: list[Unit]) -> list[Unit]:
+    """``units`` in the order a design holds them."""
     return sorted(units, key=lambda unit: -unit.level)

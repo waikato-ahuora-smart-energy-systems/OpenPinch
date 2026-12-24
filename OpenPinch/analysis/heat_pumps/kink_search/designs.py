@@ -299,6 +299,13 @@ class MvrMachine(Machine):
             for level, unit in zip(levels, design.units)
         ]
 
+    def lifts(self, design: Design) -> list[float]:
+        return [unit.level - unit.evaporator for unit in design.units]
+
+    def at_lifts(self, design: Design, lifts: Sequence[float]) -> Design:
+        levels = [unit.level - lift for unit, lift in zip(design.units, lifts)]
+        return self.with_evaporators(design, levels)
+
     def duty_above(self, levels: Sequence[float], taken: HeatFlows) -> list[float]:
         return [
             float(taken.above(np.array([level - _OWN_HEAT_K]))[0]) for level in levels
