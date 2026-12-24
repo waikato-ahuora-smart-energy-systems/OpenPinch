@@ -26,7 +26,7 @@ One Gateway for Every Cycle
        load=HprLoad(fraction=0.25),
        levels=HprLevels(condensers=1, evaporators=1),
        cycle_options={"compressor_efficiency": 0.7},
-       search=HprSearchLimits(restarts=1),
+       search=HprSearchLimits(restarts=1),  # evaluations=... for the others
    )
 
 - ``load`` takes exactly one of ``fraction``, ``duty`` (kW) or
