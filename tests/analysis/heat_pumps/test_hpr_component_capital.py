@@ -493,6 +493,64 @@ def _air_args(**overrides):
     )
 
 
+@pytest.mark.parametrize("round_off", [0.0, 1e-9, -1e-9])
+@pytest.mark.parametrize("side", ["condenser", "evaporator"])
+def test_a_duty_that_uses_up_a_segment_stops_at_the_temperature_gap(side, round_off):
+    # The background carries 100 kW from 40 to 60 C and 100 kW from 100 to
+    # 120 C, none between. A machine of 100 kW takes the cooler part alone,
+    # up to 60 C. Its window ends at the gap, where the curve has two
+    # temperatures; read as 100 C, a condenser at 80 C crossed the sink (an
+    # infinite area) and an evaporator at 30 C was sized too small.
+    T, H = np.array([120.0, 100.0, 60.0, 40.0]), np.array([200.0, 100.0, 100.0, 0.0])
+    duty = 100.0 + round_off
+    if side == "condenser":
+        streams = _condenser_stream(80.0, 79.99, duty)
+        args = _air_args(T_cold=T, H_cold=H)
+        near, far = 80.0 - 60.0, 80.0 - 40.0
+    else:
+        streams = _evaporator_stream(29.99, 30.0, duty)
+        args = _air_args(T_hot=T, H_hot=H)
+        near, far = 40.0 - 30.0, 60.0 - 30.0
+
+    condenser, evaporator, *_ = process_side_areas(
+        streams, args, condensing_temperatures=[80.0]
+    )
+
+    lmtd = (far - near) / np.log(far / near)
+    area = condenser if side == "condenser" else evaporator
+    assert area == pytest.approx(100e3 / (2000.0 * lmtd), rel=2e-3)
+
+
+def test_a_window_end_never_moves_outside_the_window():
+    # The condensing curve ends in a round-off tail, 2e-6 kW from 79.99 down
+    # to 50 C, of which 1.7e-7 kW is on the wrong side. The rest leaves at
+    # 52.5 C, above the sink's 51 C; the tail's own end, within round-off of
+    # it in heat, is colder than the sink.
+    streams = _condenser_stream(80.0, 79.99, 100.0)
+    streams.add(
+        Stream(
+            name="Tail",
+            supply_temperature=79.99,
+            target_temperature=50.0,
+            heat_flow=2e-6,
+            delta_t_contribution=0.0,
+            heat_transfer_coefficient=1.0,
+            is_process_stream=False,
+        )
+    )
+    args = _air_args(T_cold=np.array([60.0, 51.0]), H_cold=np.array([100.001, 0.0]))
+
+    condenser, *_ = process_side_areas(
+        streams,
+        args,
+        condensing_temperatures=[80.0],
+        wrong_side_duties=(1.7e-7, 0.0),
+    )
+
+    lmtd = (29.0 - 20.0) / np.log(29.0 / 20.0)
+    assert condenser == pytest.approx(100e3 / (2000.0 * lmtd), rel=2e-3)
+
+
 def test_condenser_heat_rejected_to_air_is_sized_against_the_air():
     # The sink takes 100 kW from 50 to 70 C; the other 50 kW goes to air.
     args = _air_args(T_cold=np.array([70.0, 50.0]), H_cold=np.array([100.0, 0.0]))

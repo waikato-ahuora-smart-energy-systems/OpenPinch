@@ -7,6 +7,16 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A heat pump duty that exactly uses up a segment of the process profile
+  is sized against that segment alone. Where the profile then jumps to a
+  hotter level at the same heat flow, the exchanger's window took the
+  temperature from the far side of the jump. A condenser below that level
+  then needed an infinite area, so the search refused the design, and an
+  evaporator came out too small: 1.6 m2 against 2.7 m2 for 100 kW drawn at
+  30 degC from a source at 40 to 60 degC with the next at 100 degC. Of 129
+  heat pump problems, designs at or beside the best known one were refused
+  this way on four; the finite costs there do not move. Search results can
+  move where a good design uses up a segment.
 - A shared multiperiod heat pump (designed and operated, vapour
   compression and Carnot) starts each period's operation of its installed
   machine also from every other period's design at the duties that design
