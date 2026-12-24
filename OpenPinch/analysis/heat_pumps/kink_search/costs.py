@@ -81,7 +81,8 @@ class KinkCosts:
     def at(self, design: Design, *, every_kink: bool = False) -> CostedDesign:
         """The cost of ``design`` and the design, its duty set at its kink:
         the first one, or with ``every_kink`` the cheapest of its kinks, the
-        most it can carry and its own duty."""
+        most it can carry and its own duty. The units come back in order."""
+        design = self.machine.in_order(design)
         every_kink = every_kink or self.every_kink
         key = design, every_kink
         known = self._known.get(key)

@@ -85,6 +85,23 @@ def test_an_idle_unit_that_is_filled_keeps_the_heat_it_was_costed_at():
     assert filled.units[0].heat == pytest.approx(40.0, rel=2e-6)
 
 
+def test_a_unit_moved_past_another_keeps_its_own_heat():
+    # 1.6 times the 50 kW asked for takes the 80 kW the source gives.
+    args = _base_args(n_cond=2, n_evap=1)
+    costs = _costs(args, source_share=2.0, cost=lambda duty: 1000.0 - duty)
+    design = Design(
+        units=(Unit(60.0, 60.0, 20.0), Unit(110.0, 110.0, 30.0)),
+        evaporators=(40.0,),
+        ihx=(0.0, 0.0),
+    )
+
+    cost, costed = costs.at(design)
+
+    assert cost == pytest.approx(1000.0 - 80.0, rel=2e-6)
+    assert [unit.level for unit in costed.units] == [110.0, 60.0]
+    assert [unit.heat for unit in costed.units] == pytest.approx([48.0, 32.0], rel=2e-6)
+
+
 def test_every_unit_can_take_all_the_heat_it_can_reach():
     # The sink takes 60 kW up to 60 degC and 100 kW from there to 110 degC.
     args = _base_args(n_cond=3, n_evap=1)

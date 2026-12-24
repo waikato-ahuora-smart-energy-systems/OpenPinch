@@ -121,8 +121,14 @@ class Machine:
         """The design vector the objective reads as ``design``."""
         raise NotImplementedError
 
+    def in_order(self, design: Design) -> Design:
+        """``design`` with its units in the order its vector gives them the
+        machine's stages: hottest first. A move may take one past another."""
+        units = sorted(design.units, key=lambda unit: -unit.level)
+        return replace(design, units=tuple(units))
+
     def stage_of(self, design: Design, unit: int) -> int:
-        """The machine's stage that a design's unit runs on."""
+        """The machine's stage that a unit of a design in order runs on."""
         return int(self.layout.n_cond) - len(design.units) + unit
 
     def evaporators(self, design: Design) -> tuple[float, ...]:
@@ -237,7 +243,7 @@ class CascadeMachine(Machine):
 
     def vector(self, design: Design) -> np.ndarray:
         """The design vector the objective reads as ``design``."""
-        units = sorted(design.units, key=lambda unit: -unit.level)
+        units = self.in_order(design).units
         idle = int(self.layout.n_cond) - len(units)
         parked = [
             min(
@@ -266,6 +272,11 @@ class RefrigeratorMachine(Machine):
     @property
     def duty_splits(self) -> slice:
         return self.layout.cool_split_slice
+
+    def in_order(self, design: Design) -> Design:
+        """``design``: its moves keep the units in order, and the first one
+        takes the balance of the heat."""
+        return design
 
     def scaled(self, design: Design, x: np.ndarray, factor: float) -> Design:
         shares = tuple(min(share * factor, 1.0) for share in design.cool_splits)
@@ -305,6 +316,16 @@ class MvrMachine(Machine):
         # Each unit has its own evaporator.
         return True
 
+    def in_order(self, design: Design) -> Design:
+        """``design`` as its vector pairs it: the hottest condenser with the
+        hottest evaporator."""
+        placed = super().in_order(design)
+        levels = sorted(self.evaporators(design), reverse=True)
+        units = tuple(
+            replace(unit, evaporator=level) for unit, level in zip(placed.units, levels)
+        )
+        return replace(placed, units=units)
+
     def stage_of(self, design: Design, unit: int) -> int:
         idle = int(self.layout.n_cond) - len(design.units)
         return min(design.idle_above, idle) + unit
@@ -339,8 +360,9 @@ class MvrMachine(Machine):
 
     def vector(self, design: Design) -> np.ndarray:
         """The design vector the objective reads as ``design``."""
-        units = sorted(design.units, key=lambda unit: -unit.level)
-        evaporators = sorted((unit.evaporator for unit in units), reverse=True)
+        design = self.in_order(design)
+        units = design.units
+        evaporators = list(self.evaporators(design))
         hottest, coldest = units[0].level, units[-1].level
         idle = int(self.layout.n_cond) - len(units)
         above = min(design.idle_above, idle)
