@@ -8,14 +8,68 @@ import pytest
 from OpenPinch.analysis.heat_pumps.kink_search.designs import (
     CascadeMachine,
     Design,
+    MvrMachine,
+    RefrigeratorMachine,
     Unit,
 )
 from OpenPinch.analysis.heat_pumps.targeting.cascade_vapour_compression import (
     _cascade_layout,
     _parse_cascade_hp_state_variables,
 )
+from OpenPinch.analysis.heat_pumps.targeting.vapour_compression_mvr import (
+    _parse_vc_mvr_state_variables,
+    _vc_mvr_layout,
+)
 
 from .helpers import _base_args
+
+
+def test_a_refrigerators_design_holds_shares_of_its_source_and_sink():
+    # The top condenser takes the balance of the heat, so it has no share.
+    args = _base_args(n_cond=2, n_evap=2, is_heat_pumping=False)
+    machine = RefrigeratorMachine(
+        args, _cascade_layout(args), _parse_cascade_hp_state_variables
+    )
+    design = Design(
+        units=(Unit(95.0, 90.0, 0.0), Unit(80.0, 80.0, 0.3)),
+        evaporators=(60.0, 45.0),
+        cool_splits=(1.0, 0.6),
+        ihx=(0.0, 0.25, 0.0),
+    )
+
+    state = _parse_cascade_hp_state_variables(machine.vector(design), args)
+
+    np.testing.assert_allclose(state.T_cond, [95.0, 80.0])
+    np.testing.assert_allclose(state.T_cond - state.dT_subcool, [90.0, 80.0])
+    np.testing.assert_allclose(state.T_evap, [60.0, 45.0])
+    np.testing.assert_allclose(state.x_heat_split, [0.3])
+    np.testing.assert_allclose(state.x_cool_split, [1.0, 0.6])
+
+
+def test_an_mvr_design_reads_back_with_an_idle_unit_on_each_side():
+    # The second unit of three works, below an idle one that feeds the MVR
+    # stage and above another.
+    args = _base_args(n_cond=3, n_evap=3, n_mvr=1)
+    machine = MvrMachine(args, _vc_mvr_layout(args), _parse_vc_mvr_state_variables)
+    design = Design(
+        units=(Unit(95.0, 85.0, 8.0, evaporator=60.0),),
+        ihx=(0.0, 0.25, 0.0),
+        idle_above=1,
+        mvr=(0.4, 0.3),
+        mvr_subcool=(0.5,),
+    )
+
+    state = _parse_vc_mvr_state_variables(machine.vector(design), args)
+
+    duties = state.x_heat_split * state.Q_heat_available
+    np.testing.assert_allclose(duties, [0.0, 8.0, 0.0], atol=1e-9)
+    # The MVR stage's level comes first, then the units'. The lower idle unit
+    # waits 30 K over the evaporator.
+    np.testing.assert_allclose(state.T_cond[1:], [98.0, 95.0, 90.0])
+    assert state.T_cond[2] - state.dT_subcool[2] == pytest.approx(85.0)
+    assert state.T_evap[2] == pytest.approx(60.0)
+    assert state.x_mvr_source_split == pytest.approx(0.4)
+    assert state.dT_subcool[0] == pytest.approx(0.5 * 0.3 * 20.0)
 
 
 def test_a_cascade_design_reads_back_from_its_vector():
