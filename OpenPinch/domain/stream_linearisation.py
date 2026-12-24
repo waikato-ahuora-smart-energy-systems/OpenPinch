@@ -11,6 +11,7 @@ __all__ = [
     "get_piecewise_data_points",
     "get_piecewise_linearisation_for_streams",
     "normalise_temperature_heat_profile",
+    "segment_profile_points",
 ]
 
 # Well above the rounding in a cumulative duty fraction (about 1e-15) and far below
@@ -249,23 +250,36 @@ def build_segmented_stream_from_profile(
     """Build one parent :class:`Stream` from an ordered linearised profile."""
     from .stream import Stream
 
+    return Stream.from_temperature_heat_profile(
+        name=name,
+        points=segment_profile_points(
+            profile,
+            is_hot_stream=is_hot_stream,
+            minimum_temperature_span=minimum_temperature_span,
+        ),
+        heat_scale=heat_scale,
+        heat_unit=heat_unit,
+        **stream_kwargs,
+    )
+
+
+def segment_profile_points(
+    profile,
+    *,
+    is_hot_stream: bool,
+    minimum_temperature_span: float = 0.01,
+) -> np.ndarray:
+    """The segment end points of a linearised profile, repeated heats dropped."""
     raw_points = np.asarray(profile, dtype=float)
     if raw_points.ndim != 2 or raw_points.shape[1] != 2 or len(raw_points) < 2:
         raise ValueError("A temperature-heat profile requires at least two points.")
     keep = np.concatenate(
         ([True], np.abs(np.diff(raw_points[:, 0])) > np.finfo(float).eps)
     )
-    points = normalise_temperature_heat_profile(
+    return normalise_temperature_heat_profile(
         raw_points[keep],
         is_hot_stream=is_hot_stream,
         minimum_temperature_span=minimum_temperature_span,
-    )
-    return Stream.from_temperature_heat_profile(
-        name=name,
-        points=points,
-        heat_scale=heat_scale,
-        heat_unit=heat_unit,
-        **stream_kwargs,
     )
 
 

@@ -7,6 +7,7 @@ from typing import List, Optional
 import numpy as np
 
 from ....domain.stream_collection import StreamCollection
+from .linear_segments import LinearSegments
 from .vapour_compression_cycle import VapourCompressionCycle
 
 __all__: list[str] = []
@@ -238,18 +239,23 @@ class _MultiVapourCompressionCycleBase:
         is_process_stream: bool = False,
         dtcont: float = 0.0,
         dt_diff_max: float = 0.5,
-    ) -> StreamCollection:
-        """Combine piecewise stream approximations from every solved subcycle."""
+        numeric: bool = False,
+    ) -> StreamCollection | LinearSegments:
+        """Combine piecewise stream approximations from every solved subcycle.
+
+        ``numeric`` gives the same segments as plain numbers, for a search.
+        """
         self._require_solution()
         self._dtcont = dtcont
         self._dt_diff_max = dt_diff_max
-        streams = StreamCollection()
+        streams = LinearSegments() if numeric else StreamCollection()
 
         for cycle in self._subcycles:
             streams += cycle.build_stream_collection(
                 include_cond=include_cond,
                 include_evap=include_evap,
                 is_process_stream=is_process_stream,
+                numeric=numeric,
             )
         return streams
 

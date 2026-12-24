@@ -11,15 +11,13 @@ from scipy.optimize import brentq
 from ....domain.configuration import tol
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
 from ....domain.stream_collection import StreamCollection
-from ....domain.stream_linearisation import (
-    build_segmented_stream_from_profile,
-    get_piecewise_data_points,
-)
+from ....domain.stream_linearisation import get_piecewise_data_points
 from ..common.compressor_efficiency import (
     CompressorConditions,
     evaluate_compressor_model,
 )
 from .limits import CycleLimits
+from .linear_segments import LinearSegments, add_profile_stream
 
 # Qualities this close to 0 or 1 are saturated liquid or vapour; differences
 # below it are CoolProp round-off and must not change the cycle's path.
@@ -1123,45 +1121,39 @@ class VapourCompressionCycle:
         is_process_stream: bool = False,
         dtcont: float = 0.0,
         dt_diff_max: float = 0.5,
-    ) -> StreamCollection:
-        """Approximate condenser and evaporator duties as piecewise stream segments."""
+        numeric: bool = False,
+    ) -> StreamCollection | LinearSegments:
+        """Approximate condenser and evaporator duties as piecewise stream segments.
+
+        ``numeric`` gives the same segments as plain numbers, for a search.
+        """
         self._require_solution()
         self._dtcont = dtcont
         self._dt_diff_max = dt_diff_max
-        streams = StreamCollection()
+        streams = LinearSegments() if numeric else StreamCollection()
 
-        def _build_streams(profile: np.ndarray, is_condenser: bool = True):
-            sc = StreamCollection()
+        def _add_stream(profile: np.ndarray, is_condenser: bool) -> None:
             if self._m_dot <= 0.0 or np.ptp(np.asarray(profile)[:, 0]) <= 0.0:
-                return sc
-            name = "Condenser" if is_condenser else "Evaporator"
+                return
             is_hot_profile = bool(profile[0, 1] > profile[-1, 1])
             if np.isclose(profile[0, 1], profile[-1, 1]):
                 is_hot_profile = is_condenser
-            sc.add(
-                build_segmented_stream_from_profile(
-                    name=name,
-                    profile=profile,
-                    heat_scale=self._m_dot,
-                    is_hot_stream=is_hot_profile,
-                    is_process_stream=is_process_stream,
-                    # HPR_DT_CONT is applied once, to the background profiles;
-                    # cycle streams carry none of their own, as Carnot streams.
-                    delta_t_contribution=0.0,
-                )
+            add_profile_stream(
+                streams,
+                name="Condenser" if is_condenser else "Evaporator",
+                profile=profile,
+                heat_scale=self._m_dot,
+                is_hot_stream=is_hot_profile,
+                is_process_stream=is_process_stream,
+                # HPR_DT_CONT is applied once, to the background profiles;
+                # cycle streams carry none of their own, as Carnot streams.
+                delta_t_contribution=0.0,
             )
-            return sc
 
         if include_cond and abs(float(self._Q_heat)) > tol:
-            streams += _build_streams(
-                self._build_condenser_profile(),
-                is_condenser=True,
-            )
+            _add_stream(self._build_condenser_profile(), is_condenser=True)
         if include_evap and abs(float(self._Q_cool)) > tol:
-            streams += _build_streams(
-                self._build_evaporator_profile(),
-                is_condenser=False,
-            )
+            _add_stream(self._build_evaporator_profile(), is_condenser=False)
         return streams
 
     def _coldest_outlet_serving_cascade_heat(self, P_hi: float, h_in: float) -> float:

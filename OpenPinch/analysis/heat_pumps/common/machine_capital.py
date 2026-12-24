@@ -25,6 +25,7 @@ import numpy as np
 from ....domain.configuration import tol
 from ....domain.stream_collection import StreamCollection
 from ...targeting.temperature_driving_force import get_temperature_driving_forces
+from ..cycles.linear_segments import LinearSegments
 from .bundles import HeatPumpTargetInputs
 from .capital import CompressorDuty, MachineComponents, matched_area
 
@@ -236,9 +237,11 @@ def _stage_condensing_temperature(
 
 
 def _stream_segments(
-    streams: StreamCollection, args: HeatPumpTargetInputs
+    streams: StreamCollection | LinearSegments, args: HeatPumpTargetInputs
 ) -> list[list[tuple[float, float, float]]]:
     """Each stream's linear segments as ``(hot end, cold end, heat)``."""
+    if isinstance(streams, LinearSegments):
+        return streams.levels()
     period = int(getattr(args, "period_idx", 0) or 0)
 
     def value(quantity) -> float:
