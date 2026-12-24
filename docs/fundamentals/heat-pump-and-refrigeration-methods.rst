@@ -55,8 +55,10 @@ The same holds where a water stage feeds the steam of an MVR stage above it.
 A shared multiperiod vapour-compression design
 (``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED``) is one installed machine, designed
 once and operated in each period. Each period is first solved alone; the
-machine installed is each compressor at its peak suction volume flow, shaft
-power and pressure ratio, and each exchanger at its peak area. Each period then
+machine starts as each compressor at its peak suction volume flow, shaft
+power and pressure ratio, and each exchanger at its peak area. Its sizes are
+searched on the year's cost from there and from each period's own machine, and
+the cheapest is installed. Each period
 runs it at its cheapest operation within those sizes: a running compressor
 moves at least ``HPR_TURNDOWN_DUTY`` of its installed volume flow and keeps at
 least ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25
@@ -64,7 +66,7 @@ by default), and a period with no such operation runs without the machine.
 The year pays for the machine installed, and a machine the year pays more for
 than it saves is no heat pump. A shared Carnot machine is designed and operated
 the same way, each condenser and evaporator level at its peak duty and the
-work at its peak.
+work at its peak, its sizes searched from there only.
 
 Each stage's fluid comes from ``HPR_REFRIGERANTS``. With
 ``HPR_REFRIGERANT_SORT_ENABLED`` on (the default) the fluids are sorted by

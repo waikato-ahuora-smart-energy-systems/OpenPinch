@@ -336,7 +336,7 @@ Heat pumps
    segments in every period: on the second case above, its heater needing
    1200 kW in the base and 1500 kW in the peak, the machine asked for the
    full load delivers 1013 and 1267 kW at a COP of 4.13 and nets $384,100/y
-   (about 105 s for three sizes). Air the machine draws on is a stream in every
+   (about 145 s for three sizes). Air the machine draws on is a stream in every
    period at that period's duty, matched to an evaporator where the
    ambient approach holds in a period both run; in a period the level sits
    too warm for the air the model idles the match. On a process heated

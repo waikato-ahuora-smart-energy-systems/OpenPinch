@@ -515,9 +515,12 @@ A vapour compression heat pump shared by the periods is one installed machine.
 Each period is first solved alone, every stage running the listed fluid that
 suits its temperatures. The machine keeps one fluid per stage: where the
 periods choose differently, a machine is designed for each choice and the one
-with the cheapest year is installed. The machine installed is each compressor at
+with the cheapest year is installed. The machine starts as each compressor at
 its peak suction volume flow, shaft power and pressure ratio, and each
-exchanger at its peak area. Each period then runs that machine at its cheapest
+exchanger at its peak area. Its sizes are then searched on the year's cost,
+from there and from each period's own machine, ``HPR_SIZE_SEARCH_EVALUATIONS``
+trials each (24 by default; 0 installs the peak sizes), and the cheapest is
+installed. Each period runs that machine at its cheapest
 operation within those sizes. A running compressor moves at least
 ``HPR_TURNDOWN_DUTY`` of its installed volume flow and keeps at least
 ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25 by
@@ -526,7 +529,7 @@ utilities. The machine's capital is charged once, in the year's figures
 (``weighted_output``), and a machine no period can run is no heat pump. A
 shared Carnot machine is designed and operated the same way, level by level:
 each condenser and evaporator level installed at its peak duty and the work at
-its peak, each period running it within those sizes or idling;
+its peak, the sizes searched from there only, each period running it within those sizes or idling;
 ``design_vector`` holds those installed duties, then the work.
 
 Create a fresh :class:`OpenPinch.PinchProblem` for each technology so their

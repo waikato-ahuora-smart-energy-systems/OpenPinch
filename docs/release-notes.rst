@@ -30,6 +30,16 @@ Changed results
   at its temperatures, and no heat pump was found; it now runs on water. A
   list with ``HPR_REFRIGERANT_SORT_ENABLED`` off is still one fluid per
   stage, as given.
+- The sizes of a shared multiperiod vapour compression or VC+MVR machine are
+  searched from each period's own machine as well as from every component's
+  peak, and the cheapest year is kept, so no year is dearer. The crude
+  preheat train's VC+MVR machine, which found no heat pump, now costs the
+  year $259,500 against $278,600 without one; its vapour compression machine
+  is 1.4 % cheaper and the dairy's VC+MVR machine 0.2 %. The dairy's other
+  shared targets do not move. ``HPR_SIZE_SEARCH_EVALUATIONS`` limits each
+  search, so a shared target takes 35 to 90 % more processor time; 0 still
+  keeps the peak machine. A shared Carnot machine is searched from its peak
+  only.
 - A heat pump that draws on waste heat warmer than the air and on the air
   itself, at two evaporator levels, has its air heater sized for the colder
   level. The air was given the warmest evaporating heat, which it cannot

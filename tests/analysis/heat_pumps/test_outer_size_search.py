@@ -119,7 +119,9 @@ def test_a_resized_vapour_compression_machine_is_never_dearer_than_the_peak_one(
     peak = _shared_vapour_compression(0)
     resized = _shared_vapour_compression(4)
 
-    assert budgets == [4]
+    # The peak machine and the periods' own machines are each searched from.
+    assert len(budgets) > 1
+    assert set(budgets) == {4}
     assert float(resized.obj) <= float(peak.obj) + 1e-9 * abs(float(peak.obj))
 
 

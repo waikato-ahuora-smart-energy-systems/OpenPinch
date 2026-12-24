@@ -374,8 +374,9 @@ def test_a_period_whose_own_best_is_no_heat_pump_does_not_size_the_machine():
 def test_the_year_pays_for_the_machine_installed(monkeypatch):
     # Every period using half of each component: the year still pays for the
     # whole machine installed, not for the components the periods used
-    # (69,423 against 113,132 $; Codex review on #568).
-    args = _inputs(evaluations=6)
+    # (69,423 against 113,132 $; Codex review on #568). With no size search
+    # the machine operated is the one installed.
+    args = _inputs(evaluations=6, HPR_SIZE_SEARCH_EVALUATIONS=0)
     _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
     seen = {}
     operate = dao.operate_installed_machine
@@ -452,12 +453,14 @@ def test_a_machine_that_costs_the_year_more_than_none_is_no_heat_pump():
     # The base period, 2 % of the year, pays for the machine on its own; the
     # light period cannot run it (HPR_TURNDOWN_DUTY 0.9). The year costs
     # about 10,000 $/y with it and about 3,000 without, and the machine was
-    # returned (Codex review on #568).
+    # returned (Codex review on #568). The size search is off: started from
+    # the light period's own machine, it finds one that pays.
     args = _inputs(
         evaluations=6,
         scales={"base": 1.0, "light": 0.05},
         weights={"base": 0.02, "light": 0.98},
         HPR_TURNDOWN_DUTY=0.9,
+        HPR_SIZE_SEARCH_EVALUATIONS=0,
     )
     _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
 
@@ -607,6 +610,64 @@ def test_a_resized_machine_over_its_capital_budget_is_not_kept(monkeypatch):
 
     installed = float(result.weighted_output.hpr_capital_cost.to("$").value)
     assert installed <= peak / 2 * (1.0 + 1e-6)
+
+
+def test_the_size_search_also_starts_from_each_periods_own_machine(monkeypatch):
+    # The crude preheat train's shared VC+MVR machine found no heat pump
+    # searched from every component's peak, and a year 7 % cheaper than none
+    # searched from its base period's own machine.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_OBJECTIVE="least_work",
+        HPR_SIZE_SEARCH_EVALUATIONS=1,
+    )
+
+    def run(volume_flow, obj):
+        machine = MachineComponents(
+            compressors=(CompressorDuty("Ammonia", volume_flow, 5.0),),
+            exchanger_areas=(1.0,),
+        )
+        return HPRBackendResult(
+            obj=obj,
+            utility_tot=0.0,
+            w_net=1.0,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_machine_capital_costs=(1000.0,),
+            hpr_machine_annualized_capital_costs=(100.0,),
+        )
+
+    def operate(machines, **_):
+        # Dearer than idling (1.0) on every machine near the peak one.
+        volume_flow = machines[0].compressors[0].volume_flow
+        return run(volume_flow, 0.4 if volume_flow <= 10.0 else 2.0)
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, period: (
+            np.array([1.0]),
+            run(100.0 if period.Q_hpr_target > 50.0 else 10.0, 0.5),
+        ),
+    )
+    monkeypatch.setattr(dao, "operate_installed_machine", operate)
+    monkeypatch.setattr(dao, "_idle", lambda _f, _off, _args: run(1.0, 1.0))
+
+    result = dao.design_and_operate(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    assert result.success
+    assert result.obj == pytest.approx(0.4)
 
 
 def test_a_shared_payback_is_its_installed_capital_over_its_years_saving(
