@@ -190,6 +190,8 @@ Heat exchanger network design
   where it stopped or kept shrinking. The new
   ``HENS_HEAT_PUMP_COST_TOLERANCE`` (0.01) lets it go on from a step up to
   1 % dearer; the cheapest network checked is still returned.
+- The free heat pump's search no longer stops when the network has only moved
+  duty between evaporator levels. That move is costed like any other.
 - A design with a refrigerator that rejects heat to outside air is found,
   where it failed with "Pinch Decomposition failed". A small dairy costs
   $328,800/y with one; the design used to come back without it at
