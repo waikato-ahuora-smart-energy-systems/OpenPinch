@@ -32,6 +32,10 @@ Changed results
   the target now uses all three stages and costs $293,100/y against
   $296,000/y with vapour compression alone. The other cases tried still use no
   MVR stage: one water compressor does the whole lift for less.
+- A vapour compression or VC+MVR target no longer stops with "HPR candidate
+  coordinates must be finite" when its search leaves a condenser with no duty.
+  It was seen on ``basic_pinch`` with a cooling price ratio of 0.025 and a
+  minimum stage lift of 10 K.
 - Vapour compression, VC+MVR and refrigeration targets on CoolProp have a new
   search. It starts on the corners of the process profiles, moves from one
   corner to the next, solves each design's duty where the source runs out,
