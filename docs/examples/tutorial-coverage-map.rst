@@ -42,8 +42,8 @@ Configuration Options
 
 ``docs/_data/configuration-option-coverage.csv``, written by the same
 generator, lists every configuration option with the first notebook whose code
-names it or, failing that, the first guide. Of the options, **13 are in a
-notebook, 119 only in a guide, 70 only in the reference and 3 are internal**.
+names it or, failing that, the first guide. Of the options, **14 are in a
+notebook, 118 only in a guide, 70 only in the reference and 3 are internal**.
 An internal option is set by the method that is called and refused from users.
 The options only :doc:`../api/configuration-options` describes are named in
 ``REFERENCE_ONLY_OPTIONS``. The generator refuses an option that is neither

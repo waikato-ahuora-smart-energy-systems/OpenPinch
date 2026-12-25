@@ -804,6 +804,17 @@ For contributors
 Documentation
 ~~~~~~~~~~~~~
 
+- Every notebook says what it found. The text of all 22 states its own
+  learning outcome, quotes its main figures and explains what they mean, and
+  the notebook tests check each quoted figure against the run. Results show as
+  tables in place of printed objects. A warning a notebook raises is one its
+  text explains; any other fails the test. Notebook 03 uses a cold stream for
+  which averaging a segmented stream gives a wrong target, notebook 04 keeps
+  the scenario it compares, notebook 07 prices three approach temperatures,
+  notebook 08 shows that its refrigerator costs more than it saves, notebook
+  11 targets the evaporator without its vapour recompression too, notebook 18
+  gives the utility bill per hour and per year, and the air-source case of
+  notebook 20 has utility prices.
 - Six more notebooks show results that work. Notebook 13 runs its five
   turbine models on the pulp mill in two periods; on the zonal site, which
   needs no hot utility, none gave a result. Notebook 14 compares the site

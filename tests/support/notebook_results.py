@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from numbers import Real
 from typing import Any
@@ -205,10 +206,10 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
         "air_draw",
     ),
     "21_organic_rankine_cycles.ipynb": (
-        "[row['net power (kW)'] for row in orc_table]",
+        "orc_table['net power (kW)'].tolist()",
         # The second unit has a second temperature to work at.
-        "orc_table[1]['net power (kW)'] > 1.1 * orc_table[0]['net power (kW)']",
-        "[row['net power (kW)'] for row in period_table]",
+        "bool(orc_table['net power (kW)'][1] > 1.1 * orc_table['net power (kW)'][0])",
+        "period_table['net power (kW)'].tolist()",
         "[orc_gcc_plot, orc_load_plot]",
     ),
     "22_site_and_retrofit_network_design.ipynb": (
@@ -229,3 +230,235 @@ def empty_results(name: str, namespace: Mapping[str, Any]) -> list[str]:
     return [
         result for result in NOTEBOOK_RESULTS[name] if is_empty(eval(result, names))
     ]
+
+
+# Warnings a notebook means to show, by a phrase of each. Its text explains
+# them; any other warning is one a reader has no help with.
+EXPECTED_WARNINGS: dict[str, tuple[str, ...]] = {
+    "08_carnot_heat_pump_and_refrigeration.ipynb": (
+        "No cold utility is at or above ENV_TEMPERATURE",
+        "to the process's limit",
+    ),
+    "12_cogeneration.ipynb": ("is outside its range",),
+    "13_multiperiod_cogeneration.ipynb": (
+        "is outside its range",
+        "predicts an isentropic efficiency of",
+    ),
+    "19_utility_placement_optimisation.ipynb": ("has no price",),
+    "20_heat_pump_network_design.ipynb": (
+        "stopped at its 50 evaluation budget",
+        "to the process's limit",
+    ),
+    "22_site_and_retrofit_network_design.ipynb": (
+        "held the utility levels at their targets",
+        "stopped at the time limit",
+        "retrofit candidate solves failed",
+    ),
+}
+
+
+def unexplained_warnings(name: str, messages: list[str]) -> list[str]:
+    """Return the warnings a notebook raised that its text does not explain."""
+    expected = EXPECTED_WARNINGS.get(name, ())
+    return [
+        message
+        for message in dict.fromkeys(messages)
+        if not any(phrase in message for phrase in expected)
+    ]
+
+
+def is_raw_output(value: Any) -> bool:
+    """Whether a shown value is an object's dump, not something to read."""
+    if isinstance(value, (str, pd.DataFrame, go.Figure)):
+        return False
+    if isinstance(getattr(value, "fig", None), go.Figure):
+        return False
+    return len(repr(value)) > 400
+
+
+# Figures a notebook's text quotes, each with the expression it comes from and
+# a relative tolerance: a limited search can end differently on another system.
+NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
+    "01_first_solve_and_core_curves.ipynb": (
+        ("5,150 kW", "by_period({'0': target}, 'Qr')['0']", 0.001),
+        ("750 kW", "by_period({'0': target}, 'Qh')['0']", 0.001),
+        ("1,000 kW", "by_period({'0': target}, 'Qc')['0']", 0.001),
+    ),
+    "02_focused_direct_and_total_site.ipynb": (
+        (
+            "59.2 MW",
+            "scope_table.loc['each zone alone', 'heat recovery (kW)'] / 1000",
+            0.002,
+        ),
+        (
+            "91.5 MW",
+            "scope_table.loc['zones sharing utilities', 'heat recovery (kW)'] / 1000",
+            0.002,
+        ),
+        (
+            "116.1 MW",
+            "scope_table.loc['any stream with any other', 'heat recovery (kW)'] / 1000",
+            0.002,
+        ),
+        ("14.1 MW", "direct.heat_recovery_target / 1000", 0.005),
+        ("58.3 K", "recovery_dt_min.dt_min.value", 0.002),
+    ),
+    "03_multisegment_streams.ipynb": (
+        ("15 kW", "target.hot_utility_target", 0.001),
+        ("115 kW", "target.heat_recovery_target", 0.001),
+        ("130 kW", "averaged.heat_recovery_target", 0.001),
+    ),
+    "04_workspace_cases_and_scenarios.ipynb": (
+        ("100 kW", "case_comparison.loc['Change', 'Heat Recovery']", 0.001),
+        ("650 kW", "case_comparison.loc['tight_dt', 'Hot Utility Target']", 0.001),
+        ("200 kW", "tighter_comparison.loc['Change', 'Heat Recovery']", 0.001),
+    ),
+    "05_workspace_persistence.ipynb": (
+        ("5,150 kW", "round_trip['restored recovery (kW)']", 0.001),
+    ),
+    "06_multiperiod_heat_integration.ipynb": (
+        ("450 kW", "by_period(direct_periods, 'Qh')['base']", 0.001),
+        ("360 kW", "by_period(direct_periods, 'Qh')['turndown']", 0.001),
+        ("70 K", "mapped_recovery_dt_mins['turndown'].dt_min.value", 0.005),
+    ),
+    "07_area_cost_and_exergy.ipynb": (
+        ("554 m2", "area_cost.area", 0.005),
+        ("$1.07 million", "area_cost.capital_cost / 1e6", 0.005),
+        ("796 m2", "approach_table['area (m2)'][0]", 0.005),
+        ("$370,000/y", "area_cost.total_cost", 0.005),
+        ("$328,000/y", "approach_table['total annual cost ($/y)'][0]", 0.005),
+        ("250 kW", "exergy.exergy_sources", 0.005),
+    ),
+    "08_carnot_heat_pump_and_refrigeration.ipynb": (
+        (
+            "187.5 kW",
+            "750 - screen_table.loc['basic pinch, heat pump', 'heating (kW)']",
+            0.01,
+        ),
+        ("23.3 kW", "heat_pump.hpr_work", 0.02),
+        ("$269,750/y", "screen_table.loc['basic pinch', 'bill ($/y)']", 0.001),
+        (
+            "$228,700/y",
+            "screen_table.loc['basic pinch, heat pump', 'bill ($/y)']",
+            0.01,
+        ),
+        ("239 kW", "refrigeration.hpr_work", 0.02),
+        (
+            "$1,178,000/y",
+            "screen_table.loc['chocolate factory, refrigerator', 'bill ($/y)']",
+            0.01,
+        ),
+    ),
+    "09_vapour_compression.ipynb": (
+        ("$269,750/y", "cost_table['no machine ($/y)'][0]", 0.001),
+        ("$246,500/y", "cost_table['with machine ($/y)'][0]", 0.02),
+        ("18.9 kW", "coolprop_target.hpr_work", 0.03),
+        ("$1,258,000/y", "cost_table['with machine ($/y)'][1]", 0.03),
+    ),
+    "10_multiperiod_heat_pumps.ipynb": (
+        ("229 kW", "work_table.loc['water heat pump with MVR (kW)', 'base']", 0.05),
+        ("214 kW", "work_table.loc['water heat pump with MVR (kW)', 'peak']", 0.05),
+        ("139 kW", "work_table.loc['Carnot refrigerator (kW)', 'turndown']", 0.05),
+        ("279 kW", "work_table.loc['Carnot refrigerator (kW)', 'peak']", 0.05),
+    ),
+    "11_process_mvr_and_cascade.ipynb": (
+        ("20 kW", "without_mvr.hot_utility_target - target.hot_utility_target", 0.001),
+        ("52.2 kW", "compressor_work", 0.01),
+        ("241 kW", "single.hpr_work", 0.03),
+        ("229 kW", "cascade.hpr_work", 0.03),
+        ("202 kW", "three_levels.hpr_work", 0.03),
+    ),
+    "12_cogeneration.ipynb": (
+        ("180 MW", "base.hot_utility_target / 1000", 0.005),
+        ("14.0 MW", "default.work_target / 1000", 0.005),
+        ("$7.5 million/y", "default.power_value_change.value / 1e6", 0.01),
+        ("13.2 MW", "models['Sun-Smith'].work_target / 1000", 0.005),
+        ("16.0 MW", "models['Varbanov large'].work_target / 1000", 0.005),
+    ),
+    "13_multiperiod_cogeneration.ipynb": (
+        ("13,984 kW", "work_table.loc['default', 'base']", 0.005),
+        ("7,929 kW", "work_table.loc['default', 'turndown']", 0.005),
+    ),
+    "14_energy_transfer.ipynb": (
+        ("55.4 MW", "zone_table['needs (kW)'][1] / 1000", 0.002),
+        ("39.4 MW", "zone_table['rejects (kW)'][2] / 1000", 0.002),
+        ("5,072 kW", "-comparison.loc['Change', 'Heat Recovery']", 0.001),
+        ("116.1 MW", "comparison.loc['Base case', 'Heat Recovery'] / 1000", 0.001),
+    ),
+    "15_hen_synthesis_and_selection.ipynb": (
+        ("$154,436/y", "ranking['total_annual_cost'][0]", 0.005),
+        ("$154,854/y", "ranking['total_annual_cost'][1]", 0.005),
+        ("$70,459/y", "ranking['utility_cost'][1]", 0.02),
+    ),
+    "16_advanced_hen_methods.ipynb": (
+        ("$156,756/y", "pinch_design.selected_network.total_annual_cost", 0.005),
+        ("$154,436/y", "evolution.selected_network.total_annual_cost", 0.005),
+        ("$159,039/y", "min_cost.selected_network.total_annual_cost", 0.005),
+        ("$191,644/y", "min_utility.selected_network.total_annual_cost", 0.01),
+    ),
+    "17_multiperiod_hen_synthesis.ipynb": (
+        ("518 kW", "period_table['hot utility (kW)'][0]", 0.02),
+        ("774 kW", "period_table['hot utility (kW)'][1]", 0.02),
+        ("$191,487/y", "basis_costs['base period']", 0.02),
+        ("$168,967/y", "basis_costs['median basis']", 0.01),
+        ("$170,616/y", "margin['cost ($/y)']", 0.01),
+    ),
+    "18_results_plots_reports_exports.ipynb": (
+        ("750 kW", "cached_results.targets[0].Qh", 0.001),
+        ("1,000 kW", "cached_results.targets[0].Qc", 0.001),
+        ("$32.50/h", "utility_bill['per hour ($/h)']", 0.001),
+        ("$260,000/y", "utility_bill['per year ($/y)']", 0.001),
+    ),
+    "19_utility_placement_optimisation.ipynb": (
+        (
+            "561 kW",
+            "level_table.set_index(['placed for', 'utility']).loc[('site', 'hot_iso_2'), 'retargeted_duty_kW']",
+            0.05,
+        ),
+        ("0.689 kW/K", "site_objective.value", 0.05),
+    ),
+    "20_heat_pump_network_design.ipynb": (
+        ("$711,944/y", "selected.total_annual_cost", 0.02),
+        (
+            "$952,798/y",
+            "ranking.loc[ranking['heat_pump'].isna(), 'total_annual_cost'].min()",
+            0.01,
+        ),
+        ("$747,775/y", "fixed.selected_network.total_annual_cost", 0.02),
+        ("$335,565/y", "air_network.total_annual_cost", 0.02),
+        ("475 kW", "air_draw['end (kW)']", 0.03),
+    ),
+    "21_organic_rankine_cycles.ipynb": (
+        ("2,529 kW", "carnot.orc_net_power", 0.01),
+        ("3,027 kW", "carnot_two.orc_net_power", 0.01),
+        ("4,457 kW", "simulated.orc_net_power", 0.02),
+        ("$1.84 million/y", "-period_table['annual cost change ($/y)'][3] / 1e6", 0.01),
+    ),
+    "22_site_and_retrofit_network_design.ipynb": (
+        ("172.7 kW", "placed.total_cold_utility", 0.01),
+        ("$50,551/y", "placed.selected_network.total_annual_cost", 0.03),
+        ("12,805 kW", "retrofit_frontier['hot_utility_kW'][1]", 0.01),
+        ("$1.28 million/y", "retrofit_frontier['net_annual_benefit'][1] / 1e6", 0.02),
+        ("$1.98 million/y", "retrofit_frontier['net_annual_benefit'][3] / 1e6", 0.02),
+        ("$2.16 million/y", "upgraded_frontier['net_annual_benefit'][3] / 1e6", 0.03),
+        ("$2.84 million/y", "heat_pump_gaps['network_gap'] / 1e6", 0.02),
+    ),
+}
+
+
+def wrong_figures(
+    figures: tuple[tuple[str, str, float], ...],
+    text: str,
+    namespace: Mapping[str, Any],
+) -> list[str]:
+    """Return the quoted figures the text lacks or the run does not give."""
+    names = {**namespace, "by_period": by_period}
+    wrong = []
+    for quote, expression, tolerance in figures:
+        quoted = float(re.sub(r"[^0-9.\-]", "", quote.split()[0]))
+        found = float(eval(expression, names))
+        if quote not in text:
+            wrong.append(f"{quote}: not in the text")
+        elif not math.isclose(quoted, found, rel_tol=tolerance):
+            wrong.append(f"{quote}: the run gives {found:g}")
+    return wrong

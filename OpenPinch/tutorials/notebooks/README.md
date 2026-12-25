@@ -13,6 +13,7 @@ Jupyter notebooks (`01` to `22`) shipped inside the wheel; the `__init__.py` hol
 - `copy_notebook` treats the destination as a directory when it exists as one or ends with a path separator. [resources.py:_names_directory]
 - An unknown name raises `FileNotFoundError` listing the available names. [resources.py:_resolve_resource]
 - Every notebook produces the results declared for it in `NOTEBOOK_RESULTS`, none of them missing, zero or empty. [tests/support/notebook_results.py]
+- Every notebook quotes figures from its own run, and each one declared in `NOTEBOOK_FIGURES` is in the text and matches the run. It shows no printed objects over 400 characters, and raises no warning outside `EXPECTED_WARNINGS`, which its text explains. [tests/support/notebook_results.py]
 
 ## Side Effects
 - None in this directory. `copy_notebook` writes the file and creates the parent directory. [resources.py:copy_notebook]

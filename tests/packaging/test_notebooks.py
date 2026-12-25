@@ -7,7 +7,9 @@ import csv
 import json
 import re
 import tomllib
+import warnings
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import nbformat
 import pytest
@@ -22,7 +24,14 @@ from OpenPinch.resources import (
     read_sample_case,
     sample_case_metadata,
 )
-from tests.support.notebook_results import NOTEBOOK_RESULTS, empty_results
+from tests.support.notebook_results import (
+    NOTEBOOK_FIGURES,
+    NOTEBOOK_RESULTS,
+    empty_results,
+    is_raw_output,
+    unexplained_warnings,
+    wrong_figures,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "docs" / "_data" / "tutorial-coverage.csv"
@@ -80,12 +89,46 @@ def _combined_source(notebook: dict) -> str:
     return "\n".join(_code_sources(notebook))
 
 
-def _execute_notebook(name: str, tmp_path: Path) -> dict:
+def _markdown_text(notebook: dict) -> str:
+    return "\n".join(
+        "".join(cell.get("source", []))
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "markdown"
+    )
+
+
+class _NotebookRun(NamedTuple):
+    namespace: dict[str, Any]
+    warnings: list[str]
+    shown: list[Any]
+
+
+def _run_cell(source: str, label: str, namespace: dict[str, Any]) -> Any:
+    """Run a cell; return its last expression, which Jupyter would show."""
+    tree = ast.parse(source, filename=label)
+    last = None
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        last = ast.Expression(tree.body.pop().value)
+    exec(compile(tree, label, "exec"), namespace)
+    return None if last is None else eval(compile(last, label, "eval"), namespace)
+
+
+def _execute_notebook(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> _NotebookRun:
     namespace = {"__name__": "__main__"}
+    shown: list[Any] = []
+    messages: list[str] = []
+    monkeypatch.setattr("IPython.display.display", lambda *items: shown.extend(items))
     notebook = _copied_notebook(tmp_path, name)
     for index, source in enumerate(_code_sources(notebook), start=1):
         try:
-            exec(compile(source, f"{name}:cell-{index}", "exec"), namespace)
+            with warnings.catch_warnings(record=True) as raised:
+                warnings.simplefilter("always")
+                shown.append(_run_cell(source, f"{name}:cell-{index}", namespace))
+            messages += [
+                str(item.message) for item in raised if item.category is UserWarning
+            ]
         except Exception as error:
             # Structured solver diagnostics (e.g. HPRTargetingError) explain
             # *why* a cell failed; include them so CI logs are actionable.
@@ -98,7 +141,7 @@ def _execute_notebook(name: str, tmp_path: Path) -> dict:
             raise AssertionError(
                 f"{name} failed in code cell {index}{detail}"
             ) from error
-    return namespace
+    return _NotebookRun(namespace, messages, shown)
 
 
 def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
@@ -129,11 +172,10 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert "process_maximum_duties" not in source
     assert "maximum_duties=" not in source
     assert "process_evidence.best.fallback_penalty" in source
-    assert "display(process_fallback_penalty)" in source
     assert 'process_evidence.termination.model_dump(mode="json")' in source
     assert 'site_evidence.termination.model_dump(mode="json")' in source
-    assert "display(process_search)" in source
-    assert "display(site_search)" in source
+    assert "display(level_table)" in source
+    assert "display(search_table)" in source
     # The placement result tabulates its own retarget comparison (wave 11).
     assert "def retarget_comparison" not in source
     assert source.count(".retarget_frame()") == 2
@@ -155,8 +197,6 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert "site_case.plot.total_site_profiles(" in source
     assert "display(process_gcc)" in source
     assert "display(site_tsp)" in source
-    assert "display(process_summary)" in source
-    assert "display(site_summary)" in source
     assert "argparse" not in source
     assert "openpinch utility" not in source
     markdown = "\n".join(
@@ -221,16 +261,15 @@ def test_inverse_heat_recovery_has_complete_selected_period_notebook_example() -
         "thermodynamic_limit_matches_direct",
         "cached_results_before_inverse",
         "ordinary_target_preserved",
-        'recovery_dt_min.model_dump(mode="json")',
-        "display(recovery_dt_min_summary)",
+        "display(recovery_dt_min_table)",
     ):
         assert token in source
     for phrase in (
-        "thermodynamic limit",
-        "requested and achieved recovery",
-        "non-mutating",
-        "greatest feasible",
-        "exchanger EMAT",
+        "threshold problem",
+        "`at_thermodynamic_limit`",
+        "left the solved results alone",
+        "the greatest global `dt_min`",
+        "(its EMAT)",
     ):
         assert phrase in markdown_text
 
@@ -769,6 +808,20 @@ def test_every_notebook_declares_the_results_it_must_produce() -> None:
     assert all(NOTEBOOK_RESULTS.values())
 
 
+def test_every_notebook_quotes_a_figure_from_its_own_run() -> None:
+    assert sorted(NOTEBOOK_FIGURES) == EXPECTED_NOTEBOOKS
+    assert all(NOTEBOOK_FIGURES.values())
+
+
+@pytest.mark.parametrize("name", EXPECTED_NOTEBOOKS)
+def test_every_notebook_promises_an_outcome_of_its_own(name: str) -> None:
+    text = _markdown_text(
+        _load_notebook(ROOT / "OpenPinch" / "tutorials" / "notebooks" / name)
+    )
+
+    assert "through the public" not in text
+
+
 @pytest.mark.parametrize(("name", "profile"), _notebook_execution_params())
 def test_notebook_executes(
     name: str, profile: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -780,9 +833,13 @@ def test_notebook_executes(
         monkeypatch.setattr(PinchWorkspace, "show_dashboard", lambda *_a, **_k: None)
 
     monkeypatch.chdir(tmp_path)
-    namespace = _execute_notebook(name, tmp_path)
+    run = _execute_notebook(name, tmp_path, monkeypatch)
+    text = _markdown_text(_copied_notebook(tmp_path, name))
 
-    assert empty_results(name, namespace) == []
+    assert empty_results(name, run.namespace) == []
+    assert unexplained_warnings(name, run.warnings) == []
+    assert [type(item).__name__ for item in run.shown if is_raw_output(item)] == []
+    assert wrong_figures(NOTEBOOK_FIGURES[name], text, run.namespace) == []
 
 
 def test_packaged_resource_metadata_and_friendly_errors() -> None:
