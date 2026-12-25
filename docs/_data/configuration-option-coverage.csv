@@ -35,7 +35,7 @@ DIRECT_UTILITY_ORDER,direct,reference only,
 COSTING_UTILITY_PRICE,costing,guide,guides/input-formats-and-validation.rst
 COSTING_CARBON_PRICE,costing,guide,fundamentals/carbon-pricing-and-emissions.rst
 COSTING_UTILITY_EMISSION_FACTOR,costing,guide,fundamentals/carbon-pricing-and-emissions.rst
-COSTING_ANNUAL_OP_TIME,costing,guide,guides/heat-pumps-in-network-design.rst
+COSTING_ANNUAL_OP_TIME,costing,notebook,18_results_plots_reports_exports.ipynb
 COSTING_HX_UNIT_COST,costing,guide,guides/network-retrofit.rst
 COSTING_HX_AREA_COEFF,costing,guide,guides/network-retrofit.rst
 COSTING_HX_AREA_EXP,costing,guide,guides/network-retrofit.rst

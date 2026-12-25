@@ -10,7 +10,13 @@ import plotly.graph_objects as go
 import pytest
 
 from tests.support import notebook_results
-from tests.support.notebook_results import by_period, is_empty
+from tests.support.notebook_results import (
+    by_period,
+    is_empty,
+    is_raw_output,
+    unexplained_warnings,
+    wrong_figures,
+)
 
 
 @pytest.mark.parametrize(
@@ -64,4 +70,44 @@ def test_a_notebook_is_held_to_each_result_it_declares(monkeypatch):
 
     assert notebook_results.empty_results("99_cogeneration.ipynb", namespace) == [
         "target.work"
+    ]
+
+
+def test_a_warning_the_notebook_explains_is_not_a_stray_one(monkeypatch):
+    monkeypatch.setitem(
+        notebook_results.EXPECTED_WARNINGS, "a.ipynb", ("outside its range",)
+    )
+    stage, price = "stage 1 is outside its range", "Steam has no price"
+
+    assert unexplained_warnings("a.ipynb", [stage, price, price]) == [price]
+    assert unexplained_warnings("b.ipynb", [stage]) == [stage]
+
+
+@pytest.mark.parametrize(
+    ("value", "raw"),
+    [
+        (pd.DataFrame({"work": range(500)}), False),
+        (go.Figure(go.Scatter(x=list(range(500)), y=list(range(500)))), False),
+        (SimpleNamespace(fig=go.Figure()), False),
+        ("x" * 500, False),
+        ({"work": 2.0}, False),
+        ({"work": list(range(500))}, True),
+        (SimpleNamespace(work=list(range(500))), True),
+    ],
+    ids=["frame", "figure", "grid", "text", "small dict", "long dict", "object"],
+)
+def test_a_long_object_dump_is_raw_output(value, raw):
+    assert is_raw_output(value) is raw
+
+
+def test_a_quoted_figure_must_be_in_the_text_and_match_the_run():
+    text = "The target costs $246,000/y and recovers 5.2 MW."
+    names = {"cost": 246_483.0, "recovery": 5.9}
+
+    assert wrong_figures((("$246,000/y", "cost", 0.01),), text, names) == []
+    assert wrong_figures((("5.2 MW", "recovery", 0.01),), text, names) == [
+        "5.2 MW: the run gives 5.9"
+    ]
+    assert wrong_figures((("$250,000/y", "cost", 0.1),), text, names) == [
+        "$250,000/y: not in the text"
     ]
