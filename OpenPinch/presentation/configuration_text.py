@@ -943,13 +943,16 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "HPR_SIZE_SEARCH_EVALUATIONS": FieldText(
         "HPR installed size search evaluations", None,
         (
-            "On a heat pump installed for several periods, how many resized "
-            "machines the search tries after installing each size at its peak: "
-            "each trial operates every period on the resized machine, and the "
-            "machine kept is never dearer over the year than the peak one. A "
-            "vapour compression machine is searched as many times again from "
-            "each period's own machine. 0 keeps the peak machine. It takes most "
-            "of a shared target's time, and maximum_evaluations does not limit it."
+            "On a heat pump installed for several periods, how far its sizes "
+            "are searched after installing each at its peak; the machine kept "
+            "is never dearer over the year than the peak one. For vapour "
+            "compression it is how many resized machines are tried, each "
+            "operated in every period, from the peak machine and from each "
+            "period's own. For Carnot it is how many times a period's "
+            "operation is searched again, the sizes following it, from the "
+            "peak machine and from the middle period's own. 0 keeps the peak "
+            "machine. It takes most of a shared target's time, and "
+            "maximum_evaluations does not limit it."
         ),
     ),
     "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": FieldText(

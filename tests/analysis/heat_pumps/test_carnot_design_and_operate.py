@@ -355,7 +355,7 @@ def test_a_shared_carnot_year_is_its_cost_over_its_targeted_duty(monkeypatch):
 
 def _two_period_carnot_year(monkeypatch, operated, idle):
     """A shared Carnot design over a 100 kW and a 10 kW period, each period's
-    operation and idle objective given by its duty."""
+    operation and idle objective given by its duty, with no size search."""
     import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
     import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
     from OpenPinch.analysis.heat_pumps.common import preprocessing as hp_pre
@@ -371,7 +371,13 @@ def _two_period_carnot_year(monkeypatch, operated, idle):
             T_vals=np.array([120.0, 80.0, 40.0]),
             H_hot=np.array([0.0, -50.0, -100.0]),
             H_cold=np.array([100.0, 50.0, 0.0]),
-            config=Configuration(options={"HPR_N_COND": 1, "HPR_N_EVAP": 1}),
+            config=Configuration(
+                options={
+                    "HPR_N_COND": 1,
+                    "HPR_N_EVAP": 1,
+                    "HPR_SIZE_SEARCH_EVALUATIONS": 0,
+                }
+            ),
         )
 
     def running(duty, obj):
@@ -543,11 +549,12 @@ def _priced_args(duty, options):
     )
 
 
-def _two_period_priced_year(monkeypatch, options, per_kw=None):
+def _two_period_priced_year(monkeypatch, options, per_kw=None, penalties=None):
     """A shared Carnot design over a 100 kW and a 10 kW period, equally
     weighted, each period's own design and operation priced
     (``_PRICED_PERIODS``), with no size search. ``per_kw`` gives, by duty,
-    a per-kW objective's (operated, idle) values."""
+    a per-kW objective's (operated, idle) values; ``penalties``, by duty, the
+    $/y penalty a period's operation carries (none by default)."""
     import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
     import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
     from OpenPinch.analysis.heat_pumps.common.bundles import (
@@ -559,7 +566,9 @@ def _two_period_priced_year(monkeypatch, options, per_kw=None):
         return _priced_args(duty, options)
 
     def own(duty):
-        result = _costed(duty, operating=_PRICED_PERIODS[duty][2], components=True)
+        result = _costed(
+            duty, operating=_PRICED_PERIODS[duty][2], components=True
+        ).with_updates(feasibility_penalty=(penalties or {}).get(duty, 0.0))
         return result if per_kw is None else result.with_updates(obj=per_kw[duty][0])
 
     def off(duty):
@@ -648,6 +657,22 @@ def test_a_shared_carnot_payback_is_its_installed_capital_over_the_years_saving(
     assert float(result.obj) == pytest.approx(_installed_capital() / saving)
 
 
+def test_a_shared_carnot_payback_pays_for_the_load_it_leaves_unserved(monkeypatch):
+    # An operation short of its cooling load costs less to run, which counted
+    # as a saving: on the dairy a refrigerator serving 1157 of the peak's 2272
+    # kW paid back in 10.5 years against 12.9 for one serving it all. Its $/y
+    # penalty now comes off the saving, as total annualised cost adds it.
+    options = {"HPR_OBJECTIVE": "payback"}
+    capital = _installed_capital()
+    served = _two_period_priced_year(monkeypatch, options)
+
+    short = _two_period_priced_year(monkeypatch, options, penalties={100.0: 500.0})
+
+    assert capital / float(short.obj) == pytest.approx(
+        capital / float(served.obj) - 0.5 * 500.0
+    )
+
+
 def test_a_shared_carnot_machine_is_scaled_down_within_its_capital_budget(
     monkeypatch,
 ):
@@ -700,32 +725,6 @@ def test_every_period_row_reports_the_installed_carnot_machines_capital(
         period: pytest.approx(_installed_capital(), rel=1e-12)
         for period in ("big", "small")
     }
-
-
-def test_the_size_search_keeps_a_shared_carnot_machine_within_its_budget(
-    monkeypatch,
-):
-    # The size search may grow sizes past the budget (Codex review of #764):
-    # a resized machine over it is no year.
-    import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
-
-    def grow(cost, count, *, start_cost, budget):
-        multipliers = (1.5,) * count
-        return multipliers, cost(multipliers)
-
-    monkeypatch.setattr(carnot, "search_sizes", grow)
-    budget = 0.5 * _installed_capital()
-
-    result = _two_period_priced_year(
-        monkeypatch,
-        {
-            "HPR_OBJECTIVE": "total_annualised_cost",
-            "HPR_CAPITAL_BUDGET": budget,
-            "HPR_SIZE_SEARCH_EVALUATIONS": 4,
-        },
-    )
-
-    assert float(result.weighted_output.hpr_capital_cost.to("$").value) <= budget
 
 
 def test_a_budget_on_a_per_kw_carnot_year_keeps_the_year_per_kw(monkeypatch):

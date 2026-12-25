@@ -562,10 +562,12 @@ operation within those sizes. A running compressor moves at least
 default); a period with no such operation runs without the machine, on its
 utilities. The machine's capital is charged once, in the year's figures
 (``weighted_output``), and a machine no period can run is no heat pump. A
-shared Carnot machine is designed and operated the same way, level by level:
-each condenser and evaporator level installed at its peak duty and the work at
-its peak, the sizes searched from there only, each period running it within those sizes or idling;
-``design_vector`` holds those installed duties, then the work.
+shared Carnot machine is operated the same way, level by level, each period
+running within its sizes or idling. It is sized from the peak of the periods'
+own machines and from the middle period's own, each period's operation in turn
+searched again on the year's cost with the sizes following it, at most
+``HPR_SIZE_SEARCH_EVALUATIONS`` times from each. ``design_vector`` holds the
+installed duties, then the work.
 
 Create a fresh :class:`OpenPinch.PinchProblem` for each technology so their
 committed targets and design vectors cannot contaminate one another. Notebook

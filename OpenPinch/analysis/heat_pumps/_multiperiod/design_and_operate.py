@@ -341,10 +341,15 @@ def _payback_year(
     """The simple payback of a shared machine, in years: its installed
     capital (``weighted``) over the year's saving, each period's saving on
     its operating cost with no heat pump at its weight (periods with no load
-    save nothing); infinite when the year saves nothing."""
+    save nothing), less its $/y penalty, so load left unserved is no saving;
+    infinite when the year saves nothing."""
     weights = np.asarray(weights, dtype=float)
     savings = np.asarray(baselines, dtype=float) - np.asarray(
-        [float(result.hpr_operating_cost.to("$/y").value) for result in results]
+        [
+            float(result.hpr_operating_cost.to("$/y").value)
+            + float(result.feasibility_penalty)
+            for result in results
+        ]
     )
     saving = float(np.sum(weights * savings) / (np.sum(weights) + float(idle_weight)))
     if saving <= 0.0:
