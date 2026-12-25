@@ -1200,7 +1200,7 @@ def test_verify_solution_checks_each_exchanger_against_its_own_approach(
 def test_executor_reports_solver_failure_after_removals() -> None:
     class Failing(_ScriptedModel):
         def optimise(self, print_output=False):
-            if len(type(self).calls) == 2:
+            if len(type(self).calls) >= 2:
                 self.mSuccess = 0
                 self.solver_run = SimpleNamespace(
                     failure_reason="infeasible", status=None
@@ -2263,6 +2263,64 @@ def test_executor_starts_ipopt_warm_under_the_user_options(monkeypatch) -> None:
     )
 
     assert seen == [("ipopt-pyomo", {"mu_init": 0.1, "max_iter": 50})]
+
+
+def test_executor_tries_a_failed_ipopt_solve_once_more_from_a_warm_start(
+    monkeypatch,
+) -> None:
+    # A cost solve can fail on rounding alone (notebook 17's fit failed for 5
+    # of 12 nudges of its inputs by 1e-7): tried once more with Ipopt's
+    # barrier started small, it solves. A second failure stands.
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+
+    monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
+    monkeypatch.setattr(duty_module, "verify_solution", lambda *_args: ())
+    payload = json.loads(FOUR_STREAM_FIXTURE.read_text(encoding="utf-8"))
+    payload["options"] = {
+        key: value
+        for key, value in payload.get("options", {}).items()
+        if key != "HENS_SOLVER_EVM"
+    } | {"HENS_SOLVER_OPTIONS_EVM": {"max_iter": 50}}
+    problem = PinchProblem(payload)
+    problem.target.direct_heat_integration()
+    request = _request(min_approach_temperature=10.0)
+    seen = []
+
+    class _FailsCold(_ScriptedModel):
+        solves_warm = True
+
+        def __init__(self, *, spec, solver_options, **kwargs) -> None:
+            seen.append(solver_options)
+            self.warm = "mu_init" in solver_options
+            super().__init__(spec=spec, **kwargs)
+
+        def optimise(self, print_output=False):
+            if self.warm and self.solves_warm:
+                super().optimise(print_output)
+                return
+            self.mSuccess = 0
+            self.solver_run = SimpleNamespace(failure_reason="infeasible", status=None)
+
+    def status() -> str:
+        seen.clear()
+        _FailsCold.calls = []
+        _FailsCold.zero_by_call = [set(), set()]
+        (outcome,) = FixedStructureDutyExecutor(
+            request, model_factory=_FailsCold
+        ).execute(
+            (_scripted_task(request),),
+            problem=problem,
+            parent_outcomes={},
+            max_parallel=1,
+        )
+        return outcome.status
+
+    assert status() == "success"
+    assert seen == [{"max_iter": 50}, {"mu_init": 1e-4, "max_iter": 50}]
+
+    _FailsCold.solves_warm = False
+    assert status() == "failed"
+    assert len(seen) == 2
 
 
 def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures():

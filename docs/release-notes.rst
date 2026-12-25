@@ -192,6 +192,10 @@ Heat exchanger network design
   1 % dearer; the cheapest network checked is still returned.
 - The free heat pump's search no longer stops when the network has only moved
   duty between evaporator levels. That move is costed like any other.
+- A duty optimisation or a design's fit to every period that Ipopt fails to
+  solve is tried once more from a smaller barrier parameter (``mu_init``
+  1e-4) before it is dropped. Rounding alone could fail one. A ``mu_init`` in
+  ``HENS_SOLVER_OPTIONS_EVM`` turns the second try off.
 - A design with a refrigerator that rejects heat to outside air is found,
   where it failed with "Pinch Decomposition failed". A small dairy costs
   $328,800/y with one; the design used to come back without it at
