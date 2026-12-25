@@ -22,6 +22,7 @@ from OpenPinch.resources import (
     read_sample_case,
     sample_case_metadata,
 )
+from tests.support.notebook_results import NOTEBOOK_RESULTS, empty_results
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "docs" / "_data" / "tutorial-coverage.csv"
@@ -79,7 +80,7 @@ def _combined_source(notebook: dict) -> str:
     return "\n".join(_code_sources(notebook))
 
 
-def _execute_notebook(name: str, tmp_path: Path) -> None:
+def _execute_notebook(name: str, tmp_path: Path) -> dict:
     namespace = {"__name__": "__main__"}
     notebook = _copied_notebook(tmp_path, name)
     for index, source in enumerate(_code_sources(notebook), start=1):
@@ -97,6 +98,7 @@ def _execute_notebook(name: str, tmp_path: Path) -> None:
             raise AssertionError(
                 f"{name} failed in code cell {index}{detail}"
             ) from error
+    return namespace
 
 
 def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
@@ -762,6 +764,11 @@ def test_every_notebook_has_one_execution_profile_with_ci_marks() -> None:
     )
 
 
+def test_every_notebook_declares_the_results_it_must_produce() -> None:
+    assert sorted(NOTEBOOK_RESULTS) == EXPECTED_NOTEBOOKS
+    assert all(NOTEBOOK_RESULTS.values())
+
+
 @pytest.mark.parametrize(("name", "profile"), _notebook_execution_params())
 def test_notebook_executes(
     name: str, profile: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -773,7 +780,9 @@ def test_notebook_executes(
         monkeypatch.setattr(PinchWorkspace, "show_dashboard", lambda *_a, **_k: None)
 
     monkeypatch.chdir(tmp_path)
-    _execute_notebook(name, tmp_path)
+    namespace = _execute_notebook(name, tmp_path)
+
+    assert empty_results(name, namespace) == []
 
 
 def test_packaged_resource_metadata_and_friendly_errors() -> None:

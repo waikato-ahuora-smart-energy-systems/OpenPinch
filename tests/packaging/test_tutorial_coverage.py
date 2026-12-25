@@ -5,7 +5,10 @@ from __future__ import annotations
 import csv
 import inspect
 import tomllib
+from collections import Counter
 from pathlib import Path
+
+import pytest
 
 from OpenPinch import PinchProblem, PinchWorkspace
 from OpenPinch.analysis.heat_pumps.process_mvr import ProcessMVRComponent
@@ -300,3 +303,68 @@ def test_design_views_row_describes_every_period_without_an_average():
     assert row["primary_tutorial"] == "17_multiperiod_hen_synthesis.ipynb"
     assert row["period_scope"] == "all periods"
     assert row["aggregation"] == "per-period"
+
+
+def test_an_option_is_placed_by_the_strongest_page_that_names_it():
+    from scripts.generate_tutorial_coverage import option_coverage
+
+    rows = option_coverage(
+        ["HPR_A", "HPR_B", "HPR_C", "HPR_D"],
+        notebooks={"09_hp.ipynb": 'options={"HPR_A": 1, "HPR_BB": 2}'},
+        guides={"guides/hp.rst": "``HPR_A`` and ``HPR_B``"},
+        reference_only={"HPR_C"},
+        internal={"HPR_D"},
+    )
+
+    assert rows == [
+        ("HPR_A", "notebook", "09_hp.ipynb"),
+        ("HPR_B", "guide", "guides/hp.rst"),
+        ("HPR_C", "reference only", ""),
+        ("HPR_D", "internal", ""),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reference_only", "message"),
+    [
+        (set(), "HPR_NEW is in no notebook or guide"),
+        ({"HPR_NEW", "HPR_OLD"}, "HPR_OLD is listed as reference only"),
+    ],
+)
+def test_an_option_cannot_be_added_or_covered_unnoticed(reference_only, message):
+    from scripts.generate_tutorial_coverage import option_coverage
+
+    with pytest.raises(ValueError, match=message):
+        option_coverage(
+            ["HPR_NEW", "HPR_OLD"],
+            notebooks={"09_hp.ipynb": "HPR_OLD"},
+            guides={},
+            reference_only=reference_only,
+            internal=set(),
+        )
+
+
+CONFIGURATION_MANIFEST = ROOT / "docs" / "_data" / "configuration-option-coverage.csv"
+
+
+def test_committed_configuration_manifest_matches_generator_output() -> None:
+    from scripts.generate_tutorial_coverage import render_configuration_manifest
+
+    text = render_configuration_manifest()
+
+    assert text.splitlines()[0] == "option,group,coverage,first_shown_in"
+    assert CONFIGURATION_MANIFEST.read_text(encoding="utf-8") == text
+
+
+def test_rtd_configuration_summary_matches_the_manifest() -> None:
+    page = (ROOT / "docs" / "examples" / "tutorial-coverage-map.rst").read_text(
+        encoding="utf-8"
+    )
+    with CONFIGURATION_MANIFEST.open(newline="", encoding="utf-8") as stream:
+        counts = Counter(row["coverage"] for row in csv.DictReader(stream))
+
+    assert (
+        f"**{counts['notebook']} are in a notebook, {counts['guide']} only in a "
+        f"guide, {counts['reference only']} only in the reference and "
+        f"{counts['internal']} are internal**"
+    ) in " ".join(page.split())

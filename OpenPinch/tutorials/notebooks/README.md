@@ -12,6 +12,7 @@ Jupyter notebooks (`01` to `22`) shipped inside the wheel; the `__init__.py` hol
 - A file is listed as a notebook only if its name ends in `.ipynb`. [resources.py:list_notebooks]
 - `copy_notebook` treats the destination as a directory when it exists as one or ends with a path separator. [resources.py:_names_directory]
 - An unknown name raises `FileNotFoundError` listing the available names. [resources.py:_resolve_resource]
+- Every notebook produces the results declared for it in `NOTEBOOK_RESULTS`, none of them missing, zero or empty. [tests/support/notebook_results.py]
 
 ## Side Effects
 - None in this directory. `copy_notebook` writes the file and creates the parent directory. [resources.py:copy_notebook]
