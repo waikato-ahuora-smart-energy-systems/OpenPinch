@@ -52,8 +52,16 @@ Changed results
   is 1.4 % cheaper and the dairy's VC+MVR machine 0.2 %. The dairy's other
   shared targets do not move. ``HPR_SIZE_SEARCH_EVALUATIONS`` limits each
   search, so a shared target takes 35 to 90 % more processor time; 0 still
-  keeps the peak machine. A shared Carnot machine is searched from its peak
-  only.
+  keeps the peak machine.
+- A shared multiperiod Carnot machine is sized from two starts, the peak of its
+  periods' own machines and the middle period's own machine. From each, one
+  period's operation at a time is searched again on the whole year's cost and
+  the machine's sizes follow, where one size at a time was changed before. The
+  cheapest year is kept, never dearer than the peak machine's. On the dairy a
+  shared refrigerator pays back in 13.2 years against 14.2. A machine may now
+  be found where none was, when the peak period is rare and much larger than
+  the others. ``HPR_SIZE_SEARCH_EVALUATIONS`` limits the period searches from
+  each start; 0 still keeps the peak machine.
 - A heat pump that draws on waste heat warmer than the air and on the air
   itself, at two evaporator levels, has its air heater sized for the colder
   level. The air was given the warmest evaporating heat, which it cannot

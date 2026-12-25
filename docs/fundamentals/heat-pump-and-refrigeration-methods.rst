@@ -64,9 +64,18 @@ moves at least ``HPR_TURNDOWN_DUTY`` of its installed volume flow and keeps at
 least ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25
 by default), and a period with no such operation runs without the machine.
 The year pays for the machine installed, and a machine the year pays more for
-than it saves is no heat pump. A shared Carnot machine is designed and operated
-the same way, each condenser and evaporator level at its peak duty and the
-work at its peak, its sizes searched from there only.
+than it saves is no heat pump.
+
+A shared Carnot machine is operated the same way, level by level, and sized
+from two starts: each condenser and evaporator level at its peak duty with the
+work at its peak, and the machine of the middle period, the one whose own sizes
+are nearest, at the period weights, to every other running period's. From
+each, one period's operation at a time is searched again on the whole year's
+cost while the others are held. The machine is always what the operations need,
+so a period that needs more than the others pays for it, and may instead turn
+down, run within the others' sizes or, except under ``"payback"``, stay off.
+The passes over the periods stop when one lowers the year by 0.01 % or less,
+and the cheapest year found is kept, never dearer than the peak machine's.
 
 Each stage's fluid comes from ``HPR_REFRIGERANTS``. With
 ``HPR_REFRIGERANT_SORT_ENABLED`` on (the default) the fluids are sorted by
@@ -193,8 +202,9 @@ scaled down alike where its peak machine is over it.
 of per-period ratios. A per-kW objective is the year's cost over the year's
 targeted duty, each period's cost and duty at its weight; a $/y objective is
 the weighted sum; a payback is the installed capital over the year's
-weighted saving, less the penalty for load a period leaves unserved. A period with no heat pump load targets nothing and only
-dilutes the loaded periods' share. Under ``"operating_cost"`` and
+weighted saving, less the penalty for load a period leaves unserved. A period
+with no heat pump load targets nothing and only dilutes the loaded periods'
+share. Under ``"operating_cost"`` and
 ``"least_work"`` each period runs the installed machine at its best
 operation on that objective. Under ``"total_annualised_cost"``,
 ``"payback"`` or a budget a shared multi-period Carnot machine is priced as
