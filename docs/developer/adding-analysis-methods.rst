@@ -162,7 +162,9 @@ Contribution checklist
        uv run --no-sync python scripts/generate_tutorial_coverage.py
 
     These write ``docs/_data/analysis-methods.csv`` and
-    ``docs/_data/tutorial-coverage.csv``.
+    ``docs/_data/tutorial-coverage.csv``. Add the figures the method returns to
+    the notebook's entry in ``tests/support/notebook_results.py``, so the
+    notebook fails if they come back empty.
 11. **Verify.** Run ``scripts/ci_local.sh all`` (lint, unit, docs, TESPy,
     performance, solver, notebooks and build lanes). It does not run the
     ``floors`` lane (runtime dependencies at their lowest

@@ -823,6 +823,9 @@ Documentation
   regrows the ranges where a dearer one halves them. Its list of machines
   the free heat pump keeps fixed no longer names Carnot machines of
   several levels or refrigerators, which it frees.
+- The tutorial coverage map lists every configuration option with the first
+  notebook or guide that names it. A new option must be shown in one of them
+  or listed as reference only.
 - Notebooks and documentation reviewed against develop (review row R8.1).
   Notebooks 08, 10 and 11 price heat and cooling at each case's own
   utilities, where they set ``COSTING_HPR_PRICE_RATIO_*`` options.

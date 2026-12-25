@@ -37,6 +37,30 @@ must appear in that notebook's code cells
 **7/9 key options are demonstrated**. The others
 are the gaps the remaining tutorials close.
 
+Configuration Options
+---------------------
+
+``docs/_data/configuration-option-coverage.csv``, written by the same
+generator, lists every configuration option with the first notebook whose code
+names it or, failing that, the first guide. Of the options, **12 are in a
+notebook, 120 only in a guide, 70 only in the reference and 3 are internal**.
+An internal option is set by the method that is called and refused from users.
+The options only :doc:`../api/configuration-options` describes are named in
+``REFERENCE_ONLY_OPTIONS``. The generator refuses an option that is neither
+shown nor on that list, so a new one cannot be added unnoticed.
+
+A notebook can also set an option through a named argument, such as
+``load={"fraction": 0.25}``. That does not count here.
+
+Results
+-------
+
+A mapped operation proves that a notebook calls a method, not that a result
+came back. Each notebook therefore declares, in
+``tests/support/notebook_results.py``, the results it must produce, and
+``test_notebook_executes`` fails when one is missing, zero or empty in any
+period.
+
 Counting Rules
 --------------
 
@@ -105,6 +129,11 @@ Canonical Manifest
 .. csv-table:: Key options and the tutorials that demonstrate them
    :file: ../_data/tutorial-option-coverage.csv
    :header-rows: 1
+
+.. csv-table:: Configuration options and where they are shown
+   :file: ../_data/configuration-option-coverage.csv
+   :header-rows: 1
+   :class: longtable
 
 API owners are documented in :doc:`../api/pinchproblem` and
 :doc:`../api/pinchworkspace`. Tutorial owners are described in
