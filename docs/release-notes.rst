@@ -206,9 +206,9 @@ Network retrofit
 ~~~~~~~~~~~~~~~~
 
 - Tube inserts are recorded on the exchanger
-  (``HeatExchanger.enhancement_factor``), and later ratings and retrofits use
-  them. They were forgotten, which lost 13 to 31 % of the savings in
-  tutorial 22's upgraded design.
+  (``HeatExchanger.enhancement_factor``), and later ratings, retrofits and
+  duty optimisations size with them. They were forgotten, which lost 13 to
+  31 % of the savings in tutorial 22's upgraded design.
 - A returned or rated network records its area tolerance, and later ratings
   and retrofits default to it.
 - ``design.retrofit`` of a network from a design no longer fails with "does

@@ -760,7 +760,8 @@ class FixedStructureDutyExecutor:
                 # A rating's cap is calibrated with Chen's LMTD at the design
                 # point; off it, exact sizing can need a little more area. It
                 # is judged as the model rated it, as retrofit does, and the
-                # largest allowance is recorded.
+                # largest allowance is recorded. Under another goal it is an
+                # enhanced unit's factor.
                 network.summary_metrics["rating_area_allowance"] = max(
                     allowances.values()
                 )

@@ -239,6 +239,8 @@ def post_process_fixed_structure(owner) -> None:
     )
     if owner.minimisation_goal == "rating":
         owner.rating_allowances = _rating_allowances(owner)
+    elif owner.minimisation_goal != "retrofit":
+        owner.rating_allowances = _enhanced_allowances(owner)
     if owner.minimisation_goal == "retrofit":
         owner.area_values = _area_values(owner)
         owner.rating_allowances = _rating_allowances(owner)
@@ -277,6 +279,23 @@ def _area_values(owner) -> dict[tuple[str, int], float] | None:
             total += abs(dual) * float(factor) * mean(theta_1, theta_2)
         values[key] = total
     return values
+
+
+def _enhanced_allowances(owner) -> dict[tuple[str, int], float]:
+    """Each designed unit's enhancement factor, keyed ``(side, index)``, as
+    verification sizes at the base coefficient; empty with no enhanced unit.
+    A unit's slices already carry its factor (``_enhanced``)."""
+
+    return {
+        (side, index): factor
+        for side, results in (
+            ("recovery", owner.recovery_results),
+            ("utility", owner.utility_results),
+        )
+        for index, result in enumerate(results)
+        if (factor := _enhancement(owner, side, index)) != 1.0
+        and not any(period.slices for period in result.periods)
+    }
 
 
 def _rating_allowances(owner) -> dict[tuple[str, int], float]:
@@ -356,7 +375,7 @@ def _reported_area(
         added_areas = owner.added_area_r if side == "recovery" else owner.added_area_u
         added = max(0.0, _numeric(added_areas[index]))
         return float(installed[index]) + added, added
-    area = _design_area(periods)
+    area = _design_area(periods, _enhancement(owner, side, index))
     return area, area if goal == "retrofit" else 0.0
 
 
@@ -441,9 +460,13 @@ def _high(curve) -> float:
     return float(max(curve.temperatures_in[0], curve.temperatures_out[-1]))
 
 
-def _design_area(periods: Sequence[ExchangerPeriodResult]) -> float:
+def _design_area(
+    periods: Sequence[ExchangerPeriodResult], enhancement: float = 1.0
+) -> float:
     """Common design area: the largest area any period needs (exact LMTD).
 
+    An enhanced unit needs its area over ``enhancement``; its slices already
+    carry the factor (``_enhanced``).
     Periods needing less run with a bypass. The solver's Chen-LMTD area is
     only used inside the optimisation, so reported areas agree across
     objectives.
@@ -451,7 +474,9 @@ def _design_area(periods: Sequence[ExchangerPeriodResult]) -> float:
 
     if not any(p.active for p in periods):
         return 0.0
-    return max(p.required_area for p in periods)
+    return max(
+        p.required_area if p.slices else p.required_area / enhancement for p in periods
+    )
 
 
 def _capital(area: float, unit, coeff, exponent) -> float:
