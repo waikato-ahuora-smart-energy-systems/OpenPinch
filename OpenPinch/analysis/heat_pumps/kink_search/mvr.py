@@ -21,7 +21,7 @@ from .structures import (
     hottest_first,
 )
 
-__all__ = ["MvrMoves", "MvrStarts", "MvrStructures"]
+__all__ = ["MvrMoves", "MvrStarts", "MvrStructures", "idle_mvr_starts"]
 
 # A new unit's evaporator starts this far below its condenser (K).
 _LEAST_NEW_LIFT_K = 10.0
@@ -239,6 +239,11 @@ class MvrStarts(CascadeStarts):
             mvr=mvr,
             mvr_subcool=(0.0,) * int(layout.n_subcool - layout.n_cond),
         )
+
+
+def idle_mvr_starts(starts: list[CostedDesign]) -> list[CostedDesign]:
+    """Those of ``starts`` whose MVR stages stand idle."""
+    return [start for start in starts if start[1].mvr[0] < _IDLE_MVR_SHARE]
 
 
 def _paired(design: Design, units: list[Unit]) -> Design:

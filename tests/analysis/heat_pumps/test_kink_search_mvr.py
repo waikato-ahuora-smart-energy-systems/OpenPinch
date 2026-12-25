@@ -5,6 +5,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
+from OpenPinch.analysis.heat_pumps.common.bundles import HPRBackendResult
 from OpenPinch.analysis.heat_pumps.cycles.linear_segments import LinearSegments
 from OpenPinch.analysis.heat_pumps.kink_search.costs import KinkCosts
 from OpenPinch.analysis.heat_pumps.kink_search.designs import (
@@ -19,9 +22,11 @@ from OpenPinch.analysis.heat_pumps.kink_search.mvr import (
     MvrStarts,
     MvrStructures,
 )
+from OpenPinch.analysis.heat_pumps.kink_search.search import KinkSearch
 from OpenPinch.analysis.heat_pumps.targeting.vapour_compression_mvr import (
     _parse_vc_mvr_state_variables,
     _vc_mvr_layout,
+    _vc_mvr_stages,
 )
 
 from .helpers import _base_args
@@ -41,25 +46,21 @@ _DESIGN = Design(
 )
 
 
+def _streams(x, args) -> LinearSegments:
+    """Units that take 80 % of their duty at 40 degC."""
+    duty = _parse_vc_mvr_state_variables(x, args).Q_heat_base
+    streams = LinearSegments()
+    streams.add_profile(profile=[[duty, 90.0], [0.0, 89.9]], is_hot_stream=True)
+    streams.add_profile(profile=[[0.0, 40.0], [0.8 * duty, 40.1]], is_hot_stream=False)
+    return streams
+
+
 def _mvr_costs(args, cost) -> KinkCosts:
-    """Units that take 80 % of their duty at 40 degC, costed by ``cost``."""
-
-    def state_of(x):
-        return _parse_vc_mvr_state_variables(x, args)
-
-    def streams_of(x):
-        duty = state_of(x).Q_heat_base
-        streams = LinearSegments()
-        streams.add_profile(profile=[[duty, 90.0], [0.0, 89.9]], is_hot_stream=True)
-        streams.add_profile(
-            profile=[[0.0, 40.0], [0.8 * duty, 40.1]], is_hot_stream=False
-        )
-        return streams
-
+    """The units of ``_streams``, costed by ``cost``."""
     return KinkCosts(
         MvrMachine(args, _vc_mvr_layout(args), _parse_vc_mvr_state_variables),
-        DutyLimits(args, streams_of),
-        lambda x: cost(state_of(x)),
+        DutyLimits(args, lambda x: _streams(x, args)),
+        lambda x: cost(_parse_vc_mvr_state_variables(x, args)),
     )
 
 
@@ -152,3 +153,37 @@ def test_a_unit_moves_with_its_own_evaporator():
         (0.3, 0.2),
     ]
     assert len(started) == 9
+
+
+def test_a_machine_that_leaves_its_mvr_stages_idle_is_raced_on_its_own():
+    args = _base_args(n_cond=1, n_evap=1, n_mvr=1, min_stage_lift=15.0)
+
+    def objective(x, args, **_kwargs):
+        state = _parse_vc_mvr_state_variables(x, args)
+        level, evaporator = state.T_cond[-1], state.T_evap[-1]
+        # Working stages cost much the same at any level. Idle ones cost more
+        # at every start, and half as much at a level that is no kink.
+        cost = 1000.0 + 0.1 * abs(level - 120.0) + 0.1 * abs(evaporator - 40.0)
+        if state.x_mvr_source_split < 0.01:
+            cost = 500.0 + 500.0 * abs(level - 93.0)
+        return HPRBackendResult(
+            obj=cost if state.Q_heat_base > 0.0 else 5000.0,
+            utility_tot=0.0,
+            w_net=0.0,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            success=True,
+        )
+
+    search = KinkSearch(
+        layout_of=_vc_mvr_layout,
+        parse=_parse_vc_mvr_state_variables,
+        streams_of=_streams,
+        stages_of=_vc_mvr_stages,
+        feeds_mvr=True,
+    )
+    best = search(objective=objective, args=args)[0]
+
+    assert best.objective == pytest.approx(500.0, abs=0.1)
