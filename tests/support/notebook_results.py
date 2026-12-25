@@ -221,6 +221,18 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
         "heat_pump_targets",
         "designed_frontier",
     ),
+    "23_prices_objectives_and_carbon.ipynb": (
+        "objective_table",
+        # Least work, running cost and yearly cost each choose their own size.
+        "len(set(objective_table['heat delivered (kW)'])) == 3",
+        "budget_table",
+        "power_price_table",
+        # A carbon price must change the machine, not only its bill.
+        "bool(carbon_table['heat delivered (kW)'].iloc[-1]"
+        " > 1.5 * carbon_table['heat delivered (kW)'].iloc[0])",
+        "power_value_table['turbine ($/y)'].tolist()",
+        "power_value_table['ORC power (kW)'].tolist()",
+    ),
 }
 
 
@@ -442,6 +454,88 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
         ("$1.98 million/y", "retrofit_frontier['net_annual_benefit'][3] / 1e6", 0.02),
         ("$2.16 million/y", "upgraded_frontier['net_annual_benefit'][3] / 1e6", 0.03),
         ("$2.84 million/y", "heat_pump_gaps['network_gap'] / 1e6", 0.02),
+    ),
+    "23_prices_objectives_and_carbon.ipynb": (
+        (
+            "$269,750/y",
+            "no_heat_pump_bill",
+            0.001,
+        ),
+        (
+            "$281,600/y",
+            "objective_table.loc['least_work', 'bill + capital ($/y)']",
+            0.02,
+        ),
+        (
+            "$200,000/y",
+            "objective_table.loc['operating_cost', 'bill ($/y)']",
+            0.02,
+        ),
+        (
+            "$552,700",
+            "objective_table.loc['operating_cost', 'capital ($)']",
+            0.03,
+        ),
+        (
+            "$240,800/y",
+            "objective_table.loc['total_annualised_cost', 'bill + capital ($/y)']",
+            0.01,
+        ),
+        (
+            "300 kW",
+            "objective_table.loc['total_annualised_cost', 'heat delivered (kW)']",
+            0.03,
+        ),
+        (
+            "45 kW",
+            "objective_table.loc['total_annualised_cost', 'power (kW)']",
+            0.03,
+        ),
+        (
+            "150 kW",
+            "budget_table.loc['$200,000 budget', 'heat delivered (kW)']",
+            0.05,
+        ),
+        (
+            "600 kW",
+            "power_price_table.loc[60, 'heat delivered (kW)']",
+            0.05,
+        ),
+        (
+            "135 kW",
+            "power_price_table.loc[200, 'heat delivered (kW)']",
+            0.05,
+        ),
+        (
+            "613 kW",
+            "carbon_table.loc[100.0, 'heat delivered (kW)']",
+            0.05,
+        ),
+        (
+            "1,369 t/y",
+            "carbon_table.loc[100.0, 'CO2 without (t/y)']",
+            0.01,
+        ),
+        (
+            "859 t/y",
+            "carbon_table.loc[50.0, 'CO2 with (t/y)']",
+            0.03,
+        ),
+        (
+            "397 t/y",
+            "carbon_table.loc[100.0, 'CO2 with (t/y)']",
+            0.1,
+        ),
+        (
+            "$35/MWh",
+            "break_even['turbine ($/MWh)']",
+            0.02,
+        ),
+        (
+            "$25/MWh",
+            "break_even['ORC ($/MWh)']",
+            0.03,
+        ),
     ),
 }
 

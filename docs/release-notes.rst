@@ -810,7 +810,12 @@ For contributors
 Documentation
 ~~~~~~~~~~~~~
 
-- Every notebook says what it found. The text of all 22 states its own
+- A new notebook, ``23_prices_objectives_and_carbon.ipynb``, shows how much
+  of a heat pump study is prices. It ranks one heat pump on least work,
+  running cost, yearly cost and payback, holds it to a capital budget,
+  changes the electricity and carbon prices, and finds what power must be
+  worth for a steam turbine or an organic Rankine cycle to pay.
+- Every notebook says what it found. The text of the first 22 states its own
   learning outcome, quotes its main figures and explains what they mean, and
   the notebook tests check each quoted figure against the run. Results show as
   tables in place of printed objects. A warning a notebook raises is one its

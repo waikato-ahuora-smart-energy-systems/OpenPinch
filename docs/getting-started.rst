@@ -104,5 +104,5 @@ Next Steps
   :doc:`guides/site-network-design` for a site of several processes, and
   :doc:`guides/network-retrofit` to change a network already built.
 - :doc:`api/pinchproblem` and :doc:`api/pinchworkspace` for interaction maps.
-- :doc:`examples/notebook-series` for the twenty-two maintained tutorials.
+- :doc:`examples/notebook-series` for the twenty-three maintained tutorials.
 - :doc:`examples/tutorial-coverage-map` for the complete operation coverage.
