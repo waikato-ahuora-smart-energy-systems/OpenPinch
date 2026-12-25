@@ -323,17 +323,20 @@ def test_an_existing_unit_reports_its_installed_area_and_what_was_added(fake_sol
         )
 
 
-def test_an_existing_network_that_does_not_solve_is_an_error(fake_solver):
+def test_an_existing_network_that_does_not_solve_is_an_error(fake_solver, monkeypatch):
+    # Two solves, the second Ipopt's one more try from a warm start.
     from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
         RetrofitSettings,
         run_retrofit_search,
     )
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
 
+    monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
     fake_solver.fail = lambda spec: True
 
     with pytest.raises(ValueError, match="does not meet its targets"):
         run_retrofit_search(_problem(), _existing_network(), RetrofitSettings())
-    assert fake_solver.cleaned == fake_solver.solved == 1
+    assert fake_solver.cleaned == fake_solver.solved == 2
 
 
 def _existing_network_idling_one_period() -> HeatExchangerNetwork:
@@ -409,6 +412,39 @@ def test_an_existing_network_is_solved_with_its_idle_periods_held(fake_solver):
     (existing,) = result.frontier
     assert existing.modifications == ()
     assert fake_solver.solved == 2
+
+
+def test_an_existing_network_ipopt_fails_is_tried_once_more_from_a_warm_start(
+    fake_solver, monkeypatch
+):
+    # Ipopt can fail the first solve on rounding alone (notebook 25's network
+    # with its heat pump added failed 9 of 16 nudges by 1e-12): it is tried
+    # once more with the barrier started small, on the first solve only.
+    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
+        RetrofitSettings,
+        run_retrofit_search,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+
+    monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
+    seen = []
+
+    class FailsCold(fixed_structure.FixedStructureModel):
+        def __init__(self, *, solver_options, **settings) -> None:
+            seen.append(solver_options.get("mu_init"))
+            super().__init__(solver_options=solver_options, **settings)
+
+    monkeypatch.setattr(fixed_structure, "FixedStructureModel", FailsCold)
+    fake_solver.fail = lambda spec: len(seen) == 1
+
+    result = run_retrofit_search(
+        _problem(), _existing_network(), RetrofitSettings(max_modifications=1, **COSTS)
+    )
+
+    assert result.frontier[0].modifications == ()
+    assert seen[:2] == [None, 1e-4]
+    assert set(seen[2:]) == {None}
 
 
 def test_designs_that_fail_to_solve_or_verify_stay_off_the_frontier(fake_solver):
