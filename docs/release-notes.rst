@@ -77,8 +77,9 @@ $193,763/y.
 - Cascade vapour compression, VC+MVR and refrigeration targets on CoolProp
   have a new search, which moves between the corners of the process profiles
   and solves each design's duty. A case always gives the same design. At the
-  same prices most targets cost less, and most take less time. Carnot,
-  parallel vapour compression and TESPy targets keep their search.
+  same prices most targets cost less, and most take less time. A fixed load
+  is served whole, also by one condenser on outside air. Carnot, parallel
+  vapour compression and TESPy targets keep their search.
 - A VC+MVR target's vapour compression stages take the listed fluid that
   suits their temperatures, not the one at their position in the list, which
   could stand above its critical point. The unit that feeds the MVR stages

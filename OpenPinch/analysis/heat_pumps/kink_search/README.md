@@ -21,7 +21,7 @@ restarts and no random numbers, so a case always gives the same design.
 - `EvaporatorTies` (`ties.py`): evaporators held at the level that just suffices for their duty.
 
 ## Invariants
-- A duty is solved from the profiles, never searched for by itself. It is set one part in a million short of its kink, or past the kink that serves a refrigerator's load, since cooling left unserved is refused [costs.py:KinkCosts._at_kink].
+- A duty is solved from the profiles, never searched for by itself. It is set one part in a million short of its kink, or past the kink that serves a refrigerator's load, since cooling left unserved is refused. Under a fixed heating load, where heating left unserved is refused too, designs are also costed with every unit taking all it can reach [costs.py:KinkCosts._at_kink, costs.py:KinkCosts.full].
 - A refrigerator's load is its target, or what air and cooling water leave where that is less [../common/shared.py:refrigeration_load].
 - A level lies exactly on its kink; it is not rounded [levels.py:profile_levels].
 - A stage that would discharge wet is costed with at least the internal heat exchange that dries it, as far as the exchanger's approach allows; the search moves the exchange only above that [drying.py:DrySuction, costs.py:KinkCosts._vector].

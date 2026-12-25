@@ -116,6 +116,10 @@ class KinkCosts:
         factors = {min(kinks) * (1.0 - _SHORT_OF_KINK)}
         if every_kink:
             factors |= {f * (1.0 - _SHORT_OF_KINK) for f in kinks} | {1.0}
+        if self.every_kink and self.machine.serves_heat and len(design.units) == 1:
+            # Heating left unserved is refused, so the unit takes all it can
+            # reach, not a little less. Several units do so in ``full``.
+            factors.add(most)
         if self.load is not None:
             # Cooling left unserved is refused, so this kink is just passed.
             serving = self.limits.serving(x, splits, self.load)
