@@ -109,6 +109,10 @@ Heat Pump Networks, Power, Sites and Retrofit
     retrofit of an existing network with relocation and tube inserts, heat
     pump targets on it, and the retrofit of a network a design returned
     (``solver``).
+23. ``23_prices_objectives_and_carbon.ipynb`` -- one heat pump study ranked
+    on least work, running cost, yearly cost and payback, then under a
+    capital budget, three electricity prices and three carbon prices, and
+    what power must be worth for a turbine or an ORC to pay (``slow-hpr``).
 
 Read the Notebooks Here
 -----------------------
