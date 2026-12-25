@@ -193,7 +193,7 @@ scaled down alike where its peak machine is over it.
 of per-period ratios. A per-kW objective is the year's cost over the year's
 targeted duty, each period's cost and duty at its weight; a $/y objective is
 the weighted sum; a payback is the installed capital over the year's
-weighted saving. A period with no heat pump load targets nothing and only
+weighted saving, less the penalty for load a period leaves unserved. A period with no heat pump load targets nothing and only
 dilutes the loaded periods' share. Under ``"operating_cost"`` and
 ``"least_work"`` each period runs the installed machine at its best
 operation on that objective. Under ``"total_annualised_cost"``,
