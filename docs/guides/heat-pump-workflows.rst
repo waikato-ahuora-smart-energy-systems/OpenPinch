@@ -108,7 +108,11 @@ than its selected ceiling if utilities are cheaper. Inspect
 ``heat_pump.hpr_load`` for available, selected and achieved service, cycle duties,
 work and separate ambient exchanges (kW). Zero selected load returns no HPR target.
 Use ``load_duty`` for an absolute duty or ``period_loads`` for per-period duties
-instead of ``load_fraction``; these selectors are mutually exclusive.
+instead of ``load_fraction``; these selectors are mutually exclusive. As
+options they are ``HPR_LOAD_MODE`` (``"fraction"``, ``"duty"`` or
+``"period_values"``) with ``HPR_LOAD_FRACTION``, ``HPR_LOAD_DUTY`` (kW) or
+``HPR_LOAD_PERIOD_VALUES`` (kW for each period name). A duty above what the
+profile offers is cut to it.
 
 To choose a load from the shape of the profile rather than a round number,
 ``problem.target.hpr_load_kinks()`` lists the logical load fractions: the steps
@@ -375,6 +379,32 @@ efficiency, since the map's off-design cycles hold it constant. Direct process
 MVR (``PROCESS_MVR_ETA_COMP``) keeps its constant efficiency. With a model, the
 target simulation record reports the efficiency each compressor ran at, and
 the work-weighted mean as the record's ``compressor_isentropic_efficiency``.
+
+Settings of the cycle and its search
+------------------------------------
+
+Most settings are arguments of the call. These are options only, or worth
+knowing when a result looks odd:
+
+- ``HPR_DT_IHX`` (5 K) is the least approach at the hot end of the internal
+  heat exchanger of a simulated vapour compression cycle. A larger value
+  leaves less suction superheat and a smaller exchanger.
+- ``HPR_MVR_COUNT`` (1) is the number of vapour recompression stages above a
+  vapour compression cycle in a combined VC+MVR system, and
+  ``HPR_MVR_ETA_MOTOR`` (0.95) the efficiency of their motors. A process MVR
+  has its own, ``PROCESS_MVR_ETA_MOTOR`` (0.95), used unless the call gives
+  ``motor_efficiency``.
+- ``HPR_INTEGRATED_EXPANDER_ENABLED`` (off) lets a Carnot-model cycle earn
+  work where heat falls from a hotter evaporator level to a colder condenser
+  level, at ``HPR_HE_ETA_II_CARNOT`` (0.5) of the Carnot efficiency. Off, such
+  a pair is plain heat recovery. Leave it off unless the plant would really
+  install an expander.
+- ``HPR_INITIALISE_SIMULATED_CYCLE`` (on) starts parallel and TESPy searches,
+  and the operation of a machine shared by periods, from a Carnot-model
+  placement. Turn it off only to test whether a result depends on its start.
+- ``HPR_RHO_PENALTY`` (10) weighs a broken constraint against the duty in the
+  search. Raise it if a returned design misses its duty slightly; a high
+  value makes the search harder.
 
 TESPy Targeting and a Target-Owned Map
 --------------------------------------

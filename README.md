@@ -120,7 +120,7 @@ Notebooks and sample cases live in `OpenPinch/tutorials/notebooks` and
 `OpenPinch/tutorials/sample_cases`, with discovery and copying available through
 `OpenPinch.resources`.
 
-The twenty-three-notebook series progresses from first solve through multiperiod
+The twenty-five-notebook series progresses from first solve through multiperiod
 HPR, cogeneration, HEN synthesis, heat pump network design, ORC, site and
 retrofit design, prices and objectives, and publication workflows.
 

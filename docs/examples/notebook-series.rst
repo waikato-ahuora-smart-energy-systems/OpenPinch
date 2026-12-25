@@ -113,12 +113,21 @@ Heat Pump Networks, Power, Sites and Retrofit
     on least work, running cost, yearly cost and payback, then under a
     capital budget, three electricity prices and three carbon prices, and
     what power must be worth for a turbine or an ORC to pay (``slow-hpr``).
+24. ``24_your_own_data.ipynb`` -- a case built from your own CSV tables and
+    Excel workbook, with their units, the checks to make before trusting it,
+    a steam main that both heats and takes heat, a capped utility and your
+    own exchanger cost law (``base``).
+25. ``25_heat_pumps_on_real_networks.ipynb`` -- a refrigerator freed on a
+    dairy's network beside a forbidden match, one machine over two periods,
+    a heat pump between a site's steam mains, and a heat pump added to an
+    existing network at two electricity prices (``solver``).
 
 Read the Notebooks Here
 -----------------------
 
-Each notebook is also a page of this site, as packaged: its code and
-explanations, without outputs. Run it to see the results.
+Each notebook is also a page of this site, with the tables and figures of a
+run that was checked before a release. The copies ``openpinch notebook``
+gives you have no outputs: run them to get your own.
 
 .. toctree::
    :glob:

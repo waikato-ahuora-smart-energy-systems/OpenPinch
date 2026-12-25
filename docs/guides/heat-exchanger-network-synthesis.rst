@@ -462,6 +462,35 @@ feasible network remains, the design method raises ``WorkflowContractError``;
 if a solve stopped at a limit, the error names the solver options that raise
 it.
 
+Settings for long or stubborn runs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Change ``width`` and ``depth`` first. These options are for a run that is
+still too slow, or that finds no network:
+
+- ``HENS_EVM_BEAM_WIDTH`` (4) is how many topologies network evolution keeps
+  from one step to the next when it explores more than one branch. More finds
+  better networks on large cases and takes longer in proportion.
+- ``HENS_TDM_PARENT_LIMIT`` caps how many MILP networks, cheapest first, the
+  thermal derivative step refines. Unset, it refines them all, which is often
+  the longest part of a depth 2 run.
+- ``HENS_DERIVATIVE_THRESHOLDS`` (``[0.5]``) is the least heat a match must
+  gain per unit of area in that step. Each value is a run of its own, so
+  ``[0.3, 0.5]`` doubles its work.
+- ``HENS_PDM_STAGE_PAIR_LIMIT`` adds up to that many MILP pinch designs with
+  other stage counts above and below the pinch (none unless set, 12 at most).
+  Try it when pinch design finds no network.
+- ``HENS_STAGE_PACKING`` (``"auto"``, which means none) keeps active stages
+  together in the integer models of ``"pdm"``, ``"tdm"`` or ``"all"``. It
+  removes equal solutions from the search.
+- ``HENS_SOLVER_TDM`` (``"couenne"``) chooses the thermal derivative solver.
+  ``HENS_SOLVER_OPTIONS_PDM`` and ``HENS_SOLVER_OPTIONS_TDM`` pass tolerances
+  and limits to a step's solver, for example
+  ``{"HENS_SOLVER_OPTIONS_TDM": {"time_limit": 600}}`` for Couenne; a name no
+  supported solver has is refused.
+- ``HENS_RUN_ID`` (``"default"``) labels the tasks, results and exports of a
+  run, so several runs can be told apart afterwards.
+
 Serialized Network Input
 ------------------------
 

@@ -83,18 +83,39 @@ def test_a_warning_the_notebook_explains_is_not_a_stray_one(monkeypatch):
     assert unexplained_warnings("b.ipynb", [stage]) == [stage]
 
 
+class _Diagram:
+    # What a notebook shows is what the object draws, not a figure it holds.
+    def __init__(self) -> None:
+        self.points = list(range(500))
+
+    def __repr__(self) -> str:
+        return f"_Diagram({self.points})"
+
+    def _ipython_display_(self) -> None: ...
+
+
 @pytest.mark.parametrize(
     ("value", "raw"),
     [
         (pd.DataFrame({"work": range(500)}), False),
         (go.Figure(go.Scatter(x=list(range(500)), y=list(range(500)))), False),
-        (SimpleNamespace(fig=go.Figure()), False),
+        (_Diagram(), False),
+        (SimpleNamespace(fig=go.Figure([go.Scatter(x=[1, 2])] * 20)), True),
         ("x" * 500, False),
         ({"work": 2.0}, False),
         ({"work": list(range(500))}, True),
         (SimpleNamespace(work=list(range(500))), True),
     ],
-    ids=["frame", "figure", "grid", "text", "small dict", "long dict", "object"],
+    ids=[
+        "frame",
+        "figure",
+        "drawn",
+        "holds a figure",
+        "text",
+        "small dict",
+        "long dict",
+        "object",
+    ],
 )
 def test_a_long_object_dump_is_raw_output(value, raw):
     assert is_raw_output(value) is raw

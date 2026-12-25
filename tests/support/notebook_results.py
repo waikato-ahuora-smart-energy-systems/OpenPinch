@@ -233,6 +233,29 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
         "power_value_table['turbine ($/y)'].tolist()",
         "power_value_table['ORC power (kW)'].tolist()",
     ),
+    "24_your_own_data.ipynb": (
+        # The draft's mistakes come out in two checks, one in each.
+        "[len(found) for found in checks.values()] == [1, 1, 0]",
+        "loaded_streams",
+        # The workbook and the CSV files are one case.
+        "csv_target.hot_utility_target == workbook_target.hot_utility_target",
+        "steam_main_table",
+        "area_cost_table",
+    ),
+    "25_heat_pumps_on_real_networks.ipynb": (
+        "dairy_table",
+        # The refrigerator saves more than keeping milk from the wash water costs.
+        "bool(dairy_table['yearly cost ($)'].iloc[2]"
+        " < dairy_table['yearly cost ($)'].iloc[0])",
+        "cooled.selected_network.heat_pumps[0].work",
+        "period_duties",
+        "year_table",
+        "site_design.selected_network.heat_pumps[0].work",
+        "site_table",
+        # A dear unit of power buys a new match, a cheap one the heat pump.
+        "retrofit_table['first step'].tolist() == ['new match', 'heat pump']",
+        "as_piped_table",
+    ),
 }
 
 
@@ -266,6 +289,11 @@ EXPECTED_WARNINGS: dict[str, tuple[str, ...]] = {
         "stopped at the time limit",
         "retrofit candidate solves failed",
     ),
+    "24_your_own_data.ipynb": ("are not recognised and were ignored",),
+    "25_heat_pumps_on_real_networks.ipynb": (
+        "Pinch design found no network without the HENS_FORBIDDEN_MATCHES",
+        "of cooling asked for",
+    ),
 }
 
 
@@ -283,7 +311,7 @@ def is_raw_output(value: Any) -> bool:
     """Whether a shown value is an object's dump, not something to read."""
     if isinstance(value, (str, pd.DataFrame, go.Figure)):
         return False
-    if isinstance(getattr(value, "fig", None), go.Figure):
+    if hasattr(value, "_ipython_display_"):
         return False
     return len(repr(value)) > 400
 
@@ -536,6 +564,36 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
             "break_even['ORC ($/MWh)']",
             0.03,
         ),
+    ),
+    "24_your_own_data.ipynb": (
+        ("1,100 kW", "steam_main_table.loc['buys only', 'LP steam (kW)']", 0.005),
+        ("400 kW", "steam_main_table.loc['buys and takes', 'LP steam (kW)']", 0.005),
+        ("$37.0/h", "steam_main_table.loc['buys only', 'bill ($/h)']", 0.005),
+        ("$13.2/h", "steam_main_table.loc['buys and takes', 'bill ($/h)']", 0.005),
+        (
+            "300 kW",
+            "steam_main_table.loc['buys at most 100 kW', 'HP steam (kW)']",
+            0.005,
+        ),
+        ("$17.7/h", "steam_main_table.loc['buys at most 100 kW', 'bill ($/h)']", 0.005),
+        ("51 m2", "area_cost_table.loc['alloy', 'area (m2)']", 0.02),
+        ("$163,000", "area_cost_table.loc['default', 'capital ($)']", 0.005),
+        ("$435,000", "area_cost_table.loc['alloy', 'capital ($)']", 0.005),
+    ),
+    "25_heat_pumps_on_real_networks.ipynb": (
+        ("$547,000/y", "dairy_table['yearly cost ($)'].iloc[0]", 0.01),
+        ("$739,000/y", "dairy_table['yearly cost ($)'].iloc[1]", 0.01),
+        ("$400,000/y", "dairy_table['yearly cost ($)'].iloc[2]", 0.02),
+        ("763 kW", "cooled.selected_network.heat_pumps[0].evaporator_duty", 0.03),
+        ("459 kW", "period_duties['low rate (kW)'].max()", 0.03),
+        ("$361,000/y", "year_table['yearly cost ($)'].iloc[1]", 0.02),
+        ("$653,000/y", "year_table['yearly cost ($)'].iloc[0]", 0.01),
+        ("68 kW", "site_table['compressor power (kW)'].iloc[1]", 0.03),
+        ("$200,000/y", "site_table['yearly cost ($)'].iloc[0]", 0.02),
+        ("$136,000/y", "site_table['yearly cost ($)'].iloc[1]", 0.02),
+        ("$1.28 million/y", "retrofit_table.iloc[0, 3]", 0.03),
+        ("$1.53 million/y", "retrofit_table.iloc[1, 3]", 0.03),
+        ("2.8 years", "retrofit_table['payback (y)'].iloc[1]", 0.05),
     ),
 }
 

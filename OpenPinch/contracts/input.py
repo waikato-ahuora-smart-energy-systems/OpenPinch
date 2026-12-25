@@ -160,9 +160,10 @@ class StreamSchema(BaseModel):
     # Validated before heat_flow, which it can stand in for.
     heat_capacity_flowrate: Optional[ScalarOrVU] = None
     heat_flow: Optional[ScalarOrVU] = None
-    # None means THERMAL_DT_CONT, filled in when the problem is built.
+    # None means THERMAL_DT_CONT and THERMAL_HTC, filled in when the problem is
+    # built.
     dt_cont: Optional[ScalarOrVU] = None
-    htc: Optional[ScalarOrVU] = 1.0
+    htc: Optional[ScalarOrVU] = None
     fluid_name: Optional[str] = None
     fluid_phase: Optional[FluidPhase] = None
     active: bool = True

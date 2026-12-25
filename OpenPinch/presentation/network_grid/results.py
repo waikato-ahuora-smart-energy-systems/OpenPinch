@@ -28,6 +28,10 @@ class HeatExchangerNetworkGridDiagram:
         """Display the Plotly figure."""
         self.fig.show()
 
+    def _ipython_display_(self) -> None:
+        """Draw the figure where a notebook would print the object."""
+        self.fig._ipython_display_()
+
     def save(self, path: str | Path = "grid_diagram.png") -> None:
         """Save the Plotly figure to ``path``."""
         destination = Path(path)

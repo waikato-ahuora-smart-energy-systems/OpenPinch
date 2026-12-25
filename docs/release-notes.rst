@@ -593,6 +593,20 @@ Network retrofit
 Inputs, turbines and the dashboard
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- The ``INPUT_UNIT_*`` options no longer change the values OpenPinch fills
+  in. They say how to read the bare numbers a case gives, but were also
+  applied to the defaults, which are in OpenPinch's own units: with
+  ``INPUT_UNIT_TEMPERATURE`` ``degF`` a default hot utility meant for
+  170 degC was placed at 77 degC, with ``INPUT_UNIT_DELTA_T``
+  ``delta_degF`` ``THERMAL_DT_CONT`` 5 K became 2.8 K, with
+  ``INPUT_UNIT_HTC`` ``W/m^2/K`` ``THERMAL_HTC`` 1.0 kW/m²K became 0.001,
+  and with ``INPUT_UNIT_PRICE`` ``$/GJ`` ``COSTING_UTILITY_PRICE``
+  100 $/MWh became 360. Cases that give every value, or no such option, do
+  not change.
+- A process stream given no ``htc`` takes ``THERMAL_HTC``, as that option's
+  description says and as a utility already did. It took 1.0 kW/m²K
+  whatever the option was, so areas and costs change for a case that sets
+  ``THERMAL_HTC`` and leaves a stream's ``htc`` out.
 - A utility given no price warns once, naming it and the price it takes,
   ``COSTING_UTILITY_PRICE`` (100 $/MWh by default; answer 6 of the
   2026-12-16 review). It took that price without a word.
@@ -823,6 +837,27 @@ Documentation
   running cost, yearly cost and payback, holds it to a capital budget,
   changes the electricity and carbon prices, and finds what power must be
   worth for a steam turbine or an organic Rankine cycle to pay.
+- A new notebook, ``24_your_own_data.ipynb``, builds a case from your own CSV
+  tables and Excel workbook: units, the checks to make before trusting it, a
+  steam main that both heats and takes heat, a capped utility, and your own
+  exchanger cost law.
+- A new notebook, ``25_heat_pumps_on_real_networks.ipynb``, takes heat pumps
+  into networks with the constraints of a real plant: a refrigerator beside a
+  forbidden match, one machine for two periods, a heat pump between a site's
+  steam mains, and one added to an existing network at two electricity
+  prices.
+- A heat exchanger network's grid diagram is drawn when a notebook displays it
+  (``design.grid()`` as a cell's last line, or ``display(grid)``). It printed
+  the source of the figure, about 36,000 characters, so notebooks 15 and 17
+  never showed their networks; only ``grid.show()`` and ``grid.fig`` did.
+- The notebook pages of the documentation site show the tables and figures
+  of a checked run. They had code and text only. The packaged notebooks still
+  have no outputs.
+- The guides explain 60 more configuration options, among them the units of
+  inputs and reports, the ORC settings, the settings of heat pump cycles and
+  the ones for network runs that are slow or find nothing. The eight that
+  remain only in the reference are listed with the reason in the coverage
+  map's generator.
 - Every notebook says what it found. The text of the first 22 states its own
   learning outcome, quotes its main figures and explains what they mean, and
   the notebook tests check each quoted figure against the run. Results show as

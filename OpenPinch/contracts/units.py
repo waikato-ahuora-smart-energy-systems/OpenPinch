@@ -399,6 +399,16 @@ def standardise_input_value(
     return resolved.to(rule.canonical_unit)
 
 
+def filled_input_value(value: float, *, field_name: str) -> dict[str, Any]:
+    """A value the package fills in for ``field_name``, with its canonical unit,
+    so that ``INPUT_UNIT_*`` (for the bare numbers a case gives) cannot reread
+    it."""
+    return {
+        "value": float(value),
+        "unit": INPUT_UNIT_RULES[field_name].canonical_unit,
+    }
+
+
 def heat_flow_from_heat_capacity_flowrate(
     t_supply: Value,
     t_target: Value,

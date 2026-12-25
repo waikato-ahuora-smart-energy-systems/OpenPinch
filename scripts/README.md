@@ -36,6 +36,11 @@ CI and release
 Developer tooling
 - `update_toolchain.py` (`update_toolchain.py`): runs `uv python install`, `uv python pin`,
   `uv lock --upgrade` and `uv sync` for the version in `.python-version`.
+- `save_notebook_results.py` (`save_notebook_results.py`): `run_notebook`, `notebook_page`; runs
+  packaged notebooks (all, or the names given), holds each to what `tests/support/notebook_results.py`
+  declares, and writes its outputs to `docs/_data/notebook-results/`. `docs/conf.py` puts them into the
+  notebook's page. Run it for a notebook whose code changed: `tests/packaging/test_notebook_pages.py`
+  fails until then.
 - `format_repo.py` (`format_repo.py`): runs `uv run --group dev ruff format .`.
 - `select_tests.py` (`select_tests.py`): `build_map`, `select_tests`, `changed_files`, `find_test_importers`,
   `Selection`.

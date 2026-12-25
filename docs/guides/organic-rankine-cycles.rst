@@ -76,6 +76,59 @@ duty, and runs at part load where a period offers less; each period's target
 reports its operation of that machine, the installed capital, and the year's
 cost.
 
+Settings
+~~~~~~~~
+
+Each argument of the two calls has an option that sets it for every call on
+the problem. The defaults are in brackets.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Argument
+     - Option
+     - What it sets
+   * - ``stages``
+     - ``ORC_N_STAGES`` (1)
+     - parallel units, each evaporating at its own temperature
+   * - ``load_fraction``
+     - ``ORC_LOAD_FRACTION`` (1.0)
+     - the largest share of the heat below the pinch the ORC may take
+   * - ``condensing_temperature``
+     - ``ORC_T_COND`` (30 degC)
+     - where every unit condenses; keep it above your cooling water
+   * - ``minimum_lift``
+     - ``ORC_MIN_LIFT`` (10 K)
+     - the least difference between evaporating and condensing
+   * - ``minimum_approach_temperature``
+     - ``ORC_DT_CONT`` (5 K)
+     - how far the working fluid stands off the heat it takes
+   * - ``second_law_efficiency``
+     - ``ORC_ETA_II_CARNOT`` (0.5)
+     - share of the Carnot power, ``carnot_orc`` only
+   * - ``turbine_efficiency``, ``pump_efficiency``
+     - ``ORC_ETA_TURBINE`` (0.8), ``ORC_ETA_PUMP`` (0.7)
+     - isentropic efficiencies, ``organic_rankine_cycle`` only
+   * - ``maximum_superheat``
+     - ``ORC_MAX_SUPERHEAT`` (20 K)
+     - the most superheat the search may use, simulated cycle only
+   * - ``recuperator``, ``recuperator_approach_temperature``
+     - ``ORC_RECUPERATOR_ENABLED`` (off), ``ORC_DT_RECUPERATOR`` (10 K)
+     - heat the liquid with the turbine's exhaust, simulated cycle only
+   * - ``maximum_restarts``
+     - ``ORC_MAX_MULTISTART`` (5)
+     - searches from different starting points
+
+Two settings are options only: ``ORC_BB_MINIMISER`` chooses the search method
+(``dual_annealing``, ``cmaes``, ``bo`` or ``rbf_surrogate``), and four options
+price the unit. A unit of :math:`P` MW costs :math:`C P^n F` installed, with
+:math:`C` the ``COSTING_ORC_EQUIPMENT_COST`` ($2.3 million by default, for
+1 MW), :math:`n` the ``COSTING_ORC_COST_EXP`` (0.75) and :math:`F` the
+``COSTING_ORC_INSTALLATION_FACTOR`` (1.3). Put in a supplier's quote when you
+have one, since the capital often decides whether an ORC pays. With
+``COSTING_ORC_CAPITAL_RECOVERY_ENABLED`` set to ``False`` the annual cost
+change leaves the capital out.
+
 Expected output
 ---------------
 

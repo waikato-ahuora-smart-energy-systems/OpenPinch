@@ -121,6 +121,79 @@ dt_cont, htc`` for streams and ``name, type, t_supply, t_target, dt_cont,
 price, htc, heat_flow`` for utilities, with a warning. Blank rows and rows of
 blank cells are skipped.
 
+Units for Bare Numbers
+----------------------
+
+A number given without a unit is read in OpenPinch's own unit. When a whole
+case is in other units, name them once in ``options`` instead of on every
+value:
+
+.. code-block:: python
+
+   case = {
+       "streams": [
+           {
+               "zone": "Process",
+               "name": "Hot feed",
+               "t_supply": 356.0,
+               "t_target": 176.0,
+               "heat_flow": 1000.0,
+           },
+       ],
+       "options": {
+           "INPUT_UNIT_TEMPERATURE": "degF",
+           "INPUT_UNIT_DELTA_T": "delta_degF",
+           "INPUT_UNIT_PRICE": "$/GJ",
+       },
+   }
+   in_fahrenheit = PinchProblem(case)
+   print(in_fahrenheit.hot_streams[0].supply_temperature)  # 180 degC
+
+.. list-table::
+   :header-rows: 1
+
+   * - Option
+     - Default
+     - Read for
+   * - ``INPUT_UNIT_TEMPERATURE``
+     - ``degC``
+     - supply and target temperatures
+   * - ``INPUT_UNIT_DELTA_T``
+     - ``delta_degC``
+     - ``dt_cont``
+   * - ``INPUT_UNIT_HEAT_FLOW``
+     - ``kW``
+     - duties
+   * - ``INPUT_UNIT_HTC``
+     - ``kW/m^2/delta_degC``
+     - film heat transfer coefficients
+   * - ``INPUT_UNIT_PRICE``
+     - ``$/MWh``
+     - utility prices
+   * - ``INPUT_UNIT_PRESSURE``, ``INPUT_UNIT_ENTHALPY``
+     - ``kPa``, ``kJ/kg``
+     - stream and utility states
+
+A unit written on a value, or in a table's units row, always wins. These
+options do not touch the values OpenPinch fills in or other options, which
+keep the units :doc:`../api/configuration-options` gives: a stream or utility
+with no ``dt_cont`` takes ``THERMAL_DT_CONT`` in K and one with no ``htc``
+takes ``THERMAL_HTC`` (1.0 kW/m²K), whatever ``INPUT_UNIT_HTC`` says.
+
+``REPORTING_DEBUG_ENABLED`` adds warnings on loading that are usually noise,
+such as streams renamed because two share a name. Turn it on when a loaded
+case does not look like your data.
+
+Naming the Site and its Periods
+-------------------------------
+
+``project_name`` names the top zone. ``PROBLEM_TOP_ZONE_NAME`` overrides it and
+``PROBLEM_TOP_ZONE_IDENTIFIER`` sets its type (``Site`` by default; a
+``Community`` or ``Region`` holds several sites, a ``Process Zone`` is a single
+process). In a case with several periods ``PROBLEM_PERIOD_IDS`` lists their
+names in the order of every ``values`` list and ``PROBLEM_PERIOD_WEIGHTS`` the
+share of the year of each. ``problem.with_periods()`` writes both for you.
+
 Canonical Input Fields
 ----------------------
 

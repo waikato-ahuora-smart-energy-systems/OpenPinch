@@ -16,7 +16,7 @@ from ....analysis.targeting.utilities import (
     mark_default_utility,
 )
 from ....contracts.input import UtilitySchema
-from ....contracts.units import standardise_input_value
+from ....contracts.units import filled_input_value, standardise_input_value
 from ....domain.configuration import Configuration
 from ....domain.enums import StreamLoc, StreamType
 from ....domain.stream import Stream
@@ -541,7 +541,7 @@ def _complete_utility_data(
             config=config,
         )
         if _value_is_missing(dt_cont):
-            utility.dt_cont = thermal.dt_cont
+            utility.dt_cont = filled_input_value(thermal.dt_cont, field_name="dt_cont")
             dt_cont = standardise_input_value(
                 utility.dt_cont,
                 field_name="dt_cont",
@@ -555,7 +555,9 @@ def _complete_utility_data(
         )
         if _value_is_missing(price_value):
             # Same as the default utilities: a price in $/MWh, not $/y.
-            utility.price = config.costing.utility_price
+            utility.price = filled_input_value(
+                config.costing.utility_price, field_name="price"
+            )
             # Once per utility as a problem is prepared (review answer 6).
             warnings.warn(
                 f"Utility {utility.name} has no price, so it is priced at "
@@ -571,7 +573,7 @@ def _complete_utility_data(
             config=config,
         )
         if _value_is_missing(htc_value):
-            utility.htc = thermal.htc
+            utility.htc = filled_input_value(thermal.htc, field_name="htc")
 
         t_supply_arr = t_supply.period_values
         t_target_arr = t_target.period_values
@@ -766,13 +768,20 @@ def _create_default_utility(
         {
             "name": name,
             "type": utility_type,
-            "t_supply": temperature + dt_cont_act * direction,
-            "t_target": temperature
-            + (dt_cont_act - config.thermal.dt_phase_change) * direction,
+            "t_supply": filled_input_value(
+                temperature + dt_cont_act * direction, field_name="t_supply"
+            ),
+            "t_target": filled_input_value(
+                temperature
+                + (dt_cont_act - config.thermal.dt_phase_change) * direction,
+                field_name="t_target",
+            ),
             "heat_flow": 0,
-            "dt_cont": dt_cont,
-            "price": config.costing.utility_price,
-            "htc": config.thermal.htc,
+            "dt_cont": filled_input_value(dt_cont, field_name="dt_cont"),
+            "price": filled_input_value(
+                config.costing.utility_price, field_name="price"
+            ),
+            "htc": filled_input_value(config.thermal.htc, field_name="htc"),
         }
     )
 

@@ -1,0 +1,68 @@
+[
+ {
+  "id": "cell-04",
+  "source": "from pathlib import Path\n\nfrom OpenPinch import PinchWorkspace\n\nworkspace = PinchWorkspace(\"basic_pinch.json\", project_name=\"Site\")\nworkspace.target.direct_heat_integration()\nactive_problem = workspace.case()\nproblem_data = active_problem.problem_data\nproblem_filepath = active_problem.problem_filepath\nmaster_zone = active_problem.master_zone\ncached_results = workspace.results\nsummary = workspace.summary_frame()\nmetrics = workspace.metrics()\nreport = workspace.report()\nsummary",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "  Scope Zone Type Integration Type  Target Method Period ID  \\\n0  Site      Site          Process  Heat Exchange         0   \n\n  Hot Utility Target Cold Utility Target Heat Recovery    Hot Pinch  \\\n0          750.00 kW          1000.00 kW    5150.00 kW  145.00 degC   \n\n    Cold Pinch  Hot Utilities  Cold Utilities  \n0  145.00 degC  HU: 750.00 kW  CU: 1000.00 kW  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>Scope</th>\n      <th>Zone Type</th>\n      <th>Integration Type</th>\n      <th>Target Method</th>\n      <th>Period ID</th>\n      <th>Hot Utility Target</th>\n      <th>Cold Utility Target</th>\n      <th>Heat Recovery</th>\n      <th>Hot Pinch</th>\n      <th>Cold Pinch</th>\n      <th>Hot Utilities</th>\n      <th>Cold Utilities</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>Site</td>\n      <td>Site</td>\n      <td>Process</td>\n      <td>Heat Exchange</td>\n      <td>0</td>\n      <td>750.00 kW</td>\n      <td>1000.00 kW</td>\n      <td>5150.00 kW</td>\n      <td>145.00 degC</td>\n      <td>145.00 degC</td>\n      <td>HU: 750.00 kW</td>\n      <td>CU: 1000.00 kW</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 2
+   }
+  ]
+ },
+ {
+  "id": "cell-06",
+  "source": "import pandas as pd\n\nbundle_path = Path(\"openpinch-workspace.json\")\nsaved = workspace.save_bundle(bundle_path)\nrestored = PinchWorkspace.load_bundle(saved)\nvalidated = restored.validate(\"baseline\")\nvalidation = restored.validation_report(\"baseline\")\n\noriginal_target = active_problem.target.direct_heat_integration()\nrestored_target = restored.target.direct_heat_integration()\nround_trip = {\n    \"original recovery (kW)\": round(original_target.heat_recovery_target, 1),\n    \"restored recovery (kW)\": round(restored_target.heat_recovery_target, 1),\n}\n\ncase_input = restored.to_problem_json(case_name=\"baseline\")\nstream_table = pd.DataFrame(\n    [\n        {\n            \"stream\": stream[\"name\"],\n            \"zone\": stream[\"zone\"],\n            \"supply (degC)\": stream[\"t_supply\"][\"value\"],\n            \"target (degC)\": stream[\"t_target\"][\"value\"],\n            \"duty (kW)\": stream[\"heat_flow\"][\"value\"],\n        }\n        for stream in case_input[\"streams\"]\n    ]\n)\n\ncopied = PinchWorkspace.from_bundle(workspace.to_bundle())\nreplaced = copied.set_case_input(\"baseline\", case_input)\nloaded = PinchWorkspace(project_name=\"Site\")\nstream_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "  stream           zone  supply (degC)  target (degC)    duty (kW)\n0     F1  Site/Plant/O1      20.000000     140.000000  2400.000000\n1     F1  Site/Plant/O2     140.000000     180.000000   800.000000\n2     F3  Site/Plant/O5     140.000000     230.000000  2700.000000\n3     F2  Site/Plant/O3     196.666667      40.000000  2350.000005\n4     F4  Site/Plant/O6     104.000000      80.000000   600.000000\n5     F4  Site/Plant/O7     200.000000     104.000000  2400.000000\n6     F2  Site/Plant/O4     250.000000     196.666667   800.000000",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>stream</th>\n      <th>zone</th>\n      <th>supply (degC)</th>\n      <th>target (degC)</th>\n      <th>duty (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>F1</td>\n      <td>Site/Plant/O1</td>\n      <td>20.000000</td>\n      <td>140.000000</td>\n      <td>2400.000000</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>F1</td>\n      <td>Site/Plant/O2</td>\n      <td>140.000000</td>\n      <td>180.000000</td>\n      <td>800.000000</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>F3</td>\n      <td>Site/Plant/O5</td>\n      <td>140.000000</td>\n      <td>230.000000</td>\n      <td>2700.000000</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>F2</td>\n      <td>Site/Plant/O3</td>\n      <td>196.666667</td>\n      <td>40.000000</td>\n      <td>2350.000005</td>\n    </tr>\n    <tr>\n      <th>4</th>\n      <td>F4</td>\n      <td>Site/Plant/O6</td>\n      <td>104.000000</td>\n      <td>80.000000</td>\n      <td>600.000000</td>\n    </tr>\n    <tr>\n      <th>5</th>\n      <td>F4</td>\n      <td>Site/Plant/O7</td>\n      <td>200.000000</td>\n      <td>104.000000</td>\n      <td>2400.000000</td>\n    </tr>\n    <tr>\n      <th>6</th>\n      <td>F2</td>\n      <td>Site/Plant/O4</td>\n      <td>250.000000</td>\n      <td>196.666667</td>\n      <td>800.000000</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 3
+   }
+  ]
+ },
+ {
+  "id": "cell-08",
+  "source": "from IPython.display import display\n\ndisplay(summary)\ndisplay(validation)\ndisplay(stream_table)\ndisplay(round_trip)",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "  Scope Zone Type Integration Type  Target Method Period ID  \\\n0  Site      Site          Process  Heat Exchange         0   \n\n  Hot Utility Target Cold Utility Target Heat Recovery    Hot Pinch  \\\n0          750.00 kW          1000.00 kW    5150.00 kW  145.00 degC   \n\n    Cold Pinch  Hot Utilities  Cold Utilities  \n0  145.00 degC  HU: 750.00 kW  CU: 1000.00 kW  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>Scope</th>\n      <th>Zone Type</th>\n      <th>Integration Type</th>\n      <th>Target Method</th>\n      <th>Period ID</th>\n      <th>Hot Utility Target</th>\n      <th>Cold Utility Target</th>\n      <th>Heat Recovery</th>\n      <th>Hot Pinch</th>\n      <th>Cold Pinch</th>\n      <th>Hot Utilities</th>\n      <th>Cold Utilities</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>Site</td>\n      <td>Site</td>\n      <td>Process</td>\n      <td>Heat Exchange</td>\n      <td>0</td>\n      <td>750.00 kW</td>\n      <td>1000.00 kW</td>\n      <td>5150.00 kW</td>\n      <td>145.00 degC</td>\n      <td>145.00 degC</td>\n      <td>HU: 750.00 kW</td>\n      <td>CU: 1000.00 kW</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "ValidationReport(valid=True, issues=[])"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "  stream           zone  supply (degC)  target (degC)    duty (kW)\n0     F1  Site/Plant/O1      20.000000     140.000000  2400.000000\n1     F1  Site/Plant/O2     140.000000     180.000000   800.000000\n2     F3  Site/Plant/O5     140.000000     230.000000  2700.000000\n3     F2  Site/Plant/O3     196.666667      40.000000  2350.000005\n4     F4  Site/Plant/O6     104.000000      80.000000   600.000000\n5     F4  Site/Plant/O7     200.000000     104.000000  2400.000000\n6     F2  Site/Plant/O4     250.000000     196.666667   800.000000",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>stream</th>\n      <th>zone</th>\n      <th>supply (degC)</th>\n      <th>target (degC)</th>\n      <th>duty (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>F1</td>\n      <td>Site/Plant/O1</td>\n      <td>20.000000</td>\n      <td>140.000000</td>\n      <td>2400.000000</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>F1</td>\n      <td>Site/Plant/O2</td>\n      <td>140.000000</td>\n      <td>180.000000</td>\n      <td>800.000000</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>F3</td>\n      <td>Site/Plant/O5</td>\n      <td>140.000000</td>\n      <td>230.000000</td>\n      <td>2700.000000</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>F2</td>\n      <td>Site/Plant/O3</td>\n      <td>196.666667</td>\n      <td>40.000000</td>\n      <td>2350.000005</td>\n    </tr>\n    <tr>\n      <th>4</th>\n      <td>F4</td>\n      <td>Site/Plant/O6</td>\n      <td>104.000000</td>\n      <td>80.000000</td>\n      <td>600.000000</td>\n    </tr>\n    <tr>\n      <th>5</th>\n      <td>F4</td>\n      <td>Site/Plant/O7</td>\n      <td>200.000000</td>\n      <td>104.000000</td>\n      <td>2400.000000</td>\n    </tr>\n    <tr>\n      <th>6</th>\n      <td>F2</td>\n      <td>Site/Plant/O4</td>\n      <td>250.000000</td>\n      <td>196.666667</td>\n      <td>800.000000</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "{'original recovery (kW)': 5150.0, 'restored recovery (kW)': 5150.0}"
+    }
+   }
+  ]
+ }
+]
