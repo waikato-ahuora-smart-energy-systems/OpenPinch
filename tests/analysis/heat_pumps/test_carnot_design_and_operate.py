@@ -543,11 +543,12 @@ def _priced_args(duty, options):
     )
 
 
-def _two_period_priced_year(monkeypatch, options, per_kw=None):
+def _two_period_priced_year(monkeypatch, options, per_kw=None, penalties=None):
     """A shared Carnot design over a 100 kW and a 10 kW period, equally
     weighted, each period's own design and operation priced
     (``_PRICED_PERIODS``), with no size search. ``per_kw`` gives, by duty,
-    a per-kW objective's (operated, idle) values."""
+    a per-kW objective's (operated, idle) values; ``penalties``, by duty, the
+    $/y penalty a period's operation carries (none by default)."""
     import OpenPinch.analysis.heat_pumps._multiperiod.carnot as carnot
     import OpenPinch.analysis.heat_pumps._multiperiod.design_and_operate as dao
     from OpenPinch.analysis.heat_pumps.common.bundles import (
@@ -559,7 +560,9 @@ def _two_period_priced_year(monkeypatch, options, per_kw=None):
         return _priced_args(duty, options)
 
     def own(duty):
-        result = _costed(duty, operating=_PRICED_PERIODS[duty][2], components=True)
+        result = _costed(
+            duty, operating=_PRICED_PERIODS[duty][2], components=True
+        ).with_updates(feasibility_penalty=(penalties or {}).get(duty, 0.0))
         return result if per_kw is None else result.with_updates(obj=per_kw[duty][0])
 
     def off(duty):
@@ -646,6 +649,22 @@ def test_a_shared_carnot_payback_is_its_installed_capital_over_the_years_saving(
         for duty, operating in ((100.0, 1000.0), (10.0, 100.0))
     )
     assert float(result.obj) == pytest.approx(_installed_capital() / saving)
+
+
+def test_a_shared_carnot_payback_pays_for_the_load_it_leaves_unserved(monkeypatch):
+    # An operation short of its cooling load costs less to run, which counted
+    # as a saving: on the dairy a refrigerator serving 1157 of the peak's 2272
+    # kW paid back in 10.5 years against 12.9 for one serving it all. Its $/y
+    # penalty now comes off the saving, as total annualised cost adds it.
+    options = {"HPR_OBJECTIVE": "payback"}
+    capital = _installed_capital()
+    served = _two_period_priced_year(monkeypatch, options)
+
+    short = _two_period_priced_year(monkeypatch, options, penalties={100.0: 500.0})
+
+    assert capital / float(short.obj) == pytest.approx(
+        capital / float(served.obj) - 0.5 * 500.0
+    )
 
 
 def test_a_shared_carnot_machine_is_scaled_down_within_its_capital_budget(
