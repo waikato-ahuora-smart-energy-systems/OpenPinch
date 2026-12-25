@@ -29,6 +29,7 @@ from ..common.bundles import (
 from ..common.capital import MachineComponents, installed_capital, installed_machine
 from ..common.shared import hpr_penalty_cost_scale, no_heat_pump_operating_cost
 from ..optimisation_adapter import (
+    _peak_utility_capital,
     aggregate_hpr_period_results,
     evaluate_hpr_candidate,
     reject_penalised_design,
@@ -357,8 +358,9 @@ def _cheaper_operations(
             carnot_shortfall(result, machine, turndown=turndown) for result in used
         )
         if capital_budget is not None and machine.components is not None:
-            over = installed_capital(machine.components) / float(capital_budget)
-            gap += max(over - 1.0, 0.0)
+            over = installed_capital(machine.components) - float(capital_budget)
+            # The budget may be 0.
+            gap += max(over, 0.0) / max(float(capital_budget), 1.0)
         return value(results, machine), gap
 
     def is_target(index: int, result: HPRBackendResult) -> bool:
@@ -546,6 +548,7 @@ def design_and_operate_carnot(
     own = [result for _, result in alone]
     # Annualised over installed capital, as ``_priced_on`` takes it.
     ratio = _annualising_ratio(own, 0) if priced else 0.0
+    charges_utilities = getattr(cases[0].args, "utility_capital_recovery", True)
 
     budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)
 
@@ -584,7 +587,15 @@ def design_and_operate_carnot(
         year_weight = float(np.sum(weights)) + float(args.idle_period_weight)
         capital = 0.0 if machine is None else installed_capital(machine.components)
         if not payback:
-            return float(np.sum(weights * costs)) / year_weight + capital * ratio
+            # The default utilities' capacity, where it is charged.
+            utilities = (
+                _peak_utility_capital(list(results)) if charges_utilities else None
+            )
+            return (
+                float(np.sum(weights * costs)) / year_weight
+                + capital * ratio
+                + (0.0 if utilities is None else float(utilities.to("$/y").value))
+            )
         saving = float(np.sum(weights * (np.asarray(baselines) - costs))) / year_weight
         if saving <= 0.0:
             return _LONGEST_PAYBACK * (1.0 - saving / max(sum(baselines), 1.0))

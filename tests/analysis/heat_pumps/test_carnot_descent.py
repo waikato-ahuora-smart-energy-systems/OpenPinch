@@ -137,3 +137,42 @@ def test_a_period_keeps_no_search_point_in_its_output():
         None,
         None,
     ]
+
+
+def test_a_descent_scores_the_year_it_reports_with_the_utilities_capital(monkeypatch):
+    # Where the default utilities pay for their capacity, the year reported
+    # carries its annualised capital; the descent left it out, so it could
+    # refuse a cheaper year or keep a dearer one (Codex review of #848).
+    from OpenPinch.analysis.heat_pumps._multiperiod import carnot
+
+    scored = []
+    search = carnot._cheaper_operations
+
+    def spy(operated, *, idle, value, **kwargs):
+        found = search(operated, idle=idle, value=value, **kwargs)
+        used = [result for result, off in zip(found, idle) if result is not off]
+        scored.append(value(found, carnot.installed_carnot_machine(used)))
+        return found
+
+    monkeypatch.setattr(carnot, "_cheaper_operations", spy)
+    result = _shared_year(
+        scales={"base": 1.0, "peak": 3.0},
+        weights={"base": 0.95, "peak": 0.05},
+        HPR_OBJECTIVE="total_annualised_cost",
+        COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED=True,
+    )
+
+    assert float(result.obj) == pytest.approx(min(scored), rel=1e-9)
+
+
+def test_a_descent_with_no_capital_to_spend_finds_no_heat_pump():
+    # HPR_CAPITAL_BUDGET may be 0; the descent took a machine's capital as a
+    # multiple of it and divided by zero (Codex review of #848).
+    result = _shared_year(
+        scales={"base": 1.0, "peak": 1.6},
+        weights={"base": 0.5, "peak": 0.5},
+        HPR_OBJECTIVE="payback",
+        HPR_CAPITAL_BUDGET=0.0,
+    )
+
+    assert not result.success
