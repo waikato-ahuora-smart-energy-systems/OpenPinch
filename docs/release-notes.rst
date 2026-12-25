@@ -7,6 +7,23 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A heat exchanger network design with a refrigerator that rejects to outside
+  air keeps it. A case with a heat pump is split at the process pinch, the
+  pinch without the heat pump, but such a condenser sends heat past that
+  pinch to the air, so neither side had a solution and the refrigerator was
+  dropped with "Pinch Decomposition failed: Above 0 Below 0". A period with
+  heat falling past the process pinch is now split at the pinch of the whole
+  case. A small dairy with a Carnot refrigerator costs $328,800/y, where its
+  design came back without one at $547,000/y.
+- A VC+MVR target also searches its machine with the MVR stages idle, which is
+  a vapour compression machine. Starts with working stages took those starts'
+  places in the search, so the target could cost more than vapour compression
+  alone. None of 64 targets compared got dearer. On the crude preheat train
+  with water, steam at $100/MWh and one MVR stage, the ``least_work`` target
+  falls from 0.3326 to 0.3217 kW of work per kW of heat, against 0.3216 with vapour
+  compression alone; its ``operating_cost`` target with two units falls 23 %.
+  A VC+MVR target takes 30 to 50 % more processor time, at worst twice as
+  much.
 - The vapour compression unit that feeds the MVR stages of a VC+MVR target may
   now carry the heat those stages deliver. Its duty was held to what the
   process takes at the unit's own condensing level, even for heat the MVR

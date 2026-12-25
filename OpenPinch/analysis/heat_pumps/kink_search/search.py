@@ -12,14 +12,14 @@ from ..common.bundles import HeatPumpTargetInputs, HPRParsedState, fixes_heating
 from ..common.layout import HPRoptVectorLayout
 from ..common.shared import refrigeration_load
 from ..optimisation_adapter import HPRObjective, collect_hpr_candidates
-from .costs import FAILED, KinkCosts
+from .costs import FAILED, CostedDesign, KinkCosts
 from .descent import Descent
 from .designs import CascadeMachine, Design, Machine, MvrMachine, RefrigeratorMachine
 from .drying import DrySuction, Stage
 from .duty import DutyLimits
 from .levels import machine_limit_levels, profile_levels
 from .moves import CascadeMoves
-from .mvr import MvrMoves, MvrStarts, MvrStructures
+from .mvr import MvrMoves, MvrStarts, MvrStructures, idle_mvr_starts
 from .race import Race
 from .refinement import Refinement
 from .refrigerator import RefrigeratorMoves, RefrigeratorStarts, RefrigeratorStructures
@@ -43,6 +43,10 @@ _REJECTION_LEVELS = (26.0, 31.0, 36.0)
 # more than one in this many of the evaluations.
 _LEVELS_TRIED_OFF = 20
 _SHARE_TRIED_OFF = 5
+# The descents a race takes to their end: in the race of all starts, and in
+# that of the starts which leave the MVR stages idle.
+_FINALISTS = 3
+_IDLE_MVR_FINALISTS = 1
 
 
 @dataclass(frozen=True)
@@ -125,12 +129,24 @@ class KinkSearch:
         descent = Descent(
             costs, ties, moves, kind.structures(moves, costs), width=kind.width
         )
+        refinement = Refinement(costs, ties, moves)
+
+        def race(one_unit: list[CostedDesign], finalists: int) -> None:
+            chosen = one_unit[: kind.one_unit_starts]
+            if kind.two_unit_starts and int(machine.layout.n_cond) > 1:
+                chosen += starts.two_units(one_unit)[: kind.two_unit_starts]
+            if chosen:
+                Race(descent, refinement, field=kind.field, finalists=finalists).run(
+                    chosen
+                )
+
         one_unit = starts.one_unit()
-        chosen = one_unit[: kind.one_unit_starts]
-        if kind.two_unit_starts and int(machine.layout.n_cond) > 1:
-            chosen += starts.two_units(one_unit)[: kind.two_unit_starts]
-        if chosen:
-            Race(descent, Refinement(costs, ties, moves), field=kind.field).run(chosen)
+        race(one_unit, _FINALISTS)
+        if self.feeds_mvr:
+            # Starts whose MVR stages work can cost less for a cycle or two
+            # and end dearer, so those that leave them idle, a vapour
+            # compression machine, are raced again without them.
+            race(idle_mvr_starts(one_unit), _IDLE_MVR_FINALISTS)
 
 
 def _cost_the_machine_off(
