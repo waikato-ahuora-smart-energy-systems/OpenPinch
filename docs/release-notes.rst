@@ -823,6 +823,23 @@ Documentation
   running cost, yearly cost and payback, holds it to a capital budget,
   changes the electricity and carbon prices, and finds what power must be
   worth for a steam turbine or an organic Rankine cycle to pay.
+- A new notebook, ``24_your_own_data.ipynb``, builds a case from your own CSV
+  tables and Excel workbook: units, the checks to make before trusting it, a
+  steam main that both heats and takes heat, a capped utility, and your own
+  exchanger cost law.
+- A new notebook, ``25_heat_pumps_on_real_networks.ipynb``, takes heat pumps
+  into networks with the constraints of a real plant: a refrigerator beside a
+  forbidden match, one machine for two periods, a heat pump between a site's
+  steam mains, and one added to an existing network at two electricity
+  prices.
+- The notebook pages of the documentation site show the tables and figures
+  of a checked run. They had code and text only. The packaged notebooks still
+  have no outputs.
+- The guides explain 60 more configuration options, among them the units of
+  inputs and reports, the ORC settings, the settings of heat pump cycles and
+  the ones for network runs that are slow or find nothing. The eight that
+  remain only in the reference are listed with the reason in the coverage
+  map's generator.
 - Every notebook says what it found. The text of the first 22 states its own
   learning outcome, quotes its main figures and explains what they mean, and
   the notebook tests check each quoted figure against the run. Results show as

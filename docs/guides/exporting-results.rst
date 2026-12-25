@@ -50,6 +50,30 @@ Expected Output
   ``None``, after Streamlit prints a "missing ScriptRunContext" warning for
   each element it could not draw (about 110 lines for one zone).
 
+Units in Reports
+----------------
+
+The ``OUTPUT_UNIT_*`` options set the unit of each kind of figure in summary
+frames, reports and workbooks. They change what is shown, never what is
+solved:
+
+.. code-block:: python
+
+   problem.update_options(
+       {
+           "OUTPUT_UNIT_UTILITY_COST": "$/y",
+           "OUTPUT_UNIT_CAPITAL_COST": "k$",
+           "OUTPUT_UNIT_AREA": "ft^2",
+       }
+   )
+
+A cost per year counts ``COSTING_ANNUAL_OP_TIME`` hours, so ``basic_pinch``'s
+$32.5/h of utilities is $269,750/y. The others are ``OUTPUT_UNIT_WORK`` (power),
+``OUTPUT_UNIT_ANNUAL_COST`` (annual and annualised costs),
+``OUTPUT_UNIT_EXERGY``, ``OUTPUT_UNIT_PERCENT`` and ``OUTPUT_UNIT_HPR_COP``.
+Values read from a target in Python, such as ``target.hot_utility_target``,
+stay in OpenPinch's own units.
+
 Interpretation
 --------------
 

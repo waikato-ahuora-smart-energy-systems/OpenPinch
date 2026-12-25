@@ -135,7 +135,7 @@ DESIGN_TUTORIALS = {
     "network_evolution": 16,
     "optimise_duties": 16,
     "retrofit": 22,
-    "retrofit_heat_pumps": 22,
+    "retrofit_heat_pumps": 25,
     "total_site_heat_exchanger_network": 22,
 }
 PLOT_TUTORIALS = {
@@ -375,6 +375,8 @@ def _problem_tutorial(name: str) -> int:
         return 8
     if name == "compare":
         return 23
+    if name == "source_validation_report":
+        return 24
     if name == "with_heat_pump_streams":
         return 20
     if name == "utility_placement_result":
@@ -399,7 +401,6 @@ def _problem_tutorial(name: str) -> int:
         "target",
         "validate",
         "validation_report",
-        "source_validation_report",
         "project_name",
     }:
         return 1
@@ -603,7 +604,7 @@ KEY_OPTIONS = (
         "problem.design.heat_exchanger_network",
         'heat_pump duty "refrigeration"',
         '"duty": "refrigeration"',
-        None,
+        25,
     ),
     (
         "problem.design.heat_exchanger_network",
@@ -635,7 +636,7 @@ KEY_OPTIONS = (
         'levels="placed"',
         22,
     ),
-    ("problem.design.retrofit", "heat_pump_cycle", "heat_pump_cycle=", None),
+    ("problem.design.retrofit", "heat_pump_cycle", "heat_pump_cycle=", 25),
 )
 
 
@@ -662,91 +663,23 @@ def render_option_manifest() -> str:
 CONFIGURATION_DESTINATION = (
     ROOT / "docs" / "_data" / "configuration-option-coverage.csv"
 )
-# The options no notebook or guide names yet, so a reader meets them only in
-# the generated reference. A new option must be shown somewhere or added here.
+# The options no notebook or guide names, so a reader meets them only in the
+# generated reference: each does nothing a guide could teach, for the reason
+# above it. A new option must be shown somewhere or added here.
 REFERENCE_ONLY_OPTIONS = frozenset(
     {
-        # problem
-        "PROBLEM_TOP_ZONE_NAME",
-        "PROBLEM_TOP_ZONE_IDENTIFIER",
-        "PROBLEM_PERIOD_IDS",
-        "PROBLEM_PERIOD_WEIGHTS",
-        # input_units
-        "INPUT_UNIT_TEMPERATURE",
-        "INPUT_UNIT_PRESSURE",
-        "INPUT_UNIT_ENTHALPY",
-        "INPUT_UNIT_DELTA_T",
-        "INPUT_UNIT_HTC",
-        "INPUT_UNIT_PRICE",
-        # output_units
-        "OUTPUT_UNIT_PERCENT",
-        "OUTPUT_UNIT_UTILITY_COST",
-        "OUTPUT_UNIT_WORK",
-        "OUTPUT_UNIT_AREA",
-        "OUTPUT_UNIT_CAPITAL_COST",
-        "OUTPUT_UNIT_ANNUAL_COST",
-        "OUTPUT_UNIT_EXERGY",
-        "OUTPUT_UNIT_HPR_COP",
-        # reporting
+        # No current code reads them.
         "REPORTING_DECIMAL_PLACES",
-        "REPORTING_DEBUG_ENABLED",
-        # environment
         "ENV_PRESSURE",
-        # thermal
-        "THERMAL_HTC",
-        # direct
-        "DIRECT_BALANCED_CC_ENABLED",
-        "DIRECT_ASSISTED_HT_DT",
-        "DIRECT_UTILITY_ORDER",
-        # costing
-        "COSTING_ORC_EQUIPMENT_COST",
-        "COSTING_ORC_INSTALLATION_FACTOR",
-        "COSTING_ORC_COST_EXP",
-        "COSTING_ORC_CAPITAL_RECOVERY_ENABLED",
-        # hens
-        "HENS_DERIVATIVE_THRESHOLDS",
-        "HENS_PDM_STAGE_PAIR_LIMIT",
-        "HENS_TDM_PARENT_LIMIT",
-        "HENS_STAGE_PACKING",
-        "HENS_SOLVER_TDM",
-        "HENS_SOLVER_OPTIONS_PDM",
-        "HENS_SOLVER_OPTIONS_TDM",
-        "HENS_EVM_BEAM_WIDTH",
+        "HPR_ETA_PENALTY",
+        # Recorded with a synthesis run and nothing more.
         "HENS_LOG_LEVEL",
         "HENS_OUTPUT_FOLDER",
         "HENS_OUTPUT_FORMATS",
-        "HENS_RUN_ID",
-        # hpr
-        "HPR_LOAD_MODE",
-        "HPR_LOAD_DUTY",
-        "HPR_LOAD_PERIOD_VALUES",
-        "HPR_MVR_COUNT",
-        "HPR_MVR_ETA_MOTOR",
-        "HPR_ETA_EXP",
-        "HPR_HE_ETA_II_CARNOT",
-        "HPR_INTEGRATED_EXPANDER_ENABLED",
-        "HPR_DT_IHX",
-        "HPR_ETA_PENALTY",
-        "HPR_RHO_PENALTY",
-        "HPR_INITIALISE_SIMULATED_CYCLE",
-        # orc
-        "ORC_N_STAGES",
-        "ORC_ETA_II_CARNOT",
-        "ORC_DT_CONT",
-        "ORC_T_COND",
-        "ORC_MIN_LIFT",
-        "ORC_LOAD_FRACTION",
-        "ORC_MAX_MULTISTART",
-        "ORC_BB_MINIMISER",
-        "ORC_ETA_TURBINE",
-        "ORC_ETA_PUMP",
-        "ORC_MAX_SUPERHEAT",
-        "ORC_RECUPERATOR_ENABLED",
-        "ORC_DT_RECUPERATOR",
-        # process_mvr
-        "PROCESS_MVR_ETA_MOTOR",
-        # power
+        # Only caps a turbine inlet pressure above 220 bar on loading.
         "POWER_TURBINE_WORK_ENABLED",
+        # Brayton cycles only, which are under development.
+        "HPR_ETA_EXP",
     }
 )
 

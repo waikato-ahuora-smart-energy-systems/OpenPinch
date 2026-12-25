@@ -51,8 +51,8 @@ Copy one notebook:
 
 Add ``--force`` to overwrite notebooks already in the output directory.
 
-The packaged notebook series has twenty-three notebooks, ``01_first_solve_and_core_curves.ipynb``
-through ``23_prices_objectives_and_carbon.ipynb``; see
+The packaged notebook series has twenty-five notebooks, ``01_first_solve_and_core_curves.ipynb``
+through ``25_heat_pumps_on_real_networks.ipynb``; see
 :doc:`../examples/notebook-series` for the full list.
 
 Expected Output

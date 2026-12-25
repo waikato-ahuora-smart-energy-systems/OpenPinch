@@ -34,19 +34,18 @@ lists the key options of mapped operations, each with the source text that
 shows it and the notebook that demonstrates it. A demonstrated option's text
 must appear in that notebook's code cells
 (``test_a_demonstrated_option_is_in_its_notebooks_code``):
-**7/9 key options are demonstrated**. The others
-are the gaps the remaining tutorials close.
+**9/9 key options are demonstrated**.
 
 Configuration Options
 ---------------------
 
 ``docs/_data/configuration-option-coverage.csv``, written by the same
 generator, lists every configuration option with the first notebook whose code
-names it or, failing that, the first guide. Of the options, **22 are in a
-notebook, 112 only in a guide, 68 only in the reference and 3 are internal**.
+names it or, failing that, the first guide. Of the options, **26 are in a
+notebook, 168 only in a guide, 8 only in the reference and 3 are internal**.
 An internal option is set by the method that is called and refused from users.
 The options only :doc:`../api/configuration-options` describes are named in
-``REFERENCE_ONLY_OPTIONS``. The generator refuses an option that is neither
+``REFERENCE_ONLY_OPTIONS``, each with the reason no guide teaches it. The generator refuses an option that is neither
 shown nor on that list, so a new one cannot be added unnoticed.
 
 A notebook can also set an option through a named argument, such as
@@ -109,9 +108,9 @@ Release Verification Snapshot
 For this release candidate, all declared profiles were executed from clean
 temporary directories:
 
-- ``base``: 12 notebooks, passed in the routine non-solver suite;
+- ``base``: 13 notebooks, passed in the routine non-solver suite;
 - ``slow-hpr``: 5 notebooks, passed;
-- ``solver``: 5 HEN notebooks, passed with the synthesis environment; and
+- ``solver``: 6 HEN notebooks, passed with the synthesis environment; and
 - ``interactive``: 1 notebook, passed with dashboard launch guarded while real
   plot and workbook exports executed.
 
