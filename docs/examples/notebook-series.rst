@@ -60,18 +60,18 @@ Core and Intermediate
 9. ``09_vapour_compression.ipynb`` -- a water heat pump targeted with CoolProp
    and with TESPy (optional), target-owned performance maps and their
    plain-data export, and ammonia refrigeration (``slow-hpr``).
-10. ``10_multiperiod_heat_pumps.ipynb`` -- four separate shared designs across
+10. ``10_multiperiod_heat_pumps.ipynb`` -- three separate shared designs across
     ``turndown``, ``base``, and ``peak``: a Carnot and a water VC+MVR heat
-    pump, and Carnot and ammonia refrigeration on the sub-ambient dairy case,
-    with the heat pump's work in each period (``slow-hpr``).
+    pump, and Carnot refrigeration on the sub-ambient dairy case, with the
+    heat pump's work in each period (``slow-hpr``).
 11. ``11_process_mvr_and_cascade.ipynb`` -- direct process-MVR stage/work
     evidence, and one compressor, two MVR stages and three condensing levels
     compared on one load (``slow-hpr``).
 12. ``12_cogeneration.ipynb`` -- default and named turbine models (``base``).
-13. ``13_multiperiod_cogeneration.ipynb`` -- multiperiod cogeneration
-    (``base``).
-14. ``14_energy_transfer.ipynb`` -- site energy-transfer analysis and diagrams
-    (``base``).
+13. ``13_multiperiod_cogeneration.ipynb`` -- the turbine work of five models
+    on the pulp mill, at full load and at turndown (``base``).
+14. ``14_energy_transfer.ipynb`` -- site energy-transfer analysis and diagrams,
+    and what wider approach temperatures cost the site (``base``).
 
 HEN Design and Publication
 --------------------------
@@ -81,8 +81,9 @@ HEN Design and Publication
 16. ``16_advanced_hen_methods.ipynb`` -- search depth followed live through a
     network record, pinch design (heuristic and MILP), thermal-derivative and
     evolution methods, and duty optimisation on a fixed network (``solver``).
-17. ``17_multiperiod_hen_synthesis.ipynb`` -- one shared multiperiod HEN
-    (``solver``).
+17. ``17_multiperiod_hen_synthesis.ipynb`` -- one shared multiperiod HEN,
+    designed on both periods, on their median and on one period alone, and
+    with an area margin (``solver``).
 18. ``18_results_plots_reports_exports.ipynb`` -- complete observation and
     explicit export/dashboard surfaces (``interactive``).
 19. ``19_utility_placement_optimisation.ipynb`` -- entropy-based placement of
