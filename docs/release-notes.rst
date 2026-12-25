@@ -804,6 +804,19 @@ For contributors
 Documentation
 ~~~~~~~~~~~~~
 
+- The heat pump notebooks show results that work. Notebooks 08 to 11 search
+  with the default limits, where they stopped at 20 or 50 evaluations. In
+  notebook 09 TESPy targets the same water heat pump as CoolProp, where it
+  was given a mixture above its critical point and always failed. Notebooks
+  10 and 11 raise steam to $100/MWh and give the VC+MVR heat pump two MVR
+  stages, which it uses, where one stage always stood idle. Notebook 11
+  compares it with one compressor and with three condensing levels. Notebook
+  10 leaves out the size search (``HPR_SIZE_SEARCH_EVALUATIONS`` 0), shows the
+  heat pump's work in each period, and no longer runs a VC heat pump without
+  MVR stages or the optional advanced cascade.
+  The heat pump workflows guide's TESPy example is one that finds a heat
+  pump. CI runs the four notebooks side by side, with 15 minutes in place of
+  10.
 - The heat pump network design guide says which capital a network heat
   pump is recorded at (Low G-ECON-8 of the 2026-12-16 review): the
   target's own where it priced its machine, a Carnot target's internal
@@ -827,7 +840,7 @@ Documentation
   notebook or guide that names it. A new option must be shown in one of them
   or listed as reference only.
 - Notebooks and documentation reviewed against develop (review row R8.1).
-  Notebooks 08, 10 and 11 price heat and cooling at each case's own
+  Notebooks 08, 10 and 11 price heat and cooling at the case's
   utilities, where they set ``COSTING_HPR_PRICE_RATIO_*`` options.
   Notebook 22's first step says that the site evolution holds no process's
   level duties by default.

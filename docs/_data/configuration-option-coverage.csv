@@ -131,7 +131,7 @@ HPR_OBJECTIVE,hpr,guide,guides/heat-pumps-in-network-design.rst
 HPR_CAPITAL_BUDGET,hpr,guide,guides/heat-pumps-in-network-design.rst
 HPR_TURNDOWN_DUTY,hpr,guide,guides/heat-pump-workflows.rst
 HPR_TURNDOWN_PRESSURE_RATIO,hpr,guide,guides/heat-pump-workflows.rst
-HPR_SIZE_SEARCH_EVALUATIONS,hpr,guide,guides/heat-pump-workflows.rst
+HPR_SIZE_SEARCH_EVALUATIONS,hpr,notebook,10_multiperiod_heat_pumps.ipynb
 HPR_U_TWO_PHASE,hpr,guide,guides/heat-pump-workflows.rst
 HPR_U_LIQUID,hpr,guide,guides/heat-pump-workflows.rst
 HPR_U_GAS,hpr,guide,guides/heat-pump-workflows.rst

@@ -119,20 +119,26 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
         "coolprop_target.hpr_work",
         "vc_refrigeration.hpr_work",
         "[p['electric_power'] for p in plain_performance_map['points']]",
+        "tespy_target['status'] == 'feasible'",
     ),
     "10_multiperiod_heat_pumps.ipynb": (
         "carnot_heat_pump.hpr_work",
         "carnot_refrigeration.hpr_work",
-        "vc_heat_pump.hpr_work",
         "vc_refrigeration.hpr_work",
-        "mvr_heat_pump.hpr_work",
+        # Heat from the MVR stages: a target can leave the ones it is given idle.
+        "[s.process_heat for s in mvr_heat_pump_stages if s.role == 'mvr']",
+        # Off at turndown, where the heat is too small for the shared machine.
+        "[r['work (kW)'] for r in period_table if r['period'] != 'turndown']",
     ),
     "11_process_mvr_and_cascade.ipynb": (
         "compressor_work",
         "{p: len(stages) for p, stages in stage_results.items()}",
         "by_period(serial, 'Qr')",
         "serial_parallel_match",
-        "cascade.hpr_work",
+        # Heat from the MVR stages: a target can leave the ones it is given idle.
+        "[s.process_heat for s in cascade_stages if s.role == 'mvr']",
+        # Each machine costs less than the one before it.
+        "design_comparison['objective'].is_monotonic_decreasing",
     ),
     "12_cogeneration.ipynb": (
         "{model: target.work_target for model, target in models.items()}",

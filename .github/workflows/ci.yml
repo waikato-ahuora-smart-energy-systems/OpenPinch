@@ -123,7 +123,7 @@ jobs:
           # notebook shows as its own lane's failure, not the tespy lane's.
           - lane: notebooks-hpr
             runner: ubuntu-latest
-            timeout: 10
+            timeout: 15
             sync: --group dev --extra tespy
             markers: tespy and tutorial_profile
     steps:
@@ -172,6 +172,8 @@ jobs:
           FULL: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
         run: |
           args=(--hypothesis-seed="$HYPOTHESIS_SEED" -m "$MARKERS" --junitxml="reports/$LANE.xml" --durations=20)
+          # Each notebook's search runs on one core: run them side by side.
+          [ "$LANE" = notebooks-hpr ] && args+=(-n auto)
           selected=()
           if [ -s "$RUNNER_TEMP/selected-tests.txt" ]; then
             while IFS= read -r path; do selected+=("$path"); done < "$RUNNER_TEMP/selected-tests.txt"
