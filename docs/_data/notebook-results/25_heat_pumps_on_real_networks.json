@@ -1,0 +1,116 @@
+[
+ {
+  "id": "cell-04",
+  "source": "import pandas as pd\n\nfrom OpenPinch import PinchProblem\n\n\ndef stream(zone, name, supply, target, duty, dt_cont):\n    return {\n        \"zone\": zone,\n        \"name\": name,\n        \"t_supply\": supply,\n        \"t_target\": target,\n        \"heat_flow\": duty,\n        \"dt_cont\": dt_cont,\n    }\n\n\ndef utility(name, kind, supply, target, price, dt_cont):\n    return {\n        \"name\": name,\n        \"type\": kind,\n        \"t_supply\": supply,\n        \"t_target\": target,\n        \"price\": {\"value\": price, \"unit\": \"$/MWh\"},\n        \"dt_cont\": dt_cont,\n    }\n\n\ndairy_input = {\n    \"streams\": [\n        stream(\"Dairy\", \"Milk\", 30.0, 4.0, 900.0, 2.0),\n        stream(\"Dairy\", \"Wash water\", 15.0, 60.0, 700.0, 2.0),\n        stream(\"Dairy\", \"Whey\", 60.0, 30.0, 200.0, 2.0),\n    ],\n    \"utilities\": [\n        utility(\"Steam\", \"Hot\", 150.0, 149.0, 50.0, 2.0),\n        utility(\"Cooling water\", \"Cold\", 18.0, 23.0, 5.0, 2.0),\n        utility(\"Brine\", \"Cold\", -5.0, -3.0, 60.0, 2.0),\n    ],\n}\none_level = {\"condensers\": 1, \"evaporators\": 1}\nrefrigerator = {\n    \"cycle\": \"carnot\",\n    \"duty\": \"refrigeration\",\n    \"load\": {\"fraction\": 1.0},\n    \"levels\": one_level,\n}\nkeep_apart = {\"HENS_FORBIDDEN_MATCHES\": [[\"Milk\", \"Wash water\"]]}\n\n\ndef design_dairy(problem, heat_pump=None):\n    machine = {\"heat_pump\": heat_pump, \"heat_pump_cost\": 200.0} if heat_pump else {}\n    return problem.design.heat_exchanger_network(dt_cont_multipliers=[1.0], **machine)\n\n\ndef network_row(network):\n    machines = network.heat_pumps\n    return {\n        \"yearly cost ($)\": round(network.total_annual_cost),\n        \"exchangers\": len(network.exchangers),\n        \"compressor power (kW)\": round(sum(machine.work for machine in machines)),\n    }\n\n\ndairy = PinchProblem(dairy_input, project_name=\"Dairy\")\nruled = dairy.copy()\nruled.update_options(keep_apart)\ncooled = design_dairy(ruled, refrigerator)\nwithout_machine = next(\n    outcome.network for outcome in cooled.top(20) if not outcome.network.heat_pumps\n)\ndairy_table = pd.DataFrame(\n    {\n        \"no rule\": network_row(design_dairy(dairy).selected_network),\n        \"milk kept apart\": network_row(without_machine),\n        \"milk kept apart, refrigerator\": network_row(cooled.selected_network),\n    }\n).T\ndairy_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                               yearly cost ($)  exchangers  \\\nno rule                                 547029           4   \nmilk kept apart                         739152           3   \nmilk kept apart, refrigerator           399855           6   \n\n                               compressor power (kW)  \nno rule                                            0  \nmilk kept apart                                    0  \nmilk kept apart, refrigerator                    294  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>yearly cost ($)</th>\n      <th>exchangers</th>\n      <th>compressor power (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>no rule</th>\n      <td>547029</td>\n      <td>4</td>\n      <td>0</td>\n    </tr>\n    <tr>\n      <th>milk kept apart</th>\n      <td>739152</td>\n      <td>3</td>\n      <td>0</td>\n    </tr>\n    <tr>\n      <th>milk kept apart, refrigerator</th>\n      <td>399855</td>\n      <td>6</td>\n      <td>294</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 2
+   }
+  ]
+ },
+ {
+  "id": "cell-06",
+  "source": "two_rates = ruled.with_periods(\n    {\"full rate\": 1.0, \"low rate\": 0.6},\n    weights={\"full rate\": 0.7, \"low rate\": 0.3},\n)\nyear_design = design_dairy(two_rates, refrigerator)\nyear_without = next(\n    outcome.network for outcome in year_design.top(20) if not outcome.network.heat_pumps\n)\nyear_table = pd.DataFrame(\n    {\n        \"no refrigerator\": network_row(year_without),\n        \"refrigerator\": network_row(year_design.selected_network),\n    }\n).T\nperiod_duties = pd.DataFrame(\n    [\n        {\n            \"from\": exchanger.source_stream.split(\".\")[-1],\n            \"to\": exchanger.sink_stream.split(\".\")[-1],\n            **{\n                f\"{state.period_id} (kW)\": round(state.duty)\n                for state in exchanger.period_states\n            },\n        }\n        for exchanger in year_design.selected_network.exchangers\n    ]\n)\nperiod_duties",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "    from          to  full rate (kW)  low rate (kW)\n0   Milk       HP_C1             761            459\n1   Whey  Wash water             200            120\n2  HP_H1  Wash water             499            299\n3  HP_H1      AIR_C1             559            335\n4  Steam  Wash water               1              1\n5   Milk       Brine             139             81",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>from</th>\n      <th>to</th>\n      <th>full rate (kW)</th>\n      <th>low rate (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>Milk</td>\n      <td>HP_C1</td>\n      <td>761</td>\n      <td>459</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>Whey</td>\n      <td>Wash water</td>\n      <td>200</td>\n      <td>120</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>HP_H1</td>\n      <td>Wash water</td>\n      <td>499</td>\n      <td>299</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>HP_H1</td>\n      <td>AIR_C1</td>\n      <td>559</td>\n      <td>335</td>\n    </tr>\n    <tr>\n      <th>4</th>\n      <td>Steam</td>\n      <td>Wash water</td>\n      <td>1</td>\n      <td>1</td>\n    </tr>\n    <tr>\n      <th>5</th>\n      <td>Milk</td>\n      <td>Brine</td>\n      <td>139</td>\n      <td>81</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 3
+   }
+  ]
+ },
+ {
+  "id": "cell-08",
+  "source": "site = PinchProblem(\n    {\n        \"streams\": [\n            stream(\"Dryer\", \"Air\", 60.0, 160.0, 1000.0, 5.0),\n            stream(\"Dryer\", \"Exhaust\", 110.0, 60.0, 250.0, 5.0),\n            stream(\"Evaporator\", \"Vapour\", 150.0, 149.0, 1200.0, 5.0),\n            stream(\"Evaporator\", \"Feed\", 80.0, 130.0, 200.0, 5.0),\n        ],\n        \"utilities\": [\n            utility(\"HP steam\", \"Hot\", 240.0, 239.0, 80.0, 5.0),\n            utility(\"MP steam\", \"Both\", 180.0, 179.9, 60.0, 5.0),\n            utility(\"LP steam\", \"Both\", 135.0, 134.9, 40.0, 5.0),\n            utility(\"Cooling water\", \"Cold\", 20.0, 25.0, 5.0, 5.0),\n        ],\n    },\n    project_name=\"Steam Site\",\n)\nsite_design = site.design.total_site_heat_exchanger_network(\n    width=0,\n    depth=1,\n    heat_pump={\n        \"cycle\": \"carnot\",\n        \"load\": {\"fraction\": 1.0},\n        \"levels\": {**one_level, \"minimum_approach_temperature\": 5.0},\n    },\n    heat_pump_cost=200.0,\n)\nsite_without = next(\n    outcome.network for outcome in site_design.top(20) if not outcome.network.heat_pumps\n)\nsite_table = pd.DataFrame(\n    {\n        \"no heat pump\": network_row(site_without),\n        \"heat pump between mains\": network_row(site_design.selected_network),\n    }\n).T\nsite_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                         yearly cost ($)  exchangers  compressor power (kW)\nno heat pump                      200115           6                      0\nheat pump between mains           136236           7                     68",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>yearly cost ($)</th>\n      <th>exchangers</th>\n      <th>compressor power (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>no heat pump</th>\n      <td>200115</td>\n      <td>6</td>\n      <td>0</td>\n    </tr>\n    <tr>\n      <th>heat pump between mains</th>\n      <td>136236</td>\n      <td>7</td>\n      <td>68</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 4
+   }
+  ]
+ },
+ {
+  "id": "cell-10",
+  "source": "existing = {\n    \"recovery\": [\n        {\"hot\": \"H3\", \"cold\": \"C2\", \"stage\": 1, \"area\": 609.7, \"id\": \"E1\"},\n        {\"hot\": \"H3\", \"cold\": \"C1\", \"stage\": 2, \"area\": 579.2, \"id\": \"E2\"},\n        {\"hot\": \"H1\", \"cold\": \"C1\", \"stage\": 1, \"area\": 1008.5, \"id\": \"E3\"},\n        {\"hot\": \"H2\", \"cold\": \"C2\", \"stage\": 2, \"area\": 117.96, \"id\": \"E4\"},\n    ],\n    \"heaters\": [{\"stream\": \"C2\", \"area\": 246.75, \"id\": \"E7\"}],\n    \"coolers\": [\n        {\"stream\": \"H1\", \"area\": 787.5, \"id\": \"E5\"},\n        {\"stream\": \"H2\", \"area\": 104.6, \"id\": \"E6\"},\n    ],\n}\n\n\ndef plant(power_price):\n    case = PinchProblem(\n        \"Five-stream-Ciric-and-Floudas-1989.json\", project_name=\"Existing Plant\"\n    )\n    case.update_options({\"COSTING_HPR_ELE_PRICE\": power_price})\n    return case\n\n\ndef best_step(power_price):\n    result = plant(power_price).design.retrofit(\n        existing,\n        max_modifications=1,\n        area_addition_cost=8_650.0,\n        split_cost=10_000.0,\n        heat_pump_cycle=\"carnot\",\n        heat_pump_cost=300.0,\n        heat_pump_sizes=[1.0],\n    )\n    step = result.frame().iloc[1]\n    machines = result.frontier[1].network.heat_pumps\n    return result, {\n        \"first step\": \"heat pump\" if machines else \"new match\",\n        \"steam left (kW)\": round(step[\"hot_utility_kW\"]),\n        \"capital ($ million)\": round(step[\"capital_cost\"] / 1e6, 2),\n        \"net benefit ($ million/y)\": round(step[\"net_annual_benefit\"] / 1e6, 2),\n        \"payback (y)\": round(step[\"payback_years\"], 1),\n    }\n\n\nsteps = {f\"{price:.0f} $/MWh\": best_step(price) for price in (100.0, 50.0)}\nretrofit_table = pd.DataFrame({price: row for price, (_, row) in steps.items()}).T\nrated_network = steps[\"50 $/MWh\"][0].frontier[0].network\nas_piped_table = (\n    plant(50.0)\n    .design.retrofit_heat_pumps(rated_network, cycle=\"carnot\", maximum_iterations=20)\n    .frame()\n)\nretrofit_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "          first step steam left (kW) capital ($ million)  \\\n100 $/MWh  new match           12805                 3.3   \n50 $/MWh   heat pump               0                9.83   \n\n          net benefit ($ million/y) payback (y)  \n100 $/MWh                      1.28         1.7  \n50 $/MWh                       1.53         2.8  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>first step</th>\n      <th>steam left (kW)</th>\n      <th>capital ($ million)</th>\n      <th>net benefit ($ million/y)</th>\n      <th>payback (y)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>100 $/MWh</th>\n      <td>new match</td>\n      <td>12805</td>\n      <td>3.3</td>\n      <td>1.28</td>\n      <td>1.7</td>\n    </tr>\n    <tr>\n      <th>50 $/MWh</th>\n      <td>heat pump</td>\n      <td>0</td>\n      <td>9.83</td>\n      <td>1.53</td>\n      <td>2.8</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 5
+   }
+  ]
+ },
+ {
+  "id": "cell-12",
+  "source": "from IPython.display import display\n\ndisplay(dairy_table)\ndisplay(period_duties)\ndisplay(year_table)\ndisplay(site_table)\ndisplay(as_piped_table)\ndisplay(retrofit_table)",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                               yearly cost ($)  exchangers  \\\nno rule                                 547029           4   \nmilk kept apart                         739152           3   \nmilk kept apart, refrigerator           399855           6   \n\n                               compressor power (kW)  \nno rule                                            0  \nmilk kept apart                                    0  \nmilk kept apart, refrigerator                    294  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>yearly cost ($)</th>\n      <th>exchangers</th>\n      <th>compressor power (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>no rule</th>\n      <td>547029</td>\n      <td>4</td>\n      <td>0</td>\n    </tr>\n    <tr>\n      <th>milk kept apart</th>\n      <td>739152</td>\n      <td>3</td>\n      <td>0</td>\n    </tr>\n    <tr>\n      <th>milk kept apart, refrigerator</th>\n      <td>399855</td>\n      <td>6</td>\n      <td>294</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "    from          to  full rate (kW)  low rate (kW)\n0   Milk       HP_C1             761            459\n1   Whey  Wash water             200            120\n2  HP_H1  Wash water             499            299\n3  HP_H1      AIR_C1             559            335\n4  Steam  Wash water               1              1\n5   Milk       Brine             139             81",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>from</th>\n      <th>to</th>\n      <th>full rate (kW)</th>\n      <th>low rate (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>Milk</td>\n      <td>HP_C1</td>\n      <td>761</td>\n      <td>459</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>Whey</td>\n      <td>Wash water</td>\n      <td>200</td>\n      <td>120</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>HP_H1</td>\n      <td>Wash water</td>\n      <td>499</td>\n      <td>299</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>HP_H1</td>\n      <td>AIR_C1</td>\n      <td>559</td>\n      <td>335</td>\n    </tr>\n    <tr>\n      <th>4</th>\n      <td>Steam</td>\n      <td>Wash water</td>\n      <td>1</td>\n      <td>1</td>\n    </tr>\n    <tr>\n      <th>5</th>\n      <td>Milk</td>\n      <td>Brine</td>\n      <td>139</td>\n      <td>81</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                 yearly cost ($)  exchangers  compressor power (kW)\nno refrigerator           653296           3                      0\nrefrigerator              361323           6                    260",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>yearly cost ($)</th>\n      <th>exchangers</th>\n      <th>compressor power (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>no refrigerator</th>\n      <td>653296</td>\n      <td>3</td>\n      <td>0</td>\n    </tr>\n    <tr>\n      <th>refrigerator</th>\n      <td>361323</td>\n      <td>6</td>\n      <td>260</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                         yearly cost ($)  exchangers  compressor power (kW)\nno heat pump                      200115           6                      0\nheat pump between mains           136236           7                     68",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>yearly cost ($)</th>\n      <th>exchangers</th>\n      <th>compressor power (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>no heat pump</th>\n      <td>200115</td>\n      <td>6</td>\n      <td>0</td>\n    </tr>\n    <tr>\n      <th>heat pump between mains</th>\n      <td>136236</td>\n      <td>7</td>\n      <td>68</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "  period    target  hot_utility_before_kW  hot_utility_after_kW  \\\n0   None     ideal           10645.200000              0.022629   \n1   None  as_piped           17500.557595              0.009741   \n\n   cold_utility_before_kW  cold_utility_after_kW  heat_delivered_kW  \\\n0              8395.20000            1440.143433       10645.177371   \n1             15250.55771            5150.111053       17500.547854   \n\n   process_heat_absorbed_kW  ambient_heat_kW      work_kW       cop  \\\n0               6955.056567              0.0  3690.120804  2.884777   \n1              10100.446658              0.0  7400.101196  2.364907   \n\n   operating_cost_before  operating_cost_after  emissions_before  \\\n0           4.241805e+06          1.653507e+06               0.0   \n1           7.077751e+06          3.478706e+06               0.0   \n\n   emissions_after  objective  objective_name objective_unit  \n0              0.0   0.369831  operating_cost          kW/kW  \n1              0.0   0.473278  operating_cost          kW/kW  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>period</th>\n      <th>target</th>\n      <th>hot_utility_before_kW</th>\n      <th>hot_utility_after_kW</th>\n      <th>cold_utility_before_kW</th>\n      <th>cold_utility_after_kW</th>\n      <th>heat_delivered_kW</th>\n      <th>process_heat_absorbed_kW</th>\n      <th>ambient_heat_kW</th>\n      <th>work_kW</th>\n      <th>cop</th>\n      <th>operating_cost_before</th>\n      <th>operating_cost_after</th>\n      <th>emissions_before</th>\n      <th>emissions_after</th>\n      <th>objective</th>\n      <th>objective_name</th>\n      <th>objective_unit</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>None</td>\n      <td>ideal</td>\n      <td>10645.200000</td>\n      <td>0.022629</td>\n      <td>8395.20000</td>\n      <td>1440.143433</td>\n      <td>10645.177371</td>\n      <td>6955.056567</td>\n      <td>0.0</td>\n      <td>3690.120804</td>\n      <td>2.884777</td>\n      <td>4.241805e+06</td>\n      <td>1.653507e+06</td>\n      <td>0.0</td>\n      <td>0.0</td>\n      <td>0.369831</td>\n      <td>operating_cost</td>\n      <td>kW/kW</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>None</td>\n      <td>as_piped</td>\n      <td>17500.557595</td>\n      <td>0.009741</td>\n      <td>15250.55771</td>\n      <td>5150.111053</td>\n      <td>17500.547854</td>\n      <td>10100.446658</td>\n      <td>0.0</td>\n      <td>7400.101196</td>\n      <td>2.364907</td>\n      <td>7.077751e+06</td>\n      <td>3.478706e+06</td>\n      <td>0.0</td>\n      <td>0.0</td>\n      <td>0.473278</td>\n      <td>operating_cost</td>\n      <td>kW/kW</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "          first step steam left (kW) capital ($ million)  \\\n100 $/MWh  new match           12805                 3.3   \n50 $/MWh   heat pump               0                9.83   \n\n          net benefit ($ million/y) payback (y)  \n100 $/MWh                      1.28         1.7  \n50 $/MWh                       1.53         2.8  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>first step</th>\n      <th>steam left (kW)</th>\n      <th>capital ($ million)</th>\n      <th>net benefit ($ million/y)</th>\n      <th>payback (y)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>100 $/MWh</th>\n      <td>new match</td>\n      <td>12805</td>\n      <td>3.3</td>\n      <td>1.28</td>\n      <td>1.7</td>\n    </tr>\n    <tr>\n      <th>50 $/MWh</th>\n      <td>heat pump</td>\n      <td>0</td>\n      <td>9.83</td>\n      <td>1.53</td>\n      <td>2.8</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   }
+  ]
+ }
+]

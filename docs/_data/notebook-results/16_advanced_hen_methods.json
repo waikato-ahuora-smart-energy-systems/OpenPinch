@@ -1,0 +1,80 @@
+[
+ {
+  "id": "cell-04",
+  "source": "import time\nfrom concurrent.futures import ThreadPoolExecutor\n\nfrom OpenPinch import PinchProblem\n\nproblem = PinchProblem(\n    \"Four-stream-Yee-and-Grossmann-1990-1.json\", project_name=\"Four Stream\"\n)\nrecord = problem.design.network_record()\narrivals = []\nseen = 0\nstarted = time.perf_counter()\nwith ThreadPoolExecutor(max_workers=1) as background:\n    search = background.submit(\n        problem.design.heat_exchanger_network, depth=3, record=record\n    )\n    while not search.done() or record.version > seen:\n        change = record.changed_since(seen)\n        if change is None:\n            time.sleep(0.2)\n            continue\n        seen = change[\"version\"]\n        for entry in change[\"entries\"]:\n            arrivals.append(\n                {\n                    \"seconds\": round(time.perf_counter() - started, 1),\n                    \"version\": entry[\"version\"],\n                    \"method\": entry[\"method\"],\n                    \"units\": entry[\"unit_count\"],\n                    \"total_annual_cost\": round(entry[\"total_annual_cost\"]),\n                }\n            )\n    deeper = search.result()\ndeeper_ranking = deeper.top(1)",
+  "outputs": []
+ },
+ {
+  "id": "cell-06",
+  "source": "import pandas as pd\n\narrival_table = pd.DataFrame(arrivals).sort_values(\"version\", ignore_index=True)\narrival_table[\"cheapest_so_far\"] = arrival_table[\"total_annual_cost\"].cummin()\n\nfinal = record.snapshot()\nassert record.status == \"complete\"\nassert deeper.result.ranked_networks == record.outcomes()\nassert final[\"selected\"] == final[\"entries\"][0][\"key\"]\nrecord_table = pd.DataFrame(final[\"entries\"])[\n    [\"rank\", \"method\", \"unit_count\", \"total_annual_cost\"]\n]",
+  "outputs": []
+ },
+ {
+  "id": "cell-08",
+  "source": "pinch_design = problem.design.pinch_design()\nwith_milp = problem.design.pinch_design(options={\"HENS_SEARCH_DEPTH\": 2})\nthermal = problem.design.thermal_derivative((pinch_design.selected_network,))\nevolution = problem.design.network_evolution((thermal.selected_network,))\n\n\ndef network_row(view):\n    network = view.selected_network\n    return {\n        \"total annual cost ($/y)\": round(network.total_annual_cost),\n        \"units\": network.summary_metrics[\"total_units\"],\n        \"hot utility (kW)\": round(view.total_hot_utility, 1),\n        \"area (m2)\": round(sum(e.area or 0.0 for e in network.exchangers), 1),\n    }\n\n\nmethod_table = pd.DataFrame(\n    {\n        \"pinch design, rules\": network_row(pinch_design),\n        \"pinch design, rules and MILP\": network_row(with_milp),\n        \"then thermal derivative\": network_row(thermal),\n        \"then network evolution\": network_row(evolution),\n        \"whole search, depth 3\": network_row(deeper),\n    }\n).T\nmethod_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                              total annual cost ($/y)  units  \\\npinch design, rules                          156756.0    6.0   \npinch design, rules and MILP                 156756.0    6.0   \nthen thermal derivative                      156756.0    6.0   \nthen network evolution                       154436.0    5.0   \nwhole search, depth 3                        154436.0    5.0   \n\n                              hot utility (kW)  area (m2)  \npinch design, rules                      525.0      327.5  \npinch design, rules and MILP             525.0      327.5  \nthen thermal derivative                  525.0      327.5  \nthen network evolution                   526.2      348.0  \nwhole search, depth 3                    526.2      348.0  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>total annual cost ($/y)</th>\n      <th>units</th>\n      <th>hot utility (kW)</th>\n      <th>area (m2)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>pinch design, rules</th>\n      <td>156756.0</td>\n      <td>6.0</td>\n      <td>525.0</td>\n      <td>327.5</td>\n    </tr>\n    <tr>\n      <th>pinch design, rules and MILP</th>\n      <td>156756.0</td>\n      <td>6.0</td>\n      <td>525.0</td>\n      <td>327.5</td>\n    </tr>\n    <tr>\n      <th>then thermal derivative</th>\n      <td>156756.0</td>\n      <td>6.0</td>\n      <td>525.0</td>\n      <td>327.5</td>\n    </tr>\n    <tr>\n      <th>then network evolution</th>\n      <td>154436.0</td>\n      <td>5.0</td>\n      <td>526.2</td>\n      <td>348.0</td>\n    </tr>\n    <tr>\n      <th>whole search, depth 3</th>\n      <td>154436.0</td>\n      <td>5.0</td>\n      <td>526.2</td>\n      <td>348.0</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 4
+   }
+  ]
+ },
+ {
+  "id": "cell-10",
+  "source": "structure = {\n    \"recovery\": [\n        (\"Raw Milk\", \"Milk Concentrate\", 1),\n        (\"HT Flash\", \"Milk Concentrate\", 1),\n        (\"Raw Milk\", \"CIP Water\", 2),\n        (\"HT Flash\", \"CIP Water\", 2),\n    ],\n    \"heaters\": [\"Milk Concentrate\"],\n    \"coolers\": [\"Raw Milk\", \"HT Flash\"],\n}\nmin_utility = problem.design.optimise_duties(\n    structure, objective=\"utility\", min_approach_temperature=10.0\n)\nmin_area = problem.design.optimise_duties(\n    structure,\n    objective=\"area\",\n    min_approach_temperature=10.0,\n    max_hot_utility=1.5 * min_utility.total_hot_utility,\n)\nmin_cost = problem.design.optimise_duties(structure, objective=\"cost\")\nduty_table = pd.DataFrame(\n    {\n        \"least utility\": network_row(min_utility),\n        \"least area\": network_row(min_area),\n        \"least cost\": network_row(min_cost),\n    }\n).T\nduty_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "               total annual cost ($/y)  units  hot utility (kW)  area (m2)\nleast utility                 191644.0    6.0             450.0      607.6\nleast area                    162743.0    6.0             675.0      272.5\nleast cost                    159039.0    6.0             556.7      322.7",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>total annual cost ($/y)</th>\n      <th>units</th>\n      <th>hot utility (kW)</th>\n      <th>area (m2)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>least utility</th>\n      <td>191644.0</td>\n      <td>6.0</td>\n      <td>450.0</td>\n      <td>607.6</td>\n    </tr>\n    <tr>\n      <th>least area</th>\n      <td>162743.0</td>\n      <td>6.0</td>\n      <td>675.0</td>\n      <td>272.5</td>\n    </tr>\n    <tr>\n      <th>least cost</th>\n      <td>159039.0</td>\n      <td>6.0</td>\n      <td>556.7</td>\n      <td>322.7</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 5
+   }
+  ]
+ },
+ {
+  "id": "cell-12",
+  "source": "from IPython.display import display\n\ndisplay(arrival_table)\ndisplay(record_table)\ndisplay(method_table)\ndisplay(duty_table)",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "   seconds  version                         method  units  total_annual_cost  \\\n0     17.7        4            pinch_design_method      6             156756   \n1     18.5        6  heuristic_pinch_design_method      6             158374   \n2     20.4        7       network_evolution_method      6             154854   \n3     20.4        8       network_evolution_method      5             154436   \n4     22.4       10       network_evolution_method      5             154436   \n5     25.3       11       network_evolution_method      6             154854   \n6     35.5       12       network_evolution_method      6             154854   \n7     39.6       13       network_evolution_method      6             154854   \n8     50.0       14       network_evolution_method      5             154436   \n\n   cheapest_so_far  \n0           156756  \n1           156756  \n2           154854  \n3           154436  \n4           154436  \n5           154436  \n6           154436  \n7           154436  \n8           154436  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>seconds</th>\n      <th>version</th>\n      <th>method</th>\n      <th>units</th>\n      <th>total_annual_cost</th>\n      <th>cheapest_so_far</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>17.7</td>\n      <td>4</td>\n      <td>pinch_design_method</td>\n      <td>6</td>\n      <td>156756</td>\n      <td>156756</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>18.5</td>\n      <td>6</td>\n      <td>heuristic_pinch_design_method</td>\n      <td>6</td>\n      <td>158374</td>\n      <td>156756</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>20.4</td>\n      <td>7</td>\n      <td>network_evolution_method</td>\n      <td>6</td>\n      <td>154854</td>\n      <td>154854</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>20.4</td>\n      <td>8</td>\n      <td>network_evolution_method</td>\n      <td>5</td>\n      <td>154436</td>\n      <td>154436</td>\n    </tr>\n    <tr>\n      <th>4</th>\n      <td>22.4</td>\n      <td>10</td>\n      <td>network_evolution_method</td>\n      <td>5</td>\n      <td>154436</td>\n      <td>154436</td>\n    </tr>\n    <tr>\n      <th>5</th>\n      <td>25.3</td>\n      <td>11</td>\n      <td>network_evolution_method</td>\n      <td>6</td>\n      <td>154854</td>\n      <td>154436</td>\n    </tr>\n    <tr>\n      <th>6</th>\n      <td>35.5</td>\n      <td>12</td>\n      <td>network_evolution_method</td>\n      <td>6</td>\n      <td>154854</td>\n      <td>154436</td>\n    </tr>\n    <tr>\n      <th>7</th>\n      <td>39.6</td>\n      <td>13</td>\n      <td>network_evolution_method</td>\n      <td>6</td>\n      <td>154854</td>\n      <td>154436</td>\n    </tr>\n    <tr>\n      <th>8</th>\n      <td>50.0</td>\n      <td>14</td>\n      <td>network_evolution_method</td>\n      <td>5</td>\n      <td>154436</td>\n      <td>154436</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "   rank                         method  unit_count  total_annual_cost\n0     1       network_evolution_method           5      154435.903251\n1     2       network_evolution_method           6      154853.857032\n2     3  heuristic_pinch_design_method           6      158373.641131",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>rank</th>\n      <th>method</th>\n      <th>unit_count</th>\n      <th>total_annual_cost</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>1</td>\n      <td>network_evolution_method</td>\n      <td>5</td>\n      <td>154435.903251</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>2</td>\n      <td>network_evolution_method</td>\n      <td>6</td>\n      <td>154853.857032</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>3</td>\n      <td>heuristic_pinch_design_method</td>\n      <td>6</td>\n      <td>158373.641131</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                              total annual cost ($/y)  units  \\\npinch design, rules                          156756.0    6.0   \npinch design, rules and MILP                 156756.0    6.0   \nthen thermal derivative                      156756.0    6.0   \nthen network evolution                       154436.0    5.0   \nwhole search, depth 3                        154436.0    5.0   \n\n                              hot utility (kW)  area (m2)  \npinch design, rules                      525.0      327.5  \npinch design, rules and MILP             525.0      327.5  \nthen thermal derivative                  525.0      327.5  \nthen network evolution                   526.2      348.0  \nwhole search, depth 3                    526.2      348.0  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>total annual cost ($/y)</th>\n      <th>units</th>\n      <th>hot utility (kW)</th>\n      <th>area (m2)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>pinch design, rules</th>\n      <td>156756.0</td>\n      <td>6.0</td>\n      <td>525.0</td>\n      <td>327.5</td>\n    </tr>\n    <tr>\n      <th>pinch design, rules and MILP</th>\n      <td>156756.0</td>\n      <td>6.0</td>\n      <td>525.0</td>\n      <td>327.5</td>\n    </tr>\n    <tr>\n      <th>then thermal derivative</th>\n      <td>156756.0</td>\n      <td>6.0</td>\n      <td>525.0</td>\n      <td>327.5</td>\n    </tr>\n    <tr>\n      <th>then network evolution</th>\n      <td>154436.0</td>\n      <td>5.0</td>\n      <td>526.2</td>\n      <td>348.0</td>\n    </tr>\n    <tr>\n      <th>whole search, depth 3</th>\n      <td>154436.0</td>\n      <td>5.0</td>\n      <td>526.2</td>\n      <td>348.0</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "               total annual cost ($/y)  units  hot utility (kW)  area (m2)\nleast utility                 191644.0    6.0             450.0      607.6\nleast area                    162743.0    6.0             675.0      272.5\nleast cost                    159039.0    6.0             556.7      322.7",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>total annual cost ($/y)</th>\n      <th>units</th>\n      <th>hot utility (kW)</th>\n      <th>area (m2)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>least utility</th>\n      <td>191644.0</td>\n      <td>6.0</td>\n      <td>450.0</td>\n      <td>607.6</td>\n    </tr>\n    <tr>\n      <th>least area</th>\n      <td>162743.0</td>\n      <td>6.0</td>\n      <td>675.0</td>\n      <td>272.5</td>\n    </tr>\n    <tr>\n      <th>least cost</th>\n      <td>159039.0</td>\n      <td>6.0</td>\n      <td>556.7</td>\n      <td>322.7</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   }
+  ]
+ }
+]

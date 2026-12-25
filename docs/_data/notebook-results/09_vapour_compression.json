@@ -1,0 +1,61 @@
+[
+ {
+  "id": "cell-04",
+  "source": "from OpenPinch import PinchProblem\nfrom OpenPinch.contracts.hpr_performance_map import (\n    HprPerformanceMapRequest,\n)\nfrom OpenPinch.presentation.reporting.hpr import screen_heat_pump\n\nproblem = PinchProblem(\"basic_pinch.json\", project_name=\"HPR Models\")\n# Omitting simulation_backend selects the CoolProp default. Heat is priced\n# at basic_pinch's own steam price (30 $/MWh), at which a water heat pump\n# pays.\ncoolprop_target = problem.target.vapour_compression_heat_pump(\n    refrigerants=[\"water\"],\n    load={\"fraction\": 0.25},\n    levels={\"condensers\": 1, \"evaporators\": 1},\n)\nassert coolprop_target.hpr_success\ncoolprop_summary = coolprop_target.summary(\"default CoolProp heat pump\")",
+  "outputs": []
+ },
+ {
+  "id": "cell-06",
+  "source": "target_simulation_record = coolprop_target.hpr_details.target_simulation_record\nassert target_simulation_record is not None\nassert target_simulation_record.simulation_backend == \"coolprop\"\nassert target_simulation_record.nominal_useful_duty > 0.0\nsource_temperature = (\n    target_simulation_record.nominal_evaporating_temperature\n    + target_simulation_record.source_approach_temperature\n)\nsink_temperature = (\n    target_simulation_record.nominal_condensing_temperature\n    - target_simulation_record.sink_approach_temperature\n)\nmap_request = HprPerformanceMapRequest(\n    map_id=\"notebook-09-coolprop-map\",\n    source_temperatures=[source_temperature],\n    sink_temperatures=[sink_temperature],\n    load_fractions=[0.50, 0.75, 1.00],\n)\nperformance_map = problem.target.hpr_performance_map(\n    target=coolprop_target, request=map_request\n)\nplain_performance_map = performance_map.model_dump(mode=\"json\")\ntarget_record_json = target_simulation_record.model_dump(mode=\"json\")\nassert plain_performance_map[\"points\"]",
+  "outputs": []
+ },
+ {
+  "id": "cell-08",
+  "source": "tespy_target = screen_heat_pump(\n    problem.target.vapour_compression_heat_pump,\n    \"explicit TESPy heat pump\",\n    simulation_backend=\"tespy\",\n    refrigerants=[\"water\"],\n    load={\"fraction\": 0.25},\n    levels={\"condensers\": 1, \"evaporators\": 1},\n)\n# TESPy is a separate selection: failure never falls back to CoolProp.\ntespy_target[\"status\"]",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "'feasible'"
+    },
+    "execution_count": 4
+   }
+  ]
+ },
+ {
+  "id": "cell-10",
+  "source": "# Refrigeration needs sub-ambient cooling, which basic_pinch.json lacks.\nrefrigeration_problem = PinchProblem(\n    \"chocolate_factory.json\", project_name=\"HPR Refrigeration\"\n)\nvc_refrigeration = refrigeration_problem.target.vapour_compression_refrigeration(\n    refrigerants=[\"ammonia\"],\n    load={\"fraction\": 0.25},\n    levels={\"condensers\": 1, \"evaporators\": 1},\n)\nassert vc_refrigeration.hpr_success\nvc_refrigeration_summary = vc_refrigeration.summary(\"vapour compression refrigeration\")",
+  "outputs": []
+ },
+ {
+  "id": "cell-12",
+  "source": "import pandas as pd\nfrom IPython.display import display\n\ncycle_table = pd.DataFrame(\n    [coolprop_summary, tespy_target, vc_refrigeration_summary]\n).reindex(columns=[\"name\", \"status\", \"backend\", \"achieved_load\", \"effective_topology\"])\n\n\ndef without_machine(sample):\n    target = PinchProblem(sample).target.direct_heat_integration()\n    return PinchProblem.compare({\"bill\": target}).loc[\"bill\", \"utility_cost\"].value\n\n\ncost_table = pd.DataFrame(\n    [\n        {\n            \"case\": case,\n            \"no machine ($/y)\": round(without_machine(sample)),\n            \"with machine ($/y)\": round(target.hpr_total_annualized_cost),\n        }\n        for case, sample, target in (\n            (\"heat pump\", \"basic_pinch.json\", coolprop_target),\n            (\"refrigerator\", \"chocolate_factory.json\", vc_refrigeration),\n        )\n    ]\n)\nmap_table = pd.DataFrame(plain_performance_map[\"points\"])[\n    [\"load_fraction\", \"q_source\", \"q_sink\", \"electric_power\", \"cop\"]\n]\ndisplay(cycle_table)\ndisplay(cost_table)\ndisplay(map_table)",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                               name    status   backend  achieved_load  \\\n0        default CoolProp heat pump  feasible  coolprop     187.499999   \n1          explicit TESPy heat pump  feasible     tespy     186.912209   \n2  vapour compression refrigeration  feasible  coolprop     850.423598   \n\n                                  effective_topology  \n0  Cascade vapour compression cycles 1x1 requeste...  \n1  Cascade vapour compression cycles 1x1 requeste...  \n2  Cascade vapour compression cycles 1x1 requeste...  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>name</th>\n      <th>status</th>\n      <th>backend</th>\n      <th>achieved_load</th>\n      <th>effective_topology</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>default CoolProp heat pump</td>\n      <td>feasible</td>\n      <td>coolprop</td>\n      <td>187.499999</td>\n      <td>Cascade vapour compression cycles 1x1 requeste...</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>explicit TESPy heat pump</td>\n      <td>feasible</td>\n      <td>tespy</td>\n      <td>186.912209</td>\n      <td>Cascade vapour compression cycles 1x1 requeste...</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>vapour compression refrigeration</td>\n      <td>feasible</td>\n      <td>coolprop</td>\n      <td>850.423598</td>\n      <td>Cascade vapour compression cycles 1x1 requeste...</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "           case  no machine ($/y)  with machine ($/y)\n0     heat pump            269750              246483\n1  refrigerator           1116574             1258126",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>case</th>\n      <th>no machine ($/y)</th>\n      <th>with machine ($/y)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>heat pump</td>\n      <td>269750</td>\n      <td>246483</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>refrigerator</td>\n      <td>1116574</td>\n      <td>1258126</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "   load_fraction    q_source      q_sink  electric_power       cop\n0           0.50   84.751283   93.749999        9.472333  9.897245\n1           0.75  127.126925  140.624999       14.208499  9.897245\n2           1.00  169.502567  187.499999       18.944665  9.897245",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>load_fraction</th>\n      <th>q_source</th>\n      <th>q_sink</th>\n      <th>electric_power</th>\n      <th>cop</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>0.50</td>\n      <td>84.751283</td>\n      <td>93.749999</td>\n      <td>9.472333</td>\n      <td>9.897245</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>0.75</td>\n      <td>127.126925</td>\n      <td>140.624999</td>\n      <td>14.208499</td>\n      <td>9.897245</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>1.00</td>\n      <td>169.502567</td>\n      <td>187.499999</td>\n      <td>18.944665</td>\n      <td>9.897245</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   }
+  ]
+ }
+]

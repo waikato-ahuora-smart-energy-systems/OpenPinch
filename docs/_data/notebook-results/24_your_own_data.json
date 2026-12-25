@@ -1,0 +1,99 @@
+[
+ {
+  "id": "cell-04",
+  "source": "from pathlib import Path\n\nimport pandas as pd\n\nfrom OpenPinch import PinchProblem\n\nfolder = Path(\"my-plant\")\nfolder.mkdir(exist_ok=True)\n\ndraft_streams = \"\"\"Zone,Stream,TS,TT,Duty,dTcont,HTC\n,,degF,degF,kW,K,kW/m2/K\nReaction,Reactor product,428,176,1400,5,1.0\nReaction,Feed,68,284,1200,5,1.0\nReaction,Quench,410,392,500,5,1.0\nSeparation,Column overhead,203,203,900,5,3.0\nSeparation,Reboiler,230,230.1,1100,5,3.0\nSeparation,Wash water,59,176,,5,1.0\n\"\"\"\nutilities = \"\"\"Utility,Type,TS,TT,dTcont,Price,HTC\n,,degC,degC,K,$/MWh,kW/m2/K\nHP steam,Hot,190,189,5,45,5.0\nLP steam,Both,130,129,5,30,5.0\nCooling water,Cold,20,30,5,4,1.0\n\"\"\"\n\n\ndef check(streams):\n    (folder / \"streams.csv\").write_text(streams)\n    (folder / \"utilities.csv\").write_text(utilities)\n    report = PinchProblem.source_validation_report(folder)\n    return [f\"{issue.path}: {issue.message}\" for issue in report.issues]\n\n\nwith_duty = draft_streams.replace(\"59,176,,\", \"59,176,600,\")\nfinal_streams = with_duty.replace(\"203,203,\", \"203,202.9,\")\nchecks = {\n    \"draft\": check(draft_streams),\n    \"duty added\": check(with_duty),\n    \"overhead corrected\": check(final_streams),\n}\nchecks",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "{'draft': ['streams[5].heat_flow: Value error, Ordinary streams require heat_flow or heat_capacity_flowrate.'],\n 'duty added': [\"streams[3].t_supply: Supply and target temperatures must differ for period_id '0'. A stream that changes phase at one temperature is accepted when h_supply and h_target say which way it runs: falling as it gives heat, rising as it takes it.\"],\n 'overhead corrected': []}"
+    },
+    "execution_count": 2
+   }
+  ]
+ },
+ {
+  "id": "cell-06",
+  "source": "problem = PinchProblem(folder, project_name=\"My plant\")\nloaded_streams = pd.DataFrame(\n    [\n        {\n            \"stream\": stream.name,\n            \"supply (degC)\": round(stream.supply_temperature.value, 1),\n            \"target (degC)\": round(stream.target_temperature.value, 1),\n            \"duty (kW)\": round(stream.heat_flow.value, 1),\n        }\n        for stream in [*problem.hot_streams, *problem.cold_streams]\n    ]\n)\n\nstream_rows = [line.split(\",\") for line in final_streams.splitlines()]\nutility_rows = [line.split(\",\") for line in utilities.splitlines()]\nremarks = [\"Remarks\", \"\", *[\"from the 2025 survey\"] * (len(stream_rows) - 2)]\nstream_rows = [[*row, note] for row, note in zip(stream_rows, remarks)]\nwith pd.ExcelWriter(\"my-plant.xlsx\") as workbook:\n    for sheet, rows in {\n        \"Stream Data\": stream_rows,\n        \"Utility Data\": utility_rows,\n    }.items():\n        pd.DataFrame(rows).to_excel(\n            workbook, sheet_name=sheet, header=False, index=False\n        )\n\nfrom_workbook = PinchProblem(\"my-plant.xlsx\", project_name=\"My plant\")\ncsv_target = problem.copy().target.total_site_heat_integration()\nworkbook_target = from_workbook.target.total_site_heat_integration()\nloaded_streams",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "            stream  supply (degC)  target (degC)  duty (kW)\n0  Reactor product          220.0           80.0     1400.0\n1           Quench          210.0          200.0      500.0\n2  Column overhead           95.0           94.9      900.0\n3         Reboiler          110.0          110.1     1100.0\n4             Feed           20.0          140.0     1200.0\n5       Wash water           15.0           80.0      600.0",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>stream</th>\n      <th>supply (degC)</th>\n      <th>target (degC)</th>\n      <th>duty (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>Reactor product</td>\n      <td>220.0</td>\n      <td>80.0</td>\n      <td>1400.0</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>Quench</td>\n      <td>210.0</td>\n      <td>200.0</td>\n      <td>500.0</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>Column overhead</td>\n      <td>95.0</td>\n      <td>94.9</td>\n      <td>900.0</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>Reboiler</td>\n      <td>110.0</td>\n      <td>110.1</td>\n      <td>1100.0</td>\n    </tr>\n    <tr>\n      <th>4</th>\n      <td>Feed</td>\n      <td>20.0</td>\n      <td>140.0</td>\n      <td>1200.0</td>\n    </tr>\n    <tr>\n      <th>5</th>\n      <td>Wash water</td>\n      <td>15.0</td>\n      <td>80.0</td>\n      <td>600.0</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 3
+   }
+  ]
+ },
+ {
+  "id": "cell-08",
+  "source": "def with_lp_steam(**changes):\n    case = problem.to_problem_json()\n    for utility in case[\"utilities\"]:\n        if utility[\"name\"] == \"LP steam\":\n            utility.update(changes)\n    return PinchProblem(case, project_name=\"My plant\")\n\n\ndef purchases(case):\n    target = case.target.total_site_heat_integration()\n    bought = {utility.name: utility.heat_flow for utility in target.hot_utilities}\n    water = {utility.name: utility.heat_flow for utility in target.cold_utilities}\n    return {\n        \"HP steam (kW)\": round(bought[\"HP steam\"].value),\n        \"LP steam (kW)\": round(bought[\"LP steam\"].value),\n        \"cooling water (kW)\": round(water[\"Cooling water\"].value),\n        \"bill ($/h)\": round(target.utility_cost, 1),\n    }\n\n\nsteam_main_table = pd.DataFrame(\n    {\n        \"buys only\": purchases(with_lp_steam(type=\"Hot\")),\n        \"buys and takes\": purchases(with_lp_steam()),\n        \"buys at most 100 kW\": purchases(\n            with_lp_steam(maximum_heat_flow={\"value\": 100.0, \"unit\": \"kW\"})\n        ),\n    }\n).T\nsteam_main_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                     HP steam (kW)  LP steam (kW)  cooling water (kW)  \\\nbuys only                      0.0         1100.0              1000.0   \nbuys and takes                 0.0          400.0               300.0   \nbuys at most 100 kW          300.0          100.0               300.0   \n\n                     bill ($/h)  \nbuys only                  37.0  \nbuys and takes             13.2  \nbuys at most 100 kW        17.7  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>HP steam (kW)</th>\n      <th>LP steam (kW)</th>\n      <th>cooling water (kW)</th>\n      <th>bill ($/h)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>buys only</th>\n      <td>0.0</td>\n      <td>1100.0</td>\n      <td>1000.0</td>\n      <td>37.0</td>\n    </tr>\n    <tr>\n      <th>buys and takes</th>\n      <td>0.0</td>\n      <td>400.0</td>\n      <td>300.0</td>\n      <td>13.2</td>\n    </tr>\n    <tr>\n      <th>buys at most 100 kW</th>\n      <td>300.0</td>\n      <td>100.0</td>\n      <td>300.0</td>\n      <td>17.7</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 4
+   }
+  ]
+ },
+ {
+  "id": "cell-10",
+  "source": "def area_cost(unit_cost, coefficient, exponent):\n    case = problem.copy()\n    case.update_options(\n        {\n            \"COSTING_HX_UNIT_COST\": unit_cost,\n            \"COSTING_HX_AREA_COEFF\": coefficient,\n            \"COSTING_HX_AREA_EXP\": exponent,\n        }\n    )\n    target = case.target.heat_exchanger_area_and_cost(zone=\"Reaction\")\n    return {\n        \"heat recovery (kW)\": round(target.heat_recovery_target),\n        \"area (m2)\": round(target.area),\n        \"capital ($)\": round(target.capital_cost),\n        \"total annual cost ($/y)\": round(target.total_cost),\n    }\n\n\narea_cost_table = pd.DataFrame(\n    {\n        \"default\": area_cost(0.0, 10_000.0, 0.6),\n        \"carbon steel\": area_cost(30_000.0, 4_000.0, 0.8),\n        \"alloy\": area_cost(30_000.0, 12_000.0, 0.8),\n    }\n).T\narea_cost_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "              heat recovery (kW)  area (m2)  capital ($)  \\\ndefault                     1200         51       163282   \ncarbon steel                1200         51       204887   \nalloy                       1200         51       434661   \n\n              total annual cost ($/y)  \ndefault                         38653  \ncarbon steel                    42580  \nalloy                           64269  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat recovery (kW)</th>\n      <th>area (m2)</th>\n      <th>capital ($)</th>\n      <th>total annual cost ($/y)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>default</th>\n      <td>1200</td>\n      <td>51</td>\n      <td>163282</td>\n      <td>38653</td>\n    </tr>\n    <tr>\n      <th>carbon steel</th>\n      <td>1200</td>\n      <td>51</td>\n      <td>204887</td>\n      <td>42580</td>\n    </tr>\n    <tr>\n      <th>alloy</th>\n      <td>1200</td>\n      <td>51</td>\n      <td>434661</td>\n      <td>64269</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 5
+   }
+  ]
+ },
+ {
+  "id": "cell-12",
+  "source": "from IPython.display import display\n\ndisplay(pd.Series(checks, name=\"found by the check\").to_frame())\ndisplay(loaded_streams)\ndisplay(steam_main_table)\ndisplay(area_cost_table)",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                                                   found by the check\ndraft               [streams[5].heat_flow: Value error, Ordinary s...\nduty added          [streams[3].t_supply: Supply and target temper...\noverhead corrected                                                 []",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>found by the check</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>draft</th>\n      <td>[streams[5].heat_flow: Value error, Ordinary s...</td>\n    </tr>\n    <tr>\n      <th>duty added</th>\n      <td>[streams[3].t_supply: Supply and target temper...</td>\n    </tr>\n    <tr>\n      <th>overhead corrected</th>\n      <td>[]</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "            stream  supply (degC)  target (degC)  duty (kW)\n0  Reactor product          220.0           80.0     1400.0\n1           Quench          210.0          200.0      500.0\n2  Column overhead           95.0           94.9      900.0\n3         Reboiler          110.0          110.1     1100.0\n4             Feed           20.0          140.0     1200.0\n5       Wash water           15.0           80.0      600.0",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>stream</th>\n      <th>supply (degC)</th>\n      <th>target (degC)</th>\n      <th>duty (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>Reactor product</td>\n      <td>220.0</td>\n      <td>80.0</td>\n      <td>1400.0</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>Quench</td>\n      <td>210.0</td>\n      <td>200.0</td>\n      <td>500.0</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>Column overhead</td>\n      <td>95.0</td>\n      <td>94.9</td>\n      <td>900.0</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>Reboiler</td>\n      <td>110.0</td>\n      <td>110.1</td>\n      <td>1100.0</td>\n    </tr>\n    <tr>\n      <th>4</th>\n      <td>Feed</td>\n      <td>20.0</td>\n      <td>140.0</td>\n      <td>1200.0</td>\n    </tr>\n    <tr>\n      <th>5</th>\n      <td>Wash water</td>\n      <td>15.0</td>\n      <td>80.0</td>\n      <td>600.0</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                     HP steam (kW)  LP steam (kW)  cooling water (kW)  \\\nbuys only                      0.0         1100.0              1000.0   \nbuys and takes                 0.0          400.0               300.0   \nbuys at most 100 kW          300.0          100.0               300.0   \n\n                     bill ($/h)  \nbuys only                  37.0  \nbuys and takes             13.2  \nbuys at most 100 kW        17.7  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>HP steam (kW)</th>\n      <th>LP steam (kW)</th>\n      <th>cooling water (kW)</th>\n      <th>bill ($/h)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>buys only</th>\n      <td>0.0</td>\n      <td>1100.0</td>\n      <td>1000.0</td>\n      <td>37.0</td>\n    </tr>\n    <tr>\n      <th>buys and takes</th>\n      <td>0.0</td>\n      <td>400.0</td>\n      <td>300.0</td>\n      <td>13.2</td>\n    </tr>\n    <tr>\n      <th>buys at most 100 kW</th>\n      <td>300.0</td>\n      <td>100.0</td>\n      <td>300.0</td>\n      <td>17.7</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "              heat recovery (kW)  area (m2)  capital ($)  \\\ndefault                     1200         51       163282   \ncarbon steel                1200         51       204887   \nalloy                       1200         51       434661   \n\n              total annual cost ($/y)  \ndefault                         38653  \ncarbon steel                    42580  \nalloy                           64269  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat recovery (kW)</th>\n      <th>area (m2)</th>\n      <th>capital ($)</th>\n      <th>total annual cost ($/y)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>default</th>\n      <td>1200</td>\n      <td>51</td>\n      <td>163282</td>\n      <td>38653</td>\n    </tr>\n    <tr>\n      <th>carbon steel</th>\n      <td>1200</td>\n      <td>51</td>\n      <td>204887</td>\n      <td>42580</td>\n    </tr>\n    <tr>\n      <th>alloy</th>\n      <td>1200</td>\n      <td>51</td>\n      <td>434661</td>\n      <td>64269</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   }
+  ]
+ }
+]

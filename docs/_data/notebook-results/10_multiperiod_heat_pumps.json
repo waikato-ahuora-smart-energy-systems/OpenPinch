@@ -1,0 +1,39 @@
+[
+ {
+  "id": "cell-04",
+  "source": "import math\n\nfrom OpenPinch import PinchProblem\nfrom OpenPinch.presentation.reporting.hpr import hpr_summary\n\nEXPECTED_PERIODS = {\"turndown\", \"base\", \"peak\"}\nSHARED_OPTIONS = {\n    \"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED\": True,\n    \"HPR_SIZE_SEARCH_EVALUATIONS\": 0,\n}\n\n\ndef new_shared_problem():\n    crude_input = PinchProblem(\"crude_preheat_train_multiperiod.json\").to_problem_json()\n    for utility in crude_input[\"utilities\"]:\n        if utility[\"type\"] == \"Hot\":\n            utility[\"price\"] = {\"value\": 100.0, \"unit\": \"$/MWh\"}\n    return PinchProblem(crude_input, project_name=\"Crude HPR\")\n\n\ndef new_refrigeration_problem():\n    # Refrigeration needs sub-ambient cooling, which the crude case lacks.\n    return PinchProblem(\n        \"dairy_chilling_multiperiod.json\",\n        project_name=\"Dairy refrigeration\",\n    )\n\n\ndef validate_shared_target(label, target):\n    assert target.hpr_success\n    details = target.hpr_details\n    assert details.design_vector is not None\n    assert details.period_ids is not None\n    assert set(details.period_ids) == EXPECTED_PERIODS\n    assert details.period_weights is not None\n    assert len(details.period_weights) == len(details.period_ids)\n    assert all(math.isfinite(float(value)) for value in details.design_vector)\n    assert math.isfinite(float(details.obj))\n    assert details.period_outputs is not None\n    assert set(details.period_outputs) == EXPECTED_PERIODS\n    period_success = {\n        period_id: bool(output[\"success\"])\n        for period_id, output in details.period_outputs.items()\n    }\n    assert all(period_success.values())\n    assert details.weighted_output is not None\n    weighted_objective = float(details.weighted_output[\"obj\"])\n    assert math.isfinite(weighted_objective)\n    summary = hpr_summary(target, label)\n    summary[\"period_success\"] = period_success\n    summary[\"weighted_objective\"] = weighted_objective\n    return summary",
+  "outputs": []
+ },
+ {
+  "id": "cell-06",
+  "source": "carnot_heat_pump_problem = new_shared_problem()\ncarnot_heat_pump = carnot_heat_pump_problem.target.carnot_heat_pump(\n    period_id=\"base\",\n    load_fraction=1.0,\n    condensers=1,\n    evaporators=1,\n    options=SHARED_OPTIONS,\n)\ncarnot_heat_pump_summary = validate_shared_target(\"Carnot heat pump\", carnot_heat_pump)\n\ncarnot_refrigeration_problem = new_refrigeration_problem()\n# The same screen through the gateway, which runs any registered cycle.\ncarnot_refrigeration = carnot_refrigeration_problem.target.heat_pump_and_refrigeration(\n    \"carnot\",\n    duty=\"refrigeration\",\n    period_id=\"base\",\n    load={\"fraction\": 0.25},\n    levels={\"condensers\": 1, \"evaporators\": 1},\n    options=SHARED_OPTIONS,\n)\ncarnot_refrigeration_summary = validate_shared_target(\n    \"Carnot refrigeration\", carnot_refrigeration\n)",
+  "outputs": []
+ },
+ {
+  "id": "cell-08",
+  "source": "import pandas as pd\n\nmvr_problem = new_shared_problem()\nmvr_heat_pump = mvr_problem.target.mvr_heat_pump(\n    period_id=\"base\",\n    mvr_stages=2,\n    load_fraction=1.0,\n    condensers=1,\n    evaporators=1,\n    options={**SHARED_OPTIONS, \"HPR_REFRIGERANTS\": [\"water\"]},\n)\nmvr_summary = validate_shared_target(\"CoolProp VC+MVR heat pump\", mvr_heat_pump)\nmvr_heat_pump_stages = mvr_heat_pump.hpr_details.effective_topology.active_stages\n\nshared_machines = {\n    \"Carnot heat pump (kW)\": carnot_heat_pump,\n    \"Carnot refrigerator (kW)\": carnot_refrigeration,\n    \"water heat pump with MVR (kW)\": mvr_heat_pump,\n}\nwork_table = pd.DataFrame(\n    {\n        label: {\n            period_id: round(float(output[\"w_net\"]), 1)\n            for period_id, output in machine.hpr_details.period_outputs.items()\n        }\n        for label, machine in shared_machines.items()\n    }\n).T\nperiod_table = [\n    {\n        \"period\": period_id,\n        \"share of the year\": weight,\n        \"work (kW)\": round(float(output[\"w_net\"]), 1),\n        \"heating COP\": round(float(output[\"cop_h\"]), 2),\n        \"heat still from steam (kW)\": round(float(output[\"Q_ext\"]), 1),\n    }\n    for (period_id, output), weight in zip(\n        mvr_heat_pump.hpr_details.period_outputs.items(),\n        mvr_heat_pump.hpr_details.period_weights,\n        strict=True,\n    )\n]",
+  "outputs": []
+ },
+ {
+  "id": "cell-10",
+  "source": "from IPython.display import display\n\ndisplay(work_table)\ndisplay(pd.DataFrame(period_table))",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                               turndown   base   peak\nCarnot heat pump (kW)               0.0  263.4  539.7\nCarnot refrigerator (kW)          138.6  209.0  279.3\nwater heat pump with MVR (kW)       0.0  229.3  213.6",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>turndown</th>\n      <th>base</th>\n      <th>peak</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>Carnot heat pump (kW)</th>\n      <td>0.0</td>\n      <td>263.4</td>\n      <td>539.7</td>\n    </tr>\n    <tr>\n      <th>Carnot refrigerator (kW)</th>\n      <td>138.6</td>\n      <td>209.0</td>\n      <td>279.3</td>\n    </tr>\n    <tr>\n      <th>water heat pump with MVR (kW)</th>\n      <td>0.0</td>\n      <td>229.3</td>\n      <td>213.6</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "     period  share of the year  work (kW)  heating COP  \\\n0  turndown                0.2        0.0         1.00   \n1      base                0.6      229.3         3.27   \n2      peak                0.2      213.6         4.45   \n\n   heat still from steam (kW)  \n0                       184.4  \n1                         0.0  \n2                       386.3  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>period</th>\n      <th>share of the year</th>\n      <th>work (kW)</th>\n      <th>heating COP</th>\n      <th>heat still from steam (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>turndown</td>\n      <td>0.2</td>\n      <td>0.0</td>\n      <td>1.00</td>\n      <td>184.4</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>base</td>\n      <td>0.6</td>\n      <td>229.3</td>\n      <td>3.27</td>\n      <td>0.0</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>peak</td>\n      <td>0.2</td>\n      <td>213.6</td>\n      <td>4.45</td>\n      <td>386.3</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   }
+  ]
+ }
+]

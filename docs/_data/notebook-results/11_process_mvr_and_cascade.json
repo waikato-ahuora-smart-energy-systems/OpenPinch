@@ -1,0 +1,57 @@
+[
+ {
+  "id": "cell-04",
+  "source": "from OpenPinch import PinchProblem\n\nproblem = PinchProblem(\"process_mvr.json\", project_name=\"Site\")\nwithout_mvr = problem.copy().target.direct_heat_integration(zone=\"Evaporation Train\")\nmvr = problem.components.add_process_mvr(\n    \"Evaporator vapour\",\n    liquid_injection=False,\n    compressor_efficiency=0.72,\n    motor_efficiency=0.96,\n)\ntarget = problem.target.direct_heat_integration(zone=\"Evaporation Train\")",
+  "outputs": []
+ },
+ {
+  "id": "cell-06",
+  "source": "import pandas as pd\n\ncomponent_inventory = problem.components.inventory\nprocess_components = problem.process_components\ncomponent_type = mvr.component_type\noriginal_streams = mvr.original_streams\nreplacement_streams = mvr.replacement_streams\nstage_results = mvr.stage_results_by_period\nassert stage_results\nassert all(stages for stages in stage_results.values())\naffected_zones = mvr.affected_zone_paths\ncompressor_work = mvr.work_for_zone(problem.master_zone)\nmvr_table = pd.DataFrame(\n    {\n        label: {\n            \"heating (kW)\": round(case.hot_utility_target, 1),\n            \"cooling (kW)\": round(case.cold_utility_target, 1),\n            \"recovery (kW)\": round(case.heat_recovery_target, 1),\n            \"compressor (kW)\": round(float(work), 1),\n        }\n        for label, case, work in (\n            (\"as it is\", without_mvr, 0.0),\n            (\"vapour recompressed\", target, compressor_work),\n        )\n    }\n).T\nserial = problem.target.all_periods.direct_heat_integration(workers=1)\nparallel = problem.target.all_periods.direct_heat_integration(workers=2)\nserial_parallel_match = [o.model_dump(mode=\"json\") for o in serial.values()] == [\n    o.model_dump(mode=\"json\") for o in parallel.values()\n]\nassert serial_parallel_match\nmvr.deactivate()\nmvr.activate()\nassert mvr.active\nmvr_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                     heating (kW)  cooling (kW)  recovery (kW)  \\\nas it is                     20.0           0.0          100.0   \nvapour recompressed           0.0          30.2          120.0   \n\n                     compressor (kW)  \nas it is                         0.0  \nvapour recompressed             52.2  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heating (kW)</th>\n      <th>cooling (kW)</th>\n      <th>recovery (kW)</th>\n      <th>compressor (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>as it is</th>\n      <td>20.0</td>\n      <td>0.0</td>\n      <td>100.0</td>\n      <td>0.0</td>\n    </tr>\n    <tr>\n      <th>vapour recompressed</th>\n      <td>0.0</td>\n      <td>30.2</td>\n      <td>120.0</td>\n      <td>52.2</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 3
+   }
+  ]
+ },
+ {
+  "id": "cell-08",
+  "source": "crude_input = PinchProblem(\"crude_preheat_train.json\").to_problem_json()\nfor utility in crude_input[\"utilities\"]:\n    if utility[\"type\"] == \"Hot\":\n        utility[\"price\"] = {\"value\": 100.0, \"unit\": \"$/MWh\"}\n\nsingle = PinchProblem(crude_input).target.vapour_compression_heat_pump(\n    refrigerants=[\"water\"],\n    load_fraction=1.0,\n    condensers=1,\n    evaporators=1,\n)\ncascade = PinchProblem(crude_input).target.mvr_heat_pump(\n    mvr_stages=2,\n    load_fraction=1.0,\n    condensers=1,\n    evaporators=1,\n    options={\"HPR_REFRIGERANTS\": [\"water\"]},\n)\nassert cascade.hpr_success\nassert cascade.hpr_details.target_simulation_record.loops\ncascade_stages = cascade.hpr_details.effective_topology.active_stages\nthree_levels = PinchProblem(crude_input).target.vapour_compression_heat_pump(\n    refrigerants=[\"water\"],\n    load_fraction=1.0,\n    condensers=3,\n    evaporators=1,\n)\ndesign_comparison = PinchProblem.compare(\n    {\n        \"one compressor\": single,\n        \"two MVR stages\": cascade,\n        \"three condensing levels\": three_levels,\n    }\n)",
+  "outputs": []
+ },
+ {
+  "id": "cell-10",
+  "source": "from IPython.display import display\n\nstage_table = pd.DataFrame(\n    [\n        {\"stage\": stage.role, \"heat to the process (kW)\": round(stage.process_heat, 1)}\n        for stage in cascade_stages\n    ]\n)\nmachine_table = pd.DataFrame(\n    {\n        \"work (kW)\": {\n            \"one compressor\": round(single.hpr_work, 1),\n            \"two MVR stages\": round(cascade.hpr_work, 1),\n            \"three condensing levels\": round(three_levels.hpr_work, 1),\n        },\n        \"cost ($/y)\": design_comparison[\"objective\"].round(),\n        \"stages\": design_comparison[\"effective_topology\"],\n    }\n)\ndisplay(mvr_table)\ndisplay(stage_table)\ndisplay(machine_table)",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                     heating (kW)  cooling (kW)  recovery (kW)  \\\nas it is                     20.0           0.0          100.0   \nvapour recompressed           0.0          30.2          120.0   \n\n                     compressor (kW)  \nas it is                         0.0  \nvapour recompressed             52.2  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heating (kW)</th>\n      <th>cooling (kW)</th>\n      <th>recovery (kW)</th>\n      <th>compressor (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>as it is</th>\n      <td>20.0</td>\n      <td>0.0</td>\n      <td>100.0</td>\n      <td>0.0</td>\n    </tr>\n    <tr>\n      <th>vapour recompressed</th>\n      <td>0.0</td>\n      <td>30.2</td>\n      <td>120.0</td>\n      <td>52.2</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                stage  heat to the process (kW)\n0  vapour_compression                     520.8\n1                 mvr                     114.4\n2                 mvr                     114.8",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>stage</th>\n      <th>heat to the process (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>vapour_compression</td>\n      <td>520.8</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>mvr</td>\n      <td>114.4</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>mvr</td>\n      <td>114.8</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                         work (kW)  cost ($/y)  \\\none compressor               241.2    296009.0   \ntwo MVR stages               229.3    293125.0   \nthree condensing levels      201.8    286335.0   \n\n                                                                    stages  \none compressor           Cascade vapour compression cycles 1x1 requeste...  \ntwo MVR stages           Vapour compression with MVR cascade 1x1 reques...  \nthree condensing levels  Cascade vapour compression cycles 3x1 requeste...  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>work (kW)</th>\n      <th>cost ($/y)</th>\n      <th>stages</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>one compressor</th>\n      <td>241.2</td>\n      <td>296009.0</td>\n      <td>Cascade vapour compression cycles 1x1 requeste...</td>\n    </tr>\n    <tr>\n      <th>two MVR stages</th>\n      <td>229.3</td>\n      <td>293125.0</td>\n      <td>Vapour compression with MVR cascade 1x1 reques...</td>\n    </tr>\n    <tr>\n      <th>three condensing levels</th>\n      <td>201.8</td>\n      <td>286335.0</td>\n      <td>Cascade vapour compression cycles 3x1 requeste...</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   }
+  ]
+ }
+]

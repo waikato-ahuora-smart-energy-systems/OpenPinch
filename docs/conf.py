@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import json
 import os
-import shutil
 import sys
 from datetime import datetime
+from pathlib import Path
 
 try:  # Python 3.11+
     import tomllib
 except ModuleNotFoundError:  # pragma: no cover - safety net for older interpreters
     import tomli as tomllib  # type: ignore
 
-# -- Path setup --------------------------------------------------------------
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
+# The build runs from docs/, and reads the package and scripts of this checkout.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.save_notebook_results import PACKAGED, SAVED, notebook_page
+
+PROJECT_ROOT = str(Path(__file__).resolve().parents[1])
 
 # -- Project information -----------------------------------------------------
 project = "OpenPinch"
@@ -46,19 +49,23 @@ extensions = [
     "myst_nb",
 ]
 
-# The packaged tutorials are pages of the notebook series, static and without
-# outputs: the build never runs them (wave 11, decision 2). They are copied
-# from the package into examples/notebooks/ (git-ignored) on every build.
+# The packaged tutorials are pages of the notebook series, with the results of
+# a checked run: the build never runs them (user, 2026-12-25). Each is copied
+# from the package into examples/notebooks/ (git-ignored) on every build, with
+# the outputs scripts/save_notebook_results.py saved for its code.
 nb_execution_mode = "off"
-_NOTEBOOK_SOURCE = os.path.join(PROJECT_ROOT, "OpenPinch", "tutorials", "notebooks")
 _NOTEBOOK_PAGES = os.path.join(os.path.dirname(__file__), "examples", "notebooks")
 os.makedirs(_NOTEBOOK_PAGES, exist_ok=True)
-for _name in sorted(os.listdir(_NOTEBOOK_SOURCE)):
-    if _name.endswith(".ipynb"):
-        shutil.copyfile(
-            os.path.join(_NOTEBOOK_SOURCE, _name),
-            os.path.join(_NOTEBOOK_PAGES, _name),
-        )
+for _notebook in sorted(PACKAGED.glob("*.ipynb")):
+    _saved = (SAVED / _notebook.name).with_suffix(".json")
+    _page = notebook_page(
+        json.loads(_notebook.read_text(encoding="utf-8")),
+        json.loads(_saved.read_text(encoding="utf-8")),
+    )
+    with open(
+        os.path.join(_NOTEBOOK_PAGES, _notebook.name), "w", encoding="utf-8"
+    ) as _file:
+        json.dump(_page, _file, indent=1)
 
 exclude_patterns = [
     "_build",
@@ -117,3 +124,4 @@ else:
     html_theme = "sphinx_rtd_theme"
 
 html_static_path = ["_static"]
+html_css_files = ["notebook-results.css"]

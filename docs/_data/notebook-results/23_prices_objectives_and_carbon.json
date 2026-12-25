@@ -1,0 +1,137 @@
+[
+ {
+  "id": "cell-04",
+  "source": "import pandas as pd\n\nfrom OpenPinch import PinchProblem\n\nproblem = PinchProblem(\"basic_pinch.json\", project_name=\"Price Study\")\n\n\ndef bill_without(case):\n    target = case.copy().target.direct_heat_integration()\n    bills = PinchProblem.compare({\"no heat pump\": target})[\"utility_cost\"]\n    return bills[\"no heat pump\"].value\n\n\ndef heat_pump(case, levels=1, load_fraction=1.0, **options):\n    return case.copy().target.vapour_compression_heat_pump(\n        refrigerants=[\"water\"],\n        condensers=levels,\n        evaporators=1,\n        load_fraction=load_fraction,\n        options=options,\n    )\n\n\ndef machine_row(target, bill):\n    capital = target.hpr_capital_cost.value\n    running = target.hpr_operating_cost.value\n    return {\n        \"heat delivered (kW)\": round(750 - target.hot_utility_target),\n        \"power (kW)\": round(target.hpr_work, 1),\n        \"capital ($)\": round(capital),\n        \"bill ($/y)\": round(running),\n        \"bill + capital ($/y)\": round(target.hpr_total_annualized_cost.value),\n        \"payback (y)\": round(capital / (bill - running), 1),\n    }\n\n\nno_heat_pump_bill = bill_without(problem)\nobjectives = (\"least_work\", \"operating_cost\", \"total_annualised_cost\")\nby_objective = {\n    objective: heat_pump(problem, levels=2, HPR_OBJECTIVE=objective)\n    for objective in objectives\n}\nobjective_table = pd.DataFrame(\n    {\n        objective: machine_row(target, no_heat_pump_bill)\n        for objective, target in by_objective.items()\n    }\n).T\nobjective_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                       heat delivered (kW)  power (kW)  capital ($)  \\\nleast_work                           750.0       207.3     767446.0   \noperating_cost                       499.0       105.5     552748.0   \ntotal_annualised_cost                300.0        45.3     312779.0   \n\n                       bill ($/y)  bill + capital ($/y)  payback (y)  \nleast_work               209183.0              281625.0         12.7  \noperating_cost           199972.0              252148.0          7.9  \ntotal_annualised_cost    211324.0              240848.0          5.4  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat delivered (kW)</th>\n      <th>power (kW)</th>\n      <th>capital ($)</th>\n      <th>bill ($/y)</th>\n      <th>bill + capital ($/y)</th>\n      <th>payback (y)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>least_work</th>\n      <td>750.0</td>\n      <td>207.3</td>\n      <td>767446.0</td>\n      <td>209183.0</td>\n      <td>281625.0</td>\n      <td>12.7</td>\n    </tr>\n    <tr>\n      <th>operating_cost</th>\n      <td>499.0</td>\n      <td>105.5</td>\n      <td>552748.0</td>\n      <td>199972.0</td>\n      <td>252148.0</td>\n      <td>7.9</td>\n    </tr>\n    <tr>\n      <th>total_annualised_cost</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312779.0</td>\n      <td>211324.0</td>\n      <td>240848.0</td>\n      <td>5.4</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 2
+   }
+  ]
+ },
+ {
+  "id": "cell-06",
+  "source": "within_budget = heat_pump(problem, HPR_CAPITAL_BUDGET=200_000.0)\nshortest_payback = heat_pump(problem, load_fraction=0.4, HPR_OBJECTIVE=\"payback\")\nbudget_table = pd.DataFrame(\n    {\n        \"no budget\": machine_row(\n            by_objective[\"total_annualised_cost\"], no_heat_pump_bill\n        ),\n        \"$200,000 budget\": machine_row(within_budget, no_heat_pump_bill),\n        \"payback, 40 % of the load\": machine_row(shortest_payback, no_heat_pump_bill),\n    }\n).T\nbudget_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                           heat delivered (kW)  power (kW)  capital ($)  \\\nno budget                                300.0        45.3     312779.0   \n$200,000 budget                          150.0        12.6     200000.0   \npayback, 40 % of the load                300.0        45.3     312800.0   \n\n                           bill ($/y)  bill + capital ($/y)  payback (y)  \nno budget                    211324.0              240848.0          5.4  \n$200,000 budget              231237.0              250116.0          5.2  \npayback, 40 % of the load    211324.0              240851.0          5.4  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat delivered (kW)</th>\n      <th>power (kW)</th>\n      <th>capital ($)</th>\n      <th>bill ($/y)</th>\n      <th>bill + capital ($/y)</th>\n      <th>payback (y)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>no budget</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312779.0</td>\n      <td>211324.0</td>\n      <td>240848.0</td>\n      <td>5.4</td>\n    </tr>\n    <tr>\n      <th>$200,000 budget</th>\n      <td>150.0</td>\n      <td>12.6</td>\n      <td>200000.0</td>\n      <td>231237.0</td>\n      <td>250116.0</td>\n      <td>5.2</td>\n    </tr>\n    <tr>\n      <th>payback, 40 % of the load</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312800.0</td>\n      <td>211324.0</td>\n      <td>240851.0</td>\n      <td>5.4</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 3
+   }
+  ]
+ },
+ {
+  "id": "cell-08",
+  "source": "by_power_price = {\n    60: heat_pump(problem, COSTING_HPR_ELE_PRICE=60.0),\n    100: by_objective[\"total_annualised_cost\"],\n    200: heat_pump(problem, COSTING_HPR_ELE_PRICE=200.0),\n}\npower_price_table = pd.DataFrame(\n    {\n        price: machine_row(target, no_heat_pump_bill)\n        for price, target in by_power_price.items()\n    }\n).T\npower_price_table.index.name = \"electricity ($/MWh)\"\npower_price_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                     heat delivered (kW)  power (kW)  capital ($)  bill ($/y)  \\\nelectricity ($/MWh)                                                             \n60                                 600.0       171.3     498545.0    169458.0   \n100                                300.0        45.3     312779.0    211324.0   \n200                                135.0        10.3     186731.0    242783.0   \n\n                     bill + capital ($/y)  payback (y)  \nelectricity ($/MWh)                                     \n60                               216517.0          5.0  \n100                              240848.0          5.4  \n200                              260409.0          6.9  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat delivered (kW)</th>\n      <th>power (kW)</th>\n      <th>capital ($)</th>\n      <th>bill ($/y)</th>\n      <th>bill + capital ($/y)</th>\n      <th>payback (y)</th>\n    </tr>\n    <tr>\n      <th>electricity ($/MWh)</th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>60</th>\n      <td>600.0</td>\n      <td>171.3</td>\n      <td>498545.0</td>\n      <td>169458.0</td>\n      <td>216517.0</td>\n      <td>5.0</td>\n    </tr>\n    <tr>\n      <th>100</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312779.0</td>\n      <td>211324.0</td>\n      <td>240848.0</td>\n      <td>5.4</td>\n    </tr>\n    <tr>\n      <th>200</th>\n      <td>135.0</td>\n      <td>10.3</td>\n      <td>186731.0</td>\n      <td>242783.0</td>\n      <td>260409.0</td>\n      <td>6.9</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 4
+   }
+  ]
+ },
+ {
+  "id": "cell-10",
+  "source": "carbon_input = problem.to_problem_json()\nfor utility in carbon_input[\"utilities\"]:\n    if utility[\"type\"] == \"Hot\":\n        utility[\"emission_factor\"] = {\"value\": 0.22, \"unit\": \"kg/kWh\"}\n\ncarbon_rows = {}\nfor carbon_price in (0.0, 50.0, 100.0):\n    case = PinchProblem(carbon_input, project_name=\"Carbon Study\")\n    case.update_options(\n        {\n            \"COSTING_ELE_EMISSION_FACTOR\": 0.1,\n            \"COSTING_CARBON_PRICE\": carbon_price,\n        }\n    )\n    without = case.copy().target.direct_heat_integration()\n    target = heat_pump(case)\n    carbon_rows[carbon_price] = {\n        **machine_row(target, bill_without(case)),\n        \"CO2 without (t/y)\": round(without.utility_emissions.value),\n        \"CO2 with (t/y)\": round(target.hpr_emissions.value),\n    }\ncarbon_table = pd.DataFrame(carbon_rows).T\ncarbon_table.index.name = \"carbon price ($/t)\"\ncarbon_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                    heat delivered (kW)  power (kW)  capital ($)  bill ($/y)  \\\ncarbon price ($/t)                                                             \n0.0                               300.0        45.3     312801.0    211324.0   \n50.0                              300.0        45.3     312801.0    254289.0   \n100.0                             613.0       177.2     506918.0    266922.0   \n\n                    bill + capital ($/y)  payback (y)  CO2 without (t/y)  \\\ncarbon price ($/t)                                                         \n0.0                             240850.0          5.4             1369.0   \n50.0                            283816.0          3.7             1369.0   \n100.0                           314772.0          3.6             1369.0   \n\n                    CO2 with (t/y)  \ncarbon price ($/t)                  \n0.0                          859.0  \n50.0                         859.0  \n100.0                        397.0  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat delivered (kW)</th>\n      <th>power (kW)</th>\n      <th>capital ($)</th>\n      <th>bill ($/y)</th>\n      <th>bill + capital ($/y)</th>\n      <th>payback (y)</th>\n      <th>CO2 without (t/y)</th>\n      <th>CO2 with (t/y)</th>\n    </tr>\n    <tr>\n      <th>carbon price ($/t)</th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0.0</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312801.0</td>\n      <td>211324.0</td>\n      <td>240850.0</td>\n      <td>5.4</td>\n      <td>1369.0</td>\n      <td>859.0</td>\n    </tr>\n    <tr>\n      <th>50.0</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312801.0</td>\n      <td>254289.0</td>\n      <td>283816.0</td>\n      <td>3.7</td>\n      <td>1369.0</td>\n      <td>859.0</td>\n    </tr>\n    <tr>\n      <th>100.0</th>\n      <td>613.0</td>\n      <td>177.2</td>\n      <td>506918.0</td>\n      <td>266922.0</td>\n      <td>314772.0</td>\n      <td>3.6</td>\n      <td>1369.0</td>\n      <td>397.0</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 5
+   }
+  ]
+ },
+ {
+  "id": "cell-12",
+  "source": "mill = PinchProblem(\"pulp_mill.json\", project_name=\"Power Study\")\npower_rows = {}\nfor power_price in (30.0, 40.0, 60.0, 100.0):\n    case = mill.copy()\n    case.update_options({\"POWER_ELE_PRICE\": power_price})\n    turbine = case.target.cogeneration()\n    orc = mill.copy().target.carnot_orc(\n        stages=1,\n        condensing_temperature=30.0,\n        options={\n            \"COSTING_ORC_ELE_PRICE\": power_price,\n            \"COSTING_ORC_COOLING_PRICE\": 2.0,\n        },\n    )\n    power_rows[power_price] = {\n        \"turbine power (kW)\": round(turbine.work_target),\n        \"turbine ($/y)\": round(turbine.power_value_change.value),\n        \"ORC power (kW)\": round(orc.orc_net_power),\n        \"ORC ($/y)\": round(-orc.orc_total_annualized_cost_change),\n    }\npower_value_table = pd.DataFrame(power_rows).T\npower_value_table.index.name = \"power is worth ($/MWh)\"\n\norc_energy = orc.orc_net_power * 8300.0 / 1000.0\nbreak_even = {\n    \"turbine ($/MWh)\": round(30.0 / 0.85, 1),\n    \"ORC ($/MWh)\": round(\n        (orc.orc_annualized_capital_cost + orc.orc_cooling_cost_change) / orc_energy, 1\n    ),\n}\npower_value_table",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "                        turbine power (kW)  turbine ($/y)  ORC power (kW)  \\\npower is worth ($/MWh)                                                      \n30.0                                 13984        -614464            2530   \n40.0                                 13984         546190            2529   \n60.0                                 13984        2867500            2530   \n100.0                                13984        7510119            2523   \n\n                        ORC ($/y)  \npower is worth ($/MWh)             \n30.0                       105797  \n40.0                       315520  \n60.0                       735781  \n100.0                     1571012  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>turbine power (kW)</th>\n      <th>turbine ($/y)</th>\n      <th>ORC power (kW)</th>\n      <th>ORC ($/y)</th>\n    </tr>\n    <tr>\n      <th>power is worth ($/MWh)</th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>30.0</th>\n      <td>13984</td>\n      <td>-614464</td>\n      <td>2530</td>\n      <td>105797</td>\n    </tr>\n    <tr>\n      <th>40.0</th>\n      <td>13984</td>\n      <td>546190</td>\n      <td>2529</td>\n      <td>315520</td>\n    </tr>\n    <tr>\n      <th>60.0</th>\n      <td>13984</td>\n      <td>2867500</td>\n      <td>2530</td>\n      <td>735781</td>\n    </tr>\n    <tr>\n      <th>100.0</th>\n      <td>13984</td>\n      <td>7510119</td>\n      <td>2523</td>\n      <td>1571012</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 6
+   }
+  ]
+ },
+ {
+  "id": "cell-14",
+  "source": "from IPython.display import display\n\ndisplay({\"bill with no heat pump ($/y)\": round(no_heat_pump_bill)})\ndisplay(objective_table)\ndisplay(budget_table)\ndisplay(power_price_table)\ndisplay(carbon_table)\ndisplay(power_value_table)\ndisplay(break_even)",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "{'bill with no heat pump ($/y)': 269750}"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                       heat delivered (kW)  power (kW)  capital ($)  \\\nleast_work                           750.0       207.3     767446.0   \noperating_cost                       499.0       105.5     552748.0   \ntotal_annualised_cost                300.0        45.3     312779.0   \n\n                       bill ($/y)  bill + capital ($/y)  payback (y)  \nleast_work               209183.0              281625.0         12.7  \noperating_cost           199972.0              252148.0          7.9  \ntotal_annualised_cost    211324.0              240848.0          5.4  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat delivered (kW)</th>\n      <th>power (kW)</th>\n      <th>capital ($)</th>\n      <th>bill ($/y)</th>\n      <th>bill + capital ($/y)</th>\n      <th>payback (y)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>least_work</th>\n      <td>750.0</td>\n      <td>207.3</td>\n      <td>767446.0</td>\n      <td>209183.0</td>\n      <td>281625.0</td>\n      <td>12.7</td>\n    </tr>\n    <tr>\n      <th>operating_cost</th>\n      <td>499.0</td>\n      <td>105.5</td>\n      <td>552748.0</td>\n      <td>199972.0</td>\n      <td>252148.0</td>\n      <td>7.9</td>\n    </tr>\n    <tr>\n      <th>total_annualised_cost</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312779.0</td>\n      <td>211324.0</td>\n      <td>240848.0</td>\n      <td>5.4</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                           heat delivered (kW)  power (kW)  capital ($)  \\\nno budget                                300.0        45.3     312779.0   \n$200,000 budget                          150.0        12.6     200000.0   \npayback, 40 % of the load                300.0        45.3     312800.0   \n\n                           bill ($/y)  bill + capital ($/y)  payback (y)  \nno budget                    211324.0              240848.0          5.4  \n$200,000 budget              231237.0              250116.0          5.2  \npayback, 40 % of the load    211324.0              240851.0          5.4  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat delivered (kW)</th>\n      <th>power (kW)</th>\n      <th>capital ($)</th>\n      <th>bill ($/y)</th>\n      <th>bill + capital ($/y)</th>\n      <th>payback (y)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>no budget</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312779.0</td>\n      <td>211324.0</td>\n      <td>240848.0</td>\n      <td>5.4</td>\n    </tr>\n    <tr>\n      <th>$200,000 budget</th>\n      <td>150.0</td>\n      <td>12.6</td>\n      <td>200000.0</td>\n      <td>231237.0</td>\n      <td>250116.0</td>\n      <td>5.2</td>\n    </tr>\n    <tr>\n      <th>payback, 40 % of the load</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312800.0</td>\n      <td>211324.0</td>\n      <td>240851.0</td>\n      <td>5.4</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                     heat delivered (kW)  power (kW)  capital ($)  bill ($/y)  \\\nelectricity ($/MWh)                                                             \n60                                 600.0       171.3     498545.0    169458.0   \n100                                300.0        45.3     312779.0    211324.0   \n200                                135.0        10.3     186731.0    242783.0   \n\n                     bill + capital ($/y)  payback (y)  \nelectricity ($/MWh)                                     \n60                               216517.0          5.0  \n100                              240848.0          5.4  \n200                              260409.0          6.9  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat delivered (kW)</th>\n      <th>power (kW)</th>\n      <th>capital ($)</th>\n      <th>bill ($/y)</th>\n      <th>bill + capital ($/y)</th>\n      <th>payback (y)</th>\n    </tr>\n    <tr>\n      <th>electricity ($/MWh)</th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>60</th>\n      <td>600.0</td>\n      <td>171.3</td>\n      <td>498545.0</td>\n      <td>169458.0</td>\n      <td>216517.0</td>\n      <td>5.0</td>\n    </tr>\n    <tr>\n      <th>100</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312779.0</td>\n      <td>211324.0</td>\n      <td>240848.0</td>\n      <td>5.4</td>\n    </tr>\n    <tr>\n      <th>200</th>\n      <td>135.0</td>\n      <td>10.3</td>\n      <td>186731.0</td>\n      <td>242783.0</td>\n      <td>260409.0</td>\n      <td>6.9</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                    heat delivered (kW)  power (kW)  capital ($)  bill ($/y)  \\\ncarbon price ($/t)                                                             \n0.0                               300.0        45.3     312801.0    211324.0   \n50.0                              300.0        45.3     312801.0    254289.0   \n100.0                             613.0       177.2     506918.0    266922.0   \n\n                    bill + capital ($/y)  payback (y)  CO2 without (t/y)  \\\ncarbon price ($/t)                                                         \n0.0                             240850.0          5.4             1369.0   \n50.0                            283816.0          3.7             1369.0   \n100.0                           314772.0          3.6             1369.0   \n\n                    CO2 with (t/y)  \ncarbon price ($/t)                  \n0.0                          859.0  \n50.0                         859.0  \n100.0                        397.0  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>heat delivered (kW)</th>\n      <th>power (kW)</th>\n      <th>capital ($)</th>\n      <th>bill ($/y)</th>\n      <th>bill + capital ($/y)</th>\n      <th>payback (y)</th>\n      <th>CO2 without (t/y)</th>\n      <th>CO2 with (t/y)</th>\n    </tr>\n    <tr>\n      <th>carbon price ($/t)</th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0.0</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312801.0</td>\n      <td>211324.0</td>\n      <td>240850.0</td>\n      <td>5.4</td>\n      <td>1369.0</td>\n      <td>859.0</td>\n    </tr>\n    <tr>\n      <th>50.0</th>\n      <td>300.0</td>\n      <td>45.3</td>\n      <td>312801.0</td>\n      <td>254289.0</td>\n      <td>283816.0</td>\n      <td>3.7</td>\n      <td>1369.0</td>\n      <td>859.0</td>\n    </tr>\n    <tr>\n      <th>100.0</th>\n      <td>613.0</td>\n      <td>177.2</td>\n      <td>506918.0</td>\n      <td>266922.0</td>\n      <td>314772.0</td>\n      <td>3.6</td>\n      <td>1369.0</td>\n      <td>397.0</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "                        turbine power (kW)  turbine ($/y)  ORC power (kW)  \\\npower is worth ($/MWh)                                                      \n30.0                                 13984        -614464            2530   \n40.0                                 13984         546190            2529   \n60.0                                 13984        2867500            2530   \n100.0                                13984        7510119            2523   \n\n                        ORC ($/y)  \npower is worth ($/MWh)             \n30.0                       105797  \n40.0                       315520  \n60.0                       735781  \n100.0                     1571012  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>turbine power (kW)</th>\n      <th>turbine ($/y)</th>\n      <th>ORC power (kW)</th>\n      <th>ORC ($/y)</th>\n    </tr>\n    <tr>\n      <th>power is worth ($/MWh)</th>\n      <th></th>\n      <th></th>\n      <th></th>\n      <th></th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>30.0</th>\n      <td>13984</td>\n      <td>-614464</td>\n      <td>2530</td>\n      <td>105797</td>\n    </tr>\n    <tr>\n      <th>40.0</th>\n      <td>13984</td>\n      <td>546190</td>\n      <td>2529</td>\n      <td>315520</td>\n    </tr>\n    <tr>\n      <th>60.0</th>\n      <td>13984</td>\n      <td>2867500</td>\n      <td>2530</td>\n      <td>735781</td>\n    </tr>\n    <tr>\n      <th>100.0</th>\n      <td>13984</td>\n      <td>7510119</td>\n      <td>2523</td>\n      <td>1571012</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "{'turbine ($/MWh)': 35.3, 'ORC ($/MWh)': 25.0}"
+    }
+   }
+  ]
+ }
+]

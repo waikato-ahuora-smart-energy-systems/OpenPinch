@@ -1,0 +1,150 @@
+[
+ {
+  "id": "cell-04",
+  "source": "from OpenPinch import PinchProblem\nfrom OpenPinch.contracts.hpr import HprSearchLimits\n\n# basic_pinch with steam at 200 $/MWh: dear enough for a heat pump to pay.\ninputs = PinchProblem(\"basic_pinch.json\").to_problem_json()\nfor utility in inputs[\"utilities\"]:\n    if utility[\"type\"] == \"Hot\":\n        utility[\"price\"] = {\"value\": 200.0, \"unit\": \"$/MWh\"}\nproblem = PinchProblem(inputs, project_name=\"Heat Pump Network\")\ntarget = problem.target.carnot_heat_pump(\n    load={\"fraction\": 1.0},\n    levels={\"condensers\": 1, \"evaporators\": 1},\n    search=HprSearchLimits.screening(),\n)\nwith_pump = problem.with_heat_pump_streams(target)\nstreams_target = with_pump.target.direct_heat_integration()\nassert abs(streams_target.hot_utility_target - target.hot_utility_target) < 1e-6\nheat_pump_streams = [\n    {\"name\": record[\"name\"], **record[\"heat_pump\"]}\n    for record in with_pump.to_problem_json()[\"streams\"]\n    if record.get(\"heat_pump\")\n]\nheat_pump_streams",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "[{'name': 'HP_H1',\n  'machine': 'HP',\n  'role': 'condenser',\n  'placement': 'process',\n  'duty': 'heat_pump',\n  'level': 0},\n {'name': 'HP_C1',\n  'machine': 'HP',\n  'role': 'evaporator',\n  'placement': 'process',\n  'duty': 'heat_pump',\n  'level': 0}]"
+    },
+    "execution_count": 2
+   }
+  ]
+ },
+ {
+  "id": "cell-06",
+  "source": "heat_pump = {\n    \"cycle\": \"carnot\",\n    \"load\": {\"fraction\": 1.0},\n    \"levels\": {\"condensers\": 1, \"evaporators\": 1},\n    \"search\": HprSearchLimits.screening(),\n}\ndesign = problem.design.heat_exchanger_network(\n    dt_cont_multipliers=[1.0],\n    heat_pump=heat_pump,\n    heat_pump_cost=200.0,\n)\nranking = design.ranking()\nselected = design.selected_network\n# At 200 $/MWh steam the heat pump network is the cheapest.\nassert selected.heat_pumps\nmachine = selected.heat_pumps[0]\nmachine_record = {\n    \"condenser duty (kW)\": machine.condenser_duty,\n    \"evaporator duty (kW)\": machine.evaporator_duty,\n    \"work (kW)\": machine.work,\n    \"COP\": machine.cop,\n    \"electricity ($/y)\": machine.electricity_cost,\n    \"compressor capital ($/y)\": machine.annual_capital_cost,\n}\nranking",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "   rank                         method  dt_cont_multiplier  total_annual_cost  \\\n0     1       network_evolution_method                 1.0       7.119438e+05   \n1     2                            ESM                 1.0       9.527983e+05   \n2     3                            ESM                 1.0       9.569843e+05   \n3     4                            ESM                 1.0       9.571774e+05   \n4     5  heuristic_pinch_design_method                 1.0       1.421526e+06   \n5     6  heuristic_pinch_design_method                 1.0       1.422901e+06   \n\n    capital_cost  utility_cost  utility_emissions  units heat_pump  \\\n0  143412.902951  5.649912e+05                0.0     10        HP   \n1  125910.817814  8.268875e+05                0.0      8       NaN   \n2  130096.753414  8.268875e+05                0.0      8       NaN   \n3  130289.872596  8.268875e+05                0.0      8       NaN   \n4   93525.589162  1.328000e+06                0.0      9       NaN   \n5   94901.267159  1.328000e+06                0.0      9       NaN   \n\n   heat_pump_condenser_kW  heat_pump_cop  heat_pump_free_passes  \n0               187.50001       2.637053                    5.0  \n1                     NaN            NaN                    NaN  \n2                     NaN            NaN                    NaN  \n3                     NaN            NaN                    NaN  \n4                     NaN            NaN                    NaN  \n5                     NaN            NaN                    NaN  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>rank</th>\n      <th>method</th>\n      <th>dt_cont_multiplier</th>\n      <th>total_annual_cost</th>\n      <th>capital_cost</th>\n      <th>utility_cost</th>\n      <th>utility_emissions</th>\n      <th>units</th>\n      <th>heat_pump</th>\n      <th>heat_pump_condenser_kW</th>\n      <th>heat_pump_cop</th>\n      <th>heat_pump_free_passes</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>1</td>\n      <td>network_evolution_method</td>\n      <td>1.0</td>\n      <td>7.119438e+05</td>\n      <td>143412.902951</td>\n      <td>5.649912e+05</td>\n      <td>0.0</td>\n      <td>10</td>\n      <td>HP</td>\n      <td>187.50001</td>\n      <td>2.637053</td>\n      <td>5.0</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>2</td>\n      <td>ESM</td>\n      <td>1.0</td>\n      <td>9.527983e+05</td>\n      <td>125910.817814</td>\n      <td>8.268875e+05</td>\n      <td>0.0</td>\n      <td>8</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>3</td>\n      <td>ESM</td>\n      <td>1.0</td>\n      <td>9.569843e+05</td>\n      <td>130096.753414</td>\n      <td>8.268875e+05</td>\n      <td>0.0</td>\n      <td>8</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>4</td>\n      <td>ESM</td>\n      <td>1.0</td>\n      <td>9.571774e+05</td>\n      <td>130289.872596</td>\n      <td>8.268875e+05</td>\n      <td>0.0</td>\n      <td>8</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n    <tr>\n      <th>4</th>\n      <td>5</td>\n      <td>heuristic_pinch_design_method</td>\n      <td>1.0</td>\n      <td>1.421526e+06</td>\n      <td>93525.589162</td>\n      <td>1.328000e+06</td>\n      <td>0.0</td>\n      <td>9</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n    <tr>\n      <th>5</th>\n      <td>6</td>\n      <td>heuristic_pinch_design_method</td>\n      <td>1.0</td>\n      <td>1.422901e+06</td>\n      <td>94901.267159</td>\n      <td>1.328000e+06</td>\n      <td>0.0</td>\n      <td>9</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 3
+   }
+  ]
+ },
+ {
+  "id": "cell-08",
+  "source": "freeing = {\n    \"passes\": machine.free.passes,\n    \"settled\": machine.free.converged,\n    \"start condenser\": machine.free.start[\"condensers\"],\n    \"end condenser\": machine.free.point[\"condensers\"],\n}\nfixed = problem.design.heat_exchanger_network(\n    dt_cont_multipliers=[1.0],\n    heat_pump=heat_pump,\n    heat_pump_cost=200.0,\n    options={\"HENS_HEAT_PUMP_FREE\": False},\n)\ncomparison = PinchProblem.compare({\"freed\": design, \"fixed\": fixed})\ncomparison",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "           total_annual_cost            capital_cost           utility_cost  \\\nfreed  711943.8399733171 $/y  143412.90295106106 $/y  564991.2021147088 $/y   \nfixed  747775.4425731897 $/y   140772.6925371729 $/y  603892.1794178098 $/y   \n\n      utility_emissions  units            hot_utility          cold_utility  \nfreed           0.0 t/a     10   274.9999892499621 kW  596.1020976850527 kW  \nfixed           0.0 t/a     10  297.73285190084437 kW  618.0437201494162 kW  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>total_annual_cost</th>\n      <th>capital_cost</th>\n      <th>utility_cost</th>\n      <th>utility_emissions</th>\n      <th>units</th>\n      <th>hot_utility</th>\n      <th>cold_utility</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>freed</th>\n      <td>711943.8399733171 $/y</td>\n      <td>143412.90295106106 $/y</td>\n      <td>564991.2021147088 $/y</td>\n      <td>0.0 t/a</td>\n      <td>10</td>\n      <td>274.9999892499621 kW</td>\n      <td>596.1020976850527 kW</td>\n    </tr>\n    <tr>\n      <th>fixed</th>\n      <td>747775.4425731897 $/y</td>\n      <td>140772.6925371729 $/y</td>\n      <td>603892.1794178098 $/y</td>\n      <td>0.0 t/a</td>\n      <td>10</td>\n      <td>297.73285190084437 kW</td>\n      <td>618.0437201494162 kW</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 4
+   }
+  ]
+ },
+ {
+  "id": "cell-10",
+  "source": "network_json = selected.model_dump(mode=\"json\")\nrated = problem.design.optimise_duties(network_json, objective=\"rating\")\nassert rated.selected_network.heat_pumps\nrating = PinchProblem.compare({\"designed\": design, \"rated\": rated})\nrating",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "              total_annual_cost            capital_cost  \\\ndesigned  711943.8399733171 $/y  143412.90295106106 $/y   \nrated      711943.839973526 $/y  143412.90295106106 $/y   \n\n                   utility_cost utility_emissions  units  \\\ndesigned  564991.2021147088 $/y           0.0 t/a     10   \nrated     564991.2021149178 $/y           0.0 t/a     10   \n\n                   hot_utility          cold_utility  \ndesigned  274.9999892499621 kW  596.1020976850527 kW  \nrated     274.9999892499981 kW  596.1020976868489 kW  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>total_annual_cost</th>\n      <th>capital_cost</th>\n      <th>utility_cost</th>\n      <th>utility_emissions</th>\n      <th>units</th>\n      <th>hot_utility</th>\n      <th>cold_utility</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>designed</th>\n      <td>711943.8399733171 $/y</td>\n      <td>143412.90295106106 $/y</td>\n      <td>564991.2021147088 $/y</td>\n      <td>0.0 t/a</td>\n      <td>10</td>\n      <td>274.9999892499621 kW</td>\n      <td>596.1020976850527 kW</td>\n    </tr>\n    <tr>\n      <th>rated</th>\n      <td>711943.839973526 $/y</td>\n      <td>143412.90295106106 $/y</td>\n      <td>564991.2021149178 $/y</td>\n      <td>0.0 t/a</td>\n      <td>10</td>\n      <td>274.9999892499981 kW</td>\n      <td>596.1020976868489 kW</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 5
+   }
+  ]
+ },
+ {
+  "id": "cell-12",
+  "source": "import pandas as pd\n\nair_input = {\n    \"streams\": [\n        {\n            \"zone\": \"Plant\",\n            \"name\": \"Hot water\",\n            \"t_supply\": 40.0,\n            \"t_target\": 90.0,\n            \"heat_flow\": 1000.0,\n        },\n        {\n            \"zone\": \"Plant\",\n            \"name\": \"Waste heat\",\n            \"t_supply\": 60.0,\n            \"t_target\": 30.0,\n            \"heat_flow\": 200.0,\n        },\n    ],\n    \"utilities\": [\n        {\n            \"name\": \"Steam\",\n            \"type\": \"Hot\",\n            \"t_supply\": 150.0,\n            \"t_target\": 149.0,\n            \"price\": {\"value\": 100.0, \"unit\": \"$/MWh\"},\n        },\n        {\n            \"name\": \"Cooling water\",\n            \"type\": \"Cold\",\n            \"t_supply\": 15.0,\n            \"t_target\": 20.0,\n            \"price\": {\"value\": 10.0, \"unit\": \"$/MWh\"},\n        },\n    ],\n}\nair = PinchProblem(air_input, project_name=\"Air Source\")\nair_design = air.design.heat_exchanger_network(\n    dt_cont_multipliers=[1.0],\n    heat_pump=heat_pump,\n    heat_pump_cost=200.0,\n)\nair_network = air_design.selected_network\nair_machine = air_network.heat_pumps[0]\nair_streams = {\n    stream[\"name\"]: stream[\"heat_pump\"][\"role\"] for stream in air_machine.streams\n}\nassert \"ambient_source\" in air_streams.values()\nair_draw = {\n    \"start (kW)\": round(air_machine.free.start[\"air_duty\"], 1),\n    \"end (kW)\": round(air_machine.free.point[\"air_duty\"], 1),\n}\nair_exchangers = pd.DataFrame(\n    [\n        {\n            \"kind\": exchanger.kind.value,\n            \"from\": exchanger.source_stream,\n            \"to\": exchanger.sink_stream,\n            \"duty (kW)\": round(exchanger.state().duty, 1),\n        }\n        for exchanger in air_network.exchangers\n    ]\n)\nassert set(air_exchangers[\"kind\"]) == {\"recovery\"}\nair_ranking = air_design.ranking()\nair_ranking",
+  "outputs": [
+   {
+    "output_type": "execute_result",
+    "metadata": {},
+    "data": {
+     "text/plain": "   rank                    method  dt_cont_multiplier  total_annual_cost  \\\n0     1  network_evolution_method                 1.0      335564.921289   \n1     2                       ESM                 1.0      757600.813636   \n\n   capital_cost   utility_cost  utility_emissions  units heat_pump  \\\n0  49527.493952  269361.343792                0.0      4        HP   \n1  17517.481367  740083.332268                0.0      3       NaN   \n\n   heat_pump_condenser_kW  heat_pump_cop  heat_pump_free_passes  \n0              883.333333        2.72187                    3.0  \n1                     NaN            NaN                    NaN  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>rank</th>\n      <th>method</th>\n      <th>dt_cont_multiplier</th>\n      <th>total_annual_cost</th>\n      <th>capital_cost</th>\n      <th>utility_cost</th>\n      <th>utility_emissions</th>\n      <th>units</th>\n      <th>heat_pump</th>\n      <th>heat_pump_condenser_kW</th>\n      <th>heat_pump_cop</th>\n      <th>heat_pump_free_passes</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>1</td>\n      <td>network_evolution_method</td>\n      <td>1.0</td>\n      <td>335564.921289</td>\n      <td>49527.493952</td>\n      <td>269361.343792</td>\n      <td>0.0</td>\n      <td>4</td>\n      <td>HP</td>\n      <td>883.333333</td>\n      <td>2.72187</td>\n      <td>3.0</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>2</td>\n      <td>ESM</td>\n      <td>1.0</td>\n      <td>757600.813636</td>\n      <td>17517.481367</td>\n      <td>740083.332268</td>\n      <td>0.0</td>\n      <td>3</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    },
+    "execution_count": 6
+   }
+  ]
+ },
+ {
+  "id": "cell-14",
+  "source": "from IPython.display import display\n\ndisplay(heat_pump_streams)\ndisplay(ranking)\ndisplay(machine_record)\ndisplay(freeing)\ndisplay(comparison)\ndisplay(rating)\ndisplay(air_ranking)\ndisplay(air_exchangers)\ndisplay(air_draw)",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "[{'name': 'HP_H1',\n  'machine': 'HP',\n  'role': 'condenser',\n  'placement': 'process',\n  'duty': 'heat_pump',\n  'level': 0},\n {'name': 'HP_C1',\n  'machine': 'HP',\n  'role': 'evaporator',\n  'placement': 'process',\n  'duty': 'heat_pump',\n  'level': 0}]"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "   rank                         method  dt_cont_multiplier  total_annual_cost  \\\n0     1       network_evolution_method                 1.0       7.119438e+05   \n1     2                            ESM                 1.0       9.527983e+05   \n2     3                            ESM                 1.0       9.569843e+05   \n3     4                            ESM                 1.0       9.571774e+05   \n4     5  heuristic_pinch_design_method                 1.0       1.421526e+06   \n5     6  heuristic_pinch_design_method                 1.0       1.422901e+06   \n\n    capital_cost  utility_cost  utility_emissions  units heat_pump  \\\n0  143412.902951  5.649912e+05                0.0     10        HP   \n1  125910.817814  8.268875e+05                0.0      8       NaN   \n2  130096.753414  8.268875e+05                0.0      8       NaN   \n3  130289.872596  8.268875e+05                0.0      8       NaN   \n4   93525.589162  1.328000e+06                0.0      9       NaN   \n5   94901.267159  1.328000e+06                0.0      9       NaN   \n\n   heat_pump_condenser_kW  heat_pump_cop  heat_pump_free_passes  \n0               187.50001       2.637053                    5.0  \n1                     NaN            NaN                    NaN  \n2                     NaN            NaN                    NaN  \n3                     NaN            NaN                    NaN  \n4                     NaN            NaN                    NaN  \n5                     NaN            NaN                    NaN  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>rank</th>\n      <th>method</th>\n      <th>dt_cont_multiplier</th>\n      <th>total_annual_cost</th>\n      <th>capital_cost</th>\n      <th>utility_cost</th>\n      <th>utility_emissions</th>\n      <th>units</th>\n      <th>heat_pump</th>\n      <th>heat_pump_condenser_kW</th>\n      <th>heat_pump_cop</th>\n      <th>heat_pump_free_passes</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>1</td>\n      <td>network_evolution_method</td>\n      <td>1.0</td>\n      <td>7.119438e+05</td>\n      <td>143412.902951</td>\n      <td>5.649912e+05</td>\n      <td>0.0</td>\n      <td>10</td>\n      <td>HP</td>\n      <td>187.50001</td>\n      <td>2.637053</td>\n      <td>5.0</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>2</td>\n      <td>ESM</td>\n      <td>1.0</td>\n      <td>9.527983e+05</td>\n      <td>125910.817814</td>\n      <td>8.268875e+05</td>\n      <td>0.0</td>\n      <td>8</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>3</td>\n      <td>ESM</td>\n      <td>1.0</td>\n      <td>9.569843e+05</td>\n      <td>130096.753414</td>\n      <td>8.268875e+05</td>\n      <td>0.0</td>\n      <td>8</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>4</td>\n      <td>ESM</td>\n      <td>1.0</td>\n      <td>9.571774e+05</td>\n      <td>130289.872596</td>\n      <td>8.268875e+05</td>\n      <td>0.0</td>\n      <td>8</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n    <tr>\n      <th>4</th>\n      <td>5</td>\n      <td>heuristic_pinch_design_method</td>\n      <td>1.0</td>\n      <td>1.421526e+06</td>\n      <td>93525.589162</td>\n      <td>1.328000e+06</td>\n      <td>0.0</td>\n      <td>9</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n    <tr>\n      <th>5</th>\n      <td>6</td>\n      <td>heuristic_pinch_design_method</td>\n      <td>1.0</td>\n      <td>1.422901e+06</td>\n      <td>94901.267159</td>\n      <td>1.328000e+06</td>\n      <td>0.0</td>\n      <td>9</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "{'condenser duty (kW)': 187.50001017952462,\n 'evaporator duty (kW)': 116.39790674348558,\n 'work (kW)': 71.10210343603904,\n 'COP': 2.637052929779961,\n 'electricity ($/y)': 59014.745851912405,\n 'compressor capital ($/y)': 3539.7349075471093}"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "{'passes': 5,\n 'settled': True,\n 'start condenser': [{'temperature': 198.3272281109507,\n   'duty': 164.76714720484046}],\n 'end condenser': [{'temperature': 204.0781880648614,\n   'duty': 187.50001017952462}]}"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "           total_annual_cost            capital_cost           utility_cost  \\\nfreed  711943.8399733171 $/y  143412.90295106106 $/y  564991.2021147088 $/y   \nfixed  747775.4425731897 $/y   140772.6925371729 $/y  603892.1794178098 $/y   \n\n      utility_emissions  units            hot_utility          cold_utility  \nfreed           0.0 t/a     10   274.9999892499621 kW  596.1020976850527 kW  \nfixed           0.0 t/a     10  297.73285190084437 kW  618.0437201494162 kW  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>total_annual_cost</th>\n      <th>capital_cost</th>\n      <th>utility_cost</th>\n      <th>utility_emissions</th>\n      <th>units</th>\n      <th>hot_utility</th>\n      <th>cold_utility</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>freed</th>\n      <td>711943.8399733171 $/y</td>\n      <td>143412.90295106106 $/y</td>\n      <td>564991.2021147088 $/y</td>\n      <td>0.0 t/a</td>\n      <td>10</td>\n      <td>274.9999892499621 kW</td>\n      <td>596.1020976850527 kW</td>\n    </tr>\n    <tr>\n      <th>fixed</th>\n      <td>747775.4425731897 $/y</td>\n      <td>140772.6925371729 $/y</td>\n      <td>603892.1794178098 $/y</td>\n      <td>0.0 t/a</td>\n      <td>10</td>\n      <td>297.73285190084437 kW</td>\n      <td>618.0437201494162 kW</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "              total_annual_cost            capital_cost  \\\ndesigned  711943.8399733171 $/y  143412.90295106106 $/y   \nrated      711943.839973526 $/y  143412.90295106106 $/y   \n\n                   utility_cost utility_emissions  units  \\\ndesigned  564991.2021147088 $/y           0.0 t/a     10   \nrated     564991.2021149178 $/y           0.0 t/a     10   \n\n                   hot_utility          cold_utility  \ndesigned  274.9999892499621 kW  596.1020976850527 kW  \nrated     274.9999892499981 kW  596.1020976868489 kW  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>total_annual_cost</th>\n      <th>capital_cost</th>\n      <th>utility_cost</th>\n      <th>utility_emissions</th>\n      <th>units</th>\n      <th>hot_utility</th>\n      <th>cold_utility</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>designed</th>\n      <td>711943.8399733171 $/y</td>\n      <td>143412.90295106106 $/y</td>\n      <td>564991.2021147088 $/y</td>\n      <td>0.0 t/a</td>\n      <td>10</td>\n      <td>274.9999892499621 kW</td>\n      <td>596.1020976850527 kW</td>\n    </tr>\n    <tr>\n      <th>rated</th>\n      <td>711943.839973526 $/y</td>\n      <td>143412.90295106106 $/y</td>\n      <td>564991.2021149178 $/y</td>\n      <td>0.0 t/a</td>\n      <td>10</td>\n      <td>274.9999892499981 kW</td>\n      <td>596.1020976868489 kW</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "   rank                    method  dt_cont_multiplier  total_annual_cost  \\\n0     1  network_evolution_method                 1.0      335564.921289   \n1     2                       ESM                 1.0      757600.813636   \n\n   capital_cost   utility_cost  utility_emissions  units heat_pump  \\\n0  49527.493952  269361.343792                0.0      4        HP   \n1  17517.481367  740083.332268                0.0      3       NaN   \n\n   heat_pump_condenser_kW  heat_pump_cop  heat_pump_free_passes  \n0              883.333333        2.72187                    3.0  \n1                     NaN            NaN                    NaN  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>rank</th>\n      <th>method</th>\n      <th>dt_cont_multiplier</th>\n      <th>total_annual_cost</th>\n      <th>capital_cost</th>\n      <th>utility_cost</th>\n      <th>utility_emissions</th>\n      <th>units</th>\n      <th>heat_pump</th>\n      <th>heat_pump_condenser_kW</th>\n      <th>heat_pump_cop</th>\n      <th>heat_pump_free_passes</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>1</td>\n      <td>network_evolution_method</td>\n      <td>1.0</td>\n      <td>335564.921289</td>\n      <td>49527.493952</td>\n      <td>269361.343792</td>\n      <td>0.0</td>\n      <td>4</td>\n      <td>HP</td>\n      <td>883.333333</td>\n      <td>2.72187</td>\n      <td>3.0</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>2</td>\n      <td>ESM</td>\n      <td>1.0</td>\n      <td>757600.813636</td>\n      <td>17517.481367</td>\n      <td>740083.332268</td>\n      <td>0.0</td>\n      <td>3</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n      <td>NaN</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "       kind              from               to  duty (kW)\n0  recovery  Plant.Waste heat  Plant.Hot water      116.7\n1  recovery  Plant.Waste heat      Plant.HP_C1       83.3\n2  recovery       Plant.HP_H1  Plant.Hot water      883.3\n3  recovery      Plant.AIR_H1      Plant.HP_C1      475.5",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>kind</th>\n      <th>from</th>\n      <th>to</th>\n      <th>duty (kW)</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>recovery</td>\n      <td>Plant.Waste heat</td>\n      <td>Plant.Hot water</td>\n      <td>116.7</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>recovery</td>\n      <td>Plant.Waste heat</td>\n      <td>Plant.HP_C1</td>\n      <td>83.3</td>\n    </tr>\n    <tr>\n      <th>2</th>\n      <td>recovery</td>\n      <td>Plant.HP_H1</td>\n      <td>Plant.Hot water</td>\n      <td>883.3</td>\n    </tr>\n    <tr>\n      <th>3</th>\n      <td>recovery</td>\n      <td>Plant.AIR_H1</td>\n      <td>Plant.HP_C1</td>\n      <td>475.5</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "{'start (kW)': 405.5, 'end (kW)': 475.5}"
+    }
+   }
+  ]
+ }
+]
