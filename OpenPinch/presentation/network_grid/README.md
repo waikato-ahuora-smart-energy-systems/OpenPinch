@@ -5,7 +5,7 @@ Builds grid diagrams of heat exchanger networks and the plain-data design view o
 
 ## Interface
 - `build_grid_diagram` (`service.py`): grid diagram for one `HeatExchangerNetwork`, or for a sequence (all, or the one selected by `index`); takes `period_id` and `temperature_scaled`.
-- `HeatExchangerNetworkGridDiagram`, `build_result_grid_diagram` (`results.py`): dataclass holding `fig`, `ax`, `network` and `grid_model`, with `show` and `save` (HTML by suffix, otherwise `write_image`); builds the diagram of a ranked synthesis network.
+- `HeatExchangerNetworkGridDiagram`, `build_result_grid_diagram` (`results.py`): dataclass holding `fig`, `ax`, `network` and `grid_model`, with `show` and `save` (HTML by suffix, otherwise `write_image`), drawn as its figure where a notebook displays it; builds the diagram of a ranked synthesis network.
 - `build_network_view(result, *, rank, period_id, emissions=None)` (`view.py`): ranking table, totals, utility duties and grid of one ranked network as `HeatExchangerNetworkView`; with `emissions` (a `NetworkEmissions`, as the design view passes) the view and each ranking row carry `utility_emissions` (t/y), otherwise `None`.
 - `build_grid_layout` (`layout.py`): the grid model as a `HeatExchangerNetworkGridLayout` contract.
 - `build_grid_model`, `neighboring_x_positions` (`geometry.py`): normalised topology of a network in one period; nearest coordinates either side of a value.

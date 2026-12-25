@@ -832,6 +832,10 @@ Documentation
   forbidden match, one machine for two periods, a heat pump between a site's
   steam mains, and one added to an existing network at two electricity
   prices.
+- A heat exchanger network's grid diagram is drawn when a notebook displays it
+  (``design.grid()`` as a cell's last line, or ``display(grid)``). It printed
+  the source of the figure, about 36,000 characters, so notebooks 15 and 17
+  never showed their networks; only ``grid.show()`` and ``grid.fig`` did.
 - The notebook pages of the documentation site show the tables and figures
   of a checked run. They had code and text only. The packaged notebooks still
   have no outputs.

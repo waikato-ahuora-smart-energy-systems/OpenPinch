@@ -311,7 +311,7 @@ def is_raw_output(value: Any) -> bool:
     """Whether a shown value is an object's dump, not something to read."""
     if isinstance(value, (str, pd.DataFrame, go.Figure)):
         return False
-    if isinstance(getattr(value, "fig", None), go.Figure):
+    if hasattr(value, "_ipython_display_"):
         return False
     return len(repr(value)) > 400
 
