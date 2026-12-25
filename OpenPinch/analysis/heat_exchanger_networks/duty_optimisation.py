@@ -760,7 +760,8 @@ class FixedStructureDutyExecutor:
                 # A rating's cap is calibrated with Chen's LMTD at the design
                 # point; off it, exact sizing can need a little more area. It
                 # is judged as the model rated it, as retrofit does, and the
-                # largest allowance is recorded.
+                # largest allowance is recorded. Under another goal it is an
+                # enhanced unit's factor.
                 network.summary_metrics["rating_area_allowance"] = max(
                     allowances.values()
                 )
@@ -771,11 +772,15 @@ class FixedStructureDutyExecutor:
                     )
                     if exchanger.exchanger_id is not None
                 }
-                failures = verify_solution(
-                    structure, model, _with_allowances(network, structure, allowances)
-                )
-            else:
-                failures = verify_solution(structure, model, network)
+            # Verification reads an enhanced design's factors from the metadata
+            # just recorded; widening its areas too would count them twice.
+            failures = verify_solution(
+                structure,
+                model,
+                _with_allowances(network, structure, allowances)
+                if allowances and request.objective == "rating"
+                else network,
+            )
         except ValueError as exc:
             return _failed_task_outcome(task, str(exc))
         if failures:

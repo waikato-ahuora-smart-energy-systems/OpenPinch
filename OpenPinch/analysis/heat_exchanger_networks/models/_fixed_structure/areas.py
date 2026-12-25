@@ -39,16 +39,22 @@ def _unit_terms(owner, side: str, index: int):
     )
 
 
-def _common_area(owner, name: str, duties, coefficients, thetas):
+def _common_area(
+    owner, name: str, duties, coefficients, thetas, enhancement: float = 1.0
+):
     """One area for a unit, at least what every period needs.
 
     With one period the area is the Chen-LMTD expression itself. With several
     periods it is a variable bounded below by each period's requirement, so
     periods that need less area run with a bypass. A period whose area is
-    sized by slices (``_slice_area``) needs the slices' sum instead.
+    sized by slices (``_slice_area``) needs the slices' sum instead. An
+    enhanced unit's coefficients are ``enhancement`` times their base value.
     """
 
     slices = owner.slice_areas
+    if enhancement != 1.0:
+        coefficients = [enhancement * coefficient for coefficient in coefficients]
+        slices = {key: area / enhancement for key, area in slices.items()}
 
     def needed(n: int):
         sliced = slices.get((name, n))
@@ -146,11 +152,21 @@ def _common_areas(owner) -> None:
     """One area per exchanger, at least what every period needs."""
 
     owner.area_r = [
-        _common_area(owner, f"ar{r}", *_unit_terms(owner, "recovery", r))
+        _common_area(
+            owner,
+            f"ar{r}",
+            *_unit_terms(owner, "recovery", r),
+            float(owner.spec.enhanced_recovery.get(r, 1.0)),
+        )
         for r in range(len(owner.spec.recovery))
     ]
     owner.area_u = [
-        _common_area(owner, f"au{e}", *_unit_terms(owner, "utility", e))
+        _common_area(
+            owner,
+            f"au{e}",
+            *_unit_terms(owner, "utility", e),
+            float(owner.spec.enhanced_utilities.get(e, 1.0)),
+        )
         for e in range(len(owner.spec.utilities))
     ]
 

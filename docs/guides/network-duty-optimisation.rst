@@ -71,6 +71,11 @@ Utility exchangers
    coldest utility up, coolers from the warmest down. Each utility uses its own
    temperatures, heat-transfer coefficient and price.
 
+Tube inserts
+   An exchanger's ``enhancement_factor`` (1 for none) raises its heat transfer
+   coefficient by that factor under every objective: a rating carries more
+   duty on the installed area, the others need, report and price less area.
+
 ``"utility"``
    Minimise total utility duty. Each exchanger keeps at least
    ``min_approach_temperature`` at both ends. Per-exchanger values in
@@ -108,8 +113,7 @@ Utility exchangers
    come from elsewhere, rounded. A network that records the tolerance it
    was rated or retrofitted at (``summary_metrics["area_tolerance"]``, as
    a rated or retrofitted network does) is rated at it unless one is given.
-   An exchanger's ``enhancement_factor`` (tube inserts, 1 for none) raises
-   its heat transfer coefficient by that factor. A unit with no design point to calibrate
+   A unit with no design point to calibrate
    its cap is capped on the cube-root mean of its end approaches, within
    0.1 % of the exact LMTD at the guide's network's rated point where
    Chen's was up to 6 % under. Overdesign rates networks this way.

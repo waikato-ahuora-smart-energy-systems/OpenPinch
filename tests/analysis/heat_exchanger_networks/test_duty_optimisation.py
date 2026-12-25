@@ -802,6 +802,74 @@ def test_a_rating_raises_an_enhanced_units_coefficient(scipy_backend) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "objective, limits, raised",
+    [
+        ("cost", {}, 2.0),
+        ("area", {"min_approach_temperature": 10.0, "max_hot_utility": 900.0}, 2.0),
+        ("utility", {"min_approach_temperature": 10.0}, 2.0),
+        # The check of the design counts the factor once: counted twice, one
+        # under 1 was refused as short of area.
+        ("cost", {}, 0.7),
+    ],
+)
+def test_factors_on_every_unit_size_a_network_as_raised_coefficients_do(
+    scipy_backend, objective, limits, raised
+) -> None:
+    # Codex review on #853: only a rating used the factor, so a design by
+    # cost or area sized and priced an enhanced unit as one without inserts.
+    # Area is dear here, so what it costs moves the duties too.
+    def _designed(factor: float, coefficient: float) -> HeatExchangerNetwork:
+        payload = _small_payload()
+        payload["options"]["COSTING_HX_AREA_COEFF"] = 15000.0
+        for record in payload["streams"] + payload["utilities"]:
+            record["htc"]["value"] *= coefficient
+        network = _installed_small_network(1.0)
+        network = network.model_copy(
+            update={
+                "exchangers": tuple(
+                    e.model_copy(update={"enhancement_factor": factor})
+                    for e in network.exchangers
+                )
+            }
+        )
+        return (
+            PinchProblem(payload)
+            .design.optimise_duties(network, objective=objective, **limits)
+            .selected_network
+        )
+
+    enhanced = _designed(raised, 1.0)
+    plain = _designed(1.0, raised)
+
+    assert [e.period_states[0].duty for e in enhanced.exchangers] == pytest.approx(
+        [e.period_states[0].duty for e in plain.exchangers], abs=0.05
+    )
+    assert [e.area for e in enhanced.exchangers] == pytest.approx(
+        [e.area for e in plain.exchangers], rel=1e-3
+    )
+    assert enhanced.capital_cost == pytest.approx(plain.capital_cost, rel=1e-3)
+
+
+def test_a_network_designed_with_inserts_is_rated_at_its_design_duties(
+    scipy_backend,
+) -> None:
+    payload = _small_payload()
+    payload["options"]["COSTING_HX_AREA_COEFF"] = 15000.0
+    problem = PinchProblem(payload)
+
+    designed = problem.design.optimise_duties(
+        _installed_small_network(1.0, 2.0), objective="cost"
+    ).selected_network
+    rated = problem.design.optimise_duties(
+        designed, objective="rating", area_tolerance=0.0
+    ).selected_network
+
+    assert [e.period_states[0].duty for e in rated.exchangers] == pytest.approx(
+        [e.period_states[0].duty for e in designed.exchangers], abs=0.05
+    )
+
+
 def test_a_rated_network_keeps_its_units_enhancement(scipy_backend) -> None:
     problem = PinchProblem(_small_payload())
 
@@ -846,6 +914,62 @@ def _two_period_payload(hot_supplies) -> dict:
         {"PROBLEM_PERIOD_IDS": ["warm", "cool"], "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5]}
     )
     return payload
+
+
+@pytest.mark.parametrize("case", ["segmented", "two periods"])
+def test_inserts_size_slices_and_common_areas_as_doubled_coefficients_do(
+    scipy_backend, case
+) -> None:
+    # Slice areas and an area shared by several periods are sized apart from
+    # a plain match's (``_common_area``).
+    def _designed(factor: float, coefficient: float) -> HeatExchangerNetwork:
+        if case == "segmented":
+            payload = _small_payload()
+            payload["streams"][0]["segments"] = [
+                {
+                    "t_supply": {"unit": "K", "value": supply},
+                    "t_target": {"unit": "K", "value": target},
+                    "heat_flow": {"unit": "kW", "value": duty},
+                    "htc": {"unit": "kW/m^2/K", "value": coefficient},
+                }
+                for supply, target, duty in ((500, 490, 150.0), (490, 300, 1850.0))
+            ]
+            del payload["streams"][0]["heat_capacity_flowrate"]
+        else:
+            payload = _two_period_payload([500.0, 490.0])
+        payload["options"]["COSTING_HX_AREA_COEFF"] = 15000.0
+        for record in payload["streams"] + payload["utilities"]:
+            record["htc"]["value"] *= coefficient
+        network = _installed_small_network(1.0)
+        network = network.model_copy(
+            update={
+                "exchangers": tuple(
+                    e.model_copy(update={"enhancement_factor": factor})
+                    for e in network.exchangers
+                )
+            }
+        )
+        problem = PinchProblem(payload)
+        if case == "two periods":
+            problem.target.all_periods.direct_heat_integration()
+        return problem.design.optimise_duties(
+            network, objective="cost"
+        ).selected_network
+
+    enhanced = _designed(2.0, 1.0)
+    doubled = _designed(1.0, 2.0)
+
+    assert [
+        s.duty for e in enhanced.exchangers for s in e.period_states
+    ] == pytest.approx(
+        [s.duty for e in doubled.exchangers for s in e.period_states], abs=0.05
+    )
+    assert [e.area for e in enhanced.exchangers] == pytest.approx(
+        [e.area for e in doubled.exchangers], rel=1e-3
+    )
+    assert enhanced.total_annual_cost == pytest.approx(
+        doubled.total_annual_cost, rel=1e-6
+    )
 
 
 def test_a_match_idles_in_a_period_where_its_supplies_are_too_close(
