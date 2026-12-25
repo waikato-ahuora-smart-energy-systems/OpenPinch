@@ -192,12 +192,15 @@ def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
         )
     """Whether ``moved`` is ``point`` within the tolerances: each level's
     temperature, subcooling and superheat within ``tolerance_temperature``
-    K, and the condenser duty and the air the evaporators draw on each
-    within ``tolerance_size`` of the point's condenser duty."""
-    levels = zip(
-        (*moved.condensers, *moved.evaporators),
-        (*point.condensers, *point.evaporators),
-        strict=True,
+    K, and the condenser duty, each level's duty and the air the
+    evaporators draw on each within ``tolerance_size`` of the point's
+    condenser duty."""
+    levels = tuple(
+        zip(
+            (*moved.condensers, *moved.evaporators),
+            (*point.condensers, *point.evaporators),
+            strict=True,
+        )
     )
     duty = sum(level.duty for level in point.condensers)
     return (
@@ -207,11 +210,10 @@ def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
         )
         and abs(sum(level.duty for level in moved.condensers) - duty)
         <= settings.tolerance_size * duty
-        # Each condenser level's duty too (W12 row 12.8): with each level
-        # free the network may move duty between levels.
+        # Each level's duty too (W12 row 12.8; evaporators, review of #853):
+        # with each level free the network may move duty between levels.
         and all(
-            abs(a.duty - b.duty) <= settings.tolerance_size * duty
-            for a, b in zip(moved.condensers, point.condensers, strict=True)
+            abs(a.duty - b.duty) <= settings.tolerance_size * duty for a, b in levels
         )
         and abs(moved.air_duty - point.air_duty) <= settings.tolerance_size * duty
         # Each level's subcooling and superheat, which the network may free

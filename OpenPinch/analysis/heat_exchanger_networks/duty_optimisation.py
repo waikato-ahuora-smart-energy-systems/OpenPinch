@@ -98,8 +98,8 @@ objectives when none is given, of a network that records no design rule, and
 of a fit that cannot hold the design approach. Areas, not an approach rule,
 then limit the network (decided 2026-12-01, review finding 43)."""
 WARM_START_IPOPT_OPTIONS: dict[str, Any] = {"mu_init": 1e-4}
-"""Ipopt options for a solve that starts at a network's own duties, under the
-user's ``HENS_SOLVER_OPTIONS_EVM``."""
+"""Ipopt options for a solve that starts at a network's own duties, and for the
+second try of one that failed, under the user's ``HENS_SOLVER_OPTIONS_EVM``."""
 
 _METHOD = HeatExchangerNetworkDesignMethod.NetworkEvolution
 
@@ -710,6 +710,13 @@ class FixedStructureDutyExecutor:
                         excluded.clear()
                         removed.clear()
                         warm = None
+                        continue
+                    # Ipopt can fail on rounding alone where a design fits:
+                    # tried once more with its barrier started small, as a
+                    # rating starts (user 2026-12-26). A last resort: a
+                    # solve that converges keeps the default start.
+                    if solver == "ipopt-pyomo" and "mu_init" not in solver_options:
+                        solver_options = {**WARM_START_IPOPT_OPTIONS, **solver_options}
                         continue
                     reason = _solver_failure(model)
                     if removed:
