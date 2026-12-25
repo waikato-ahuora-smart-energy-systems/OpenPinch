@@ -371,8 +371,10 @@ def _dimensions(
 
 
 def _problem_tutorial(name: str) -> int:
-    if name in {"residual_utility", "with_utilities_from", "copy", "compare"}:
+    if name in {"residual_utility", "with_utilities_from", "copy"}:
         return 8
+    if name == "compare":
+        return 23
     if name == "with_heat_pump_streams":
         return 20
     if name == "utility_placement_result":
@@ -697,8 +699,6 @@ REFERENCE_ONLY_OPTIONS = frozenset(
         "DIRECT_ASSISTED_HT_DT",
         "DIRECT_UTILITY_ORDER",
         # costing
-        "COSTING_ORC_ELE_PRICE",
-        "COSTING_ORC_COOLING_PRICE",
         "COSTING_ORC_EQUIPMENT_COST",
         "COSTING_ORC_INSTALLATION_FACTOR",
         "COSTING_ORC_COST_EXP",

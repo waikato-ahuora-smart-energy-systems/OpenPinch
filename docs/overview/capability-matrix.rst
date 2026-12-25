@@ -112,7 +112,7 @@ Capability Matrix
      - output-specific
    * - Packaged learning assets
      - ``OpenPinch.resources`` and ``openpinch notebook``
-     - sample cases and twenty-two clean notebooks
+     - sample cases and twenty-three clean notebooks
      - base; optional profiles as declared
 
 All workflow classes and accessors in this matrix are supported package
