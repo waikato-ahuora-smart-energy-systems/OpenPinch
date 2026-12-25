@@ -8,6 +8,7 @@ import numpy as np
 
 from ....contracts.input import StreamSchema, UtilitySchema, ZoneTreeSchema
 from ....contracts.units import (
+    filled_input_value,
     heat_flow_from_heat_capacity_flowrate,
     standardise_input_value,
 )
@@ -113,12 +114,18 @@ def _build_prepared_stream_collection(
     process_zone_paths: Dict[str, str] = {}
 
     for stream_schema in streams:
-        if stream_schema.dt_cont is None:
-            # A stream without its own dt_cont uses THERMAL_DT_CONT, as
-            # utilities do.
-            stream_schema = stream_schema.model_copy(
-                update={"dt_cont": master_zone.config.thermal.dt_cont}
+        # A stream without its own dt_cont or htc uses THERMAL_DT_CONT or
+        # THERMAL_HTC, as utilities do.
+        thermal = master_zone.config.thermal
+        filled = {
+            field_name: filled_input_value(
+                getattr(thermal, field_name), field_name=field_name
             )
+            for field_name in ("dt_cont", "htc")
+            if getattr(stream_schema, field_name) is None
+        }
+        if filled:
+            stream_schema = stream_schema.model_copy(update=filled)
         zone = master_zone.get_subzone(stream_schema.zone)
         if zone is None:
             raise ValueError(

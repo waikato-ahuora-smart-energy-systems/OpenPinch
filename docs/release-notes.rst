@@ -579,6 +579,20 @@ Network retrofit
 Inputs, turbines and the dashboard
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+- The ``INPUT_UNIT_*`` options no longer change the values OpenPinch fills
+  in. They say how to read the bare numbers a case gives, but were also
+  applied to the defaults, which are in OpenPinch's own units: with
+  ``INPUT_UNIT_TEMPERATURE`` ``degF`` a default hot utility meant for
+  170 degC was placed at 77 degC, with ``INPUT_UNIT_DELTA_T``
+  ``delta_degF`` ``THERMAL_DT_CONT`` 5 K became 2.8 K, with
+  ``INPUT_UNIT_HTC`` ``W/m^2/K`` ``THERMAL_HTC`` 1.0 kW/m²K became 0.001,
+  and with ``INPUT_UNIT_PRICE`` ``$/GJ`` ``COSTING_UTILITY_PRICE``
+  100 $/MWh became 360. Cases that give every value, or no such option, do
+  not change.
+- A process stream given no ``htc`` takes ``THERMAL_HTC``, as that option's
+  description says and as a utility already did. It took 1.0 kW/m²K
+  whatever the option was, so areas and costs change for a case that sets
+  ``THERMAL_HTC`` and leaves a stream's ``htc`` out.
 - A utility given no price warns once, naming it and the price it takes,
   ``COSTING_UTILITY_PRICE`` (100 $/MWh by default; answer 6 of the
   2026-12-16 review). It took that price without a word.

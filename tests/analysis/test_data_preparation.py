@@ -2468,3 +2468,94 @@ def test_all_inactive_process_streams_still_prepare():
 
     assert not any(stream.is_active for stream in zone.hot_streams)
     assert not any(stream.is_active for stream in zone.cold_streams)
+
+
+@pytest.mark.parametrize(
+    ("options", "temperature"),
+    [
+        ({"INPUT_UNIT_TEMPERATURE": "degF"}, lambda degc: degc * 1.8 + 32.0),
+        ({"INPUT_UNIT_DELTA_T": "delta_degF"}, float),
+        ({"INPUT_UNIT_HTC": "W/m^2/K"}, float),
+        ({"INPUT_UNIT_PRICE": "$/GJ"}, float),
+    ],
+)
+def test_input_units_do_not_reread_the_values_preparation_fills_in(
+    options, temperature
+):
+    # The defaults (THERMAL_DT_CONT, THERMAL_HTC, COSTING_UTILITY_PRICE and the
+    # default utilities' temperatures) have units of their own: INPUT_UNIT_* is
+    # for the numbers the case gives.
+    def prepared(options, temperature):
+        def stream(name, supply, target):
+            return StreamSchema.model_validate(
+                {
+                    "name": name,
+                    "zone": "Z1",
+                    "t_supply": temperature(supply),
+                    "t_target": temperature(target),
+                    "heat_flow": 100.0,
+                }
+            )
+
+        site = prepare_problem(
+            streams=[stream("H1", 200.0, 80.0), stream("C1", 20.0, 160.0)],
+            utilities=[
+                UtilitySchema.model_validate(
+                    {
+                        "name": "Steam",
+                        "type": "Hot",
+                        "t_supply": temperature(190.0),
+                        "t_target": temperature(189.0),
+                    }
+                )
+            ],
+            options=options,
+        )
+        zone = site.subzones["Z1"]
+        return [
+            float(getattr(stream, attribute).value)
+            for stream in (
+                *zone.hot_streams,
+                *zone.cold_streams,
+                *site.hot_utilities,
+                *site.cold_utilities,
+            )
+            for attribute in (
+                "supply_temperature",
+                "target_temperature",
+                "delta_t_contribution",
+                "heat_transfer_coefficient",
+                "price",
+            )
+        ]
+
+    assert prepared(options, temperature) == pytest.approx(
+        prepared({}, float), abs=1e-9
+    )
+
+
+def test_a_stream_without_a_film_coefficient_takes_thermal_htc():
+    # As THERMAL_HTC's description says of streams and utilities alike.
+    streams = [
+        StreamSchema.model_validate(
+            {
+                "name": name,
+                "zone": "Z1",
+                "t_supply": supply,
+                "t_target": target,
+                "heat_flow": 100.0,
+                **own,
+            }
+        )
+        for name, supply, target, own in (
+            ("H1", 200.0, 80.0, {}),
+            ("H2", 190.0, 70.0, {"htc": 0.5}),
+        )
+    ]
+
+    zone = prepare_problem(streams=streams, options={"THERMAL_HTC": 2.0}).subzones["Z1"]
+
+    assert {
+        stream.name: float(stream.heat_transfer_coefficient.value)
+        for stream in zone.hot_streams
+    } == {"H1": pytest.approx(2.0), "H2": pytest.approx(0.5)}
