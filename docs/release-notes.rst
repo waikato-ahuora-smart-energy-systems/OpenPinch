@@ -7,6 +7,14 @@ Unreleased
 Changed results
 ~~~~~~~~~~~~~~~
 
+- A heat exchanger network design with a refrigerator that rejects to outside
+  air keeps it. A case with a heat pump is split at the process pinch, the
+  pinch without the heat pump, but such a condenser sends heat past that
+  pinch to the air, so neither side had a solution and the refrigerator was
+  dropped with "Pinch Decomposition failed: Above 0 Below 0". A period with
+  heat falling past the process pinch is now split at the pinch of the whole
+  case. A small dairy with a Carnot refrigerator costs $328,800/y, where its
+  design came back without one at $547,000/y.
 - The vapour compression unit that feeds the MVR stages of a VC+MVR target may
   now carry the heat those stages deliver. Its duty was held to what the
   process takes at the unit's own condensing level, even for heat the MVR
