@@ -123,6 +123,7 @@ DOCUMENTED_ALL_PERIOD_HPR_METHODS = frozenset(
 DESIGN_TUTORIALS = {
     "design_basis": 17,
     "heat_exchanger_network": 15,
+    "network_record": 16,
     "pinch_design": 16,
     "thermal_derivative": 16,
     "network_evolution": 16,

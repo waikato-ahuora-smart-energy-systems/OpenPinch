@@ -596,7 +596,8 @@ def test_notebook_16_follows_the_live_network_record() -> None:
     )
     source = _combined_source(notebook)
 
-    assert "record = HeatExchangerNetworkRecord()" in source
+    assert "record = problem.design.network_record()" in source
+    assert "OpenPinch.analysis" not in source
     assert "record=record" in source
     assert "record.changed_since(seen)" in source
     assert "assert deeper.result.ranked_networks == record.outcomes()" in source

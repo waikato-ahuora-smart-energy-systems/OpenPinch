@@ -249,18 +249,6 @@ def _parse_vc_mvr_state_variables(
     # a cascade's stages do; given by position, the default 3x2 machine ran
     # ammonia above its critical point on basic_pinch (review finding 18).
     fluids = stage_refrigerants(T_evap_vc, T_cond_vc, args)
-    Q_heat_available = limit_available_duty(
-        get_Q_vals_at_T_hpr_from_bckgrd_profile(
-            T_cond_vc,
-            args.T_cold,
-            args.H_cold,
-            is_cond=True,
-        ),
-        args.Q_heat_max,
-    )
-    Q_heat_base = float(
-        decode_available_fractions(parts["x_heat_split"], Q_heat_available).sum()
-    )
     x_subcool_mvr = parts["x_subcool"][:n_mvr]
     x_subcool_vc = parts["x_subcool"][n_mvr:]
     dT_subcool_vc = map_x_arr_to_DT_arr(x_subcool_vc, T_cond_vc, T_evap_vc)
@@ -279,6 +267,12 @@ def _parse_vc_mvr_state_variables(
         ),
     )
     dT_subcool_mvr = x_subcool_mvr * dT_lift_mvr
+    Q_heat_available = _available_duty(
+        T_cond_vc, float(T_cond_mvr[-1]), float(x_mvr_source_split), args
+    )
+    Q_heat_base = float(
+        decode_available_fractions(parts["x_heat_split"], Q_heat_available).sum()
+    )
     return HPRParsedState(
         T_cond=np.concatenate([T_cond_mvr, T_cond_vc]),
         dT_subcool=np.concatenate([dT_subcool_mvr, dT_subcool_vc]),
@@ -292,6 +286,35 @@ def _parse_vc_mvr_state_variables(
         x_mvr_process_split=x_mvr_process_split,
         refrigerants=tuple(fluids),
     )
+
+
+def _available_duty(
+    T_cond_vc: np.ndarray,
+    T_mvr: float,
+    mvr_share: float,
+    args: HeatPumpTargetInputs,
+) -> np.ndarray:
+    """The most heat each vapour compression stage can give the sink (kW).
+
+    The top stage passes ``mvr_share`` of its heat to the MVR stages, which
+    deliver it at up to ``T_mvr``. Only the rest is held to what the sink takes
+    at the stage's own level; all of it is held to what it takes at ``T_mvr``.
+    """
+
+    def reach(T_top: float) -> np.ndarray:
+        return get_Q_vals_at_T_hpr_from_bckgrd_profile(
+            np.concatenate([[T_top], T_cond_vc[1:]]),
+            args.T_cold,
+            args.H_cold,
+            is_cond=True,
+        )
+
+    Q_available = reach(T_cond_vc[0])
+    if mvr_share > 0.0:
+        most = reach(max(T_mvr, T_cond_vc[0]))[0]
+        kept = 1.0 - mvr_share
+        Q_available[0] = min(most, Q_available[0] / kept) if kept > 0.0 else most
+    return limit_available_duty(Q_available, args.Q_heat_max)
 
 
 def _build_and_solve_vc_mvr_cascade(

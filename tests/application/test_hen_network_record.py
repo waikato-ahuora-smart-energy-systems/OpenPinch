@@ -14,6 +14,17 @@ from tests.application.test_hen_design_basis import _available, _periods_problem
 _SOLVERS = _available("highs") and _available("ipopt-pyomo")
 
 
+def test_the_problem_gives_a_new_empty_record_with_nothing_to_import():
+    problem = _periods_problem([1.0], [1.0])
+
+    record = problem.design.network_record()
+
+    assert isinstance(record, HeatExchangerNetworkRecord)
+    assert (record.status, record.outcomes()) == ("pending", ())
+    # A record collects one run, so every call gives another.
+    assert problem.design.network_record() is not record
+
+
 def _assert_result_is_the_record(view, record):
     assert record.status == "complete"
     assert view.result.ranked_networks == record.outcomes()

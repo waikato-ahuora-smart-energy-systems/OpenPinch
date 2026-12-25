@@ -1783,6 +1783,38 @@ def test_vc_mvr_parse_starts_the_mvr_at_a_water_stages_condensing_level():
     assert unpacked["T_evap_mvr"] == pytest.approx(unpacked["T_cond_vc"][:1])
 
 
+@pytest.mark.parametrize(
+    ("share", "duty"),
+    [
+        # All of it left at 80 C, where the sink takes 100 kW.
+        (0.0, 100.0),
+        # A tenth goes to the MVR: 90 % of the duty fills those 100 kW.
+        (0.1, 100.0 / 0.9),
+        # All of it delivered at the MVR's 90 C, where the sink takes 120 kW.
+        (1.0, 120.0),
+    ],
+)
+def test_the_unit_that_feeds_the_mvr_may_fill_the_sink_up_to_the_mvrs_level(
+    share, duty
+):
+    args = _base_args(
+        n_cond=1,
+        n_evap=1,
+        n_mvr=1,
+        refrigerant_ls=["water"],
+        eta_mvr_comp=0.7,
+        eta_mvr_motor=0.95,
+    )
+    layout = hp_vc_mvr._vc_mvr_layout(args)
+    x = np.full(layout.size, 0.5)
+    x[layout.misc_slice] = [share, 0.5]
+
+    state = hp_vc_mvr._parse_vc_mvr_state_variables(x, args)
+
+    assert state.T_cond == pytest.approx([90.0, 80.0])
+    assert state.Q_heat_available == pytest.approx([duty])
+
+
 def test_vc_mvr_warm_start_holds_stages_to_the_fluids_their_levels_take():
     # Review finding 18: held to the positional ammonia, the second stage of
     # a 175 C Carnot seed was capped below ammonia's critical point.

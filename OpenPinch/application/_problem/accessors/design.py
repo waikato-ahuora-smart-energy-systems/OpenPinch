@@ -21,6 +21,9 @@ from ._design_retrofit import _RetrofitDesign
 from ._design_site import _SiteDesign
 
 if TYPE_CHECKING:
+    from ....analysis.heat_exchanger_networks.results.record import (
+        HeatExchangerNetworkRecord,
+    )
     from ....domain.zone import Zone
     from ...problem import PinchProblem
 
@@ -188,6 +191,18 @@ class DesignAccessor(
             for period, index in self._problem.period_ids.items()
         }
 
+    def network_record(self) -> HeatExchangerNetworkRecord:
+        """A new, empty record of one synthesis run's networks.
+
+        Pass it to :meth:`heat_exchanger_network` as ``record`` and poll it
+        from another thread while the design runs. A record collects one call.
+        """
+        from ....analysis.heat_exchanger_networks.results.record import (
+            HeatExchangerNetworkRecord,
+        )
+
+        return HeatExchangerNetworkRecord()
+
     def heat_exchanger_network(
         self,
         *,
@@ -252,7 +267,7 @@ class DesignAccessor(
         to ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` (in ``options``) times twice
         the scaled ``THERMAL_DT_CONT`` if that is larger.
 
-        ``record``, a ``HeatExchangerNetworkRecord``, receives every network
+        ``record``, from :meth:`network_record`, receives every network
         as soon as it is verified and costed in its final form (fitted to
         every period and rated at the margin where the design calls for it),
         so another thread can poll it while the design runs. The result ranks
