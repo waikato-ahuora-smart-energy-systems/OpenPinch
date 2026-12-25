@@ -97,7 +97,7 @@ ALL_PERIOD_TUTORIALS = {
     "carnot_refrigeration": 10,
     "hpr_load_kinks": 6,
     "vapour_compression_heat_pump": 9,
-    "vapour_compression_refrigeration": 10,
+    "vapour_compression_refrigeration": 9,
     "mvr_heat_pump": 10,
     "cogeneration": 13,
     "sun_smith_cogeneration": 13,

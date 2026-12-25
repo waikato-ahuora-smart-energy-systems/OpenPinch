@@ -124,7 +124,6 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
     "10_multiperiod_heat_pumps.ipynb": (
         "carnot_heat_pump.hpr_work",
         "carnot_refrigeration.hpr_work",
-        "vc_refrigeration.hpr_work",
         # Heat from the MVR stages: a target can leave the ones it is given idle.
         "[s.process_heat for s in mvr_heat_pump_stages if s.role == 'mvr']",
         # Off at turndown, where the heat is too small for the shared machine.
@@ -142,17 +141,19 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
     ),
     "12_cogeneration.ipynb": (
         "{model: target.work_target for model, target in models.items()}",
+        "[target.power_value_change.value for target in models.values()]",
         "model_comparison",
     ),
     "13_multiperiod_cogeneration.ipynb": (
-        "by_period(period_cogeneration, 'Qr')",
+        "[by_period(r, 'work_target') for r in period_cogeneration_methods.values()]",
+        "work_table",
         "weighted",
     ),
     "14_energy_transfer.ipynb": (
         "energy_transfer.heat_recovery_target",
         "by_period(period_transfers, 'Qr')",
         "transfer_summary",
-        "comparison",
+        "comparison.loc['Change', 'Heat Recovery']",
         "diagram",
     ),
     "15_hen_synthesis_and_selection.ipynb": (
@@ -174,7 +175,8 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
     ),
     "17_multiperiod_hen_synthesis.ipynb": (
         "shared_network.total_annual_cost",
-        "basis_comparison",
+        # One period's network costs clearly more over the year here.
+        "basis_costs['base period'] > 1.05 * basis_costs['median basis']",
         "margin['cost ($/y)']",
         "shared_grid.fig",
     ),
@@ -187,7 +189,8 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
     ),
     "19_utility_placement_optimisation.ipynb": (
         "process_objective.value",
-        "site_objective.value",
+        # Evenly spaced levels, where the search starts, score 0.87 kW/K.
+        "site_objective.value < 0.8",
         "process_retarget_comparison",
         "site_retarget_comparison",
         "baseline_unchanged",
@@ -203,6 +206,8 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
     ),
     "21_organic_rankine_cycles.ipynb": (
         "[row['net power (kW)'] for row in orc_table]",
+        # The second unit has a second temperature to work at.
+        "orc_table[1]['net power (kW)'] > 1.1 * orc_table[0]['net power (kW)']",
         "[row['net power (kW)'] for row in period_table]",
         "[orc_gcc_plot, orc_load_plot]",
     ),

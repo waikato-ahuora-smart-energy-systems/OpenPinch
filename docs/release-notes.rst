@@ -804,6 +804,17 @@ For contributors
 Documentation
 ~~~~~~~~~~~~~
 
+- Six more notebooks show results that work. Notebook 13 runs its five
+  turbine models on the pulp mill in two periods; on the zonal site, which
+  needs no hot utility, none gave a result. Notebook 14 compares the site
+  with one of twice the approach temperatures, where it compared a zone with
+  itself. Notebook 17 changes two streams on their own at turndown, so a
+  network designed for one period costs about 13 % more over the year than one
+  on the median; scaled together they gave the same network. Notebook 19
+  searches 200 evaluations, where 10 returned the starting levels. Notebook 21
+  uses the pulp mill, where a second ORC unit pays, and says why the simulated
+  cycle makes more power than the Carnot screen. Notebook 12 says why both
+  Varbanov models warn and what ``power_value_change`` counts.
 - The heat pump notebooks show results that work. Notebooks 08 to 11 search
   with the default limits, where they stopped at 20 or 50 evaluations. In
   notebook 09 TESPy targets the same water heat pump as CoolProp, where it
@@ -812,8 +823,9 @@ Documentation
   stages, which it uses, where one stage always stood idle. Notebook 11
   compares it with one compressor and with three condensing levels. Notebook
   10 leaves out the size search (``HPR_SIZE_SEARCH_EVALUATIONS`` 0), shows the
-  heat pump's work in each period, and no longer runs a VC heat pump without
-  MVR stages or the optional advanced cascade.
+  heat pump's work in each period, and runs three designs: the VC heat pump
+  and refrigerator are in notebook 09, and the optional advanced cascade is
+  gone.
   The heat pump workflows guide's TESPy example is one that finds a heat
   pump. CI runs the four notebooks side by side, with 15 minutes in place of
   10.

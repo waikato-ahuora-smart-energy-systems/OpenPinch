@@ -171,7 +171,7 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert "monetary" not in markdown.lower()
 
 
-def test_utility_placement_notebook_uses_a_bounded_demonstration_search() -> None:
+def test_utility_placement_notebook_searches_past_its_starting_levels() -> None:
     notebook = _load_notebook(
         ROOT
         / "OpenPinch"
@@ -191,7 +191,8 @@ def test_utility_placement_notebook_uses_a_bounded_demonstration_search() -> Non
     )
 
     assert search_options["iteration_limit"] <= 30
-    assert search_options["evaluation_limit"] <= 50
+    # At 10 evaluations the site's best levels were the evenly spaced start.
+    assert 200 <= search_options["evaluation_limit"] <= 500
     assert search_options["candidate_limit"] <= 4
     assert search_options["run_count"] <= 2
 
@@ -480,7 +481,6 @@ def test_notebook_21_targets_carnot_and_simulated_orcs_over_periods() -> None:
     for token in (
         "target.carnot_orc(",
         "target.organic_rankine_cycle(",
-        "maximum_iterations=20",
         "plot.grand_composite_curve_with_orc(",
         "plot.net_load_profiles_with_orc(",
         "target.all_periods.carnot_orc(",
@@ -488,6 +488,8 @@ def test_notebook_21_targets_carnot_and_simulated_orcs_over_periods() -> None:
         "with_periods(",
     ):
         assert token in source, token
+    # The default search takes seconds; a capped one gave 6 % less power.
+    assert "maximum_" not in source
 
 
 def test_notebook_17_designs_from_a_period_and_with_an_overdesign_margin() -> None:
@@ -556,7 +558,7 @@ def test_notebook_09_required_coolprop_calls_fail_loudly() -> None:
     assert "except Exception" not in source
 
 
-def test_notebook_10_uses_four_isolated_scalar_shared_designs() -> None:
+def test_notebook_10_uses_three_isolated_scalar_shared_designs() -> None:
     notebook = _load_notebook(
         ROOT
         / "OpenPinch"
@@ -572,16 +574,17 @@ def test_notebook_10_uses_four_isolated_scalar_shared_designs() -> None:
     # leaves it out and says so.
     assert source.count('"HPR_SIZE_SEARCH_EVALUATIONS": 0') == 1
     assert source.count("= new_shared_problem()") == 2
-    assert source.count("= new_refrigeration_problem()") == 2
+    assert source.count("= new_refrigeration_problem()") == 1
     assert '"dairy_chilling_multiperiod.json"' in source
-    assert source.count('period_id="base"') == 4
+    assert source.count('period_id="base"') == 3
     # Every search keeps its default limits: capped ones cost up to 5 % more.
     assert "maximum_" not in source
     assert "HprSearchLimits" not in source
     assert source.count(".target.carnot_heat_pump(") == 1
     # The Carnot refrigeration screen runs through the gateway.
     assert source.count(".target.heat_pump_and_refrigeration(") == 1
-    assert source.count(".target.vapour_compression_refrigeration(") == 1
+    # A simulated refrigerator takes half the lane's time: notebook 09 has it.
+    assert ".target.vapour_compression_refrigeration(" not in source
     assert source.count(".target.mvr_heat_pump(") == 1
     assert "mvr_stages=2" in source
     assert 'EXPECTED_PERIODS = {"turndown", "base", "peak"}' in source

@@ -540,8 +540,8 @@ its peak, the sizes searched from there only, each period running it within thos
 Create a fresh :class:`OpenPinch.PinchProblem` for each technology so their
 committed targets and design vectors cannot contaminate one another. Notebook
 10 applies that pattern separately to Carnot heat pumping, Carnot refrigeration,
-CoolProp VC refrigeration, and CoolProp VC+MVR. These
-are four optimizations, not a joint technology-selection problem.
+and CoolProp VC+MVR. These
+are three optimizations, not a joint technology-selection problem.
 
 TESPy supports one selected scalar period and independent
 ``target.all_periods.vapour_compression_heat_pump(...)`` replay with
