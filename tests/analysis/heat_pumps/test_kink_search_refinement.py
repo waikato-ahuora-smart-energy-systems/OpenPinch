@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from OpenPinch.analysis.heat_pumps.kink_search.designs import Design, Unit
@@ -56,3 +57,31 @@ def test_a_simplex_never_returns_a_dearer_design_than_it_started_from():
     assert cost == pytest.approx(1000.0, abs=1e-2)
     assert best.units[0].level == pytest.approx(93.0, abs=0.25)
     assert refinement.simplex((cost, best), budget=5, size=8.0) == (cost, best)
+
+
+@pytest.mark.parametrize("move", ["trust_region", "simplex"])
+def test_a_condenser_with_no_duty_does_not_stop_the_refinement(move):
+    """Its share of the duty is a logarithm, which 0 kW does not have: every
+    move from such a design was at coordinates that are not numbers."""
+    args = _base_args(n_cond=2, n_evap=1)
+
+    def cost(state) -> float:
+        assert np.isfinite(state.Q_heat_base)
+        assert np.isfinite(state.T_cond).all()
+        return 1000.0 + 0.2 * (state.T_cond[0] - 93.0) ** 2
+
+    costs = stand_in_costs(args, source_share=1.5, cost=cost)
+    moves = CascadeMoves(costs.machine, [60.0, 90.0], [45.0, 55.0])
+    ties = EvaporatorTies(costs.machine, costs.limits)
+    refinement = Refinement(costs, ties, moves)
+    idle = Unit(70.0, 65.0, 0.0)
+    start = Design(
+        units=(Unit(90.0, 75.0, 50.0), idle), evaporators=(45.0,), ihx=(0.0, 0.0)
+    )
+    size = {"size": 0.5} if move == "simplex" else {}
+
+    found, best = getattr(refinement, move)(refinement.costs.at(start), 200, **size)
+
+    assert found == pytest.approx(1000.0, abs=1e-2)
+    assert best.units[0].level == pytest.approx(93.0, abs=0.25)
+    assert np.isfinite(best.units[1].heat)

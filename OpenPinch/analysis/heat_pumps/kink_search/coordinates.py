@@ -18,6 +18,8 @@ __all__ = ["Coordinates", "HeatingCoordinates", "RefrigeratorCoordinates"]
 
 _PER_LOG_HEAT = 10.0
 _PER_SHARE = 10.0
+# A unit with no duty stands at this one, since 0 has no logarithm (kW).
+_LEAST_HEAT = 1e-9
 
 
 class HeatingCoordinates:
@@ -34,7 +36,7 @@ class HeatingCoordinates:
         for unit in design.units:
             z += [unit.level, unit.outlet]
             if shared:
-                z.append(np.log(unit.heat) * _PER_LOG_HEAT)
+                z.append(np.log(max(unit.heat, _LEAST_HEAT)) * _PER_LOG_HEAT)
         return np.array([*z, *self.machine.lifts(design)])
 
     def design(self, z: np.ndarray, like: Design) -> Design:
