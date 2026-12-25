@@ -54,20 +54,19 @@ Core and Intermediate
    (``base``).
 7. ``07_area_cost_and_exergy.ipynb`` -- area/cost and exergy enrichment
    (``base``).
-8. ``08_carnot_heat_pump_and_refrigeration.ipynb`` -- bounded one-stage Carnot
+8. ``08_carnot_heat_pump_and_refrigeration.ipynb`` -- one-stage Carnot
    heat-pump and refrigeration targets, plots, a natural-refrigerant screen at
    the heat pump's levels, and residual utility placement (``slow-hpr``).
-9. ``09_vapour_compression.ipynb`` -- comprehensive simulated
-   vapour-compression targeting, detached winning records, target-owned performance maps,
-   plain-data export, required CoolProp refrigeration, and explicit optional TESPy
-   mixtures (``slow-hpr``).
-10. ``10_multiperiod_heat_pumps.ipynb`` -- five separate bounded shared-design
-    optimizations across ``turndown``, ``base``, and ``peak`` (refrigeration on
-    the sub-ambient dairy case), plus one optional advanced cascade screen
-    (``slow-hpr``).
+9. ``09_vapour_compression.ipynb`` -- a water heat pump targeted with CoolProp
+   and with TESPy (optional), target-owned performance maps and their
+   plain-data export, and ammonia refrigeration (``slow-hpr``).
+10. ``10_multiperiod_heat_pumps.ipynb`` -- four separate shared designs across
+    ``turndown``, ``base``, and ``peak``: a Carnot and a water VC+MVR heat
+    pump, and Carnot and ammonia refrigeration on the sub-ambient dairy case,
+    with the heat pump's work in each period (``slow-hpr``).
 11. ``11_process_mvr_and_cascade.ipynb`` -- direct process-MVR stage/work
-    evidence and a required bounded one-stage CoolProp VC+MVR target
-    (``slow-hpr``).
+    evidence, and one compressor, two MVR stages and three condensing levels
+    compared on one load (``slow-hpr``).
 12. ``12_cogeneration.ipynb`` -- default and named turbine models (``base``).
 13. ``13_multiperiod_cogeneration.ipynb`` -- multiperiod cogeneration
     (``base``).

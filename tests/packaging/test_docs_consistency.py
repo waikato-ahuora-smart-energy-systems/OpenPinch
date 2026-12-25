@@ -434,7 +434,7 @@ def test_heat_pump_docs_keep_advanced_workflow_boundaries():
         "08_carnot_heat_pump_and_refrigeration.ipynb",
         "11_process_mvr_and_cascade.ipynb",
         "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED",
-        "five optimizations, not a joint technology-selection problem",
+        "four optimizations, not a joint technology-selection problem",
         "independent target for every period",
     ):
         assert phrase in guide

@@ -431,7 +431,6 @@ def test_notebook_09_demonstrates_comprehensive_hpr_target_to_map() -> None:
         "screen_heat_pump",
         "assert coolprop_target.hpr_success",
         'simulation_backend="tespy"',
-        "HEOS::R32[0.5]&R125[0.5]",
         "target_simulation_record",
         "hpr_performance_map",
         "load_fractions=[0.50, 0.75, 1.00]",
@@ -513,7 +512,7 @@ def test_notebook_17_designs_from_a_period_and_with_an_overdesign_margin() -> No
     assert "PROBLEM_PERIOD_IDS" not in source
 
 
-def test_notebook_08_hpr_calls_are_explicitly_bounded() -> None:
+def test_notebook_08_searches_with_the_default_limits() -> None:
     notebook = _load_notebook(
         ROOT
         / "OpenPinch"
@@ -523,18 +522,17 @@ def test_notebook_08_hpr_calls_are_explicitly_bounded() -> None:
     )
     source = _combined_source(notebook)
 
-    assert source.count("maximum_restarts=1") == 2
-    assert source.count("maximum_iterations=20") == 2
-    assert source.count("maximum_evaluations=50") == 2
-    # The gateway step repeats the heat pump's levels and bounds as models.
+    # A capped search costs 6 % more here and warns; the default takes seconds.
+    assert "maximum_" not in source
+    assert "HprSearchLimits" not in source
+    # The gateway step repeats the heat pump's levels as models.
     assert source.count("condensers=1") == 3
     assert source.count("evaporators=1") == 3
-    assert "HprSearchLimits(restarts=1, iterations=20, evaluations=50)" in source
     assert "assert heat_pump.hpr_success" in source
     assert "assert refrigeration.hpr_success" in source
 
 
-def test_notebook_09_required_coolprop_calls_fail_loudly_and_are_bounded() -> None:
+def test_notebook_09_required_coolprop_calls_fail_loudly() -> None:
     notebook = _load_notebook(
         ROOT / "OpenPinch" / "tutorials" / "notebooks" / "09_vapour_compression.ipynb"
     )
@@ -547,14 +545,18 @@ def test_notebook_09_required_coolprop_calls_fail_loudly_and_are_bounded() -> No
     )
     assert "assert coolprop_target.hpr_success" in source
     assert "assert vc_refrigeration.hpr_success" in source
-    # Each target runs the bounded screening search, typed (wave 11).
-    assert source.count("search=HprSearchLimits.screening()") == 3
+    # The default searches take seconds; a 50 evaluation cap found no TESPy
+    # design at all.
+    assert "HprSearchLimits" not in source
+    # Water runs in both backends; R32/R125 is above its critical point here.
+    assert source.count('refrigerants=["water"]') == 2
+    assert "R32" not in source
     assert source.count("screen_heat_pump(") == 1
     assert "def screen_optional_hpr" not in source
     assert "except Exception" not in source
 
 
-def test_notebook_10_uses_five_isolated_scalar_shared_designs() -> None:
+def test_notebook_10_uses_four_isolated_scalar_shared_designs() -> None:
     notebook = _load_notebook(
         ROOT
         / "OpenPinch"
@@ -565,31 +567,26 @@ def test_notebook_10_uses_five_isolated_scalar_shared_designs() -> None:
     source = _combined_source(notebook)
 
     assert ".target.all_periods." not in source
-    assert source.count("HPR_MULTIPERIOD_OPTIMIZATION_ENABLED") >= 1
-    # Refrigeration screens run on the sub-ambient dairy case.
-    assert source.count("= new_shared_problem()") == 4
+    assert source.count('"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True') == 1
+    # The size search takes most of a shared target's time, so the tutorial
+    # leaves it out and says so.
+    assert source.count('"HPR_SIZE_SEARCH_EVALUATIONS": 0') == 1
+    assert source.count("= new_shared_problem()") == 2
     assert source.count("= new_refrigeration_problem()") == 2
     assert '"dairy_chilling_multiperiod.json"' in source
-    assert source.count('period_id="base"') == 6
-    # The Carnot refrigeration screen runs through the gateway, its limits
-    # as one HprSearchLimits.
-    # The vapour compression and MVR searches have no restarts or iterations.
-    assert source.count("maximum_restarts=1") == 1
-    assert source.count("maximum_iterations=20") == 1
-    assert source.count("maximum_evaluations=50") == 4
-    assert (
-        source.count("HprSearchLimits(restarts=1, iterations=20, evaluations=50)") == 1
-    )
+    assert source.count('period_id="base"') == 4
+    # Every search keeps its default limits: capped ones cost up to 5 % more.
+    assert "maximum_" not in source
+    assert "HprSearchLimits" not in source
     assert source.count(".target.carnot_heat_pump(") == 1
+    # The Carnot refrigeration screen runs through the gateway.
     assert source.count(".target.heat_pump_and_refrigeration(") == 1
-    assert source.count(".target.vapour_compression_heat_pump(") == 2
     assert source.count(".target.vapour_compression_refrigeration(") == 1
     assert source.count(".target.mvr_heat_pump(") == 1
+    assert "mvr_stages=2" in source
     assert 'EXPECTED_PERIODS = {"turndown", "base", "peak"}' in source
     assert "assert set(details.period_ids) == EXPECTED_PERIODS" in source
-    assert "hpr_failure_summary(error)" in source
-    assert "except HPRTargetingError as error" in source
-    assert "except Exception" not in source
+    assert "except" not in source
 
 
 def test_notebook_16_follows_the_live_network_record() -> None:
@@ -643,7 +640,7 @@ def test_notebook_22_designs_sites_and_retrofits_networks() -> None:
         assert moved not in sixteen, moved
 
 
-def test_notebook_11_required_mvr_paths_are_explicit_and_bounded() -> None:
+def test_notebook_11_required_mvr_paths_are_explicit() -> None:
     notebook = _load_notebook(
         ROOT
         / "OpenPinch"
@@ -653,10 +650,10 @@ def test_notebook_11_required_mvr_paths_are_explicit_and_bounded() -> None:
     )
     source = _combined_source(notebook)
 
-    assert "mvr_stages=1" in source
+    assert "mvr_stages=2" in source
     assert "mvr_fluids" not in source
-    assert "maximum_restarts" not in source
-    assert "maximum_evaluations=50" in source
+    # The default searches take seconds each on one period.
+    assert "maximum_" not in source
     assert "try:" not in source
     assert "except HPRTargetingError" not in source
     assert "assert cascade.hpr_success" in source

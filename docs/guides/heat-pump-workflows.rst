@@ -391,11 +391,12 @@ set explicitly to ``"coolprop"``.
 
 The first TESPy targeting surface is one refrigerant loop with one evaporator
 and one condenser. Disable features that require a different topology. A
-TESPy target is ranked against no heat pump, as a CoolProp one is, and on the
-packaged cases none pays yet: on ``process_mvr.json`` and ``basic_pinch.json``
-at a quarter load, water, ammonia, R134a, isobutane, propane and R245fa
-targets raise ``HPRTargetingError`` at this small budget and at the default
-one (TESPy 0.12.1). So guard a TESPy call as notebook 09 does, with
+TESPy target is ranked against no heat pump, as a CoolProp one is, and few
+fluids pay on the packaged cases. At a quarter load on ``basic_pinch.json``
+water does; ammonia, R134a, isobutane, propane and R245fa raise
+``HPRTargetingError`` there, and all six do on ``process_mvr.json`` (TESPy
+0.12.1). Keep the default start: with ``initialize_from_carnot=False`` the
+water target is not found either. So guard a TESPy call as notebook 09 does, with
 ``screen_heat_pump``, which returns the target's summary, its failure record,
 or the reason it cannot run (TESPy not installed):
 
@@ -403,7 +404,7 @@ or the reason it cannot run (TESPy not installed):
 
    from OpenPinch.presentation.reporting.hpr import screen_heat_pump
 
-   tespy_problem = PinchProblem("process_mvr.json", project_name="TESPy Study")
+   tespy_problem = PinchProblem("basic_pinch.json", project_name="TESPy Study")
    tespy_screen = screen_heat_pump(
        tespy_problem.target.vapour_compression_heat_pump,
        "TESPy water heat pump",
@@ -412,11 +413,6 @@ or the reason it cannot run (TESPy not installed):
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       initialize_from_carnot=False,
-       allow_integrated_expander=False,
-       maximum_restarts=1,
-       maximum_iterations=20,
-       maximum_evaluations=50,
    )
    tespy_screen["status"]
 
@@ -467,7 +463,7 @@ Notebook 09 is the comprehensive executable target-to-map example. It starts
 with the omitted/default CoolProp selector, inspects the detached winning
 record, derives the design source and sink coordinates, generates three
 part-load points, and serializes the versioned result as plain JSON. A separate
-optional call demonstrates explicit TESPy selection and molar-mixture syntax.
+optional call targets the same water heat pump with TESPy.
 Its result distinguishes an unavailable dependency, an unavailable method, and
 typed infeasibility; none of those outcomes triggers a CoolProp fallback. The
 default CoolProp heat-pump and refrigeration examples are required and therefore
@@ -544,8 +540,8 @@ its peak, the sizes searched from there only, each period running it within thos
 Create a fresh :class:`OpenPinch.PinchProblem` for each technology so their
 committed targets and design vectors cannot contaminate one another. Notebook
 10 applies that pattern separately to Carnot heat pumping, Carnot refrigeration,
-CoolProp VC heat pumping, CoolProp VC refrigeration, and CoolProp VC+MVR. These
-are five optimizations, not a joint technology-selection problem.
+CoolProp VC refrigeration, and CoolProp VC+MVR. These
+are four optimizations, not a joint technology-selection problem.
 
 TESPy supports one selected scalar period and independent
 ``target.all_periods.vapour_compression_heat_pump(...)`` replay with
