@@ -169,7 +169,7 @@ def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():
 
 
 def test_the_heat_pump_notebooks_share_the_runners_cores():
-    # Four notebooks of mostly one-core searches: one after another they take
+    # Five notebooks of mostly one-core searches: one after another they take
     # the sum of their times, side by side about the longest one's.
     tests = workflow("ci.yml")["jobs"]["tests"]
     (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
@@ -186,7 +186,8 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
     # its 20 minutes ran out on the release run of 0.11.1, with the default
     # vapour compression call on basic_pinch past 14 minutes (about 290 s
     # locally, 35 s before #748 and #749 made it search); 45 minutes.
-    # notebooks-hpr took 7.5 on 2026-12-25 and its searches have no caps now.
+    # notebooks-hpr took 9.7 on 2026-12-25 with a fifth notebook, and about 13
+    # if one worker gets its two longest (6.4 and 6.0): 20 minutes.
     jobs = workflow("ci.yml")["jobs"]
     lanes = {
         row["lane"]: row["timeout"]
@@ -196,7 +197,7 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
     assert lanes == {
         "unit": "30",
         "tespy": "10",
-        "notebooks-hpr": "15",
+        "notebooks-hpr": "20",
         "unit-py312": "35",
         "unit-py313": "35",
         "floors": "35",
