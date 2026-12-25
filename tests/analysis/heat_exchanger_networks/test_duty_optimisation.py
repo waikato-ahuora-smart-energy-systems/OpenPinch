@@ -803,15 +803,18 @@ def test_a_rating_raises_an_enhanced_units_coefficient(scipy_backend) -> None:
 
 
 @pytest.mark.parametrize(
-    "objective, limits",
+    "objective, limits, raised",
     [
-        ("cost", {}),
-        ("area", {"min_approach_temperature": 10.0, "max_hot_utility": 900.0}),
-        ("utility", {"min_approach_temperature": 10.0}),
+        ("cost", {}, 2.0),
+        ("area", {"min_approach_temperature": 10.0, "max_hot_utility": 900.0}, 2.0),
+        ("utility", {"min_approach_temperature": 10.0}, 2.0),
+        # The check of the design counts the factor once: counted twice, one
+        # under 1 was refused as short of area.
+        ("cost", {}, 0.7),
     ],
 )
-def test_inserts_on_every_unit_size_a_network_as_doubled_coefficients_do(
-    scipy_backend, objective, limits
+def test_factors_on_every_unit_size_a_network_as_raised_coefficients_do(
+    scipy_backend, objective, limits, raised
 ) -> None:
     # Codex review on #853: only a rating used the factor, so a design by
     # cost or area sized and priced an enhanced unit as one without inserts.
@@ -836,16 +839,35 @@ def test_inserts_on_every_unit_size_a_network_as_doubled_coefficients_do(
             .selected_network
         )
 
-    enhanced = _designed(2.0, 1.0)
-    doubled = _designed(1.0, 2.0)
+    enhanced = _designed(raised, 1.0)
+    plain = _designed(1.0, raised)
 
     assert [e.period_states[0].duty for e in enhanced.exchangers] == pytest.approx(
-        [e.period_states[0].duty for e in doubled.exchangers], abs=0.05
+        [e.period_states[0].duty for e in plain.exchangers], abs=0.05
     )
     assert [e.area for e in enhanced.exchangers] == pytest.approx(
-        [e.area for e in doubled.exchangers], rel=1e-3
+        [e.area for e in plain.exchangers], rel=1e-3
     )
-    assert enhanced.capital_cost == pytest.approx(doubled.capital_cost, rel=1e-3)
+    assert enhanced.capital_cost == pytest.approx(plain.capital_cost, rel=1e-3)
+
+
+def test_a_network_designed_with_inserts_is_rated_at_its_design_duties(
+    scipy_backend,
+) -> None:
+    payload = _small_payload()
+    payload["options"]["COSTING_HX_AREA_COEFF"] = 15000.0
+    problem = PinchProblem(payload)
+
+    designed = problem.design.optimise_duties(
+        _installed_small_network(1.0, 2.0), objective="cost"
+    ).selected_network
+    rated = problem.design.optimise_duties(
+        designed, objective="rating", area_tolerance=0.0
+    ).selected_network
+
+    assert [e.period_states[0].duty for e in rated.exchangers] == pytest.approx(
+        [e.period_states[0].duty for e in designed.exchangers], abs=0.05
+    )
 
 
 def test_a_rated_network_keeps_its_units_enhancement(scipy_backend) -> None:
