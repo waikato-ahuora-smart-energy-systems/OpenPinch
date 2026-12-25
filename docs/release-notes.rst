@@ -4,975 +4,269 @@ Pre-Release Notes
 Unreleased
 ----------
 
-Changed results
-~~~~~~~~~~~~~~~
+0.13.0 (2026-12-26)
+-------------------
 
-- A heat exchanger network design with a refrigerator that rejects to outside
-  air keeps it. A case with a heat pump is split at the process pinch, the
-  pinch without the heat pump, but such a condenser sends heat past that
-  pinch to the air, so neither side had a solution and the refrigerator was
-  dropped with "Pinch Decomposition failed: Above 0 Below 0". A period with
-  heat falling past the process pinch is now split at the pinch of the whole
-  case. A small dairy with a Carnot refrigerator costs $328,800/y, where its
-  design came back without one at $547,000/y.
-- A VC+MVR target also searches its machine with the MVR stages idle, which is
-  a vapour compression machine. Starts with working stages took those starts'
-  places in the search, so the target could cost more than vapour compression
-  alone. None of 64 targets compared got dearer. On the crude preheat train
-  with water, steam at $100/MWh and one MVR stage, the ``least_work`` target
-  falls from 0.3326 to 0.3217 kW of work per kW of heat, against 0.3216 with vapour
-  compression alone; its ``operating_cost`` target with two units falls 23 %.
-  A VC+MVR target takes 30 to 50 % more processor time, at worst twice as
-  much.
-- The vapour compression unit that feeds the MVR stages of a VC+MVR target may
-  now carry the heat those stages deliver. Its duty was held to what the
-  process takes at the unit's own condensing level, even for heat the MVR
-  stages lift to a hotter one, so a machine that used them was cut short. On
-  the crude preheat train with steam at $100/MWh, water and two MVR stages,
-  the target now uses all three stages and costs $293,100/y against
-  $296,000/y with vapour compression alone. The other cases tried still use no
-  MVR stage: one water compressor does the whole lift for less.
-- A vapour compression or VC+MVR target no longer stops with "HPR candidate
-  coordinates must be finite" when its search leaves a condenser with no duty.
-  It was seen on ``basic_pinch`` with a cooling price ratio of 0.025 and a
-  minimum stage lift of 10 K.
-- Vapour compression, VC+MVR and refrigeration targets on CoolProp have a new
-  search. It starts on the corners of the process profiles, moves from one
-  corner to the next, solves each design's duty where the source runs out,
-  the sink is full or the cooling load is served, and then refines between
-  corners. A stage whose fluid would condense in its compressor, such as
-  pentane, is given the internal heat exchange that just prevents it. It has
-  no restarts and no random numbers: a case always gives the same design. Most
-  targets become cheaper and take less time; at the default budget a few move
-  by less than 0.1 % the other way, and one refrigerator cut to 1,000
-  evaluations by 3 %. Each period's own design of a shared multiperiod machine
-  is found the same way. Carnot, parallel vapour compression and TESPy targets
-  keep their search.
-- A shared multiperiod vapour compression or VC+MVR machine takes the fluids
-  its periods choose. Each period is first designed alone with every stage
-  free to run any listed fluid its temperatures suit, as a single-period
-  target is. The machine then keeps one fluid per stage; where the periods
-  choose differently, one machine is designed for each choice and the one
-  with the cheapest year is kept. The stages took the listed fluids by
-  position before, so on the crude preheat train the default water and
-  ammonia list held three of four stages to ammonia, which cannot condense
-  at its temperatures, and no heat pump was found; it now runs on water. A
-  list with ``HPR_REFRIGERANT_SORT_ENABLED`` off is still one fluid per
-  stage, as given.
-- The payback of a shared multiperiod Carnot machine takes the penalty for load
-  it leaves unserved off its yearly saving. A refrigerator too small for the
-  peak period costs less to run, and that counted as a saving: on the dairy
-  one serving 1157 of the peak's 2272 kW scored 10.5 years against 12.9 for
-  one serving it all. A target that left a little cooling unserved now
-  reports a longer payback.
-- The sizes of a shared multiperiod vapour compression or VC+MVR machine are
-  searched from each period's own machine as well as from every component's
-  peak, and the cheapest year is kept, so no year is dearer. The crude
-  preheat train's VC+MVR machine, which found no heat pump, now costs the
-  year $259,500 against $278,600 without one; its vapour compression machine
-  is 1.4 % cheaper and the dairy's VC+MVR machine 0.2 %. The dairy's other
-  shared targets do not move. ``HPR_SIZE_SEARCH_EVALUATIONS`` limits each
-  search, so a shared target takes 35 to 90 % more processor time; 0 still
-  keeps the peak machine.
-- A shared multiperiod Carnot machine is sized from two starts, the peak of its
-  periods' own machines and the middle period's own machine. From each, one
-  period's operation at a time is searched again on the whole year's cost and
-  the machine's sizes follow, where one size at a time was changed before. The
-  cheapest year is kept, never dearer than the peak machine's. On the dairy a
-  shared refrigerator pays back in 13.2 years against 14.2. A machine may now
-  be found where none was, when the peak period is rare and much larger than
-  the others. ``HPR_SIZE_SEARCH_EVALUATIONS`` limits the period searches from
-  each start; 0 still keeps the peak machine.
-- A heat pump that draws on waste heat warmer than the air and on the air
-  itself, at two evaporator levels, has its air heater sized for the colder
-  level. The air was given the warmest evaporating heat, which it cannot
-  reach, so the design needed an infinite exchanger and was refused as soon
-  as its duty passed what the waste heat holds. A condenser colder than the
-  air (warming a cold process beside one that rejects to air) is treated the
-  same way. No finite cost changes, but a search can now find such a design.
-- A heat pump design that leaves a sliver of duty (about 1e-5 kW) on a large
-  process profile no longer stops the search with "composite curves to be
-  balanced". The check compared the duty with a window of the profile that is
-  exact only to the round-off of its heat flows; it was rare, and seen on the
-  pulp mill.
+Breaking changes and new refusals
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 - ``maximum_restarts``, ``HprSearchLimits(restarts=...)``,
   ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given
-  in a call to one of these targets now raise ``ValueError``. The same keys
-  in a case's own options raise a warning instead, since its Carnot targets
-  may use them. ``maximum_iterations`` has no effect on these targets;
-  ``maximum_evaluations`` still limits them.
-- A cogeneration target with no turbine work now warns and says why: no hot
-  utility has a heat flow, or each one needs steam the turbine cannot give (its
-  condensing temperature is outside water's saturation range or above what
-  ``POWER_TURB_P_IN`` reaches). The warning names the target and the period.
-  ``work_target`` is still ``None``.
-- ``problem.design.network_record()`` makes the empty record that
-  ``heat_exchanger_network(record=...)`` fills, so following a synthesis run
-  needs no import from inside the package.
-- The configuration reference and the field metadata give the limits a
-  number is checked against for nine synthesis options that showed none, or
-  showed ``>= 0`` where 0 is refused (``HENS_SITE_LEVEL_STEP_MIN``,
-  ``HENS_SOLVE_TOLERANCE``). A new ``numeric_max_exclusive`` flag is true for
-  a share that must be below 1. What each option accepts does not change.
-- ``HprSearchLimits.screening()`` no longer asks for one restart: it is 20
-  iterations and 50 evaluations, for every cycle.
-- A heat pump duty that exactly uses up a segment of the process profile
-  is sized against that segment alone. Where the profile then jumps to a
-  hotter level at the same heat flow, the exchanger's window took the
-  temperature from the far side of the jump. A condenser below that level
-  then needed an infinite area, so the search refused the design, and an
-  evaporator came out too small: 1.6 m2 against 2.7 m2 for 100 kW drawn at
-  30 degC from a source at 40 to 60 degC with the next at 100 degC. Of 129
-  heat pump problems, designs at or beside the best known one were refused
-  this way on four; the finite costs there do not move. Search results can
-  move where a good design uses up a segment.
-- A shared multiperiod heat pump (designed and operated, vapour
-  compression and Carnot) starts each period's operation of its installed
-  machine also from every other period's design at the duties that design
-  serves in its own period. A design holds each stage's duty as a fraction
-  of the duty its period has available at that level, so another period's
-  design read as it is serves this period's share: in a larger period more
-  than the machine installed, which the operation refused. A two-period VC
-  retrofit (C1 75 to 95 degC at 1200 and 1500 kW, water and ammonia, steam
-  at 60 $/MWh, ``min_approach_temperature`` 0.1) ran its 1200 kW machine
-  at 733.8 kW in the peak, leaving 766 kW on steam; it now runs it at
-  1200 kW there, leaving 300 kW (macOS, 2000 evaluations). Without the
-  given approach the same retrofit already serves the full load in both
-  periods and does not move. Multiperiod heat pump targets and retrofits
-  whose periods' loads differ can move.
-- A heat pump retrofit of a network written by hand no longer holds the
-  machine to the network's 0.1 K guard. The guard holds the installed
-  units, so their areas decide; it was also passed to the as-piped heat
-  pump target as a given approach, in place of the streams'
-  contributions and ``HPR_DT_CONT``. The target does not price exchanger
-  area, so a longer search stood the evaporator 0.11 K under the air: on
-  the two-period air-source case the same machine cost 2.81 M$ at the
-  default 2000 evaluations against 1.08 M$ at 300, an 8,634 m2 air
-  exchanger for about $1,200/y of electricity. Only a
-  ``min_approach_temperature`` the user gives, or one the network records
-  it was solved at, now replaces the contributions in the target. A
-  retrofit design of a hand-written network records the guard it was
-  solved at as such (``summary_metrics["approach_is_guard"]``), as does a
-  rating of such a network with no given approach, so retrofitting that
-  design or rated network again keeps the guard off the machine as well,
-  where it read the 0.1 K as a recorded approach and passed it on; the
-  retrofit's model holds the machine's matches as the target placed them
-  (each process stream's contribution plus ``HPR_DT_CONT``, the air
-  ``HPR_DT_ENV_CONT`` plus ``HPR_DT_CONT``). Air is also matched to a
-  shared machine's evaporator level where the ambient approach holds in a
-  period both run, not only where it holds in every one: the model idles
-  the match where the level sits too warm for the air, as when the level
-  draws on waste heat alone at 25 degC in one period and on air at 4 degC
-  in the next. That case now nets $326,000/y at 300 evaluations (capital
-  0.48 M$) and $314,000/y at the default (0.67 M$, one more evaporator
-  level). On Ciric and Floudas (electricity $30/MWh, compressor $300/kW)
-  the full-load machine nets $2.80M/y where it netted $2.41M/y, 0.75 of
-  the load $2.20M/y (was $1.82M/y), and at 0.5 of the load a machine now
-  beats the search without one ($1.56M/y against $1.29M/y). The
-  low-temperature vapour compression retrofit's 2/1 machine nets
-  $89,500/y (a 372 kW condenser); the two-period one delivers 1013 and
-  1267 kW of the 1200 and 1500 kW heated, at a COP of 4.13, and nets
-  $384,100/y.
-- A rating (``optimise_duties`` with ``objective="rating"``) starts Ipopt
-  at the network's own duties with a small barrier parameter (``mu_init``
-  1e-4), unless ``HENS_SOLVER_OPTIONS_EVM`` sets one. At Ipopt's default of
-  0.1 the solve could leave those duties
-  for a far worse local optimum: a rating of the network retrofit guide's
-  third step on Ciric and Floudas ran a new exchanger at zero duty and
-  removed it, at 5,022,655 $/y against the 4,260,347 $/y the network runs
-  at. It now rates at 4,244,231 $/y with every unit running, a little
-  better as the 2 % area tolerance allows, as the guide's first two steps
-  do. The other duty objectives, which move a network on purpose, and
-  network evolution keep Ipopt's default start.
-- A VC+MVR heat pump's open MVR stages take their net condensate back as
-  their feed (G-HPC-6 of the 2026-12-16 review). The feed was saturated
-  liquid at the first MVR pressure while the condensate left at its
-  condensing temperature less any subcooling, so source heat plus shaft
-  work beat the process heat by the condensate's sensible heat: 30 kW
-  (2.9 %) for one 20 K stage over a 60 to 105 degC water stage with no
-  MVR subcooling, 47 kW for two, 52 kW for three 15 K stages. The balance
-  now closes, and the same source heat raises more steam: the COP of those
-  three machines is 4.05, 3.68 and 3.60 where it was 3.97, 3.58 and 3.49.
-  A machine subcooling by its lift was balanced and is unchanged. Targets
-  of ``mvr_heat_pump()`` move with it.
-- The free heat pump in network evolution frees a vapour compression
-  cascade of several levels (review row R11), as it frees a Carnot machine:
-  each process level is one saturation temperature and moves on its own,
-  the stages and the links between them following (0 K between stages of
-  one fluid, ``HPR_DT_CASCADE_HX`` between different fluids). Each stage
-  keeps its fluid (user, 2026-12-18): a point the network moves it to
-  where a stage carrying heat breaks a pressure ratio, discharge or suction
-  pressure limit, or discharges wet, is refused, as targeting refuses such
-  a design, and the pass counts as dearer; this holds for a machine of one
-  condenser and one evaporator too. The point the loop stands at, and its
-  model's differences, are solved past those limits, since a target sits on
-  one as often as not. Each condenser and evaporator stream takes the
-  cycle's profile at its own level, its desuperheat following its stage's
-  lift. A heat pump's warmer evaporators draw their share of what
-  it draws, a refrigerator's lower condensers reject their share of what it
-  rejects. Idle levels above the hottest condenser or below the coldest
-  evaporator with duty run stages that carry nothing, wherever they sit. A
-  cascade's levels model is off its cycle by up to 1.6 % with one level
-  moved 10 K and by at most 0.6 % at 5 K, so a cascade moves half
-  ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` a pass. Before, a vapour compression
-  machine of more levels than one condenser and one evaporator kept its
-  target's streams, so every such design may change; subcooling and
-  superheat stay where the target put them.
-- The free heat pump in network evolution frees each vapour compression
-  condenser level's subcooling and each evaporator level's superheat
-  (review row R12). A level's subcooled liquid, or superheated vapour, runs
-  on past its target's outlet at the cycle's heat capacity flowrate: a
-  condenser's outlet no lower than its circuit's evaporating temperature
-  plus the least approach of a match its stream may make, an evaporator's
-  no higher than its circuit's condensing temperature less that approach,
-  and no nearer saturation than the target's superheat. Each pass moves an
-  outlet no further than the level's temperature range, and the levels
-  model follows each level's offset (its work within 1.2 % over 10 K on
-  the air-source case's ammonia level). A tail's heat counts towards the
-  condenser's full load and capital budget. Single machines only: a machine
-  shared over periods, a site machine, a refrigerator and a level whose
-  stream meets a utility keep their target's. A free solve with tails
-  that fails is solved again without them. Over six seeds of
-  ``basic_pinch`` (1x1, 2x1, 3x2) and the air-source case (3x2), the best
-  network with a heat pump changes by -1.45 % to +0.48 %; 8 of 23 runs
-  are dearer, 7 by 0.25 % or less. The air-source case's best network is
-  0.2 to 0.5 % cheaper in three seeds; no level is superheated past its
-  target. Every vapour compression design with a free heat pump may
-  change.
-- The free heat pump's outer loop is more robust to a failed Ipopt solve
-  (user, 2026-12-23): a failed free solve is tried once more at half the
-  range, two in a row ending the loop (one ended it before); and a check
-  of a moved point that fails is tried once more from the duties of the
-  last check that solved (it started only from the incumbent's, which a
-  moved machine's streams may not run at). Free heat pump designs may
-  change.
-- A vapour compression cascade link between stages of one fluid has no
-  approach (user, 2026-12-18): such stages are one circuit, modelled as two
-  meeting at 0 K, with no cascade exchanger to buy. Stages of different
-  fluids keep ``HPR_DT_CASCADE_HX`` (5 K). This holds in the cascade cycle
-  and its targeting (stage levels, subcooling range, warm start), in the
-  VC+MVR machine (a water stage feeds the MVR steam at its condensing
-  level), in capital costing and at the design point. A 2x1 water cascade
-  on ``basic_pinch`` costs 243,885 $/y where it cost 244,005; the default
-  3x2 vapour compression heat pump 240,887 where it cost 243,667; on the
-  pulp mill the 2x1 water cascade 50,084,510 where it cost 50,449,160. The
-  pulp mill's default 3x2 costs 49,074,669 where it cost 48,422,098, at the
-  default ``HPR_SEARCH_SEED``: its search, not its model, stops at a dearer
-  design (the earlier design still scores 48,422,098). That search is
-  budget-limited and the seed alone moves it by up to 2 M$/y; over seeds 0
-  to 5 it averages 48.48 M$/y where it averaged 49.61, and is dearer only
-  at seeds 0 and 3. ``crude_preheat_train`` has ``basic_pinch``'s streams
-  and gives the same numbers. A 2x1 ammonia cascade finds no design on any of
-  the three, as before. The refrigerant screen still screens each stage at
-  the full approach, before its fluid is chosen: closing a link only
-  narrows the stages it joins, so a fluid the screen passes still works.
-- A VC+MVR heat pump's vapour compression stages take their fluids by
-  temperature, as a cascade's do (finding 18 of the 2026-12-16 review): a
-  stage keeps its listed fluid where that can work its levels, else takes
-  the listed fluid of lowest critical temperature that can, and its warm
-  start is held to those fluids. By position, the default 3x2 machine's
-  seed put ammonia at 175.7 degC, above its critical point. ``mvr_fluids``
-  (``HPR_MVR_FLUIDS``), when given, are the only fluids a stage may take,
-  and a shared multiperiod machine keeps its stages' fluids in every
-  period. The default ``mvr_heat_pump()`` on ``basic_pinch`` costs 240,861
-  $/y on water stages, where it cost 247,249 on water and two ammonia
-  stages; on the pulp mill 50,427,441 where it cost 51,826,988.
-- A heat pump or refrigeration target prices the heat it rejects to
-  ambient at the case's cooling (finding 22 of the 2026-12-16 review): the
-  price and emission factor of the cold utility that sets the cooling
-  price, so its ``hpr_operating_cost`` is its ``utility_cost`` over the
-  year. It priced it at ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``
-  (0.025 of electricity) at ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``
-  (0). Both options now default to unset; set, they still override the
-  case. A one-evaluation water heat pump at half load on
-  ``crude_preheat_train`` (carbon 50 $/t, cooling water at 10 $/MWh and
-  0.01 kg/kWh) has ``hpr_operating_cost`` 308,157 $/y, its utility cost
-  over the year, where it was 258,118 against 308,157.
-- A heat pump network design sizes its heat pump at the cooling price its
-  target charges (finding 24 of the 2026-12-16 review): the drawn price of
-  a cold utility repriced to the ambient sink now carries the sink's
-  emission factor, as the target accounts it, not the utility's own. On
-  ``zonal_site`` Chemical Plant O2 (steam raising repriced to cooling
-  water, carbon 50 $/t) the drawn cooling price is 60 $/MWh at 0.30
-  kg/kWh, the target's own, where it was 55 at 0.20.
-- ``calc_utility_cost()`` on a target returns, and keeps, the utility
-  cost targeting reports, its carbon in, in $/h (Low G-ECON-6 of the
-  2026-12-16 review). It summed the utilities' prices alone and wrote that
-  over ``utility_cost``: on ``zonal_site`` Chemical Plant O2 at a carbon
-  price of 50 $/t it turned 10.8 $/h into 8.1; it now gives 10.8.
-- An ORC target prices its cooling at the case's cooling alike:
-  ``COSTING_ORC_COOLING_PRICE`` and ``COSTING_ORC_COOLING_EMISSION_FACTOR``
-  now default to unset, which takes the price and factor of the cold
-  utility that sets the cooling price. A Carnot ORC on
-  ``crude_preheat_train`` (cooling water at 10 $/MWh) has
-  ``orc_cooling_cost_change`` -6,857 $/y, the change in its target's
-  utility cost over the year, where it was -1,714 at 2.5 $/MWh. A shared
-  multiperiod ORC prices each period's cooling at that period's price,
-  where it priced the whole year at the price of the period asked for.
-- A negative price on a ``Both`` steam main pays only the net export
-  (finding 23 of the 2026-12-16 review). The user's answer, 2026-12-21:
-  export earns money, import costs money. Steam drawn from such a main
-  now costs the credit's size, its negative emission factor counted at
-  its size, so each scope pays the credit on the steam it uses beyond what
-  it raises at that level, earns it on what it raises beyond what it uses,
-  and nets steam used up to what it raises to nothing. Every kW drawn from
-  the main earned the credit before. ``zonal_site`` with LPS at -20 $/MWh
-  and -0.2 kg/kWh (carbon 50 $/t): the Hospital, which only imports
-  18.1 kW of LPS, costs 0.633 $/h where it earned 0.456; the site's
-  Subzone Aggregate, a net LPS export of 165.5 kW, costs -4.743 $/h where
-  it was -6.363. The site design's utility balance already charged only
-  net imports at the hot side's price, which is now the credit's size.
-- ``PinchProblem.compare`` puts each column in one unit, carried by every
-  value (finding 25 of the 2026-12-16 review): costs in $/y, a target's
-  utility cost over its operating year, duties in kW, emissions in t/y.
-  On the Four-stream case a target's ``utility_cost`` read 67.5, its $/h,
-  in the column a design fills in $/y; it now reads 67,500 $/y at the
-  case's 1,000 h.
-- With ``DIRECT_ASSISTED_HT_ENABLED`` only the net utility is charged
-  (finding 11 of the 2026-12-16 review): the pocket heat assisted transfer
-  moves runs in a loop of its own, so each side's duty beyond its target is
-  taken off the levels that carry more than they do without the option.
-  ``basic_pinch`` is charged 750 kW of hot and 1,000 kW of cold utility,
-  32.5 $/h, where it was charged 1,110 and 1,360 kW, 46.9 $/h; ``pulp_mill``
-  takes 4,381 kW of LPS and raises 32,269 kW of HTHW, 6,418 $/h, where it
-  took 6,127 and 34,015 kW, 6,523 $/h.
+  in a call to a cascade vapour compression, VC+MVR or refrigeration target
+  on CoolProp raise ``ValueError``: its new search has no restarts and no
+  random numbers. In a case's own options they warn, since its Carnot
+  targets still use them. ``maximum_evaluations`` still limits the search;
+  ``maximum_iterations`` has no effect on it. ``HprSearchLimits.screening()``
+  no longer sets one restart.
+- A ``Hot`` utility whose temperatures rise, or a ``Cold`` one whose
+  temperatures fall, is refused. It was turned round silently, so cooling
+  water typed ``Hot`` served nothing and the cooling went to the default cold
+  utility. A ``Both`` utility still runs either way.
+- ``PROBLEM_TOP_ZONE_IDENTIFIER="Utility Zone"`` is refused; the root got no
+  targets.
+- A site within a site is refused by ``total_site_heat_exchanger_network``.
+  It was dropped with its streams.
+- A multiperiod network design no longer fits a network at 0.1 K when it
+  cannot keep its design approach in every period. Such a network is left
+  out with a warning, and the design raises ``WorkflowContractError`` when
+  none is left.
+- A heat pump design whose target finds no load says that no hot (or cold)
+  utility is needed, where it raised ``AttributeError``.
+- Direct MVR with a target exactly at a later stage's saturation temperature
+  raises the phase error, as one just below it does.
+- The ``dashboard`` and ``full`` extras need ``streamlit>=1.51.0``. Every
+  optional dependency now has a lower limit.
+- ``local_model`` and ``LocalHeatPumpModel`` are gone from
+  ``OpenPinch.analysis.heat_pumps.local_model``; ``local_levels_model`` and
+  ``LocalLevelsModel`` take a machine of any levels.
+
+Changed defaults
+~~~~~~~~~~~~~~~~
+
+- ``HPR_MIN_STAGE_LIFT`` is 20 K, up from 10 K. MVR stages have their own
+  minimum, the new ``HPR_MIN_MVR_STAGE_LIFT`` (5 K).
+- The heat a heat pump, refrigerator or ORC rejects to ambient is priced at
+  the case's own cooling: the price and emission factor of the cold utility
+  that sets the cooling price. ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``,
+  ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``, ``COSTING_ORC_COOLING_PRICE``
+  and ``COSTING_ORC_COOLING_EMISSION_FACTOR`` default to unset, where they
+  were 0.025, 0, 2.5 $/MWh and 0. Set, they still override the case.
+  A shared multiperiod ORC prices each period's cooling at that period's
+  price.
 - Utility targeting uses the cheapest utility first and, at one price, the
-  coldest hot and hottest cold utility first (Low G-UTIL-6 of the
-  2026-12-16 review, the user's answer 3), so targeting and network design
-  choose the same utility. It used the coldest hot utility first whatever
-  its price: ``basic_pinch`` with an LPS at 160 degC and 60 $/MWh beside its
-  HU at 30 put 140 kW on LPS, 36.7 $/h, where all 750 kW on HU, 32.5 $/h, is
-  feasible; it now puts all of it on HU. The new option
-  ``DIRECT_UTILITY_ORDER`` (``"price"``, the default, or
-  ``"temperature"``) chooses. Utility placement reads and writes its cases
-  with ``"temperature"``, so placement stays a temperature cascade and a
-  placed case targets its levels as they were placed. No packaged sample
-  case's targets change.
-- A pinch design that places utility by price (``HENS_UTILITY_PLACEMENT``
-  ``"price"``, the default for one process) now takes a sliding utility
-  through slices in series, as placement by temperature did, so one hot
-  water flow can serve two streams in turn (finding 13 of the 2026-12-16
-  review). On the review's case (hot water 90 to 50 degC at 10 $/MWh,
-  steam at 40) the default design costs 56,731 $/y, where it cost 86,858
-  $/y with steam on one stream; placement by temperature gives 56,587 $/y
-  with the same utility.
-- Process-scope utility placement reports each period's levels where the
-  returned case installs them, its source utility's ``dt_cont`` outside
-  the shifted temperature it was placed at (finding 6 of the 2026-12-16
-  review): on the guide's chocolate factory Almond example ``hot_iso_1``
-  is reported at 175.04 degC where it was 173.04, and ``cold_iso_4`` at
-  19.96 where it was 21.96. Each period's utility entropy, entropy
-  generation and exergy destruction are those of the installed levels:
-  0.049849 kW/K and 14.364 kW there, where 0.047881 kW/K and 13.797 kW
-  were reported (4.1 % low). The candidate's own levels keep the placed
-  temperatures, and the search still ranks candidates on the placed
-  levels.
-- A utility's ``maximum_heat_flow`` is a site-wide limit (finding 5 and
-  Low G-UTIL-7 of the 2026-12-16 review). The Total Site target pools each
-  process's utility use and generation first and applies the cap after its
-  cascade, where each process's Direct target had capped its own use
-  before it: on a two-process site where one process raises 85 kW of LPS
-  and the other needs 115 kW at LPS temperature, with LPS imports capped at
-  10 kW, the site's hot utility target is 30 kW (10 of LPS, 20 of HPS)
-  where it was 105 kW of HPS. The Subzone Aggregate holds the cap too: two
-  processes each drawing 100 kW of a 100 kW LPS cap report 100 kW of LPS
-  and pass the rest to MPS, where they reported 200 kW. Each zone's own
-  Direct target still holds the cap as if alone, and a warning names each
-  utility the zones together use beyond its cap. No packaged sample case
-  changes.
-- ``compare_results`` now reports a design's ``utility_emissions`` for its
-  selected network, as its costs are; 0.12.0 used the first-ranked
-  network's.
-- In a multiperiod heat pump design, a network that cannot keep its design
-  approach in every period with the machine where the target put it is no
-  longer fitted with every exchanger at 0.1 K. With the free heat pump on
-  (``HENS_HEAT_PUMP_FREE``, the default) the design moves the machine until
-  the cheapest such network fits at its design approach, and ranks it with
-  the rest; the others are left out. On ``basic_pinch`` over two periods
-  (finding 26 of the 2026-12-16 review) the selected network no longer has
-  0.31 K matches: it is a network evolution design with the heat pump at
-  671,571 $/y, where 0.12.0 selected one at 621,355 $/y that held its
-  exchangers at 0.1 K. The rescued network costs 1,031,922 $/y, and the
-  design takes 24 s where it took 16 s.
-- A multiperiod design no longer fits a network at 0.1 K when it cannot
-  keep its design approach in every period. The network is left out and
-  the design's warning counts it; when no network is left, the design
-  raises ``WorkflowContractError``. The warning "it is fitted at 0.1 K
-  instead" is gone. The crude preheat and dairy multiperiod examples
-  never fell back, so their results do not change.
-- The free heat pump (``HENS_HEAT_PUMP_FREE``, on by default) now frees a
-  Carnot machine of any levels, the default 3 condensers and 2 evaporators
-  included, where it freed only a machine of one condenser and one
-  evaporator. Each level moves on its own, as in a cascade of Carnot
-  cycles: its saturation temperature by its own shift and each condenser
-  level's duty by its own scale, with each evaporator drawing what the
-  local model gives it. Neighbouring levels stay at least
-  ``HPR_MIN_STAGE_LIFT`` apart (or as far apart as they start, if less),
-  which also keeps them in order; a level with no duty has no stream and
-  follows its nearest level on its side. A machine shared over periods
-  names its streams by the levels running in each period, so one stream
-  may carry a different level in each (on the crude preheat train it
-  does): each stream takes, in each period, the model, the minimum lift,
-  the move and the duty of the level it carries there, and the minimum
-  lift holds between the levels running in each period. The loop settles
-  only when every level and every condenser duty is within its
-  tolerance. So every default
-  Carnot heat pump design now moves its machine. A VC+MVR or parallel
-  vapour compression machine is still freed with one condenser and one
-  evaporator only; a vapour compression cascade of any levels is freed
-  since review row R11 (above).
-- A kept free heat pump pass now doubles the loop's temperature and size
-  ranges back up to their settings, where one dearer pass halved them for
-  good. On basic_pinch at dt_cont multiplier 1.5 the loop had run out of
-  passes still shrinking the machine, 1.35 % dearer than it ends now.
-- A free heat pump pass dearer than the best by less than 1 % no longer
-  halves the loop's ranges: the loop goes on from it at the same ranges,
-  still returning the cheapest network it checked. Two checks of nearly
-  the same point differ by about 1 % on the crude preheat train, where a
-  pass 204 $/y dearer had halved the ranges for good and left a machine
-  at 195 kW that now shrinks to 43 kW (best network with a heat pump at
-  dt_cont multiplier 1.5: 364,271 to 362,142 $/y). The share is
-  ``HENS_HEAT_PUMP_COST_TOLERANCE`` (0.01); 0 gives the old loop.
-- A rating or retrofit on a segmented stream no longer reports a solver
-  failure as infeasibility when a utility exchanger on it runs at zero
-  duty, which more area makes likely (finding 28 of the 2026-12-16
-  review). Each boundary approach inside the exchanger was held by an
-  equation that could not hold at zero duty. On the Hallberg and Scribner
-  crude case the published network now rates at every area tolerance from
-  3 % up, its hot utility falling as area rises (68,725 kW at 3 %, 68,519
-  kW at 20 %), where 10 % and 20 % failed; the depth-0 network a retrofit
-  returns rates at 5, 8 and 10 % too. A one-step retrofit of that case drops
-  no candidate (four of 31 before) and finds a better first step: 1,281,347
-  $/y net annual benefit where it found 1,117,782.
-- A heat pump search of one run (``maximum_restarts`` 0 or 1) now finds
-  the paying design it missed (finding 1 of the 2026-12-16 review). A
-  one-run Carnot search is swept and a one-run vapour compression search
-  polished, within the search budget; a Carnot heat pump has a second warm
-  start with its evaporators where the source holds the condensers' duty,
-  for a one-run search; the runs start from the best warm start; and a
-  Carnot design with no duty at all now has every level idle, so the
-  revivals restart it. On
-  ``basic_pinch`` at a quarter load, with the heat pump guide's budgets and
-  heat at the case's own steam price: the one-run Carnot gateway call
-  raised "no heat pump design that improves on the baseline" at seeds 0, 2
-  and 3 and now gives 0.2355 against 0.4333 with no heat pump at every
-  seed; the water vapour compression call (one run, 50 evaluations) raised
-  and gives 203,283 against 207,500 $/y; the water VC+MVR call raised and
-  gives 197,265 $/y. The default 3x2 vapour compression cascade under
-  ``total_annualised_cost`` found no heat pump and gives 203,275 $/y
-  (finding 19). A Carnot search of several runs keeps its one warm start,
-  as before.
-- A VC+MVR target now polishes its best point, as a vapour compression
-  cascade does, and also starts with its MVR stages off. The default
-  water 1x1 VC+MVR target on ``basic_pinch`` raised and gives 195,201
-  $/y.
-- A TESPy target is held to the practical cycle limits (pressure ratio,
-  discharge and suction pressures, stage lift) as a CoolProp stage is, and
-  is ranked against no heat pump (finding 20). The R245fa 1x1 target on
-  ``basic_pinch`` returned a heat pump at 209,415 $/y against 207,500 $/y
-  with none; it now reports no heat pump.
-- An installed machine's operation in a shared multiperiod design runs
-  from its starts in the order given, the period's own design first.
-- The weighted-average row's Total Cost is the installed (peak period's)
-  annualised capital plus the period-weighted annual utility cost, where it
-  was the dearest period's total, so its capital and utility cost did not
-  add up to it (finding 2 of the 2026-12-16 review). The area target rows
-  report the annualised capital on its own as ``annualized_capital_cost``.
-  On the packaged multiperiod cases: crude preheat 395,002 $/y (564,390
-  before), dairy chilling 1,446,144 $/y (1,879,487) and zonal site
-  64,341 $/y (71,327).
-- A zone with no heat in one period (a shutdown or a seasonal unit) is a
-  zero row in that period's share of the weighted average, so
-  ``summary_frame``, ``report``, ``metrics`` and ``export_excel`` with the
-  weighted average no longer raise "Period outputs must contain identical
-  target rows" (finding 8). A site whose zones need no utility in a
-  period has no Total Site row either; that row is the site's aggregate
-  of its zones, so its heat recovery still counts. A period with no
-  surplus for an ORC has no ORC row; that row is the period's own row with
-  no ORC. With the whole site off
-  in a period,
-  ``all_periods.total_site_heat_integration()`` returns that period with no
-  Total Site row where it raised ``RuntimeError``; the year weights the
-  running periods only, so a site off half the year reports half its
-  running utility.
-- The weighted-average degree of integration is the weighted heat recovery
-  over the weighted zero-dt_min recovery limit of every period, so a period
-  that recovers nothing against a positive limit now counts (finding 9):
-  two equal periods recovering 1,000 kW of 1,000 kW and 0 kW of 80 kW
-  report 92.6 % for the year, where they reported 100 %. Report rows carry
-  that limit as ``heat_recovery_limit``. When every period recovers heat
-  the value does not change (crude preheat 93.63 %).
-- A shared multiperiod heat pump (vapour compression, or a Carnot machine
-  priced under its capital) is one machine installed for the year, so
-  every period row in ``hpr_details.period_outputs`` now reports that
-  machine's capital, where only the selected period did and the others
-  kept their own designs' (finding 21; answer 5 of 2026-12-17). On the
-  crude preheat train (water, 1x1, heat priced as electricity) the base
-  row's capital is 623,108 $ (378,949 before) and its total annualised
-  cost 596,068 $/y (573,021), the idle turndown row carries the capital
-  too (234,349 $/y), and the rows at their weights add up to the year's
-  604,357 $/y (578,764 before). A network designed with such a machine,
-  and a heat pump retrofit starting from one, record it at the internal
-  capital of the machine installed, each component at its peak, where
-  they took the largest of the periods' own: 383,158 $ against 320,963 $
-  (19.4 % more) for a machine whose peak volume flow and peak power fall
-  in different periods.
+  coldest hot and hottest cold utility first, as network design does. It
+  went by temperature alone, whatever the price. The new
+  ``DIRECT_UTILITY_ORDER`` set to ``"temperature"`` gives the old order, which
+  utility placement keeps. No packaged sample case's targets change.
+- Stages of one fluid in a vapour compression cascade have no temperature
+  difference between them, since they are one circuit. Stages of different
+  fluids keep ``HPR_DT_CASCADE_HX`` (5 K).
 
 Heat pump targets
 ~~~~~~~~~~~~~~~~~
 
-- Vapour compression and VC+MVR heat pump searches score each candidate
-  about 2.2 times faster (8.9 ms against 19.3 ms, the mean of ten
-  problems). Costs and designs are unchanged. A candidate is scored on
-  plain numbers rather than streams with units, its exchangers are placed
-  on the process profile in about half the trials, and a fluid that
-  condenses at one temperature is no longer flashed at 21 points along it.
-- A heat pump target whose duty cuts the heating profile within 1e-6 K of
-  one of its points no longer raises "Infeasible temperature interval
-  detected in _store_TSP_data". On a steep segment, a duty a fraction of a
-  kW above the point put the cut there and left an interval of no width;
-  that point now takes the duty, as the refrigeration split already did.
-  The pulp mill's Carnot heat pump design at dt_cont multiplier 1.5 raised
-  at its smallest load (0.040074, the profile kink 0.0400735 rounded) and
-  now targets at every load.
-- ``HPR_MIN_STAGE_LIFT`` defaults to 20 K, up from 10 K: a vapour
-  compression stage or a cascade Carnot stage lifting less is penalised,
-  so heat pump targets change. New ``HPR_MIN_MVR_STAGE_LIFT`` (default
-  5 K) is an MVR stage's own minimum, since one lifts at most 20 K: the
-  VC+MVR cascade penalises an MVR stage lifting less (it took any lift
-  above zero), and the effective topology counts an MVR stage as used
-  from that lift.
-- The free heat pump in network design keeps every stage of its machine
-  at ``HPR_MIN_STAGE_LIFT``, or at the lift it starts with if that is
-  less. It held no minimum, so with each level free two condensers of
-  basic_pinch's machine closed to 1.2 K apart.
-- A heat pump search that stops at its evaluation budget and finds no
-  design now says so in its error, naming the budget (finding 17); it
-  said only that no heat pump improves on the baseline.
-- ``HPR_CAPITAL_BUDGET`` no longer crashes a Carnot target with "HPR
-  penalty terms must be finite" (finding 16). A candidate of infinite
-  installed capital (an exchanger of infinite area) is rejected, for
-  Carnot and vapour compression cycles alike.
+These change the design and cost of most heat pump and refrigeration
+targets. Reported totals are often higher than in 0.12.0, because the heat
+rejected to cooling is now priced at the case's cooling utility (see "Changed
+defaults"), not because the machines are worse. The default vapour
+compression heat pump on ``basic_pinch``, whose cooling water costs $10/MWh,
+is $240,850/y, where 0.12.0 gave $196,586/y at $2.5/MWh. With
+``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` set back to 0.025 it is
+$193,763/y.
 
-New features
-~~~~~~~~~~~~
+- Cascade vapour compression, VC+MVR and refrigeration targets on CoolProp
+  have a new search, which moves between the corners of the process profiles
+  and solves each design's duty. A case always gives the same design. At the
+  same prices most targets cost less, and most take less time. Carnot,
+  parallel vapour compression and TESPy targets keep their search.
+- A VC+MVR target's vapour compression stages take the listed fluid that
+  suits their temperatures, not the one at their position in the list, which
+  could stand above its critical point. The unit that feeds the MVR stages
+  may carry all the heat they deliver, and designs with the MVR stages idle
+  are searched too. On the crude preheat train the ``least_work`` target can
+  still end 0.03 % above vapour compression alone.
+- A VC+MVR machine's MVR stages take their condensate back as feed, so its
+  heat balance closes. It was up to 5 % open for a machine without
+  subcooling, and its COP rises by 2 to 3 %.
+- A one-run Carnot search (``maximum_restarts`` 0 or 1) finds paying designs
+  it missed: on ``basic_pinch`` at a quarter load it raised "no heat pump
+  design that improves on the baseline" for some seeds.
+- A TESPy target is held to the practical limits on pressure ratio, pressure
+  and stage lift, and is ranked against no heat pump. It could return a
+  machine dearer than none.
+- Designs once refused for an infinite exchanger can now be found: a duty
+  that exactly uses up a segment of the process profile, and a machine that
+  draws on both waste heat and colder air.
+- A Carnot heat pump with a fixed load serves all of it; it could leave a
+  small part to hot utility.
+- Fixed: the errors "Infeasible temperature interval detected in
+  _store_TSP_data", "composite curves to be balanced" and "HPR penalty terms
+  must be finite". A search that stops at its evaluation budget with no
+  design says so.
+- A vapour compression target warns when ``HPR_REFRIGERANTS`` names a
+  refrigerant that is not natural (R134a, R410A). It is still targeted.
 
-- A heat pump stream's ``heat_pump`` mark has an optional ``level``: the
-  stream's index in its side's levels of the target's design point.
-  ``with_heat_pump_streams`` and heat pump designs write it, for one period
-  and for a machine shared over periods. A mark without it loads as before.
-- ``evaluate_design_point`` evaluates a Carnot machine of several levels:
-  each condenser at its duty, the evaporators drawing in the split their
-  caps give.
-- The free heat pump frees a refrigerator on the process too: a Carnot
-  refrigerator of any levels and a vapour compression one of one condenser
-  and one evaporator, with the air its condensers reject to free up to all
-  their heat. It kept every refrigerator's streams fixed before.
-- ``evaluate_design_point`` evaluates a cascade or parallel Carnot
-  refrigerator of any levels, where it raised ``ValueError``. Each
-  evaporator gives its duty, the cooling the refrigerator is for, and the
-  condensers reject that cooling and the work. A refrigerator's design point
-  records the heat its condensers reject to air (``Q_amb_cold_condenser``,
-  per period for a shared machine), where it took ``Q_amb_hot``, and its
-  performance gives that air as a cold air stream at ambient, a heat sink.
-  A vapour compression refrigerator of one condenser and one evaporator
-  is evaluated too, its evaporator held at its duty, its air a heat sink
-  at ambient; a VC+MVR refrigerator still raises ``ValueError``.
+Heat pumps shared by several periods
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A shared vapour compression or VC+MVR machine takes the fluids its periods
+  choose, and its sizes are searched from each period's own machine as well
+  as from the peak. The cheapest year is kept. With the default water and
+  ammonia, the crude preheat train now has a shared vapour compression
+  machine, where most of its stages were held to ammonia and none was found.
+- A shared Carnot machine is sized from the peak and from the middle
+  period's machine, on the whole year's cost.
+- ``HPR_SIZE_SEARCH_EVALUATIONS`` limits each of these searches, so shared
+  targets can take longer; 0 keeps the peak machine.
+- The payback of a shared Carnot machine no longer counts the load it leaves
+  unserved as a saving, so some paybacks are longer.
+- Each period's operation is also started from the other periods' designs,
+  so a machine is no longer run below its size in a larger period.
+- Every period's row in ``hpr_details.period_outputs`` carries the capital of
+  the one installed machine, where only the selected period did. Networks
+  and retrofits record that capital too.
+
+Prices, utilities and Total Site
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A utility's ``maximum_heat_flow`` is a limit for the whole site. The Total
+  Site target applies it after the processes exchange heat, and the Subzone
+  Aggregate holds it. A warning names each utility the zones together use
+  beyond it.
+- With ``DIRECT_ASSISTED_HT_ENABLED`` only the net utility is charged. On
+  ``basic_pinch`` that is 32.5 $/h, where it was 46.9 $/h.
+- A negative price on a ``Both`` steam main pays for net export only; steam
+  imported from it costs that amount. Every kW drawn from the main earned the
+  credit before.
+- ``calc_utility_cost()`` includes carbon, as the reported ``utility_cost``
+  does. It overwrote that value with one that left carbon out.
+- ``PinchProblem.compare`` gives every column in one unit: costs in $/y,
+  duties in kW and emissions in t/y. A target's utility cost was in $/h
+  beside a design's in $/y.
+- Utility placement reports each period's levels, entropy and exergy where
+  the returned case installs them. They were given at shifted temperatures,
+  off by the utility's ``dt_cont``.
+
+Multiperiod averages
+~~~~~~~~~~~~~~~~~~~~
+
+- The weighted-average row's total cost is the installed annualised capital
+  plus the weighted utility cost. It was the dearest period's total. The
+  packaged crude preheat train gives $395,002/y, where it gave
+  $564,390/y.
+- The weighted-average degree of integration counts a period that recovers
+  nothing.
+- A zone with no heat in one period (a shutdown) counts as zero in that
+  period. ``summary_frame``, ``report``, ``metrics`` and ``export_excel``
+  raised an error.
+
+Inputs
+~~~~~~
+
+- The ``INPUT_UNIT_*`` options no longer convert OpenPinch's own default
+  values, only the bare numbers a case gives. With ``INPUT_UNIT_TEMPERATURE``
+  ``degF`` a default hot utility meant for 170 degC was placed at 77 degC.
+- A process stream with no ``htc`` takes ``THERMAL_HTC``, as documented. It
+  took 1.0 kW/m2K whatever the option said, so areas and costs change for a
+  case that sets the option.
+- A utility with no price warns and names the price it takes
+  (``COSTING_UTILITY_PRICE``).
+- A stream that changes phase at one temperature is accepted when its
+  ``h_supply`` and ``h_target`` say which way it runs.
+
+Heat exchanger network design
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- Pinch design that places utility by price takes a sliding utility through
+  matches in series. A case with hot water beside steam costs 56,731 $/y,
+  where it cost 86,858 $/y.
+- The free heat pump (``HENS_HEAT_PUMP_FREE``, on by default) moves many more
+  machines, so most designs with a heat pump change: Carnot machines and
+  vapour compression cascades of any levels, refrigerators, and a site's
+  utility heat pump. A single vapour compression machine's subcooling and
+  superheat move too. A VC+MVR or parallel vapour compression machine is
+  moved only with one condenser and one evaporator.
+- The free heat pump's search recovers from a dearer step or a failed solve
+  where it stopped or kept shrinking. The new
+  ``HENS_HEAT_PUMP_COST_TOLERANCE`` (0.01) lets it go on from a step up to
+  1 % dearer; the cheapest network checked is still returned.
+- A design with a refrigerator that rejects heat to outside air is found,
+  where it failed with "Pinch Decomposition failed". A small dairy costs
+  $328,800/y with one; the design used to come back without it at
+  $547,000/y.
+- A heat pump network design sizes its machine at the emission factor its
+  target charges for cooling.
+- ``total_site_heat_exchanger_network`` also designs a Unit Operation directly
+  under the site, which was left out. ``levels="placed"`` takes stream
+  temperatures given as plain numbers.
+- ``compare_results`` reports the selected network's ``utility_emissions``,
+  where it gave the first-ranked network's.
 
 Network retrofit
 ~~~~~~~~~~~~~~~~
 
-- ``design.retrofit`` of a network a design returned no longer raises "does
-  not meet its targets at its installed areas" at the default area
-  tolerance. A designed network is retrofitted with no tolerance, and its
-  units were capped at exactly their areas, which Ipopt could find
-  infeasible; they now take the 1e-6 slack a rating gives (finding 3 of the
-  2026-12-16 review: 8 of the top 4 ranks on three packaged cases raised).
-- Tube inserts a retrofit chooses are recorded on the exchanger:
-  ``HeatExchanger.enhancement_factor`` (1 for none), kept in the network's
-  JSON. A rating (``optimise_duties(objective="rating")``) and a later
-  retrofit of the network now rate an enhanced unit at its raised
-  coefficient, and the rated network keeps the factor. Before, both rated
-  the unit without its inserts and lost 13 to 31 % of the savings on
-  tutorial 22's "upgraded" retrofit (finding 4). An enhanced unit on a
-  segmented stream reports its area slices at the raised coefficient, so
-  its reported area is the area installed, not that area times the factor,
-  and a relocated unit keeps its inserts.
-- The networks a retrofit returns, and a rated network, record the area
-  tolerance their installed areas were rated with
-  (``summary_metrics["area_tolerance"]``), and a later rating or retrofit
-  defaults to it. A hand-written network, rated and retrofitted at 2 %,
-  returned networks that defaulted to none: on the guide's Ciric and
-  Floudas example the depth-0 network failed its rating and a second
-  retrofit, and each design rated about 7 k$/y worse than reported
-  (finding 27). A given ``area_tolerance`` still wins. The recorded
-  tolerance widens every exchanger's whole area, where the retrofit widened
-  only the installed part of its existing units, so a later rating of a
-  design with added area or new matches comes out a little better than the
-  design: 11 k$/y (0.6 % of the savings) on the guide's first step.
+- Tube inserts are recorded on the exchanger
+  (``HeatExchanger.enhancement_factor``), and later ratings and retrofits use
+  them. They were forgotten, which lost 13 to 31 % of the savings in
+  tutorial 22's upgraded design.
+- A returned or rated network records its area tolerance, and later ratings
+  and retrofits default to it.
+- ``design.retrofit`` of a network from a design no longer fails with "does
+  not meet its targets at its installed areas".
+- A heat pump retrofit of a network written by hand uses the streams' own
+  approaches and ``HPR_DT_CONT``. It took the network's 0.1 K guard, which led
+  to very large exchangers. The savings and machines of such retrofits
+  change.
+- A rating starts at the network's own duties, so it no longer ends at a
+  much dearer point. A rating or retrofit on a segmented stream no longer
+  fails when a utility exchanger runs at zero duty.
 
-Inputs, turbines and the dashboard
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+New features
+~~~~~~~~~~~~
 
-- The ``INPUT_UNIT_*`` options no longer change the values OpenPinch fills
-  in. They say how to read the bare numbers a case gives, but were also
-  applied to the defaults, which are in OpenPinch's own units: with
-  ``INPUT_UNIT_TEMPERATURE`` ``degF`` a default hot utility meant for
-  170 degC was placed at 77 degC, with ``INPUT_UNIT_DELTA_T``
-  ``delta_degF`` ``THERMAL_DT_CONT`` 5 K became 2.8 K, with
-  ``INPUT_UNIT_HTC`` ``W/m^2/K`` ``THERMAL_HTC`` 1.0 kW/m²K became 0.001,
-  and with ``INPUT_UNIT_PRICE`` ``$/GJ`` ``COSTING_UTILITY_PRICE``
-  100 $/MWh became 360. Cases that give every value, or no such option, do
-  not change.
-- A process stream given no ``htc`` takes ``THERMAL_HTC``, as that option's
-  description says and as a utility already did. It took 1.0 kW/m²K
-  whatever the option was, so areas and costs change for a case that sets
-  ``THERMAL_HTC`` and leaves a stream's ``htc`` out.
-- A utility given no price warns once, naming it and the price it takes,
-  ``COSTING_UTILITY_PRICE`` (100 $/MWh by default; answer 6 of the
-  2026-12-16 review). It took that price without a word.
-- A process stream that changes phase at one temperature (``t_supply``
-  equal to ``t_target``) is accepted when its ``h_supply`` and ``h_target``
-  say which way it runs, and is widened by ``THERMAL_DT_PHASE_CHANGE`` with
-  the same duty: a condenser at 120 degC with falling enthalpy becomes a hot
-  stream from 120 degC down. Without enthalpies it is still refused, and the
-  message now says what is accepted.
-- A ``Hot`` utility whose temperatures rise, or a ``Cold`` utility whose
-  temperatures fall, is refused with a message naming the type and the
-  temperatures. It used to be turned round silently: cooling water 15 to
-  25 degC typed ``Hot`` served nothing, and the cooling went to the default
-  cold utility at 100 $/MWh (6.8 $/h instead of 1.1). A ``Both`` utility
-  still runs either way.
-- ``PROBLEM_TOP_ZONE_IDENTIFIER="Utility Zone"`` is refused, as a zone tree
-  whose root is a Utility Zone already was. It used to be accepted, and the
-  root got no targets.
+- Three notebooks: ``23_prices_objectives_and_carbon``, ``24_your_own_data``
+  and ``25_heat_pumps_on_real_networks``.
+- ``problem.design.network_record()`` makes the record that
+  ``heat_exchanger_network(record=...)`` fills while it runs.
+- A heat exchanger network's grid diagram draws in a notebook
+  (``design.grid()`` as a cell's last line). It printed the figure's source.
+- ``evaluate_design_point`` takes Carnot machines and refrigerators of
+  several levels, and a vapour compression refrigerator of one condenser and
+  one evaporator.
 - ``varbanov_small_turbine_cogeneration`` and
-  ``varbanov_large_turbine_cogeneration`` solve on a supercritical inlet
-  (``POWER_TURB_P_IN`` at or above 220.64 bar), where they raised a CoolProp
-  error. The first stage's saturation temperature drop starts at the
-  critical temperature, 373.946 degC, and a diagnostic says the work is an
-  extrapolation.
-- ``sun_smith_cogeneration`` warns when a back-pressure stage's wet exhaust
-  switches it to the condensing-turbine coefficients, naming the stage and
-  both efficiencies. The work steps there: on a 90 bar train extracting at
-  138 and 84 degC, 1,000 kW more hot water duty at 22 MW raised the work by
-  1,680 kW, with the last stage at an isentropic efficiency of 1.000
-  against 0.707. The numbers do not change.
-- ``show_dashboard()`` opens after only an all-periods run
-  (``problem.target.all_periods.<method>()``), where it raised "No target
-  analysis is available". The sidebar chooses the period, and each
-  period's targets, utilities, graphs and problem tables are shown.
+  ``varbanov_large_turbine_cogeneration`` take a supercritical inlet, with a
+  note that the work is extrapolated.
+- A cogeneration target with no turbine work warns and says why.
+  ``sun_smith_cogeneration`` warns where a wet exhaust makes its work step.
+- ``show_dashboard()`` opens after an all-periods run and has a period
+  selector.
+- The configuration metadata gives the limits of nine more synthesis options,
+  with a new ``numeric_max_exclusive`` flag.
 
-Total Site, utilities and placement
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Plots, reports and smaller fixes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-- A heat pump design whose target finds no load is refused with a message
-  saying the site or process needs no hot (or, for a refrigerator, cold)
-  utility, where it raised ``AttributeError: 'NoneType' object has no
-  attribute 'hpr_work'``. A site design with ``heat_pump=`` on the
-  multiperiod zonal site, which imports no heat in any period, now warns
-  that no heat pump network was made and returns the networks without one.
-- The free heat pump checks each pass on a site's utility machine by
-  re-solving the moved site network's duties, priced by the site balance,
-  and evolves the site once, from the point it keeps (row R10 of the
-  2026-12-16 review, user 2026-12-18). It evolved the site at every pass.
-  On the recovering two-level site with a Carnot machine at half load
-  (depth 1, compressor 200 $/kW) the free design takes 23.6 and 23.2 s
-  against 19.1 and 17.0 s fixed (1.2x and 1.4x), where it took 65.9 and
-  32.1 s against 34.0 and 19.0 (1.9x and 1.7x, 2.7x when measured in row
-  12.13): its four checks take 1.2 s where they took 13.9 to 30.5 s, and
-  the one evolution 3.8 s. It keeps the same five passes and the same best
-  network, 318,043 $/y with the machine grown to 800 kW. At full load it
-  moves in one pass and checks nothing, as before.
-- ``levels="placed"`` in a site design takes stream temperatures given as
-  plain numbers, as the first-solve guide writes them, where the level moves
-  after the sweep raised ``TypeError``.
-- ``total_site_heat_exchanger_network`` designs every zone directly under
-  the site as a process, as the Total Site target takes them, so a Unit
-  Operation there is no longer left out with its streams (finding 29 of the
-  2026-12-16 review). A site within the site is refused with a message
-  naming it, where it was dropped too.
-- ``DIRECT_VERTICAL_GCC_ENABLED``'s option text, the configuration
-  reference and the graphing guide now say that it sets the utility
-  targets (which levels supply and take heat), not only a curve (finding 10
-  of the 2026-12-16 review). The split is kept as it is: on ``pulp_mill``
-  LPS falls from 4,381 kW to 0, HTHW raising from 32,269 kW to 0, and cooling
-  water takes all 58,414 kW.
-
-Documents and the Low list
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Row R7 of the 2026-12-16 review.
-
-- The heat pump pages describe a Carnot target as a model of a real machine
-  at ``HPR_ETA_II_CARNOT`` (0.5), which real cycles can beat at small
-  lifts, not as a bound. The worked numbers on those pages and in the
-  network design and retrofit guides are measured again. Heat pump capital
-  is 14.2 times Ommen's purchased cost (4.16, scaled to the Annex 68
-  level), not 4.16. Default-utility capital is in a heat pump's annual cost
-  only with ``COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED``. A shared
-  multi-period Carnot machine is designed and operated, not one shared
-  vector. The refrigerant screen defaults to the natural refrigerants, as
-  the reference now says throughout. A performance map request without a
-  motor efficiency takes the target's. The load-time key lists name
-  ``COSTING_CARBON_PRICE`` and ``COSTING_UTILITY_EMISSION_FACTOR``. The
-  synthesis guide and the support page say that MindtPy, which runs the
-  thermal derivative without Couenne, is exact only on convex models. The
-  notebook README counts 22 notebooks and the CLI guide lists every
-  notebook's extra.
-- A default cold utility added beside cooling water whose cold end reaches
-  the process's limit is no longer warned as "cannot cool to the process's
-  limit" (G-APP-4): the default is only a backup there, and takes nothing
-  when the cooling water's sloped line fits under the curve. The warning
-  stays for a given utility that cannot reach at either end. The packaged
-  ``dairy_chilling_multiperiod`` case no longer warns on every load.
-- The Excel input template's Default column shows 0.25 for
-  ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` (it showed 0) and ``[]`` for
-  ``HPR_MVR_FLUIDS`` (it showed ``['Water']``, which the key refuses), and a
-  test holds every row to the code's default (G-APP-5).
-- The compact ``summary_frame()`` keeps four significant figures for a value
-  below one (G-APP-6): 10.128 kW in MW shows as 0.01013 MW, where it showed
-  0.01 MW, and a duty under 5 kW no longer shows as 0.00 MW.
-- After an all-periods run, a plot takes a zone and period as
-  ``zone_name="Site [peak]"``, or the period alone as ``zone_name="peak"``;
-  both raised ``KeyError`` (G-PRES-2). The gallery's labels and file names
-  name each period, where three periods' curves had one label.
-- A design's ``ranking()`` names each network's own method (G-HENS-6): a
-  seed that ``thermal_derivative((seed,))`` returns unchanged as the cheapest
-  is labelled by the seed's method, where it took the thermal derivative's.
-- A freed heat pump network's ranking row shows the multiplier its call
-  designed it at (G-HENS-4): a call at 1.0 showed 0.25, the multiplier
-  times the approach share its fixed-structure solve ran at, which the
-  network still records for later ratings.
-- The free heat pump record says that its points' evaporator duties are
-  the most each level may draw, not what the machine draws (G-HENS-5): a
-  point gave 187.5 kW where the machine's ``evaporator_duty`` was 116.4. The
-  record is unchanged.
-- Direct MVR with a target exactly at a later stage's saturation
-  temperature raises the phase error (``phase.target_below_saturation``), as
-  a target just below does, where it raised
-  ``coolprop.required_state_unavailable`` (G-HPC-7).
-- The refrigeration net load profiles name their series Refrigeration
-  Condenser and Refrigeration Evaporator, where they were titled Hot Utility
-  and Cold Utility and read as the plant's utility demand (G-PRES-3).
-- The dashboard's charts pass ``width="stretch"``, not
-  ``use_container_width``, which Streamlit has deprecated (G-PRES-5). The
-  ``dashboard`` and ``full`` extras need ``streamlit>=1.51.0``, the first
-  release whose charts take ``width``.
-- The dashboard's selector reads "Select target", since it lists targets,
-  and orders them by the numbers in their names, so O2 comes before O10
-  (G-PRES-6).
-- A cascade, parallel or VC+MVR vapour compression target whose
-  ``HPR_REFRIGERANTS`` names a refrigerant that is not natural (R134a,
-  R410A) warns and names it; the fluid is still targeted as given
-  (G-HPC-8). ``NATURAL_REFRIGERANTS`` and ``synthetic_refrigerants`` live in
-  ``OpenPinch.domain.fluids``; the refrigerant screen re-exports the list.
-- A Carnot heat pump whose load is fixed (``least_work``, ``payback`` or
-  ``HPR_ENFORCE_HEATING_DUTY``) counts as unserved at least the targeted
-  heating less its condensers' duty (G-HPT-9). A condenser 8.7e-7 K below
-  the top of the demand over its 0.01 K span was read by the cascade's
-  1e-6 K grid as 1e-4 wider, so on ``basic_pinch`` a 1x1 machine under
-  ``least_work`` served 749.925 of 750 kW and left 0.075 kW to hot utility
-  while the search saw 9.4e-6 kW unserved.
-
-For contributors
-~~~~~~~~~~~~~~~~
-
-- Every optional extra's dependency has a floor, the same in every extra
-  (G-CI-5): ``plotly>=6.8.0``, ``openpyxl>=3.1.5`` and ``pyxlsb>=1.0.10``
-  in the ``dashboard`` and ``notebook`` extras, which gave none. A packaging
-  test holds this; no lane installs the extras at their floors.
-- ``test_crf_negative_interest`` checks the capital recovery factor's value
-  at a negative rate, not only its type, and its duplicate is gone (G-CI-5).
-- ``releasing.rst`` says a pull request into ``develop`` runs a selected
-  subset of unit tests without the coverage floor (G-CI-5).
-- A test holds a multiperiod network's annual utility cost to the period
-  weights (G-CI-4): an unweighted mean moved it 2.1 % unseen.
-
-- The tied heat pump model is gone: ``local_model`` and
-  ``LocalHeatPumpModel`` in ``OpenPinch.analysis.heat_pumps.local_model``,
-  ``FreeStream.group`` and ``tie_group_shifts`` in the stage-wise model's
-  free streams, and the tied branches of the heat pump block. No design
-  built them since each level of a machine moves on its own; a free heat
-  pump's network solve takes a ``LocalLevelsModel`` (``local_levels_model``)
-  for a machine of any levels, one condenser and one evaporator included.
-  Results do not change.
-- The test map that chooses a pull request's unit tests is recorded with
-  coverage's C tracer (``COVERAGE_CORE=ctrace``). The default
-  ``sys.monitoring`` core recorded a line under the first test to run it
-  only, so the map missed tests a change could break.
-- A pull request into ``develop`` that changes docs, scripts, examples,
-  workflows or a package README now runs the packaging and architecture
-  checks, and the tests that load a changed script. A ``pytest.ini`` change
-  runs every unit test.
-- ``local_levels_model`` gives a heat pump's local model with each level
-  free: the work and each evaporator's draw, first order in every level's
-  temperature and linear in each condenser level's duty, from 14 cycle
-  evaluations for a 3x2 machine. It is exact at its point and closes the
-  machine's balance at any move; on a cascade Carnot 3x2 its shared slopes
-  cost at most 0.67 % over +-10 K and +-25 % per level. The free heat
-  pump uses it on every pass.
-- In the stage-wise model, a free stream that scales but does not shift
-  may now meet a heater or cooler at its end, the first step towards
-  freeing a site's utility heat pump. The unit's duty follows the stream's
-  scaled heat capacity flowrate, while its temperatures stay the stream's
-  target and the utility's. A heater or cooler between stages on such a
-  stream follows it the same way. A free stream that shifts and meets
-  either is still refused; a unit the solve does not offer (one its
-  network does not have) is not counted. A model with no such stream is
-  unchanged.
-- The free heat pump frees a site's utility heat pump in site design
-  (``total_site_heat_exchanger_network(heat_pump=...)``), which kept its
-  streams fixed before. Its levels stay at the site's levels and only
-  their duties move. Each free solve is the site evolution's task, with
-  each process's levels as the site holds them and none held for the
-  machine's own zones, so the machine is freed under ``HENS_SITE_LEVELS``
-  ``"placed"`` and under held level duties too. Each point is checked by
-  evolving the site from that network at the point and pricing it by the
-  site balance. With placed levels the machine moves on the case its
-  network was designed on, which the sweep's view now keeps
-  (``designed_case``).
-- A side of a free machine whose stream the network heats or cools with a
-  utility now holds its temperatures and moves its duty alone, where the
-  loop stopped with a warning. This frees a refrigerator whose condenser
-  rejects to cold utility, and any heat pump side in the same place.
-- A freed refrigerator's moved point now holds each evaporator at the duty
-  the network solved it to. It took them at the condensers' duty, a heat
-  pump's cap, so the cycle there was sized too large and no check at a
-  moved point could be met: a refrigerator never moved. On basic_pinch
-  with air at 60 degC the best refrigerator network now costs 334,052 $/y
-  where it cost 372,960 (1x1 levels), and 350,253 where it cost 386,677
-  (default levels).
-- The ``docs`` lane runs every guide's python code blocks, one test per
-  guide (``tests/packaging/test_guide_code_blocks.py``), in order and from
-  an empty working directory, on the runner's cores (``-n auto``). Two
-  guides join later: the heat pump guide once its searches find their
-  designs at the budgets it documents, and the site network design guide
-  once site design is fast enough for every pull request.
+- The compact ``summary_frame()`` keeps four significant figures for values
+  below one.
+- After an all-periods run a plot takes a zone and period
+  (``zone_name="Site [peak]"``), and the gallery names each period.
+- Refrigeration load profiles name their series Refrigeration Condenser and
+  Refrigeration Evaporator, not hot and cold utility.
+- ``ranking()`` gives each network's own method, and a freed heat pump
+  network's row the multiplier its call used.
+- The Excel template shows the right defaults for
+  ``HENS_MIN_EXCHANGER_APPROACH_SHARE`` and ``HPR_MVR_FLUIDS``.
+- A default cold utility that is only a backup to cooling water no longer
+  warns that it cannot reach the process's limit.
 
 Documentation
 ~~~~~~~~~~~~~
 
-- A new notebook, ``23_prices_objectives_and_carbon.ipynb``, shows how much
-  of a heat pump study is prices. It ranks one heat pump on least work,
-  running cost, yearly cost and payback, holds it to a capital budget,
-  changes the electricity and carbon prices, and finds what power must be
-  worth for a steam turbine or an organic Rankine cycle to pay.
-- A new notebook, ``24_your_own_data.ipynb``, builds a case from your own CSV
-  tables and Excel workbook: units, the checks to make before trusting it, a
-  steam main that both heats and takes heat, a capped utility, and your own
-  exchanger cost law.
-- A new notebook, ``25_heat_pumps_on_real_networks.ipynb``, takes heat pumps
-  into networks with the constraints of a real plant: a refrigerator beside a
-  forbidden match, one machine for two periods, a heat pump between a site's
-  steam mains, and one added to an existing network at two electricity
-  prices.
-- A heat exchanger network's grid diagram is drawn when a notebook displays it
-  (``design.grid()`` as a cell's last line, or ``display(grid)``). It printed
-  the source of the figure, about 36,000 characters, so notebooks 15 and 17
-  never showed their networks; only ``grid.show()`` and ``grid.fig`` did.
-- The notebook pages of the documentation site show the tables and figures
-  of a checked run. They had code and text only. The packaged notebooks still
-  have no outputs.
-- The guides explain 60 more configuration options, among them the units of
-  inputs and reports, the ORC settings, the settings of heat pump cycles and
-  the ones for network runs that are slow or find nothing. The eight that
-  remain only in the reference are listed with the reason in the coverage
-  map's generator.
-- Every notebook says what it found. The text of the first 22 states its own
-  learning outcome, quotes its main figures and explains what they mean, and
-  the notebook tests check each quoted figure against the run. Results show as
-  tables in place of printed objects. A warning a notebook raises is one its
-  text explains; any other fails the test. Notebook 03 uses a cold stream for
-  which averaging a segmented stream gives a wrong target, notebook 04 keeps
-  the scenario it compares, notebook 07 prices three approach temperatures,
-  notebook 08 shows that its refrigerator costs more than it saves, notebook
-  11 targets the evaporator without its vapour recompression too, notebook 18
-  gives the utility bill per hour and per year, and the air-source case of
-  notebook 20 has utility prices.
-- Six more notebooks show results that work. Notebook 13 runs its five
-  turbine models on the pulp mill in two periods; on the zonal site, which
-  needs no hot utility, none gave a result. Notebook 14 compares the site
-  with one of twice the approach temperatures, where it compared a zone with
-  itself. Notebook 17 changes two streams on their own at turndown, so a
-  network designed for one period costs about 13 % more over the year than one
-  on the median; scaled together they gave the same network. Notebook 19
-  searches 200 evaluations, where 10 returned the starting levels. Notebook 21
-  uses the pulp mill, where a second ORC unit pays, and says why the simulated
-  cycle makes more power than the Carnot screen. Notebook 12 says why both
-  Varbanov models warn and what ``power_value_change`` counts.
-- The heat pump notebooks show results that work. Notebooks 08 to 11 search
-  with the default limits, where they stopped at 20 or 50 evaluations. In
-  notebook 09 TESPy targets the same water heat pump as CoolProp, where it
-  was given a mixture above its critical point and always failed. Notebooks
-  10 and 11 raise steam to $100/MWh and give the VC+MVR heat pump two MVR
-  stages, which it uses, where one stage always stood idle. Notebook 11
-  compares it with one compressor and with three condensing levels. Notebook
-  10 leaves out the size search (``HPR_SIZE_SEARCH_EVALUATIONS`` 0), shows the
-  heat pump's work in each period, and runs three designs: the VC heat pump
-  and refrigerator are in notebook 09, and the optional advanced cascade is
-  gone.
-  The heat pump workflows guide's TESPy example is one that finds a heat
-  pump. CI runs the four notebooks side by side, with 15 minutes in place of
-  10.
-- The heat pump network design guide says which capital a network heat
-  pump is recorded at (Low G-ECON-8 of the 2026-12-16 review): the
-  target's own where it priced its machine, a Carnot target's internal
-  capital under ``"total_annualised_cost"`` included, and
-  ``heat_pump_cost`` per kW of condenser only for a Carnot target that
-  prices none. It said ``heat_pump_cost`` priced every cycle.
-- The code blocks of the multiperiod network design, network duty
-  optimisation and site network design guides load their case, so each runs
-  as written. The site network design example takes tutorial 22's options
-  (one branch each way in network evolution, ``HENS_SITE_TIME_LIMIT`` 300 s):
-  it finishes in about 5 minutes, where without them it ran for more than
-  20.
-- The heat pumps in network design guide has a section "A machine with
-  several levels": each level moves on its own as in a cascade of Carnot
-  cycles, neighbouring levels stay ``HPR_MIN_STAGE_LIFT`` apart, a level
-  with no duty follows its nearest level on its side, and a kept pass
-  regrows the ranges where a dearer one halves them. Its list of machines
-  the free heat pump keeps fixed no longer names Carnot machines of
-  several levels or refrigerators, which it frees.
-- The tutorial coverage map lists every configuration option with the first
-  notebook or guide that names it. A new option must be shown in one of them
-  or listed as reference only.
-- Notebooks and documentation reviewed against develop (review row R8.1).
-  Notebooks 08, 10 and 11 price heat and cooling at the case's
-  utilities, where they set ``COSTING_HPR_PRICE_RATIO_*`` options.
-  Notebook 22's first step says that the site evolution holds no process's
-  level duties by default.
-- Notebooks 15, 16 and 17 state the run times they take now: under 2, 2 and
-  5 minutes, where they said 5 to 60, 10 to 90 and 10 to 90.
-- The heat pump workflows guide runs in the docs lane. Its TESPy example
-  screens the target with ``screen_heat_pump``, which reports a failure
-  record (or a missing optional dependency) instead of raising: a TESPy
-  target on the packaged cases finds no heat pump that beats none. Its
-  performance map example maps the CoolProp target it names.
-- The heat pumps in network design guide describes the machines the free
-  heat pump frees since rows R10 to R12 (a VC cascade of any levels; a
-  site utility heat pump, checked by the site duties and evolved once;
-  free subcooling and superheat tails) and the ones it keeps fixed (a
-  VC+MVR or parallel VC machine with more than one condenser or
-  evaporator). Its worked site and air-source figures are measured again.
-  Examples on cases where the default 140 K Carnot lift limit finds no
-  heat pump now say they run with ``HPR_MAX_CARNOT_LIFT`` unset.
-- Worked figures measured again where the net-to-ambient utility pricing
-  moved them: the network synthesis guide's four-stream level-hold example
-  (166,644 for the pinch design, where an evolved network that does not
-  hold the levels is now selected at 154,436; 159,442 held) and the
-  utility placement guide's single-run local optimum (0.823 against
-  0.737 kW/K). The network retrofit guide's utility switch, as-piped heat
-  pump (COP 2.95 at the default minimum stage lift), two-period heat pump,
-  concave area law and Akpomiemie and Smith stepwise figures are measured
-  again; under the 0.6 exponent the default search's first step now beats
-  the linear law's, which ends ahead after later steps. The carbon page
-  says the two cooling emission factors default to unset, and the support
-  page describes shared design as one installed design operated in every
-  period.
-- The input formats guide says that a case given no utilities gets a
-  default hot and cold utility at ``COSTING_UTILITY_PRICE`` without a
-  warning (Low G-APP-4 of the 2026-12-16 review).
+- The notebook pages show the tables and figures of a checked run, and every
+  notebook states what it found.
+- The guides explain 60 more configuration options, and the worked figures
+  are measured again. The heat pump pages describe a Carnot target as a
+  model of a real machine at ``HPR_ETA_II_CARNOT`` (0.5), not as a bound.
 
 0.12.0 (2026-12-16)
 -------------------
