@@ -2265,12 +2265,12 @@ def test_executor_starts_ipopt_warm_under_the_user_options(monkeypatch) -> None:
     assert seen == [("ipopt-pyomo", {"mu_init": 0.1, "max_iter": 50})]
 
 
-def test_executor_tries_a_failed_ipopt_solve_once_more_from_a_warm_start(
+def test_executor_tries_a_failed_ipopt_solve_again_from_two_other_starts(
     monkeypatch,
 ) -> None:
     # A cost solve can fail on rounding alone (notebook 17's fit failed for 5
     # of 12 nudges of its inputs by 1e-7): tried once more with Ipopt's
-    # barrier started small, it solves. A second failure stands.
+    # barrier started small, it solves.
     from OpenPinch.analysis.heat_exchanger_networks.solver import backend
 
     monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
@@ -2287,15 +2287,15 @@ def test_executor_tries_a_failed_ipopt_solve_once_more_from_a_warm_start(
     seen = []
 
     class _FailsCold(_ScriptedModel):
-        solves_warm = True
+        solving_option = "mu_init"
 
         def __init__(self, *, spec, solver_options, **kwargs) -> None:
             seen.append(solver_options)
-            self.warm = "mu_init" in solver_options
+            self.warm = self.solving_option in solver_options
             super().__init__(spec=spec, **kwargs)
 
         def optimise(self, print_output=False):
-            if self.warm and self.solves_warm:
+            if self.warm:
                 super().optimise(print_output)
                 return
             self.mSuccess = 0
@@ -2304,7 +2304,7 @@ def test_executor_tries_a_failed_ipopt_solve_once_more_from_a_warm_start(
     def status() -> str:
         seen.clear()
         _FailsCold.calls = []
-        _FailsCold.zero_by_call = [set(), set()]
+        _FailsCold.zero_by_call = [set(), set(), set()]
         (outcome,) = FixedStructureDutyExecutor(
             request, model_factory=_FailsCold
         ).execute(
@@ -2318,9 +2318,21 @@ def test_executor_tries_a_failed_ipopt_solve_once_more_from_a_warm_start(
     assert status() == "success"
     assert seen == [{"max_iter": 50}, {"mu_init": 1e-4, "max_iter": 50}]
 
-    _FailsCold.solves_warm = False
+    # On processors with AVX-512 both of notebook 17's tries failed. The
+    # adaptive barrier from further inside the bounds solved all 60 nudged
+    # copies of it, there and on a Mac; it is the last try.
+    _FailsCold.solving_option = "mu_strategy"
+    assert status() == "success"
+    adaptive = {"mu_strategy": "adaptive", "bound_push": 1e-4, "bound_frac": 1e-4}
+    assert seen == [
+        {"max_iter": 50},
+        {"mu_init": 1e-4, "max_iter": 50},
+        adaptive | {"max_iter": 50},
+    ]
+
+    _FailsCold.solving_option = "none"
     assert status() == "failed"
-    assert len(seen) == 2
+    assert len(seen) == 3
 
 
 def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures():

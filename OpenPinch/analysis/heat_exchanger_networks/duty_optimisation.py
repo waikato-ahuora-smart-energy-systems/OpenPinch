@@ -100,6 +100,12 @@ then limit the network (decided 2026-12-01, review finding 43)."""
 WARM_START_IPOPT_OPTIONS: dict[str, Any] = {"mu_init": 1e-4}
 """Ipopt options for a solve that starts at a network's own duties, and for the
 second try of one that failed, under the user's ``HENS_SOLVER_OPTIONS_EVM``."""
+_IPOPT_RETRIES: tuple[dict[str, Any], ...] = (
+    WARM_START_IPOPT_OPTIONS,
+    {"mu_strategy": "adaptive", "bound_push": 1e-4, "bound_frac": 1e-4},
+)
+"""Ipopt options for each further try of a solve that failed, in order: Ipopt
+can fail on rounding alone, which differs between processors."""
 
 _METHOD = HeatExchangerNetworkDesignMethod.NetworkEvolution
 
@@ -658,6 +664,12 @@ class FixedStructureDutyExecutor:
             # new exchanger at zero duty, 18 % dearer than the network runs.
             # The other objectives move a network on purpose and keep it.
             solver_options = {**WARM_START_IPOPT_OPTIONS, **solver_options}
+        own_options = solver_options
+        retries = iter(
+            _IPOPT_RETRIES
+            if solver == "ipopt-pyomo" and "mu_init" not in own_options
+            else ()
+        )
         user_exchangers = _structural_exchangers(request.network)
         excluded: set[int] = set()
         removed: list[str] = []
@@ -712,11 +724,11 @@ class FixedStructureDutyExecutor:
                         warm = None
                         continue
                     # Ipopt can fail on rounding alone where a design fits:
-                    # tried once more with its barrier started small, as a
-                    # rating starts (user 2026-12-26). A last resort: a
-                    # solve that converges keeps the default start.
-                    if solver == "ipopt-pyomo" and "mu_init" not in solver_options:
-                        solver_options = {**WARM_START_IPOPT_OPTIONS, **solver_options}
+                    # tried again from its other starts (user 2026-12-26). A
+                    # last resort: a solve that converges keeps the default.
+                    retry = next(retries, None)
+                    if retry is not None:
+                        solver_options = {**retry, **own_options}
                         continue
                     reason = _solver_failure(model)
                     if removed:

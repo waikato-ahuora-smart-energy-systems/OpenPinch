@@ -15,7 +15,7 @@ import sys
 import threading
 import warnings
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -66,6 +66,7 @@ from .moves import (
     new_utility_candidates,
     period_mean,
     screen_new_matches,
+    stage_count,
     utility_switch_candidates,
 )
 from .processes import stream_process_zones
@@ -621,6 +622,56 @@ def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
         for placed in added
     )
     return _State(network, frozenset(), moves)
+
+
+def _without_matches(state: _State, idle: Sequence[_Move]) -> _State:
+    """``state`` without the new matches ``idle`` added.
+
+    Their stage stays, even if empty. Where one made its stage or split a
+    stream there, the next match left makes the stage and splits no stream
+    that nothing before it uses.
+    """
+
+    gone = {move.exchanger_id for move in idle}
+    stages = {e.exchanger_id: e.stage for e in state.network.exchangers}
+    made = {
+        stages[m.exchanger_id]
+        for m in idle
+        if m.match is not None and m.match.new_stage
+    }
+    network = state.network.model_copy(
+        update={
+            "exchangers": tuple(
+                e for e in state.network.exchangers if e.exchanger_id not in gone
+            ),
+            "stage_count": stage_count(state.network),
+        }
+    )
+    kept = [m for m in state.moves if m.exchanger_id not in gone]
+    placed_later = {m.exchanger_id for m in kept if m.match is not None}
+    moves = []
+    for move in kept:
+        if move.match is not None:
+            stage = stages[move.exchanger_id]
+            before = {
+                stream
+                for e in network.exchangers
+                if e.kind is HeatExchangerKind.RECOVERY
+                and e.stage == stage
+                and e.exchanger_id not in placed_later
+                for stream in (e.source_stream, e.sink_stream)
+            }
+            placed_later.discard(move.exchanger_id)
+            move = replace(
+                move,
+                match=replace(
+                    move.match,
+                    new_stage=move.match.new_stage or (stage in made and not before),
+                ),
+                splits=tuple(stream for stream in move.splits if stream in before),
+            )
+        moves.append(move)
+    return replace(state, network=network, moves=tuple(moves))
 
 
 def _children(parent: _Evaluated, settings: RetrofitSettings, evaluator):
@@ -1369,7 +1420,19 @@ class _Evaluator:
                 )
                 for move in state.moves
             )
-            if any(m is None for m in modifications):
+            idle = [
+                move
+                for move, priced in zip(state.moves, modifications, strict=True)
+                if priced is None
+            ]
+            if idle and all(move.machine for move in idle):
+                # A heat pump gets a match on every stream that could serve
+                # it: one that does nothing means the others cover it, so
+                # the design is solved again without it (user 2026-12-26).
+                return self.evaluate(
+                    _without_matches(state, idle), solver_options=solver_options
+                )
+            if idle:
                 return None
             if self.heat_pump is not None:
                 # The machine itself, ahead of the matches that serve it:
