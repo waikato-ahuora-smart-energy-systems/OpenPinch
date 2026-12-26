@@ -549,3 +549,96 @@ def test_total_site_retargets_segmented_utilities_through_their_segments():
     assert sum(float(u.heat_flow[0]) for u in target.cold_utilities) == (
         pytest.approx(target.cold_utility_target, rel=1e-9)
     )
+
+
+def _steam_linked_site(*, region=False):
+    """One process gives 1,400 kW from 180 to 40 degC and the other takes 500
+    kW from 60 to 110 degC, so LPS (30 $/MWh) at 120 degC raised by the first
+    can serve the second. HOT, a hotter utility, costs 20 $/MWh and CW 5. With
+    ``region`` each process is on a site of its own."""
+    from OpenPinch import PinchProblem
+
+    def stream(zone, name, t_supply, t_target, heat_flow):
+        return {
+            "zone": zone,
+            "name": name,
+            "t_supply": t_supply,
+            "t_target": t_target,
+            "heat_flow": heat_flow,
+            "dt_cont": 5.0,
+        }
+
+    def utility(name, kind, t_supply, t_target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": t_supply,
+            "t_target": t_target,
+            "dt_cont": 5.0,
+            "price": price,
+        }
+
+    zones = ("Region/East/Gives", "Region/West/Takes") if region else ("Gives", "Takes")
+    source = {
+        "streams": [
+            stream(zones[0], "H1", 180.0, 40.0, 1400.0),
+            stream(zones[1], "C1", 60.0, 110.0, 500.0),
+        ],
+        "utilities": [
+            utility("HOT", "Hot", 250.0, 249.0, 20.0),
+            utility("LPS", "Both", 120.0, 119.99, 30.0),
+            utility("CW", "Cold", 15.0, 20.0, 5.0),
+        ],
+    }
+    if region:
+        source["zone_tree"] = {
+            "name": "Region",
+            "type": ZoneType.R.value,
+            "children": [
+                {
+                    "name": site,
+                    "type": ZoneType.S.value,
+                    "children": [{"name": process, "type": ZoneType.P.value}],
+                }
+                for site, process in (("East", "Gives"), ("West", "Takes"))
+            ],
+        }
+    return PinchProblem(source, project_name="Region" if region else "Site")
+
+
+def test_a_site_uses_the_steam_its_processes_raise_when_that_costs_less():
+    # Package review of 0.13.0 (V-10): the site added up what each process
+    # alone finds cheapest, so it bought 500 kW of HOT and cooled away the
+    # LPS that one process raises for the other, 17.00 $/h. Used, that LPS
+    # leaves 900 kW for CW at 5 $/MWh.
+    problem = _steam_linked_site()
+    problem.target.all_heat_integration()
+    target = problem.master_zone.targets[TargetType.II.value]
+
+    assert target.hot_utility_target == pytest.approx(0.0, abs=1e-6)
+    assert float(target.utility_cost) == pytest.approx(4.5, abs=1e-6)
+
+
+def test_a_region_uses_the_steam_its_sites_raise_when_that_costs_less():
+    # As above with each process on a site of its own: a site took part with
+    # what is cheapest for that site alone.
+    problem = _steam_linked_site(region=True)
+    problem.target.all_heat_integration()
+    target = problem.master_zone.targets[TargetType.II.value]
+
+    assert target.hot_utility_target == pytest.approx(0.0, abs=1e-6)
+    assert float(target.utility_cost) == pytest.approx(4.5, abs=1e-6)
+
+
+def test_the_site_profile_takes_heat_at_the_levels_the_site_uses():
+    # The region takes its 500 kW from LPS at 120 degC, so its profile (in
+    # the plot and in exergy) must not take them from HOT at 250 degC, as the
+    # site that needs them does on its own.
+    problem = _steam_linked_site(region=True)
+    problem.target.all_heat_integration()
+    table = problem.master_zone.targets[TargetType.II.value].pt
+
+    taken = table[ProblemTableLabel.H_COLD]
+    above_200 = table[ProblemTableLabel.T] > 200.0
+    assert np.ptp(taken) == pytest.approx(500.0, abs=1e-6)
+    assert np.ptp(taken[above_200]) == pytest.approx(0.0, abs=1e-6)

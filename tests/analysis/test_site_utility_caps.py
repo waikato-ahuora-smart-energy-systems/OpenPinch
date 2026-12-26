@@ -339,6 +339,108 @@ def test_the_total_site_applies_a_cap_after_pooling_the_processes():
     assert hot["HPS"] == pytest.approx(20.0, abs=1e-6)
 
 
+def test_a_site_takes_the_order_that_holds_its_caps():
+    # Package review of 0.13.0 (V-70): cheapest first, both processes put all
+    # their 600 kW on HPS (10 $/MWh). It is the hottest utility, so nothing
+    # could take what is beyond its cap, and the site reported 600 kW of it
+    # at 6.00 $/h. By temperature LPS serves them, which holds the cap.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("B1", "C1", 50, 90, 300),
+                _stream("B2", "C2", 40, 95, 300),
+            ],
+            "utilities": [
+                _utility(
+                    "HPS",
+                    "Hot",
+                    200,
+                    199.9,
+                    10.0,
+                    maximum_heat_flow=_value(100.0, "kW"),
+                ),
+                _utility("LPS", "Hot", 150, 149.9, 30.0),
+                _utility("CW", "Cold", 15, 20, 1.0),
+            ],
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+    site = problem.master_zone.targets["Indirect"]
+
+    assert _duties(site.hot_utilities)["HPS"] <= 100.0 + 1e-6
+    assert float(site.utility_cost) == pytest.approx(18.0)
+
+
+def test_a_site_costs_no_more_than_its_processes_apart():
+    # The site reported 9.10 $/h where its processes apart cost 7.10. HPS at
+    # 10 $/MWh is capped at 100 kW and LPS costs 30, so B1 alone takes 100 of
+    # the one and 200 of the other (7.00), and B2's 100 kW go to CW (0.10).
+    # B1 is the only user of heat, so the site can do the same. Pooled without
+    # the cap B1 takes 300 kW of HPS, and by temperature 300 of LPS.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("B1", "C1", 50, 90, 300),
+                _stream("B2", "H2", 60, 30, 100),
+            ],
+            "utilities": [
+                _utility(
+                    "HPS",
+                    "Hot",
+                    200,
+                    199.9,
+                    10.0,
+                    maximum_heat_flow=_value(100.0, "kW"),
+                ),
+                _utility("LPS", "Hot", 150, 149.9, 30.0),
+                _utility("CW", "Cold", 15, 20, 1.0),
+            ],
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+
+    targets = problem.master_zone.targets
+    assert float(targets["Subzone Aggregate"].utility_cost) == pytest.approx(7.1)
+    assert float(targets["Indirect"].utility_cost) == pytest.approx(7.1)
+
+
+def test_a_site_by_temperature_keeps_that_order_whatever_it_costs():
+    # DIRECT_UTILITY_ORDER "temperature", as in a case utility placement
+    # writes: the 500 kW of LPS one process raises serve the other, and of
+    # the 900 kW left DH takes 500 at -40 $/MWh and CW 400 at 5. The site
+    # took each process's own duties within LPS's cap instead, 400 kW more
+    # to DH and 400 kW of HOT, because that costs -26 $/h.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("Gives", "H1", 180, 40, 1400),
+                _stream("Takes", "C1", 60, 110, 500),
+            ],
+            "utilities": [
+                _utility("HOT", "Hot", 250, 249, 20.0),
+                _utility(
+                    "LPS",
+                    "Both",
+                    120,
+                    119.99,
+                    30.0,
+                    maximum_heat_flow=_value(100.0, "kW"),
+                ),
+                _utility("DH", "Cold", 70, 70.01, -40.0),
+                _utility("CW", "Cold", 15, 20, 5.0),
+            ],
+            "options": {"DIRECT_UTILITY_ORDER": "temperature"},
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+
+    site = problem.master_zone.targets["Indirect"]
+    assert float(site.utility_cost) == pytest.approx(-18.0, abs=0.02)
+
+
 def test_the_subzone_aggregate_shares_a_cap():
     # Answer 4: aggregates share a site-wide cap. Each process drew its own
     # 100 kW of LPS, so the aggregate reported 200 kW under a 100 kW cap

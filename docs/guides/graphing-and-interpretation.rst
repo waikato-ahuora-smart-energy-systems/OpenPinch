@@ -74,7 +74,9 @@ the hottest cold one. ``"temperature"`` always goes by
 temperature, whatever the prices. They differ when a hotter utility is the
 cheaper one: on ``pulp_mill.json`` with HPS priced at $1/MWh, ordering by price
 takes all 155,529 kW of heating from HPS, and ordering by temperature gives
-the first 4,381 kW of it to LPS.
+the first 4,381 kW of it to LPS. With ``"price"`` a Total Site target also
+tries its processes' utilities by temperature and keeps the cheaper balance
+(:doc:`zonal-and-total-site-workflows`).
 
 ``DIRECT_BALANCED_CC_ENABLED`` set to ``False`` skips the balanced composite
 curves, which include the utilities, when only targets are wanted. Area and
