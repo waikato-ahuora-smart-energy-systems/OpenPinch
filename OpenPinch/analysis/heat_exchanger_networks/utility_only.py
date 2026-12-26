@@ -367,10 +367,12 @@ def utility_only_network(
     The levels go in the case's own order, as its targets (Codex review of
     #818). ``held`` takes the least valuable level first whatever the prices
     (``None``: when ``HENS_UTILITY_PLACEMENT`` is "temperature"). The network
-    then records the levels (``utility_level_targets``), as a pinch design
-    records those it holds, so a site design takes it for its process's
-    level-held one.
+    then records the levels it uses (``utility_level_targets``), as a pinch
+    design records those it holds, so a site design takes it for its
+    process's level-held one.
     """
+    from .site.seeds import process_level_duties
+
     zone = problem.master_zone
     side = _Side(heating=bool(len(zone.cold_streams)))
     streams = _ordered_stream_items(
@@ -396,7 +398,6 @@ def utility_only_network(
     states: dict[tuple[int, int], dict[int, tuple]] = {}
     utility_cost_by_period = []
     load_by_period = []
-    levels_by_period = []
     for n in range(len(period_ids)):
         pieces = [_pieces(key, stream, n) for key, stream, _ in streams]
         levels = _level_duties(
@@ -407,7 +408,6 @@ def utility_only_network(
             by_price=by_price,
             carbon_price=costing.carbon_price,
         )
-        levels_by_period.append(levels)
         bands = _bands(side, pieces, utilities, levels, n)
         load_by_period.append(sum(levels))
         utility_cost_by_period.append(
@@ -442,7 +442,7 @@ def utility_only_network(
     )
     load = sum(w * q for w, q in zip(weights, load_by_period)) / weight_sum
     kind = "hot" if side.heating else "cold"
-    return HeatExchangerNetwork(
+    network = HeatExchangerNetwork(
         exchangers=tuple(exchangers),
         objective_value=annual_utility_cost + capital_cost,
         total_annual_cost=annual_utility_cost + capital_cost,
@@ -483,17 +483,13 @@ def utility_only_network(
                 ]
                 for n in range(len(period_ids))
             ],
-        }
-        | (
-            {
-                "utility_level_targets": {
-                    key: [float(levels[u]) for levels in levels_by_period]
-                    for u, (key, _, _) in enumerate(utilities)
-                }
-            }
-            if held
-            else {}
-        ),
+        },
+    )
+    if not held:
+        return network
+    levels = {"utility_level_targets": process_level_duties(network)}
+    return network.model_copy(
+        update={"source_metadata": network.source_metadata | levels}
     )
 
 

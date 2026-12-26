@@ -12,6 +12,7 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
     verify_network_feasibility,
 )
+from OpenPinch.analysis.heat_exchanger_networks.site import process_level_duties
 from OpenPinch.analysis.heat_exchanger_networks.utility_only import (
     checked_given_network,
 )
@@ -262,6 +263,29 @@ def test_a_network_designed_by_price_is_checked_by_price():
     _network, failures = checked_given_network(problem, designed)
 
     assert failures == ()
+
+
+def test_one_network_designed_both_ways_gives_a_site_seed_the_same_duties():
+    # LPS alone heats C2, by price and by temperature. The level-held design
+    # recorded MPS beside it at 0 kW, so a site design took one network for
+    # two seeds (they are told apart by these duties) and evolved both.
+    def duties(placement):
+        problem = PinchProblem(
+            {
+                "streams": [_stream("C2", 60.0, 120.0, 120.0)],
+                "utilities": [
+                    _utility("MPS", "Both", 180.0, 179.9, 60.0),
+                    _utility("LPS", "Both", 140.0, 139.9, 30.0),
+                ],
+            }
+        )
+        return process_level_duties(
+            problem.design.heat_exchanger_network(
+                width=0, depth=0, options={"HENS_UTILITY_PLACEMENT": placement}
+            ).selected_network
+        )
+
+    assert duties("temperature") == duties("price")
 
 
 def test_a_stream_spanning_levels_has_heaters_in_series_coldest_first():
