@@ -14,23 +14,41 @@ def network_units(network) -> int:
     )
 
 
-def machine_streams(network) -> frozenset[str]:
-    """The streams of a network's machines, as its exchangers name them
+def _streams_of(network, machine) -> set[str]:
+    """One machine's streams as the network's exchangers name them
     (``"<zone>.<stream>"``, the zone being the one directly under the root):
-    the condensers, the evaporators and the air each machine's record holds."""
+    those its record holds, or, for a machine on the utility system, whose
+    record holds none, those in its own condenser and evaporator zones."""
     names = set()
-    for machine in network.heat_pumps:
-        for stream in machine.streams:
-            zones = str(stream["zone"]).split("/")
-            names.add(f"{zones[min(1, len(zones) - 1)]}.{stream['name']}")
-    return frozenset(names)
+    for stream in machine.streams:
+        zones = str(stream["zone"]).split("/")
+        names.add(f"{zones[min(1, len(zones) - 1)]}.{stream['name']}")
+    if names:
+        return names
+    own = tuple(f"{machine.machine} {part}." for part in ("condenser", "evaporator"))
+    return {
+        stream
+        for exchanger in network.exchangers
+        for stream in (exchanger.source_stream, exchanger.sink_stream)
+        if stream.startswith(own)
+    }
+
+
+def machine_streams(network) -> frozenset[str]:
+    """The streams of a network's machines, as its exchangers name them: the
+    condensers, the evaporators and the air they draw on or reject to."""
+    return frozenset(
+        stream
+        for machine in network.heat_pumps
+        for stream in _streams_of(network, machine)
+    )
 
 
 def machine_heat_recovery(network, period_id: str | None) -> float | None:
     """The duty (kW) of the recovery exchangers on a machine's streams in one
     period: heat given to an evaporator or taken from a condenser. ``None``
-    when a machine's record holds no streams, so the network cannot tell."""
-    if not all(machine.streams for machine in network.heat_pumps):
+    when a machine's streams are not known, so the network cannot tell."""
+    if not all(_streams_of(network, machine) for machine in network.heat_pumps):
         return None
     streams = machine_streams(network)
     return sum(

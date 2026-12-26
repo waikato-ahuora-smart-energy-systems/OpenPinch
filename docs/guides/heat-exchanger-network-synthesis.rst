@@ -70,10 +70,13 @@ as plain data with the same rows and totals. On a site network
 and the heaters' and coolers' own duties are ``gross_hot_utility`` and
 ``gross_cold_utility``. The view also lists the network's machines
 (``heat_pumps``) and splits its recovery into ``process_heat_recovery`` and
-``machine_heat_recovery``, the part on the machines' own streams. The split is
-``None`` when a machine's record does not hold its streams, as on a site.
-Streams written into a case with ``with_heat_pump_streams`` count as process
-streams.
+``machine_heat_recovery``, the part on the machines' own streams. Streams
+written into a case with ``with_heat_pump_streams`` count as process streams,
+since the network then holds no record of a machine.
+
+The controllability score (see :doc:`/api/service-layer`) checks a network for
+outlets that nothing can hold. It counts process outlets only and does not rank
+designs.
 
 Networks as They Are Found
 --------------------------

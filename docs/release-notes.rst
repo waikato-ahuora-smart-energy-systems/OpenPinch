@@ -22,6 +22,12 @@ Unreleased
   capital of a network's heat pumps, so that a row's parts add up to its total.
   ``design.view()`` lists the heat pumps and says how much of the recovery is on
   their streams.
+- The controllability score of a network with a heat pump is taken over the
+  process outlets alone, without the machine's own streams (0.694 to 0.689 for
+  one ``basic_pinch`` design), and ``outlet_count`` gives their number. A
+  network whose outlets cannot all be held gets a conditioning of 0 and no
+  spare handles, so one exchanger without utilities scores 0.475 ("weak") where
+  it scored 0.625. Other networks keep their score.
 
 0.13.0 (2026-12-26)
 -------------------
