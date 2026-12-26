@@ -1506,7 +1506,6 @@ def _optimized_utility(level, utility_type, source, result) -> dict[str, object]
             "t_supply": level.supply_temperature.model_dump(),
             "t_target": level.target_temperature.model_dump(),
             "dt_cont": {"value": 0.0, "unit": result.units.temperature_difference},
-            "htc": {"value": 1.0, "unit": "kW/m^2/delta_degC"},
         }
     _, _, shift, raw = source
     dt_cont = raw.get("dt_cont")
