@@ -281,6 +281,55 @@ Heat pumps in networks and sites
   stored heat pump network at the call's electricity and carbon price,
   operating hours, interest and service life. It kept the cost it was
   designed at while the exchangers and utilities were priced again.
+- The record a CoolProp heat pump or refrigeration target keeps
+  (``target_simulation_record``) names the fluid and the temperatures of the
+  stages that run. A single stage was recorded on the first listed fluid, and
+  an idle stage's parking level could set the nominal temperatures. The
+  performance map of a single-stage machine on another fluid is no longer
+  refused. A refused map's message gives the first refused point and the
+  limit it broke.
+- A heat pump or refrigerator shared by several periods that stands still in
+  the reported period reports that period's own utilities. It raised
+  ``ValueError`` where the case had no ambient air.
+- A vapour compression machine shared by several periods stands still in a
+  period where running it costs more than it saves, as a shared Carnot machine
+  does. It ran wherever an operation fitted, so the year was too dear, or the
+  target found no heat pump. With steam at 60 and 5 $/MWh in two equal periods
+  the year of a 1 MW case falls from 287,890 to 254,145 $/y.
+- The year of a heat pump or refrigeration target counts the utilities and
+  emissions of a period without a heat pump load, as it does those of every
+  other period. They were left out, so the yearly operating cost, total cost
+  and emissions were too low and the saving too large: a 1 MW case idle half
+  the year now reads 482,395 $/y, where it read 191,895. No choice of machine
+  changes. ORC and cogeneration rows, which hold changes, stay as they were.
+- The air cooler and the air heater of a heat pump or refrigerator that also
+  exchanges with the process are sized over the part of its curve that the
+  cascade lets the air reach, not down to the air temperature itself. The
+  exchangers were too large, or infinite: a refrigeration target ranked on
+  operating cost or work raised an error on a warm day, and one ranked on
+  annual cost chose a machine up to 7 % too dear. A machine that would need
+  an infinite exchanger is refused under every objective.
+- Each period of a shared Carnot heat pump is searched with the same steps as
+  a one-period target, so two equal periods cost what one costs (two levels
+  on each side were up to 6.8 % dearer). Parallel Carnot units left idle by
+  the search are tried again, as a cascade's levels are: on a sample case
+  three units cost 3 % less for heating and 12 to 16 % less for cooling. A
+  shared target of three periods takes about 40 % longer.
+- A heat pump or refrigeration target that finds no machine because no listed
+  refrigerant can work at the load's temperatures names each fluid, the limit
+  it breaks and the option that sets it. It said that no design improves on
+  the baseline. A target shared by several periods also says when its search
+  stopped at the evaluation budget, and a target short of a fixed load says
+  by how many kW and what fixed the load (``HPR_OBJECTIVE`` or
+  ``HPR_ENFORCE_HEATING_DUTY``).
+- A refrigerant name CoolProp does not have is refused when the options are
+  read, with the nearest names (``PROPAN``: n-Propane or Propyne).
+- A vapour compression machine that ``design.retrofit_heat_pumps`` or
+  ``design.retrofit`` sizes for a plant that sells steam is charged the
+  credit of the heat it takes from that steam. The credit counted as nothing,
+  so the machine was the same at every credit: on one plant it gained
+  173,776 $/y at 2 $/MWh and lost 36,971 $/y at 26. That plant now gets no
+  machine from 22 $/MWh, its break-even. Carnot machines do not change.
 
 0.13.0 (2026-12-26)
 -------------------

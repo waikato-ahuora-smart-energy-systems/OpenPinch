@@ -670,6 +670,29 @@ def test_error_values_are_bounded_recursive_json_and_reject_empty_aggregate():
     assert "unresolved" in str(HprMapGenerationError((diagnostic,)))
 
 
+def test_a_refused_map_names_its_first_refused_point_and_why():
+    # The message gave only the number of diagnostics (G-HPT-16).
+    def refused(ordinal, sink):
+        return HprSimulationDiagnostic(
+            code="cycle_limit",
+            backend="coolprop",
+            model_id="model",
+            point_ordinal=ordinal,
+            curve_id="m-s2-k0",
+            source_temperature=141.52486,
+            sink_temperature=sink,
+            load_fraction=1.0,
+            message="The point is outside a cycle limit: lift (limit 20 K)",
+        )
+
+    message = str(HprMapGenerationError((refused(6, 158.75), refused(7, 159.0))))
+
+    assert "2 diagnostic(s)" in message
+    assert "source 141.52 degC, sink 158.75 degC, load fraction 1" in message
+    assert "lift (limit 20 K)" in message
+    assert "diagnostics attribute" in message
+
+
 def test_factory_rejects_unknown_backend_and_creates_selected_tespy_session():
     from OpenPinch.analysis.heat_pumps.performance_maps.adapters.tespy import (
         TespyHprPointSimulator,
