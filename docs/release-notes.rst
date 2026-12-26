@@ -22,6 +22,14 @@ Unreleased
 - A CSV file split by semicolons or tabs is refused by that name, and an
   ``.xlsb`` load no longer shows pandas' deprecation warning.
 
+- The same plant gives the same site target however its zones are written.
+  Labels that all start with the site's name (``Site/A``, ``Site/B``) name
+  processes of the site without a ``zone_tree`` too; they went into one
+  process. Streams on the top zone of a ``zone_tree`` are one process, as
+  without a tree; each stood alone, so no heat passed between them. Their zone
+  addresses change from ``Site/<stream>`` to ``Site/Site/O1``, and so on.
+  Labels of which only some start with the site's name give a warning.
+
 0.13.0 (2026-12-26)
 -------------------
 

@@ -199,6 +199,15 @@ process). In a case with several periods ``PROBLEM_PERIOD_IDS`` lists their
 names in the order of every ``values`` list and ``PROBLEM_PERIOD_WEIGHTS`` the
 share of the year of each. ``problem.with_periods()`` writes both for you.
 
+A stream's ``zone`` names its process, and ``/`` leads into it: ``A/Digester``
+is the zone Digester of the process A. The site's own name may come first,
+with or without a ``zone_tree``: in the site Site, ``Site/A`` is the process A.
+Without a tree, write it on every label or on none. If only some labels have
+it, it is read as a process with the site's name, with a warning.
+
+Streams on the top zone itself (``"zone": "Site"``) are together one process
+of that name, so they exchange heat with each other.
+
 Canonical Input Fields
 ----------------------
 
