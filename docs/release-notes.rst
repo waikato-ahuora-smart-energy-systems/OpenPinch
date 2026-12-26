@@ -134,6 +134,11 @@ Prices, utilities and Total Site
   Site target applies it after the processes exchange heat, and the Subzone
   Aggregate holds it. A warning names each utility the zones together use
   beyond it.
+- A ``maximum_heat_flow`` on cooling water sets the price of rejected heat
+  only in periods where the processes need more cooling than it allows. Any
+  limit, however large, charged raised steam and the heat a heat pump,
+  refrigerator or ORC rejects at the default cooler's price: a chiller cost
+  126,516 $/y to run with a limit of 50,000 kW and 27,526 without one.
 - With ``DIRECT_ASSISTED_HT_ENABLED`` only the net utility is charged. On
   ``basic_pinch`` that is 32.5 $/h, where it was 46.9 $/h.
 - A negative price on a ``Both`` steam main pays for net export only; steam

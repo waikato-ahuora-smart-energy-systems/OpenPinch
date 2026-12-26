@@ -80,6 +80,34 @@ def test_the_total_site_target_holds_a_capped_utility_to_its_cap():
     assert hot["MPS"] == pytest.approx(500.0)
 
 
+def test_a_cooling_limit_no_process_can_reach_leaves_the_bill_as_it_is():
+    # One process raises 500 kW of LPS, which is all the other needs, and
+    # rejects 900 kW to cooling water: 4.50 $/h. With the water limited to
+    # 10,000 kW, any heat but the water's was priced at the default cooler's
+    # 100 $/MWh, so no steam was raised and the site paid 22.00 $/h (package
+    # review of 0.13.0).
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("Cooling", "H1", 180, 40, 1400),
+                _stream("Heating", "C1", 60, 110, 500),
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 250, 249.9, 40.0),
+                _utility("LPS", "Both", 120, 119.9, 30.0),
+                _utility(
+                    "CW", "Cold", 15, 20, 5.0, maximum_heat_flow=_value(1.0e4, "kW")
+                ),
+            ],
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+
+    site = problem.master_zone.targets["Indirect"]
+    assert float(site.utility_cost) == pytest.approx(4.5)
+
+
 def test_overflow_beyond_the_hottest_utilitys_cap_goes_to_the_backup():
     # HPS (250 degC) is the only hot utility hot enough for streams to 230
     # degC, so a default HU is added as the backup, placed just above the
