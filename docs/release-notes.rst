@@ -38,6 +38,15 @@ Unreleased
   the search are tried again, as a cascade's levels are: on a sample case
   three units cost 3 % less for heating and 12 to 16 % less for cooling. A
   shared target of three periods takes about 40 % longer.
+- A heat pump or refrigeration target that finds no machine because no listed
+  refrigerant can work at the load's temperatures names each fluid, the limit
+  it breaks and the option that sets it. It said that no design improves on
+  the baseline. A target shared by several periods also says when its search
+  stopped at the evaluation budget, and a target short of a fixed load says
+  by how many kW and what fixed the load (``HPR_OBJECTIVE`` or
+  ``HPR_ENFORCE_HEATING_DUTY``).
+- A refrigerant name CoolProp does not have is refused when the options are
+  read, with the nearest names (``PROPAN``: n-Propane or Propyne).
 
 0.13.0 (2026-12-26)
 -------------------

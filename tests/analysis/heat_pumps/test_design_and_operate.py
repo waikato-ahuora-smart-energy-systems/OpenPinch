@@ -186,6 +186,29 @@ def test_a_period_whose_search_finds_no_candidate_is_a_failed_result(monkeypatch
     assert point.tolist() == lower
 
 
+@pytest.mark.parametrize(
+    "designer", ["design_and_operate", "design_and_operate_carnot"]
+)
+def test_no_shared_machine_says_that_a_periods_search_ran_out(monkeypatch, designer):
+    # The failure dropped the flag, so a target cut short by its budget read
+    # as one that no heat pump pays for (C-07).
+    from OpenPinch.analysis.heat_pumps._multiperiod import execution
+
+    nothing_yet = HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON).with_updates(
+        search_budget_exhausted=True
+    )
+    monkeypatch.setattr(
+        dao, "_solve_alone", lambda *_args, **_kwargs: (np.zeros(1), nothing_yet)
+    )
+
+    result = getattr(execution, designer)(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=_inputs(evaluations=1)
+    )
+
+    assert not result.success
+    assert result.search_budget_exhausted
+
+
 def test_each_period_runs_the_installed_machine(monkeypatch):
     # Each period is run on the one machine installed, each component at its
     # peak over the periods' own designs, rather than on its own design. (A

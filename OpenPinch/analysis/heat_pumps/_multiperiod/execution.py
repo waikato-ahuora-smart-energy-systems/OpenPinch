@@ -17,6 +17,7 @@ from ..common.bundles import (
 from ..common.preprocessing import objective_label
 from ..optimisation_adapter import (
     _alternative_designs,
+    _budget_note,
     evaluate_hpr_candidate,
     no_design_message,
     normalise_initial_points,
@@ -177,7 +178,8 @@ def solve_design_and_operate(
     failures = [(0, result)]
     raise_hpr_targeting_error(
         args=args,
-        message=no_design_message(args, failures, multiperiod=True),
+        message=no_design_message(args, failures, multiperiod=True)
+        + _budget_note(args, result.search_budget_exhausted),
         failures=failures,
         evaluated_count=1,
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),
@@ -242,7 +244,8 @@ def solve_hpr_multiperiod_placement(
 
     raise_hpr_targeting_error(
         args=args,
-        message=no_design_message(args, failures, multiperiod=True),
+        message=no_design_message(args, failures, multiperiod=True)
+        + _budget_note(args, search_exhausted(candidates)),
         failures=failures,
         evaluated_count=len(candidates),
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),

@@ -12,7 +12,7 @@ that machine and from each period's own, and the cheapest year is kept
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
 
@@ -115,6 +115,16 @@ def design_and_operate(
     return designs[fluids]
 
 
+def _no_machine(searched: Iterable[HPRBackendResult]) -> HPRBackendResult:
+    """No heat pump for the year, saying whether any of the ``searched``
+    periods stopped at its evaluation budget: a design may lie beyond it."""
+    return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON).with_updates(
+        search_budget_exhausted=any(
+            result.search_budget_exhausted for result in searched
+        )
+    )
+
+
 def _design_from(
     alone: Sequence[tuple[np.ndarray, HPRBackendResult]],
     *,
@@ -136,7 +146,7 @@ def _design_from(
         if result.success and result.hpr_machine_components
     ]
     if not sized:
-        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        return _no_machine(result for _, result in alone)
     capital_budget = getattr(cases[0].args, "capital_budget", None)
     peak = _within_budget(
         tuple(installed_machine(periods) for periods in zip(*sized)), capital_budget
@@ -259,7 +269,7 @@ def _design_from(
     years = [found for start in from_machines if (found := resized_from(start))]
     if not years:
         # A machine no period can run is no heat pump.
-        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        return _no_machine(result for _, result in alone)
     machines, operated, outputs, weighted, objective = min(
         years, key=lambda found: float(found[4])
     )
@@ -276,7 +286,7 @@ def _design_from(
         without = float("inf")
     if objective >= without:
         # The year costs no less with the machine than without one.
-        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        return _no_machine([*(result for _, result in alone), *operated])
     # One machine is installed for the year, so every period's row carries
     # its capital (answer 5 of 2026-12-17); each runs its own operation.
     outputs = {

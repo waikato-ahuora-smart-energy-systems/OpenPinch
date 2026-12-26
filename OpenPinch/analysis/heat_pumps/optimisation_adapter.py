@@ -54,6 +54,7 @@ from .common.bundles import (
     fixes_heating_load,
 )
 from .common.capital import installed_capital, installed_machine
+from .common.fluid_limits import fluid_limit_breaches
 from .common.streams import get_ambient_air_stream
 from .cycles.registry import family_handlers
 
@@ -434,8 +435,8 @@ def _short_of_fixed_load(
     saying how much of it the design serves."""
     served = _served_heating(result, args)
     reason = (
-        f"{INFEASIBLE_HEAT_PUMP_REASON} It serves {served:.4g} of the "
-        f"{float(args.Q_hpr_target):.4g} kW heating duty it must meet."
+        f"{INFEASIBLE_HEAT_PUMP_REASON} It serves {_kw(served)} of the "
+        f"{_kw(args.Q_hpr_target)} kW heating duty it must meet."
     )
     # Kept for the search's failure message (_enforced_duty_shortfall).
     return HPRBackendResult.failure(reason=reason).with_updates(
@@ -638,7 +639,16 @@ def no_design_message(
     """
     scope = "Multi-period heat pump" if multiperiod else "Heat pump"
     head = f"{scope} and refrigeration targeting ({args.hpr_type})"
-    stage = args.period_cases[0].args if multiperiod and args.period_cases else args
+    shared = multiperiod and args.period_cases
+    stages = [case.args for case in args.period_cases] if shared else [args]
+    stage = stages[0]
+    # A shared machine that one period can run is not ruled out by its fluid.
+    breaches = [fluid_limit_breaches(period) for period in stages]
+    fluid_reason = (
+        f" No listed refrigerant can work at this load's levels: {breaches[0]}."
+        if all(breaches)
+        else ""
+    )
     if not _is_no_beneficial_heat_pump(failures):
         # A shared design's rejection may come from any period, and ``stage``
         # is the first one's: each rejection states its own shortfall.
@@ -646,9 +656,12 @@ def no_design_message(
         return (
             f"{head} failed to return an optimal result."
             + shortfall
+            + fluid_reason
             + _no_air_hint(stage)
         )
     kind = "heat pump" if getattr(stage, "is_heat_pumping", True) else "refrigeration"
+    if fluid_reason:
+        return f"{head} found no {kind} design.{fluid_reason}"
     message = (
         f"{head} found no {kind} design that improves on the baseline without one."
     )
@@ -703,9 +716,10 @@ def _enforced_duty_shortfall(
     if not served:
         return ""
     # What fixed the load: the objective, or the enforce key.
+    objective = getattr(stage, "objective", "auto")
     rule = (
-        "HPR_OBJECTIVE 'least_work'"
-        if getattr(stage, "objective", "auto") == "least_work"
+        f"HPR_OBJECTIVE {objective!r}"
+        if objective in ("least_work", "payback")
         else "HPR_ENFORCE_HEATING_DUTY"
     )
     if max(served) >= float(stage.Q_hpr_target) * (1.0 - PENALTY_TOLERANCE):
@@ -713,10 +727,18 @@ def _enforced_duty_shortfall(
             f" Designs that serve the whole heating duty {rule} requires carry "
             "another feasibility penalty, such as a stage outside its limits."
         )
+    target = float(stage.Q_hpr_target)
     return (
         f" No design serves the whole heating duty {rule} requires: the most "
-        f"served is {max(served):.4g} of {float(stage.Q_hpr_target):.4g} kW."
+        f"served is {_kw(max(served))} of {_kw(target)} kW, "
+        f"{target - max(served):.6g} kW short."
     )
+
+
+def _kw(duty: float) -> str:
+    """A duty to 0.1 kW, a whole one without its decimal: four figures gave
+    a large load and the part served as one number (D-22)."""
+    return f"{round(float(duty), 1):.12g}"
 
 
 def _no_air_hint(stage) -> str:

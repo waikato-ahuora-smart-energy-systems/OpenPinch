@@ -82,6 +82,24 @@ def test_mvr_fluids_reject_water_as_the_mvr_stages_always_use_it(water):
         Configuration(options={"HPR_MVR_FLUIDS": ["ammonia", water]})
 
 
+@pytest.mark.parametrize("name", ["PROPAN", "R-290"])
+def test_an_unknown_refrigerant_is_refused_with_a_near_name(name):
+    # The name went on in capitals and failed in the search, with CoolProp's
+    # "key [PROPAN] was not found in string_to_index_map" (P-RES-15).
+    cfg = Configuration(options={"HPR_REFRIGERANTS": ["water", name]})
+
+    with pytest.raises(ValueError, match=f"Unknown fluid '{name}'.*n-Propane"):
+        _ = cfg.hpr.normalised_refrigerants
+
+
+def test_an_unknown_mvr_fluid_is_left_to_the_targets_preflight():
+    # The target refuses it before its search with HPRTargetingError and its
+    # diagnostics; a ValueError when the option is read comes before that.
+    cfg = Configuration(options={"HPR_MVR_FLUIDS": ["propan"]})
+
+    assert cfg.hpr.normalised_mvr_fluids == ["PROPAN"]
+
+
 def test_configuration_refrigerant_names_resolve_in_coolprop():
     # CoolProp 8 has no R1233ZD(E) key but accepts R1233zd(E); CoolProp 7.2
     # (Pyodide) accepts both, so check that each name resolves, not its case.
