@@ -4,6 +4,14 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Heat pumps in networks and sites
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A network designed with a heat pump over several periods counts the
+  machine's work and capital in every period when
+  ``PROBLEM_PERIOD_WEIGHTS`` is left out or given as one value. Only the
+  first period was counted, so such a machine looked too cheap.
+
 0.13.0 (2026-12-26)
 -------------------
 

@@ -214,7 +214,7 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
             asked = key in (options or {})
             if not asked and getattr(costing, field) != getattr(stored, field):
                 out[key] = float(getattr(costing, field))
-    weights = tuple(scaled.master_zone.config.problem.period_weights)
+    weights = tuple(float(weight) for weight in scaled.master_zone.weights)
     for side, key in _PRICE_RATIO_KEYS.items():
         if key in named:
             continue
@@ -400,9 +400,9 @@ def heat_pump_design_case(
         costing=root.config.costing if costing is None else costing,
         cost_per_kw=cost_per_kw,
         # Each period's share of the year, for a machine over several.
-        period_weights=dict(
-            zip(problem.period_ids, root.config.problem.period_weights)
-        ),
+        # The zone's weights: the raw list holds one value when the weights
+        # are left out or given once.
+        period_weights=dict(zip(problem.period_ids, root.weights, strict=True)),
     )
     asked = None if load is None else HprLoad.model_validate(load).fraction
     if asked is not None:

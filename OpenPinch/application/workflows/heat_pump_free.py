@@ -1246,10 +1246,7 @@ def _period_shares(case, periods: int) -> list[float]:
     """Each period's share of the year in ``case`` (one period: 1)."""
     if periods == 1:
         return [1.0]
-    weights = [
-        float(weight)
-        for weight in case._require_prepared_root_zone().config.problem.period_weights
-    ]
+    weights = [float(weight) for weight in case._require_prepared_root_zone().weights]
     total = sum(weights)
     return [weight / total for weight in weights]
 
