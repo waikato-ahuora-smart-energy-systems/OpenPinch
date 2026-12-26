@@ -494,7 +494,10 @@ duty; otherwise that duty is the fixed reference capacity. Likewise a request
 without ``motor_efficiency`` takes the target's (``HPR_ETA_MOTOR`` for a
 CoolProp vapour compression target), so the map's ``electric_power`` at the
 design point equals the target's electric work; a TESPy target maps shaft
-power (1.0). The returned schema
+power (1.0). A map is refused whole when one point cannot be simulated or
+breaks a limit the target was held to: ``HprMapGenerationError`` names the
+first such point and the limit, and its ``diagnostics`` attribute lists them
+all. The returned schema
 contains active operating points only. OpenUtility or another MILP package can
 consume ``plain_json_data`` without importing OpenPinch.
 

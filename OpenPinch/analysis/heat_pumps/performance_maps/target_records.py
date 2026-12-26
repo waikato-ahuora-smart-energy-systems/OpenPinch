@@ -17,6 +17,7 @@ from ....contracts.hpr import (
 )
 from ..common.bundles import HeatPumpTargetInputs, HPRParsedState
 from ..common.shared import cycle_limits
+from ..optimisation_adapter import NEGLIGIBLE_STAGE_WORK_FRACTION
 from .targeting_models import (
     HprFrozenJson,
     HprTargetEvaluatorMetadata,
@@ -75,10 +76,11 @@ def build_coolprop_target_simulation_record(
         default=0.0,
     )
 
+    # The fluids the stages ran on, where the solve recorded them.
+    refrigerants = state.refrigerants or args.refrigerant_ls
     loops = _build_coolprop_loops(
         args=args,
-        # The fluids the stages ran on, where the solve recorded them.
-        refrigerants=state.refrigerants or args.refrigerant_ls,
+        refrigerants=refrigerants,
         cycle=cycle,
         topology=topology,
         Q_heat=Q_heat,
@@ -87,9 +89,14 @@ def build_coolprop_target_simulation_record(
         T_evap=T_evap,
         T_cond=T_cond,
     )
-    refrigerant_specs = [loop.fluid_spec for loop in loops] or [
-        str(args.refrigerant_ls[0])
-    ]
+    # An idle stage keeps its parking level, which describes no machine. A
+    # stage runs by its work: a lower cascade stage may give the process none.
+    runs = np.abs(work) > NEGLIGIBLE_STAGE_WORK_FRACTION * np.abs(work).sum()
+    if not runs.any():
+        runs[:] = True
+    refrigerant_specs = [
+        loop.fluid_spec for loop, running in zip(loops, runs) if running
+    ] or [str(refrigerants[0])]
     return HprTargetSimulationRecord(
         simulation_backend="coolprop",
         mode=mode,
@@ -98,8 +105,8 @@ def build_coolprop_target_simulation_record(
         schema_version=("1.0" if not loops else "1.1"),
         model_id=f"openpinch-coolprop-{topology.value.replace('_', '-')}-v1",
         refrigerant_spec=";".join(refrigerant_specs),
-        nominal_evaporating_temperature=float(T_evap.min()),
-        nominal_condensing_temperature=float(T_cond.max()),
+        nominal_evaporating_temperature=float(T_evap[runs].min()),
+        nominal_condensing_temperature=float(T_cond[runs].max()),
         nominal_useful_duty=useful_duty,
         source_approach_temperature=float(args.dtcont_hp),
         sink_approach_temperature=float(args.dtcont_hp),

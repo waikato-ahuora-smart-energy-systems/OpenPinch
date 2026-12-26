@@ -4,6 +4,14 @@ Pre-Release Notes
 Unreleased
 ----------
 
+- The record a CoolProp heat pump or refrigeration target keeps
+  (``target_simulation_record``) names the fluid and the temperatures of the
+  stages that run. A single stage was recorded on the first listed fluid, and
+  an idle stage's parking level could set the nominal temperatures. The
+  performance map of a single-stage machine on another fluid is no longer
+  refused. A refused map's message gives the first refused point and the
+  limit it broke.
+
 0.13.0 (2026-12-26)
 -------------------
 
