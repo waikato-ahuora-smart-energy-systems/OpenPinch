@@ -393,6 +393,71 @@ def test_maximum_duties_round_trip_on_request_and_returned_case() -> None:
     )
 
 
+def _case_with_limited_steam(**limit) -> dict:
+    streams = (
+        ("H1", 250.0, 40.0, 3150.0),
+        ("H2", 200.0, 80.0, 3000.0),
+        ("C1", 20.0, 180.0, 3200.0),
+        ("C2", 140.0, 230.0, 2700.0),
+    )
+    utilities = (
+        ("HPS", "Hot", 250.0, 249.0, {}),
+        ("LPS", "Hot", 200.0, 199.0, limit),
+        ("CW", "Cold", 15.0, 25.0, {}),
+    )
+    return {
+        "streams": [
+            {
+                "zone": "P",
+                "name": name,
+                "t_supply": supply,
+                "t_target": end,
+                "heat_flow": duty,
+                "dt_cont": 10.0,
+            }
+            for name, supply, end, duty in streams
+        ],
+        "utilities": [
+            {
+                "name": name,
+                "type": side,
+                "t_supply": supply,
+                "t_target": end,
+                "dt_cont": {"value": 0.0, "unit": "delta_degC"},
+                "price": 20.0,
+                **extra,
+            }
+            for name, side, supply, end, extra in utilities
+        ],
+    }
+
+
+_ONE_SHORT_RUN = {
+    "iteration_limit": 1,
+    "evaluation_limit": 100,
+    "candidate_limit": 1,
+    "run_count": 1,
+}
+
+
+@pytest.mark.parametrize("zone", ["P", None])
+def test_a_utility_keeps_its_own_limit_when_its_level_is_placed(zone) -> None:
+    """LPS limited to 100 kW was placed with 168.9 kW and lost its limit."""
+    problem = PinchProblem(_case_with_limited_steam(maximum_heat_flow=100.0))
+
+    case = problem.target.utility_placement(zone=zone, options=_ONE_SHORT_RUN)
+
+    utilities = {item["name"]: item for item in case.to_problem_json()["utilities"]}
+    assert utilities["LPS"]["maximum_heat_flow"]["values"] == pytest.approx([100.0])
+    assert utilities["HPS"]["maximum_heat_flow"] is None
+    (duty,) = (
+        row.retargeted_duty.value
+        for row in case.utility_placement_result.retarget_comparison
+        if row.utility == "LPS"
+    )
+    assert duty <= 100.0 + 1e-6
+
+
 def test_unequal_multiperiod_caps_complete_and_retarget_by_identity() -> None:
     baseline = PinchWorkspace(source="chocolate_factory.json").use_case("baseline")
     source = baseline.to_problem_json()

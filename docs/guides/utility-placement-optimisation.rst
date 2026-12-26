@@ -117,6 +117,9 @@ identities are also accepted:
        },
    }
 
+A level placed for one of the case's own utilities (level counts left out)
+keeps that utility's ``maximum_heat_flow`` unless ``maximum_duties`` names it.
+
 Each hot and cold level has its own independent bound, including matching
 generated pairs. Explicit identities are resolved against the problem's
 canonical period order. If only a subset is selected, the returned case leaves

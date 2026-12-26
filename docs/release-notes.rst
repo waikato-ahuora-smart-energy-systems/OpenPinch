@@ -45,6 +45,9 @@ Unreleased
 - ``target.heat_exchanger_area_and_cost()`` no longer takes ``utility_price``.
   The price is fixed when a case loads, so every call with it was refused; set
   ``COSTING_UTILITY_PRICE`` in the case's options.
+- Utility placement keeps the limits of the case's own utilities. A level
+  placed for steam limited to 100 kW took 168.9 kW, and the returned case had
+  lost the limit; ``maximum_duties`` still overrides it by name.
 
 0.13.0 (2026-12-26)
 -------------------

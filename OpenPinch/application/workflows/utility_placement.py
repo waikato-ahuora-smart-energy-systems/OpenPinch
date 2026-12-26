@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from copy import copy
 from typing import TYPE_CHECKING
 
+import numpy as np
 from pint.errors import PintError
 
 from ...analysis.targeting.direct import (
@@ -76,6 +77,7 @@ from ...domain.zone import Zone
 from .._problem.input.construction import _find_extreme_process_temperatures
 from .._problem.input.utilities import (
     _get_hot_and_cold_utilities,
+    _standardise_maximum_heat_flow,
 )
 from ..targeting import (
     direct_heat_integration_service,
@@ -471,6 +473,15 @@ def _build_problem_placement_request(
     selected_period_ids = _period_selection(problem, request)
     blueprints = prepare_template_blueprints(request)
     known_names = {blueprint.key.name for blueprint in blueprints.all}
+    if not generated and (
+        maximum_duties is None or isinstance(maximum_duties, Mapping)
+    ):
+        named = {str(name).strip() for name in maximum_duties or ()}
+        maximum_duties = {
+            name: limit
+            for name, limit in _own_maximum_duties(problem, selected_zone).items()
+            if name in known_names - named
+        } | dict(maximum_duties or {})
     limits = _normalize_maximum_duties(
         maximum_duties,
         known_names=known_names,
@@ -480,6 +491,29 @@ def _build_problem_placement_request(
         heat_flow_unit=request.units.heat_flow,
     )
     return request.model_copy(update={"maximum_duties": limits})
+
+
+def _own_maximum_duties(problem: "PinchProblem", zone: Zone) -> dict[str, dict]:
+    """The case's own ``maximum_heat_flow`` limits (kW, one per period) by the
+    name of the level each utility infers. A period its utility leaves
+    unlimited takes the heat of all the streams, which no level can exceed."""
+    unlimited = sum(
+        float(np.max(stream.heat_flow.period_values))
+        for stream in (*zone.hot_streams, *zone.cold_streams)
+    )
+    limits = {}
+    for utility in problem.validate().utilities:
+        limit = _standardise_maximum_heat_flow(utility.maximum_heat_flow, zone.config)
+        if limit is None or np.isnan(limit.period_values).all():
+            continue
+        names = (
+            [f"{utility.name} ({side.value})" for side in UtilitySide]
+            if utility.type == StreamType.Both.value
+            else [utility.name]
+        )
+        values = np.nan_to_num(limit.period_values, nan=unlimited).tolist()
+        limits |= dict.fromkeys(names, {"values": values, "unit": "kW"})
+    return limits
 
 
 def _normalize_maximum_duties(
