@@ -195,6 +195,47 @@ def test_a_priced_operation_needing_more_area_than_installed_does_not_fit(
     assert asked["shortfall"](operation) == pytest.approx(0.6)
 
 
+@pytest.mark.parametrize("cycle", ["CascadeCarnot", "ParallelCarnot"])
+def test_a_periods_own_carnot_design_is_searched_as_a_one_period_target(
+    monkeypatch, cycle
+):
+    # The one-period target revives idle levels and shares duty out from the
+    # sink's end; a period of a shared machine was searched without either,
+    # and two equal periods cost 6.8 % more than one (C-12). Three parallel
+    # units, never revived, cost 3 % more than they need.
+    import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
+    from OpenPinch.analysis.heat_pumps._multiperiod import setup
+    from OpenPinch.analysis.heat_pumps.targeting import cascade_carnot, parallel_carnot
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    from .helpers import _base_args
+
+    one_period_target = {
+        "CascadeCarnot": cascade_carnot.optimise_cascade_carnot_heat_pump_placement,
+        "ParallelCarnot": parallel_carnot.optimise_parallel_carnot_heat_pump_placement,
+    }[cycle]
+    passed = []
+
+    def recording(**kwargs):
+        passed.append({step: kwargs.get(step) for step in ("revive", "refine")})
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(adapter, "run_hpr_candidate_search", recording)
+    monkeypatch.setattr(setup, "run_hpr_candidate_search", recording)
+    args = _base_args(n_cond=2, n_evap=2)
+
+    with pytest.raises(RuntimeError, match="stop"):
+        one_period_target(args)
+    with pytest.raises(RuntimeError, match="stop"):
+        setup.period_design_search(HeatPumpAndRefrigerationCycle[cycle].value)(
+            objective=None, initial_points=None, bounds=[], args=args
+        )
+
+    one_period, shared = passed
+    assert one_period["revive"] is not None
+    assert shared == one_period
+
+
 def test_a_shared_carnot_target_is_one_installed_machine_run_in_each_period():
     # Invariants, not numbers: a small search lands differently by platform.
     from OpenPinch import PinchProblem

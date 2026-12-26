@@ -32,6 +32,12 @@ Unreleased
   operating cost or work raised an error on a warm day, and one ranked on
   annual cost chose a machine up to 7 % too dear. A machine that would need
   an infinite exchanger is refused under every objective.
+- Each period of a shared Carnot heat pump is searched with the same steps as
+  a one-period target, so two equal periods cost what one costs (two levels
+  on each side were up to 6.8 % dearer). Parallel Carnot units left idle by
+  the search are tried again, as a cascade's levels are: on a sample case
+  three units cost 3 % less for heating and 12 to 16 % less for cooling. A
+  shared target of three periods takes about 40 % longer.
 
 0.13.0 (2026-12-26)
 -------------------

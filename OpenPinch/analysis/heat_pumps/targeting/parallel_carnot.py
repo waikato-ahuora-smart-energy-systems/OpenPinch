@@ -19,6 +19,8 @@ from ._carnot_common import (
     compute_carnot_objective,
     normalise_carnot_stage_counts,
     parse_carnot_state_variables,
+    revive_at_profile_corners,
+    revive_idle_cascade_levels,
 )
 
 __all__ = [
@@ -29,6 +31,13 @@ _PARALLEL_CARNOT = CarnotTopology(
     equal_stage_counts=True,
     extra_result_kwargs=lambda cycle: {"eta_he": cycle.eta_he},
 )
+
+# The step of every search of a parallel Carnot design, as
+# ``CASCADE_CARNOT_STEPS``. Not the cascade's sink-first splits: they took
+# evaluations from three refrigeration units, up to 8 % dearer with them.
+PARALLEL_CARNOT_STEPS = {
+    "revive": (revive_idle_cascade_levels, revive_at_profile_corners),
+}
 
 
 ################################################################################
@@ -47,6 +56,7 @@ def optimise_parallel_carnot_heat_pump_placement(
         x0_ls=x0_ls,
         bnds=bnds,
         args=args,
+        **PARALLEL_CARNOT_STEPS,
     )
 
 
