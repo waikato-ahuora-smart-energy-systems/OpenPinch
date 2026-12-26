@@ -36,6 +36,7 @@ from ...contracts.hpr import (
 )
 from ...domain.value import Value
 from .._problem.arguments import temporary_zone_configuration
+from .._problem.targeting.provenance import canonical_json
 from .case_derivation import (
     _case_with_heat_pump_streams,
     _case_with_utility_heat_pump_zones,
@@ -979,7 +980,6 @@ def heat_pump_design_view(
         ranked_networks,
         select_network,
     )
-    from .._problem.targeting.provenance import canonical_json
 
     result = plain.result
     if settings:

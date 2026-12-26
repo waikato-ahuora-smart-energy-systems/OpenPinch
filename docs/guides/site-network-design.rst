@@ -140,11 +140,13 @@ skipped as already designed, is listed in
 count stays fixed while levels move. Each move runs a site evolution, so the
 moves can take several times as long as the sweep's design of one count.
 ``HENS_SITE_TIME_LIMIT`` (seconds, default none) bounds the whole call:
-once it runs out, no further count, move or design of the given levels is
-started, and every network evolution the call started takes no further step
-and keeps the best network it has found, with a warning that it stopped at
-the limit; the cheapest design so far is returned, and the first count is
-always designed. The same limit bounds a ``levels="given"`` design's
+once it runs out, no further count or move is started, and every network
+evolution the call started takes no further step and keeps the best network
+it has found, with a warning that it stopped at the limit; the cheapest
+design so far is returned. The case's given levels are designed first and
+the first count always follows, so the placed levels always have a design to
+be compared with; the given levels take their time from the counts, and with
+a short limit fewer counts run. The same limit bounds a ``levels="given"`` design's
 evolutions; the process designs before them are not interrupted. A
 ``levels="given"`` design warns when ``level_counts`` or ``placement`` is
 set, as it ignores both.

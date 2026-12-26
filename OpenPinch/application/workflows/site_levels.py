@@ -467,11 +467,10 @@ def run_level_counts(
             continue
         try:
             case = place(problem, count, placement=placement)
+            view = design(case)
         except UtilityPlacementError as exc:
             runs.append(LevelCountRun(**split, status="infeasible", message=str(exc)))
             continue
-        try:
-            view = design(case)
         except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
             raise
         except (ValueError, RuntimeError) as exc:

@@ -32,6 +32,11 @@ Heat pumps in networks and sites
 - In a site design with one period, a heat pump on the utilities is priced at
   the steam the site buys, not at what the pooled processes would. Machines
   that pay are now found, and others are resized.
+- A site design on placed levels no longer stops when the placement of one
+  level count fails: the count is reported as failed and the others are
+  designed. The case's own levels are designed first, so a sweep that runs
+  into ``HENS_SITE_TIME_LIMIT`` still compares with them; with a limit, the
+  level count selected can change.
 
 0.13.0 (2026-12-26)
 -------------------

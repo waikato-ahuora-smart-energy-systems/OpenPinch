@@ -85,12 +85,12 @@ class _SiteDesign:
         ``HENS_SITE_LEVEL_STEP_MIN`` (1 K); each set of level positions is
         designed once. The moves are recorded as
         ``HENS_SITE_LEVEL_MOVES``. ``HENS_SITE_TIME_LIMIT`` (seconds, default
-        none) bounds the call: once it runs out no further count, move or
-        given-levels design is started, every network evolution it started
-        keeps the best network it has found, and the cheapest design so far
-        is returned; the first count is always designed. A ``"given"``
-        design ignores ``level_counts`` and ``placement`` and warns when
-        either is set. ``HENS_SITE_LETDOWN_PRICE`` ($/MWh, default
+        none) bounds the call: once it runs out no further count or move is
+        started, every network evolution it started keeps the best network
+        it has found, and the cheapest design so far is returned; the case's
+        given levels are designed first and the first count always follows.
+        A ``"given"`` design ignores ``level_counts`` and ``placement`` and
+        warns when either is set. ``HENS_SITE_LETDOWN_PRICE`` ($/MWh, default
         0) prices heat the site balance lets down to a colder level.
 
         ``heat_pump`` (a cycle name or a mapping as for
@@ -209,6 +209,15 @@ class _SiteDesign:
         )
         # Every evolution started below stops at the limit too.
         with evolution_deadline(wall_deadline):
+            # The case's own levels are a candidate too; their design is the
+            # problem's own, kept as its design only if it wins. Designed
+            # first, so a sweep that runs out of time still has it.
+            before = self._problem._results
+            previous = None if before is None else before.design
+            given = given_levels_run(
+                lambda: self._site_design(width=width, depth=depth, options=options),
+                expired=None if deadline is None else expired,
+            )
             runs = run_level_counts(
                 self._problem,
                 counts,
@@ -229,14 +238,6 @@ class _SiteDesign:
                 ),
                 step=hens.site_level_step,
                 step_min=hens.site_level_step_min,
-                expired=None if deadline is None else expired,
-            )
-            # The case's own levels are a candidate too; their design is the
-            # problem's own, kept as its design only if it wins.
-            before = self._problem._results
-            previous = None if before is None else before.design
-            given = given_levels_run(
-                lambda: self._site_design(width=width, depth=depth, options=options),
                 expired=None if deadline is None else expired,
             )
         runs = (*runs, given)
