@@ -71,3 +71,19 @@ def test_a_level_that_carries_round_off_is_not_a_stream():
     carrying = heat_pump_retrofit._carrying(levels)
 
     assert [stream.name for stream in carrying] == ["HP_H2", "HP_H3"]
+
+
+def test_a_level_a_few_millionths_of_its_side_is_not_a_stream():
+    # A Carnot search left an evaporator at 0.0011 kW beside one of 675 kW,
+    # 1.6 millionths of the side. Its only match did nothing and was taken
+    # off, which left the level without an exchanger, and the retrofit left
+    # the step out. A level of 0.02 kW, 30 millionths, is still a stream.
+    levels = {
+        "a": _stream("HP_C1", 25.0, 25.01, 675.07),
+        "b": _stream("HP_C2", 20.0, 20.01, 0.001092),
+        "c": _stream("HP_C3", 15.0, 15.01, 0.02),
+    }
+
+    carrying = heat_pump_retrofit._carrying(levels)
+
+    assert [stream.name for stream in carrying] == ["HP_C1", "HP_C3"]

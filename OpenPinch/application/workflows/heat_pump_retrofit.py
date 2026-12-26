@@ -176,7 +176,7 @@ def heat_pump_case(problem, solved, *, machine: str, dt_cont_multiplier: float =
     )
 
 
-LEVEL_DUTY_FLOOR = 1e-6
+LEVEL_DUTY_FLOOR = 1e-5
 """The share of its side's duty under which a level's duty is round-off."""
 
 
@@ -184,7 +184,7 @@ def _carrying(streams) -> tuple:
     """The streams of ``streams`` that carry duty.
 
     A search leaves a level it does not use at round-off, not at 0 (0.0003
-    of 1,500 kW): one that carries under ``LEVEL_DUTY_FLOOR`` of the
+    of 1,500 kW, 0.0011 of 675 kW): one that carries under ``LEVEL_DUTY_FLOOR`` of the
     streams' duty together is no stream, as one at 0 is not.
     """
 

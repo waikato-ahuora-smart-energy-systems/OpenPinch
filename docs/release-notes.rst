@@ -221,9 +221,9 @@ Heat exchanger network design
   existing network that Ipopt fails to solve is tried once more from a
   smaller barrier parameter (``mu_init`` 1e-4) before it is dropped. A
   duty optimisation or a fit then gets a third try, with Ipopt's adaptive
-  barrier: some designs failed on processors with AVX-512 alone.
-  Rounding alone could fail one. A ``mu_init`` in
-  ``HENS_SOLVER_OPTIONS_EVM`` turns the second try off.
+  barrier: rounding alone could fail one, and some designs failed only on
+  processors with AVX-512. A ``mu_init`` in ``HENS_SOLVER_OPTIONS_EVM``
+  turns the further tries off.
 - A design with a refrigerator that rejects heat to outside air is found,
   where it failed with "Pinch Decomposition failed". A small dairy costs
   $328,800/y with one; the design used to come back without it at
@@ -243,6 +243,9 @@ Network retrofit
   of the matches it adds for the machine carries no duty, and designs it
   without that match. The step was left out with a warning that the network's
   coolers and heaters could not serve the machine.
+- A heat pump retrofit ignores a machine level that carries under 10
+  millionths of its side's duty, where the limit was 1 millionth. A level
+  left at 0.0011 of 675 kW could still lose a heat pump step.
 - Tube inserts are recorded on the exchanger
   (``HeatExchanger.enhancement_factor``), and later ratings, retrofits and
   duty optimisations size with them. They were forgotten, which lost 13 to
@@ -303,6 +306,8 @@ Documentation
 
 - The notebook pages show the tables and figures of a checked run, and every
   notebook states what it found.
+- Tutorial 22's site search does a fixed amount of work. It had a 300 s limit,
+  so its result depended on the computer's speed.
 - The guides explain 60 more configuration options, and the worked figures
   are measured again. The heat pump pages describe a Carnot target as a
   model of a real machine at ``HPR_ETA_II_CARNOT`` (0.5), not as a bound.

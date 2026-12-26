@@ -146,8 +146,8 @@ set, as it ignores both.
 
 The example designs the packaged ``zonal_site`` on two and three placed
 levels, as tutorial 22 does: one branch each way in network evolution, and
-the whole call bounded at 300 s (about 5 minutes; without the limit it ran
-for more than 20).
+no level moved, so the result does not depend on the computer's speed. A
+time limit bounds the run too, but what it returns then does.
 
 .. code-block:: python
 
@@ -163,7 +163,7 @@ for more than 20).
         options={
             "HENS_EVM_N_AD_BRANCHES": 1,
             "HENS_EVM_N_RM_BRANCHES": 1,
-            "HENS_SITE_TIME_LIMIT": 300,
+            "HENS_SITE_LEVEL_STEP": 0,
         },
     )
 
