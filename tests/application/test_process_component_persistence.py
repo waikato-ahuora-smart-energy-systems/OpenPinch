@@ -719,6 +719,52 @@ def test_a_retrofits_designs_cost_the_components_electricity(monkeypatch):
     assert design.utility_emissions == pytest.approx(view.utility_emissions().value)
 
 
+def test_rating_a_network_of_hot_streams_alone_keeps_the_components_electricity():
+    # With nothing to recover the given network took the problem's utility
+    # cost and kept its record of the electricity, so none was added: the
+    # rating read cheaper than the design by just that (join review J10).
+    level = {"dt_cont": 5.0, "htc": 1.0}
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Plant",
+                    "name": "Vapour",
+                    "t_supply": 100.0,
+                    "t_target": 99.9,
+                    "heat_flow": 1000.0,
+                    "fluid_name": "Water",
+                    "fluid_phase": "vapour",
+                    **level,
+                }
+            ],
+            "utilities": [
+                {
+                    "name": "CW",
+                    "type": "Cold",
+                    "t_supply": 20.0,
+                    "t_target": 25.0,
+                    "price": 2.0,
+                    **level,
+                }
+            ],
+        },
+        project_name="Site",
+    )
+    problem.components.add_process_mvr(
+        "Vapour", mvr_stage_t_lift=10.0, liquid_injection=False
+    )
+    designed = problem.design.pinch_design().selected_network
+
+    rated = problem.design.optimise_duties(
+        designed, objective="rating"
+    ).selected_network
+
+    assert rated.process_component_electricity_cost > 0.0
+    assert rated.utility_cost == pytest.approx(designed.utility_cost)
+    assert rated.total_annual_cost == pytest.approx(designed.total_annual_cost)
+
+
 @pytest.mark.parametrize("result", ["area target", "network"])
 def test_a_total_cost_says_that_the_compressors_capital_is_not_in_it(result):
     # The electricity is priced, the compressor itself is not yet: a total
