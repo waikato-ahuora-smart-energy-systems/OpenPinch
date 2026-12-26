@@ -53,6 +53,11 @@ Unreleased
   plain number, which raised ``AttributeError``, or left out, which counted as 0.
   A level with no utility behind it takes ``THERMAL_HTC`` instead of 1.0, which
   moves the area of such a case (816.5 to 994.6 m2 at 0.4 kW/m2/K).
+- Placement over several periods lets a level sit wherever any of them needs it,
+  not only where all of them do. The hardest period stayed partly on a default
+  utility: 571 of its 786 kW in a case with a feed to 80 and to 160 degC, now
+  none. Such results move. A placement without duty limits warns when it
+  leaves heat on a default utility, with the period and the duty.
 
 0.13.0 (2026-12-26)
 -------------------

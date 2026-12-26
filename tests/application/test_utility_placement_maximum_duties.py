@@ -482,6 +482,28 @@ def test_a_utility_keeps_its_own_limit_when_its_level_is_placed(zone) -> None:
     assert duty <= 100.0 + 1e-6
 
 
+def test_heat_left_on_a_default_utility_is_said_with_its_period(monkeypatch) -> None:
+    """Nothing told a placement that covers the need from one that does not."""
+    optimise = placement_application.optimise_utility_placement
+
+    def leaving_heat(**arguments):
+        result = optimise(**arguments)
+        (period,) = result.best.period_results
+        left = period.model_copy(
+            update={"fallback_hot_duty": QuantityValue(value=571.0, unit="kW")}
+        )
+        best = result.best.model_copy(update={"period_results": (left,)})
+        return result.model_copy(update={"best": best})
+
+    monkeypatch.setattr(
+        placement_application, "optimise_utility_placement", leaving_heat
+    )
+    problem = PinchProblem(_case_with_limited_steam())
+
+    with pytest.warns(UserWarning, match=r"571 kW of heating in period 0 .* HU"):
+        problem.target.utility_placement(isothermal=2, zone="P", options=_ONE_SHORT_RUN)
+
+
 def test_unequal_multiperiod_caps_complete_and_retarget_by_identity() -> None:
     baseline = PinchWorkspace(source="chocolate_factory.json").use_case("baseline")
     source = baseline.to_problem_json()

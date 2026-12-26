@@ -271,7 +271,10 @@ four duties a side: ``residual_hot_duty``, the hot utility the process needs;
 ``allocated_hot_duty``, what all levels carry with ``HU`` among them;
 ``fallback_hot_duty``, what the placed levels leave to ``HU``; and
 ``hot_coverage_residual``, the difference between the first two (the cold side
-likewise). The fallback's separate dimensionless penalty in period ``p`` is
+likewise). A placement without duty limits warns when it leaves more than
+0.1 % of a period's heating or cooling to ``HU`` or ``CU``. A level may sit
+wherever any selected period reaches; a period it does not suit gives it no
+duty. The fallback's separate dimensionless penalty in period ``p`` is
 
 .. math::
 
@@ -288,7 +291,7 @@ dimensionless penalty is exposed separately as ``fallback_penalty``.
 Temperatures and duties retain explicit units. Default canonical units are
 ``degC``, ``delta_degC``, ``kW``, and ``kW/K``. Invalid input is rejected before
 optimization, including a level count below "at least 2", duplicate names,
-infeasible cross-period bounds, or exhaustion without a feasible candidate.
+infeasible bounds, or exhaustion without a feasible candidate.
 
 Next Steps
 ----------

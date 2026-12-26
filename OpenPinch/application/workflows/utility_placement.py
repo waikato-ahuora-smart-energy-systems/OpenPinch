@@ -532,6 +532,26 @@ def _warn_of_dropped_limits(problem: "PinchProblem", zone: Zone) -> None:
         )
 
 
+def _warn_of_heat_left_on_defaults(result) -> None:
+    """Say which periods lean on a default utility though no limit asks it. A
+    share below 0.1 % is what the search leaves of a level it found."""
+    if result.request.maximum_duties:
+        return
+    for period in result.best.period_results:
+        for name, need, left, required in (
+            ("HU", "heating", period.fallback_hot_duty, period.residual_hot_duty),
+            ("CU", "cooling", period.fallback_cold_duty, period.residual_cold_duty),
+        ):
+            if left.value > 1e-3 * required.value:
+                warnings.warn(
+                    f"The placed levels leave {left.value:.4g} {left.unit} of {need} "
+                    f"in period {period.period_id} to the default utility {name}; "
+                    "place more levels or search longer.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+
+
 def _normalize_maximum_duties(
     maximum_duties,
     *,
@@ -1280,6 +1300,7 @@ def run_problem_utility_placement(
             problem_type=type(problem),
         ),
     )
+    _warn_of_heat_left_on_defaults(result)
     period = result.best.period_results[0]
     levels_by_side = {
         "Hot": list(period.hot_levels),
