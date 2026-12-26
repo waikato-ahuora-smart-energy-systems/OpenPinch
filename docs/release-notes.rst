@@ -4,6 +4,16 @@ Pre-Release Notes
 Unreleased
 ----------
 
+- A plot draws the zone that ``zone_name`` names. A short address such as
+  ``"Area 2/Boiler"``, or a full one beside a unit of the same name, could draw
+  another zone. A name that several zones share raises ``ValueError`` with
+  their addresses, where the first one was drawn.
+- Every plot and plot export takes ``period_id=``, and figures have a title
+  with the zone, target and period. Heat pump and refrigeration plots open
+  after an all-periods run.
+- ``plot.export`` and ``plot.export_gallery`` raise ``ValueError`` when nothing
+  matches, and name the graphs there are.
+
 0.13.0 (2026-12-26)
 -------------------
 

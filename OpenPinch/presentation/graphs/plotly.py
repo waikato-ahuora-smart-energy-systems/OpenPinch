@@ -30,6 +30,12 @@ def build_plotly_figure(graph: Mapping[str, object]) -> Any:
     figure.update_layout(
         xaxis_title=_axis_titles(graph)[0], yaxis_title=_axis_titles(graph)[1]
     )
+    if graph.get("name"):
+        # Above the legend, which sits on top of the plot area.
+        figure.update_layout(
+            title={"text": str(graph["name"]), "font": {"size": 15}, "y": 0.98},
+            margin={"t": 96},
+        )
     return figure
 
 

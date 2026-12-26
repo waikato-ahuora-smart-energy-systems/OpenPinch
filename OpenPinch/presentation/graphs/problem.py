@@ -91,6 +91,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         graph_type: GraphType | None = None,
         index: int = 0,
         show: bool = False,
@@ -99,6 +100,7 @@ class PlotAccessor:
         """Select one graph and return either its figure or raw data."""
         graph_data = self._select_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=graph_type,
             index=index,
         )
@@ -126,13 +128,14 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         graph_type: GraphType | None = None,
         index: int = 0,
     ) -> GraphRecord:
         """Return one graph from the filtered graph selection."""
-        graphs = self._select_graphs(zone_name=zone_name, graph_type=graph_type)
-        if not graphs:
-            raise ValueError("No graphs matched the requested selection.")
+        graphs = self._select_graphs(
+            zone_name=zone_name, period_id=period_id, graph_type=graph_type
+        )
         try:
             return graphs[index][1]
         except IndexError as exc:
@@ -140,29 +143,51 @@ class PlotAccessor:
                 f"Graph index {index} is out of range for the selected graphs."
             ) from exc
 
+    def _all_periods_graphs(self) -> GraphData:
+        """The graph sets of the last all-periods run, one per period and key."""
+        return {
+            f"{key} [{period_id}]": self._named_by_period(
+                _graph_record(value), period_id
+            )
+            for period_id, output in self._problem._period_results.items()
+            for key, value in (output.graphs or {}).items()
+        }
+
     def _select_graphs(
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         graph_type: GraphType | None = None,
     ) -> list[tuple[str, GraphRecord]]:
-        """Return all graphs matching the optional zone and type filters."""
+        """Return all graphs matching the optional zone, period and type filters."""
         graph_data = self.data()
+        if period_id is not None:
+            # A single run holds one period, the last all-periods run the others.
+            periods: dict[str, None] = {}
+            for run in (graph_data, self._all_periods_graphs()):
+                graph_data = {}
+                for key, graph_set in run.items():
+                    period = str(_graph_key_period(key) or graph_set.get("period_id"))
+                    periods[period] = None
+                    if period == period_id:
+                        graph_data[key] = graph_set
+                if graph_data:
+                    break
+            else:
+                raise ValueError(
+                    f"No graphs for period {period_id!r}. Periods with graphs: "
+                    f"{', '.join(periods)}."
+                )
         if graph_type is not None and not isinstance(graph_type, GraphType):
             raise TypeError("graph_type must be a GraphType selected by a plot method.")
         selected_graph_type = graph_type.value if graph_type is not None else None
 
         zone_items = graph_data.items()
         if zone_name is not None:
-            matched_zone_items = [
-                (graph_key, graph_set)
-                for graph_key, graph_set in graph_data.items()
-                if _graph_set_matches_zone_selector(
-                    selector=str(zone_name),
-                    graph_key=graph_key,
-                    graph_set=graph_set,
-                )
-            ]
+            matched_zone_items = self._matching_graph_sets(
+                graph_data, str(zone_name)
+            ).items()
             if not matched_zone_items:
                 raise KeyError(
                     f"Unknown zone {zone_name!r}. "
@@ -186,7 +211,94 @@ class PlotAccessor:
                 ):
                     continue
                 selected.append((zone_identifier, graph))
+        if not selected:
+            types = dict.fromkeys(
+                str(graph.get("type"))
+                for _, graph_set in zone_items
+                for graph in graph_set.get("graphs", [])
+            )
+            raise ValueError(
+                "No graphs matched the requested selection. Graphs there are: "
+                f"{', '.join(types) or 'none'}."
+            )
         return selected
+
+    def _matching_graph_sets(self, graph_sets: GraphData, selector: str) -> GraphData:
+        """The graph sets that one ``zone_name`` names.
+
+        Tried in turn: a graph key, a target's name, a zone, a zone followed by
+        a target type, and a target type alone. A zone is named as in a target
+        call: by its address, its address under the root, or its own name. An
+        all-periods run keys each set ``"<key> [<period_id>]"``; there a
+        selector ending in the same ``[<period_id>]``, or the period id alone,
+        selects by the rest.
+        """
+        text = selector.strip()
+        if text in graph_sets:
+            return {text: graph_sets[text]}
+
+        def pick(keep: Callable[[GraphRecord], bool]) -> GraphData:
+            return {key: value for key, value in graph_sets.items() if keep(value)}
+
+        periods = {key: _graph_key_period(key) for key in graph_sets}
+        period = text if text in periods.values() else _graph_key_period(text)
+        if period is not None and period in periods.values():
+            graph_sets = {
+                key: value
+                for key, value in graph_sets.items()
+                if periods[key] == period
+            }
+            if text == period:
+                return graph_sets
+            text = text[: -len(f" [{period}]")].strip()
+
+        named = pick(lambda graph_set: graph_set.get("name") == text)
+        if named:
+            return named
+        zone, _, kind = text.rpartition("/")
+        for zone_name, target_type in ((text, None), (zone, kind)):
+            addresses = self._zone_addresses(graph_sets, zone_name)
+            matched = pick(
+                lambda graph_set: (
+                    graph_set.get("zone_address") in addresses
+                    and target_type in (None, graph_set.get("target_type"))
+                )
+            )
+            if matched:
+                return matched
+        return pick(lambda graph_set: graph_set.get("target_type") == text)
+
+    def _zone_addresses(self, graph_sets: GraphData, name: str) -> list[str]:
+        """The address of the zone that ``name`` fits, or none, looked for as a
+        target call does among all zones of the case (else those with graphs).
+
+        Raises ``ValueError`` when ``name`` fits several zones.
+        """
+        zones = {
+            str(graph_set.get("zone_address")): graph_set.get("zone_name")
+            for graph_set in graph_sets.values()
+        }
+        root = getattr(self._problem, "_master_zone", None)
+        if root is not None:
+            stack = [root]
+            while stack:
+                zone = stack.pop()
+                zones[zone.address] = zone.name
+                stack.extend(zone.subzones.values())
+        for fits in (
+            lambda address: address == name,
+            lambda address: "/" in address and address.split("/", 1)[1] == name,
+            lambda address: zones[address] == name,
+        ):
+            found = [address for address in zones if fits(address)]
+            if len(found) > 1:
+                raise ValueError(
+                    f"Zone name {name!r} fits several zones; use one of: "
+                    f"{', '.join(sorted(found))}."
+                )
+            if found:
+                return found
+        return []
 
     def data(self) -> GraphData:
         """Return the serialized graph data for the solved problem.
@@ -195,11 +307,7 @@ class PlotAccessor:
         are returned, one entry per period and graph set.
         """
         if getattr(self._problem._results, "graphs", None) is None:
-            period_graphs = {
-                f"{key} [{period_id}]": _graph_record(value)
-                for period_id, output in self._problem._period_results.items()
-                for key, value in (output.graphs or {}).items()
-            }
+            period_graphs = self._all_periods_graphs()
             if period_graphs:
                 return period_graphs
 
@@ -211,14 +319,32 @@ class PlotAccessor:
         graphs = getattr(self._problem._results, "graphs", None)
 
         if graphs:
-            return {key: _graph_record(value) for key, value in graphs.items()}
-        return get_output_graph_data(self._problem._master_zone)
+            records = {key: _graph_record(value) for key, value in graphs.items()}
+        else:
+            records = get_output_graph_data(self._problem._master_zone)
+        root = getattr(self._problem, "_master_zone", None)
+        if root is None or len(root.period_ids) < 2:
+            return records
+        return {
+            key: self._named_by_period(record, record.get("period_id"))
+            for key, record in records.items()
+        }
+
+    @staticmethod
+    def _named_by_period(graph_set: GraphRecord, period_id: str) -> GraphRecord:
+        """The graph set with its period at the end of each graph's name."""
+        graphs = [
+            {**graph, "name": f"{graph.get('name') or graph.get('type')} [{period_id}]"}
+            for graph in graph_set.get("graphs", [])
+        ]
+        return {**graph_set, "graphs": graphs}
 
     def export(
         self,
         output_dir: PathLike,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         plot: Callable | None = None,
         include_plotlyjs: PlotlyJs = True,
     ) -> list[Path]:
@@ -227,13 +353,13 @@ class PlotAccessor:
         ``include_plotlyjs`` is as for :meth:`export_gallery`.
         """
         _check_include_plotlyjs(include_plotlyjs)
-        output_path = Path(output_dir)
-        output_path.mkdir(parents=True, exist_ok=True)
-
         selected = self._select_graphs(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=self._graph_type_for_method(plot),
         )
+        output_path = Path(output_dir)
+        output_path.mkdir(parents=True, exist_ok=True)
         written_paths = []
         for idx, (graph_zone_name, graph) in enumerate(selected, start=1):
             figure = self._build_graph_figure(graph)
@@ -248,6 +374,7 @@ class PlotAccessor:
         output_dir: PathLike,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         plot: Callable | None = None,
         index_name: str = "index.html",
         include_plotlyjs: PlotlyJs = True,
@@ -259,13 +386,13 @@ class PlotAccessor:
         ``plotly.min.js`` written beside the files (``"directory"``).
         """
         _check_include_plotlyjs(include_plotlyjs)
-        output_path = Path(output_dir)
-        output_path.mkdir(parents=True, exist_ok=True)
-
         selected = self._select_graphs(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=self._graph_type_for_method(plot),
         )
+        output_path = Path(output_dir)
+        output_path.mkdir(parents=True, exist_ok=True)
         links = []
         for idx, (graph_zone_name, graph) in enumerate(selected, start=1):
             figure = self._build_graph_figure(graph)
@@ -299,6 +426,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -306,6 +434,7 @@ class PlotAccessor:
         """Return the first matching Composite Curve figure or raw data."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.CC,
             index=index,
             show=show,
@@ -316,6 +445,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -323,6 +453,7 @@ class PlotAccessor:
         """Return the first matching Shifted Composite Curve figure or raw data."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.SCC,
             index=index,
             show=show,
@@ -333,6 +464,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -340,6 +472,7 @@ class PlotAccessor:
         """Return the first matching Balanced Composite Curve figure or raw data."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.BCC,
             index=index,
             show=show,
@@ -350,6 +483,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -357,6 +491,7 @@ class PlotAccessor:
         """Return the first matching Grand Composite Curve figure or raw data."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.GCC,
             index=index,
             show=show,
@@ -367,6 +502,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -374,6 +510,7 @@ class PlotAccessor:
         """Return the first matching real temperature GCC data or figure."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.GCC_R,
             index=index,
             show=show,
@@ -384,6 +521,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -391,6 +529,7 @@ class PlotAccessor:
         """Return the first matching exergetic GCC output or figure."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.GCC_X,
             index=index,
             show=show,
@@ -402,6 +541,7 @@ class PlotAccessor:
         *,
         target=None,
         zone_name=None,
+        period_id=None,
         index=0,
         show=False,
         return_graph_data=False,
@@ -412,6 +552,7 @@ class PlotAccessor:
             mode="heat_pump",
             graph_type=GraphType.GCC_HP,
             zone_name=zone_name,
+            period_id=period_id,
             index=index,
             show=show,
             return_graph_data=return_graph_data,
@@ -421,6 +562,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -428,6 +570,7 @@ class PlotAccessor:
         """Return the first matching net load profile data or figure."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.NLP,
             index=index,
             show=show,
@@ -439,6 +582,7 @@ class PlotAccessor:
         *,
         target=None,
         zone_name=None,
+        period_id=None,
         index=0,
         show=False,
         return_graph_data=False,
@@ -449,6 +593,7 @@ class PlotAccessor:
             mode="heat_pump",
             graph_type=GraphType.NLP_HP,
             zone_name=zone_name,
+            period_id=period_id,
             index=index,
             show=show,
             return_graph_data=return_graph_data,
@@ -459,6 +604,7 @@ class PlotAccessor:
         *,
         target=None,
         zone_name=None,
+        period_id=None,
         index=0,
         show=False,
         return_graph_data=False,
@@ -469,6 +615,7 @@ class PlotAccessor:
             mode="refrigeration",
             graph_type=GraphType.GCC_RFRG,
             zone_name=zone_name,
+            period_id=period_id,
             index=index,
             show=show,
             return_graph_data=return_graph_data,
@@ -479,6 +626,7 @@ class PlotAccessor:
         *,
         target=None,
         zone_name=None,
+        period_id=None,
         index=0,
         show=False,
         return_graph_data=False,
@@ -489,26 +637,49 @@ class PlotAccessor:
             mode="refrigeration",
             graph_type=GraphType.NLP_RFRG,
             zone_name=zone_name,
+            period_id=period_id,
             index=index,
             show=show,
             return_graph_data=return_graph_data,
         )
 
     def _plot_hpr(
-        self, *, target, mode, graph_type, zone_name, index, show, return_graph_data
+        self,
+        *,
+        target,
+        mode,
+        graph_type,
+        zone_name,
+        period_id,
+        index,
+        show,
+        return_graph_data,
     ):
         if self._select_hpr_graphs is None:
             raise RuntimeError("HPR plots need an accessor bound to a PinchProblem.")
+        if zone_name is not None:
+            # A name that fits no zone may still be a target's or a period's.
+            addresses = self._zone_addresses({}, str(zone_name).strip())
+            zone_name = addresses[0] if len(addresses) == 1 else zone_name
         graphs = [
             g
             for g in self._select_hpr_graphs(
-                self._problem, target=target, mode=mode, zone_name=zone_name
+                self._problem,
+                target=target,
+                mode=mode,
+                zone_name=zone_name,
+                period_id=period_id,
             )
             if g["type"] == graph_type.value
         ]
         if not graphs:
             raise ValueError("No graphs matched the selected HPR target.")
-        graph = graphs[index]
+        try:
+            graph = graphs[index]
+        except IndexError as exc:
+            raise IndexError(
+                f"Graph index {index} is out of range for the selected graphs."
+            ) from exc
         if return_graph_data:
             if show:
                 raise ValueError("show=True requires a Plotly figure.")
@@ -519,6 +690,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -530,6 +702,7 @@ class PlotAccessor:
         """
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.GCC_ORC,
             index=index,
             show=show,
@@ -540,6 +713,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -551,6 +725,7 @@ class PlotAccessor:
         """
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.NLP_ORC,
             index=index,
             show=show,
@@ -561,6 +736,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -568,6 +744,7 @@ class PlotAccessor:
         """Return the first matching exergetic NLP data or figure."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.NLP_X,
             index=index,
             show=show,
@@ -578,6 +755,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -585,6 +763,7 @@ class PlotAccessor:
         """Return the first matching Total Site profiles data or figure."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.TSP,
             index=index,
             show=show,
@@ -595,6 +774,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -602,6 +782,7 @@ class PlotAccessor:
         """Return the first matching site-utility GCC data or figure."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.SUGCC,
             index=index,
             show=show,
@@ -612,6 +793,7 @@ class PlotAccessor:
         self,
         *,
         zone_name: Optional[str] = None,
+        period_id: Optional[str] = None,
         index: int = 0,
         show: bool = False,
         return_graph_data: bool = False,
@@ -619,52 +801,12 @@ class PlotAccessor:
         """Return the first matching energy-transfer diagram data or figure."""
         return self._plot_graph(
             zone_name=zone_name,
+            period_id=period_id,
             graph_type=GraphType.ETD,
             index=index,
             show=show,
             return_graph_data=return_graph_data,
         )
-
-
-def _graph_set_matches_zone_selector(
-    *,
-    selector: str,
-    graph_key: str,
-    graph_set: dict[str, Any],
-) -> bool:
-    """Return ``True`` when one graph set matches a user-facing zone selector.
-
-    An all-periods run keys each graph set ``"<key> [<period_id>]"``; there a
-    selector ending in the same ``[<period_id>]``, or the period id alone,
-    selects by the rest (review G-PRES-2).
-    """
-    text = str(selector).strip()
-    period = _graph_key_period(graph_key)
-    if period is not None and text != graph_key:
-        if text == period:
-            return True
-        selected_period = _graph_key_period(text)
-        if selected_period is not None:
-            if selected_period != period:
-                return False
-            text = text[: -len(f" [{period}]")].strip()
-    suffix = text.split("/", 1)[-1]
-    candidates = (
-        graph_key,
-        graph_set.get("name"),
-        graph_set.get("zone_name"),
-        graph_set.get("zone_address"),
-        graph_set.get("target_type"),
-    )
-    for candidate in candidates:
-        if not candidate:
-            continue
-        candidate_text = str(candidate)
-        if text == candidate_text or suffix == candidate_text:
-            return True
-        if "/" in candidate_text and suffix == candidate_text.split("/", 1)[-1]:
-            return True
-    return False
 
 
 def _graph_key_period(graph_key: str) -> str | None:
