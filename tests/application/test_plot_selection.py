@@ -203,6 +203,36 @@ def test_a_heat_pump_plot_opens_after_an_all_periods_run(
     )
 
 
+def test_a_heat_pump_plot_shows_the_all_periods_run_that_was_made_last(
+    heat_pumps_of_three_periods,
+):
+    """It drew the machine of the single run before it, while the summary and
+    the other plots showed the all-periods run (joined 0.13.1 review, J17)."""
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    search = {
+        "condensers": 1,
+        "evaporators": 1,
+        "maximum_restarts": 0,
+        "maximum_evaluations": 1,
+        "options": {"HPR_MAX_CARNOT_LIFT": None},
+    }
+    problem.target.carnot_heat_pump(period_id="peak", load_fraction=1.0, **search)
+    problem.target.all_periods.carnot_heat_pump(load_fraction=0.5, **search)
+
+    def largest_loads(case):
+        graph = case.plot.grand_composite_curve_with_heat_pump(
+            period_id="peak", return_graph_data=True
+        )
+        return [
+            max(point["x"] for point in segment["data_points"])
+            for segment in graph["segments"]
+        ]
+
+    assert largest_loads(problem) == pytest.approx(
+        largest_loads(heat_pumps_of_three_periods), abs=1e-3
+    )
+
+
 def test_a_heat_pump_plot_of_a_run_of_one_period_names_that_period():
     problem = PinchProblem("crude_preheat_train_multiperiod.json")
     problem.target.carnot_heat_pump(
