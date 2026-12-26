@@ -9,6 +9,10 @@ import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
+from ..arguments import (
+    split_runtime_and_configuration_options,
+    temporary_zone_configuration,
+)
 from ..output.design_view import HeatExchangerNetworkDesignView
 from ._design_common import (
     _default_area_tolerance,
@@ -320,7 +324,7 @@ class _DutyDesign:
             "approach": design.get("min_approach_temperature"),
             "dt_cont_multiplier": float(design.get("dt_cont_multiplier", 1.0)),
         }
-        levels = self._period_level_targets(network)
+        levels = self._period_level_targets(network, options)
         if levels:
             held = frozenset(name for name, duties in levels.items() if any(duties))
             try:
@@ -369,13 +373,15 @@ class _DutyDesign:
             raise
         return _with_released_levels(view, levels, held=False)
 
-    def _period_level_targets(self, network) -> dict[str, list[float]] | None:
+    def _period_level_targets(
+        self, network, options=None
+    ) -> dict[str, list[float]] | None:
         """Each utility level's targeted duty in every period of the case.
 
         Only for a network that holds its levels (``utility_level_targets``):
         the network's own when they cover every period, else the case
-        targeted at the network's dt_cont multiplier, as the pinch design
-        targets the levels it holds.
+        targeted at the network's dt_cont multiplier with the design call's
+        ``options``, as the pinch design targets the levels it holds.
         """
         from ....analysis.heat_exchanger_networks.site.levels import (
             COLD_PREFIX,
@@ -398,12 +404,14 @@ class _DutyDesign:
         root = self._problem._require_prepared_root_zone()
         hot = tuple(HOT_PREFIX + utility.name for utility in root.hot_utilities)
         cold = tuple(COLD_PREFIX + utility.name for utility in root.cold_utilities)
-        targets = decomposition._calculate_openpinch_targets(
-            self._problem,
-            dTmin=nominal_approach_temperature(root.config, float(multiplier)),
-            hot_utilities=hot,
-            cold_utilities=cold,
-        )
+        _runtime, configuration = split_runtime_and_configuration_options(options)
+        with temporary_zone_configuration(root, configuration):
+            targets = decomposition._calculate_openpinch_targets(
+                self._problem,
+                dTmin=nominal_approach_temperature(root.config, float(multiplier)),
+                hot_utilities=hot,
+                cold_utilities=cold,
+            )
         levels: dict[str, list[float]] = {}
         for names, field_name in (
             (hot, "hot_utility_level_targets"),

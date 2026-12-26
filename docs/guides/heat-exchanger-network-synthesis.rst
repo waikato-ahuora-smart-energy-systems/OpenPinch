@@ -416,22 +416,26 @@ The extra minimum-unit MILP networks are not part of the depth: set
 default) to add them at any depth that runs the MILP.
 
 With more than one hot or cold utility, ``HENS_UTILITY_PLACEMENT`` sets how
-synthesis shares duty between the levels. ``"temperature"`` places utility
-as targeting does, as a site design needs: the least valuable (lowest
-exergy) level serves first, and the pinch design holds each level at the
-duty targeting gives it. ``"price"`` lets the pinch design choose the levels
-by utility cost, as an isolated process would: a stream may still take one
-utility after another, cooling water and then chilled water for example, and
-price decides each duty. ``"auto"`` (the default) is
+synthesis shares duty between the levels. ``"temperature"`` holds each level
+at the duty targeting gives it by temperature: the least valuable (lowest
+exergy) level serves first whatever the prices, so a process uses the steam
+others on its site can raise. ``"price"`` lets the pinch design choose the
+levels by utility cost, as an isolated process would: a stream may still
+take one utility after another, cooling water and then chilled water for
+example, and price decides each duty. ``"auto"`` (the default) is
 ``"price"`` when the design covers one process zone, for example
-``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process,
-and ``"temperature"`` when it covers more than one. A utility whose temperature slides,
-such as hot water from 90 to 70 C, is run through slices in series in either mode, so
-one utility flow heats (or cools) several process streams in turn and
-reaches streams a single heater on its whole range could not.
-``HENS_UTILITY_SLICES: false`` turns the slices off: each heater and cooler
-then runs its utility over the whole range, and a level it cannot hold is
-chosen by price instead, with a warning.
+``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process.
+A design that covers more than one holds each level at its target in the
+case's own order (``DIRECT_UTILITY_ORDER``). A total site design starts from
+a ``"price"`` and a ``"temperature"`` design of each process.
+
+A utility whose temperature slides, such as hot water from 90 to 70 C, is
+run through slices in series in either mode, so one utility flow heats (or
+cools) several process streams in turn and reaches streams a single heater
+on its whole range could not. ``HENS_UTILITY_SLICES: false`` turns the
+slices off: each heater and cooler then runs its utility over the whole
+range, and a level it cannot hold is chosen by price instead, with a
+warning.
 
 An option set explicitly overrides the level that would set it:
 ``HENS_DT_CONT_MULTIPLIERS`` (the ``dt_cont_multipliers`` argument) the width,

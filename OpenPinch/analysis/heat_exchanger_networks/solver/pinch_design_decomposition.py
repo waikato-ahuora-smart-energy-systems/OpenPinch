@@ -258,6 +258,10 @@ def _calculate_openpinch_targets(
     cold_utilities: tuple[str, ...] = (),
 ) -> tuple[PinchDesignTarget, ...]:
     zone = _zone_with_hen_dt_contribution(problem, dTmin=dTmin)
+    if zone.config.hens.utility_placement == "temperature":
+        # The least valuable level first, whatever order the case's own
+        # targets go in. The zone and its config are a detached copy.
+        zone.config.update_values(DIRECT_UTILITY_ORDER="temperature")
     # A heat pump's condenser and evaporator, each sized to its pocket, make
     # pinches of their own. The case is split at the process pinch: the
     # pinch of the same zone without the heat pump's streams.

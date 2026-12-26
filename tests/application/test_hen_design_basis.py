@@ -630,6 +630,44 @@ def test_a_fit_that_cannot_hold_the_levels_says_so():
         )
 
 
+def test_the_fit_targets_the_levels_as_the_design_call_did(monkeypatch):
+    """A design on the median period holds its levels there; the fit targets
+    them again in every period. With temperature placement given in the call
+    LPS (dearer than HPS) holds 40 kW in the base period. The fit read the
+    case's stored options instead, and by price LPS holds nothing."""
+    from OpenPinch.analysis.heat_exchanger_networks import period_fit
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from tests.application.test_site_heat_exchanger_network import _site
+
+    held = {}
+
+    def fit(self, network, *, level_targets=None, **kwargs):
+        held.update(level_targets)
+        return "fitted"
+
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", fit)
+    monkeypatch.setattr(
+        period_fit, "with_stream_end_utilities", lambda problem, network, **_: network
+    )
+    problem = _site(("Heating",), periods=True)
+    problem.update_options({"DIRECT_UTILITY_ORDER": "price"})
+    network = HeatExchangerNetwork.from_structure(
+        recovery=[("Heating.H1", "Heating.C1", 1)], stage_count=1
+    ).model_copy(
+        update={
+            "method": "pinch_design_method",
+            "source_metadata": {"utility_level_targets": {"Hot Utility.LPS": [40.0]}},
+        }
+    )
+
+    problem.design._fit_to_all_periods(
+        network, options={"HENS_UTILITY_PLACEMENT": "temperature"}
+    )
+
+    assert held["Hot Utility.LPS"][0] == pytest.approx(40.0, rel=1e-6)
+
+
 @pytest.mark.parametrize(
     ("method", "multiplier", "expected"),
     [
