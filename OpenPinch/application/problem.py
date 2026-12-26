@@ -98,6 +98,9 @@ class PinchProblem:
     # The prepared period states that produced ``_period_results``, kept apart
     # from ``_period_states``, which later single-period runs replace.
     _period_result_states: dict[str, Any]
+    # Whether an all-periods run came after the last single-period one: the
+    # one record of which run the tables, plots and exports show.
+    _last_run_all_periods: bool = False
     _utility_placement_result: Any | None
     components = _ComponentAccessorDescriptor()
     design = _DesignAccessorDescriptor()
@@ -403,12 +406,12 @@ class PinchProblem:
     def _reporting_period_mode(
         self, *, include_periods: bool, include_weighted_average: bool
     ) -> str:
-        """The period mode of a summary, metrics or report: after an
-        all-periods run alone, that run period by period rather than an
-        error (review finding 61). A comparison asks for the selected
-        results and keeps refusing (review of #614)."""
+        """The period mode of a summary, metrics or report: when an
+        all-periods run came last, that run period by period (review finding
+        61). A comparison asks for the selected results and keeps refusing
+        (review of #614)."""
         if (
-            self._results is None
+            (self._results is None or self._last_run_all_periods)
             and self._period_results
             and not include_periods
             and not include_weighted_average
@@ -463,12 +466,11 @@ class PinchProblem:
                 include_weighted_average=include_weighted_average,
             )
         )
-        graph_data = build_graph_data(results)
         return build_problem_report(
             project_name=self.project_name,
             validation=self.validation_report(),
             results=results,
-            graph_data=graph_data,
+            graph_data=self.plot._graph_data(),
         )
 
     def export_excel(
@@ -480,14 +482,14 @@ class PinchProblem:
     ) -> Any:
         """Export the solved target summary and problem tables to an Excel file.
 
-        With neither flag and no single-period run, the workbook has the last
-        all-periods run's period sheets and weighted average, as if both
-        flags were set.
+        With neither flag, when an all-periods run came last, the workbook has
+        that run's period sheets and weighted average, as if both flags were
+        set.
         """
         if destination is None:
             raise ValueError("destination is required for Excel export.")
         if (
-            self._results is None
+            (self._results is None or self._last_run_all_periods)
             and self._period_results
             and include_periods is False
             and include_weighted_average is False
@@ -825,19 +827,23 @@ class PinchProblem:
         ``key`` tells apart two dashboards on one page whose zones share an
         address; widget keys otherwise come from the zone's address alone.
 
-        After only an all-periods run (``target.all_periods``), with no
+        When an all-periods run (``target.all_periods``) came last, with no
         ``zone`` given, the dashboard shows each period's targets, the
         period chosen in the sidebar (review finding 33).
         """
-        only_all_periods = self._results is None and bool(self._period_results)
-        if self._results is None and not (only_all_periods and zone is None):
+        show_periods = (
+            zone is None
+            and (self._results is None or self._last_run_all_periods)
+            and bool(self._period_results)
+        )
+        if self._results is None and not show_periods:
             raise RuntimeError(
                 "No target analysis is available. Run a problem.target.<method>() "
                 "workflow before rendering the dashboard."
             )
         from ..presentation.dashboard.rendering import render_streamlit_dashboard
 
-        if only_all_periods:
+        if show_periods:
             periods = {
                 period_id: (
                     self._period_result_states[period_id].root,

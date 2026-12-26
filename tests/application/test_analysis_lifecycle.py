@@ -139,22 +139,24 @@ def test_failed_complete_batch_preserves_every_previous_period(workers):
 
 def test_child_targets_are_not_reported_when_traversal_is_disabled():
     problem = PinchProblem(_two_period_payload(), project_name="Site")
-    problem.target.all_heat_integration(include_subzones=True)
+    problem.target.all_heat_integration(include_subzones=True, period_id="base")
     child = problem.master_zone.get_subzone("AreaA").targets
-    problem.target.indirect_heat_integration(include_subzones=False)
+    problem.target.indirect_heat_integration(include_subzones=False, period_id="base")
     assert all(row.scope == "Site" for row in problem.results.targets)
     assert list(problem.master_zone.get_subzone("AreaA").targets) == list(child)
 
 
 def test_exergy_does_not_stand_on_a_target_of_other_thermal_settings():
     fresh = PinchProblem(_two_period_payload(), project_name="Site")
-    expected = fresh.target.exergy(zone="AreaA")
+    expected = fresh.target.exergy(zone="AreaA", period_id="base")
     problem = PinchProblem(_two_period_payload(), project_name="Site")
     problem.target.direct_heat_integration(
-        zone="AreaA", options={"DIRECT_ASSISTED_HT_ENABLED": True}
+        zone="AreaA",
+        period_id="base",
+        options={"DIRECT_ASSISTED_HT_ENABLED": True},
     )
 
-    observed = problem.target.exergy(zone="AreaA")
+    observed = problem.target.exergy(zone="AreaA", period_id="base")
 
     assert observed.type == "Direct Integration"
     assert observed.exergy_sources == expected.exergy_sources
@@ -174,5 +176,5 @@ def test_per_call_load_time_defaults_are_rejected(option):
     problem = PinchProblem(_two_period_payload(), project_name="Site")
     key = next(iter(option))
     with pytest.raises(ValueError, match=f"{key}.*update_options"):
-        problem.target.direct_heat_integration(options=option)
+        problem.target.direct_heat_integration(period_id="base", options=option)
     assert problem.results is None

@@ -330,6 +330,56 @@ Heat pumps in networks and sites
   so the machine was the same at every credit: on one plant it gained
   173,776 $/y at 2 $/MWh and lost 36,971 $/y at 26. That plant now gets no
   machine from 22 $/MWh, its break-even. Carnot machines do not change.
+- Every stream and utility given in a list is used. A ``StreamSchema`` or
+  ``UtilitySchema`` among dicts was dropped without a word, and default
+  utilities at 100 $/MWh took the place of typed ones. A row that is no record
+  stops the load and is named (``streams, row 3``); ``None`` and empty rows are
+  still skipped. A blank (NaN) cell of a utility counts as not given, as a
+  stream's does.
+
+- A unit in a table's column header counts: ``Duty (MW)`` over a blank units
+  row was read as kW. A header unit that differs from the units row, or that
+  the column cannot have (``Cp (kJ/kg.K)``), is an error; a remark such as
+  ``Duty (design)`` is ignored.
+- ``Subsystem``, the zone column of the Excel edition's workbooks, gives the
+  zones. It was ignored, so every process went into one zone and the Total Site
+  was the pooled target: ``pulp_mill.xlsb`` gives 180,095 and 82,979 kW, as its
+  own Summary sheet does, where it gave 155,529 and 58,414 kW.
+- A CSV file split by semicolons or tabs is refused by that name, and an
+  ``.xlsb`` load no longer shows pandas' deprecation warning.
+
+- The same plant gives the same site target however its zones are written.
+  Labels that all start with the site's name (``Site/A``, ``Site/B``) name
+  processes of the site without a ``zone_tree`` too; they went into one
+  process. Streams on the top zone of a ``zone_tree`` are one process, as
+  without a tree; each stood alone, so no heat passed between them. Their zone
+  addresses change from ``Site/<stream>`` to ``Site/Site/O1``, and so on.
+  Labels of which only some start with the site's name give a warning.
+
+- The summary, metrics, report, workbook, plots and dashboard show the run that
+  was made last. An ``all_periods`` run after a single one was hidden behind it
+  without a word. ``problem.results`` and ``compare_to()`` keep the single run.
+  ``report().graph_catalog`` lists every graph that ``problem.plot`` can draw;
+  after an ``all_periods`` run it was empty.
+
+- A target of a case with several periods that names no ``period_id`` still
+  answers for the first period, and now warns once: which period, and its share
+  of the year. ``crude_preheat_train_multiperiod.json`` gave 184.4 kW, its
+  turndown for 20 % of the year, where the year's mean is 754.3 kW. A design, an
+  ``all_periods`` run and a machine shared by the periods do not warn.
+- ``with_heat_pump_streams`` takes a shared utility heat pump whose target names
+  a later period. It was compared with the site in the first period and refused.
+
+- ``load_duty`` and ``period_loads`` typed in a heat pump or refrigeration call,
+  or in a design's ``heat_pump=``, are in the case's ``INPUT_UNIT_HEAT_FLOW``,
+  as ``heat_recovery`` is, and may carry a unit. They were read as kW, so
+  ``load_duty=0.4`` in a case in MW asked for 0.4 kW. The options
+  ``HPR_LOAD_DUTY`` and ``HPR_LOAD_PERIOD_VALUES`` stay in kW.
+- A bare ``heat_capacity_flowrate`` is in the units that the case names for
+  duties and temperature differences. It was read in kW/K in a case in MW.
+- The command ``target.cogeneration_models`` returns each turbine model's
+  figures, where it returned five times ``null``. Outside a session, a command
+  for a single target gives that target's figures as its ``value`` too.
 
 0.13.0 (2026-12-26)
 -------------------

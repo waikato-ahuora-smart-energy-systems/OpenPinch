@@ -81,6 +81,97 @@ def test_the_default_summary_after_an_all_periods_run_shows_every_period():
     )
 
 
+def test_an_all_periods_run_after_a_single_one_is_the_run_that_is_shown():
+    # One row came back, the single run's 750.00 kW, without a word.
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.target.direct_heat_integration(period_id="base")
+    problem.target.all_periods.direct_heat_integration()
+
+    summary = problem.summary_frame()
+
+    assert list(zip(summary["Period ID"], summary["Hot Utility Target"])) == [
+        ("turndown", "184.38 kW"),
+        ("base", "750.00 kW"),
+        ("peak", "1336.98 kW"),
+    ]
+
+
+def test_a_single_run_after_an_all_periods_one_is_the_run_that_is_shown():
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.target.all_periods.direct_heat_integration()
+    problem.target.direct_heat_integration(period_id="peak")
+
+    summary = problem.summary_frame()
+
+    assert list(zip(summary["Period ID"], summary["Hot Utility Target"])) == [
+        ("peak", "1336.98 kW")
+    ]
+
+
+def test_the_plots_show_an_all_periods_run_that_came_after_a_single_one():
+    # The catalogue held the 6 graphs of the single run, all of the base period.
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.target.direct_heat_integration(period_id="base")
+    problem.target.all_periods.direct_heat_integration()
+
+    catalog = problem.plot.catalog()
+
+    assert catalog["Period ID"].value_counts().to_dict() == {
+        "turndown": 6,
+        "base": 6,
+        "peak": 6,
+    }
+
+
+def test_the_report_lists_the_graphs_that_the_plots_can_draw():
+    # After an all-periods run the report listed none.
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.target.all_periods.direct_heat_integration()
+
+    listed = [
+        (graph.graph_set_id, graph.graph_type)
+        for graph in problem.report().graph_catalog
+    ]
+
+    assert len(listed) == 18
+    assert [kind for _, kind in listed] == list(problem.plot.catalog()["Graph Type"])
+
+
+def test_the_workbook_holds_an_all_periods_run_that_came_after_a_single_one(tmp_path):
+    # The workbook held the single run's one row.
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.target.direct_heat_integration(period_id="base")
+    problem.target.all_periods.direct_heat_integration()
+
+    summary = pd.read_excel(problem.export_excel(tmp_path), sheet_name="Summary")
+
+    assert list(summary["Period ID"].dropna()) == [
+        "turndown",
+        "base",
+        "peak",
+        "weighted_average",
+    ]
+
+
+def test_the_dashboard_opens_on_an_all_periods_run_that_came_last(monkeypatch):
+    # It opened on the single run, without a choice of the period.
+    from OpenPinch.presentation.dashboard import rendering
+
+    shown = {}
+    monkeypatch.setattr(
+        rendering,
+        "render_streamlit_dashboard",
+        lambda zone, **kwargs: shown.update(kwargs),
+    )
+    problem = _two_periods()
+    problem.target.direct_heat_integration(period_id="high")
+    problem.target.all_periods.direct_heat_integration()
+
+    problem.show_dashboard()
+
+    assert list(shown.get("periods") or ()) == ["low", "high"]
+
+
 def test_a_comparison_of_all_periods_runs_does_not_take_the_first_period():
     # The fallback is for the reports: a comparison of two problems with
     # all-period results only took the first period's row of each without

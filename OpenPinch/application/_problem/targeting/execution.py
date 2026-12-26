@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import warnings
+from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
+from itertools import count
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from ....analysis.economics import effective_electricity_price
@@ -200,6 +204,47 @@ def resolve_runtime_period_options(
     if sid is not None:
         runtime_options["period_id"] = sid
     return runtime_options, sid
+
+
+# The package's own files, which a warning to its caller skips.
+_PACKAGE = __file__.rpartition("application")[0]
+
+
+# Counts the period warnings of the running call; None outside such a call.
+_PERIOD_WARNINGS: ContextVar[Iterator[int] | None] = ContextVar(
+    "period_warnings", default=None
+)
+
+
+@contextmanager
+def one_period_warning():
+    """A call that solves several targets, which warns once of their period."""
+    token = _PERIOD_WARNINGS.set(_PERIOD_WARNINGS.get() or count())
+    try:
+        yield
+    finally:
+        _PERIOD_WARNINGS.reset(token)
+
+
+def warn_of_unnamed_period(options: dict[str, Any], *, zone: Zone) -> None:
+    """Say which period a call that names none answers for, when there are more."""
+    periods = zone.period_ids or {}
+    if len(periods) < 2 or any(
+        options.get(key) is not None for key in ("period_id", "period_idx")
+    ):
+        return
+    if next(_PERIOD_WARNINGS.get() or count()) > 0:
+        return
+    _, sid = resolve_runtime_period_options(options, zone=zone)
+    share = float(zone.weights[periods[sid]]) / float(sum(zone.weights))
+    warnings.warn(
+        f"This target is for period {sid!r}, 1 of {len(periods)} and "
+        f"{100 * share:.3g} % of the year. Name period_id= to choose the period, "
+        "or use target.all_periods for each period and the year.",
+        UserWarning,
+        # contextlib wraps the methods decorated with a context manager.
+        skip_file_prefixes=(_PACKAGE, contextlib.__file__),
+    )
 
 
 def run_problem_targeting(

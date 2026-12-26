@@ -77,14 +77,21 @@ heat between them, and keeps the balance that costs the site less within its
 ``maximum_heat_flow`` limits. Its utility levels can differ from those in the
 process rows.
 
-For multiperiod inputs, pass ``period_id=...`` to the targeting accessor.
-``zonal_site_multiperiod.json`` has summer, shoulder and winter periods:
+On a case with several periods a target answers for one period, since a pinch
+and a composite curve belong to one; a network design answers for the year.
+Name the period with ``period_id=...``: a call that names none takes the first
+and warns which period that is and its share of the year.
+``target.all_periods`` solves each period, and the summary then gives the year's
+row too. ``zonal_site_multiperiod.json`` has summer, shoulder and winter
+periods:
 
 .. code-block:: python
 
    workspace.load("zonal_site_multiperiod.json", case_name="seasonal")
    seasonal = workspace.case("seasonal")
    winter_site = seasonal.target.indirect_heat_integration(period_id="winter")
+   seasonal.target.all_periods.indirect_heat_integration()
+   year = seasonal.summary_frame(include_weighted_average=True)
 
 Next Steps
 ----------

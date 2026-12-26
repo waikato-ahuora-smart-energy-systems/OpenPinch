@@ -84,6 +84,12 @@ def ensure_target_results(
         and (period_id is None or cached.period_id == period_id)
     ):
         return cached
+    zone = problem.master_zone
+    if period_id is None and zone is not None and "period_idx" not in runtime_options:
+        # Named, as a design is for every period and starts from the first.
+        periods = zone.period_ids
+        first = min(periods, key=periods.get)
+        runtime_options = {**runtime_options, "period_id": first}
     problem.target.direct_heat_integration(options=runtime_options)
     return TargetOutput.model_validate(problem.results)
 

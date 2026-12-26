@@ -9,8 +9,11 @@ from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
+from pint.errors import PintError
 
+from ...contracts.units import INPUT_UNIT_RULES, standardise_input_value
 from ...domain.enums import IntegrationType, TargetMethod, ZoneType
+from ...domain.value import ureg
 
 
 def get_column_names_and_units(df_full, sheet_name, row_units=1):
@@ -68,7 +71,7 @@ def get_column_names_and_units(df_full, sheet_name, row_units=1):
 # everything but letters and digits.
 _HEADER_ALIASES = {
     "Stream Data": {
-        "zone": ("process zone", "zone name"),
+        "zone": ("process zone", "zone name", "subsystem"),
         "name": ("stream", "stream name"),
         "t_supply": ("ts", "tsupply", "supply temperature", "tin"),
         "t_target": ("tt", "ttarget", "target temperature", "tout"),
@@ -91,9 +94,84 @@ _HEADER_ALIASES = {
 }
 
 
+_BRACKETED = re.compile(r"\((?:[^()]|\([^()]*\))*\)|\[.*?\]")
+
+
+def _split_header(text: str) -> tuple[str, list[str]]:
+    """Return a header's name as a key and the texts of its brackets."""
+    key = _BRACKETED.sub("", text).lower().replace("δ", "d")
+    bracketed = [found[1:-1].strip() for found in _BRACKETED.findall(text)]
+    return re.sub(r"[^a-z0-9]", "", key), bracketed
+
+
 def _header_key(text: str) -> str:
-    key = re.sub(r"\(.*?\)|\[.*?\]", "", text).lower().replace("δ", "d")
-    return re.sub(r"[^a-z0-9]", "", key)
+    return _split_header(text)[0]
+
+
+def _header_unit(label: Any) -> Optional[str]:
+    """Return the unit a header names in brackets, if any."""
+    if not isinstance(label, str):
+        return None
+    for text in _split_header(label)[1]:
+        text = text.replace("°", "deg")
+        if _reads_as_unit(text):
+            return text
+    return None
+
+
+def _column_unit(
+    field: str, given: Optional[str], label: Any, sheet_name: str
+) -> Optional[str]:
+    """Return a column's unit: the units row's, or where that is blank the
+    one its header names. Two that differ are refused."""
+    named = _header_unit(label) if field in INPUT_UNIT_RULES else None
+    if named is None:
+        return given
+    if given is None or given.strip() in ("", "-"):
+        return named
+    if not _same_unit(field, given, named):
+        raise ValueError(
+            f"{sheet_name}'s column {label!r} names the unit {named!r} in its "
+            f"header and {given!r} in the units row; keep the right one."
+        )
+    return given
+
+
+def _same_unit(field: str, first: str, second: str) -> bool:
+    """Whether 0 and 1 of ``field`` mean the same in both units."""
+
+    def canonical(number: float, unit: str) -> float:
+        value = {"value": number, "unit": unit}
+        return float(standardise_input_value(value, field_name=field))
+
+    try:
+        return all(
+            math.isclose(
+                canonical(number, first), canonical(number, second), abs_tol=1e-12
+            )
+            for number in (0.0, 1.0)
+        )
+    except (PintError, ValueError):
+        return False
+
+
+def _reads_as_unit(text: str) -> bool:
+    """Whether a bracketed text is a unit, not a remark ("design").
+
+    One with a readable part ("kJ/kgK", "EUR/MWh") is a unit too, and the
+    input checks refuse it by name. "min" stands for minimum: no column is in
+    minutes.
+    """
+    if text.lower() == "min":
+        return False
+    for part in filter(None, (text, *text.split("/"))):
+        try:
+            # In any case, so that "Mw" is refused and not read as kW.
+            ureg.parse_units(part, case_sensitive=False)
+        except (PintError, ValueError):
+            continue
+        return True
+    return False
 
 
 def _map_header_row(header: list, sheet_name: str) -> Optional[list]:
@@ -119,9 +197,11 @@ def _map_header_row(header: list, sheet_name: str) -> Optional[list]:
             )
     unknown = [label for label, f in zip(labels, fields) if label and not f]
     if unknown:
+        no_zones = sheet_name == "Stream Data" and "zone" not in fields
         warnings.warn(
             f"{sheet_name} column(s) {', '.join(repr(u) for u in unknown)} "
-            "are not recognised and were ignored.",
+            "are not recognised and were ignored."
+            + (" No column gives the zones: all streams go into one zone." * no_zones),
             UserWarning,
             stacklevel=4,
         )
@@ -158,7 +238,13 @@ def problem_frame_from_sheet(
     _refuse_data_as_units(df_full.iloc[row_units].tolist(), fields, sheet_name)
     df_data = df_full.iloc[row_data:, positions].copy()
     df_data.columns = [fields[index] for index in positions]
-    units_map = {fields[index]: raw_units[index] for index in positions}
+    header = df_full.iloc[0].tolist()
+    units_map = {
+        fields[index]: _column_unit(
+            fields[index], raw_units[index], header[index], sheet_name
+        )
+        for index in positions
+    }
     return df_data, units_map
 
 

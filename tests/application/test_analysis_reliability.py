@@ -60,7 +60,7 @@ def test_foreign_zone_is_resolved_in_local_problem():
 
 def test_all_integration_without_subzones_does_not_commit_child_targets():
     p = problem()
-    p.target.all_heat_integration(include_subzones=False)
+    p.target.all_heat_integration(include_subzones=False, period_id="base")
     assert not p.master_zone.get_subzone("AreaA").targets
     assert all(row.scope == "Site" for row in p.results.targets)
 

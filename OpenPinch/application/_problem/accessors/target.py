@@ -47,6 +47,7 @@ from ....contracts.hpr_performance_map import (
     HprPerformanceMapRequest,
 )
 from ....contracts.output import TargetOutput
+from ....contracts.units import standardise_input_value
 from ....domain.configuration_fields import (
     CONFIG_FIELD_SPECS,
     USER_CONFIG_FIELD_SPECS,
@@ -82,6 +83,7 @@ from ..arguments import (
     temporary_zone_configuration,
 )
 from ..targeting.catalog import install_catalog_forwarders, require_available
+from ..targeting.execution import one_period_warning
 from ..targeting.provenance import (
     canonical_json,
     resolve_hpr_residual_case,
@@ -168,7 +170,8 @@ def _one_call():
     for them all is warned of once. Threads share its counter."""
     token = _CALL_TARGETS.set(_CALL_TARGETS.get() or count())
     try:
-        yield
+        with one_period_warning():
+            yield
     finally:
         _CALL_TARGETS.reset(token)
 
@@ -489,6 +492,7 @@ class AllPeriodsTargetAccessor:
         problem._period_results = outputs
         problem._period_states = states
         problem._period_result_states = dict(states)
+        problem._last_run_all_periods = True
         return detached
 
     def heat_recovery_dt_min(
@@ -717,9 +721,10 @@ class TargetAccessor:
         and, with ``include_subzones``, of each zone below it: the minimum hot and
         cold utility, heat recovery, pinch and problem tables of its streams
         exchanging heat directly. ``period_id`` picks one period of a multiperiod
-        problem (default: its first); ``options`` override configuration for this
-        call. With ``base_target`` (a heat pump target), it targets the residual
-        case that target leaves.
+        problem; without it the target is the first period's, and a warning says
+        so. ``all_periods`` gives every period and the year. ``options`` override
+        configuration for this call. With ``base_target`` (a heat pump target), it
+        targets the residual case that target leaves.
         """
         if base_target is not None:
             residual = resolve_hpr_residual_case(
@@ -967,11 +972,23 @@ class TargetAccessor:
             _refuse_restart_settings(maximum_restarts, options)
             _warn_of_restart_settings(self._problem.to_problem_json().get("options"))
         configuration = {"HPR_TYPE": family}
+
+        # A duty typed in a call is in the case's heat flow unit, as its
+        # streams' are; HPR_LOAD_DUTY is in kW. Every public call comes here
+        # once with the duty as it was typed.
+        def in_kilowatts(duty):
+            config = self._problem._require_prepared_root_zone().config
+            return float(
+                standardise_input_value(duty, field_name="heat_flow", config=config)
+            )
+
         configuration.update(
             _load_options(
                 load_fraction=load_fraction,
-                load_duty=load_duty,
-                period_loads=period_loads,
+                load_duty=None if load_duty is None else in_kilowatts(load_duty),
+                period_loads=None
+                if period_loads is None
+                else {key: in_kilowatts(duty) for key, duty in period_loads.items()},
             )
         )
         for key, value in (
@@ -1130,6 +1147,7 @@ class TargetAccessor:
             start if best is None else states.get(id(best.target), start)
         )
         commit_problem(self._problem, snapshot)
+        self._problem._last_run_all_periods = snapshot._last_run_all_periods
         self._problem._period_states = period_states
         return result
 
@@ -1380,7 +1398,8 @@ class TargetAccessor:
         on the process, or on the utility system with ``is_utility_heat_pump``; a
         cascade of cycles, or parallel ones with ``is_cascade_cycle=False``. It
         serves ``load_fraction`` (``HPR_LOAD_FRACTION``, default 1.0) of the
-        available heating, or ``load_duty`` kW, or ``period_loads``, with
+        available heating, or ``load_duty``, or ``period_loads`` (each in
+        ``INPUT_UNIT_HEAT_FLOW`` unless it carries a unit), with
         ``condensers`` and ``evaporators`` levels. Counts that neither the call
         nor the case (``HPR_N_COND``, ``HPR_N_EVAP``) gives are at most 3 and 2:
         fewer are searched as well and the cheapest machine is kept.
@@ -2141,6 +2160,7 @@ class TargetAccessor:
             **kwargs,
         )
 
+    @_one_call()
     def cogeneration_models(
         self, *, efficiency: float = 0.8, **kwargs
     ) -> dict[str, BaseTargetModel]:

@@ -29,8 +29,9 @@ One Gateway for Every Cycle
        search=HprSearchLimits(restarts=1),  # evaluations=... for the others
    )
 
-- ``load`` takes exactly one of ``fraction``, ``duty`` (kW) or
-  ``period_loads`` (kW by period).
+- ``load`` takes exactly one of ``fraction``, ``duty`` or ``period_loads`` (by
+  period). A bare duty is in the case's ``INPUT_UNIT_HEAT_FLOW`` (kW by
+  default); ``{"value": 0.4, "unit": "MW"}`` carries its own unit.
 - ``cycle_options`` are the cycle's own: efficiencies for Carnot cycles;
   refrigerants, compressor model and simulation backend for vapour
   compression; MVR fluids, stages and motor efficiency for an MVR cascade.
@@ -108,7 +109,8 @@ than its selected ceiling if utilities are cheaper. Inspect
 ``heat_pump.hpr_load`` for available, selected and achieved service, cycle duties,
 work and separate ambient exchanges (kW). Zero selected load returns no HPR target.
 Use ``load_duty`` for an absolute duty or ``period_loads`` for per-period duties
-instead of ``load_fraction``; these selectors are mutually exclusive. As
+instead of ``load_fraction``; these selectors are mutually exclusive. Typed in a
+call, a duty is in the case's ``INPUT_UNIT_HEAT_FLOW`` or carries its unit. As
 options they are ``HPR_LOAD_MODE`` (``"fraction"``, ``"duty"`` or
 ``"period_values"``) with ``HPR_LOAD_FRACTION``, ``HPR_LOAD_DUTY`` (kW) or
 ``HPR_LOAD_PERIOD_VALUES`` (kW for each period name). A duty above what the
@@ -536,8 +538,9 @@ design:
    weighted = periods.summary_frame(include_weighted_average=True)
 
 For one installed design optimized across every period, enable the shared-design
-mode on a scalar target call. ``period_id`` identifies the reporting period; it
-does not reduce the optimization to that period:
+mode on a scalar target call. ``period_id`` identifies the reporting period (the
+first by default, without a warning); it does not reduce the optimization to
+that period:
 
 .. code-block:: python
 

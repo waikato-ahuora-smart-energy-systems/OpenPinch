@@ -447,14 +447,18 @@ class Zone:
         """
         if loc is None:
             return self
+        found = self._find_zone(loc)
+        if found is None:
+            warnings.warn(f"Subzone '{loc}' not found.")
+        return found
+
+    def _find_zone(self, loc: str) -> "Zone | None":
         found = self._find_child_zone(loc)
         own_name = str(self.name)
         if found is None and loc == own_name:
             return self
         if found is None and loc.startswith(f"{own_name}/"):
             found = self._find_child_zone(loc[len(own_name) + 1 :])
-        if found is None:
-            warnings.warn(f"Subzone '{loc}' not found.")
         return found
 
     def _find_child_zone(self, loc: str) -> "Zone | None":
@@ -462,7 +466,7 @@ class Zone:
         child = self.subzones.get(sub)
         if child is None or not separator:
             return child
-        return child.get_subzone(rest)
+        return child._find_zone(rest)
 
     def calc_utility_cost(self):
         """Calculate and cache the utility cost ($/h, one value per period)

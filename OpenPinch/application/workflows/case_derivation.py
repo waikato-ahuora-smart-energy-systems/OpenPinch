@@ -420,7 +420,9 @@ def _require_heat_pump_site_target(case, target) -> None:
     case stays unsolved.
     """
     copy = type(case)(case.to_problem_json(), project_name=case.project_name)
-    site = copy.target.indirect_heat_integration(zone=target.provenance.zone_address)
+    site = copy.target.indirect_heat_integration(
+        zone=target.provenance.zone_address, period_id=target.period_id
+    )
     wanted = (
         float(target.hot_utility_target),
         float(target.cold_utility_target),

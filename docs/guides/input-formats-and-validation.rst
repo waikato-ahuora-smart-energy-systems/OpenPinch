@@ -97,10 +97,9 @@ Workbook and CSV Tables
 A ``Stream Data`` or ``Utility Data`` table (a worksheet or a CSV file) has a
 header row, a units row and then one row per stream or utility. Columns are
 matched by their header, so they can come in any order. Each field accepts its
-own name and common spellings; case, spaces, underscores and a bracketed unit
-are ignored:
+own name and common spellings; case, spaces and underscores are ignored:
 
-- ``zone`` (``Process Zone``), ``name`` (``Stream``, or ``Utility`` in a
+- ``zone`` (``Process Zone``, ``Subsystem``), ``name`` (``Stream``, or ``Utility`` in a
   utility table), and ``type`` (utilities only);
 - ``t_supply`` (``TS``, ``Supply temperature``) and ``t_target`` (``TT``,
   ``Target temperature``);
@@ -113,6 +112,12 @@ are ignored:
   hot utility ``HU`` and cold utility ``CU`` at that same price, and this
   does not warn: give the utilities and their prices whenever the costs
   matter.
+
+A column's unit comes from the units row or, where that is blank, from brackets
+in its header: ``Duty (MW)``. When both are given they must agree. Text in
+brackets that is no unit, as in ``Duty (design)``, is ignored. CSV cells are
+split by commas; a file split by semicolons or tabs is an error. A blank zone
+cell repeats the zone of the row above.
 
 A column with an unrecognised header is ignored with a warning, and two
 columns for the same field are an error. A header row with no recognised name
@@ -163,7 +168,7 @@ value:
      - ``dt_cont``
    * - ``INPUT_UNIT_HEAT_FLOW``
      - ``kW``
-     - duties
+     - duties, also a heat pump's ``load_duty`` and ``period_loads`` in a call
    * - ``INPUT_UNIT_HTC``
      - ``kW/m^2/delta_degC``
      - film heat transfer coefficients
@@ -173,6 +178,9 @@ value:
    * - ``INPUT_UNIT_PRESSURE``, ``INPUT_UNIT_ENTHALPY``
      - ``kPa``, ``kJ/kg``
      - stream and utility states
+
+A bare ``heat_capacity_flowrate`` is in the duty unit over the ``dt_cont`` unit:
+``MW/delta_degC`` in a case with duties in MW.
 
 A unit written on a value, or in a table's units row, always wins. These
 options do not touch the values OpenPinch fills in or other options, which
@@ -193,6 +201,15 @@ Naming the Site and its Periods
 process). In a case with several periods ``PROBLEM_PERIOD_IDS`` lists their
 names in the order of every ``values`` list and ``PROBLEM_PERIOD_WEIGHTS`` the
 share of the year of each. ``problem.with_periods()`` writes both for you.
+
+A stream's ``zone`` names its process, and ``/`` leads into it: ``A/Digester``
+is the zone Digester of the process A. The site's own name may come first,
+with or without a ``zone_tree``: in the site Site, ``Site/A`` is the process A.
+Without a tree, write it on every label or on none. If only some labels have
+it, it is read as a process with the site's name, with a warning.
+
+Streams on the top zone itself (``"zone": "Site"``) are together one process
+of that name, so they exchange heat with each other.
 
 Canonical Input Fields
 ----------------------

@@ -110,6 +110,17 @@ def test_unit_system_unit_detection_and_value_magnitudes_from_static_fixture():
     assert inferred_value.unit == "kW"
 
 
+def test_a_bare_heat_capacity_flowrate_follows_the_units_of_the_case():
+    # It stayed in kW/K where the case gives its duties in MW.
+    flowrate = unit_system.standardise_input_value(
+        0.01,
+        field_name="heat_capacity_flowrate",
+        config={"heat_flow": "MW", "delta_temperature": "delta_degF"},
+    )
+
+    assert float(flowrate) == pytest.approx(18.0)
+
+
 def test_standardise_input_value_uses_canonical_and_override_units():
     fixture = _unit_fixture()
 
