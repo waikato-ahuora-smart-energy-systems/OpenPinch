@@ -523,6 +523,48 @@ def test_a_pass_that_moves_duty_between_levels_is_a_move():
     assert outcome.network == "moved"
 
 
+def test_a_pass_that_moves_duty_between_evaporators_is_a_move():
+    # The network keeps the condenser and the evaporators' total but moves
+    # 20 kW from the colder evaporator to the warmer: each evaporator's duty
+    # is checked too, so the pass is a move (review of #853).
+    levels = {
+        "cycle": "Parallel Carnot cycles",
+        "condensers": (HeatPumpDesignLevel(temperature=150.0, duty=100.0),),
+    }
+    start = HeatPumpDesignPoint(
+        **levels,
+        evaporators=(
+            HeatPumpDesignLevel(temperature=80.0, duty=40.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=40.0),
+        ),
+    )
+    moved = HeatPumpDesignPoint(
+        **levels,
+        evaporators=(
+            HeatPumpDesignLevel(temperature=80.0, duty=60.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=20.0),
+        ),
+    )
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=lambda point: HeatPumpPerformance(
+            work=20.0,
+            condensers=point.condensers,
+            evaporators=point.evaporators,
+            condenser_streams=(),
+            evaporator_streams=(),
+        ),
+        solve_free=lambda point, performance, model, t, s: moved,
+        solve_fixed=lambda point, performance: FixedSolve(network="moved", cost=90.0),
+        settings=OuterLoopSettings(passes=1),
+    )
+
+    assert outcome.point == moved
+    assert outcome.network == "moved"
+
+
 def test_a_dearer_pass_that_moves_one_level_halves_the_range():
     # W12 row 12.8: with each level free the network moves the lower
     # condenser 3 K and nothing else; that costs more on the actual cycle,

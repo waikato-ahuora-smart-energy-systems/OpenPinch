@@ -139,6 +139,25 @@ def test_a_fixed_load_is_costed_at_every_kink_and_with_every_unit_full():
     assert [unit.heat for unit in costed.units] == pytest.approx([100.0, 60.0])
 
 
+def test_one_unit_on_air_serves_a_fixed_load_whole():
+    # Air does not run out, so only the load ends the duty. A design that
+    # leaves a millionth of a fixed load is refused: the one unit takes all of
+    # the 160 kW it can reach.
+    args = _base_args(n_cond=1, n_evap=1, ambient_air_enabled=True)
+    costs = stand_in_costs(
+        args,
+        source_share=0.1,
+        cost=lambda state: 160.0 - state.Q_heat_base,
+        every_kink=True,
+    )
+    design = Design(units=(Unit(110.0, 110.0, 30.0),), evaporators=(40.0,), ihx=(0.0,))
+
+    unserved, costed = costs.at(design)
+
+    assert unserved == pytest.approx(0.0, abs=1e-6)
+    assert costed.units[0].heat == pytest.approx(160.0, rel=1e-8)
+
+
 def test_one_unit_alone_can_be_taken_to_its_kink():
     # The unit at 60 degC keeps its 20 kW; the other takes the rest of the
     # 106.7 kW the source gives.

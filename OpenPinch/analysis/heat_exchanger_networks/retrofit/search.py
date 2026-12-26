@@ -18,6 +18,7 @@ from collections import Counter
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import numpy as np
 
@@ -33,6 +34,7 @@ from ...parallelism import supported_workers
 from ..context import ensure_target_results
 from ..duty_optimisation import (
     DEFAULT_FEASIBILITY_APPROACH,
+    WARM_START_IPOPT_OPTIONS,
     _structural_exchangers,
     build_duty_optimisation_request,
     build_solution_network,
@@ -378,6 +380,15 @@ def run_retrofit_search(
         # there (its streams can cross): the idle periods are held, for the
         # existing network and every design from it.
         base = evaluator.evaluate(root)
+    if (
+        base is None
+        and evaluator.solver == "ipopt-pyomo"
+        and "mu_init" not in evaluator.solver_options
+    ):
+        # Ipopt can fail on rounding alone, above all where a heat pump takes
+        # just the heat the coolers and heaters offer: tried once more with
+        # its barrier started small (user 2026-12-26).
+        base = evaluator.evaluate(root, solver_options=WARM_START_IPOPT_OPTIONS)
     if base is None and heat_pump is not None:
         raise ValueError(
             f"the existing network with the heat pump {heat_pump.record.machine!r} "
@@ -1175,8 +1186,11 @@ class _Evaluator:
         self.hold_idle = bool(held.spec.recovery_idle)
         return self.hold_idle
 
-    def evaluate(self, state: _State) -> _Evaluated | None:
-        """Solve ``state``; ``None`` if the solve fails."""
+    def evaluate(
+        self, state: _State, *, solver_options: Mapping[str, Any] | None = None
+    ) -> _Evaluated | None:
+        """Solve ``state``, with any ``solver_options`` over the search's own;
+        ``None`` if the solve fails."""
 
         from ..models.fixed_structure import FixedStructureModel
 
@@ -1240,7 +1254,7 @@ class _Evaluator:
                 minimisation_goal="retrofit",
                 default_approach=settings.approach,
                 tol=self.tol,
-                solver_options=dict(self.solver_options),
+                solver_options={**self.solver_options, **(solver_options or {})},
             )
         except ValueError:
             if not state.moves:

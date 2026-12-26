@@ -77,8 +77,9 @@ $193,763/y.
 - Cascade vapour compression, VC+MVR and refrigeration targets on CoolProp
   have a new search, which moves between the corners of the process profiles
   and solves each design's duty. A case always gives the same design. At the
-  same prices most targets cost less, and most take less time. Carnot,
-  parallel vapour compression and TESPy targets keep their search.
+  same prices most targets cost less, and most take less time. A fixed load
+  is served whole, also by one condenser on outside air. Carnot, parallel
+  vapour compression and TESPy targets keep their search.
 - A VC+MVR target's vapour compression stages take the listed fluid that
   suits their temperatures, not the one at their position in the list, which
   could stand above its critical point. The unit that feeds the MVR stages
@@ -195,6 +196,13 @@ Heat exchanger network design
   where it stopped or kept shrinking. The new
   ``HENS_HEAT_PUMP_COST_TOLERANCE`` (0.01) lets it go on from a step up to
   1 % dearer; the cheapest network checked is still returned.
+- The free heat pump's search no longer stops when the network has only moved
+  duty between evaporator levels. That move is costed like any other.
+- A duty optimisation, a design's fit to every period or a retrofit's
+  existing network that Ipopt fails to solve is tried once more from a
+  smaller barrier parameter (``mu_init`` 1e-4) before it is dropped.
+  Rounding alone could fail one. A ``mu_init`` in
+  ``HENS_SOLVER_OPTIONS_EVM`` turns the second try off.
 - A design with a refrigerator that rejects heat to outside air is found,
   where it failed with "Pinch Decomposition failed". A small dairy costs
   $328,800/y with one; the design used to come back without it at
