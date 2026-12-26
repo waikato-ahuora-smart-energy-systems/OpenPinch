@@ -15,8 +15,8 @@ from ._design_common import (
     _default_area_tolerance,
     _held_to_the_guard,
     _refuse_site_network,
-    component_electricity,
     _warn_of_forbidden_units,
+    component_electricity,
 )
 
 if TYPE_CHECKING:
@@ -473,12 +473,15 @@ class _RetrofitDesign:
         retrofitted on the case it was designed on, built again from this
         problem and the streams its machine carries: every design's network
         keeps that machine and its ``utility_cost`` includes the machine's
-        electricity. Requires the optional synthesis
-        dependencies and the ``HENS_SOLVER_EVM`` solver (Ipopt by default).
+        electricity, priced with the machine's capital at this call's
+        settings, not at those it was designed at. Requires the optional
+        synthesis dependencies and the ``HENS_SOLVER_EVM`` solver (Ipopt by
+        default).
         """
 
         from functools import partial
 
+        from ....analysis.heat_exchanger_networks.costing import priced_heat_pumps
         from ....analysis.heat_exchanger_networks.heat_pump_cost import (
             network_with_component_electricity,
             network_with_heat_pumps,
@@ -572,6 +575,12 @@ class _RetrofitDesign:
         root = isolated._build_execution_master_zone()
         stored_configs = {zone.address: zone.config for zone in walk_zone_tree(root)}
         with temporary_zone_configuration(root, configuration):
+            # Its machines at the annual cost they have at the call's
+            # settings, as its exchangers and utilities are rated.
+            machines = priced_heat_pumps(
+                existing.heat_pumps, isolated.master_zone.config.costing
+            )
+            existing = existing.model_copy(update={"heat_pumps": machines})
             _warn_of_forbidden_units(
                 isolated,
                 existing,

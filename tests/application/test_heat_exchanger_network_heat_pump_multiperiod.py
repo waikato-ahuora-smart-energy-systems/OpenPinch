@@ -65,6 +65,60 @@ def _served(network, stream: str) -> list[float]:
     ]
 
 
+def test_a_machine_is_charged_for_every_period_when_the_weights_are_left_out(
+    monkeypatch,
+):
+    # 10 kW of work in one period and 30 kW in the other. Weights left out
+    # mean equal ones, so the year's mean is 20 kW. Only the first period was
+    # charged.
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.accessors import target as target_accessor
+    from OpenPinch.application.workflows import heat_pump_design
+    from OpenPinch.domain.value import Value
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    def streams(duty):
+        return {"level": SimpleNamespace(heat_flow=Value(duty, "kW"))}
+
+    outputs = {
+        period: {
+            "w_net": work,
+            "hpr_hot_streams": streams(5.0 * work),
+            "hpr_cold_streams": streams(4.0 * work),
+        }
+        for period, work in (("night", 10.0), ("day", 30.0))
+    }
+    target = SimpleNamespace(
+        hpr_work=10.0,
+        hpr_cop=5.0,
+        hpr_cycle="carnot",
+        hpr_hot_streams=streams(50.0),
+        hpr_cold_streams=streams(40.0),
+        hpr_details=SimpleNamespace(period_outputs=outputs),
+        hpr_shared_design=True,
+    )
+    monkeypatch.setattr(
+        target_accessor.TargetAccessor,
+        "heat_pump_and_refrigeration",
+        lambda self, *args, **kwargs: target,
+    )
+    # The record is what is asked about: the case around it is left as it is.
+    monkeypatch.setattr(heat_pump_design, "period_points", lambda _target: None)
+    monkeypatch.setattr(
+        heat_pump_design,
+        "_case_with_heat_pump_streams",
+        lambda problem, _target, **_kwargs: problem,
+    )
+    source = basic_source()
+    source["options"] = {"PROBLEM_PERIOD_IDS": ["night", "day"]}
+    problem = PinchProblem(source=source, project_name="periods")
+
+    run = heat_pump_design.heat_pump_design_case(problem, 1.0)
+
+    assert run.record.work == pytest.approx(20.0)
+
+
 def test_the_fit_serves_each_heat_pump_stream_by_process_heat_in_every_period():
     problem = PinchProblem(
         source=json.loads(MULTIPERIOD.read_text(encoding="utf-8")),

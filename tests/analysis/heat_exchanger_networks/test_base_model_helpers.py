@@ -605,6 +605,33 @@ def test_optimise_accepts_a_negative_objective_of_a_site_balanced_model(monkeypa
     assert model.post_processed is True
 
 
+@pytest.mark.parametrize(
+    ("price", "segment_prices"), [(-160.0, []), (40.0, [-160.0, 140.0])]
+)
+def test_optimise_accepts_a_negative_objective_where_a_utility_pays(
+    monkeypatch, price, segment_prices
+):
+    """Steam raised for a credit can earn more than the network costs, also
+    where only a part of a segmented utility earns."""
+    model = _model()
+    model.hu_cost_period = [[240.0]]
+    model.cu_cost_period = [[price, 40.0]]
+    model.solver_arrays = SimpleNamespace(
+        arrays={"cold_utility_segment_price_period": np.array([[segment_prices]])}
+    )
+    model.get_post_process = lambda: setattr(model, "post_processed", True)
+    _set_success_diagnostics(model)
+    monkeypatch.setattr(
+        base_execution.backend, "solve_pyomo_model", _solve_reporting_fake_options
+    )
+    model.m = _FakeModel(solve_status=1, objective=-1.0)
+
+    model.optimise(print_output=False)
+
+    assert model.mSuccess == 1
+    assert model.solver_run.failure_reason is None
+
+
 def test_optimise_removes_run_directory_on_success_and_failure(monkeypatch, tmp_path):
     model = _model()
     model.get_post_process = lambda: setattr(model, "post_processed", True)

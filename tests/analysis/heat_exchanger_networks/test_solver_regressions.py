@@ -383,6 +383,62 @@ def test_default_design_removes_every_model_run_directory(
 
 
 @pytest.mark.solver
+@pytest.mark.skipif(
+    "not _live_solver_environment_available()",
+    reason="needs the couenne and ipopt binaries and the pyomo package",
+)
+def test_a_process_that_earns_more_from_steam_than_it_pays_is_designed() -> None:
+    # H1 250 -> 60 degC, 10 kW/K, heats C1 (200 kW), raises steam at 130 degC
+    # and gives the rest to cooling water at 5 $/MWh. At a credit of
+    # 20 $/MWh the network costs less than nothing (V-72).
+    def stream(name, supply, target, duty):
+        return {
+            "zone": "P",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": duty,
+            "dt_cont": 5,
+            "htc": 1,
+        }
+
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": supply,
+            "t_target": target,
+            "dt_cont": 5,
+            "price": price,
+            "htc": 1,
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [stream("H1", 250, 60, 1900), stream("C1", 20, 60, 200)],
+            "utilities": [
+                utility("HPS", "Hot", 280, 279, 30),
+                utility("LPS", "Cold", 130, 131, -20),
+                utility("CW", "Cold", 15, 25, 5),
+            ],
+            "options": {
+                "COSTING_ANNUAL_OP_TIME": 8000,
+                "COSTING_HX_UNIT_COST": 5500,
+                "COSTING_HX_AREA_COEFF": 150,
+                "COSTING_HX_AREA_EXP": 1.0,
+                "COSTING_DISCOUNT_RATE": 0.0,
+                "COSTING_SERVICE_LIFE": 1,
+            },
+        },
+        project_name="P",
+    )
+
+    network = problem.design.heat_exchanger_network(max_parallel=1).selected_network
+
+    assert network.total_annual_cost == pytest.approx(-136_095.0, rel=0.01)
+
+
+@pytest.mark.solver
 @pytest.mark.parametrize("case_id", [FOUR_STREAM])
 def test_marked_solver_baseline_matches_checked_in_summary(case_id: str) -> None:
     _assert_live_solver_case_matches_checked_in_summary(case_id)

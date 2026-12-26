@@ -685,6 +685,13 @@ def _moved(
         if outcome is None or outcome.cost >= incumbent.cost:
             return None
     kept_run, kept_view = outcome.network
+    if outcome.reason is not None and outcome.passes <= 1:
+        warnings.warn(
+            f"The heat pump {run.record.machine} was not freed: {outcome.reason} "
+            "Its network keeps the target's streams.",
+            UserWarning,
+            stacklevel=2,
+        )
     # The machine kept records where the loop moved it from and to.
     free = FreeHeatPumpRecord(
         start=_point_json(start),
@@ -692,6 +699,7 @@ def _moved(
         passes=outcome.passes,
         converged=outcome.converged,
         dropped=outcome.dropped,
+        reason=outcome.reason,
     )
     kept_run = replace(
         kept_run, record=kept_run.record.model_copy(update={"free": free})
@@ -1246,10 +1254,7 @@ def _period_shares(case, periods: int) -> list[float]:
     """Each period's share of the year in ``case`` (one period: 1)."""
     if periods == 1:
         return [1.0]
-    weights = [
-        float(weight)
-        for weight in case._require_prepared_root_zone().config.problem.period_weights
-    ]
+    weights = [float(weight) for weight in case._require_prepared_root_zone().weights]
     total = sum(weights)
     return [weight / total for weight in weights]
 

@@ -201,6 +201,108 @@ def _level_duties(network) -> dict[tuple[str, str], list[float]]:
 @pytest.mark.synthesis
 @pytest.mark.solver
 @pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt")
+def test_a_site_design_honours_a_forbidden_match_of_one_of_its_processes():
+    # Alpha heats C1 (300 kW) with H1 (240 kW) and H3 (90 kW). Without H3-C1
+    # it buys 60 kW of HPS at 40 $/MWh and cools H3's 90 kW; Beta cools 60 kW
+    # with cooling water at 5 $/MWh.
+    problem = PinchProblem(
+        source={
+            "streams": [
+                _stream("Alpha", "H1", 200.0, 80.0, 240.0),
+                _stream("Alpha", "C1", 60.0, 180.0, 300.0),
+                _stream("Alpha", "H3", 160.0, 70.0, 90.0),
+                _stream("Beta", "H2", 180.0, 60.0, 240.0),
+                _stream("Beta", "C2", 40.0, 160.0, 180.0),
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 250.0, 249.0, 40.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [
+                    {"name": zone, "type": "Process Zone"} for zone in ("Alpha", "Beta")
+                ],
+            },
+            "options": {"HENS_FORBIDDEN_MATCHES": [["H3", "C1"]]},
+        }
+    )
+
+    network = problem.design.total_site_heat_exchanger_network(
+        width=0, depth=1
+    ).selected_network
+
+    assert ("Alpha.H3", "Alpha.C1") not in {
+        (exchanger.source_stream, exchanger.sink_stream)
+        for exchanger in network.exchangers
+    }
+    assert network.utility_cost == pytest.approx(
+        8.3 * (60.0 * 40.0 + 150.0 * 5.0), rel=1e-3
+    )
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt")
+def test_a_site_is_designed_when_one_of_its_processes_is_shut_in_one_period():
+    # Alpha needs 60 kW of HPS in both periods; Beta has 60 kW for cooling
+    # water by day and is shut at night.
+    problem = PinchProblem(
+        source={
+            "streams": [
+                _stream("Alpha", "H1", 200.0, 80.0, [240.0, 240.0]),
+                _stream("Alpha", "C1", 60.0, 180.0, [300.0, 300.0]),
+                _stream("Beta", "H2", 180.0, 60.0, [240.0, 0.0]),
+                _stream("Beta", "C2", 40.0, 160.0, [180.0, 0.0]),
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 250.0, 249.0, 40.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [
+                    {"name": zone, "type": "Process Zone"} for zone in ("Alpha", "Beta")
+                ],
+            },
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["day", "night"],
+                "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+            },
+        }
+    )
+
+    network = problem.design.total_site_heat_exchanger_network(
+        width=0, depth=1
+    ).selected_network
+
+    duties = {}
+    for exchanger in network.exchangers:
+        if exchanger.kind is HeatExchangerKind.RECOVERY:
+            continue
+        for period in ("day", "night"):
+            duties.setdefault((exchanger.kind, period), 0.0)
+            duties[exchanger.kind, period] += exchanger.state(period).duty
+    assert duties == pytest.approx(
+        {
+            (HeatExchangerKind.HOT_UTILITY, "day"): 60.0,
+            (HeatExchangerKind.HOT_UTILITY, "night"): 60.0,
+            (HeatExchangerKind.COLD_UTILITY, "day"): 60.0,
+            (HeatExchangerKind.COLD_UTILITY, "night"): 0.0,
+        },
+        rel=1e-3,
+        abs=1e-3,
+    )
+    assert network.utility_cost == pytest.approx(
+        8.3 * (60.0 * 40.0 + 0.5 * 60.0 * 5.0), rel=1e-3
+    )
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt")
 def test_a_multiperiod_site_network_holds_each_processs_levels_in_every_period():
     """In the peak period C1 and H3 carry 20% more: Heating then needs 57 kW
     of LPS (C1 below LPS's reach, less H2) and 11 kW of HPS, and Cooling
@@ -294,6 +396,17 @@ def test_a_pooled_design_of_a_case_with_a_site_within_it_still_runs(monkeypatch)
     except ValueError as error:
         designed = f"refused: {error}"
     assert designed == "designed"
+
+
+def test_a_zone_without_streams_is_no_process_of_a_site():
+    source = _site(("Heating",)).to_problem_json()
+    source["zone_tree"]["children"].append({"name": "Annex", "type": "Process Zone"})
+
+    # Heating is then the only process, and Annex is not designed.
+    with pytest.raises(ValueError, match="needs more than one process zone"):
+        PinchProblem(source=source).design.total_site_heat_exchanger_network(
+            width=0, depth=0
+        )
 
 
 def test_a_pooled_design_of_a_site_warns_that_processes_may_match(monkeypatch):
@@ -533,6 +646,24 @@ def _fake_process_designs(monkeypatch, failing):
         lambda self, view, *args: view,
     )
     return seeded
+
+
+@pytest.mark.parametrize("given", ["stored", "in the call"])
+def test_a_forbidden_match_name_two_processes_share_is_refused(monkeypatch, given):
+    """Read process by process it would hold in both, which no one asked for."""
+    _fake_process_designs(monkeypatch, failing=())
+    source = _site().to_problem_json()
+    for stream in source["streams"]:
+        if stream["name"] == "H3":
+            stream["name"] = "H1"
+    options = {"HENS_FORBIDDEN_MATCHES": [["H1", "C1"]]}
+    if given == "stored":
+        source["options"] = {**source["options"], **options}
+
+    with pytest.raises(ValueError, match=r"^HENS_FORBIDDEN_MATCHES: 'H1' names more"):
+        PinchProblem(source=source).design.total_site_heat_exchanger_network(
+            options=None if given == "stored" else options
+        )
 
 
 def test_a_process_whose_design_by_price_fails_seeds_from_its_level_held_networks(

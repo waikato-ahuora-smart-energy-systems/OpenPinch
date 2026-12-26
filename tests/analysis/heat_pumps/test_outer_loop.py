@@ -8,6 +8,8 @@ when that costs less.
 
 from __future__ import annotations
 
+import pytest
+
 from OpenPinch.analysis.heat_pumps.outer_loop import (
     FixedSolve,
     OuterLoopSettings,
@@ -102,11 +104,13 @@ def test_a_worsening_step_halves_the_range_and_keeps_the_old_point():
     assert outcome.network == "today"
 
 
-def test_a_step_dearer_by_less_than_the_cost_tolerance_moves_the_point_on():
+@pytest.mark.parametrize(("best", "near"), [(100.0, 100.5), (-100.0, -99.5)])
+def test_a_step_dearer_by_less_than_the_cost_tolerance_moves_the_point_on(best, near):
     # W12b, crude x1.5 (user 2026-12-21): the check of nearly the same point
     # varies by about 1 %, so a step dearer than the best by less than
     # cost_tolerance (1 % of the best) moves the point on at the same range;
-    # the best network is still the one returned.
+    # the best network is still the one returned. Exported steam can make the
+    # best cost negative, so the tolerance is a share of the cost's size.
     start = _point(120.0, 60.0, 100.0)
     asked = []
 
@@ -115,11 +119,11 @@ def test_a_step_dearer_by_less_than_the_cost_tolerance_moves_the_point_on():
         return _point(point.condensers[0].temperature - 2.0, 60.0, 100.0)
 
     def solve_fixed(point, performance):
-        return FixedSolve(network="near", cost=100.5)
+        return FixedSolve(network="near", cost=near)
 
     outcome = run_outer_loop(
         start,
-        FixedSolve(network="today", cost=100.0),
+        FixedSolve(network="today", cost=best),
         evaluate=_evaluate,
         solve_free=solve_free,
         solve_fixed=solve_fixed,
@@ -128,7 +132,7 @@ def test_a_step_dearer_by_less_than_the_cost_tolerance_moves_the_point_on():
 
     assert asked == [(120.0, 10.0), (118.0, 10.0), (116.0, 10.0)]
     assert outcome.network == "today"
-    assert outcome.cost == 100.0
+    assert outcome.cost == best
 
 
 def test_the_point_returned_is_the_best_networks_not_one_moved_on_from():
@@ -405,6 +409,25 @@ def test_a_point_whose_local_model_cannot_be_built_ends_the_loop():
     assert outcome.network == "moved"
     assert outcome.passes == 2
     assert not outcome.converged
+
+
+def test_a_loop_that_stops_early_says_why():
+    # No model can be built at the start, so the machine never moves.
+    def evaluate(point):
+        raise ValueError("The cycle did not solve at this design point.")
+
+    outcome = run_outer_loop(
+        _point(120.0, 60.0, 100.0),
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate,
+        solve_free=pytest.fail,
+        solve_fixed=pytest.fail,
+        settings=OuterLoopSettings(),
+    )
+
+    assert outcome.network == "today"
+    assert not outcome.converged
+    assert outcome.reason == "The cycle did not solve at this design point."
 
 
 def test_a_start_on_a_limit_is_modelled_with_the_model_evaluator():

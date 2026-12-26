@@ -376,14 +376,28 @@ def _heat_pump_match_rules(
     )
 
 
-def check_forbidden_matches(problem) -> None:
+def check_forbidden_matches(problem, pairs=None) -> list[list[str]]:
     """Raise ``ValueError`` when a ``HENS_FORBIDDEN_MATCHES`` pair names no
     stream or utility of its side of ``problem``, as building its arrays
-    would, so the run refuses it before any task (review finding 76)."""
+    would, so the run refuses it before any task (review finding 76).
 
-    pairs = problem.master_zone.config.hens.forbidden_matches
-    if pairs:
-        forbidden_match_masks(problem, pairs)
+    ``pairs`` stand in for the problem's own option. Returns them with each
+    name as its full key, ordered by match.
+    """
+
+    if pairs is None:
+        pairs = problem.master_zone.config.hens.forbidden_matches
+    if not pairs:
+        return []
+    keys, masks = forbidden_match_masks(problem, pairs)
+    recovery, heaters, coolers = (
+        np.argwhere(masks[f"forbidden_{kind}"]) for kind in ("recovery", "hu", "cu")
+    )
+    return [
+        *([keys["hot"][i], keys["cold"][j]] for i, j in recovery),
+        *([keys["hot_utilities"][u], keys["cold"][j]] for u, j in heaters),
+        *([keys["hot"][i], keys["cold_utilities"][u]] for u, i in coolers),
+    ]
 
 
 def forbidden_match_masks(

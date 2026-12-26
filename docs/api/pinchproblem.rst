@@ -376,6 +376,9 @@ default``. Named keywords and ``options`` apply only to that call. Use
 engineering value. Target and design method selectors are not user-settable
 options; the ``target`` or ``design`` method you call selects the method.
 
+In a design with ``heat_pump=``, the mapping's own ``options`` come before the
+call's: ``heat_pump["options"] > options > stored config > default``.
+
 Process MVR Component Results
 -----------------------------
 

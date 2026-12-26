@@ -176,3 +176,17 @@ def test_a_cases_streams_give_their_span_in_each_period():
         (260.0, 1150.0),
     ]
     assert [supply for supply, _target, _heat in spans[crude]] == [20.0] * 3
+
+
+def test_periods_share_the_year_equally_when_their_weights_are_left_out():
+    # The first period had the whole year and the other none, so a moved
+    # machine was charged for the first alone.
+    from OpenPinch import PinchProblem
+    from OpenPinch.application.workflows.heat_pump_free import _period_shares
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {"PROBLEM_PERIOD_IDS": ["night", "day"]}
+    problem = PinchProblem(source=source, project_name="periods")
+
+    assert _period_shares(problem, 2) == [0.5, 0.5]

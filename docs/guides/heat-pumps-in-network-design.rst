@@ -183,13 +183,22 @@ design at 0.75 sees every stream at 0.75 of its contribution and a heat
 pump targeted at 1.0 would sit at the wrong levels there.
 
 The target is priced as the networks are ranked: heat and cooling at the
-utilities the direct integration target draws, weighted by their duties,
-over ``COSTING_HPR_ELE_PRICE``, as a heat pump target draws its heat price.
+utilities the direct integration target draws (the Total Site target, for a
+heat pump on a site's utilities), weighted by their duties, over
+``COSTING_HPR_ELE_PRICE``, as a heat pump target draws its heat price.
 A heat pump that cannot
 beat the steam it saves at the steam's own price is not designed at all.
 To size it on other prices, set ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
-(or the cooling ratio) in the problem's options or in ``heat_pump``'s
-``options``; a ratio set there is kept.
+(or the cooling ratio) in the problem's options, in the call's
+``options`` or in ``heat_pump``'s ``options``; a ratio set there is kept.
+
+An ``HPR_*`` or ``COSTING_*`` setting of the heat pump can stand in any of
+the same three places and does the same in each. Where a key stands in more
+than one, ``heat_pump``'s ``options`` win over the call's ``options``, and
+those over the problem's. A ``COSTING_*`` key in ``heat_pump``'s ``options``
+prices the machine alone; in the call's ``options`` it prices the whole
+network. The result's provenance names what the heat pump ran with under
+``HEAT_PUMP_OPTIONS``.
 
 Each network designed around the heat pump's streams carries a
 ``NetworkHeatPump`` in ``network.heat_pumps`` (duties, work, COP,
@@ -224,6 +233,10 @@ network again::
    network = design.selected_network          # or its JSON
    problem.design.optimise_duties(network, objective="rating")
    problem.design.retrofit(network, max_modifications=2)
+
+The machine keeps its work and its installed capital, and both are priced at
+the settings of the call (electricity and carbon price, operating hours,
+interest and service life), as the exchangers and the utilities are.
 
 Both build the case again from the problem and the streams the network
 carries, on a problem loaded under another project name too, and every
@@ -365,7 +378,8 @@ design point the loop started at (the target's) and the one it ended at,
 each a ``HeatPumpDesignPoint`` in JSON form, the passes taken and whether
 the point settled, and ``streams`` the machine's streams at the point it
 ended at, so the network's JSON rates and retrofits as any heat pump
-network does.
+network does. Its ``reason`` says why a loop stopped at a point it could not
+move on from; one that never moved gives a warning too.
 
 On the basic pinch sample at half load, a Carnot target found with one
 evaluation and no lift limit (``HPR_MAX_CARNOT_LIFT`` set to ``None``; at
@@ -437,7 +451,8 @@ electricity is its work in each period weighted by the period weights, its
 compressor is sized on its largest condenser duty, and
 ``NetworkHeatPump.condenser_duty`` and ``evaporator_duty`` are those
 largest duties. Without a ``load`` the sizes tried are the load kinks of
-every period, since the profile and its kinks differ between periods.
+every period, since the profile and its kinks differ between periods; a period
+without heating (for a refrigerator, without cooling) gives none.
 A period the machine is off in (an off season, or a load too small to run
 for) gives its streams no heat flow there and adds no work, while keeping
 its share of the year. A segmented (vapour compression) stream keeps its

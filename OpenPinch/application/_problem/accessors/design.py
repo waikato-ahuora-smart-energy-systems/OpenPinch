@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import warnings
-from copy import copy, deepcopy
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Mapping, overload
 
 from ..arguments import (
@@ -305,7 +305,9 @@ class DesignAccessor(
         ``options`` as ``target.heat_pump_and_refrigeration`` takes them
         (``duty`` "refrigeration" designs with a refrigerator on the
         process, its condenser free to reject to cold utility or to air,
-        and not with ``placement`` "utility"). At each
+        and not with ``placement`` "utility"). An ``HPR_*`` or
+        ``COSTING_*`` key in its ``options`` wins over the same key in this
+        call's ``options``, and that one over the problem's. At each
         dt_cont multiplier the heat pump is targeted with every
         contribution at that multiplier, its condenser and evaporator join
         the case as streams (``problem.with_heat_pump_streams``) and a
@@ -379,10 +381,12 @@ class DesignAccessor(
             if zone is not None:
                 target = problem._resolve_target_zone(zone)
                 if target.address != problem._require_prepared_root_zone().address:
-                    from ...workflows.case_derivation import _zone_case
+                    from ...workflows.case_derivation import _zone_case, zone_options
 
                     # The zone's own case: its heat pump is targeted there.
-                    return _zone_case(problem, target).design.heat_exchanger_network(
+                    case = _zone_case(problem, target)
+                    arguments["options"] = zone_options(problem, case, options)
+                    return case.design.heat_exchanger_network(
                         heat_pump=heat_pump, heat_pump_cost=heat_pump_cost, **arguments
                     )
             _runtime, configuration = self._arguments(
@@ -394,16 +398,10 @@ class DesignAccessor(
             )
             hens = self._effective_hens(configuration)
             search = resolve_search(hens)
-            root = problem._require_prepared_root_zone()
-            with temporary_zone_configuration(root, configuration):
-                # The prices and annualisation this call costs its networks
-                # with, for the heat pump's electricity and compressor.
-                costing = copy(root.config.costing)
             return design_with_heat_pump(
                 problem,
                 heat_pump,
                 cost_per_kw=heat_pump_cost,
-                costing=costing,
                 max_exchangers=hens.heat_pump_stream_exchangers,
                 multipliers=search.dt_cont_multipliers,
                 arguments=arguments,
@@ -411,12 +409,13 @@ class DesignAccessor(
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
             if target.address != self._problem._require_prepared_root_zone().address:
-                from ...workflows.case_derivation import _zone_case
+                from ...workflows.case_derivation import _zone_case, zone_options
 
-                return _zone_case(self._problem, target).design.heat_exchanger_network(
+                case = _zone_case(self._problem, target)
+                return case.design.heat_exchanger_network(
                     width=width,
                     depth=depth,
-                    options=options,
+                    options=zone_options(self._problem, case, options),
                     period_id=period_id,
                     design_basis=design_basis,
                     basis_clusters=basis_clusters,

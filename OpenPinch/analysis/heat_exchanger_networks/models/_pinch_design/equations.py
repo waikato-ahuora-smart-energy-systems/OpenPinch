@@ -402,9 +402,11 @@ def set_obj(owner) -> None:
             # Fewer units must not move duty between levels.
             _set_level_targets(owner, "hot" if owner.pinch_loc == "above" else "cold")
         if choice and owner.utility_cost_cap is not None:
-            # Relative slack for the cap's own rounding in the solver.
+            # Relative slack for the cap's own rounding in the solver, above
+            # the cap also where steam credits make it negative.
+            slack = 1e-9 if owner.utility_cost_cap >= 0.0 else -1e-9
             owner.m.Equation(
-                _utility_cost(owner) <= owner.utility_cost_cap * (1 + 1e-9) + owner.tol
+                _utility_cost(owner) <= owner.utility_cost_cap * (1 + slack) + owner.tol
             )
         owner.m.Minimize(
             _units(owner)

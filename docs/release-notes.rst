@@ -233,6 +233,54 @@ Unreleased
   the duty's area with the bare installed area and never took such a unit to
   be at its limit: 30 m2 at a factor of 0.7 was left as it was, where added
   area nets $82,458/y.
+Heat pumps in networks and sites
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+- A network designed with a heat pump over several periods counts the
+  machine's work and capital in every period when
+  ``PROBLEM_PERIOD_WEIGHTS`` is left out or given as one value. Only the
+  first period was counted, so such a machine looked too cheap.
+- A network design's heat pump takes the ``HPR_*`` and ``COSTING_*`` keys of
+  the call's ``options``: its target, objective and budget ignored them
+  without a word. ``heat_pump["options"]`` win over them, and a
+  ``COSTING_*`` key there now prices the machine. The result's provenance
+  names the settings under ``HEAT_PUMP_OPTIONS``.
+- A process that earns more from exported steam than it pays is designed.
+  Every network with a cost below zero was dropped, and the design raised
+  ``WorkflowContractError``. Steam given in segments may have a negative
+  price too, and the search for a heat pump's levels ends where costs are
+  negative.
+- ``HENS_FORBIDDEN_MATCHES`` works for a site design and for
+  ``heat_exchanger_network(zone=...)``: each process takes the pairs that are
+  its own. The whole list went to every process, which refused the others'
+  names. A short name that two processes share is refused by a site design;
+  give the full key.
+- A process that is shut in one period (every duty 0 kW) can be designed,
+  alone and in a site, also when it has only heating or only cooling. A zone
+  without streams is left out of a site design.
+- In a site design with one period, a heat pump on the utilities is priced at
+  the steam the site buys, not at what the pooled processes would. Machines
+  that pay are now found, and others are resized.
+- A site design on placed levels no longer stops when the placement of one
+  level count fails: the count is reported as failed and the others are
+  designed. The case's own levels are designed first, so a sweep that runs
+  into ``HENS_SITE_TIME_LIMIT`` still compares with them; with a limit, the
+  level count selected can change.
+- A site design takes a steam limit (``maximum_heat_flow``) given as one value
+  for all periods. It asked for one value per period and raised.
+- A period without heating (for a refrigerator, without cooling) no longer
+  stops a heat pump design given no ``load``, nor
+  ``target.all_periods.hpr_load_kinks()``: its result is empty, with a zero
+  ``maximum_duty`` and no load fractions, and the sizes come from the other
+  periods.
+- A Carnot heat pump at ``HPR_MAX_CARNOT_LIFT`` can be moved in the network
+  design as any other; it kept its target's temperatures without a word. A
+  machine that cannot be moved now gives a warning, and
+  ``NetworkHeatPump.free.reason`` says why.
+- ``design.optimise_duties`` and ``design.retrofit`` price the machine of a
+  stored heat pump network at the call's electricity and carbon price,
+  operating hours, interest and service life. It kept the cost it was
+  designed at while the exchangers and utilities were priced again.
 
 0.13.0 (2026-12-26)
 -------------------

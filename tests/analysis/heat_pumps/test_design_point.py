@@ -461,6 +461,54 @@ def test_a_carnot_point_past_the_lift_limit_is_not_evaluated():
         evaluate_design_point(point)
 
 
+def test_a_carnot_point_past_the_lift_limit_is_solved_without_the_limits():
+    # A target sits at the limit as often as not, and the loop's local model
+    # takes its differences across it, as a vapour compression machine's.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        condensers=(HeatPumpDesignLevel(temperature=150.0, duty=100.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=50.0, duty=100.0),),
+        options={"HPR_MAX_CARNOT_LIFT": 50.0},
+    )
+    unlimited = point.model_copy(update={"options": {"HPR_MAX_CARNOT_LIFT": 150.0}})
+
+    performance = evaluate_design_point(point, within_limits=False)
+
+    assert performance.condensers[0].duty == pytest.approx(100.0)
+    assert performance.work == pytest.approx(evaluate_design_point(unlimited).work)
+
+
+@pytest.mark.parametrize(("past", "refused"), [(1e-7, False), (1e-4, True)])
+def test_a_carnot_point_a_hair_past_the_lift_limit_is_at_it(past, refused):
+    # A search leaves its machine at the limit to rounding, not to the bit.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        condensers=(HeatPumpDesignLevel(temperature=190.0 + past, duty=100.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=50.0, duty=100.0),),
+        options={"HPR_MAX_CARNOT_LIFT": 140.0},
+    )
+
+    try:
+        evaluate_design_point(point)
+        raised = False
+    except ValueError:
+        raised = True
+
+    assert raised is refused
+
+
 def test_a_shared_design_has_a_point_in_each_period():
     # Plan row 6.8, per-period temperatures (user, 2026-12-10): a machine
     # shared over periods runs at its own temperatures and duties in each,
