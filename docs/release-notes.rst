@@ -58,6 +58,12 @@ Unreleased
   utility: 571 of its 786 kW in a case with a feed to 80 and to 160 degC, now
   none. Such results move. A placement without duty limits warns when it
   leaves heat on a default utility, with the period and the duty.
+- Heat leaves at the case's own cooling water or air, never at a steam or hot
+  water main. Cooling water that starts below ``ENV_TEMPERATURE`` was priced as
+  a chiller that rejects to the main: 1,000 kW on water from 10 degC at 5 $/MWh
+  beside a main at 40 cost 47.00 $/h, now 5.00. An ambient cooler starts within
+  30 K above ``ENV_TEMPERATURE`` (above 15 degC in colder weather); with none,
+  the warmest colder one is assumed, with a warning, or else the default ``CU``.
 
 0.13.0 (2026-12-26)
 -------------------

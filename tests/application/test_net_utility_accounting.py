@@ -318,6 +318,24 @@ def test_a_capped_ambient_sink_is_warned():
         PinchProblem(source)._require_prepared_root_zone()
 
 
+def test_a_steam_main_never_sets_the_cooling_price():
+    """Cooling water at 10 C, below the 15 C ambient, was priced as a chiller
+    whose heat leaves through the steam main at 40: 47.00 $/h for heat it
+    takes at 5. The main was the only cold utility above ambient."""
+    source = {
+        "streams": [_stream("H1", 60.0, 30.0, 1000.0)],
+        "utilities": [
+            _utility("LPS", "Both", 140.0, 139.9, 40.0),
+            _utility("CW", "Cold", 10.0, 15.0, 5.0),
+        ],
+    }
+
+    with pytest.warns(UserWarning, match=r"CW .* taken to reject heat to ambient"):
+        target = PinchProblem(source).target.direct_heat_integration()
+
+    assert target.utility_cost == pytest.approx(5.0)
+
+
 def test_steam_raised_for_export_earns_its_credit():
     """A negative price on steam raising is the price a neighbour pays for
     it, earned on the steam exported (user, 2026-12-08: "Credit is only
