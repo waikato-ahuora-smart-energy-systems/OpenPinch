@@ -13,9 +13,6 @@ from OpenPinch.analysis.heat_exchanger_networks.extraction.service import (
 from OpenPinch.analysis.heat_exchanger_networks.models._base.approach import (
     _utility_outlet_temperature_contribution,
 )
-from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.verification import (
-    _check_area_costs,
-)
 from OpenPinch.analysis.heat_exchanger_networks.models.pinch_decomposition import (
     PinchDecompModel,
 )
@@ -909,7 +906,7 @@ def test_couenne_stagewise_uses_parent_heat_coordinates_and_segment_area_totals(
         sum(item.area for item in contributions)
     )
     assert model.dqda[0][0][0] > 0.0
-    assert _check_area_costs(model)
+    assert model.verify() == (True, [])
 
 
 @pytest.mark.solver

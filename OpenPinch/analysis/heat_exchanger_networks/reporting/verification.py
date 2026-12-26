@@ -108,7 +108,7 @@ def verify_network_feasibility(
     failures.extend(_check_cost_consistency(network))
     failures.extend(_check_exchanger_capital(network))
     for period_id in period_ids:
-        failures.extend(_check_temperature_order(network.exchangers, period_id))
+        failures.extend(_check_temperature_order(network, period_id))
         failures.extend(_check_minimum_approach(network, period_id))
         failures.extend(_check_exchanger_duty_balances(network, period_id))
         failures.extend(_check_area_presence(network, period_id))
@@ -245,13 +245,14 @@ def _check_exchanger_capital(network: HeatExchangerNetwork) -> list[str]:
 
 
 def _check_temperature_order(
-    exchangers: Iterable[HeatExchanger],
+    network: HeatExchangerNetwork,
     period_id: str,
 ) -> list[str]:
     failures: list[str] = []
-    for exchanger in exchangers:
+    load = _exchanger_loads(network, period_id)
+    for exchanger in network.exchangers:
         state = exchanger.state(period_id)
-        if not state.active:
+        if not state.active or state.duty <= _duty_tolerance(load(exchanger)):
             continue
         if (
             state.source_inlet_temperature is not None

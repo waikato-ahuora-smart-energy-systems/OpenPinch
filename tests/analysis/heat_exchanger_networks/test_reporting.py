@@ -724,6 +724,48 @@ def test_network_feasibility_reports_summary_and_temperature_failures() -> None:
     assert verify_network_feasibility(inactive_bad) == ()
 
 
+def test_temperature_order_leaves_out_a_match_idle_in_a_period() -> None:
+    # A solver leaves 5e-6 kW on a match that stands still in a period, and
+    # that period's temperatures say nothing about the network.
+    running = _period_state(
+        duty=500.0,
+        source_inlet_temperature=150.0,
+        source_outlet_temperature=100.0,
+        sink_inlet_temperature=60.0,
+        sink_outlet_temperature=90.0,
+    )
+    idle = running.model_copy(
+        update={
+            "period_id": "1",
+            "period_idx": 1,
+            "duty": 5e-6,
+            "sink_outlet_temperature": 40.0,
+        }
+    )
+    network = HeatExchangerNetwork(
+        exchangers=(
+            HeatExchanger(
+                exchanger_id="R1",
+                kind=HeatExchangerKind.RECOVERY,
+                source_stream="H1",
+                sink_stream="C1",
+                source_stream_role=StreamID.Process,
+                sink_stream_role=StreamID.Process,
+                stage=1,
+                period_states=(running, idle),
+                area=10.0,
+            ),
+        ),
+        run_id="idle-in-a-period",
+        source_metadata={"hot_stream_total_duties": [500.0]},
+        solver_axis_metadata={"axis_maps": {"hot_process_streams": {"H1": 0}}},
+    )
+
+    failures = verify_network_feasibility(network)
+
+    assert not [reason for reason in failures if "temperature decreases" in reason]
+
+
 def test_network_feasibility_checks_minimum_approach_temperature() -> None:
     network = _feasible_balance_network(
         "low-approach",

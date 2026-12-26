@@ -4,6 +4,13 @@ Pre-Release Notes
 Unreleased
 ----------
 
+- Network evolution keeps a good network it used to throw away over the
+  solver's own area, cost and approach variables; only the site balance and
+  the network itself are checked now. Total annual cost falls by 0.05 to
+  0.3 % on most multiperiod designs and by 27 to 48 % with a segmented stream
+  and two steam levels. The areas of a network are read from its solved
+  temperatures; where area is free they were up to twice too large.
+
 0.13.0 (2026-12-26)
 -------------------
 

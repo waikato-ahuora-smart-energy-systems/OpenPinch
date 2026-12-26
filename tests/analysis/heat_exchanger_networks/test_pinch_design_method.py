@@ -1848,17 +1848,12 @@ def test_lmtd_replacement_uses_endpoint_lmtd_for_active_units(model_cls) -> None
 
     model.get_post_process()
 
-    if model_cls is PinchDecompModel:
-        recovery_lmtd = [
-            _source_openhens_lmtd(200.0, 140.0, 1.0, formula_allowed=True),
-            _source_openhens_lmtd(140.0, 40.0, 1.0, formula_allowed=True),
-        ]
-    else:
-        recovery_lmtd = [
-            _source_openhens_lmtd(70.0, 40.0, 1.0, formula_allowed=True),
-            # True log-mean even where OpenHENS fell back to delta_1.
-            _source_openhens_lmtd(70.0, 20.0, 1.0, formula_allowed=True),
-        ]
+    # Both models read the solved temperatures. The stage-wise model's approach
+    # variables (70, 40 and 70, 20 here) are only bounded by them.
+    recovery_lmtd = [
+        _source_openhens_lmtd(200.0, 140.0, 1.0, formula_allowed=True),
+        _source_openhens_lmtd(140.0, 40.0, 1.0, formula_allowed=True),
+    ]
     hot_utility_lmtd = _source_openhens_lmtd(
         220.0,
         320.0,
@@ -2178,6 +2173,16 @@ def _moved_pdm_models(stage_selection="automated"):
     return above, below
 
 
+class _SolvedVariable:
+    """A solver variable's value, which post-processing may set again."""
+
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def set_value(self, value: float, *, skip_validation: bool) -> None:
+        self.value = value
+
+
 def _source_shaped_lmtd_post_process_model(model_cls):
     model = model_cls.__new__(model_cls)
     model.mSuccess = 1
@@ -2189,6 +2194,7 @@ def _source_shaped_lmtd_post_process_model(model_cls):
     model.period_weight_sum = 1.0
     model.tol = 1e-3
     model.dTmin = 20.0
+    model.non_isothermal_model = False
     model.z_i_active_period = [[1]]
     model.z_j_active_period = [[1]]
     model.minimisation_goal = "variable total cost"
@@ -2201,8 +2207,8 @@ def _source_shaped_lmtd_post_process_model(model_cls):
     model.z = [[[[1.0], [1.0]]]]
     model.z_hu = [[[1.0]]]
     model.z_cu = [[[1.0]]]
-    model.theta_1 = [[[[70.0], [70.0]]]]
-    model.theta_2 = [[[[40.0], [20.0]]]]
+    model.theta_1 = [[[_SolvedVariable(70.0), _SolvedVariable(70.0)]]]
+    model.theta_2 = [[[_SolvedVariable(40.0), _SolvedVariable(20.0)]]]
     model.U_r = [[0.5]]
     model.U_hu = [[0.25]]
     model.U_cu = [[0.4]]
