@@ -110,7 +110,9 @@ jobs:
         include:
           - lane: unit
             runner: ubuntu-latest
-            timeout: 30
+            # The full run on the way to main records coverage per test: it
+            # takes 25 minutes, and 30 ran out on a slower runner (0.13.0).
+            timeout: 45
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs
             coverage: true
