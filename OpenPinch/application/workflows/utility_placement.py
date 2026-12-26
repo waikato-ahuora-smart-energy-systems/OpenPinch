@@ -507,7 +507,7 @@ def _own_maximum_duties(problem: "PinchProblem", zone: Zone) -> dict[str, dict]:
     limits = {}
     for utility in problem.validate().utilities:
         limit = _standardise_maximum_heat_flow(utility.maximum_heat_flow, zone.config)
-        if limit is None or np.isnan(limit.period_values).all():
+        if not utility.active or limit is None or np.isnan(limit.period_values).all():
             continue
         names = (
             [f"{utility.name} ({side.value})" for side in UtilitySide]

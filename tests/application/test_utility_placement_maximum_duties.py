@@ -52,6 +52,20 @@ def test_levels_generated_in_place_of_a_limited_utility_say_its_limit_is_gone() 
         )
 
 
+def test_a_limited_utility_that_is_switched_off_is_not_said_to_be_replaced(
+    recwarn,
+) -> None:
+    source = _case_with_limited_steam(maximum_heat_flow=100.0, active=False)
+    problem = PinchProblem(source)
+    zone = placement_application._resolve_placement_zone(problem, "P")
+
+    placement_application._build_problem_placement_request(
+        problem, selected_zone=zone, isothermal=2, sensible=None, period_ids=None
+    )
+
+    assert not [w for w in recwarn if "limit of LPS" in str(w.message)]
+
+
 def test_generated_maximum_duties_normalize_names_units_and_periods() -> None:
     problem, zone = _problem_and_zone()
 
