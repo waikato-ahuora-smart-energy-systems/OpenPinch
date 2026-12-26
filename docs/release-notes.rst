@@ -43,6 +43,15 @@ Unreleased
 - A cogeneration target names each hot utility with a duty that its turbine
   leaves out, and warns when ``POWER_ETA_MECH`` or ``POWER_LOAD_FRACTION`` is
   above 1.
+- A ``base_target`` is used as it was made by cogeneration, exergy and energy
+  transfer. One made with options of its own call was solved again with the
+  case's settings, or refused by exergy: a base over 4,000 h was valued over
+  8,300 h. An earlier target of the same type is a base too until the case
+  changes. A ``DIRECT_`` option that the base was not made with is refused.
+- Follow-up calls on the processes of a site no longer hold a further copy of
+  the site each. The time per process about doubled with each one (0.2, 0.4,
+  0.9 and 1.8 s over four); it is now 0.1 to 0.2 s for all 13 of
+  ``chocolate_factory``.
 
 0.13.0 (2026-12-26)
 -------------------

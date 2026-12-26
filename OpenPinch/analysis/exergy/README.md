@@ -24,7 +24,7 @@ Enriches an existing thermal target with exergy outputs: the exergetic grand com
 
 ## Side Effects
 - `apply_exergy_targeting` mutates the target's `graphs` and its `exergy_sources`, `exergy_sinks`, `exergy_released`, `ETE`, `exergy_req_min` and `exergy_des_min` fields. [service.py:apply_exergy_targeting]
-- The service deep-copies the base target, applies the zone's `ENV_` settings to the copy, adds it to the zone without invalidating dependents, and sets `zone._selected_exergy_target_type`. [service.py:run_exergy_targeting_service]
+- A target of an explicit `base_target_type` is used as it was made; one the service finds itself must match the zone's settings. The service deep-copies the base target, applies the zone's `ENV_` settings to the copy, adds it to the zone without invalidating dependents, and sets `zone._selected_exergy_target_type`. [service.py:run_exergy_targeting_service]
 
 ## Verification
 - Run: `uv run --no-sync pytest tests/analysis/test_exergy_analysis.py tests/analysis/test_exergy_targeting.py`

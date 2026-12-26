@@ -164,6 +164,8 @@ def run_power_cogeneration_service(
             refresh_args=runtime_args,
             compare_args=compare_args,
             refresh_services=refresh_services,
+            # A base that the caller names is used as it was made.
+            config=zone.config if explicit_target_type is None else None,
         )
         if target is None:
             if explicit_target_type is not None:
@@ -210,14 +212,16 @@ def _ensure_cogeneration_target(
     refresh_args: dict | None,
     compare_args: dict | None,
     refresh_services: dict[str, object],
+    config: Configuration | None = None,
 ):
-    """Ensure one compatible target family exists for the requested state."""
+    """Ensure one compatible target family exists for the requested state, and
+    for the settings of ``config`` where it is given."""
     target = zone.targets.get(target_type)
     if target_matches_requested_period(
         target,
         args=compare_args,
         period_ids=getattr(zone, "period_ids", None),
-        config=zone.config,
+        config=config,
     ):
         return target
 

@@ -8,7 +8,7 @@ Builds the energy transfer diagram and its surplus/deficit table for a zone. Eac
 - `compute_energy_transfer_target(base_target, source_targets)` (`diagram.py`): returns a typed `EnergyTransferTarget` carrying the diagram and table.
 - `create_energy_transfer_diagram(source_targets, *, base_target, simplify)` (`diagram.py`): returns a dict with `temperatures`, `operations`, base target name/type and pinch temperatures.
 - `create_heat_surplus_deficit_table(diagram)` (`diagram.py`): returns interval rows with `heat_surplus` and `heat_deficit`.
-- `ENERGY_TRANSFER_TARGET_ORDER`, `normalize_base_target_type`, `candidate_order`, `ensure_base_target`, `source_targets`, `iter_source_zones` (`selection.py`): base-target selection and refresh.
+- `ENERGY_TRANSFER_TARGET_ORDER`, `normalize_base_target_type`, `candidate_order`, `ensure_base_target`, `source_targets`, `iter_source_zones` (`selection.py`): base-target selection and refresh; a base type the caller names is used as it was made, not refreshed for other settings.
 - `compile_temperature_intervals`, `transpose_operation_cascades`, `simplify_constant_cp_intervals`, `characterise_cascades`, `stack_order`, `stack_cascades`, `pinch_weights`, `cross_pinch_flags`, `first_active_temperatures`, `empty_header`, `has_problem_table_values`, `interp_descending_temperature`, `MODE_ORDER`, `WEIGHTING_TEMPERATURE` (`cascade.py`): grid, cascade and ordering helpers.
 - Subdirectories: none.
 

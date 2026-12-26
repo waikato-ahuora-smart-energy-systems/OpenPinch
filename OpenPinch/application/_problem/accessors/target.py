@@ -649,7 +649,9 @@ class TargetAccessor:
         direct_service=None,
         indirect_service=None,
         record_options: Mapping[str, Any] | None = None,
+        base_target: BaseTargetModel | None = None,
     ) -> BaseTargetModel:
+        """Run one target. The transaction puts a ``base_target`` back."""
         from ...workflows.residual_utility import (
             residual_basis,
             residual_utility_service,
@@ -2056,6 +2058,17 @@ class TargetAccessor:
             options=runtime, period_id=period_id, configuration=configuration
         )
         with temporary_zone_configuration(root, option_config):
+            if base_target is not None:
+                # The base stands as it was made; the call's own cost options
+                # value the turbine on it.
+                selected, _period = resolve_target_selection(self._problem, base_target)
+                selected.targets[base_target.type].config.update_values(
+                    **{
+                        key: value
+                        for key, value in option_config.items()
+                        if key.startswith("COSTING_")
+                    }
+                )
             result = self._problem._execute_cogeneration_targeting(
                 application_zone=zone,
                 options=runtime,
@@ -2216,6 +2229,7 @@ class TargetAccessor:
             include_subzones=include_subzones,
             period_id=period_id,
             direct_service=energy_transfer_analysis_service,
+            base_target=base_target,
         )
 
     def utility_placement(

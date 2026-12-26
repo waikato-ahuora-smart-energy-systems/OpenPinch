@@ -36,14 +36,16 @@ def ensure_base_target(
     refresh_args: dict | None,
     compare_args: dict | None,
     refresh_services: dict[str, Any],
+    named: bool = False,
 ):
-    """Return a matching target, refreshing the required hierarchy when stale."""
+    """Return a matching target, refreshing the required hierarchy when stale.
+    A base the caller ``named`` is used as it was made."""
     target = zone.targets.get(target_type)
     if target_matches_requested_period(
         target,
         args=compare_args,
         period_ids=getattr(zone, "period_ids", None),
-        config=zone.config,
+        config=None if named else zone.config,
     ):
         return target
     refresh_service = refresh_services.get(target_type)

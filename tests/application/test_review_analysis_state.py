@@ -108,7 +108,7 @@ def _controlled_hpr(zone, args, *, refrigeration=False):
 @given(
     backends=st.lists(st.sampled_from(["coolprop", "tespy"]), min_size=2, max_size=5)
 )
-def test_backend_transitions_change_identity_and_reject_old_references(
+def test_backend_transitions_change_identity_and_old_references_still_serve(
     refrigeration, backends
 ):
     from OpenPinch.application._problem.targeting.provenance import validate_base_target
@@ -134,14 +134,18 @@ def test_backend_transitions_change_identity_and_reject_old_references(
                 assert (previous.provenance != target.provenance) == changed
                 if changed:
                     before = problem.results.model_dump(mode="json")
-                    with pytest.raises(ValueError, match="base_target"):
-                        validate_base_target(
-                            problem, previous, zone="AreaA", period_id="base"
-                        )
-                    if not refrigeration:
-                        with pytest.raises(ValueError, match="base_target"):
-                            problem.target.exergy(
-                                zone="AreaA", period_id="base", base_target=previous
-                            )
+                    # The case has not changed, so the earlier target is still
+                    # a base, and a call on it stands on that one (C-26).
+                    validate_base_target(
+                        problem, previous, zone="AreaA", period_id="base"
+                    )
                     assert problem.results.model_dump(mode="json") == before
+                    if not refrigeration:
+                        enriched = problem.target.exergy(
+                            zone="AreaA", period_id="base", base_target=previous
+                        )
+                        assert (
+                            enriched.hpr_simulation_backend
+                            == previous.hpr_simulation_backend
+                        )
             previous = target

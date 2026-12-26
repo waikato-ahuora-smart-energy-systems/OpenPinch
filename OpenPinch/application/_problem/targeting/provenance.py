@@ -155,8 +155,11 @@ def resolve_hpr_residual_case(
     return problem.residual_utility(base_target=target)
 
 
-def validate_base_target(problem, target, *, zone, period_id, options=None):
-    """Reject foreign, stale, and mismatched references before any calculation."""
+def validate_base_target(
+    problem, target, *, zone, period_id, options=None, current_only=False
+):
+    """Reject foreign, stale, and mismatched references before any calculation.
+    With ``current_only``, an earlier result of its type is one of them."""
     selected, period_id = resolve_target_selection(
         problem, target, zone=zone, period_id=period_id, options=options
     )
@@ -172,12 +175,29 @@ def validate_base_target(problem, target, *, zone, period_id, options=None):
         or provenance.input_fingerprint != input_fingerprint(problem)
         or provenance.zone_address != selected.address
         or getattr(target, "period_idx", None) != runtime["period_idx"]
-        or current is None
-        or not _is_or_derives_from(current.provenance, provenance)
+        or not (
+            # An earlier result of its type, which the problem still holds.
+            (
+                not current_only
+                and provenance.identity
+                in getattr(problem, "_retained_base_targets", {})
+            )
+            or (
+                current is not None
+                and _is_or_derives_from(current.provenance, provenance)
+            )
+        )
     ):
         raise ValueError(
             "base_target must reference a current local target for this zone and period"
         )
+    made_with = provenance.effective_settings
+    for key, value in (options or {}).items():
+        if key.startswith("DIRECT_") and made_with.get(key) != value:
+            raise ValueError(
+                f"base_target was made with {key} {made_with.get(key)!r} and is "
+                f"used as it was made; make the base with {value!r} instead."
+            )
     return target.type
 
 
@@ -202,7 +222,9 @@ def restore_base_target(problem, target, *, zone, period_id, options=None) -> No
         target.provenance.identity
     )
     if owned is not None:
-        selected.targets[target.type] = deepcopy(owned)
+        restored = deepcopy(owned)
+        restored.parent_zone = selected.parent_zone
+        selected.targets[target.type] = restored
     elif selected.targets[target.type].provenance != target.provenance:
         raise ValueError(
             "base_target must reference a current local target for this zone and period"
@@ -211,12 +233,14 @@ def restore_base_target(problem, target, *, zone, period_id, options=None) -> No
 
 def retain_base_target(problem, target) -> None:
     """Keep the problem's own copy of a returned target, by its provenance
-    identity, for a later call that builds on it as a base."""
+    identity, for a later call that builds on it as a base. The copy leaves
+    out the parent zone, which would bring the whole zone tree with it;
+    ``restore_base_target`` gives it the zone's own."""
     provenance = getattr(target, "provenance", None)
     if provenance is None:
         return
     registry = dict(getattr(problem, "_retained_base_targets", {}))
-    registry[provenance.identity] = deepcopy(target)
+    registry[provenance.identity] = deepcopy(target, {id(target.parent_zone): None})
     problem._retained_base_targets = registry
 
 
@@ -224,6 +248,7 @@ def retain_base_target(problem, target) -> None:
 BUILDS_ON_BASE_TARGET = frozenset(
     {
         "exergy",
+        "energy_transfer",
         "cogeneration",
         "sun_smith_cogeneration",
         "varbanov_small_turbine_cogeneration",

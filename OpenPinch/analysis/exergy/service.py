@@ -364,7 +364,8 @@ def run_exergy_targeting_service(
             target,
             args=compare_args,
             period_ids=getattr(zone, "period_ids", None),
-            config=zone.config,
+            # A base that the caller names is used as it was made.
+            config=zone.config if explicit_target_type is None else None,
         ):
             if explicit_target_type is not None:
                 raise RuntimeError(
