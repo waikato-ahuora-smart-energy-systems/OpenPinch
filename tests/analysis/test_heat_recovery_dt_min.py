@@ -125,6 +125,28 @@ def test_zero_recovery_starts_where_the_hottest_stream_meets_the_coldest() -> No
     assert result.status is HeatRecoveryDtMinStatus.ZERO_RECOVERY_BOUNDARY
 
 
+def test_zero_recovery_leaves_out_a_stream_idle_in_the_period() -> None:
+    # The hotter stream is idle in the second period, where recovery ends at
+    # 140 - 20 = 120 K.
+    zone = _streams_in_one_zone(
+        [
+            ("Idle", 180.0, 100.0, {"values": [800.0, 0.0], "unit": "kW"}),
+            ("Hot", 140.0, 60.0, {"values": [500.0, 500.0], "unit": "kW"}),
+            ("Cold", 20.0, 150.0, {"values": [900.0, 900.0], "unit": "kW"}),
+        ],
+        PROBLEM_PERIOD_IDS=["day", "night"],
+    )
+
+    result = solve_heat_recovery_dt_min(
+        zone.hot_streams,
+        zone.cold_streams,
+        requested_heat_recovery=0.0,
+        period_idx=1,
+    )
+
+    assert result.dt_min == pytest.approx(120.0, abs=1e-9)
+
+
 def test_threshold_problem_limit_returns_greatest_feasible_dt_min() -> None:
     problem = _two_stream_problem()
     zone = problem._master_zone

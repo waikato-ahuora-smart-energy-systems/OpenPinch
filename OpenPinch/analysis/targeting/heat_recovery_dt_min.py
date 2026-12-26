@@ -16,6 +16,7 @@ from ...contracts.heat_recovery_dt_min import (
     _RECOVERY_RELATIVE_TOLERANCE as RECOVERY_RELATIVE_TOLERANCE,
 )
 from ...contracts.heat_recovery_dt_min import HeatRecoveryDtMinStatus
+from ...domain.configuration import heat_resolution
 from ...domain.stream_collection import StreamCollection
 from ...domain.value import Value
 from .cascade import (
@@ -165,11 +166,18 @@ def _no_overlap_upper_bound(
     cold_streams: StreamCollection,
     *,
     period_idx: int,
+    loaded_only: bool,
 ) -> float:
+    """The hottest hot temperature less the coldest cold one. As an answer it
+    takes only streams with duty in the period (``loaded_only``); as the
+    bracket of a bisection a wider one does as well."""
     hot = hot_streams.segment_numeric_view(period_idx)
     cold = cold_streams.segment_numeric_view(period_idx)
     hot_mask = hot.active & np.isfinite(hot.t_max)
     cold_mask = cold.active & np.isfinite(cold.t_min)
+    if loaded_only:
+        hot_mask &= np.abs(hot.heat_flow) > heat_resolution(hot.heat_flow)
+        cold_mask &= np.abs(cold.heat_flow) > heat_resolution(cold.heat_flow)
     if not np.any(hot_mask) or not np.any(cold_mask):
         return 0.0
     return max(
@@ -248,6 +256,7 @@ def solve_heat_recovery_dt_min(
         detached_hot,
         detached_cold,
         period_idx=resolved_period_idx,
+        loaded_only=requested == 0.0,
     )
 
     def bounded_recovery(dt_min: float) -> float:
