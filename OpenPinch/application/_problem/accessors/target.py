@@ -627,6 +627,13 @@ class TargetAccessor:
             )
         return result
 
+    def _has_outside_air(self) -> bool:
+        """Whether a stream of the case is the air a heat pump draws on."""
+        return any(
+            stream.heat_pump is not None and stream.heat_pump.role == "ambient_source"
+            for stream in self._problem._validated_data.streams
+        )
+
     def _runtime(
         self,
         *,
@@ -690,7 +697,7 @@ class TargetAccessor:
                 direct_service_func=direct_service,
                 indirect_service_func=indirect_service,
             )
-        warn_on_default_utility_duty([result])
+        warn_on_default_utility_duty([result], outside_air=self._has_outside_air())
         # Options the method selects itself (HPR_TYPE, ORC_MODEL and
         # _free_level_counts) cannot be passed back to it, so a replay leaves
         # them to the method.
@@ -927,7 +934,9 @@ class TargetAccessor:
                 )
                 result = self._problem._results
         # Its aggregate target sums the zones below, so they need no word.
-        warn_on_default_utility_duty(selected.targets.values())
+        warn_on_default_utility_duty(
+            selected.targets.values(), outside_air=self._has_outside_air()
+        )
         self._problem._record_target_run(
             "all_heat_integration",
             options={**config_overrides, **runtime},

@@ -197,11 +197,15 @@ _INTEGRATION_TARGETS = frozenset(
 )
 
 
-def warn_on_default_utility_duty(targets) -> None:
+def warn_on_default_utility_duty(targets, *, outside_air: bool = False) -> None:
     """Warn once for each heat integration target of ``targets`` and side
     whose default utility carries duty beside a given utility of that side:
     it is a backup at ``COSTING_UTILITY_PRICE`` the user did not ask for. For
-    finished targets, not for the trials of a search."""
+    finished targets, not for the trials of a search.
+
+    With ``outside_air`` a hot stream of the case is the air a heat pump draws
+    on. The cold side then gets no warning: its default utility takes what the
+    machine leaves of that air, which nothing has to cool."""
     for target in targets:
         if getattr(target, "type", None) not in _INTEGRATION_TARGETS:
             continue
@@ -210,7 +214,7 @@ def warn_on_default_utility_duty(targets) -> None:
         where = f"{target.scope}, {target.type}" + (
             f", period {target.period_id}" if several else ""
         )
-        for side in ("hot", "cold"):
+        for side in ("hot",) if outside_air else ("hot", "cold"):
             utilities = list(getattr(target, f"{side}_utilities"))
             given = [u for u in utilities if not is_default_utility(u)]
             carrying = [

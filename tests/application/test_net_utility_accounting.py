@@ -509,3 +509,37 @@ def test_no_default_cu_warning_beside_cooling_water_that_takes_all_the_cooling()
     cooling = {u.name: u.heat_flow.value for u in target.cold_utilities}
     assert cooling["CW"] == pytest.approx(target.Qc.value, abs=1e-6)
     assert not [w for w in caught if "default cold utility" in str(w.message)]
+
+
+def test_outside_air_that_a_heat_pump_leaves_is_no_cooling_to_warn_of():
+    """The outside air a machine draws on is a hot stream of its case. What the
+    machine leaves of it, at the contributions of a target, is no heat to
+    remove, so it is no reason to name the backup cooler."""
+    import warnings
+
+    machine = {"machine": "HP", "duty": "heat_pump"}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        problem = PinchProblem(
+            {
+                "streams": [
+                    _stream("C1", 40.0, 90.0, 600.0),
+                    {
+                        **_stream("Air", 15.0, 14.0, 400.0),
+                        "heat_pump": {**machine, "role": "ambient_source"},
+                    },
+                    {
+                        **_stream("Evaporator", 12.0, 12.1, 400.0),
+                        "heat_pump": {**machine, "role": "evaporator"},
+                    },
+                ],
+                "utilities": [
+                    _utility("Steam", "Hot", 250.0, 249.0, 40.0),
+                    _utility("CW", "Cold", 15.0, 20.0, 5.0),
+                ],
+            }
+        )
+        target = problem.target.direct_heat_integration()
+
+    assert target.cold_utility_target == pytest.approx(400.0)
+    assert not [w for w in caught if "carries" in str(w.message)]
