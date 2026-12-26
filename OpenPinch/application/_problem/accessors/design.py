@@ -419,8 +419,8 @@ class DesignAccessor(
             warnings.warn(
                 "heat_exchanger_network() pools the streams of every process "
                 "zone, so it allows any inter-process match with no piping "
-                "cost and places utilities by temperature for the site. Use "
-                "design.total_site_heat_exchanger_network() for a network that "
+                "cost and holds each utility at the target of the pooled streams. "
+                "Use design.total_site_heat_exchanger_network() for a network that "
                 "recovers heat within each process and pays only for the "
                 "site's net utility use.",
                 UserWarning,

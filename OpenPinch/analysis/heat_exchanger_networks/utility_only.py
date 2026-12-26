@@ -118,7 +118,10 @@ def checked_given_network(
     the reference's stream data, so verification checks it against this
     problem whatever it was read from, and the failures (review of #695).
     """
-    reference = utility_only_network(problem)
+    reference = utility_only_network(
+        problem,
+        held=bool((network.source_metadata or {}).get("utility_level_targets")),
+    )
 
     def pair(exchanger) -> tuple:
         return (exchanger.kind, exchanger.source_stream, exchanger.sink_stream)
@@ -356,8 +359,18 @@ def _refuse_forbidden_pairs(
         )
 
 
-def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
-    """Heaters or coolers serving every stream at the targeted utility levels."""
+def utility_only_network(
+    problem: PreparedProblem, *, held: bool | None = None
+) -> HeatExchangerNetwork:
+    """Heaters or coolers serving every stream at the targeted utility levels.
+
+    The levels go in the case's own order, as its targets (Codex review of
+    #818). ``held`` takes the least valuable level first whatever the prices
+    (``None``: when ``HENS_UTILITY_PLACEMENT`` is "temperature"). The network
+    then records the levels (``utility_level_targets``), as a pinch design
+    records those it holds, so a site design takes it for its process's
+    level-held one.
+    """
     zone = problem.master_zone
     side = _Side(heating=bool(len(zone.cold_streams)))
     streams = _ordered_stream_items(
@@ -375,11 +388,15 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
     period_ids, weights = _period_ids_and_weights(zone)
     costing = zone.config.costing
     price_scale, capital_scale = annual_cost_scales(costing)
+    if held is None:
+        held = zone.config.hens.utility_placement == "temperature"
+    by_price = zone.config.direct.utility_order == "price" and not held
 
     # states[(utility, stream)][n]: the exchanger's duty, slices and temperatures.
     states: dict[tuple[int, int], dict[int, tuple]] = {}
     utility_cost_by_period = []
     load_by_period = []
+    levels_by_period = []
     for n in range(len(period_ids)):
         pieces = [_pieces(key, stream, n) for key, stream, _ in streams]
         levels = _level_duties(
@@ -387,10 +404,10 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
             pieces,
             utilities,
             n,
-            # In the case's own order, as its targets (Codex review of #818).
-            by_price=zone.config.direct.utility_order == "price",
+            by_price=by_price,
             carbon_price=costing.carbon_price,
         )
+        levels_by_period.append(levels)
         bands = _bands(side, pieces, utilities, levels, n)
         load_by_period.append(sum(levels))
         utility_cost_by_period.append(
@@ -466,7 +483,17 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
                 ]
                 for n in range(len(period_ids))
             ],
-        },
+        }
+        | (
+            {
+                "utility_level_targets": {
+                    key: [float(levels[u]) for levels in levels_by_period]
+                    for u, (key, _, _) in enumerate(utilities)
+                }
+            }
+            if held
+            else {}
+        ),
     )
 
 

@@ -62,6 +62,10 @@ Changed defaults
   before, which recovers the most heat between them, or in the order above
   where that costs the site less within its limits. Its utility levels can
   therefore differ from those of the processes' own targets.
+- ``HENS_UTILITY_PLACEMENT`` ``"temperature"`` still holds each utility at its
+  duty by temperature, whatever the prices. A total site design starts from
+  such a design of each process as well as from one by price. ``"auto"`` on a
+  design of several zones holds each utility at its target in the new order.
 - Stages of one fluid in a vapour compression cascade have no temperature
   difference between them, since they are one circuit. Stages of different
   fluids keep ``HPR_DT_CASCADE_HX`` (5 K).

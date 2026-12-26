@@ -504,13 +504,14 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         (
             "How synthesis shares duty between utility levels when there is more "
             "than one hot or cold utility. \"temperature\" holds each level at the "
-            "duty targeting gives it, the least valuable (lowest exergy) level "
-            "first, as the grand composite curve places them, as a site design "
-            "does. \"price\" lets the pinch design choose the levels by utility "
-            "cost, as an isolated process does, with utilities in series on a "
-            "stream where that is cheaper. \"auto\" (the default) is "
-            "\"price\" for a design covering one process zone and \"temperature\" "
-            "for one covering more."
+            "duty targeting gives it by temperature, the least valuable (lowest "
+            "exergy) level first whatever the prices, so a process uses the steam "
+            "others on its site can raise. \"price\" lets the pinch design choose "
+            "the levels by utility cost, as an isolated process does, with "
+            "utilities in series on a stream where that is cheaper. \"auto\" (the "
+            "default) is \"price\" for a design covering one process zone; one "
+            "covering more holds each level at its target in the case's own order "
+            "(DIRECT_UTILITY_ORDER)."
         ),
     ),
     "HENS_UTILITY_SLICES": FieldText(

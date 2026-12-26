@@ -154,8 +154,9 @@ def level_duties(
     """Each process zone's targeted duty per period by utility identity.
 
     As a process's level-held pinch design targets its levels: each process
-    alone, with every utility of the site, at the dt_cont multiplier's
-    approach (``seeds.process_level_duties`` reads the same from a network).
+    alone, with every utility of the site, by temperature whatever the
+    prices, at the dt_cont multiplier's approach
+    (``seeds.process_level_duties`` reads the same from a network).
     A process of only hot or only cold streams is targeted the same way.
     """
     from ...analysis.heat_exchanger_networks.site.levels import (
@@ -174,6 +175,8 @@ def level_duties(
     for name in case.design._process_zones():
         process = _zone_case(case, case._resolve_target_zone(name))
         root = process._require_prepared_root_zone()
+        # As the site design's level-held run; the zone's case is its own.
+        root.config.update_values(HENS_UTILITY_PLACEMENT="temperature")
         approach = nominal_approach_temperature(root.config, multiplier)
         # From the zone, not solver arrays: a process of only hot or only
         # cold streams has none.

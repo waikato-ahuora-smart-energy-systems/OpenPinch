@@ -138,6 +138,18 @@ def test_each_processs_level_duties_are_retargeted_at_the_levels_temperatures():
     assert set(duties) == {"Heating", "Cooling"}
 
 
+def test_level_duties_go_by_temperature_whatever_the_steam_prices():
+    """A site's level-held process designs hold LPS though HPS is cheaper;
+    in the default order (by price) the duties re-targeted for a moved
+    heat pump or level put Heating's 40 kW on HPS and held it there."""
+    source = _site().to_problem_json()
+    source["options"].pop("DIRECT_UTILITY_ORDER")
+
+    duties = moves.level_duties(PinchProblem(source), 1.0)
+
+    assert duties["Heating"]["Hot Utility.LPS"] == pytest.approx([40.0])
+
+
 def test_a_one_sided_processs_level_duties_are_retargeted_too():
     """A process of cold streams alone takes all its heat from utilities."""
     source = _site().to_problem_json()

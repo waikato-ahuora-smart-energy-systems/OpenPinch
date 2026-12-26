@@ -305,7 +305,9 @@ def test_a_pooled_design_of_a_site_warns_that_processes_may_match(monkeypatch):
         design.DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
     )
 
-    with pytest.warns(UserWarning, match="total_site_heat_exchanger_network"):
+    with pytest.warns(
+        UserWarning, match="at the target of the pooled streams.*total_site_heat_ex"
+    ):
         assert _site().design.heat_exchanger_network() == "designed"
 
 
@@ -457,6 +459,42 @@ def test_each_process_is_designed_by_price_and_by_its_level_targets(monkeypatch)
         ("Heating", "temperature"),
     ]
     assert set(captured["pools"]) == set(captured["held"]) == {"Heating", "Cooling"}
+
+
+def test_a_site_design_uses_the_steam_a_process_raises_whatever_steam_costs():
+    # Package review of 0.13.0 (C-91): one process raises 1,000 kW of LP and
+    # the other needs 1,000 kW that LP can serve, so the site need buy
+    # nothing. With HP cheaper than LP the site design cooled the LP away and
+    # bought HP, 222,828 $/y, because both runs of each process went by
+    # price: the one that holds its targets too, since targets do.
+    problem = PinchProblem(
+        source={
+            "streams": [
+                _stream("Gives", "H1", 200.0, 150.0, 1000.0),
+                _stream("Takes", "C1", 60.0, 100.0, 1000.0),
+            ],
+            "utilities": [
+                _utility("HP", "Both", 230.0, 229.9, 20.0),
+                _utility("LP", "Both", 135.0, 134.9, 30.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [
+                    {"name": zone, "type": "Process Zone"}
+                    for zone in ("Gives", "Takes")
+                ],
+            },
+        }
+    )
+
+    network = problem.design.total_site_heat_exchanger_network(
+        width=0, depth=0
+    ).selected_network
+
+    assert network.utility_cost == pytest.approx(0.0, abs=1e-6)
+    assert _holds(network, {("Takes", "Hot Utility.LP"): [1000.0]})
 
 
 def _fake_process_designs(monkeypatch, failing):
