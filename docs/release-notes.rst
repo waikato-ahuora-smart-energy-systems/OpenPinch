@@ -34,6 +34,10 @@ Unreleased
   of five, and took a stream that is idle in the period, which gave too large
   an approach.
 
+- ``DIRECT_ASSISTED_HT_ENABLED`` cuts a pocket at the depth where it is
+  ``DIRECT_ASSISTED_HT_DT`` wide. A pocket with more than one temperature
+  between its ends was often cut elsewhere or left whole.
+
 0.13.0 (2026-12-26)
 -------------------
 

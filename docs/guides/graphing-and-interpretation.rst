@@ -66,6 +66,7 @@ off before reading the curves.
 
 ``DIRECT_ASSISTED_HT_DT`` (10 K) is the smallest temperature span a pocket
 needs before assisted integration cuts into it; narrower pockets stay whole.
+A wider pocket is opened to the depth at which it is still that wide.
 
 ``DIRECT_UTILITY_ORDER`` decides which utility serves first where several
 could. ``"price"`` (the default) uses the cheapest first, its carbon at

@@ -177,6 +177,26 @@ def test_get_additional_gccs_uses_vertical_profile_as_actual_when_enabled():
     )
 
 
+def test_a_pocket_with_two_inner_rows_is_cut_where_it_is_that_wide():
+    # Its sides are T = 100 - h and T = 4 h, so it is 30 K wide at 14 kW, at 86
+    # and 56 degC. The sides were compared row by row and it was left whole.
+    result = get_GCC_with_partial_pockets(
+        T_col=np.array([100.0, 90.0, 80.0, 0.0]),
+        h_net=np.array([0.0, 10.0, 20.0, 0.0]),
+        h_net_np=np.zeros(4),
+        dt_cut=30.0,
+    )
+
+    np.testing.assert_allclose(
+        result["T_col"], [100.0, 90.0, 86.0, 80.0, 56.0, 0.0], atol=1e-6
+    )
+    np.testing.assert_allclose(
+        result["updates"][ProblemTableLabel.H_NET_AI],
+        [0.0, 10.0, 14.0, 14.0, 14.0, 0.0],
+        atol=1e-6,
+    )
+
+
 def test_get_gcc_with_partial_pockets_handles_empty_boundary_and_short_runs():
     no_pockets = get_GCC_with_partial_pockets(
         T_col=np.array([100.0, 50.0]),
@@ -343,89 +363,6 @@ def test_gcc_private_pocket_helpers_cover_run_and_cut_edges():
     assert gcc._pocket_exit_index(np.array([7.0, 6.0, 5.0]), 2, 0, -1) == 0
     assert gcc._next_positive_run(np.array([0.0, 0.0])) is None
     assert gcc._next_positive_run(np.array([0.0, 2.0, 3.0]), start_idx=1) == (1, 3)
-
-    assert gcc._shrink_pocket_to_dt_cut_zone(
-        t_vals=np.array([100.0, 80.0, 60.0, 40.0, 20.0]),
-        h_pockets=np.array([0.0, 10.0, 5.0, 2.0, 0.0]),
-        i_upper=0,
-        i_lower=4,
-        dt_cut=10.0,
-    ) == (0, 2)
-
-    assert (
-        gcc._solve_assisted_pocket_cut_height(
-            t_vals=np.array([100.0, 80.0, 60.0]),
-            h_pockets=np.array([5.0, 5.0, 0.0]),
-            i_upper=0,
-            i_lower=2,
-            dt_cut=20.0,
-        )
-        is None
-    )
-    assert (
-        gcc._solve_assisted_pocket_cut_height(
-            t_vals=np.array([100.0, 80.0, 60.0]),
-            h_pockets=np.array([0.0, 10.0, 20.0]),
-            i_upper=0,
-            i_lower=2,
-            dt_cut=20.0,
-        )
-        is None
-    )
-    assert (
-        gcc._solve_assisted_pocket_cut_height(
-            t_vals=np.array([100.0, 80.0, 60.0]),
-            h_pockets=np.array([0.0, 10.0, 0.0]),
-            i_upper=0,
-            i_lower=2,
-            dt_cut=100.0,
-        )
-        is None
-    )
-    with np.errstate(invalid="ignore"):
-        assert (
-            gcc._solve_assisted_pocket_cut_height(
-                t_vals=np.array([np.inf, 80.0, 60.0]),
-                h_pockets=np.array([0.0, 10.0, 0.0]),
-                i_upper=0,
-                i_lower=2,
-                dt_cut=20.0,
-            )
-            is None
-        )
-
-    assert (
-        gcc._cut_temperatures_needing_insertion(
-            t_vals=np.array([100.0, 80.0]),
-            h_pockets=np.array([0.0, 10.0]),
-            i_upper=0,
-            i_lower=1,
-            h_cut=5.0,
-            dt_cut=10.0,
-        ).size
-        == 0
-    )
-    assert (
-        gcc._cut_temperatures_needing_insertion(
-            t_vals=np.array([100.0, 70.0, 30.0, 0.0]),
-            h_pockets=np.array([0.0, 10.0, 10.0, 0.0]),
-            i_upper=0,
-            i_lower=3,
-            h_cut=10.0,
-            dt_cut=50.0,
-        ).size
-        == 0
-    )
-    assert (
-        gcc._segment_cut_temperature(
-            t_vals=np.array([100.0, 80.0]),
-            h_pockets=np.array([0.0, 10.0]),
-            left_idx=0,
-            right_idx=1,
-            h_cut=10.0,
-        )
-        is None
-    )
 
 
 @pytest.mark.parametrize(
