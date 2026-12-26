@@ -88,6 +88,28 @@ def test_a_rating_on_the_networks_own_case_keeps_the_machine(pumped):
     assert rated.total_annual_cost == pytest.approx(pumped.total_annual_cost, rel=1e-6)
 
 
+@pytest.mark.parametrize("objective", ["rating", "cost"])
+def test_a_network_is_rated_at_the_electricity_price_of_the_call(pumped, objective):
+    """At twice the price the same machine draws the same work, so its
+    electricity costs twice as much and the total rises by its old cost. The
+    machine kept the cost it was designed at."""
+    problem = PinchProblem(source=basic_source(), project_name="basic")
+    price = problem.config["COSTING_HPR_ELE_PRICE"]
+
+    before, after = (
+        problem.design.optimise_duties(
+            pumped, objective=objective, options={"COSTING_HPR_ELE_PRICE": at}
+        ).selected_network
+        for at in (price, 2.0 * price)
+    )
+
+    (machine,), (dearer,) = before.heat_pumps, after.heat_pumps
+    assert dearer.electricity_cost == pytest.approx(2.0 * machine.electricity_cost)
+    assert after.total_annual_cost - before.total_annual_cost == pytest.approx(
+        machine.electricity_cost, rel=1e-4
+    )
+
+
 def test_a_retrofit_takes_the_networks_json_as_its_existing_network(pumped):
     """The existing network draws the utility it was designed to draw, and
     the retrofit's network keeps the machine. The design's utility cost and
@@ -103,6 +125,26 @@ def test_a_retrofit_takes_the_networks_json_as_its_existing_network(pumped):
     assert existing.network.utility_cost == pytest.approx(pumped.utility_cost, rel=1e-6)
     assert existing.utility_cost == pytest.approx(pumped.utility_cost, rel=1e-6)
     assert existing.network.heat_pumps == pumped.heat_pumps
+
+
+def test_a_retrofits_existing_network_is_priced_at_the_calls_electricity(pumped):
+    """The plant the retrofit's savings are counted from pays twice as much
+    for the electricity its machine draws at twice the price."""
+    problem = PinchProblem(source=basic_source(), project_name="basic")
+    price = problem.config["COSTING_HPR_ELE_PRICE"]
+
+    before, after = (
+        problem.design.retrofit(
+            pumped, max_modifications=0, options={"COSTING_HPR_ELE_PRICE": at}
+        ).frontier[0]
+        for at in (price, 2.0 * price)
+    )
+
+    (machine,), (dearer,) = before.network.heat_pumps, after.network.heat_pumps
+    assert dearer.electricity_cost == pytest.approx(2.0 * machine.electricity_cost)
+    assert after.utility_cost - before.utility_cost == pytest.approx(
+        machine.electricity_cost, rel=1e-4
+    )
 
 
 def test_a_retrofit_whose_heat_pump_step_serves_nothing_adds_no_machine():

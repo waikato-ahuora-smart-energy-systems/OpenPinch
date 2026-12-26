@@ -48,6 +48,10 @@ Heat pumps in networks and sites
   design as any other; it kept its target's temperatures without a word. A
   machine that cannot be moved now gives a warning, and
   ``NetworkHeatPump.free.reason`` says why.
+- ``design.optimise_duties`` and ``design.retrofit`` price the machine of a
+  stored heat pump network at the call's electricity and carbon price,
+  operating hours, interest and service life. It kept the cost it was
+  designed at while the exchangers and utilities were priced again.
 
 0.13.0 (2026-12-26)
 -------------------

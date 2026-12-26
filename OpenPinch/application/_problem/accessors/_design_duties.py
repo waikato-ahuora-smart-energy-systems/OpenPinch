@@ -152,8 +152,9 @@ class _DutyDesign:
         A heat pump network (one a design with ``heat_pump=`` or a retrofit
         with ``heat_pump_cycle`` returned, or its JSON) is solved on the
         case it was designed on, built again from this problem and the
-        streams its machine carries; the networks returned keep the machine
-        and its annual cost, and this problem's stored design is unchanged.
+        streams its machine carries; the networks returned keep the machine,
+        its work and capital priced at this call's settings, not at those it
+        was designed at, and this problem's stored design is unchanged.
 
         On a multiperiod case the duties are optimised over every period;
         ``period_id`` (as an argument or in ``options``) raises
@@ -162,6 +163,7 @@ class _DutyDesign:
         Requires the optional synthesis dependencies (Pyomo and the configured
         ``HENS_SOLVER_EVM`` solver).
         """
+        from ....analysis.heat_exchanger_networks.costing import priced_heat_pumps
         from ...workflows.heat_pump_design import (
             heat_pump_network_case,
             with_heat_pumps,
@@ -222,9 +224,16 @@ class _DutyDesign:
         ):
             # Rated at the guard alone: the approach it records says so.
             view = _with_guard_marked(view)
+        if not network.heat_pumps:
+            return view
         # The solve returns networks of exchangers alone: a heat pump
-        # network's keep its machines and their annual cost.
-        return with_heat_pumps(view, network.heat_pumps) if network.heat_pumps else view
+        # network's keep its machines, at the annual cost they have at the
+        # call's settings, as its exchangers and utilities have.
+        _runtime, configuration = split_runtime_and_configuration_options(options)
+        root = self._problem._require_prepared_root_zone()
+        with temporary_zone_configuration(root, configuration):
+            machines = priced_heat_pumps(network.heat_pumps, root.config.costing)
+        return with_heat_pumps(view, machines)
 
     def _optimise_duties(
         self,
