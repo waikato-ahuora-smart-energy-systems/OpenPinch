@@ -42,6 +42,30 @@ def test_public_signature_exposes_maximum_duties_as_physical_input() -> None:
     )
 
 
+def test_levels_generated_in_place_of_a_limited_utility_say_its_limit_is_gone() -> None:
+    problem = PinchProblem(_case_with_limited_steam(maximum_heat_flow=100.0))
+    zone = placement_application._resolve_placement_zone(problem, "P")
+
+    with pytest.warns(UserWarning, match=r"limit of LPS .*maximum_duties"):
+        placement_application._build_problem_placement_request(
+            problem, selected_zone=zone, isothermal=2, sensible=None, period_ids=None
+        )
+
+
+def test_a_limited_utility_that_is_switched_off_is_not_said_to_be_replaced(
+    recwarn,
+) -> None:
+    source = _case_with_limited_steam(maximum_heat_flow=100.0, active=False)
+    problem = PinchProblem(source)
+    zone = placement_application._resolve_placement_zone(problem, "P")
+
+    placement_application._build_problem_placement_request(
+        problem, selected_zone=zone, isothermal=2, sensible=None, period_ids=None
+    )
+
+    assert not [w for w in recwarn if "limit of LPS" in str(w.message)]
+
+
 def test_generated_maximum_duties_normalize_names_units_and_periods() -> None:
     problem, zone = _problem_and_zone()
 
@@ -391,6 +415,93 @@ def test_maximum_duties_round_trip_on_request_and_returned_case() -> None:
         },
         abs=1e-6,
     )
+
+
+def _case_with_limited_steam(**limit) -> dict:
+    streams = (
+        ("H1", 250.0, 40.0, 3150.0),
+        ("H2", 200.0, 80.0, 3000.0),
+        ("C1", 20.0, 180.0, 3200.0),
+        ("C2", 140.0, 230.0, 2700.0),
+    )
+    utilities = (
+        ("HPS", "Hot", 250.0, 249.0, {}),
+        ("LPS", "Hot", 200.0, 199.0, limit),
+        ("CW", "Cold", 15.0, 25.0, {}),
+    )
+    return {
+        "streams": [
+            {
+                "zone": "P",
+                "name": name,
+                "t_supply": supply,
+                "t_target": end,
+                "heat_flow": duty,
+                "dt_cont": 10.0,
+            }
+            for name, supply, end, duty in streams
+        ],
+        "utilities": [
+            {
+                "name": name,
+                "type": side,
+                "t_supply": supply,
+                "t_target": end,
+                "dt_cont": {"value": 0.0, "unit": "delta_degC"},
+                "price": 20.0,
+                **extra,
+            }
+            for name, side, supply, end, extra in utilities
+        ],
+    }
+
+
+_ONE_SHORT_RUN = {
+    "iteration_limit": 1,
+    "evaluation_limit": 100,
+    "candidate_limit": 1,
+    "run_count": 1,
+}
+
+
+@pytest.mark.parametrize("zone", ["P", None])
+def test_a_utility_keeps_its_own_limit_when_its_level_is_placed(zone) -> None:
+    """LPS limited to 100 kW was placed with 168.9 kW and lost its limit."""
+    problem = PinchProblem(_case_with_limited_steam(maximum_heat_flow=100.0))
+
+    case = problem.target.utility_placement(zone=zone, options=_ONE_SHORT_RUN)
+
+    utilities = {item["name"]: item for item in case.to_problem_json()["utilities"]}
+    assert utilities["LPS"]["maximum_heat_flow"]["values"] == pytest.approx([100.0])
+    assert utilities["HPS"]["maximum_heat_flow"] is None
+    (duty,) = (
+        row.retargeted_duty.value
+        for row in case.utility_placement_result.retarget_comparison
+        if row.utility == "LPS"
+    )
+    assert duty <= 100.0 + 1e-6
+
+
+def test_heat_left_on_a_default_utility_is_said_with_its_period(monkeypatch) -> None:
+    """Nothing told a placement that covers the need from one that does not."""
+    optimise = placement_application.optimise_utility_placement
+
+    def leaving_heat(**arguments):
+        result = optimise(**arguments)
+        (period,) = result.best.period_results
+        left = period.model_copy(
+            update={"fallback_hot_duty": QuantityValue(value=571.0, unit="kW")}
+        )
+        best = result.best.model_copy(update={"period_results": (left,)})
+        return result.model_copy(update={"best": best})
+
+    monkeypatch.setattr(
+        placement_application, "optimise_utility_placement", leaving_heat
+    )
+    problem = PinchProblem(_case_with_limited_steam())
+
+    with pytest.warns(UserWarning, match=r"571 kW of heating in period 0 .* HU"):
+        problem.target.utility_placement(isothermal=2, zone="P", options=_ONE_SHORT_RUN)
 
 
 def test_unequal_multiperiod_caps_complete_and_retarget_by_identity() -> None:

@@ -91,7 +91,8 @@ the greatest feasible ``dt_min`` on that plateau with status
 boundary is zero within the numerical ``dt_min`` tolerance.
 
 A request of zero returns the smallest ``dt_min`` that produces zero recovery,
-with status ``zero_recovery_boundary``:
+with status ``zero_recovery_boundary``. It is the hottest hot temperature less
+the coldest cold one, over the streams with duty in the period:
 
 .. code-block:: python
 
@@ -240,8 +241,8 @@ contains only finite, JSON-serializable values:
        positive threshold ``dt_min``.
    * - ``iterations``
      - Number of deterministic bisection iterations. A positive threshold
-       boundary is solved by bisection; the degenerate zero-limit case returns
-       without iterating.
+       boundary is solved by bisection; a request of zero and the degenerate
+       zero-limit case return without iterating.
    * - ``provenance``
      - Analysis provenance record for the solve.
 

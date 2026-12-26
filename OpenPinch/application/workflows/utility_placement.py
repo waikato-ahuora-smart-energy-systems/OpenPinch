@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Mapping
 from copy import copy
 from typing import TYPE_CHECKING
 
+import numpy as np
 from pint.errors import PintError
 
 from ...analysis.targeting.direct import (
@@ -76,6 +78,7 @@ from ...domain.zone import Zone
 from .._problem.input.construction import _find_extreme_process_temperatures
 from .._problem.input.utilities import (
     _get_hot_and_cold_utilities,
+    _standardise_maximum_heat_flow,
 )
 from ..targeting import (
     direct_heat_integration_service,
@@ -449,6 +452,8 @@ def _build_problem_placement_request(
                 field_path="isothermal",
             )
         inferred = (isothermal, 0 if sensible is None else sensible, None, None)
+        if not maximum_duties:
+            _warn_of_dropped_limits(problem, selected_zone)
     else:
         inferred = _infer_problem_utility_templates(
             problem,
@@ -471,6 +476,15 @@ def _build_problem_placement_request(
     selected_period_ids = _period_selection(problem, request)
     blueprints = prepare_template_blueprints(request)
     known_names = {blueprint.key.name for blueprint in blueprints.all}
+    if not generated and (
+        maximum_duties is None or isinstance(maximum_duties, Mapping)
+    ):
+        named = {str(name).strip() for name in maximum_duties or ()}
+        maximum_duties = {
+            name: limit
+            for name, limit in _own_maximum_duties(problem, selected_zone).items()
+            if name in known_names - named
+        } | dict(maximum_duties or {})
     limits = _normalize_maximum_duties(
         maximum_duties,
         known_names=known_names,
@@ -480,6 +494,62 @@ def _build_problem_placement_request(
         heat_flow_unit=request.units.heat_flow,
     )
     return request.model_copy(update={"maximum_duties": limits})
+
+
+def _own_maximum_duties(problem: "PinchProblem", zone: Zone) -> dict[str, dict]:
+    """The case's own ``maximum_heat_flow`` limits (kW, one per period) by the
+    name of the level each utility infers. A period its utility leaves
+    unlimited takes the heat of all the streams, which no level can exceed."""
+    unlimited = sum(
+        float(np.max(stream.heat_flow.period_values))
+        for stream in (*zone.hot_streams, *zone.cold_streams)
+    )
+    limits = {}
+    for utility in problem.validate().utilities:
+        limit = _standardise_maximum_heat_flow(utility.maximum_heat_flow, zone.config)
+        if not utility.active or limit is None or np.isnan(limit.period_values).all():
+            continue
+        names = (
+            [f"{utility.name} ({side.value})" for side in UtilitySide]
+            if utility.type == StreamType.Both.value
+            else [utility.name]
+        )
+        values = np.nan_to_num(limit.period_values, nan=unlimited).tolist()
+        limits |= dict.fromkeys(names, {"values": values, "unit": "kW"})
+    return limits
+
+
+def _warn_of_dropped_limits(problem: "PinchProblem", zone: Zone) -> None:
+    """Say which limits go with the utilities that generated levels replace."""
+    limited = _own_maximum_duties(problem, zone)
+    if limited:
+        warnings.warn(
+            "Generated levels replace the case's own utilities, and the limit of "
+            f"{', '.join(limited)} goes with them; give maximum_duties to limit "
+            "a generated level.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+
+def _warn_of_heat_left_on_defaults(result) -> None:
+    """Say which periods lean on a default utility though no limit asks it. A
+    share below 0.1 % is what the search leaves of a level it found."""
+    if result.request.maximum_duties:
+        return
+    for period in result.best.period_results:
+        for name, need, left, required in (
+            ("HU", "heating", period.fallback_hot_duty, period.residual_hot_duty),
+            ("CU", "cooling", period.fallback_cold_duty, period.residual_cold_duty),
+        ):
+            if left.value > 1e-3 * required.value:
+                warnings.warn(
+                    f"The placed levels leave {left.value:.4g} {left.unit} of {need} "
+                    f"in period {period.period_id} to the default utility {name}; "
+                    "place more levels or search longer.",
+                    UserWarning,
+                    stacklevel=3,
+                )
 
 
 def _normalize_maximum_duties(
@@ -980,15 +1050,24 @@ class _ExactTargetReplayAdapter:
         utilities: list[dict[str, object]],
     ):
         master = self._prepared_problem._master_zone
-        utility_schemas = [UtilitySchema.model_validate(item) for item in utilities]
+        # Placement orders its levels by temperature, so they take the price
+        # that preparation would fill in, without its word that the user gave
+        # none.
+        price = {"value": master.config.costing.utility_price, "unit": "$/MWh"}
+        utility_schemas = [
+            UtilitySchema.model_validate({"price": price, **item}) for item in utilities
+        ]
         hu_t_min, cu_t_max = self._utility_temperature_extremes
-        prepared = _get_hot_and_cold_utilities(
-            utilities=utility_schemas,
-            hu_t_min=hu_t_min,
-            cu_t_max=cu_t_max,
-            config=master.config,
-            dt_cont_multiplier=master.dt_cont_multiplier,
-        )
+        with warnings.catch_warnings():
+            # Nor does a trial need to say which level sets the cooling price.
+            warnings.filterwarnings("ignore", message="No cooling water or air is")
+            prepared = _get_hot_and_cold_utilities(
+                utilities=utility_schemas,
+                hu_t_min=hu_t_min,
+                cu_t_max=cu_t_max,
+                config=master.config,
+                dt_cont_multiplier=master.dt_cont_multiplier,
+            )
         return (
             prepared.get_hot_utility_streams(),
             prepared.get_cold_utility_streams(),
@@ -1224,6 +1303,7 @@ def run_problem_utility_placement(
             problem_type=type(problem),
         ),
     )
+    _warn_of_heat_left_on_defaults(result)
     period = result.best.period_results[0]
     levels_by_side = {
         "Hot": list(period.hot_levels),
@@ -1450,15 +1530,17 @@ def _optimized_utility(level, utility_type, source, result) -> dict[str, object]
             "t_supply": level.supply_temperature.model_dump(),
             "t_target": level.target_temperature.model_dump(),
             "dt_cont": {"value": 0.0, "unit": result.units.temperature_difference},
-            "htc": {"value": 1.0, "unit": "kW/m^2/delta_degC"},
         }
     _, _, shift, raw = source
+    dt_cont = raw.get("dt_cont")
+    by_period = isinstance(dt_cont, Mapping) and dt_cont.get("values") or ()
     keeps_shift = (
         result.request.base_target is UtilityPlacementBaseTarget.DIRECT
-        and raw.get("dt_cont") is not None
         # One temperature cannot carry a shift that differs by period.
-        and len(set(raw["dt_cont"].get("values") or [None])) == 1
+        and len(set(by_period)) <= 1
     )
+    if not keeps_shift:
+        dt_cont = {"value": 0.0, "unit": result.units.temperature_difference}
     offset = (shift if utility_type == "Hot" else -shift) if keeps_shift else 0.0
     return {
         **utility,
@@ -1470,11 +1552,8 @@ def _optimized_utility(level, utility_type, source, result) -> dict[str, object]
             "value": _level_temperature(level.target_temperature) + offset,
             "unit": "degC",
         },
-        "dt_cont": (
-            raw["dt_cont"]
-            if keeps_shift
-            else {"value": 0.0, "unit": result.units.temperature_difference}
-        ),
+        # One that is left out is filled in as the source's was.
+        **({"dt_cont": dt_cont} if dt_cont is not None else {}),
         **{
             key: raw[key]
             for key in ("htc", "price", "emission_factor")

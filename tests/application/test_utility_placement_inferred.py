@@ -81,6 +81,21 @@ def test_inferred_levels_are_ranked_by_temperature_not_name() -> None:
     ]
 
 
+def test_a_level_without_a_utility_behind_it_takes_the_cases_film_coefficient():
+    """It was written with 1.0 kW/m2/K whatever THERMAL_HTC says, and a placed
+    case's area came out 18 % low."""
+    source = PinchProblem("basic_pinch.json").to_problem_json()
+    source["utilities"] = []
+    source["options"] = dict(source.get("options") or {}) | {"THERMAL_HTC": 0.4}
+
+    placed = PinchProblem(source).target.utility_placement(
+        isothermal=2, options=_tiny_options()
+    )
+
+    utilities = (*placed.hot_utilities, *placed.cold_utilities)
+    assert {float(u.heat_transfer_coefficient.value) for u in utilities} == {0.4}
+
+
 def test_site_bounds_come_from_the_process_not_the_existing_levels() -> None:
     # basic_pinch's process needs cooling from 140 down to 90 degC (shifted).
     # At a Site the residual profile is the existing utilities' own picture,

@@ -14,6 +14,7 @@ from typing import Tuple
 
 import numpy as np
 
+from ...domain.configuration import duty_tolerance
 from ...domain.enums import GraphType, ProblemTableLabel, TargetType, ZoneType
 from ...domain.problem_table import ProblemTable
 from ...domain.problem_table_types import ProblemTableUpdateKwargs
@@ -183,6 +184,10 @@ def compute_indirect_integration_targets(
     heat_recovery_target = s_tzt.heat_recovery_target + (
         s_tzt.hot_utility_target - hot_utility_target
     )
+    if abs(heat_recovery_target) <= duty_tolerance(
+        s_tzt.hot_utility_target, cold_utility_target
+    ):
+        heat_recovery_target = 0.0
     hot_pinch, cold_pinch = pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET_UT)
 
     # Allocate the site's external utilities on the cascaded site profile
@@ -388,14 +393,7 @@ def _uncapped_direct_utilities(
         # Netted as the child's own target is (R4.7; Codex review of #818).
         _net_assisted_utilities(
             pt[ProblemTableLabel.T],
-            np.asarray(
-                pt[
-                    ProblemTableLabel.H_NET_V
-                    if direct.vertical_gcc_enabled
-                    else ProblemTableLabel.H_NET_NP
-                ],
-                dtype=float,
-            ),
+            np.asarray(pt[ProblemTableLabel.H_NET_NP], dtype=float),
             hot,
             cold,
             idx=idx,

@@ -194,6 +194,33 @@ def test_a_placed_case_keeps_the_utility_that_rejects_to_ambient(monkeypatch):
     assert water in case.to_problem_json()["utilities"]
 
 
+@pytest.mark.parametrize(
+    ("coolers", "kept"),
+    [
+        # Water below the 15 C ambient, beside a main of 100 C.
+        ({"CW": (14.0, 5.0)}, ["CW"]),
+        # Air is cheaper, but only the water cools the site's cold end.
+        ({"CW": (20.0, 5.0), "Air": (30.0, 1.0)}, ["Air", "CW"]),
+    ],
+)
+def test_a_placed_case_keeps_its_own_coolers_and_no_steam_main(coolers, kept):
+    """The coldest utility above ambient was kept: a steam main, where the
+    cooling water starts below ambient, and never a warmer, cheaper air
+    cooler. What sets the cooling price in a target is what is kept."""
+    from tests.application.test_site_heat_exchanger_network import _utility
+
+    source = _site().to_problem_json()
+    source["utilities"] = [
+        *(u for u in source["utilities"] if u["name"] != "CW"),
+        _utility("LPS", "Cold", 100.0, 100.1, 30.0),
+        *(_utility(name, "Cold", t, t + 5.0, p) for name, (t, p) in coolers.items()),
+    ]
+
+    sinks = site_levels._ambient_sinks(PinchProblem(source))
+
+    assert [utility["name"] for utility in sinks] == kept
+
+
 def test_a_placed_case_keeps_each_periods_ambient_sink(monkeypatch):
     """Cooling water is at 20 C in the first period and 10 C (below the
     15 C ambient) in the second, where river water at 25 C rejects to

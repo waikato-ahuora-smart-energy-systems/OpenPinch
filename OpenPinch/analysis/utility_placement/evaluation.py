@@ -475,6 +475,14 @@ class PlacementEvaluationSession:
                         ),
                         feasible=True,
                         thermodynamic=thermo,
+                        fallback_hot_duty=QuantityValue(
+                            value=allocation.hot_fallback_duty,
+                            unit=self.request.units.heat_flow,
+                        ),
+                        fallback_cold_duty=QuantityValue(
+                            value=allocation.cold_fallback_duty,
+                            unit=self.request.units.heat_flow,
+                        ),
                         fallback_penalty=QuantityValue(
                             value=fallback_penalty,
                             unit="dimensionless",

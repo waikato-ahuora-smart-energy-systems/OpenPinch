@@ -336,15 +336,16 @@ How utility prices are charged
 Only net heating and cooling are charged, as in Total Site targeting. A hot
 utility costs its own price. Every heat a cold utility takes ends at
 ambient, so it is charged at the price of the cheapest utility that
-rejects to ambient: of the cold utilities whose supply is not below
-``ENV_TEMPERATURE`` (15 degC by default) and within 10 K of the coldest
-one's target (cooling water and air, not steam levels), the cheapest whose
-price is not a credit; with none above ambient, the warmest cold utility
-(cooling water colder than the ambient given). A warning says so when that
+rejects to ambient: of the cold utilities that start between
+``ENV_TEMPERATURE`` (15 degC by default) and 30 K above it, or 45 degC in
+weather colder than 15 (cooling water and air, not steam or hot water mains),
+the cheapest whose price is not a credit; with none, the warmest cold utility
+that starts below ambient (cooling water colder than the ambient given); with
+none either, the default ``CU``. A warning says so when that
 assumed utility sets the price for another cold utility; a lone cold utility
 below ambient keeps its own price, so the assumption changes no cost and is
 not warned (set ``ENV_TEMPERATURE`` if it is refrigeration). Air at 1 $/MWh beside
-cooling water at 5 sets the price at 1. When that utility has a
+cooling water at 5 sets the price at 1; heat the water takes costs 5. When that utility has a
 ``maximum_heat_flow`` below the cooling the processes need in a period
 (each at its own heat recovery), heat beyond it leaves through the default
 ``CU`` (or, with none, the cheapest uncapped utility that rejects to
@@ -364,7 +365,9 @@ emission factor counted at its size), as the sale it gives up: the steam
 it uses beyond what it raises pays the credit, and steam used up to what
 it raises nets to nothing (the user, 2026-12-21). A cold utility alone at its level exports
 all it raises; the site balance credits only the steam a level dumps, never
-more than the processes raise there. A cold utility below ambient is refrigeration: it
+more than the processes raise there. A cold utility below ambient is
+refrigeration, and in weather colder than 15 degC so is one that starts below
+15 degC and is colder and dearer than the cooling water or air: it
 costs its own price for the work, plus the ambient price on the heat it
 takes and that work, the work per unit of heat being its price over
 ``COSTING_HPR_ELE_PRICE``. The prices are applied per period, and the input

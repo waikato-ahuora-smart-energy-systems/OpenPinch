@@ -139,6 +139,49 @@ def test_direct_case_keeps_the_nearest_original_utility_properties():
         )
 
 
+@pytest.mark.parametrize(
+    ("given", "same_as"),
+    [({"dt_cont": 0.0}, 0.0), ({"dt_cont": 5.0}, 5.0), ({}, 5.0)],
+    ids=["zero", "plain number", "left out, so THERMAL_DT_CONT"],
+)
+def test_an_approach_places_the_same_levels_however_it_is_given(given, same_as):
+    """A plain number raised AttributeError; one left out counted as 0 K."""
+
+    def installed(approach):
+        source = PinchProblem("basic_pinch.json").to_problem_json()
+        source["utilities"] = [
+            {
+                "name": name,
+                "type": side,
+                "t_supply": supply,
+                "t_target": end,
+                "price": 20.0,
+                **approach,
+            }
+            for name, side, supply, end in (
+                ("HPS", "Hot", 250.0, 249.0),
+                ("LPS", "Hot", 200.0, 199.0),
+                ("CW", "Cold", 15.0, 25.0),
+            )
+        ]
+        problem = PinchProblem(source)
+        zone = next(iter(problem.master_zone.subzones))
+        placed = problem.target.utility_placement(zone=zone, options=_OPTIONS)
+        placed_zone = placed.master_zone.get_subzone(zone)
+        return {
+            f"{utility.name} {field}": float(getattr(utility, field).value)
+            for utility in (*placed_zone.hot_utilities, *placed_zone.cold_utilities)
+            for field in (
+                "supply_temperature",
+                "effective_delta_t_contribution",
+                "heat_flow",
+            )
+        }
+
+    expected = installed({"dt_cont": {"value": same_as, "unit": "delta_degC"}})
+    assert installed(given) == pytest.approx(expected)
+
+
 def test_a_placed_case_targets_its_utilities_by_temperature():
     # The user's answer of 2026-12-21 (R4.6): targeting orders by price,
     # but placement places its levels as a temperature cascade and each

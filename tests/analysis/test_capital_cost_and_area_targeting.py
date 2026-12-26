@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 import OpenPinch.analysis.targeting.area_cost as area_targeting
+from OpenPinch import PinchProblem
 from OpenPinch.analysis.targeting.area_cost import (
     _count_crossing_ranges,
-    _count_utility_range_containers,
     _map_interval_resistances_to_tdf,
     get_area_targets,
     get_balanced_CC,
@@ -277,7 +277,96 @@ def test_get_min_number_hx_counts_crossings_and_utilities():
         cold_utilities,
     )
 
-    assert num_hx == 3
+    # 400 to 300 holds a net load and all four (3 units); 300 to 250 is a
+    # balanced stretch in which H1 gives C1 100 kW (1 unit, left out before).
+    assert num_hx == 4
+
+
+def test_a_gliding_utility_held_back_inside_its_range_counts_on_both_sides():
+    # C1 holds the oil back at 155 degC shifted, to 2,250 kW, so steam tops it
+    # up with 850 kW. By hand: 315 to 155 has C1, C2, steam and oil (3 units),
+    # 155 to 105 has C1 and oil (1), 90 to 15 has H1 and cooling water (1).
+    # The oil lies wholly in neither of the first two and was left out of both:
+    # 3 units and 443,363 $.
+    def record(name, supply, target, htc=1.0, **rest):
+        return {
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "dt_cont": 5.0,
+            "htc": htc,
+            **rest,
+        }
+
+    target = PinchProblem(
+        {
+            "streams": [
+                record("C1", 100.0, 200.0, zone="Site", heat_flow=1000.0),
+                record("C2", 150.0, 220.0, zone="Site", heat_flow=2100.0),
+                record("H1", 95.0, 40.0, zone="Site", heat_flow=500.0),
+            ],
+            "utilities": [
+                record("Oil", 300.0, 120.0, htc=0.5, type="Hot", price=20.0),
+                record("Steam", 320.0, 319.0, type="Hot", price=60.0),
+                record("Water", 10.0, 11.0, type="Cold", price=10.0),
+            ],
+            "options": {},
+        },
+        project_name="Site",
+    ).target.heat_exchanger_area_and_cost()
+
+    assert target.num_units == 5
+    assert target.capital_cost == pytest.approx(543_875, abs=1)
+
+
+def test_a_rounding_slice_at_the_pinch_does_not_make_the_curves_touch():
+    # Product 68 to 36 degF lies wholly below water 120 to 185 degF, so glycol
+    # cools one and steam heats the other: 132.848 + 355.504 m2 by hand. The
+    # problem table's 6 dp grid leaves a slice of 0.0003 kW with no driving
+    # force where the two meet, and the case was refused as crossing.
+    def fahrenheit(value, unit="degF"):
+        return {"value": value, "unit": unit}
+
+    def record(name, supply, target, heat_flow):
+        return {
+            "zone": "Site",
+            "name": name,
+            "t_supply": fahrenheit(supply),
+            "t_target": fahrenheit(target),
+            "dt_cont": fahrenheit(10.0, "delta_degF"),
+            "heat_flow": heat_flow,
+            "htc": 1.0,
+        }
+
+    target = PinchProblem(
+        {
+            "streams": [
+                record("Product", 68.0, 36.0, 5000.0),
+                record("Water", 120.0, 185.0, 9000.0),
+            ],
+            "utilities": [
+                {
+                    "name": "Steam",
+                    "type": "Hot",
+                    "t_supply": 150.0,
+                    "t_target": 149.0,
+                    "htc": 5.0,
+                },
+                {
+                    "name": "Glycol",
+                    "type": "Cold",
+                    "t_supply": -20.0,
+                    "t_target": -15.0,
+                    "htc": 1.0,
+                },
+            ],
+            "options": {},
+        },
+        project_name="Site",
+    ).target.heat_exchanger_area_and_cost()
+
+    assert target.area == pytest.approx(488.352, abs=1e-3)
+    assert target.num_units == 2
 
 
 def test_get_min_number_hx_returns_zero_without_pinch_intervals():
@@ -321,33 +410,14 @@ def test_get_min_number_hx_returns_zero_when_no_balanced_positions_exist():
 def test_area_targeting_private_interval_helpers_cover_empty_and_scalar_paths():
     streams = StreamCollection()
     streams.add(_make_stream("H1", 420.0, 290.0))
-    utilities = StreamCollection()
-    utilities.add(
-        _make_stream(
-            "HU1",
-            390.0,
-            310.0,
-            heat_flow=50.0,
-            is_process_stream=False,
-        )
-    )
 
     one_interval = (np.asarray([300.0]), np.asarray([400.0]))
     assert _count_crossing_ranges(*one_interval, streams) == 1
-    assert _count_utility_range_containers(*one_interval, utilities) == 1
     assert (
         _count_crossing_ranges(
             np.array([], dtype=float),
             np.array([], dtype=float),
             streams,
-        )
-        == 0
-    )
-    assert (
-        _count_utility_range_containers(
-            np.array([], dtype=float),
-            np.array([], dtype=float),
-            utilities,
         )
         == 0
     )

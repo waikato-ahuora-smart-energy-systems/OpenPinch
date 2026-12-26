@@ -28,6 +28,7 @@ from ....analysis.heat_pumps.performance_maps.targeting import (
     normalize_hpr_simulation_backend,
 )
 from ....analysis.parallelism import supported_workers
+from ....analysis.targeting.utilities import warn_on_default_utility_duty
 from ....contracts.hpr import (
     BraytonCycleOptions,
     CarnotCycleOptions,
@@ -683,6 +684,7 @@ class TargetAccessor:
                 direct_service_func=direct_service,
                 indirect_service_func=indirect_service,
             )
+        warn_on_default_utility_duty([result])
         # Options the method selects itself (HPR_TYPE, ORC_MODEL and
         # _free_level_counts) cannot be passed back to it, so a replay leaves
         # them to the method.
@@ -917,6 +919,8 @@ class TargetAccessor:
                     indirect_service_func=indirect_heat_integration_service,
                 )
                 result = self._problem._results
+        # Its aggregate target sums the zones below, so they need no word.
+        warn_on_default_utility_duty(selected.targets.values())
         self._problem._record_target_run(
             "all_heat_integration",
             options={**config_overrides, **runtime},
@@ -1989,7 +1993,6 @@ class TargetAccessor:
         include_subzones=False,
         period_id=None,
         options=None,
-        utility_price=None,
         annual_operating_hours=None,
         exchanger_fixed_cost=None,
         area_cost_coefficient=None,
@@ -2000,12 +2003,15 @@ class TargetAccessor:
         """Target the heat exchanger area and capital cost of direct integration.
 
         The keyword arguments override ``COSTING_*`` options for this call: the
-        utility price, annual operating hours, an exchanger's fixed and area cost
-        (coefficient and exponent), the discount rate and the service life.
+        annual operating hours, an exchanger's fixed and area cost (coefficient
+        and exponent), the discount rate and the service life.
+
+        On a site the target pools the streams of every zone as if they could
+        all exchange heat directly. For zones that do not, target each zone and
+        add their areas up instead.
         """
         configuration = {}
         for key, value in (
-            ("COSTING_UTILITY_PRICE", utility_price),
             ("COSTING_ANNUAL_OP_TIME", annual_operating_hours),
             ("COSTING_HX_UNIT_COST", exchanger_fixed_cost),
             ("COSTING_HX_AREA_COEFF", area_cost_coefficient),
