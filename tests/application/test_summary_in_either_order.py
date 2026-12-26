@@ -39,6 +39,19 @@ def test_an_orc_stays_when_the_area_target_finds_the_same_base():
     assert len(orc_first.summary_frame()) == 2
 
 
+def test_an_orc_stays_on_a_base_that_holds_a_process_components_electricity():
+    # The compressor's electricity is charged after the target is on its zone,
+    # so the new base read cheaper than the stored one and the ORC went, with
+    # no warning (join review J1).
+    problem = PinchProblem("process_mvr.json")
+    problem.components.add_process_mvr("Evaporator vapour")
+    _orc(problem)
+
+    problem.target.direct_heat_integration()
+
+    assert _rows(problem) == ["Heat Exchange", "Organic Rankine Cycle"]
+
+
 @pytest.mark.parametrize("key", ["COSTING_DISCOUNT_RATE", "POWER_ELE_PRICE"])
 def test_a_base_with_other_prices_drops_the_orc_and_says_so_once(key):
     # The duties are the same, the prices are not: the ORC's saving was
