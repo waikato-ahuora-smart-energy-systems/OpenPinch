@@ -549,9 +549,13 @@ class _SiteDesign:
         As the Total Site target takes them through their Direct
         Integration: a Unit Operation directly under the site is a process
         of its own, so its streams are not left out (finding 29 of the
-        2026-12-16 review).
+        2026-12-16 review). A zone without streams is no process.
         """
-        return list(self._problem.master_zone.subzones or {})
+        return [
+            name
+            for name, zone in (self._problem.master_zone.subzones or {}).items()
+            if len(zone.process_streams)
+        ]
 
     def _require_no_site_within(self) -> None:
         """Refuse a zone with zones of its own that is not a Process Zone (a

@@ -26,6 +26,9 @@ Heat pumps in networks and sites
   its own. The whole list went to every process, which refused the others'
   names. A short name that two processes share is refused by a site design;
   give the full key.
+- A process that is shut in one period (every duty 0 kW) can be designed,
+  alone and in a site, also when it has only heating or only cooling. A zone
+  without streams is left out of a site design.
 
 0.13.0 (2026-12-26)
 -------------------

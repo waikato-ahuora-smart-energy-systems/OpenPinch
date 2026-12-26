@@ -38,7 +38,8 @@ On a multiperiod site each process is designed over every period at once
 (design basis ``"all"``, whatever ``HENS_DESIGN_BASIS`` says), so each level
 carries its targeted duty in every period; the evolution holds those duties
 period by period, with one area per exchanger sized for the period that
-needs most, and no fit to the periods follows. Each seed's evolution starts
+needs most, and no fit to the periods follows. A process may be shut in a
+period (every duty 0 kW): it buys nothing in it. Each seed's evolution starts
 from a linear model that chooses its staged heaters and coolers; that model
 is given 60 s (or the time limit in ``HENS_SOLVER_OPTIONS_EVM``), and one
 stopped there starts the evolution from the best it found.

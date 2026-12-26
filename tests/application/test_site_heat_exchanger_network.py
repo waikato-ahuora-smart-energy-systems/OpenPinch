@@ -245,6 +245,64 @@ def test_a_site_design_honours_a_forbidden_match_of_one_of_its_processes():
 @pytest.mark.synthesis
 @pytest.mark.solver
 @pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt")
+def test_a_site_is_designed_when_one_of_its_processes_is_shut_in_one_period():
+    # Alpha needs 60 kW of HPS in both periods; Beta has 60 kW for cooling
+    # water by day and is shut at night.
+    problem = PinchProblem(
+        source={
+            "streams": [
+                _stream("Alpha", "H1", 200.0, 80.0, [240.0, 240.0]),
+                _stream("Alpha", "C1", 60.0, 180.0, [300.0, 300.0]),
+                _stream("Beta", "H2", 180.0, 60.0, [240.0, 0.0]),
+                _stream("Beta", "C2", 40.0, 160.0, [180.0, 0.0]),
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 250.0, 249.0, 40.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [
+                    {"name": zone, "type": "Process Zone"} for zone in ("Alpha", "Beta")
+                ],
+            },
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["day", "night"],
+                "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+            },
+        }
+    )
+
+    network = problem.design.total_site_heat_exchanger_network(
+        width=0, depth=1
+    ).selected_network
+
+    duties = {}
+    for exchanger in network.exchangers:
+        if exchanger.kind is HeatExchangerKind.RECOVERY:
+            continue
+        for period in ("day", "night"):
+            duties.setdefault((exchanger.kind, period), 0.0)
+            duties[exchanger.kind, period] += exchanger.state(period).duty
+    assert duties == pytest.approx(
+        {
+            (HeatExchangerKind.HOT_UTILITY, "day"): 60.0,
+            (HeatExchangerKind.HOT_UTILITY, "night"): 60.0,
+            (HeatExchangerKind.COLD_UTILITY, "day"): 60.0,
+            (HeatExchangerKind.COLD_UTILITY, "night"): 0.0,
+        },
+        rel=1e-3,
+        abs=1e-3,
+    )
+    assert network.utility_cost == pytest.approx(
+        8.3 * (60.0 * 40.0 + 0.5 * 60.0 * 5.0), rel=1e-3
+    )
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@pytest.mark.skipif(not _solvers_available(), reason="needs highspy and ipopt")
 def test_a_multiperiod_site_network_holds_each_processs_levels_in_every_period():
     """In the peak period C1 and H3 carry 20% more: Heating then needs 57 kW
     of LPS (C1 below LPS's reach, less H2) and 11 kW of HPS, and Cooling
@@ -338,6 +396,17 @@ def test_a_pooled_design_of_a_case_with_a_site_within_it_still_runs(monkeypatch)
     except ValueError as error:
         designed = f"refused: {error}"
     assert designed == "designed"
+
+
+def test_a_zone_without_streams_is_no_process_of_a_site():
+    source = _site(("Heating",)).to_problem_json()
+    source["zone_tree"]["children"].append({"name": "Annex", "type": "Process Zone"})
+
+    # Heating is then the only process, and Annex is not designed.
+    with pytest.raises(ValueError, match="needs more than one process zone"):
+        PinchProblem(source=source).design.total_site_heat_exchanger_network(
+            width=0, depth=0
+        )
 
 
 def test_a_pooled_design_of_a_site_warns_that_processes_may_match(monkeypatch):

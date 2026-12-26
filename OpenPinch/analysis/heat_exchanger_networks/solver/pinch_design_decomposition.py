@@ -10,6 +10,7 @@ on copied :class:`Zone` and :class:`Stream` objects.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from copy import deepcopy
 from typing import Literal
 
@@ -315,7 +316,45 @@ def _calculate_openpinch_targets(
                 ),
             )
         )
-    return tuple(targets)
+    return _with_a_pinch_where_shut(targets, zone.weights)
+
+
+def _nothing_runs(target) -> bool:
+    """Whether no stream carries heat in ``target``'s period."""
+    return (
+        max(
+            abs(target.hot_utility_target),
+            abs(target.cold_utility_target),
+            abs(target.heat_recovery_target),
+        )
+        <= tol
+    )
+
+
+def _with_a_pinch_where_shut(
+    targets: Sequence[PinchDesignTarget], weights: Sequence[float]
+) -> tuple[PinchDesignTarget, ...]:
+    """``targets``, a period in which nothing runs taking the pinch of the
+    heaviest period with one.
+
+    Such a period has no pinch and nothing to split at it, but the design
+    reads one in every period. A period in which streams run without a pinch
+    is left as it is, and refused.
+    """
+    pinched = [
+        (weight, target.shifted_pinch_temperature)
+        for target, weight in zip(targets, weights, strict=True)
+        if target.shifted_pinch_temperature is not None
+    ]
+    if not pinched:
+        return tuple(targets)
+    _, pinch = max(pinched, key=lambda item: item[0])
+    return tuple(
+        target.model_copy(update={"shifted_pinch_temperature": pinch})
+        if target.shifted_pinch_temperature is None and _nothing_runs(target)
+        else target
+        for target in targets
+    )
 
 
 def _heat_crossing(table: ProblemTable, shifted_temperature: float) -> float:
