@@ -405,7 +405,8 @@ def test_the_cheapest_utility_rejecting_to_ambient_sets_the_cooling_price():
     # set the price, so the air cooler cost 5. The cheapest of the cold
     # utilities near ambient now sets it; steam raised at 0 $/MWh is not one
     # of them, so cooling is not free (review finding 48, answer 7, decided
-    # 2026-12-03).
+    # 2026-12-03). Heat the air does not take costs the cooling water's own
+    # price: it was charged at 1 as if it left through the air (P5.2 of 0.13.1).
     problem = PinchProblem(
         {
             "streams": [_stream("H1", 200.0, 30.0, 100.0)],
@@ -421,8 +422,9 @@ def test_the_cheapest_utility_rejecting_to_ambient_sets_the_cooling_price():
 
     cold = _prices(problem._require_prepared_root_zone().cold_utilities)
 
-    for name in ("LPS", "CW", "Air"):
-        assert cold[name] == pytest.approx(1.0), name
+    assert [cold[name] for name in ("LPS", "Air", "CW")] == pytest.approx(
+        [1.0, 1.0, 5.0]
+    )
 
 
 def test_a_capped_cheapest_rejector_leaves_the_margin_to_an_uncapped_one():

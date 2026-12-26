@@ -244,7 +244,8 @@ def _price_rejection_at_ambient(
                 priced[id(u)].append(own[id(u)])
                 factors[id(u)].append(float(u.emission_factor))
             continue
-        own_priced = {id(rejector), id(marginal)}
+        # Every cooler costs what it is given at.
+        own_priced = {id(marginal), *map(id, coolers)}
         # A default CU that cools no lower than a capped rejector is there
         # only for the heat beyond the cap, at its own price, also where the
         # case is not taken to need that much.

@@ -345,7 +345,7 @@ none either, the default ``CU``. A warning says so when that
 assumed utility sets the price for another cold utility; a lone cold utility
 below ambient keeps its own price, so the assumption changes no cost and is
 not warned (set ``ENV_TEMPERATURE`` if it is refrigeration). Air at 1 $/MWh beside
-cooling water at 5 sets the price at 1. When that utility has a
+cooling water at 5 sets the price at 1; heat the water takes costs 5. When that utility has a
 ``maximum_heat_flow`` below the cooling the processes need in a period
 (each at its own heat recovery), heat beyond it leaves through the default
 ``CU`` (or, with none, the cheapest uncapped utility that rejects to
