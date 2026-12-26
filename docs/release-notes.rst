@@ -11,6 +11,13 @@ Unreleased
   raised from feedwater took more than the process gave. Plain utilities are
   unchanged. A target also warns when a side's utility duties add up to more
   than its target.
+- A heat integration target warns when a default utility carries duty beside a
+  given one of its side, with the duty, the price and the reason: the given
+  utility is at its limit, or its temperatures do not fit. A utility whose
+  segments all have prices is no longer said to have none, nor are the levels
+  a utility placement tries. A placement's period results report what the
+  placed levels leave to the default utilities (``fallback_hot_duty`` and
+  ``fallback_cold_duty``).
 
 0.13.0 (2026-12-26)
 -------------------

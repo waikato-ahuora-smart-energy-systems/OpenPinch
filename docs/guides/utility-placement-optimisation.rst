@@ -261,8 +261,12 @@ For multiple selected periods, the objective is the raw weighted sum
 be feasible in every selected period. Generated fallback utilities named
 ``HU`` and ``CU`` are not placement options. They are residual-only balancing
 utilities positioned 50 K beyond the process-temperature extremes; positive
-fallback duty remains feasible. Its separate
-dimensionless penalty in period ``p`` is
+fallback duty remains feasible. Each of ``result.best.period_results`` reports
+four duties a side: ``residual_hot_duty``, the hot utility the process needs;
+``allocated_hot_duty``, what all levels carry with ``HU`` among them;
+``fallback_hot_duty``, what the placed levels leave to ``HU``; and
+``hot_coverage_residual``, the difference between the first two (the cold side
+likewise). The fallback's separate dimensionless penalty in period ``p`` is
 
 .. math::
 

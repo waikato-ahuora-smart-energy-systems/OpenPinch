@@ -980,7 +980,13 @@ class _ExactTargetReplayAdapter:
         utilities: list[dict[str, object]],
     ):
         master = self._prepared_problem._master_zone
-        utility_schemas = [UtilitySchema.model_validate(item) for item in utilities]
+        # Placement orders its levels by temperature, so they take the price
+        # that preparation would fill in, without its word that the user gave
+        # none.
+        price = {"value": master.config.costing.utility_price, "unit": "$/MWh"}
+        utility_schemas = [
+            UtilitySchema.model_validate({"price": price, **item}) for item in utilities
+        ]
         hu_t_min, cu_t_max = self._utility_temperature_extremes
         prepared = _get_hot_and_cold_utilities(
             utilities=utility_schemas,

@@ -1223,6 +1223,109 @@ def test_utility_duties_above_their_target_warn():
     assert ["457.5 above" in str(each.message) for each in caught] == [True]
 
 
+def _default_duty_warnings(run):
+    """The messages about duty on a default utility that ``run`` gives."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        run()
+    return [str(w.message) for w in caught if "default" in str(w.message)]
+
+
+def test_a_target_says_when_a_default_utility_carries_the_duty():
+    # Package review of 2026-12-25 (M7-new-1): oil from 260 to 100 degC can
+    # serve nothing of a reboiler at 180 to 185 degC, so the default HU
+    # carried 1,000 kW at 100 $/MWh (102.00 $/h) and nothing said so.
+    data = {
+        "streams": [
+            {
+                "zone": "P",
+                "name": name,
+                "t_supply": supply,
+                "t_target": target,
+                "heat_flow": 1000.0,
+                "dt_cont": 5.0,
+            }
+            for name, supply, target in (("Reb", 180.0, 185.0), ("Cond", 60.0, 55.0))
+        ],
+        "utilities": [
+            {
+                "name": name,
+                "type": kind,
+                "t_supply": supply,
+                "t_target": target,
+                "price": price,
+                "dt_cont": 5.0,
+            }
+            for name, kind, supply, target, price in (
+                ("Oil", "Hot", 260.0, 100.0, 25.0),
+                ("CW", "Cold", 20.0, 25.0, 2.0),
+            )
+        ],
+    }
+    problem = PinchProblem(data, project_name="Site")
+
+    said = _default_duty_warnings(problem.target.direct_heat_integration)
+
+    assert len(said) == 1
+    for part in ("HU", "1000 kW", "100 $/MWh", "Oil"):
+        assert part in said[0]
+
+
+def test_every_target_of_a_site_run_says_when_a_default_carries_duty():
+    # E-REV-22: steam limited to 300 kW on a demand of 1,000 leaves 700 kW
+    # to the default HU, with 79.00 $/h and no word of it.
+    data = {
+        "streams": [
+            {
+                "zone": "P",
+                "name": "C",
+                "t_supply": 100.0,
+                "t_target": 110.0,
+                "heat_flow": 1000.0,
+                "dt_cont": 5.0,
+            }
+        ],
+        "utilities": [
+            {
+                "name": "LPS",
+                "type": "Hot",
+                "t_supply": 150.0,
+                "t_target": 149.0,
+                "price": 30.0,
+                "dt_cont": 5.0,
+                "maximum_heat_flow": 300.0,
+            }
+        ],
+    }
+    problem = PinchProblem(data, project_name="Site")
+
+    said = _default_duty_warnings(problem.target.all_heat_integration)
+
+    # Once for each target of the site: its Direct Integration, its zones
+    # added up (so a zone below needs no message of its own), its Total Site.
+    assert len(said) == 3 and len(set(said)) == 3
+    for each in said:
+        assert "HU carries 700 kW" in each
+        assert "LPS is at its maximum_heat_flow, 300 kW" in each
+
+
+def test_a_utility_priced_by_segment_is_not_called_unpriced():
+    # U-COST-20: oil at 60 and 20 $/MWh on its two segments was said to have
+    # no price, though its segments' prices are the ones charged.
+    oil = _pieces_given((260.0, 200.0, 50.0), (200.0, 150.0, 50.0))
+    oil[0]["price"], oil[1]["price"] = 60.0, 20.0
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _duties, target = _on_a_segmented_utility(
+            {"name": "C", "t_supply": 60.0, "t_target": 100.0, "heat_flow": 1000.0},
+            [{"name": "Oil", "type": "Hot", "segments": oil}],
+        )
+
+    assert float(target.utility_cost) == pytest.approx(40.0)
+    assert not [w for w in caught if "Oil has no price" in str(w.message)]
+
+
 def test_a_case_can_target_its_utilities_by_temperature():
     # The user's answer of 2026-12-21 (R4.6): a case utility placement
     # writes keeps the temperature cascade its levels were placed by, so

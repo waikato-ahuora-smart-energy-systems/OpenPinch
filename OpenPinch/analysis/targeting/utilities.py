@@ -14,7 +14,7 @@ from ...domain.emission_accounting import (
     ACCOUNTED_EMISSION_FACTOR as ACCOUNTED_EMISSION_FACTOR,
 )
 from ...domain.emission_accounting import accounted_emission_factor
-from ...domain.enums import ProblemTableLabel
+from ...domain.enums import ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_collection import StreamCollection
 from ...domain.value import Value
@@ -190,6 +190,54 @@ def mark_default_utility(stream) -> None:
 def is_default_utility(stream) -> bool:
     """Return whether ``stream`` is a default HU/CU (a backup utility)."""
     return bool(getattr(stream, _DEFAULT_UTILITY_FLAG, False))
+
+
+_INTEGRATION_TARGETS = frozenset(
+    {TargetType.DI.value, TargetType.SA.value, TargetType.II.value}
+)
+
+
+def warn_on_default_utility_duty(targets) -> None:
+    """Warn once for each heat integration target of ``targets`` and side
+    whose default utility carries duty beside a given utility of that side:
+    it is a backup at ``COSTING_UTILITY_PRICE`` the user did not ask for. For
+    finished targets, not for the trials of a search."""
+    for target in targets:
+        if getattr(target, "type", None) not in _INTEGRATION_TARGETS:
+            continue
+        idx = target.period_idx or 0
+        several = len(target.config.problem.period_ids) > 1
+        where = f"{target.scope}, {target.type}" + (
+            f", period {target.period_id}" if several else ""
+        )
+        for side in ("hot", "cold"):
+            utilities = list(getattr(target, f"{side}_utilities"))
+            given = [u for u in utilities if not is_default_utility(u)]
+            carrying = [
+                u
+                for u in utilities
+                if is_default_utility(u) and _duty(u, idx) > _UNMET_DEMAND_ABS_TOL
+            ]
+            if not given or not carrying:
+                continue
+            reasons = "; ".join(_why_not_more(u, idx) for u in given)
+            for utility in carrying:
+                warnings.warn(
+                    f"{where}: the default {side} utility {utility.name} carries "
+                    f"{_duty(utility, idx):.6g} kW at {_price_at(utility, idx):g} "
+                    f"$/MWh that no given {side} utility serves ({reasons}).",
+                    UserWarning,
+                    stacklevel=3,
+                )
+
+
+def _why_not_more(utility, idx: int) -> str:
+    """Why a given utility serves no more than it does."""
+    if utility.maximum_heat_flow is not None:
+        cap = float(StreamCollection._value_at_idx(utility._maximum_heat_flow, idx))
+        if np.isfinite(cap) and _duty(utility, idx) >= cap - _UNMET_DEMAND_ABS_TOL:
+            return f"{utility.name} is at its maximum_heat_flow, {cap:.6g} kW"
+    return f"{utility.name}'s temperatures do not fit the rest of the demand"
 
 
 def _process_duty_scale(pt: ProblemTable) -> float:

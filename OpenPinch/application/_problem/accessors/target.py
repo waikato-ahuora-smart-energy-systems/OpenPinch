@@ -28,6 +28,7 @@ from ....analysis.heat_pumps.performance_maps.targeting import (
     normalize_hpr_simulation_backend,
 )
 from ....analysis.parallelism import supported_workers
+from ....analysis.targeting.utilities import warn_on_default_utility_duty
 from ....contracts.hpr import (
     BraytonCycleOptions,
     CarnotCycleOptions,
@@ -683,6 +684,7 @@ class TargetAccessor:
                 direct_service_func=direct_service,
                 indirect_service_func=indirect_service,
             )
+        warn_on_default_utility_duty([result])
         # Options the method selects itself (HPR_TYPE, ORC_MODEL and
         # _free_level_counts) cannot be passed back to it, so a replay leaves
         # them to the method.
@@ -917,6 +919,8 @@ class TargetAccessor:
                     indirect_service_func=indirect_heat_integration_service,
                 )
                 result = self._problem._results
+        # Its aggregate target sums the zones below, so they need no word.
+        warn_on_default_utility_duty(selected.targets.values())
         self._problem._record_target_run(
             "all_heat_integration",
             options={**config_overrides, **runtime},

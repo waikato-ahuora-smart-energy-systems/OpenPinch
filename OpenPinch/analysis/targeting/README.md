@@ -53,6 +53,7 @@ The deterministic core of pinch analysis: the problem table cascade, grand compo
 - `get_utility_targets` mutates its problem tables and, when `is_direct_integration` is true, writes duties into the utility streams passed in. [utilities.py:get_utility_targets] [utilities.py:_apply_utility_duties]
 - `_warn_on_unmet_utility_demand` emits `UserWarning`. [utilities.py:_warn_on_unmet_utility_demand]
 - `record_selected_period` writes `zone._selected_period_id` and `zone._selected_period_idx`. [context.py:record_selected_period]
+- `warn_on_default_utility_duty(targets)` emits one `UserWarning` for each Direct, Subzone Aggregate or Total Site target and side whose default utility carries duty beside a given utility of that side. The target accessor calls it on finished targets; targeting itself never does, since a search targets thousands of times. [utilities.py:warn_on_default_utility_duty]
 - `mark_default_utility` sets an attribute on a stream. [utilities.py:mark_default_utility]
 - The dt_min solver works on deep copies of the streams, so the caller's streams are unchanged. [heat_recovery_dt_min.py:solve_heat_recovery_dt_min]
 

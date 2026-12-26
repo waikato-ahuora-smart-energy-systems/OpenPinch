@@ -589,14 +589,23 @@ def _complete_utility_data(
             utility.price = filled_input_value(
                 config.costing.utility_price, field_name="price"
             )
-            # Once per utility as a problem is prepared (review answer 6).
-            warnings.warn(
-                f"Utility {utility.name} has no price, so it is priced at "
-                f"COSTING_UTILITY_PRICE ({config.costing.utility_price:g} $/MWh); "
-                "give it a price to cost it otherwise.",
-                UserWarning,
-                stacklevel=2,
-            )
+            # Once per utility as a problem is prepared (review answer 6). One
+            # whose every segment has a price is charged at those.
+            if not utility.segments or any(
+                _value_is_missing(
+                    standardise_input_value(
+                        segment.price, field_name="price", config=config
+                    )
+                )
+                for segment in utility.segments
+            ):
+                warnings.warn(
+                    f"Utility {utility.name} has no price, so it is priced at "
+                    f"COSTING_UTILITY_PRICE ({config.costing.utility_price:g} "
+                    "$/MWh); give it a price to cost it otherwise.",
+                    UserWarning,
+                    stacklevel=2,
+                )
 
         htc_value = standardise_input_value(
             utility.htc,
