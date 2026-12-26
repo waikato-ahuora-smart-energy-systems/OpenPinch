@@ -31,7 +31,7 @@ Heat exchanger network (HEN) synthesis, fixed-structure duty optimisation and co
   - [targeting](./targeting/README.md): method orchestration and topology helpers.
 
 ## Invariants
-- Runtime options reaching this package must be a dict or `None` and must not contain `HENS_` keys; persistent controls are loaded with the problem. The `problem.design` accessors move `HENS_` keys from a call's `options` into that call's configuration before this check, so users may pass them there [context.py:normalise_runtime_options].
+- Runtime options reaching this package must be a dict or `None` and hold settings of the run only (`../targeting/context.py:RUNTIME_OPTION_KEYS`); any other name raises `ValueError`. The `problem.design` accessors first move configuration keys from a call's `options` into that call's configuration, so users may pass them there [context.py:normalise_runtime_options].
 - Open-HENS and PDM reject `initial_networks`, and the heuristic pinch design method is not a method of its own (PDM runs it); `method=None` and `OpenHENS` run the full workflow at the configured search width and depth [service.py:heat_exchanger_network_synthesis_service].
 - An accepted design is ranked, selected and verified; verification failures raise `RuntimeError` [context.py:finalise_design_result].
 - The OpenHENS service runs inside `running(record)` (a new record when none is given), so the record is `complete` with the selected entry marked when the result is returned, `failed` when the run raises, and the result ranks exactly its entries [service.py:heat_exchanger_network_open_hens_method_service] [results/record.py:running].

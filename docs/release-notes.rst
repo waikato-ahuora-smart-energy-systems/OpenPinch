@@ -34,6 +34,13 @@ Unreleased
   first step was that very match, at a net $1,844,089/y; it is now H2 to C2,
   at $1,362,602/y. A unit already installed on a listed pair stays, and one
   warning names it, in ``design.optimise_duties`` too.
+- A name in ``options=`` that the package does not know is refused by every
+  target and design call, with the nearest name there is. ``design.retrofit``
+  and ``design.retrofit_heat_pumps`` dropped it, as did the other design calls
+  once the problem had targets: ``COSTING_HX_AREA_COEF``, one F short, gave a
+  design at the default area cost. An unknown keyword of
+  ``design.pinch_design``, ``design.thermal_derivative`` or
+  ``design.network_evolution`` is refused in that method's name.
 
 0.13.0 (2026-12-26)
 -------------------

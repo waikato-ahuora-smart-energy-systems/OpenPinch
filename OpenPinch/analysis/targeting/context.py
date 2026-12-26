@@ -51,12 +51,10 @@ def target_matches_requested_period(
     return "period_idx" not in args and "period_id" not in args
 
 
-def apply_zone_config_overrides(zone: Zone, args: dict | None) -> None:
-    """Reject broad runtime config overrides at service boundaries."""
-    if not isinstance(args, dict):
-        return
-
-    allowed_runtime_keys = {
+# The settings of a run, as against those of the case (the configuration
+# fields): the only other names a call's ``options`` may hold.
+RUNTIME_OPTION_KEYS = frozenset(
+    {
         "period_idx",
         "period_id",
         "base_target_type",
@@ -67,21 +65,23 @@ def apply_zone_config_overrides(zone: Zone, args: dict | None) -> None:
         "maximum_evaluations",
         "simulation_backend",
     }
-    invalid_keys = sorted(
-        str(key) for key in args if str(key) not in allowed_runtime_keys
-    )
+)
+
+
+def apply_zone_config_overrides(zone: Zone, args: dict | None) -> None:
+    """Reject broad runtime config overrides at service boundaries."""
+    if not isinstance(args, dict):
+        return
+
+    invalid_keys = sorted(str(key) for key in args if key not in RUNTIME_OPTION_KEYS)
     if invalid_keys:
         raise ValueError(
             "Runtime options may only contain execution context keys: "
-            + ", ".join(sorted(allowed_runtime_keys))
+            + ", ".join(sorted(RUNTIME_OPTION_KEYS))
             + ". Invalid key(s): "
             + ", ".join(invalid_keys)
             + "."
         )
-
-    for key, value in args.items():
-        if str(key) in allowed_runtime_keys:
-            continue
 
 
 def format_selected_period_suffix(args: dict | None) -> str:
