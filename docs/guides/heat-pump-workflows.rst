@@ -412,8 +412,8 @@ knowing when a result looks odd:
   and the operation of a machine shared by periods, from a Carnot-model
   placement. Turn it off only to test whether a result depends on its start.
 - ``HPR_RHO_PENALTY`` (10) weighs a broken constraint against the duty in the
-  search. Raise it if a returned design misses its duty slightly; a high
-  value makes the search harder.
+  search. The default already holds the duty to within about 0.01 kW, so
+  there is seldom a reason to raise it; a high value makes the search harder.
 
 TESPy Targeting and a Target-Owned Map
 --------------------------------------

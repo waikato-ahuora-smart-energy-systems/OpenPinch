@@ -21,7 +21,7 @@ Objectives:
 ``"cost"``
     Minimise total annual cost: exchanger capital on the common areas
     (``COSTING_HX_*`` settings) plus utility cost. Only feasibility is
-    imposed: a small positive approach (1 K by default) at both ends of every
+    imposed: a small positive approach (0.1 K by default) at both ends of every
     exchanger.
 
 A listed exchanger that ends at zero duty in every period is removed, together
@@ -166,7 +166,7 @@ def build_duty_optimisation_request(
     With ``problem_approach`` and no ``min_approach_temperature``, the
     ``"cost"`` and ``"rating"`` objectives keep each exchanger at its
     streams' temperature contributions (the case's minimum approach) instead
-    of 1 K.
+    of 0.1 K.
     """
 
     if not isinstance(network, HeatExchangerNetwork):

@@ -43,6 +43,14 @@ Unreleased
   the session had solved anything. They now start from a fork server, so a
   script that designs in parallel needs an ``if __name__ == "__main__":``
   guard there too; without one it is solved serially, with a message.
+- New: ``problem.single_period_case("peak")`` gives one period of a
+  multiperiod problem as a case of its own. The errors that refuse a
+  ``period_id`` named it before it could be called.
+- A designed network's ``method`` is the ranking's name for it,
+  ``"network_evolution_method"`` rather than ``"ESM"``. Saved networks with
+  the short names still load and are read as before.
+- The guides say when ``HENS_PDM_STAGE_PAIR_LIMIT`` is read and that the
+  default ``HPR_RHO_PENALTY`` already holds the duty.
 
 0.13.0 (2026-12-26)
 -------------------

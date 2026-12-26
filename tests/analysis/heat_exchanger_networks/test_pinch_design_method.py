@@ -1994,6 +1994,16 @@ def test_lmtd_replacement_uses_endpoint_lmtd_for_active_units(model_cls) -> None
     assert model.TAC == pytest.approx(expected_tac)
 
 
+def test_an_evolved_network_names_its_method_as_the_ranking_does() -> None:
+    # A default design's selected network said "ESM", the model's own code,
+    # where the ranking says network_evolution_method.
+    network = extract_heat_exchanger_network(
+        _SolvedCase(), _solver_arrays(), run_id="named", method="ESM"
+    )
+
+    assert network.method == "network_evolution_method"
+
+
 def test_extraction_converts_solver_arrays_to_identity_labelled_network() -> None:
     solved = _SolvedCase()
     arrays = _solver_arrays()
@@ -2936,7 +2946,7 @@ def test_extraction_handles_absent_solver_arrays_as_empty_network() -> None:
     )
 
     assert network.exchangers == ()
-    assert network.method == "PDM"
+    assert network.method == "pinch_design_method"
     assert network.total_annual_cost is None
     assert network.utility_cost is None
     assert network.capital_cost is None

@@ -31,7 +31,7 @@ Converts a solved equation model (and the solver arrays it was built from) into 
 - Over several periods a recovery match's approach temperatures are its streams' terminal differences (source inlet minus sink outlet, source outlet minus sink inlet), since the model's approach variables bind only in the period that sizes the area; a single-period network, an idle match or one without all four temperatures keeps the model's `theta` values [period_state.py:_at_terminal_approaches].
 - Without explicit branch outlet temperatures, the isothermal-mixing convention applies: outlets equal the stage outlet (the mid temperature where the model has one, else the boundary), falling back to inlet and duty over `cp` when no boundary exists [period_state.py:_hot_recovery_outlet, _cold_recovery_outlet].
 - Capital cost is the explicit model value; otherwise `TAC` minus utility cost when `TAC` is at least the utility cost and the component sum is absent or disagrees; otherwise the component sum [metadata.py:_capital_cost].
-- Model codes `PDM`, `TDM`, `ESM` map to `HeatExchangerNetworkDesignMethod` values [metadata.py:_result_method].
+- Model codes `PDM`, `TDM`, `ESM` map to `HeatExchangerNetworkDesignMethod` values, on the network as on the result, so a network names its method as the ranking does; networks saved before 0.13.1 say `TDM` or `ESM` and still read [metadata.py:_result_method].
 - Segment slicing of a segmented parent with positive duty needs stage boundary temperatures unless the model supplies segment area contributions, and raises otherwise [segment_area.py:_recovery_segment_contributions].
 
 ## Side Effects

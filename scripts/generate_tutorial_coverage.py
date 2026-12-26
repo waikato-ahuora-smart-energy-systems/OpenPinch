@@ -381,7 +381,7 @@ def _problem_tutorial(name: str) -> int:
         return 20
     if name == "utility_placement_result":
         return 19
-    if name in {"period_ids", "period_results", "with_periods"}:
+    if name in {"period_ids", "period_results", "single_period_case", "with_periods"}:
         return 6
     if name in {"components", "process_components"}:
         return 11

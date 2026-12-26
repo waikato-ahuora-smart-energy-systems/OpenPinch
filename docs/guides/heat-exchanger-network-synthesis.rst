@@ -489,7 +489,10 @@ still too slow, or that finds no network:
   ``[0.3, 0.5]`` doubles its work.
 - ``HENS_PDM_STAGE_PAIR_LIMIT`` adds up to that many MILP pinch designs with
   other stage counts above and below the pinch (none unless set, 12 at most).
-  Try it when pinch design finds no network.
+  It is read only when the MILP runs at every multiplier: at depth 2 and
+  above, or with ``HENS_PDM_MILP``. Try it there when pinch design finds too
+  few networks. The MILP that steps in when the heuristic finds none does not
+  read it.
 - ``HENS_STAGE_PACKING`` (``"auto"``, which means none) keeps active stages
   together in the integer models of ``"pdm"``, ``"tdm"`` or ``"all"``. It
   removes equal solutions from the search.

@@ -678,6 +678,20 @@ class PinchProblem:
 
         return with_periods(self, scales, weights=weights, project_name=project_name)
 
+    def single_period_case(
+        self, period_id: str, *, project_name: str | None = None
+    ) -> "PinchProblem":
+        """A fresh, unsolved problem holding one period's data alone.
+
+        Every per-period quantity takes that period's value, and the period
+        keeps its id with a weight of one. Use it to run on one period what
+        a multiperiod problem runs over all of them, ``design.pinch_design``
+        for example.
+        """
+        from .workflows.case_derivation import single_period_case
+
+        return single_period_case(self, period_id, project_name=project_name)
+
     def residual_utility(
         self, *, base_target: BaseTargetModel, project_name: str | None = None
     ) -> "PinchProblem":
