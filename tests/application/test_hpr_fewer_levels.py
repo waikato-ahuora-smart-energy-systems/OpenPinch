@@ -14,7 +14,12 @@ import pytest
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_pumps import service
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import raise_hpr_targeting_error
-from OpenPinch.contracts.hpr import HPRTargetingError
+from OpenPinch.contracts.hpr import (
+    HPRFailureCategory,
+    HPRFailureSummary,
+    HPRSearchBudget,
+    HPRTargetingError,
+)
 from OpenPinch.resources import read_sample_case
 
 
@@ -260,6 +265,44 @@ def test_any_search_stopped_by_its_budget_is_reported(monkeypatch):
 
     # More evaluations at three condensers may find a cheaper machine than
     # the one kept, of one condenser.
+    assert target.hpr_details.search_budget_exhausted
+
+
+def test_a_search_stopped_by_its_budget_without_a_machine_is_reported(monkeypatch):
+    # The error of a search that finds none tells that it stopped at its
+    # budget. The target, of a machine at other counts, reports False.
+    placement_handler = service._placement_handler
+
+    def stops_without_one_with_two_evaporators(hpr_type):
+        place = placement_handler(hpr_type)
+
+        def search(args):
+            if args.n_evap == 2:
+                raise HPRTargetingError(
+                    "found no heat pump design",
+                    diagnostics=HPRFailureSummary(
+                        simulation_backend="coolprop",
+                        cycle=args.hpr_type,
+                        evaluated_count=8,
+                        category_counts={HPRFailureCategory.BUDGET_EXHAUSTION: 1},
+                        budget=HPRSearchBudget(),
+                        warm_start_evaluated=False,
+                        warm_start_viable=False,
+                    ),
+                )
+            return place(args).with_updates(search_budget_exhausted=False)
+
+        return search
+
+    monkeypatch.setattr(
+        service, "_placement_handler", stops_without_one_with_two_evaporators
+    )
+
+    target = _problem().target.carnot_heat_pump(
+        maximum_restarts=0, maximum_evaluations=8
+    )
+
+    # More evaluations at two evaporators may find a cheaper machine.
     assert target.hpr_details.search_budget_exhausted
 
 

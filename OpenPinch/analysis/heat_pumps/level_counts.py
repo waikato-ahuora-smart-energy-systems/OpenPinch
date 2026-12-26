@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ...contracts.hpr import HPRTargetingError
 from ...domain.enums import HeatPumpAndRefrigerationCycle
-from .optimisation_adapter import objective_penalty
+from .optimisation_adapter import objective_penalty, search_exhausted
 
 _CASCADES = {
     HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
@@ -41,6 +41,9 @@ def cheapest_of_level_counts(search, args, free=(), *, only_if_none=False):
         results,
         key=lambda result: float(result.obj) + objective_penalty(result, args),
     )
-    # A search cut short at another count may have missed a cheaper machine.
-    exhausted = any(result.search_budget_exhausted for result in results)
+    # A search cut short at another count, with a machine or without, may have
+    # missed a cheaper one.
+    exhausted = any(result.search_budget_exhausted for result in results) or any(
+        map(search_exhausted, errors)
+    )
     return cheapest.model_copy(update={"search_budget_exhausted": exhausted})
