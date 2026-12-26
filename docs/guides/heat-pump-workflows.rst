@@ -535,8 +535,9 @@ design:
    weighted = periods.summary_frame(include_weighted_average=True)
 
 For one installed design optimized across every period, enable the shared-design
-mode on a scalar target call. ``period_id`` identifies the reporting period; it
-does not reduce the optimization to that period:
+mode on a scalar target call. ``period_id`` identifies the reporting period (the
+first by default, without a warning); it does not reduce the optimization to
+that period:
 
 .. code-block:: python
 

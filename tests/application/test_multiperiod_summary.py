@@ -1057,7 +1057,7 @@ def test_a_single_period_run_keeps_the_all_period_analysis_for_reports():
     problem = PinchProblem(source="crude_preheat_train_multiperiod.json")
     problem.target.all_periods.direct_heat_integration()
 
-    problem.target.direct_heat_integration()
+    problem.target.direct_heat_integration(period_id="turndown")
     report = problem.report(include_periods=True)
 
     assert {row.period_id for row in report.targets} == set(problem.period_ids)

@@ -36,6 +36,14 @@ Unreleased
   ``report().graph_catalog`` lists every graph that ``problem.plot`` can draw;
   after an ``all_periods`` run it was empty.
 
+- A target of a case with several periods that names no ``period_id`` still
+  answers for the first period, and now warns once: which period, and its share
+  of the year. ``crude_preheat_train_multiperiod.json`` gave 184.4 kW, its
+  turndown for 20 % of the year, where the year's mean is 754.3 kW. A design, an
+  ``all_periods`` run and a machine shared by the periods do not warn.
+- ``with_heat_pump_streams`` takes a shared utility heat pump whose target names
+  a later period. It was compared with the site in the first period and refused.
+
 - ``load_duty`` and ``period_loads`` typed in a heat pump or refrigeration call,
   or in a design's ``heat_pump=``, are in the case's ``INPUT_UNIT_HEAT_FLOW``,
   as ``heat_recovery`` is, and may carry a unit. They were read as kW, so

@@ -23,7 +23,7 @@ def test_a_one_period_target_on_a_site_with_several_periods_is_refused():
         {"PROBLEM_PERIOD_IDS": ["base", "peak"], "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5]}
     )
     problem = PinchProblem(source=source, project_name="periods")
-    target = utility_heat_pump_target(problem)
+    target = utility_heat_pump_target(problem, period_id="base")
 
     with pytest.raises(ValueError, match="2 periods.*shared design"):
         problem.with_heat_pump_streams(target)

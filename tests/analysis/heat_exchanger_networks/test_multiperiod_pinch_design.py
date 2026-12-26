@@ -53,7 +53,7 @@ def test_crude_multiperiod_pinch_design_solves(dt_cont_multiplier):
     )
 
     problem = PinchProblem(CRUDE_MULTIPERIOD)
-    problem.target.all_heat_integration()
+    problem.target.all_heat_integration(period_id="turndown")
     settings = replace(
         workflow_settings_from_problem(problem),
         dt_cont_multipliers=(dt_cont_multiplier,),

@@ -11,7 +11,11 @@ from typing import Any
 from ....domain.zone import Zone
 from ..arguments import split_runtime_and_configuration_options
 from .catalog import require_available
-from .execution import resolve_runtime_period_options, walk_zone_tree
+from .execution import (
+    resolve_runtime_period_options,
+    walk_zone_tree,
+    warn_of_unnamed_period,
+)
 from .provenance import (
     BUILDS_ON_BASE_TARGET,
     resolve_target_selection,
@@ -59,13 +63,22 @@ class AnalysisExecutionContext:
         isolated = snapshot_problem(problem, state)
         root = isolated._build_execution_master_zone()
         zone = isolated._resolve_target_zone(arguments.get("zone"), master_zone=root)
+        settings = {**zone.config._values, **configuration}
+        # The families that a call sets when it targets a machine, which its
+        # case may size on every period.
+        if not any(
+            family in configuration
+            and settings.get(f"{prefix}_MULTIPERIOD_OPTIMIZATION_ENABLED")
+            for family, prefix in (("HPR_TYPE", "HPR"), ("ORC_MODEL", "ORC"))
+        ):
+            warn_of_unnamed_period(runtime, zone=zone)
         runtime, sid = resolve_runtime_period_options(runtime, zone=zone)
         return cls(
             isolated,
             zone.address,
             sid,
             runtime["period_idx"],
-            MappingProxyType({**zone.config._values, **configuration}),
+            MappingProxyType(settings),
             root,
             MappingProxyType(isolated._process_components),
             MappingProxyType(dict(zone.targets)),

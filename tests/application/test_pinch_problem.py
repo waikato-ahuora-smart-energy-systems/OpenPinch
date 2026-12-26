@@ -644,10 +644,11 @@ def test_target_accessor_supports_named_workflow(monkeypatch):
         plant.subzones[name] = Zone(name, parent_zone=plant)
     for current in obj._walk_zone_tree(obj._master_zone):
         current.set_period_context({"base": 0, "peak": 1}, [1.0, 1.0], 2)
-    out = obj.target.direct_heat_integration(
-        zone="Plant/DI",
-        options={"dt_min": 15},
-    )
+    with pytest.warns(UserWarning, match="period 'base', 1 of 2"):
+        out = obj.target.direct_heat_integration(
+            zone="Plant/DI",
+            options={"dt_min": 15},
+        )
 
     assert out == {"target": "di"}
     assert called["target_id"] == "Direct Integration"
@@ -833,6 +834,7 @@ def test_target_accessor_include_subzones_uses_run_targeting(monkeypatch):
     out = obj.target.direct_heat_integration(
         zone="Plant/DI",
         include_subzones=True,
+        period_id="base",
     )
 
     assert out == {"target": "di"}

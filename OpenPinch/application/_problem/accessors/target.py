@@ -82,6 +82,7 @@ from ..arguments import (
     temporary_zone_configuration,
 )
 from ..targeting.catalog import install_catalog_forwarders, require_available
+from ..targeting.execution import one_period_warning
 from ..targeting.provenance import (
     canonical_json,
     resolve_hpr_residual_case,
@@ -168,7 +169,8 @@ def _one_call():
     for them all is warned of once. Threads share its counter."""
     token = _CALL_TARGETS.set(_CALL_TARGETS.get() or count())
     try:
-        yield
+        with one_period_warning():
+            yield
     finally:
         _CALL_TARGETS.reset(token)
 
@@ -715,9 +717,10 @@ class TargetAccessor:
         and, with ``include_subzones``, of each zone below it: the minimum hot and
         cold utility, heat recovery, pinch and problem tables of its streams
         exchanging heat directly. ``period_id`` picks one period of a multiperiod
-        problem (default: its first); ``options`` override configuration for this
-        call. With ``base_target`` (a heat pump target), it targets the residual
-        case that target leaves.
+        problem; without it the target is the first period's, and a warning says
+        so. ``all_periods`` gives every period and the year. ``options`` override
+        configuration for this call. With ``base_target`` (a heat pump target), it
+        targets the residual case that target leaves.
         """
         if base_target is not None:
             residual = resolve_hpr_residual_case(
@@ -963,12 +966,12 @@ class TargetAccessor:
             _refuse_restart_settings(maximum_restarts, options)
             _warn_of_restart_settings(self._problem.to_problem_json().get("options"))
         configuration = {"HPR_TYPE": family}
+
         # A duty typed in a call is in the case's heat flow unit, as its
         # streams' are; HPR_LOAD_DUTY is in kW. Every public call comes here
         # once with the duty as it was typed.
-        config = self._problem._require_prepared_root_zone().config
-
         def in_kilowatts(duty):
+            config = self._problem._require_prepared_root_zone().config
             return float(
                 standardise_input_value(duty, field_name="heat_flow", config=config)
             )
@@ -2134,6 +2137,7 @@ class TargetAccessor:
             **kwargs,
         )
 
+    @_one_call()
     def cogeneration_models(
         self, *, efficiency: float = 0.8, **kwargs
     ) -> dict[str, BaseTargetModel]:
