@@ -18,6 +18,13 @@ Unreleased
   with a simulator's full precision or at an approach multiplier such as 4/3
   raised an error, because the pinch design held targets rounded to 1e-6 K
   against streams that were not rounded.
+- Streams that share a name are no longer confused in a network design. Of
+  two streams with one name, given by ``heat_capacity_flowrate``, one could
+  take the flowrate of the other, so a network was sized for the wrong duty
+  or none was found. A hot and a cold stream with one name also shared one
+  key when the case had no zone tree; the second now has a key of its own
+  (``P.X_1``), as it already had with a tree. Name it by that key in
+  ``HENS_FORBIDDEN_MATCHES`` and in networks written by hand.
 
 0.13.0 (2026-12-26)
 -------------------

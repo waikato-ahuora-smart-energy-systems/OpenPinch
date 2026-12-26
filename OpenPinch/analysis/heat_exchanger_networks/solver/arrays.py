@@ -874,16 +874,20 @@ def _stream_heat_capacity_flowrate(
         # A stream with one segment is not segmented to the models (they read
         # ``segment_count > 1``), so it keeps its own flowrate.
         return 0.0
+    prepared = _value(
+        stream.heat_capacity_flowrate, "kW/delta_degC", period_idx=period_idx
+    )
     raw_flowrate = getattr(record, "heat_capacity_flowrate", None)
     if raw_flowrate is not None:
-        parsed = _optional_value(
-            raw_flowrate,
-            "kW/delta_degC",
-            period_idx=period_idx,
-        )
-        if parsed is not None:
-            return parsed
-    return _value(stream.heat_capacity_flowrate, "kW/delta_degC", period_idx=period_idx)
+        given = _optional_value(raw_flowrate, "kW/delta_degC", period_idx=period_idx)
+        # The prepared flowrate is duty over temperature change, so it differs
+        # from the number given by rounding: in the last digits, or by the 1e-4
+        # that input accepts between a given flowrate and heat flow. The number
+        # given is used then. A larger difference means that the record, which
+        # is paired by name, is another stream's.
+        if given is not None and np.isclose(prepared, given, rtol=1e-4, atol=0.0):
+            return given
+    return prepared
 
 
 def _active_items(streams) -> list[tuple[str, Stream]]:

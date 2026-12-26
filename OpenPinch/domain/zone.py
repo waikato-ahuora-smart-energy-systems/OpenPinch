@@ -522,8 +522,17 @@ class Zone:
                         if id(s) not in names:
                             names[id(s)] = s.name
                             self._import_names.append((s, s.name))
-                        s.name = names[id(s)]
-                        imported.add(dst.add(s, f"{z.name}.{s.name}"))
+                        # One key over hot and cold together: a network names
+                        # its streams by key alone.
+                        name = names[id(s)]
+                        s.name = name
+                        key = f"{z.name}.{name}"
+                        count = 0
+                        while key in hs_dst or key in cs_dst:
+                            count += 1
+                            s.name = f"{name}_{count}"
+                            key = f"{z.name}.{s.name}"
+                        imported.add(dst.add(s, key))
                 continue
 
             for s in z.net_hot_streams:
