@@ -29,6 +29,9 @@ Heat pumps in networks and sites
 - A process that is shut in one period (every duty 0 kW) can be designed,
   alone and in a site, also when it has only heating or only cooling. A zone
   without streams is left out of a site design.
+- In a site design with one period, a heat pump on the utilities is priced at
+  the steam the site buys, not at what the pooled processes would. Machines
+  that pay are now found, and others are resized.
 
 0.13.0 (2026-12-26)
 -------------------

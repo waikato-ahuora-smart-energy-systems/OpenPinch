@@ -171,9 +171,13 @@ _HEAT_PRICE_BASIS_KEYS = {
 }
 
 
-def _at_drawn_utility_prices(problem, scaled, options, costing=None):
+def _at_drawn_utility_prices(
+    problem, scaled, options, costing=None, *, placement: str = "process"
+):
     """``options`` with the heat pump's price ratios at the utilities the
-    direct integration targets of ``scaled``, one per period, draw.
+    targets of ``scaled``, one per period, draw: its direct integration
+    targets, or for a heat pump on the utility system (``placement``
+    ``"utility"``) its Total Site ones, the steam that machine saves.
 
     The heat pump target prices heat and cooling as ratios of the
     electricity price (``COSTING_HPR_PRICE_RATIO_*``, heat at the
@@ -198,13 +202,16 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     if electricity <= 0.0:
         return options
     named = set(options or {}) | set((problem.to_problem_json().get("options") or {}))
+    # A site's pooled streams buy other steam than the site does.
+    drawn_by = (
+        scaled.target.indirect_heat_integration
+        if placement == "utility"
+        else scaled.target.direct_heat_integration
+    )
     # A target holds one period's duty: target each period.
-    directs = [
-        scaled.target.direct_heat_integration(period_id=period_id)
-        for period_id in scaled.period_ids
-    ]
+    targets = [drawn_by(period_id=period_id) for period_id in scaled.period_ids]
     out = dict(options or {})
-    if len(directs) > 1:
+    if len(targets) > 1:
         # Each period's heat is priced by the target itself, against its
         # own electricity price and carbon: those of the design's costing.
         # (The carbon price is fixed when a problem loads.)
@@ -220,12 +227,12 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     for side, key in _PRICE_RATIO_KEYS.items():
         if key in named:
             continue
-        if side == "hot" and len(directs) > 1:
+        if side == "hot" and len(targets) > 1:
             # The multiperiod target prices each period's heat at the hot
             # utility drawn in that period: one year-blended ratio would
             # price every period alike.
             continue
-        drawn = _drawn_in_each_period(directs, side)
+        drawn = _drawn_in_each_period(targets, side)
         price = _drawn_price(
             drawn, weights=weights, carbon_price=float(costing.carbon_price)
         )
@@ -359,7 +366,9 @@ def heat_pump_design_case(
         # the only target that holds the heat pump's streams in each period.
         options = dict(options or {}) | {"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}
     # The heat pump is sized on the prices the networks are ranked on.
-    options = _at_drawn_utility_prices(problem, scaled, options, costing)
+    options = _at_drawn_utility_prices(
+        problem, scaled, options, costing, placement=placement
+    )
     target = scaled.target.heat_pump_and_refrigeration(
         cycle,
         duty=duty,
