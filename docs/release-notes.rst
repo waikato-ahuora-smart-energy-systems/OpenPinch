@@ -13,6 +13,15 @@ Unreleased
   after an all-periods run.
 - ``plot.export`` and ``plot.export_gallery`` raise ``ValueError`` when nothing
   matches, and name the graphs there are.
+- ``design.view()`` of a site network gives its net import and dump as
+  ``total_hot_utility`` and ``total_cold_utility``, as the design does; it gave
+  the heaters' and coolers' duties, now ``gross_hot_utility`` and
+  ``gross_cold_utility``. ``unit_count`` leaves out exchangers that are idle in
+  every period, as ``design.ranking()`` does.
+- ``design.ranking()`` has a column ``machine_capital_cost``, the annual
+  capital of a network's heat pumps, so that a row's parts add up to its total.
+  ``design.view()`` lists the heat pumps and says how much of the recovery is on
+  their streams.
 
 0.13.0 (2026-12-26)
 -------------------

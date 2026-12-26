@@ -76,7 +76,14 @@ class HeatExchangerNetworkRankingRow(_ViewModel):
     method: str
     status: str
     objective_value: float | None = None
+    # The dt_cont multiplier the network was designed at.
+    dt_cont_multiplier: float | None = None
     total_annual_cost: float | None = None
+    # The parts of the total ($/y): the exchangers', the machines' and the
+    # utilities' (a machine's electricity among them).
+    capital_cost: float | None = None
+    machine_capital_cost: float | None = None
+    utility_cost: float | None = None
     # The network's utility emissions (t/y), beside its cost; None when the
     # view was built without the problem's emission factors.
     utility_emissions: float | None = None
@@ -94,6 +101,21 @@ class HeatExchangerNetworkUtilityDuty(_ViewModel):
     duty: float
 
 
+class HeatExchangerNetworkMachine(_ViewModel):
+    """One heat pump or refrigerator of a network, as its record there
+    (``NetworkHeatPump``): duties and work in kW, its electricity and the
+    annualised capital of its own parts in $/y."""
+
+    machine: str
+    cycle: str
+    condenser_duty: float
+    evaporator_duty: float
+    work: float
+    cop: float
+    electricity_cost: float
+    annual_capital_cost: float
+
+
 class HeatExchangerNetworkView(_ViewModel):
     """The design view of one ranked network: what a results screen shows.
 
@@ -105,17 +127,29 @@ class HeatExchangerNetworkView(_ViewModel):
     period_id: str | None = None
     ranking: tuple[HeatExchangerNetworkRankingRow, ...]
     total_heat_recovery: float
+    # The recovery between process streams, and that on a heat pump's or
+    # refrigerator's own streams; the two add up to the total. None when a
+    # machine's record does not hold its streams.
+    process_heat_recovery: float | None = None
+    machine_heat_recovery: float | None = None
+    # On a site network the site's net import and dump in the period, as the
+    # design's totals; the heaters' and coolers' own duty is the gross one
+    # (None in a view written before 0.13.1).
     total_hot_utility: float
     total_cold_utility: float
+    gross_hot_utility: float | None = None
+    gross_cold_utility: float | None = None
     # The network's utility emissions (t/y), as its ranking row's.
     utility_emissions: float | None = None
     unit_count: int
     utility_duties: tuple[HeatExchangerNetworkUtilityDuty, ...]
+    heat_pumps: tuple[HeatExchangerNetworkMachine, ...] = ()
     grid: HeatExchangerNetworkGridLayout
 
 
 __all__ = [
     "GridMatchKind",
+    "HeatExchangerNetworkMachine",
     "HeatExchangerNetworkRankingRow",
     "HeatExchangerNetworkUtilityDuty",
     "HeatExchangerNetworkView",

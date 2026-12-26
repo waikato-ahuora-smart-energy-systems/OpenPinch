@@ -60,6 +60,21 @@ Whether a network holds its utility levels at the targeted duties is
 reported with it (``holds_utility_levels`` in the record) but does not move
 it in the ranking, so the selected network is the cheapest one verified.
 
+``design.ranking()`` lists them as a table. A row's ``utility_cost`` (with the
+electricity of its heat pumps), ``capital_cost`` (the exchangers) and
+``machine_capital_cost`` (all its heat pumps and refrigerators, annualised) add
+up to its ``total_annual_cost``, and ``units`` counts the exchangers with duty
+in at least one period. ``design.view(rank=, period_id=)`` gives one network
+as plain data with the same rows and totals. On a site network
+``total_hot_utility`` and ``total_cold_utility`` are its net import and dump,
+and the heaters' and coolers' own duties are ``gross_hot_utility`` and
+``gross_cold_utility``. The view also lists the network's machines
+(``heat_pumps``) and splits its recovery into ``process_heat_recovery`` and
+``machine_heat_recovery``, the part on the machines' own streams. The split is
+``None`` when a machine's record does not hold its streams, as on a site.
+Streams written into a case with ``with_heat_pump_streams`` count as process
+streams.
+
 Networks as They Are Found
 --------------------------
 

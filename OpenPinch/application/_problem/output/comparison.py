@@ -6,13 +6,14 @@ from typing import Any, Mapping
 
 import pandas as pd
 
+from ....analysis.heat_exchanger_networks.reporting.accounts import network_units
 from ....domain.targets import (
     DirectOrcTarget,
     HeatPumpTargetBase,
     UtilitySummaryTarget,
 )
 from ....domain.value import Value
-from .design_view import HeatExchangerNetworkDesignView, network_units
+from .design_view import HeatExchangerNetworkDesignView
 
 
 def _valued(value: Any, unit: str) -> Value | None:
