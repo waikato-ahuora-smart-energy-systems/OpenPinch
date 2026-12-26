@@ -367,9 +367,16 @@ def _best(designs, objective: str):
     "operating_cost" and "least_work", which a design without a heat pump
     has no value on, the heat pump design best on it among those that cost
     less to run than every design without one (row 3's rule, asked
-    2026-12-15); otherwise, or with none, the best net annual benefit."""
+    2026-12-15); otherwise, or with none, the best net annual benefit.
+    Scores alike to nine significant digits tie, as in the ranking of
+    designs (``outcome_ranking_key``): the better net annual benefit wins."""
+
+    def score(design):
+        value = retrofit_objective(objective, design)
+        return float(f"{value:.9g}"), -design.net_annual_benefit
+
     if objective == "payback":
-        return min(designs, key=lambda design: retrofit_objective(objective, design))
+        return min(designs, key=score)
     if objective in ("operating_cost", "least_work"):
         plain = [d for d in designs if not d.network.heat_pumps]
         cheapest = min((float(d.utility_cost) for d in plain), default=float("inf"))
@@ -379,7 +386,7 @@ def _best(designs, objective: str):
             if d.network.heat_pumps and float(d.utility_cost) < cheapest
         ]
         if saving:
-            return min(saving, key=lambda design: retrofit_objective(objective, design))
+            return min(saving, key=score)
     return max(designs, key=lambda design: design.net_annual_benefit)
 
 

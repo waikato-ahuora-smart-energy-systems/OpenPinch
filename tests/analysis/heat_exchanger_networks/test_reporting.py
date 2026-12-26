@@ -2801,3 +2801,28 @@ def test_network_feasibility_recomputes_capital_from_exchanger_costs() -> None:
         "capital cost 50 does not match the exchangers' capital costs 100" in reason
         for reason in verify_network_feasibility(halved)
     )
+
+
+def test_of_two_networks_with_one_heat_pump_score_the_cheaper_ranks_first():
+    # The value comes out of each network's own solve, so equal machines
+    # score alike only to about 5e-13; the task id decided between them.
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
+        HEAT_PUMP_OBJECTIVE,
+        outcome_ranking_key,
+    )
+
+    def outcome(task_id, score, total_annual_cost):
+        network = HeatExchangerNetwork(
+            total_annual_cost=total_annual_cost,
+            summary_metrics={HEAT_PUMP_OBJECTIVE: score},
+        )
+        return SimpleNamespace(
+            network=network,
+            objective_value=total_annual_cost,
+            task=SimpleNamespace(task_id=task_id),
+        )
+
+    dear = outcome("a", 0.35, 417_222.0)
+    cheap = outcome("b", 0.35 * (1 + 5e-13), 401_477.0)
+
+    assert min((dear, cheap), key=outcome_ranking_key) is cheap

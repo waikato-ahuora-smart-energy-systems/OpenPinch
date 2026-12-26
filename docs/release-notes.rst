@@ -33,6 +33,11 @@ Unreleased
 - ``design.network_evolution(...)`` ranks the networks it is given beside
   those it finds, as ``thermal_derivative`` does, so it no longer returns a
   dearer one: a design of 115,063 $/y came back at 210,044 $/y.
+- Of several networks with the same heat pump score (``HPR_OBJECTIVE``
+  ``"least_work"``, ``"operating_cost"`` or ``"payback"``) the cheapest is
+  selected, where the task's number decided before: 401,477 instead of
+  417,222 $/y in one case. A retrofit keeps the one with the better net
+  annual benefit.
 
 0.13.0 (2026-12-26)
 -------------------

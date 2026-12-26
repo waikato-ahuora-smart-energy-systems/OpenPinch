@@ -109,6 +109,32 @@ def test_a_step_under_least_work_keeps_the_heat_pump_that_saves():
     assert result.frontier[1].network == pumped.network
 
 
+def test_of_two_retrofits_with_one_score_the_better_net_benefit_is_kept():
+    # Two sizes at one lift do the same work per kW of heat but for the last
+    # digits of their solves; the size tried first was kept.
+    from OpenPinch.application.workflows.heat_pump_retrofit import joined
+
+    existing = _design(utility=900_000.0, savings=0.0, capital=0.0)
+    half = _design(
+        utility=600_000.0,
+        savings=300_000.0,
+        capital=900_000.0,
+        machine=_machine(condenser_duty=250.0, work=75.0),
+    )
+    full = _design(
+        utility=500_000.0,
+        savings=400_000.0,
+        capital=900_000.0,
+        machine=_machine(work=150.0 * (1 + 5e-13)),
+    )
+
+    result = joined(
+        _result(existing), _result(half), _result(full), objective="least_work"
+    )
+
+    assert result.frontier[1].network == full.network
+
+
 def _retrofit(monkeypatch, **held):
     """A retrofit at heat pump sizes 1.0 and 0.5, whose machines cost
     800,000 and 400,000 $, held to ``held`` (its objective and budget): the
