@@ -683,12 +683,14 @@ class TargetAccessor:
                 direct_service_func=direct_service,
                 indirect_service_func=indirect_service,
             )
-        # Options the method selects itself (HPR_TYPE, ORC_MODEL) cannot be
-        # passed back to it, so a replay leaves them to the method.
+        # Options the method selects itself (HPR_TYPE, ORC_MODEL and
+        # _free_level_counts) cannot be passed back to it, so a replay leaves
+        # them to the method.
         recorded = {
             key: value
             for key, value in {**config_overrides, **runtime}.items()
-            if not (key in CONFIG_FIELD_SPECS and key not in USER_CONFIG_FIELD_SPECS)
+            if key != "_free_level_counts"
+            and not (key in CONFIG_FIELD_SPECS and key not in USER_CONFIG_FIELD_SPECS)
         }
         self._problem._record_target_run(
             surface,
@@ -1012,6 +1014,21 @@ class TargetAccessor:
             )
         if normalized_backend is not None:
             runtime_options["simulation_backend"] = normalized_backend
+        # The search may lower a count that neither the call nor the case's
+        # options, which hold only the keys set, give.
+        free = {
+            name: key
+            for name, count, key in (
+                ("condensers", condensers, "HPR_N_COND"),
+                ("evaporators", evaporators, "HPR_N_EVAP"),
+            )
+            if count is None and key not in runtime_options
+        }
+        if free:
+            given = self._problem.to_problem_json().get("options") or {}
+            free = {name: key for name, key in free.items() if key not in given}
+        if free:
+            runtime_options["_free_level_counts"] = tuple(free)
         return self._execute(
             surface=surface,
             target_id=target_id,
@@ -1358,8 +1375,10 @@ class TargetAccessor:
         cascade of cycles, or parallel ones with ``is_cascade_cycle=False``. It
         serves ``load_fraction`` (``HPR_LOAD_FRACTION``, default 1.0) of the
         available heating, or ``load_duty`` kW, or ``period_loads``, with
-        ``condensers`` and ``evaporators`` levels (``HPR_N_COND`` 3 and
-        ``HPR_N_EVAP`` 2 by default). ``maximum_*`` bound its search.
+        ``condensers`` and ``evaporators`` levels. Counts that neither the call
+        nor the case (``HPR_N_COND``, ``HPR_N_EVAP``) gives are at most 3 and 2:
+        fewer are searched as well and the cheapest machine is kept.
+        ``maximum_*`` bound the search at each count.
         ``load`` (``HprLoad``), ``levels`` (``HprLevels``) and ``search``
         (``HprSearchLimits``, for example ``HprSearchLimits.screening()``)
         take the same as models or mappings, in place of their flat arguments.
@@ -1495,9 +1514,10 @@ class TargetAccessor:
         ``refrigerants`` (``HPR_REFRIGERANTS``, default water and ammonia), a
         cascade or, with ``is_cascade_cycle=False``, parallel, started from the
         Carnot design unless ``initialize_from_carnot`` is False. Load and levels
-        are as for ``carnot_heat_pump`` (``HPR_N_COND`` 3, ``HPR_N_EVAP`` 2 by
-        default). A screen of several refrigerants returns an
-        ``HprFluidSetRunsResult``.
+        are as for ``carnot_heat_pump``; parallel cycles are searched with fewer
+        levels only when the most find no machine, and a TESPy target takes one
+        condenser and one evaporator. A screen of several refrigerants returns
+        an ``HprFluidSetRunsResult``.
         """
         if is_screened(refrigerants):
             return self._fluid_set_runs(
@@ -1751,7 +1771,8 @@ class TargetAccessor:
 
         A shortcut for ``heat_pump_and_refrigeration("mvr")``: closed cycles of
         ``refrigerants`` lift heat to the MVR stages of ``mvr_fluids``, with load
-        and levels as for ``carnot_heat_pump``. A screen of several refrigerants
+        and levels as for ``carnot_heat_pump``, but fewer levels are searched
+        only when the most find no machine. A screen of several refrigerants
         returns an ``HprFluidSetRunsResult``.
         """
         if is_screened(refrigerants):

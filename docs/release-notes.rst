@@ -45,6 +45,13 @@ Changed defaults
 
 - ``HPR_MIN_STAGE_LIFT`` is 20 K, up from 10 K. MVR stages have their own
   minimum, the new ``HPR_MIN_MVR_STAGE_LIFT`` (5 K).
+- A heat pump or refrigeration call that gives no level counts also tries
+  fewer levels than 3 condensers and 2 evaporators, and keeps the cheapest
+  machine. A search over 3 and 2 alone can stop at a dearer machine than fewer
+  levels give, or find none: ammonia for chilled water, a cold store or floor
+  heating needs fewer. ``condensers`` and ``evaporators``, or ``HPR_N_COND``
+  and ``HPR_N_EVAP`` in the case's options, are used as given. A cascade call
+  without them takes two to three times as long as one with them.
 - The heat a heat pump, refrigerator or ORC rejects to ambient is priced at
   the case's own cooling: the price and emission factor of the cold utility
   that sets the cooling price. ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE``,
@@ -78,9 +85,9 @@ targets. Reported totals are often higher than in 0.12.0, because the heat
 rejected to cooling is now priced at the case's cooling utility (see "Changed
 defaults"), not because the machines are worse. The default vapour
 compression heat pump on ``basic_pinch``, whose cooling water costs $10/MWh,
-is $240,850/y, where 0.12.0 gave $196,586/y at $2.5/MWh. With
+is $240,848/y, where 0.12.0 gave $196,586/y at $2.5/MWh. With
 ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` set back to 0.025 it is
-$193,763/y.
+$193,751/y.
 
 - Cascade vapour compression, VC+MVR and refrigeration targets on CoolProp
   have a new search, which moves between the corners of the process profiles

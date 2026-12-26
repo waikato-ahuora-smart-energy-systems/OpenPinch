@@ -1014,14 +1014,17 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR condenser levels", None,
         (
             "Number of condensing temperature levels in the heat pump or refrigeration "
-            "cycle."
+            "cycle. When neither the case nor the call gives it, a target may use "
+            "fewer: a cascade is also searched with one evaporator and 3, 2 and 1 "
+            "condensers, and the cheapest machine is kept."
         ),
     ),
     "HPR_N_EVAP": FieldText(
         "HPR evaporator levels", None,
         (
             "Number of evaporating temperature levels in the heat pump or refrigeration"
-            " cycle."
+            " cycle. When neither the case nor the call gives it, a target may use "
+            "one instead of 2, as for HPR_N_COND."
         ),
     ),
     "HPR_ETA_COMP": FieldText(

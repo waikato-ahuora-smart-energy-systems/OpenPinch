@@ -143,8 +143,8 @@ HPR_MVR_COUNT,hpr,guide,guides/heat-pump-workflows.rst
 HPR_MVR_ETA_COMP,hpr,guide,guides/heat-pump-workflows.rst
 HPR_MVR_COMPRESSOR_MODEL,hpr,guide,guides/heat-pump-workflows.rst
 HPR_MVR_ETA_MOTOR,hpr,guide,guides/heat-pump-workflows.rst
-HPR_N_COND,hpr,guide,guides/network-retrofit.rst
-HPR_N_EVAP,hpr,guide,guides/network-retrofit.rst
+HPR_N_COND,hpr,guide,guides/heat-pump-workflows.rst
+HPR_N_EVAP,hpr,guide,guides/heat-pump-workflows.rst
 HPR_ETA_COMP,hpr,guide,guides/heat-pump-workflows.rst
 HPR_ETA_MOTOR,hpr,guide,guides/heat-pump-workflows.rst
 HPR_COMPRESSOR_MODEL,hpr,guide,guides/heat-pump-workflows.rst
