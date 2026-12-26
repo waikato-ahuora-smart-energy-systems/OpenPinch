@@ -416,7 +416,10 @@ class Zone:
     def add_target(self, target_to_add: BaseTargetModel, *, invalidate_dependents=True):
         """Add one target to a specific zone."""
         if isinstance(target_to_add, BaseTargetModel):
-            if invalidate_dependents:
+            replaced = self._targets.get(target_to_add.type)
+            if invalidate_dependents and not (
+                replaced is not None and target_to_add.is_same_base(replaced)
+            ):
                 stale = {target_to_add.type}
                 while True:
                     dependents = {

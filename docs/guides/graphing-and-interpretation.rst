@@ -41,6 +41,21 @@ Expected Output
 Plotly figures or graph data for the solved target family. ``catalog()`` helps
 confirm which graph families are available before exporting or displaying.
 
+Every plot takes ``zone_name=`` and ``period_id=``, and its title says which
+zone, target and period it shows. A zone is named as in a target call: by its
+address (``"Site/Area 2/Boiler"``), its address under the root
+(``"Area 2/Boiler"``), or a name that only one zone has. A name that several
+zones share raises ``ValueError`` with their addresses. ``period_id="peak"``
+also reads the last ``target.all_periods`` run, for the heat pump,
+refrigeration and ORC plots too:
+
+.. code-block:: python
+
+   problem.target.all_periods.direct_heat_integration()
+   peak = problem.plot.grand_composite_curve(
+       zone_name="Area 2/Boiler", period_id="peak"
+   )
+
 Interpretation
 --------------
 

@@ -582,6 +582,41 @@ def test_dashboard_charts_use_width_not_the_removed_container_argument(monkeypat
     ] == [(False, "stretch")]
 
 
+def test_a_dashboard_chart_leaves_its_title_to_the_card_heading(monkeypatch):
+    titles = []
+
+    class _Titles(_StreamlitStubExtra):
+        def plotly_chart(self, figure, **_kwargs):
+            titles.append(figure.layout.title.text)
+
+    monkeypatch.setitem(sys.modules, "streamlit", _Titles())
+    zone = Zone(name="Plant")
+    zone.add_target(
+        DirectIntegrationTarget(
+            zone_name="Plant",
+            type="Direct Integration",
+            pt=ProblemTable({ProblemTableLabel.T: []}),
+            pt_real=ProblemTable({ProblemTableLabel.T: []}),
+            cold_pinch=80.0,
+            hot_pinch=120.0,
+            hot_utility_target=100.0,
+            cold_utility_target=50.0,
+            heat_recovery_target=75.0,
+            degree_of_int=0.5,
+        )
+    )
+    graph_set = {
+        "name": "Plant/Direct Integration",
+        "graphs": [{"type": "Grand Composite Curve", "name": "GCC", "segments": []}],
+    }
+
+    dashboard.render_streamlit_dashboard(
+        zone, graph_data={"Plant/Direct Integration": graph_set}
+    )
+
+    assert titles == [None]
+
+
 def test_dashboard_target_selector_is_named_and_sorted_by_number(monkeypatch):
     """Review G-PRES-6: the selector said "Select zone" but listed targets,
     sorted as text, so O10 and O11 came before O2."""

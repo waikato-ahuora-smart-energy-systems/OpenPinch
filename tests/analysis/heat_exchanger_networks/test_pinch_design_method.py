@@ -2937,6 +2937,19 @@ def test_extraction_uses_tolerance_for_binary_and_duty_activity() -> None:
     )
 
 
+def test_a_designed_networks_objective_is_its_total_annual_cost() -> None:
+    # Review R-NUM-3: the field held the solver's own figure (210,255.85
+    # beside a total of 208,922.93 $/y on the four-stream case) until the
+    # network was rated.
+    solved = _SolvedCase()
+    solved.TAC_model = 1250.0
+
+    network = extract_heat_exchanger_network(solved, _solver_arrays(), run_id="total")
+
+    assert network.total_annual_cost == 1234.5
+    assert network.objective_value == network.total_annual_cost
+
+
 def test_extraction_handles_absent_solver_arrays_as_empty_network() -> None:
     network = extract_heat_exchanger_network(
         SimpleNamespace(),

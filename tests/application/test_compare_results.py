@@ -31,6 +31,24 @@ def test_heat_integration_targets_compare_by_utility_and_recovery():
         )
 
 
+def test_an_area_target_fills_the_columns_a_design_fills():
+    # The target's units, area, capital and total were left out beside a
+    # design's. Its ``capital_cost`` is installed $ (1,066,247), the
+    # design's is $/y, so the annualised figure goes into the column.
+    from OpenPinch.domain.value import Value
+
+    target = PinchProblem("basic_pinch.json").target.heat_exchanger_area_and_cost()
+
+    row = PinchProblem.compare({"Target": target}).loc["Target"]
+
+    assert row.get("units") == 9
+    assert row.get("area") == Value(target.area, "m^2")
+    assert row.get("capital_cost") == Value(target.annualized_capital_cost, "$/y")
+    assert row["capital_cost"].to("$/y").value == pytest.approx(100_646, abs=1)
+    assert row.get("total_annual_cost") == Value(target.total_cost, "$/y")
+    assert row["total_annual_cost"].to("$/y").value == pytest.approx(370_396, abs=1)
+
+
 def test_a_targets_utility_cost_compares_in_a_designs_unit():
     # Review 2026-12-16 finding 25: a target's $/h sat in the column a
     # design fills in $/y (67.5 beside 458,788 on the Four-stream case).
@@ -198,6 +216,7 @@ def test_a_design_compares_by_its_costs_units_and_utility():
         HeatExchangerNetworkDesignView,
     )
     from OpenPinch.domain.enums import HeatExchangerKind
+    from OpenPinch.domain.value import Value
 
     def exchanger(kind, duty):
         return SimpleNamespace(
@@ -220,9 +239,11 @@ def test_a_design_compares_by_its_costs_units_and_utility():
             exchanger(HeatExchangerKind.COLD_UTILITY, 0.0),
         ],
         total_duty=lambda kind, period_id=None: {
+            HeatExchangerKind.RECOVERY: 50.0,
             HeatExchangerKind.HOT_UTILITY: 20.0,
             HeatExchangerKind.COLD_UTILITY: 0.0,
         }[kind],
+        total_area=lambda: 7.5,
     )
     design = HeatExchangerNetworkDesignView(
         SimpleNamespace(network=network, ranked_networks=())
@@ -236,6 +257,9 @@ def test_a_design_compares_by_its_costs_units_and_utility():
         "utility_cost": 180.0,
         "utility_emissions": design.utility_emissions(),
         "units": 2,
+        "area": Value(7.5, "m^2"),
         "hot_utility": 20.0,
         "cold_utility": 0.0,
+        # Beside a target's recovery.
+        "heat_recovery": Value(50.0, "kW"),
     }

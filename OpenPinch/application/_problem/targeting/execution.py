@@ -15,7 +15,7 @@ from ....analysis.economics import effective_electricity_price
 from ....analysis.numerics import get_period_index
 from ....contracts.output import TargetOutput
 from ....domain.enums import TargetType
-from ....domain.targets import BaseTargetModel
+from ....domain.targets import BaseTargetModel, base_settings
 from ....domain.value import Value
 from ....domain.zone import Zone
 from ..output.result_extraction import extract_results
@@ -293,8 +293,15 @@ def execute_targeting(
     if target_id != "Energy Transfer Analysis":
         parent = zone.parent_zone
         while isinstance(parent, Zone):
-            parent.targets.clear()
-            parent.graphs.clear()
+            # What a zone above has stays when this run repeats its settings.
+            base = parent.targets.get(TargetType.DI.value)
+            if (
+                base is None
+                or base.period_idx != runtime_options["period_idx"]
+                or base_settings(base.config) != base_settings(zone.config)
+            ):
+                parent.targets.clear()
+                parent.graphs.clear()
             parent = parent.parent_zone
     if include_subzones:
         run_problem_targeting(

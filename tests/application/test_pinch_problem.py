@@ -41,7 +41,6 @@ from OpenPinch.domain.zone import Zone
 from OpenPinch.presentation.graphs.problem import (
     PlotAccessor,
     _gallery_index_html,
-    _graph_set_matches_zone_selector,
     _slugify,
 )
 from OpenPinch.resources import copy_sample_case, read_sample_case
@@ -1694,21 +1693,16 @@ def test_plot_accessor_utility_helpers_handle_edge_cases():
     }
 
     assert descriptor is PinchProblem.plot
-    assert _graph_set_matches_zone_selector(
-        selector="Area/Direct Integration",
-        graph_key="Site/Area/Direct Integration",
-        graph_set=graph_set,
-    )
-    assert _graph_set_matches_zone_selector(
-        selector="Area/Direct Integration",
-        graph_key="graph-key",
-        graph_set={**graph_set, "name": "Site/Direct Integration"},
-    )
-    assert not _graph_set_matches_zone_selector(
-        selector="Other",
-        graph_key="Site/Area/Direct Integration",
-        graph_set=graph_set,
-    )
+    accessor = PlotAccessor(SimpleNamespace())
+    for graph_sets in (
+        {"Site/Area/Direct Integration": graph_set},
+        {"graph-key": {**graph_set, "name": "Site/Direct Integration"}},
+    ):
+        assert (
+            accessor._matching_graph_sets(graph_sets, "Area/Direct Integration")
+            == graph_sets
+        )
+        assert accessor._matching_graph_sets(graph_sets, "Other") == {}
     assert _slugify("  Heat++Pump / GCC  ") == "heat_pump_gcc"
     assert _slugify("!!!") == "graph"
     assert "No graphs matched" in _gallery_index_html([])

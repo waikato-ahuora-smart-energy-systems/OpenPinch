@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from copy import copy, deepcopy
 from dataclasses import dataclass
 from functools import wraps
@@ -144,6 +145,47 @@ def invalidate_analysis(problem) -> None:
     problem._retained_base_targets = {}
 
 
+def _warn_of_dropped_results(problem, previous, period_idx) -> None:
+    """Name the results of this period that a run took out of the summary
+    because the target they stand on came out different. One that its own
+    call replaced by nothing (no machine fits) is not among them."""
+    kept = {
+        (target.scope, target.type): target
+        for zone in walk_zone_tree(problem._master_zone)
+        for target in zone.targets.values()
+    }
+
+    def stands(target) -> bool:
+        bases = [
+            base
+            for base in previous.values()
+            if base.scope == target.scope and base.type in target.prerequisite_types()
+        ]
+        return all(
+            (base.scope, base.type) in kept
+            and kept[base.scope, base.type].is_same_base(base)
+            for base in bases
+        )
+
+    dropped = [
+        target.name
+        for target in previous.values()
+        if target.reportable
+        and target.period_idx == period_idx
+        and target.prerequisite_types()
+        and (target.scope, target.type) not in kept
+        and not stands(target)
+    ]
+    if dropped:
+        warnings.warn(
+            "This run changed the target that these earlier results stand on, "
+            f"so the summary no longer holds them: {', '.join(dropped)}. Run them "
+            "again to see them beside it.",
+            UserWarning,
+            stacklevel=4,
+        )
+
+
 def target_transaction(method):
     """Run one accessor implementation on scratch state and commit on success."""
 
@@ -195,6 +237,7 @@ def target_transaction(method):
         }
         result = method(type(accessor)(isolated), *args, **kwargs)
         if isolated._master_zone is not None:
+            _warn_of_dropped_results(isolated, previous, context.period_idx)
             stamp_targets(isolated, surface, previous)
             if isolated._results is not None:
                 targets = [

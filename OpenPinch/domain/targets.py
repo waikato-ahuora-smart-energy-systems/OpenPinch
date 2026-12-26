@@ -49,6 +49,30 @@ _JSON_ROUTE = (
 )
 
 
+# The settings only a machine, a turbine or a network reads, not its base.
+_OWN_SETTINGS = ("HPR_", "ORC_", "POWER_", "HENS_")
+# The figures of a base that the results on it are worked out from.
+_BASE_VALUES = (
+    "hot_utility_target",
+    "cold_utility_target",
+    "heat_recovery_target",
+    "utility_cost",
+    "utility_emissions",
+    "hot_pinch",
+    "cold_pinch",
+)
+
+
+def base_settings(config: Configuration) -> dict[str, Any]:
+    """The settings a base target and what stands on it share, prices among
+    them: all but those only a machine, a turbine or a network reads."""
+    return {
+        key: value
+        for key, value in config._values.items()
+        if key == "POWER_ELE_PRICE" or not key.startswith(_OWN_SETTINGS)
+    }
+
+
 class BaseTargetModel(BaseModel):
     """Shared metadata for all solved target objects."""
 
@@ -95,6 +119,25 @@ class BaseTargetModel(BaseModel):
     def provenance_settings(self) -> dict[str, Any]:
         """Effective calculation settings, including family-owned runtime choices."""
         return dict(self.config._values)
+
+    def is_same_base(self, other: "BaseTargetModel") -> bool:
+        """Whether a result that stands on ``other`` also stands on this
+        target: the same type and period, solved with the same settings
+        (prices among them) to the same values.
+
+        What the results on a base read for themselves is left out: a
+        machine's own settings, and the area, work and exergy figures that a
+        later call adds to the base.
+        """
+        return (
+            (self.type, self.period_idx) == (other.type, other.period_idx)
+            and base_settings(self.config) == base_settings(other.config)
+            and getattr(self, "pt", None) == getattr(other, "pt", None)
+            and all(
+                np.array_equal(getattr(self, name, None), getattr(other, name, None))
+                for name in _BASE_VALUES
+            )
+        )
 
     def model_dump(self, *, mode: str = "python", **kwargs) -> dict[str, Any]:
         """The target's fields; its JSON form is ``problem.results``.

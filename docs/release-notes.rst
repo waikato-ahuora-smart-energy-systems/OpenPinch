@@ -380,6 +380,42 @@ Heat pumps in networks and sites
 - The command ``target.cogeneration_models`` returns each turbine model's
   figures, where it returned five times ``null``. Outside a session, a command
   for a single target gives that target's figures as its ``value`` too.
+- A plot draws the zone that ``zone_name`` names. A short address such as
+  ``"Area 2/Boiler"``, or a full one beside a unit of the same name, could draw
+  another zone. A name that several zones share raises ``ValueError`` with
+  their addresses, where the first one was drawn.
+- Every plot and plot export takes ``period_id=``, and figures have a title
+  with the zone, target and period. Heat pump and refrigeration plots open
+  after an all-periods run.
+- ``plot.export`` and ``plot.export_gallery`` raise ``ValueError`` when nothing
+  matches, and name the graphs there are.
+- ``design.view()`` of a site network gives its net import and dump as
+  ``total_hot_utility`` and ``total_cold_utility``, as the design does; it gave
+  the heaters' and coolers' duties, now ``gross_hot_utility`` and
+  ``gross_cold_utility``. ``unit_count`` leaves out exchangers that are idle in
+  every period, as ``design.ranking()`` does.
+- ``design.ranking()`` has a column ``machine_capital_cost``, the annual
+  capital of a network's heat pumps, so that a row's parts add up to its total.
+  ``design.view()`` lists the heat pumps and says how much of the recovery is on
+  their streams.
+- The controllability score of a network with a heat pump is taken over the
+  process outlets alone, without the machine's own streams (0.694 to 0.689 for
+  one ``basic_pinch`` design), and ``outlet_count`` gives their number. A
+  network whose outlets cannot all be held gets a conditioning of 0 and no
+  spare handles, so one exchanger without utilities scores 0.475 ("weak") where
+  it scored 0.625. Other networks keep their score.
+- An ORC, heat pump or refrigeration row stays in the summary, the report and
+  the workbook when a later call, such as the area target, works out the same
+  base again. It went, unless the calls were made in the other order. When the
+  base comes out different, in values or prices, the row goes as before and a
+  warning names it. ``target.cogeneration()`` after such a call takes the
+  machine that is still there, as it does in the other order.
+- ``objective_value`` of a designed network is its ``total_annual_cost``. It
+  held the solver's own figure until the network was rated (210,256 beside
+  208,923 $/y on the four-stream case).
+- ``PinchProblem.compare`` shows an area target's units, area, annualised
+  capital and total beside a design's, and a design's area and heat recovery
+  beside a target's.
 
 0.13.0 (2026-12-26)
 -------------------
