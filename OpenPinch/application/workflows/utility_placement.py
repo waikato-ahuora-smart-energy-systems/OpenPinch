@@ -1509,12 +1509,15 @@ def _optimized_utility(level, utility_type, source, result) -> dict[str, object]
             "htc": {"value": 1.0, "unit": "kW/m^2/delta_degC"},
         }
     _, _, shift, raw = source
+    dt_cont = raw.get("dt_cont")
+    by_period = isinstance(dt_cont, Mapping) and dt_cont.get("values") or ()
     keeps_shift = (
         result.request.base_target is UtilityPlacementBaseTarget.DIRECT
-        and raw.get("dt_cont") is not None
         # One temperature cannot carry a shift that differs by period.
-        and len(set(raw["dt_cont"].get("values") or [None])) == 1
+        and len(set(by_period)) <= 1
     )
+    if not keeps_shift:
+        dt_cont = {"value": 0.0, "unit": result.units.temperature_difference}
     offset = (shift if utility_type == "Hot" else -shift) if keeps_shift else 0.0
     return {
         **utility,
@@ -1526,11 +1529,8 @@ def _optimized_utility(level, utility_type, source, result) -> dict[str, object]
             "value": _level_temperature(level.target_temperature) + offset,
             "unit": "degC",
         },
-        "dt_cont": (
-            raw["dt_cont"]
-            if keeps_shift
-            else {"value": 0.0, "unit": result.units.temperature_difference}
-        ),
+        # One that is left out is filled in as the source's was.
+        **({"dt_cont": dt_cont} if dt_cont is not None else {}),
         **{
             key: raw[key]
             for key in ("htc", "price", "emission_factor")
