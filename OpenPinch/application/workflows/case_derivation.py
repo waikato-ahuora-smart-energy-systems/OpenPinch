@@ -1,11 +1,13 @@
 """Application-owned case derivation with independent runtime ownership."""
 
 import math
+from collections.abc import Mapping
 from copy import deepcopy
 from types import SimpleNamespace
 
 import numpy as np
 
+from ...analysis.heat_exchanger_networks.solver.arrays import check_forbidden_matches
 from ...analysis.heat_pumps.common.air import UTILITY_BAND_MAX_SPAN_K
 from ...analysis.heat_pumps.common.streams import get_ambient_air_stream
 from ...analysis.heat_pumps.design_point import design_point, period_points
@@ -15,6 +17,7 @@ from ...contracts.units import (
     without_period_ids,
 )
 from ...domain.configuration import tol
+from ...domain.configuration_fields import validate_internal_configuration_options
 from ...domain.enums import StreamType, ZoneType
 from ...domain.stream import Stream
 from ...domain.stream_linearisation import align_temperature_heat_profiles
@@ -53,6 +56,43 @@ def _ancestry(zone) -> list[str]:
     return names[::-1]
 
 
+def own_forbidden_matches(problem, case, pairs) -> list[list[str]]:
+    """The ``HENS_FORBIDDEN_MATCHES`` ``pairs`` of a zone's ``case``, by full key.
+
+    Names are read on ``problem``, the whole one, which refuses a name that
+    nothing in it has. A name that several zones share is ``case``'s own
+    where it has one. A pair is ``case``'s when each process stream in it is;
+    a pair across two zones is no zone's.
+    """
+    whole, own = problem._require_prepared_root_zone(), case.master_zone
+    sides = ("hot_streams", "cold_streams")
+    everywhere = [[key for key, _ in getattr(whole, side).items()] for side in sides]
+    here = [[key for key, _ in getattr(own, side).items()] for side in sides]
+
+    def full_key(name: str, side: int) -> str:
+        def named(keys):
+            return [key for key in keys if key.endswith("." + name)]
+
+        shared, found = named(everywhere[side]), named(here[side])
+        return found[0] if len(shared) > 1 and len(found) == 1 else name
+
+    matched = check_forbidden_matches(
+        problem, [[full_key(hot, 0), full_key(cold, 1)] for hot, cold in pairs]
+    )
+    others = {key for keys in everywhere for key in keys}.difference(*here)
+    return [pair for pair in matched if others.isdisjoint(pair)]
+
+
+def zone_options(problem, case, options):
+    """A design call's ``options`` for a zone's ``case`` of ``problem``: of
+    their ``HENS_FORBIDDEN_MATCHES``, the zone's own."""
+    key = "HENS_FORBIDDEN_MATCHES"
+    if not isinstance(options, Mapping) or not options.get(key):
+        return options
+    pairs = validate_internal_configuration_options({key: options[key]})[key]
+    return {**options, key: own_forbidden_matches(problem, case, pairs)}
+
+
 def _zone_case(problem, zone):
     """A new problem holding one zone's streams with every utility.
 
@@ -75,6 +115,14 @@ def _zone_case(problem, zone):
     source["plant_profile_data"] = []
     case = type(problem)(source, project_name=problem.project_name)
     site = problem._require_prepared_root_zone()
+    if site.config.hens.forbidden_matches:
+        case.update_options(
+            {
+                "HENS_FORBIDDEN_MATCHES": own_forbidden_matches(
+                    problem, case, site.config.hens.forbidden_matches
+                )
+            }
+        )
     _set_utilities_for_zone_and_subzones(
         case._require_prepared_root_zone(),
         deepcopy(site.hot_utilities),

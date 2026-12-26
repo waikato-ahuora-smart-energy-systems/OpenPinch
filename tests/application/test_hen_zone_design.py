@@ -88,6 +88,54 @@ def test_a_root_zone_design_synthesises_on_every_stream(synthesised_keys, zone):
     assert all(keys == _keys(problem.master_zone) for keys in synthesised_keys)
 
 
+@pytest.mark.parametrize(
+    ("zone", "own"),
+    [("A", [["A.H1", "A.C1"]]), ("B", [["B.H2", "Cold Utility.CU"]])],
+)
+def test_a_zone_design_takes_its_own_forbidden_matches_of_the_call(
+    monkeypatch, zone, own
+):
+    """One list names pairs of either zone, or across them, as a site's does."""
+    _use_fake_default_executor(monkeypatch)
+    seen = []
+    execute = FakeSynthesisExecutor.execute
+
+    def spy(self, tasks, *, problem, **kwargs):
+        seen.append(problem.master_zone.config.hens.forbidden_matches)
+        return execute(self, tasks, problem=problem, **kwargs)
+
+    monkeypatch.setattr(FakeSynthesisExecutor, "execute", spy)
+    pairs = [["H1", "C1"], ["B.H2", "CU"], ["H1", "C2"]]
+
+    PinchProblem(source=_two_zone_source("Site")).design.heat_exchanger_network(
+        zone=zone, width=0, depth=0, options={"HENS_FORBIDDEN_MATCHES": pairs}
+    )
+
+    assert seen
+    assert all(matches == own for matches in seen)
+
+
+def test_a_zone_heat_pump_design_takes_its_own_forbidden_matches(monkeypatch):
+    from OpenPinch.application.workflows import heat_pump_design
+
+    monkeypatch.setattr(
+        heat_pump_design,
+        "design_with_heat_pump",
+        lambda problem, heat_pump, *, arguments, **kwargs: arguments["options"],
+    )
+    pairs = [["H1", "C1"], ["B.H2", "CU"], ["H1", "C2"]]
+
+    options = PinchProblem(
+        source=_two_zone_source("Site")
+    ).design.heat_exchanger_network(
+        zone="B",
+        heat_pump={"method": "carnot"},
+        options={"HENS_FORBIDDEN_MATCHES": pairs},
+    )
+
+    assert options == {"HENS_FORBIDDEN_MATCHES": [["B.H2", "Cold Utility.CU"]]}
+
+
 def test_a_zone_design_leaves_the_problem_unchanged(synthesised_keys):
     problem = _zonal_site()
 
@@ -195,6 +243,20 @@ def test_a_zone_case_keeps_the_sites_default_utilities():
             *case.master_zone.cold_utilities.items(),
         )
     )
+
+
+@pytest.mark.parametrize(("zone", "own"), [("A", [["A.H1", "A.C1"]]), ("B", [])])
+def test_a_zone_case_holds_the_forbidden_matches_of_its_own_streams(zone, own):
+    """The other zones' pairs name nothing it has, so it would refuse them."""
+    from OpenPinch.application.workflows.case_derivation import _zone_case
+
+    source = _two_zone_source("Site")
+    source["options"] = {"HENS_FORBIDDEN_MATCHES": [["H1", "C1"]]}
+    site = PinchProblem(source=source)
+
+    case = _zone_case(site, site._resolve_target_zone(f"Site/{zone}"))
+
+    assert case.master_zone.config.hens.forbidden_matches == own
 
 
 def test_a_zone_case_keeps_a_root_name_with_a_slash():

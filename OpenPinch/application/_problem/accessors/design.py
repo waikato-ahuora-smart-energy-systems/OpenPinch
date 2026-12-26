@@ -363,10 +363,12 @@ class DesignAccessor(
             if zone is not None:
                 target = problem._resolve_target_zone(zone)
                 if target.address != problem._require_prepared_root_zone().address:
-                    from ...workflows.case_derivation import _zone_case
+                    from ...workflows.case_derivation import _zone_case, zone_options
 
                     # The zone's own case: its heat pump is targeted there.
-                    return _zone_case(problem, target).design.heat_exchanger_network(
+                    case = _zone_case(problem, target)
+                    arguments["options"] = zone_options(problem, case, options)
+                    return case.design.heat_exchanger_network(
                         heat_pump=heat_pump, heat_pump_cost=heat_pump_cost, **arguments
                     )
             _runtime, configuration = self._arguments(
@@ -389,12 +391,13 @@ class DesignAccessor(
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
             if target.address != self._problem._require_prepared_root_zone().address:
-                from ...workflows.case_derivation import _zone_case
+                from ...workflows.case_derivation import _zone_case, zone_options
 
-                return _zone_case(self._problem, target).design.heat_exchanger_network(
+                case = _zone_case(self._problem, target)
+                return case.design.heat_exchanger_network(
                     width=width,
                     depth=depth,
-                    options=options,
+                    options=zone_options(self._problem, case, options),
                     period_id=period_id,
                     design_basis=design_basis,
                     basis_clusters=basis_clusters,

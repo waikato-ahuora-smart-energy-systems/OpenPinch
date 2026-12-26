@@ -268,6 +268,9 @@ class _SiteDesign:
             resolve_search,
         )
         from ....analysis.heat_exchanger_networks.site import site_seeds
+        from ....analysis.heat_exchanger_networks.solver.arrays import (
+            check_forbidden_matches,
+        )
         from ....analysis.heat_exchanger_networks.solver.dependencies import (
             MissingSynthesisDependencyError,
             MissingSynthesisSolverError,
@@ -277,9 +280,15 @@ class _SiteDesign:
         _runtime, configuration = self._arguments(
             options=options, period_id=None, width=width, depth=depth
         )
-        search = resolve_search(self._effective_hens(configuration))
+        hens = self._effective_hens(configuration)
+        search = resolve_search(hens)
         process_options = {
             **configuration,
+            # Read on the whole site, so a name two processes share is
+            # refused rather than held in both; each takes its own pairs.
+            "HENS_FORBIDDEN_MATCHES": check_forbidden_matches(
+                self._problem, hens.forbidden_matches
+            ),
             "HENS_SEARCH_DEPTH": 0,
             "HENS_PDM_MILP": search.milp,
             # Over every period, so each level holds its duty per period.

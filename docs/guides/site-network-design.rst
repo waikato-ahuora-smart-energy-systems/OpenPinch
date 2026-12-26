@@ -54,6 +54,10 @@ The same is returned, with its own warning, when no process recovers heat
 within itself: the processes are then linked only through the utilities,
 and there is nothing for the evolution to refine.
 
+``HENS_FORBIDDEN_MATCHES`` holds for the whole site: each process is designed
+with the pairs that are its own. Give a stream's full key
+(``"Alpha.H1"``) where two processes share its name.
+
 A site network carries the site utility balance. On each utility level, use
 plus heat let down to lower levels plus heat dumped equals generation plus
 heat let down from above plus imports, period by period. Imports enter hot

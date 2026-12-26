@@ -376,40 +376,47 @@ def _heat_pump_match_rules(
     )
 
 
-def check_forbidden_matches(problem) -> None:
+def check_forbidden_matches(problem, pairs=None) -> list[list[str]]:
     """Raise ``ValueError`` when a ``HENS_FORBIDDEN_MATCHES`` pair names no
     stream or utility of its side of ``problem``, as building its arrays
-    would, so the run refuses it before any task (review finding 76)."""
+    would, so the run refuses it before any task (review finding 76).
+
+    ``pairs`` stand in for the problem's own option. Returns them with each
+    name as its full key, ordered by match.
+    """
 
     zone = problem.master_zone
-    pairs = zone.config.hens.forbidden_matches
+    if pairs is None:
+        pairs = zone.config.hens.forbidden_matches
     if not pairs:
-        return
-    _forbidden_match_arrays(
-        pairs,
-        hot=[
-            key
-            for key, _, _ in _ordered_stream_items(
-                problem, _active_items(zone.hot_streams)
-            )
-        ],
-        cold=[
-            key
-            for key, _, _ in _ordered_stream_items(
-                problem, _active_items(zone.cold_streams)
-            )
-        ],
-        hot_utilities=[
-            key
-            for key, _, _ in _ordered_utility_items(problem, zone.hot_utilities.items())
-        ],
-        cold_utilities=[
-            key
-            for key, _, _ in _ordered_utility_items(
-                problem, zone.cold_utilities.items()
-            )
-        ],
+        return []
+
+    def keys(items) -> list[str]:
+        return [key for key, _, _ in items]
+
+    hot, cold = (
+        keys(_ordered_stream_items(problem, _active_items(streams)))
+        for streams in (zone.hot_streams, zone.cold_streams)
     )
+    hot_utilities, cold_utilities = (
+        keys(_ordered_utility_items(problem, utilities.items()))
+        for utilities in (zone.hot_utilities, zone.cold_utilities)
+    )
+    masks = _forbidden_match_arrays(
+        pairs,
+        hot=hot,
+        cold=cold,
+        hot_utilities=hot_utilities,
+        cold_utilities=cold_utilities,
+    )
+    recovery, heaters, coolers = (
+        np.argwhere(masks[f"forbidden_{kind}"]) for kind in ("recovery", "hu", "cu")
+    )
+    return [
+        *([hot[i], cold[j]] for i, j in recovery),
+        *([hot_utilities[u], cold[j]] for u, j in heaters),
+        *([hot[i], cold_utilities[u]] for u, i in coolers),
+    ]
 
 
 def _forbidden_match_arrays(

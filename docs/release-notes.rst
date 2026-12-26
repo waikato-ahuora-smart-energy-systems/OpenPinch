@@ -21,6 +21,11 @@ Heat pumps in networks and sites
   ``WorkflowContractError``. Steam given in segments may have a negative
   price too, and the search for a heat pump's levels ends where costs are
   negative.
+- ``HENS_FORBIDDEN_MATCHES`` works for a site design and for
+  ``heat_exchanger_network(zone=...)``: each process takes the pairs that are
+  its own. The whole list went to every process, which refused the others'
+  names. A short name that two processes share is refused by a site design;
+  give the full key.
 
 0.13.0 (2026-12-26)
 -------------------
