@@ -14,6 +14,7 @@ from typing import Tuple
 
 import numpy as np
 
+from ...domain.configuration import duty_tolerance
 from ...domain.enums import GraphType, ProblemTableLabel, TargetType, ZoneType
 from ...domain.problem_table import ProblemTable
 from ...domain.problem_table_types import ProblemTableUpdateKwargs
@@ -183,6 +184,10 @@ def compute_indirect_integration_targets(
     heat_recovery_target = s_tzt.heat_recovery_target + (
         s_tzt.hot_utility_target - hot_utility_target
     )
+    if abs(heat_recovery_target) <= duty_tolerance(
+        s_tzt.hot_utility_target, cold_utility_target
+    ):
+        heat_recovery_target = 0.0
     hot_pinch, cold_pinch = pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET_UT)
 
     # Allocate the site's external utilities on the cascaded site profile

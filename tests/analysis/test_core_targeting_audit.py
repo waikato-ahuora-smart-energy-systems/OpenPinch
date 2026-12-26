@@ -67,10 +67,12 @@ def test_capped_utility_shortfall_goes_to_the_default_hot_utility():
         _single_zone_payload(maximum_heat_flow=50.0), project_name="Site"
     )
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", UserWarning)
+    # The shortfall is served, so the one warning is of who serves it.
+    with pytest.warns(UserWarning) as caught:
         target = problem.target.direct_heat_integration()
 
+    (said,) = caught
+    assert "default hot utility HU carries 150 kW" in str(said.message)
     by_name = {u.name: float(u.heat_flow.value) for u in target.hot_utilities}
     assert by_name["Steam"] == pytest.approx(50.0)
     assert by_name["HU"] == pytest.approx(150.0)
@@ -649,3 +651,46 @@ def test_two_separate_balanced_bands_count_as_two_subnetworks():
 
     assert target.hot_utility_target == pytest.approx(0.0)
     assert target.num_units == pytest.approx(2.0)
+
+
+# A recovery that is rounding (review of 2026-12-25, G-CORE-32)
+
+
+def test_a_case_with_nothing_to_recover_reports_none():
+    # Every hot stream lies below every cold one. The recovery came out at
+    # -1.1e-13 kW and its limit likewise, a degree of integration of -200 %.
+    def record(name, supply, target, heat_flow):
+        return {
+            "zone": "P",
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": heat_flow,
+            "dt_cont": 5.0,
+            "htc": 1.0,
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                record("H", 61.3, 47.9, 333.3),
+                record("C", 88.7, 121.1, 777.7),
+                record("C2", 93.1, 140.3, 411.7),
+            ],
+            "utilities": [],
+            "options": {},
+        },
+        project_name="Site",
+    )
+
+    target = problem.target.direct_heat_integration()
+
+    assert target.heat_recovery_target == 0.0
+    assert target.heat_recovery_limit == 0.0
+    assert target.degree_of_int == 1.0
+
+    # Through the utilities as well: -3.4e-9 kW, a difference of two loads.
+    site = problem.target.indirect_heat_integration()
+
+    assert site.heat_recovery_target == 0.0
+    assert site.degree_of_int == 1.0

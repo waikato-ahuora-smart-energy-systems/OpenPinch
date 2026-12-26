@@ -11,7 +11,7 @@ from typing import List
 
 import numpy as np
 
-from ...domain.configuration import INTERVAL_SPAN_TOL, tol
+from ...domain.configuration import INTERVAL_SPAN_TOL, duty_tolerance, tol
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
 from ...domain.problem_table_intervals import canonical_temperature_values
@@ -389,27 +389,26 @@ def set_zonal_targets(
     pt_real: ProblemTable,
 ) -> dict:
     """Assign thermal targets and integration degree from process-table data."""
+    recovery = _recovery_or_zero(pt)
+    limit = _recovery_or_zero(pt_real)
     return {
         "hot_utility_target": pt.loc[0, ProblemTableLabel.H_NET],
         "cold_utility_target": pt.loc[-1, ProblemTableLabel.H_NET],
-        "heat_recovery_target": pt.loc[0, ProblemTableLabel.H_HOT]
-        - pt.loc[-1, ProblemTableLabel.H_NET],
-        "heat_recovery_limit": pt_real.loc[0, ProblemTableLabel.H_HOT]
-        - pt_real.loc[-1, ProblemTableLabel.H_NET],
-        "degree_of_int": (
-            (pt.loc[0, ProblemTableLabel.H_HOT] - pt.loc[-1, ProblemTableLabel.H_NET])
-            / (
-                pt_real.loc[0, ProblemTableLabel.H_HOT]
-                - pt_real.loc[-1, ProblemTableLabel.H_NET]
-            )
-            if (
-                pt_real.loc[0, ProblemTableLabel.H_HOT]
-                - pt_real.loc[-1, ProblemTableLabel.H_NET]
-            )
-            > 0
-            else 1.0
-        ),
+        "heat_recovery_target": recovery,
+        "heat_recovery_limit": limit,
+        "degree_of_int": recovery / limit if limit > 0.0 else 1.0,
     }
+
+
+def _recovery_or_zero(pt: ProblemTable) -> float:
+    """The table's heat recovery; within a millionth of its duties of zero, none."""
+    recovery = get_heat_recovery_target_from_pt(pt)
+    noise = duty_tolerance(
+        pt.loc[0, ProblemTableLabel.H_HOT],
+        pt.loc[0, ProblemTableLabel.H_NET],
+        pt.loc[-1, ProblemTableLabel.H_NET],
+    )
+    return recovery if abs(recovery) > noise else 0.0
 
 
 ################################################################################

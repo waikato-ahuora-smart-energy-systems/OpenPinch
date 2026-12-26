@@ -170,8 +170,9 @@ def get_area_targets(
     # negative dt_cont) needs infinite area. Report results refuse infinity,
     # which JSON cannot carry, so area targeting fails here with the reason;
     # direct heat integration still gives the energy targets.
+    # A slice below a millionth of the case's duty is rounding of the grid.
     no_driving_force = (delta_T1.round(6) <= 0.0) | (delta_T2.round(6) <= 0.0)
-    if np.any(no_driving_force & (Q_i > resolution)):
+    if np.any(no_driving_force & (Q_i > duty_tolerance(H_hot_bal, H_cold_bal))):
         raise ValueError(
             "The balanced composite curves touch or cross (zero or negative "
             "approach temperature), so the area and capital cost targets "

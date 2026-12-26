@@ -24,6 +24,11 @@ Unreleased
   total cost targets of such cases go up: a pasteuriser from 2 to 3 units and
   980,487 to 1,153,130 $, two zones of the ``chocolate_factory`` sample from
   7 to 10 and from 1 to 2 units.
+- Heat below a millionth of the case's duty counts as none in the area target
+  and the recovery figures. A case in degF with a gap at its pinch was refused
+  as if its curves crossed, over a slice of 0.0003 kW; a very small case lost
+  heating or cooling and was refused as unbalanced; and a case with nothing to
+  recover could report a degree of integration of -200 %, where it is 100 %.
 
 0.13.0 (2026-12-26)
 -------------------

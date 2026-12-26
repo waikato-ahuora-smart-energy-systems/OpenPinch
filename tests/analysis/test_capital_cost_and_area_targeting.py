@@ -319,6 +319,56 @@ def test_a_gliding_utility_held_back_inside_its_range_counts_on_both_sides():
     assert target.capital_cost == pytest.approx(543_875, abs=1)
 
 
+def test_a_rounding_slice_at_the_pinch_does_not_make_the_curves_touch():
+    # Product 68 to 36 degF lies wholly below water 120 to 185 degF, so glycol
+    # cools one and steam heats the other: 132.848 + 355.504 m2 by hand. The
+    # problem table's 6 dp grid leaves a slice of 0.0003 kW with no driving
+    # force where the two meet, and the case was refused as crossing.
+    def fahrenheit(value, unit="degF"):
+        return {"value": value, "unit": unit}
+
+    def record(name, supply, target, heat_flow):
+        return {
+            "zone": "Site",
+            "name": name,
+            "t_supply": fahrenheit(supply),
+            "t_target": fahrenheit(target),
+            "dt_cont": fahrenheit(10.0, "delta_degF"),
+            "heat_flow": heat_flow,
+            "htc": 1.0,
+        }
+
+    target = PinchProblem(
+        {
+            "streams": [
+                record("Product", 68.0, 36.0, 5000.0),
+                record("Water", 120.0, 185.0, 9000.0),
+            ],
+            "utilities": [
+                {
+                    "name": "Steam",
+                    "type": "Hot",
+                    "t_supply": 150.0,
+                    "t_target": 149.0,
+                    "htc": 5.0,
+                },
+                {
+                    "name": "Glycol",
+                    "type": "Cold",
+                    "t_supply": -20.0,
+                    "t_target": -15.0,
+                    "htc": 1.0,
+                },
+            ],
+            "options": {},
+        },
+        project_name="Site",
+    ).target.heat_exchanger_area_and_cost()
+
+    assert target.area == pytest.approx(488.352, abs=1e-3)
+    assert target.num_units == 2
+
+
 def test_get_min_number_hx_returns_zero_without_pinch_intervals():
     T_vals = np.array([300.0, 250.0, 200.0])
     H_hot_bal = np.array([100.0, 50.0, 0.0])

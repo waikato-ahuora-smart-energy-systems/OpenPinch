@@ -304,6 +304,20 @@ def test_get_separated_heat_profiles_categorises_correctly():
     assert result_cols["updates"][ProblemTableLabel.H_NET_COLD][0] == 300
 
 
+def test_the_load_profiles_of_a_very_small_case_keep_every_step():
+    # 20 W of heating, with a step of 0.5 mW. A step below 1e-6 kW was taken
+    # as none, so the heating profile lost it.
+    result = get_seperated_gcc_heat_load_profiles(
+        T_col=np.array([200.0, 190.0, 180.0, 100.0]),
+        H_net=np.array([2.0e-2, 2.0e-2 - 5.0e-7, 1.0e-2, 0.0]),
+    )
+
+    heating = result["updates"][ProblemTableLabel.H_NET_COLD]
+    np.testing.assert_allclose(
+        heating, [2.0e-2, 2.0e-2 - 5.0e-7, 1.0e-2, 0.0], rtol=0.0, atol=1e-12
+    )
+
+
 def test_get_separated_heat_profiles_handles_utility_profiles_with_rcp():
     result = get_seperated_gcc_heat_load_profiles(
         T_col=np.array([400.0, 300.0, 200.0]),
