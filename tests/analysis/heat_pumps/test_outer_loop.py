@@ -565,6 +565,50 @@ def test_a_pass_that_moves_duty_between_evaporators_is_a_move():
     assert outcome.network == "moved"
 
 
+def test_a_pass_that_moves_nothing_agrees_with_a_targets_point():
+    # The network's answer gives its evaporators what they may draw, up to
+    # the condenser's 100 kW in all; a target's point gives what they draw,
+    # 80 kW. In the same split that is the same machine, so the loop stops
+    # there. It ran all its passes and reported no agreement (package review
+    # of 0.13.0, V-68).
+    levels = {
+        "cycle": "Parallel Carnot cycles",
+        "condensers": (HeatPumpDesignLevel(temperature=150.0, duty=100.0),),
+    }
+    start = HeatPumpDesignPoint(
+        **levels,
+        evaporators=(
+            HeatPumpDesignLevel(temperature=80.0, duty=60.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=20.0),
+        ),
+    )
+    answer = HeatPumpDesignPoint(
+        **levels,
+        evaporators=(
+            HeatPumpDesignLevel(temperature=80.0, duty=75.0),
+            HeatPumpDesignLevel(temperature=60.0, duty=25.0),
+        ),
+    )
+
+    outcome = run_outer_loop(
+        start,
+        FixedSolve(network="today", cost=100.0),
+        evaluate=lambda point: HeatPumpPerformance(
+            work=20.0,
+            condensers=point.condensers,
+            evaporators=point.evaporators,
+            condenser_streams=(),
+            evaporator_streams=(),
+        ),
+        solve_free=lambda point, performance, model, t, s: answer,
+        solve_fixed=lambda point, performance: None,
+        settings=OuterLoopSettings(),
+    )
+
+    assert outcome.converged
+    assert outcome.passes == 1
+
+
 def test_a_dearer_pass_that_moves_one_level_halves_the_range():
     # W12 row 12.8: with each level free the network moves the lower
     # condenser 3 K and nothing else; that costs more on the actual cycle,
