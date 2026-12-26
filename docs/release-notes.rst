@@ -13,6 +13,12 @@ Unreleased
 - A heat pump, refrigeration, ORC or residual target whose cooling no cold
   utility can reach by temperature charges it to the ambient cooler and says
   how many kW, where it lost them.
+- A Carnot ORC beside a stream that condenses below the pinch no longer takes
+  heat that is not there. Its target could report too much hot and cold
+  utility: 1,073 kW and 46.08 $/h where 900 kW and 38.32 $/h are right. A
+  ``load_fraction`` below 1 is a share of the whole surplus below the pinch in
+  the Carnot ORC too, as in the simulated one; it was a share of the heat hot
+  enough for the ORC, so such a target can now take more.
 
 0.13.0 (2026-12-26)
 -------------------

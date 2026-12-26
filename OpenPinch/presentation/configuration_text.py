@@ -1267,7 +1267,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     ),
     "ORC_LOAD_FRACTION": FieldText(
         "ORC share of heat surplus", None,
-        "Largest fraction of the below-pinch heat surplus the ORC may take.",
+        "Largest fraction the ORC may take of the whole heat surplus below the pinch,"
+        " hot enough for it or not.",
     ),
     "ORC_MAX_MULTISTART": FieldText(
         "ORC optimiser restarts", None,

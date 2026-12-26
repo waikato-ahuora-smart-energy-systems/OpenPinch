@@ -93,7 +93,8 @@ the problem. The defaults are in brackets.
      - parallel units, each evaporating at its own temperature
    * - ``load_fraction``
      - ``ORC_LOAD_FRACTION`` (1.0)
-     - the largest share of the heat below the pinch the ORC may take
+     - the largest share the ORC may take of the whole surplus below the
+       pinch, hot enough for it or not, in both models
    * - ``condensing_temperature``
      - ``ORC_T_COND`` (30 degC)
      - where every unit condenses; keep it above the return of your cooling
