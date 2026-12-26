@@ -14,6 +14,11 @@ Unreleased
 - A heat pump or refrigerator shared by several periods that stands still in
   the reported period reports that period's own utilities. It raised
   ``ValueError`` where the case had no ambient air.
+- A vapour compression machine shared by several periods stands still in a
+  period where running it costs more than it saves, as a shared Carnot machine
+  does. It ran wherever an operation fitted, so the year was too dear, or the
+  target found no heat pump. With steam at 60 and 5 $/MWh in two equal periods
+  the year of a 1 MW case falls from 287,890 to 254,145 $/y.
 
 0.13.0 (2026-12-26)
 -------------------

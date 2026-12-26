@@ -1004,6 +1004,78 @@ def test_a_shared_machine_that_pays_back_is_kept_whatever_the_idle_year_costs(
     assert result.success
 
 
+def test_a_shared_machine_idles_where_running_costs_more_than_standing_still(
+    monkeypatch,
+):
+    # The machine ran in every period it fitted, so a period in which running
+    # loses money was paid for (V-15). The small period runs for 10 $/y and
+    # idles for 5.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+    from OpenPinch.domain.value import Value
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    capital = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_SIZE_SEARCH_EVALUATIONS=0,
+    )
+
+    def period(duty, operating):
+        return HPRBackendResult(
+            obj=operating,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_operating_cost=Value(operating, "$/y"),
+            hpr_annualized_capital_cost=Value(0.0, "$/y"),
+            hpr_total_annualized_cost=Value(operating, "$/y"),
+            hpr_machine_capital_costs=(capital,),
+            hpr_machine_annualized_capital_costs=(1.0,),
+        )
+
+    running = {100.0: 1000.0, 10.0: 10.0}
+    idle = {100.0: 9000.0, 10.0: 5.0}
+
+    def run(case_args):
+        return period(case_args.Q_hpr_target, running[case_args.Q_hpr_target])
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (np.array([1.0]), run(case_args)),
+    )
+    monkeypatch.setattr(
+        dao,
+        "operate_installed_machine",
+        lambda _machines, **kwargs: run(kwargs["args"]),
+    )
+    monkeypatch.setattr(
+        dao,
+        "_idle",
+        lambda _f, _off, case_args: period(0.0, idle[case_args.Q_hpr_target]),
+    )
+
+    result = dao.design_and_operate(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    assert result.period_outputs["small"].w_net == 0.0
+    assert result.period_outputs["big"].w_net == 25.0
+    assert float(result.weighted_output.hpr_operating_cost.value) == pytest.approx(
+        0.5 * 1000.0 + 0.5 * 5.0
+    )
+
+
 def test_a_per_kw_shared_year_is_its_cost_over_its_duty_without_capital(
     monkeypatch,
 ):
@@ -1097,9 +1169,11 @@ def test_a_shared_year_with_no_cost_breakdown_sums_over_its_duty(monkeypatch):
 
 
 def test_a_shared_year_with_no_cost_breakdown_idles_on_its_duty(monkeypatch):
-    # The machine's year is 0.5 per kW; idle, (30 + 9) / 110 over the
-    # year's duty, so the machine is dearer. The average of the idle
-    # objectives (0.6) let it pass.
+    # Running is dearer in the big period and cheaper in the small one, so
+    # the machine runs in the small one alone: (30 + 5) / 110 over the year's
+    # duty, against (30 + 9) / 110 idle. It ran in both, at 0.5 per kW, and
+    # was no heat pump, before a period was left idle where running costs
+    # more (V-15).
     result = _per_kw_shared_year(
         monkeypatch,
         operated={100.0: 0.5, 10.0: 0.5},
@@ -1107,7 +1181,7 @@ def test_a_shared_year_with_no_cost_breakdown_idles_on_its_duty(monkeypatch):
         objective="auto",
     )
 
-    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+    assert float(result.obj) == pytest.approx((0.3 * 100.0 + 0.5 * 10.0) / 110.0)
 
 
 def _halved(machine):

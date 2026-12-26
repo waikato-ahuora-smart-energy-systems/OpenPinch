@@ -37,6 +37,7 @@ from ..optimisation_adapter import (
     search_exhausted,
 )
 from .aggregation import _as_idle_period, _with_installed_capital, selected_period_case
+from .carnot import _running_cost, cheaper_of
 from .operation import _PER_KW_OBJECTIVES, operate_installed_machine
 from .setup import period_design_search
 from .size_search import search_sizes, trial_args
@@ -149,6 +150,10 @@ def _design_from(
         _off_point(point, bnds, case.args, idle_point)
         for point, case in zip(points, cases, strict=True)
     ]
+    # Priced once: no size changes what a period costs with the machine off.
+    idle = [
+        _idle(f_obj, point, case.args) for case, point in zip(cases, off, strict=True)
+    ]
     own = [result for _, result in alone]
     # A per-kW objective (decided 2026-12-14): the year is summed over the
     # periods' targeted duties and leaves capital out.
@@ -164,8 +169,8 @@ def _design_from(
     ]
 
     def year(machines, trial: bool = False):
-        """Every period run on ``machines`` or idle where none fits, and the
-        year priced on the machines installed."""
+        """Every period run on ``machines``, or idle where no operation fits
+        or running costs more, and the year priced on the machines installed."""
         operated = [
             operate_installed_machine(
                 machines,
@@ -178,8 +183,8 @@ def _design_from(
             for index, case in enumerate(cases)
         ]
         outputs = {
-            str(case.period_id): _or_idle(operation, f_obj, point, case.args)
-            for case, operation, point in zip(cases, operated, off, strict=True)
+            str(case.period_id): _or_idle(operation, stopped, case.args)
+            for case, operation, stopped in zip(cases, operated, idle, strict=True)
         }
         weighted, objective = aggregate_hpr_period_results(
             outputs, weights, idle_weight=args.idle_period_weight
@@ -258,16 +263,14 @@ def _design_from(
     machines, operated, outputs, weighted, objective = min(
         years, key=lambda found: float(found[4])
     )
-    idle = {
-        str(case.period_id): _idle(f_obj, point, case.args)
-        for case, point in zip(cases, off, strict=True)
-    }
     _, without = aggregate_hpr_period_results(
-        idle, weights, idle_weight=args.idle_period_weight
+        {str(case.period_id): stopped for case, stopped in zip(cases, idle)},
+        weights,
+        idle_weight=args.idle_period_weight,
     )
     if per_kw or not _costed(outputs.values()):
         # On the year's own basis: its cost over its targeted duty.
-        without = _per_kw_year(idle.values(), weights, duties)
+        without = _per_kw_year(idle, weights, duties)
     elif payback:
         # No machine never pays back; a year with no saving is infinite.
         without = float("inf")
@@ -472,12 +475,22 @@ def _off_point(
 
 
 def _or_idle(
-    operated: HPRBackendResult, f_obj, off: np.ndarray, args: HeatPumpTargetInputs
+    operated: HPRBackendResult, idle: HPRBackendResult, args: HeatPumpTargetInputs
 ) -> HPRBackendResult:
-    """A period's operation, or the machine off there when none fits."""
-    if operated.success:
-        return operated
-    return _idle(f_obj, off, args)
+    """A period's operation, or the machine off there (``idle``) when none
+    fits or when running costs more than standing still (``cheaper_of``).
+
+    The installed capital is sunk, so a costed period is compared on its
+    operating cost and its $/y penalty: a fixed load left unserved is never
+    cheap. Under payback every period serves its fixed load, so a machine
+    that can run there does.
+    """
+    objective = getattr(args, "objective", "auto")
+    if objective == "payback":
+        return operated if operated.success else idle
+    if objective in _PER_KW_OBJECTIVES or not _costed((operated, idle)):
+        return cheaper_of(operated, idle)
+    return cheaper_of(operated, idle, _running_cost)
 
 
 def _idle(f_obj, off: np.ndarray, args: HeatPumpTargetInputs) -> HPRBackendResult:

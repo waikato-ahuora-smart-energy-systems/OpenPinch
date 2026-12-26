@@ -571,8 +571,9 @@ condenser, one evaporator, three periods and 50 evaluations a target takes about
 operation within those sizes. A running compressor moves at least
 ``HPR_TURNDOWN_DUTY`` of its installed volume flow and keeps at least
 ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25 by
-default); a period with no such operation runs without the machine, on its
-utilities. The machine's capital is charged once, in the year's figures
+default); a period with no such operation, or in which running costs more than
+it saves, runs without the machine, on its utilities. Under payback the machine
+runs in every period that can run it. The machine's capital is charged once, in the year's figures
 (``weighted_output``), and a machine no period can run is no heat pump. A
 shared Carnot machine is operated the same way, level by level, each period
 running within its sizes or idling. It is sized from the peak of the periods'
