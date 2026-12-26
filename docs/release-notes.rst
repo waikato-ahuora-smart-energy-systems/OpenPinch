@@ -43,6 +43,12 @@ Unreleased
   the session had solved anything. They now start from a fork server, so a
   script that designs in parallel needs an ``if __name__ == "__main__":``
   guard there too; without one it is solved serially, with a message.
+- A network evolution whose first solve fails in Ipopt is tried twice more
+  from other starts, as a duty optimisation is. Rounding alone could fail it,
+  and the network it started from was then lost. ``mu_init`` in
+  ``HENS_SOLVER_OPTIONS_EVM`` turns the further tries off. The failure, seen
+  once on one processor, cannot be reproduced on demand, so a forced failure
+  stands in for it in the tests.
 - New: ``problem.single_period_case("peak")`` gives one period of a
   multiperiod problem as a case of its own. The errors that refuse a
   ``period_id`` named it before it could be called.
