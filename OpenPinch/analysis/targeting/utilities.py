@@ -212,8 +212,9 @@ def _warn_on_unmet_utility_demand(
     idx: int | None,
     scale: float = 0.0,
 ) -> None:
-    """Warn when the assigned utility duty falls short of the target.
+    """Warn when the assigned utility duty misses the target, either way.
 
+    Duties above the target would be a fault of the assignment.
     A shortfall means the utilities given cannot meet the demand, for example
     because of ``maximum_heat_flow`` caps or a fixed segmented profile. The
     reported utility totals and costs then understate the target. ``scale``
@@ -231,9 +232,16 @@ def _warn_on_unmet_utility_demand(
         shortfall = required - assigned
         # Ignore numerical residue: below 1 W, or a millionth of the target or
         # of the problem's duty.
-        if shortfall > max(
-            tol, _UNMET_DEMAND_ABS_TOL, 1e-6 * max(required, float(scale))
-        ):
+        residue = max(tol, _UNMET_DEMAND_ABS_TOL, 1e-6 * max(required, float(scale)))
+        if shortfall < -residue:
+            warnings.warn(
+                f"The {label} utilities carry {assigned:.6g} against a {label} "
+                f"utility target of {required:.6g}, {-shortfall:.6g} above it, so "
+                "the utility cost is overstated. Please report the case.",
+                UserWarning,
+                stacklevel=2,
+            )
+        if shortfall > residue:
             warnings.warn(
                 f"The {label} utilities meet {assigned:.6g} of the {required:.6g} "
                 f"{label} utility target; {shortfall:.6g} is unmet. Add a "
@@ -424,13 +432,10 @@ def _calculate_assigned_utility_duties(
     )
     for utility_index in indices:
         u = utilities[utility_index]
-        Ts, Tt = levels[utility_index]
-
         Q_ut_max = _maximise_utility_duty(
             T_segment,
             H_residual,
-            Ts,
-            Tt,
+            pieces[utility_index],
             is_hot_ut,
             0.0,
         )
@@ -680,62 +685,69 @@ def _price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
 def _maximise_utility_duty(
     T_segment: np.ndarray,
     H_segment: np.ndarray,
-    Ts: float,
-    Tt: float,
+    pieces,
     is_hot_ut: bool,
     Q_assigned: float,
 ) -> float:
-    """Determine remaining heat duty within temperature and assignment limits."""
+    """Determine remaining heat duty within temperature and assignment limits.
+
+    ``pieces`` are the utility's (end, end, share) pieces (``_pieces``), a
+    plain utility being one piece. At each temperature the utility can give
+    (take up) on the pinch side no more than the demand there, so its duty is
+    at most that demand over the share of its heat it gives there.
+    """
     if T_segment.size < 2:
         return 0.0
 
+    ends = [end for piece in pieces for end in piece[:2]]
     if is_hot_ut:
+        Ts, Tt = max(ends), min(ends)
         current_T = T_segment[1:]
         previous_T = T_segment[:-1]
         current_H = H_segment[1:]
         adjacent_H = H_segment[:-1]
-        Q_pot = adjacent_H - Q_assigned
         dt_tar = Tt - current_T
         dt_sup = Ts - previous_T
     else:
+        Ts, Tt = min(ends), max(ends)
         current_T = T_segment[:-1]
         next_T = T_segment[1:]
         current_H = H_segment[:-1]
         adjacent_H = H_segment[1:]
-        Q_pot = adjacent_H - Q_assigned
         dt_tar = current_T - Tt
         dt_sup = next_T - Ts
+    Q_pot = adjacent_H - Q_assigned
 
     valid_mask = (adjacent_H != current_H) & (dt_sup >= -tol) & (Q_pot > tol)
     if not np.any(valid_mask):
         return 0.0
 
-    dt_tar_valid = dt_tar[valid_mask]
     # Within tol, as dt_sup is: a level a rounding past its step serves it.
-    if dt_tar_valid.max() < -tol:
+    if dt_tar[valid_mask].max() < -tol:
         return 0.0
 
-    def _candidate_limit(q_pot_values: np.ndarray) -> tuple[float, float, float]:
-        q_pot_valid = q_pot_values[valid_mask]
-        q_ts_max = q_pot_valid.max()
-        q_tt = np.full_like(q_pot_valid, np.inf, dtype=float)
-        slope_mask = (-dt_tar_valid) > tol
-        if np.any(slope_mask):
-            q_tt[slope_mask] = (
-                q_pot_valid[slope_mask] / (-dt_tar_valid[slope_mask]) * abs(Tt - Ts)
-            )
-        q_tt_max = q_tt.min() if q_tt.size > 0 else np.inf
-        return min(q_ts_max, q_tt_max), q_ts_max, q_tt_max
+    span = abs(Tt - Ts)
+    given = _given_on_the_pinch_side(current_T, pieces, is_hot_ut, span)
+    limited = valid_mask & (given > tol)
+    limits = (current_H - Q_assigned)[limited] / given[limited] * span
+    return min(Q_pot[valid_mask].max(), limits.min(initial=np.inf))
 
-    q_adj, _, _ = _candidate_limit(Q_pot)
-    _, _, q_tt_cur = _candidate_limit(current_H - Q_assigned)
-    # When the utility target lies inside the GCC range, both ends of every
-    # piecewise-linear interval constrain its profile. The former condition
-    # inspected the adjacent-end limit and could discard a tighter current-end
-    # limit, allowing the sensible utility profile to cross the GCC.
-    if np.isfinite(q_tt_cur):
-        return min(q_adj, q_tt_cur)
-    return q_adj
+
+def _given_on_the_pinch_side(
+    temperatures: np.ndarray, pieces, is_hot_ut: bool, span: float
+) -> np.ndarray:
+    """The share of a utility's heat its ``pieces`` give on the pinch side of
+    each temperature, times ``span``: for one piece over ``span``, the
+    temperature difference to its pinch end."""
+    given = np.zeros(len(temperatures))
+    for first, second, share in pieces:
+        low, high = min(first, second), max(first, second)
+        reach = temperatures - low if is_hot_ut else high - temperatures
+        if high - low > tol:
+            given += np.clip(reach, 0.0, high - low) * (share * (span / (high - low)))
+        else:
+            given += np.where(reach > tol, share * span, 0.0)
+    return given
 
 
 def compute_utility_cost(

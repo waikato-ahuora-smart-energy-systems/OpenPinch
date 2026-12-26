@@ -4,6 +4,14 @@ Pre-Release Notes
 Unreleased
 ----------
 
+- A utility given as ``segments`` or as a ``profile`` gets only the duty that
+  fits under its own profile. It was limited by the straight line from its
+  supply to its target temperature: superheated steam from 300 to 100 degC
+  took all 1,000 kW of a 100 to 200 degC demand where 556 kW fit, and steam
+  raised from feedwater took more than the process gave. Plain utilities are
+  unchanged. A target also warns when a side's utility duties add up to more
+  than its target.
+
 0.13.0 (2026-12-26)
 -------------------
 
