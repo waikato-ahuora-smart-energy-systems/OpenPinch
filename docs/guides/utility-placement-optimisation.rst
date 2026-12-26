@@ -119,6 +119,8 @@ identities are also accepted:
 
 A level placed for one of the case's own utilities (level counts left out)
 keeps that utility's ``maximum_heat_flow`` unless ``maximum_duties`` names it.
+Generated levels replace the case's utilities and carry no limit of theirs,
+which a warning says.
 
 Each hot and cold level has its own independent bound, including matching
 generated pairs. Explicit identities are resolved against the problem's

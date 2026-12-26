@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Mapping
 from copy import copy
 from typing import TYPE_CHECKING
@@ -451,6 +452,8 @@ def _build_problem_placement_request(
                 field_path="isothermal",
             )
         inferred = (isothermal, 0 if sensible is None else sensible, None, None)
+        if not maximum_duties:
+            _warn_of_dropped_limits(problem, selected_zone)
     else:
         inferred = _infer_problem_utility_templates(
             problem,
@@ -514,6 +517,19 @@ def _own_maximum_duties(problem: "PinchProblem", zone: Zone) -> dict[str, dict]:
         values = np.nan_to_num(limit.period_values, nan=unlimited).tolist()
         limits |= dict.fromkeys(names, {"values": values, "unit": "kW"})
     return limits
+
+
+def _warn_of_dropped_limits(problem: "PinchProblem", zone: Zone) -> None:
+    """Say which limits go with the utilities that generated levels replace."""
+    limited = _own_maximum_duties(problem, zone)
+    if limited:
+        warnings.warn(
+            "Generated levels replace the case's own utilities, and the limit of "
+            f"{', '.join(limited)} goes with them; give maximum_duties to limit "
+            "a generated level.",
+            UserWarning,
+            stacklevel=2,
+        )
 
 
 def _normalize_maximum_duties(

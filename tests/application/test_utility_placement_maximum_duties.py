@@ -42,6 +42,16 @@ def test_public_signature_exposes_maximum_duties_as_physical_input() -> None:
     )
 
 
+def test_levels_generated_in_place_of_a_limited_utility_say_its_limit_is_gone() -> None:
+    problem = PinchProblem(_case_with_limited_steam(maximum_heat_flow=100.0))
+    zone = placement_application._resolve_placement_zone(problem, "P")
+
+    with pytest.warns(UserWarning, match=r"limit of LPS .*maximum_duties"):
+        placement_application._build_problem_placement_request(
+            problem, selected_zone=zone, isothermal=2, sensible=None, period_ids=None
+        )
+
+
 def test_generated_maximum_duties_normalize_names_units_and_periods() -> None:
     problem, zone = _problem_and_zone()
 
