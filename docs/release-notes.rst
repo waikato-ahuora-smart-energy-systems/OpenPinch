@@ -44,6 +44,10 @@ Heat pumps in networks and sites
   ``target.all_periods.hpr_load_kinks()``: its result is empty, with a zero
   ``maximum_duty`` and no load fractions, and the sizes come from the other
   periods.
+- A Carnot heat pump at ``HPR_MAX_CARNOT_LIFT`` can be moved in the network
+  design as any other; it kept its target's temperatures without a word. A
+  machine that cannot be moved now gives a warning, and
+  ``NetworkHeatPump.free.reason`` says why.
 
 0.13.0 (2026-12-26)
 -------------------

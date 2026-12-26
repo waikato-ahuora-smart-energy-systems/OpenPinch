@@ -119,6 +119,8 @@ class FreeHeatPumpRecord(BaseModel):
     passes: int
     converged: bool
     dropped: bool = False
+    # Why the loop stopped at a point it could not move on from.
+    reason: str | None = None
 
 
 class NetworkHeatPump(BaseModel):

@@ -374,7 +374,8 @@ design point the loop started at (the target's) and the one it ended at,
 each a ``HeatPumpDesignPoint`` in JSON form, the passes taken and whether
 the point settled, and ``streams`` the machine's streams at the point it
 ended at, so the network's JSON rates and retrofits as any heat pump
-network does.
+network does. Its ``reason`` says why a loop stopped at a point it could not
+move on from; one that never moved gives a warning too.
 
 On the basic pinch sample at half load, a Carnot target found with one
 evaluation and no lift limit (``HPR_MAX_CARNOT_LIFT`` set to ``None``; at

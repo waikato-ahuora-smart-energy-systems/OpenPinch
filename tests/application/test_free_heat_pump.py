@@ -325,6 +325,34 @@ def test_the_loop_models_its_point_past_the_limits_and_checks_within(monkeypatch
     assert asked == [False, True]
 
 
+def test_a_machine_that_cannot_be_freed_says_why(monkeypatch):
+    # The loop ended without a word at a machine whose cycle solves nowhere
+    # about its start: the record says so, and the design warns once.
+    from types import SimpleNamespace
+
+    from OpenPinch.application.workflows import heat_pump_free
+
+    network = SimpleNamespace(total_annual_cost=1000.0, exchangers=[])
+    monkeypatch.setattr(
+        heat_pump_free,
+        "ranked_networks",
+        lambda result: [SimpleNamespace(network=network)],
+    )
+
+    def evaluate(point, *, within_limits=True):
+        raise ValueError("The cycle did not solve at this design point.")
+
+    monkeypatch.setattr(heat_pump_free, "evaluate_design_point", evaluate)
+
+    with pytest.warns(UserWarning, match="was not freed.*did not solve"):
+        kept, _view, _outcome = heat_pump_free.free_heat_pump(
+            _half_load_run(), SimpleNamespace(result=None), arguments={}
+        )
+
+    assert kept.record.free.point == kept.record.free.start
+    assert kept.record.free.reason == "The cycle did not solve at this design point."
+
+
 def test_a_vapour_compression_cascade_moves_half_the_temperature_range(monkeypatch):
     # R11 step 3: a cascade's levels model is off its cycle by up to 1.6 %
     # with one level moved 10 K (a link between two fluids, one near its

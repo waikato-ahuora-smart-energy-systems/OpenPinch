@@ -411,6 +411,25 @@ def test_a_point_whose_local_model_cannot_be_built_ends_the_loop():
     assert not outcome.converged
 
 
+def test_a_loop_that_stops_early_says_why():
+    # No model can be built at the start, so the machine never moves.
+    def evaluate(point):
+        raise ValueError("The cycle did not solve at this design point.")
+
+    outcome = run_outer_loop(
+        _point(120.0, 60.0, 100.0),
+        FixedSolve(network="today", cost=100.0),
+        evaluate=evaluate,
+        solve_free=pytest.fail,
+        solve_fixed=pytest.fail,
+        settings=OuterLoopSettings(),
+    )
+
+    assert outcome.network == "today"
+    assert not outcome.converged
+    assert outcome.reason == "The cycle did not solve at this design point."
+
+
 def test_a_start_on_a_limit_is_modelled_with_the_model_evaluator():
     # Unit lane on #825: a target sits on a limit as often as not, so its
     # model's differences cross it. The loop models the point it stands at
