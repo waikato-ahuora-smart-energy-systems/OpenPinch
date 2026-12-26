@@ -135,7 +135,11 @@ GOLDEN = {
             "HPR_REFRIGERANTS": ["Propane"],
             "HPR_TYPE": "Parallel vapour compression cycles",
         },
-        "options": {"simulation_backend": "coolprop"},
+        "options": {
+            "simulation_backend": "coolprop",
+            # The call gives no level counts, so its search may use fewer.
+            "_free_level_counts": ("condensers", "evaporators"),
+        },
         "direct_service": None,
         "indirect_service": "indirect_refrigeration_service",
     },

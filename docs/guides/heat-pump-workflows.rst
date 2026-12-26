@@ -266,26 +266,35 @@ when the case's own options set ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` or
 refrigerants can raise ``HPRTargetingError`` when no design beats the
 baseline; ammonia does on this case.
 
-Without them the default search budget applies. Wall times of the default
-calls on ``basic_pinch.json``, measured on an Apple M3 Max (14 cores, macOS,
-Python 3.14), each in a fresh process with nothing else running, on 2026-12-13
-(vapour compression on 2026-12-24):
+A call that gives no level counts may use up to 3 condensers and 2
+evaporators, and fewer when they cost less. A search over many levels can stop
+at a dearer machine than one over few, or find none, so a cascade is searched
+at 3 and 2 and then with one evaporator and 3, 2 and 1 condensers, and the
+cheapest machine is kept. Parallel cycles, VC+MVR machines and a machine shared
+by several periods are searched with fewer only when 3 and 2 find none.
+``condensers`` and ``evaporators``, or ``HPR_N_COND`` and ``HPR_N_EVAP`` in the
+case's options, are used as given; giving both searches once and takes a third
+to a half of the time. ``maximum_evaluations`` limits each search.
+
+A call with no limit has the default search budget. Wall times of such calls
+on ``basic_pinch.json``, measured on an Apple M3 Max (14 cores, macOS, Python
+3.14), each in a fresh process with nothing else running, on 2026-12-26:
 
 .. list-table::
    :header-rows: 1
 
    * - Call
      - Wall time
-   * - ``target.carnot_heat_pump()`` (3 condenser and 2 evaporator levels)
-     - 12 s
+   * - ``target.carnot_heat_pump()``
+     - 26 s
    * - ``target.carnot_heat_pump(condensers=1, evaporators=1)``
      - 2 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"], condensers=1, evaporators=1)``
-     - 5 s
+     - 4 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"])``
-     - 32 s
+     - 62 s
    * - ``design.heat_exchanger_network(heat_pump="carnot")``
-     - 128 s
+     - 211 s
 
 These were 84, 12, 27, 135 and 566 s on 2026-12-08 and 2026-12-10; the
 searches have since become faster and, on the vapour compression target,

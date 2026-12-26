@@ -345,14 +345,21 @@ def reported_objective(
     ``obj`` reported both (review finding 75: a cold room's 3.51 was 0.47 of
     cost). The penalty itself stays in ``feasibility_penalty``.
     """
-    penalty = float(getattr(result, "feasibility_penalty", 0.0) or 0.0)
+    penalty = objective_penalty(result, args)
+    if penalty <= 0.0:
+        return result
+    return result.with_updates(obj=float(result.obj) - penalty)
+
+
+def objective_penalty(result: HPRBackendResult, args: HPRTargetInputs) -> float:
+    """``result``'s feasibility penalty in the units of its objective: what
+    the search ranked it on above the cost the target reports."""
+    penalty = max(float(getattr(result, "feasibility_penalty", 0.0) or 0.0), 0.0)
     if getattr(args, "objective", "auto") in ("total_annualised_cost", "payback"):
         # The objective and its penalty are in the same units ($/y, years).
-        return result.with_updates(obj=float(result.obj) - max(penalty, 0.0))
+        return penalty
     duty = float(getattr(args, "Q_hpr_target", 0.0) or 0.0)
-    if penalty <= 0.0 or duty <= 0.0:
-        return result
-    return result.with_updates(obj=float(result.obj) - penalty / duty)
+    return penalty / duty if duty > 0.0 else 0.0
 
 
 def reject_penalised_design(

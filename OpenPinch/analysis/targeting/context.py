@@ -61,6 +61,7 @@ def apply_zone_config_overrides(zone: Zone, args: dict | None) -> None:
         "period_id",
         "base_target_type",
         "_calculate_area_cost",
+        "_free_level_counts",
         "_prepared_direct_profiles",
         "maximum_iterations",
         "maximum_evaluations",
