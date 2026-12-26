@@ -16,7 +16,7 @@
  },
  {
   "id": "cell-06",
-  "source": "placed = site.design.total_site_heat_exchanger_network(\n    width=0,\n    depth=1,\n    levels=\"placed\",\n    level_counts=[2, 3],\n    options={**ONE_BRANCH, \"HENS_SITE_TIME_LIMIT\": 300},\n)\nlevel_count = placed.selected_network.summary_metrics[\"utility_level_count\"]\nsite_comparison = PinchProblem.compare(\n    {\"given levels\": site_design, \"placed levels\": placed}\n)\nsite_comparison",
+  "source": "placed = site.design.total_site_heat_exchanger_network(\n    width=0,\n    depth=1,\n    levels=\"placed\",\n    level_counts=[2, 3],\n    options={**ONE_BRANCH, \"HENS_SITE_TIME_LIMIT\": 600},\n)\nlevel_count = placed.selected_network.summary_metrics[\"utility_level_count\"]\nsite_comparison = PinchProblem.compare(\n    {\"given levels\": site_design, \"placed levels\": placed}\n)\nsite_comparison",
   "outputs": [
    {
     "output_type": "execute_result",
