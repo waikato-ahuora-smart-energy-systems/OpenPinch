@@ -97,10 +97,9 @@ Workbook and CSV Tables
 A ``Stream Data`` or ``Utility Data`` table (a worksheet or a CSV file) has a
 header row, a units row and then one row per stream or utility. Columns are
 matched by their header, so they can come in any order. Each field accepts its
-own name and common spellings; case, spaces, underscores and a bracketed unit
-are ignored:
+own name and common spellings; case, spaces and underscores are ignored:
 
-- ``zone`` (``Process Zone``), ``name`` (``Stream``, or ``Utility`` in a
+- ``zone`` (``Process Zone``, ``Subsystem``), ``name`` (``Stream``, or ``Utility`` in a
   utility table), and ``type`` (utilities only);
 - ``t_supply`` (``TS``, ``Supply temperature``) and ``t_target`` (``TT``,
   ``Target temperature``);
@@ -113,6 +112,12 @@ are ignored:
   hot utility ``HU`` and cold utility ``CU`` at that same price, and this
   does not warn: give the utilities and their prices whenever the costs
   matter.
+
+A column's unit comes from the units row or, where that is blank, from brackets
+in its header: ``Duty (MW)``. When both are given they must agree. Text in
+brackets that is no unit, as in ``Duty (design)``, is ignored. CSV cells are
+split by commas; a file split by semicolons or tabs is an error. A blank zone
+cell repeats the zone of the row above.
 
 A column with an unrecognised header is ignored with a warning, and two
 columns for the same field are an error. A header row with no recognised name

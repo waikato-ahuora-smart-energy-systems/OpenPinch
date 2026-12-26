@@ -11,6 +11,17 @@ Unreleased
   still skipped. A blank (NaN) cell of a utility counts as not given, as a
   stream's does.
 
+- A unit in a table's column header counts: ``Duty (MW)`` over a blank units
+  row was read as kW. A header unit that differs from the units row, or that
+  the column cannot have (``Cp (kJ/kg.K)``), is an error; a remark such as
+  ``Duty (design)`` is ignored.
+- ``Subsystem``, the zone column of the Excel edition's workbooks, gives the
+  zones. It was ignored, so every process went into one zone and the Total Site
+  was the pooled target: ``pulp_mill.xlsb`` gives 180,095 and 82,979 kW, as its
+  own Summary sheet does, where it gave 155,529 and 58,414 kW.
+- A CSV file split by semicolons or tabs is refused by that name, and an
+  ``.xlsb`` load no longer shows pandas' deprecation warning.
+
 0.13.0 (2026-12-26)
 -------------------
 
