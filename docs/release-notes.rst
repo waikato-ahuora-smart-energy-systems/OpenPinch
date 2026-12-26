@@ -215,7 +215,9 @@ Heat exchanger network design
   duty between evaporator levels. That move is costed like any other.
 - A duty optimisation, a design's fit to every period or a retrofit's
   existing network that Ipopt fails to solve is tried once more from a
-  smaller barrier parameter (``mu_init`` 1e-4) before it is dropped.
+  smaller barrier parameter (``mu_init`` 1e-4) before it is dropped. A
+  duty optimisation or a fit then gets a third try, with Ipopt's adaptive
+  barrier: some designs failed on processors with AVX-512 alone.
   Rounding alone could fail one. A ``mu_init`` in
   ``HENS_SOLVER_OPTIONS_EVM`` turns the second try off.
 - A design with a refrigerator that rejects heat to outside air is found,
@@ -233,6 +235,10 @@ Heat exchanger network design
 Network retrofit
 ~~~~~~~~~~~~~~~~
 
+- ``design.retrofit(heat_pump_cycle=...)`` keeps a heat pump step when one
+  of the matches it adds for the machine carries no duty, and designs it
+  without that match. The step was left out with a warning that the network's
+  coolers and heaters could not serve the machine.
 - Tube inserts are recorded on the exchanger
   (``HeatExchanger.enhancement_factor``), and later ratings, retrofits and
   duty optimisations size with them. They were forgotten, which lost 13 to
