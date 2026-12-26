@@ -94,9 +94,9 @@ HENS_HEAT_PUMP_COST_TOLERANCE,hens,guide,guides/heat-pumps-in-network-design.rst
 HENS_SITE_LEVELS,hens,guide,guides/site-network-design.rst
 HENS_SITE_LEVEL_COUNTS,hens,guide,guides/site-network-design.rst
 HENS_SITE_LEVEL_EARLY_STOP,hens,guide,guides/site-network-design.rst
-HENS_SITE_LEVEL_STEP,hens,guide,guides/site-network-design.rst
+HENS_SITE_LEVEL_STEP,hens,notebook,22_site_and_retrofit_network_design.ipynb
 HENS_SITE_LEVEL_STEP_MIN,hens,guide,guides/site-network-design.rst
-HENS_SITE_TIME_LIMIT,hens,notebook,22_site_and_retrofit_network_design.ipynb
+HENS_SITE_TIME_LIMIT,hens,guide,guides/site-network-design.rst
 HENS_SITE_LETDOWN_PRICE,hens,guide,guides/site-network-design.rst
 HENS_SITE_LEVEL_HOLDS,hens,guide,guides/site-network-design.rst
 HENS_EVOLUTION_LEVEL_HOLDS,hens,guide,guides/heat-exchanger-network-synthesis.rst
