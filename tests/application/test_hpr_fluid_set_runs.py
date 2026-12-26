@@ -510,6 +510,19 @@ def test_no_successful_run_leaves_the_problem_as_it_was(monkeypatch):
     assert problem.results is None
 
 
+def test_no_successful_run_leaves_an_all_periods_run_the_last_one(monkeypatch):
+    # The state is put back, but the single run before it was shown again.
+    monkeypatch.setattr(TargetAccessor, "_hpr", _committing_hpr(lambda f: False))
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.target.direct_heat_integration(period_id="base")
+    problem.target.all_periods.direct_heat_integration()
+
+    problem.target.vapour_compression_heat_pump(refrigerants=_screen(SINGLE_HOT))
+
+    periods = list(problem.summary_frame()["Period ID"])
+    assert periods == ["turndown", "base", "peak"]
+
+
 def test_mvr_fluids_cannot_replace_the_screened_fluid_sets(calls):
     with pytest.raises(ValueError, match="mvr_fluids"):
         PinchProblem().target.mvr_heat_pump(

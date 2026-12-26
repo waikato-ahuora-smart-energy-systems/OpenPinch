@@ -488,6 +488,7 @@ class AllPeriodsTargetAccessor:
         problem._period_results = outputs
         problem._period_states = states
         problem._period_result_states = dict(states)
+        problem._last_run_all_periods = True
         return detached
 
     def heat_recovery_dt_min(
@@ -1124,6 +1125,7 @@ class TargetAccessor:
             start if best is None else states.get(id(best.target), start)
         )
         commit_problem(self._problem, snapshot)
+        self._problem._last_run_all_periods = snapshot._last_run_all_periods
         self._problem._period_states = period_states
         return result
 

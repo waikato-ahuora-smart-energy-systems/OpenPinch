@@ -30,6 +30,12 @@ Unreleased
   addresses change from ``Site/<stream>`` to ``Site/Site/O1``, and so on.
   Labels of which only some start with the site's name give a warning.
 
+- The summary, metrics, report, workbook, plots and dashboard show the run that
+  was made last. An ``all_periods`` run after a single one was hidden behind it
+  without a word. ``problem.results`` and ``compare_to()`` keep the single run.
+  ``report().graph_catalog`` lists every graph that ``problem.plot`` can draw;
+  after an ``all_periods`` run it was empty.
+
 0.13.0 (2026-12-26)
 -------------------
 

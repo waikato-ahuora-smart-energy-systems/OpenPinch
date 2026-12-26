@@ -191,24 +191,27 @@ class PlotAccessor:
     def data(self) -> GraphData:
         """Return the serialized graph data for the solved problem.
 
-        Without a selected target run, the graphs of the last all-periods run
-        are returned, one entry per period and graph set.
+        When an all-periods run came last, its graphs are returned, one entry
+        per period and graph set.
         """
-        if getattr(self._problem._results, "graphs", None) is None:
+        graph_data = self._graph_data()
+        if graph_data is None:
+            raise RuntimeError(
+                "No graph data is available. Run a problem.target.<method>() "
+                "workflow before requesting plots."
+            )
+        return graph_data
+
+    def _graph_data(self) -> GraphData | None:
+        """The graph data of :meth:`data`, ``None`` where no run left any."""
+        graphs = getattr(self._problem._results, "graphs", None)
+        if graphs is None or getattr(self._problem, "_last_run_all_periods", False):
             period_graphs = {
                 f"{key} [{period_id}]": _graph_record(value)
                 for period_id, output in self._problem._period_results.items()
                 for key, value in (output.graphs or {}).items()
             }
-            if period_graphs:
-                return period_graphs
-
-            raise RuntimeError(
-                "No graph data is available. Run a problem.target.<method>() "
-                "workflow before requesting plots."
-            )
-
-        graphs = getattr(self._problem._results, "graphs", None)
+            return period_graphs or None
 
         if graphs:
             return {key: _graph_record(value) for key, value in graphs.items()}

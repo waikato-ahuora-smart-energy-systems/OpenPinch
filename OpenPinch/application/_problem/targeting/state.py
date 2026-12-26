@@ -108,6 +108,7 @@ def commit_problem(problem, isolated) -> None:
     problem._master_zone = isolated._master_zone
     problem._process_components = components
     problem._results = isolated._results
+    problem._last_run_all_periods = False
     problem._last_target_run_spec = isolated._last_target_run_spec
 
 
