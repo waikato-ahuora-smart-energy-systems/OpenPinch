@@ -41,6 +41,8 @@ def _make_zone_config(
 
 def _make_zone(config: Configuration, utilities: StreamCollection | None = None):
     return SimpleNamespace(
+        name="Plant",
+        period_id=None,
         config=config,
         hot_utilities=utilities or StreamCollection(),
         work_target=0.0,
@@ -79,14 +81,15 @@ def _patch_steam_properties(monkeypatch):
     monkeypatch.setattr(turbine_mod, "Tsat_p", lambda p: 100.0 + p * 0.5)
 
 
-def test_prepare_turbine_parameters_clamps_inputs():
+def test_prepare_turbine_parameters_leaves_fractions_for_the_solver_to_check():
     cfg = _make_zone_config(load=2.0, mech_eff=1.3)
     params = pca._prepare_turbine_parameters(cfg)
 
     assert params["P_in"] == 20.0
     assert params["T_in"] == 300.0
-    assert params["load_frac"] == 1.0
-    assert params["mech_eff"] == 1.0
+    # The solver holds them to 1 and warns (``steam_turbine._fraction``).
+    assert params["load_frac"] == 2.0
+    assert params["mech_eff"] == 1.3
     assert params["model"] == "Fixed Isentropic Turbine"
 
 

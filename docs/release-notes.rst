@@ -35,6 +35,14 @@ Unreleased
   priced yet, and an area target or a network says so.
 - ``calc_utility_cost`` on a heat pump or refrigeration target keeps the
   machine's electricity. It overwrote the cost with the utilities' alone.
+- A steam main given with its superheat or subcooling as segments drives the
+  same turbine as the plain main. It was taken for a hot water loop: 100 MW at
+  180 degC with 10 % superheat gave 9,957 kW of work where 18,726 is right.
+  A main of 1 to 5 K without segments is still read as a loop, and a warning
+  gives the stage temperature used.
+- A cogeneration target names each hot utility with a duty that its turbine
+  leaves out, and warns when ``POWER_ETA_MECH`` or ``POWER_LOAD_FRACTION`` is
+  above 1.
 
 0.13.0 (2026-12-26)
 -------------------

@@ -11,10 +11,18 @@ Above Pinch cogeneration interprets suitable hot utility demands as candidate
 steam extraction levels in a multistage turbine train. By default it uses the
 hot utilities of the zone's Indirect (Total Site) target when one exists, then
 the HPR targets, then the Direct target; pass ``base_target=`` to choose one.
-A utility at or above water's critical temperature, outside water saturation,
-above the turbine inlet pressure, or with no duty is not a turbine stage. With
-no stage at all there is no work target, and a warning says why. The workflow
-estimates:
+A utility outside water saturation, above the turbine inlet pressure, or with
+no duty is not a turbine stage; a warning names each one with a duty that the
+turbine leaves out. With no stage at all there is no work target, and the
+warning says why.
+
+A steam main is a hot utility that gives more than half of its duty within
+1 K. The turbine exhausts at that main's own pressure. Give superheat and
+subcooling as ``segments`` of the utility, not as one wide span. Any other hot
+utility is taken for a hot water loop, and the steam that heats it condenses
+above its hot end by twice its temperature contribution. A main of a few kelvin
+without segments is read that way too, and a warning gives the stage
+temperature that was used. The workflow estimates:
 
 - turbine work target
 - turbine efficiency target

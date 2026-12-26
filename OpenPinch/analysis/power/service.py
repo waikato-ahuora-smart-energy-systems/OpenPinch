@@ -104,7 +104,8 @@ def get_power_cogeneration_above_pinch(
     target.power_value_change, target.power_emissions_change = _power_economics(
         target, total_work, utility_data, idx=idx
     )
-    for message in details["diagnostics"]:
+    notes = _stage_notes(target, turbine_params, idx=idx)
+    for message in (*details["diagnostics"], *notes):
         warnings.warn(
             f"Cogeneration target {target.name!r}"
             f"{format_selected_period_suffix({'period_id': target.period_id})}: "
@@ -237,15 +238,16 @@ def _ensure_cogeneration_target(
 
 
 def _prepare_turbine_parameters(config: Configuration) -> dict:
-    """Load and sanitize turbine parameters from ``config``."""
+    """The turbine parameters ``config`` gives; the solver holds the
+    fractions to 0 to 1 and warns of one outside."""
     power = config.power
     return {
         "P_in": float(power.turb_p_in),
         "T_in": float(power.turb_t_in),
         "min_eff": float(power.min_eff),
         "model": power.turb_model,
-        "load_frac": min(max(float(power.load_fraction), 0.0), 1.0),
-        "mech_eff": min(max(float(power.eta_mech), 0.0), 1.0),
+        "load_frac": float(power.load_fraction),
+        "mech_eff": float(power.eta_mech),
         "is_high_p_cond_flash": bool(power.high_p_cond_flash_enabled),
     }
 
@@ -306,23 +308,45 @@ def _result_with_utility_indices(
     )
 
 
+def _condensing_temperature(u: Stream, *, idx: int | None) -> float | None:
+    """The temperature (degC) a steam main condenses at: the coldest one
+    within 1 K above which ``u`` gives more than half of its duty, whatever
+    superheat or subcooling its other segments add. None for a utility
+    without one, a hot water loop."""
+    parts = [
+        (
+            float(part.supply_temperature[idx]),
+            float(part.target_temperature[idx]),
+            float(part.heat_flow[idx]),
+        )
+        for part in u.segments or (u,)
+    ]
+    total = sum(heat for _, _, heat in parts)
+    for level in sorted(cold for _, cold, _ in parts):
+        condensed = sum(
+            heat
+            for hot, cold, heat in parts
+            if cold >= level and hot < level + 1.0 + tol
+        )
+        if condensed > 0.5 * total:
+            return level
+    return None
+
+
 def _turbine_stage(
     u: Stream, turbine_params: dict, *, idx: int | None
 ) -> tuple[float, str]:
     """The temperature a turbine stage must condense at to supply ``u``, and why
     the turbine has no such stage: empty where it has one."""
     t_supply = float(u.supply_temperature[idx])
-    t_target = float(u.target_temperature[idx])
-    # A sensible utility (a hot water loop) is heated by a stage that
-    # condenses above its supply, the hot end, by both contributions.
-    T_stage = (
-        t_target
-        if abs(t_supply - t_target) < 1.0 + tol
-        else t_supply + float(u.effective_delta_t_contribution[idx]) * 2
-    )
+    T_stage = _condensing_temperature(u, idx=idx)
+    if T_stage is None:
+        # A sensible utility (a hot water loop) is heated by a stage that
+        # condenses above its supply, the hot end, by both contributions.
+        T_stage = t_supply + float(u.effective_delta_t_contribution[idx]) * 2
     # A stage condenses steam, so it must lie in water's saturation range
-    # (a hot-oil utility shifted above the critical point is skipped).
-    if t_supply >= T_CRIT or not 0.01 < T_stage < T_CRIT:
+    # (a hot-oil utility above the critical point is skipped).
+    if not 0.01 < T_stage < T_CRIT:
         return T_stage, "outside water's saturation range"
     P_in = turbine_params["P_in"]
     if P_in + tol < psat_T(T_stage):
@@ -331,6 +355,37 @@ def _turbine_stage(
             f"which the {P_in:g} bar turbine inlet (POWER_TURB_P_IN) cannot give",
         )
     return T_stage, ""
+
+
+def _stage_notes(
+    target: CogenerationTarget, turbine_params: dict, *, idx: int | None
+) -> list[str]:
+    """What the turbine's stages take for granted: each hot utility with a
+    duty that has no stage, and each that is read as a hot water loop though
+    a part of it spans under 5 K, as a steam main does, with its stage's
+    temperature."""
+    notes = []
+    for u in target.hot_utilities:
+        heat_flow = float(u.heat_flow[idx])
+        if heat_flow <= tol:
+            continue
+        T_stage, refusal = _turbine_stage(u, turbine_params, idx=idx)
+        if refusal:
+            notes.append(
+                f"the turbine leaves out {u.name!r} ({heat_flow:g} kW), which "
+                f"needs steam condensing at {T_stage:.4g} degC, {refusal}."
+            )
+        elif _condensing_temperature(u, idx=idx) is None and any(
+            float(part.supply_temperature[idx] - part.target_temperature[idx]) < 5.0
+            for part in u.segments or (u,)
+        ):
+            notes.append(
+                f"{u.name!r} does not give most of its heat within 1 K, so it "
+                "is taken for a hot water loop and its stage condenses at "
+                f"{T_stage:.4g} degC. Give a steam main a span of up to 1 K, "
+                "with any superheat or subcooling as segments."
+            )
+    return notes
 
 
 def _why_no_turbine_work(
