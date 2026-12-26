@@ -253,12 +253,105 @@ def test_default_process_pool_uses_interpreter_start_method(monkeypatch) -> None
         "executor.ProcessPoolExecutor",
         fake_process_pool_executor,
     )
+    # The platform's default varies (fork on Linux before Python 3.14).
+    monkeypatch.setattr("multiprocessing.get_start_method", lambda: "spawn")
 
     pool = _process_pool(3)
 
     assert pool is fake_pool
     assert captured_kwargs == {"max_workers": 3}
     assert "mp_context" not in captured_kwargs
+
+
+def test_process_pool_does_not_fork_solver_workers(monkeypatch) -> None:
+    # A forked worker inherits HiGHS's thread pool without its threads: once
+    # this process had solved anything, the worker waited for them for ever.
+    captured_kwargs = {}
+    monkeypatch.setattr(
+        "OpenPinch.analysis.heat_exchanger_networks.execution."
+        "executor.ProcessPoolExecutor",
+        lambda **kwargs: captured_kwargs.update(kwargs),
+    )
+    monkeypatch.setattr("multiprocessing.get_start_method", lambda: "fork")
+
+    _process_pool(2)
+
+    context = captured_kwargs.get("mp_context")
+    assert context is not None, "the workers start by fork"
+    assert context.get_start_method() in ("forkserver", "spawn")
+
+
+def test_a_script_without_a_guard_solves_serially_where_the_default_is_fork(
+    monkeypatch, tmp_path
+) -> None:
+    # Solver workers are never forked, so they rerun the main script there too.
+    script = tmp_path / "unguarded.py"
+    script.write_text("design()\n", encoding="utf-8")
+    main = ModuleType("__main__")
+    main.__file__ = str(script)
+    monkeypatch.setitem(sys.modules, "__main__", main)
+    monkeypatch.setattr("multiprocessing.get_start_method", lambda: "fork")
+    monkeypatch.setattr(
+        "OpenPinch.analysis.heat_exchanger_networks.execution."
+        "executor.ProcessPoolExecutor",
+        lambda **kwargs: None,
+    )
+
+    with pytest.raises(NotImplementedError, match="main guard"):
+        _process_pool(2)
+
+
+_SERIAL_THEN_PARALLEL = """
+import multiprocessing
+import sys
+
+from OpenPinch import PinchProblem
+
+
+def design(multipliers, workers):
+    return PinchProblem(source=sys.argv[1]).design.pinch_design(
+        options={"HENS_DT_CONT_MULTIPLIERS": multipliers, "HENS_MAX_PARALLEL": workers}
+    )
+
+
+if __name__ == "__main__":
+    multiprocessing.set_start_method("fork")
+    design([1.0], 1)
+    network = design([0.8, 1.2], 2).selected_network
+    print(f"designed at {network.total_annual_cost:.0f}")
+"""
+
+
+@pytest.mark.solver
+@pytest.mark.process_pools
+@pytest.mark.skipif("not _highs_available()", reason="needs HiGHS")
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot fork")
+def test_a_parallel_design_after_a_serial_one_finishes_under_fork(tmp_path) -> None:
+    # The four-stream case is too small to hang: its MILPs solve without the
+    # threads a forked worker lacks.
+    import os
+    import signal
+
+    from tests.support.paths import FIXTURES_ROOT
+
+    script = tmp_path / "serial_then_parallel.py"
+    script.write_text(_SERIAL_THEN_PARALLEL, encoding="utf-8")
+    case = FIXTURES_ROOT / "openhens" / "Nine-stream-Linnhoff-and-Ahmad-1999-1.json"
+    run = subprocess.Popen(
+        [sys.executable, str(script), str(case)],
+        stdout=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+
+    try:
+        output, _ = run.communicate(timeout=180)
+    except subprocess.TimeoutExpired:
+        # The hung workers too, not only the process that started them.
+        os.killpg(run.pid, signal.SIGKILL)
+        raise
+
+    assert "designed at" in output
 
 
 def test_local_executor_runs_serially_when_workers_would_rerun_main_script(
@@ -276,7 +369,7 @@ def test_local_executor_runs_serially_when_workers_would_rerun_main_script(
     )
     monkeypatch.setattr(
         f"{executor_module}._main_module_blocks_workers",
-        lambda: "the main script has no main guard",
+        lambda _start_method: "the main script has no main guard",
     )
     # A platform with worker processes, so Pyodide reaches the pool too.
     monkeypatch.setattr(sys, "platform", "linux")

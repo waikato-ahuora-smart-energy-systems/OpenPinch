@@ -38,6 +38,11 @@ Unreleased
   selected, where the task's number decided before: 401,477 instead of
   417,222 $/y in one case. A retrofit keeps the one with the better net
   annual benefit.
+- A network design with several worker processes finishes on Linux with
+  Python 3.12 and 3.13. Its workers were forked and could wait for ever once
+  the session had solved anything. They now start from a fork server, so a
+  script that designs in parallel needs an ``if __name__ == "__main__":``
+  guard there too; without one it is solved serially, with a message.
 
 0.13.0 (2026-12-26)
 -------------------
