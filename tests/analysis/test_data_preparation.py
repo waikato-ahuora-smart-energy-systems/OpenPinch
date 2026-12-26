@@ -65,7 +65,7 @@ from OpenPinch.application._problem.input.canonicalization import (
 )
 from OpenPinch.application._problem.input.construction import (
     _assign_process_streams_to_subzones,
-    _build_prepared_stream_collection,
+    _build_process_stream_collection,
     _find_extreme_process_temperatures,
     prepare_problem,
 )
@@ -1521,7 +1521,7 @@ def test_build_prepared_stream_collection_rejects_neutral_process_stream():
         )
     ]
 
-    sc, _ = _build_prepared_stream_collection(master_zone, streams, [])
+    sc, _ = _build_process_stream_collection(master_zone, streams)
 
     assert len(sc.get_hot_process_streams()) == 0
 
@@ -1562,7 +1562,7 @@ def test_utility_temperature_helpers_reject_missing_and_inconsistent_inputs():
         )
 
 
-def test_build_prepared_stream_collection_rejects_unresolved_stream_zone():
+def test_build_process_stream_collection_rejects_unresolved_stream_zone():
     master_zone = Zone(name="Site", type=ZoneType.S.value, config=Configuration())
     stream = StreamSchema.model_validate(
         {
@@ -1578,7 +1578,7 @@ def test_build_prepared_stream_collection_rejects_unresolved_stream_zone():
 
     with pytest.warns(UserWarning, match="Subzone 'Site/Missing' not found."):
         with pytest.raises(ValueError, match="could not resolve zone"):
-            _build_prepared_stream_collection(master_zone, [stream], [])
+            _build_process_stream_collection(master_zone, [stream])
 
 
 def test_prepare_problem_process_streams_are_referenced_in_parent_imports():
