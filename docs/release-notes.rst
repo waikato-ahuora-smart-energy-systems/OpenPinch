@@ -37,6 +37,9 @@ Unreleased
 - ``DIRECT_ASSISTED_HT_ENABLED`` cuts a pocket at the depth where it is
   ``DIRECT_ASSISTED_HT_DT`` wide. A pocket with more than one temperature
   between its ends was often cut elsewhere or left whole.
+  With ``DIRECT_VERTICAL_GCC_ENABLED`` on as well the utilities are netted
+  against the pocket-free curve, so they reach every temperature: they could
+  fall short.
 
 0.13.0 (2026-12-26)
 -------------------

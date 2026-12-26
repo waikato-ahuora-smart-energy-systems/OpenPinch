@@ -142,16 +142,11 @@ def compute_direct_integration_targets(
         idx=idx,
         by_price=direct.utility_order == "price",
         carbon_price=zone.config.costing.carbon_price,
-        # With assisted heat transfer only the net utility is charged, the
-        # profile's without it (the user's answer of 2026-12-21, R4.7).
+        # With assisted heat transfer only the net utility is charged, that of
+        # the pocket-free curve its pockets were cut from (the user's answer of
+        # 2026-12-21, R4.7), with the vertical curve on as well.
         net_profile=(
-            pt[
-                ProblemTableLabel.H_NET_V
-                if direct.vertical_gcc_enabled
-                else ProblemTableLabel.H_NET_NP
-            ]
-            if direct.assisted_ht_enabled
-            else None
+            pt[ProblemTableLabel.H_NET_NP] if direct.assisted_ht_enabled else None
         ),
     )
     zone.net_hot_streams, zone.net_cold_streams = (
@@ -268,15 +263,7 @@ def prepare_utility_load_profile(
         cold_utility_target=float(
             prepared_profile.zonal_targets["cold_utility_target"]
         ),
-        net_column=(
-            (
-                ProblemTableLabel.H_NET_V
-                if direct.vertical_gcc_enabled
-                else ProblemTableLabel.H_NET_NP
-            )
-            if direct.assisted_ht_enabled
-            else None
-        ),
+        net_column=(ProblemTableLabel.H_NET_NP if direct.assisted_ht_enabled else None),
     )
 
 

@@ -393,14 +393,7 @@ def _uncapped_direct_utilities(
         # Netted as the child's own target is (R4.7; Codex review of #818).
         _net_assisted_utilities(
             pt[ProblemTableLabel.T],
-            np.asarray(
-                pt[
-                    ProblemTableLabel.H_NET_V
-                    if direct.vertical_gcc_enabled
-                    else ProblemTableLabel.H_NET_NP
-                ],
-                dtype=float,
-            ),
+            np.asarray(pt[ProblemTableLabel.H_NET_NP], dtype=float),
             hot,
             cold,
             idx=idx,
