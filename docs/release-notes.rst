@@ -11,6 +11,11 @@ Heat pumps in networks and sites
   machine's work and capital in every period when
   ``PROBLEM_PERIOD_WEIGHTS`` is left out or given as one value. Only the
   first period was counted, so such a machine looked too cheap.
+- A network design's heat pump takes the ``HPR_*`` and ``COSTING_*`` keys of
+  the call's ``options``: its target, objective and budget ignored them
+  without a word. ``heat_pump["options"]`` win over them, and a
+  ``COSTING_*`` key there now prices the machine. The result's provenance
+  names the settings under ``HEAT_PUMP_OPTIONS``.
 
 0.13.0 (2026-12-26)
 -------------------

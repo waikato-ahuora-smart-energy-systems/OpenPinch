@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import time
 import warnings
-from copy import copy
 from typing import Any, Mapping, Sequence
 
 from ....domain.configuration_fields import _site_level_counts
@@ -153,17 +152,11 @@ class _SiteDesign:
                 options=options, period_id=None, width=width, depth=depth
             )
             hens = self._effective_hens(configuration)
-            root = self._problem._require_prepared_root_zone()
-            with temporary_zone_configuration(root, configuration):
-                # The prices and annualisation this call costs its networks
-                # with, for the heat pump's electricity and compressor.
-                costing = copy(root.config.costing)
             with evolution_deadline(wall_deadline):
                 return design_with_heat_pump(
                     self._problem,
                     heat_pump,
                     cost_per_kw=heat_pump_cost,
-                    costing=costing,
                     max_exchangers=hens.heat_pump_stream_exchangers,
                     multipliers=resolve_search(hens).dt_cont_multipliers,
                     arguments=dict(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 import warnings
 from collections.abc import Mapping
+from copy import copy
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
@@ -34,6 +35,7 @@ from ...contracts.hpr import (
     HPRTargetingError,
 )
 from ...domain.value import Value
+from .._problem.arguments import temporary_zone_configuration
 from .case_derivation import (
     _case_with_heat_pump_streams,
     _case_with_utility_heat_pump_zones,
@@ -529,7 +531,6 @@ def design_with_heat_pump(
     cost_per_kw: float,
     multipliers,
     arguments: Mapping,
-    costing=None,
     max_exchangers: int | None = None,
     placement: str = "process",
 ):
@@ -558,10 +559,22 @@ def design_with_heat_pump(
         )
 
     request = heat_pump_request(heat_pump)
-    # The objective and budget the heat pump is targeted on: its own
-    # options', else the problem's.
+    # The heat pump's settings: its own options over the call's, both over
+    # the problem's. The target, the free heat pump's loop and the ranking
+    # all read them.
     hpr = problem._require_prepared_root_zone().config.hpr
-    asked_options = dict(request.get("options") or {})
+    asked_options = {
+        key: value
+        for key, value in (arguments.get("options") or {}).items()
+        if key.startswith(("HPR_", "COSTING_"))
+    } | dict(request.get("options") or {})
+    request["options"] = asked_options
+    # The machine's record is priced on them too.
+    with temporary_zone_configuration(
+        problem._require_prepared_root_zone(),
+        {k: v for k, v in asked_options.items() if k.startswith("COSTING_")},
+    ):
+        costing = copy(problem._require_prepared_root_zone().config.costing)
     objective = asked_options.get("HPR_OBJECTIVE", hpr.objective)
     capital_budget = asked_options.get("HPR_CAPITAL_BUDGET", hpr.capital_budget)
     # Before any design runs its solvers or replaces the stored design.
@@ -671,6 +684,7 @@ def design_with_heat_pump(
         objective=objective,
         capital_budget=capital_budget,
         refrigeration=request.get("duty") == "refrigeration",
+        settings=asked_options,
     )
 
 
@@ -932,6 +946,7 @@ def heat_pump_design_view(
     objective: str = "auto",
     capital_budget: float | None = None,
     refrigeration: bool = False,
+    settings: Mapping | None = None,
 ):
     """One view ranking the designs without the heat pump and with it.
 
@@ -945,13 +960,29 @@ def heat_pump_design_view(
     A network that serves a heat pump stream through more than
     ``max_exchangers`` exchangers (``HENS_HEAT_PUMP_STREAM_EXCHANGERS``) is
     left out, and a warning says how many were.
+
+    ``settings`` are the options the heat pump ran with over the problem's
+    own: the result's provenance names them all under ``HEAT_PUMP_OPTIONS``,
+    and its ``HPR_*`` values are theirs. (A ``COSTING_*`` one prices the
+    machine alone, so the provenance's own stays the networks'.)
     """
     from ...analysis.heat_exchanger_networks.results.selection import (
         ranked_networks,
         select_network,
     )
+    from .._problem.targeting.provenance import canonical_json
 
     result = plain.result
+    if settings:
+        result.provenance = result.provenance.model_copy(
+            update={
+                "effective_settings_json": canonical_json(
+                    dict(result.provenance.effective_settings)
+                    | {k: v for k, v in settings.items() if k.startswith("HPR_")}
+                    | {"HEAT_PUMP_OPTIONS": dict(settings)}
+                )
+            }
+        )
     ranked = list(ranked_networks(result))
     plain_count = len(ranked)
     # Under payback, operating cost or least work, a heat pump network ranks

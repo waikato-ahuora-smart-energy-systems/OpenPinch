@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import warnings
-from copy import copy, deepcopy
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Mapping, overload
 
 from ..arguments import (
@@ -287,7 +287,9 @@ class DesignAccessor(
         ``options`` as ``target.heat_pump_and_refrigeration`` takes them
         (``duty`` "refrigeration" designs with a refrigerator on the
         process, its condenser free to reject to cold utility or to air,
-        and not with ``placement`` "utility"). At each
+        and not with ``placement`` "utility"). An ``HPR_*`` or
+        ``COSTING_*`` key in its ``options`` wins over the same key in this
+        call's ``options``, and that one over the problem's. At each
         dt_cont multiplier the heat pump is targeted with every
         contribution at that multiplier, its condenser and evaporator join
         the case as streams (``problem.with_heat_pump_streams``) and a
@@ -376,16 +378,10 @@ class DesignAccessor(
             )
             hens = self._effective_hens(configuration)
             search = resolve_search(hens)
-            root = problem._require_prepared_root_zone()
-            with temporary_zone_configuration(root, configuration):
-                # The prices and annualisation this call costs its networks
-                # with, for the heat pump's electricity and compressor.
-                costing = copy(root.config.costing)
             return design_with_heat_pump(
                 problem,
                 heat_pump,
                 cost_per_kw=heat_pump_cost,
-                costing=costing,
                 max_exchangers=hens.heat_pump_stream_exchangers,
                 multipliers=search.dt_cont_multipliers,
                 arguments=arguments,

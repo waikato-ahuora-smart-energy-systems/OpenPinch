@@ -188,8 +188,16 @@ over ``COSTING_HPR_ELE_PRICE``, as a heat pump target draws its heat price.
 A heat pump that cannot
 beat the steam it saves at the steam's own price is not designed at all.
 To size it on other prices, set ``COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE``
-(or the cooling ratio) in the problem's options or in ``heat_pump``'s
-``options``; a ratio set there is kept.
+(or the cooling ratio) in the problem's options, in the call's
+``options`` or in ``heat_pump``'s ``options``; a ratio set there is kept.
+
+An ``HPR_*`` or ``COSTING_*`` setting of the heat pump can stand in any of
+the same three places and does the same in each. Where a key stands in more
+than one, ``heat_pump``'s ``options`` win over the call's ``options``, and
+those over the problem's. A ``COSTING_*`` key in ``heat_pump``'s ``options``
+prices the machine alone; in the call's ``options`` it prices the whole
+network. The result's provenance names what the heat pump ran with under
+``HEAT_PUMP_OPTIONS``.
 
 Each network designed around the heat pump's streams carries a
 ``NetworkHeatPump`` in ``network.heat_pumps`` (duties, work, COP,
