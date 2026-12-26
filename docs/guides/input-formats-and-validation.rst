@@ -365,7 +365,9 @@ emission factor counted at its size), as the sale it gives up: the steam
 it uses beyond what it raises pays the credit, and steam used up to what
 it raises nets to nothing (the user, 2026-12-21). A cold utility alone at its level exports
 all it raises; the site balance credits only the steam a level dumps, never
-more than the processes raise there. A cold utility below ambient is refrigeration: it
+more than the processes raise there. A cold utility below ambient is
+refrigeration, and in weather colder than 15 degC so is one that starts below
+15 degC and is colder and dearer than the cooling water or air: it
 costs its own price for the work, plus the ambient price on the heat it
 takes and that work, the work per unit of heat being its price over
 ``COSTING_HPR_ELE_PRICE``. The prices are applied per period, and the input

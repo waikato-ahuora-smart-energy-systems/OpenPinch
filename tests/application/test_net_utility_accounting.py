@@ -336,6 +336,25 @@ def test_a_steam_main_never_sets_the_cooling_price():
     assert target.utility_cost == pytest.approx(5.0)
 
 
+@pytest.mark.parametrize("ambient", [15.0, 5.0, -20.0])
+def test_a_chiller_pays_for_its_heat_and_work_in_cold_weather_too(ambient):
+    """Chilled water at 6 C counted as cooling water when it is 5 C outside,
+    so its heat and its work were rejected for nothing: 12.50 $/h. The
+    cooling water sets the ambient price in any weather (user, 2026-12-26)."""
+    target = PinchProblem(
+        {
+            "streams": [_stream("H1", 30.0, 20.0, 500.0)],
+            "utilities": [
+                _utility("CW", "Cold", 25.0, 35.0, 2.0),
+                _utility("ChW", "Cold", 6.0, 12.0, 25.0),
+            ],
+            "options": {"ENV_TEMPERATURE": ambient, "COSTING_HPR_ELE_PRICE": 100.0},
+        }
+    ).target.direct_heat_integration()
+
+    assert target.utility_cost == pytest.approx(0.5 * (25.0 + 2.0 * 1.25))
+
+
 def test_steam_raised_for_export_earns_its_credit():
     """A negative price on steam raising is the price a neighbour pays for
     it, earned on the steam exported (user, 2026-12-08: "Credit is only

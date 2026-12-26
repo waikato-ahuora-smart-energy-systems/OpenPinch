@@ -143,9 +143,10 @@ def ambient_coolers(cold_utilities, config: Configuration, n: int) -> list[Strea
     """The given cold utilities that can reject heat to ambient in period
     ``n``. The first sets the ambient price: the cheapest, carbon included,
     the coldest on a tie. They start within ``_AMBIENT_BAND`` and their price
-    is no credit. With none, the warmest one that starts below ambient is
-    assumed (cooling water colder than the ambient given). A main never is
-    one, so the list may be empty."""
+    is no credit. One that starts below ``_COOLING_WATER_START`` and is colder
+    and dearer than the first is a chiller and left out. With none, the
+    warmest one that starts below ambient is assumed (cooling water colder
+    than the ambient given). A main never is one, so the list may be empty."""
     ambient = float(config.environment.temperature)
     carbon = float(config.costing.carbon_price)
     given = [u for u in cold_utilities if not is_default_utility(u)]
@@ -159,7 +160,9 @@ def ambient_coolers(cold_utilities, config: Configuration, n: int) -> list[Strea
         u for u in given if ambient <= start[id(u)] <= hottest and cost[id(u)] >= 0.0
     ]
     if coolers:
-        return sorted(coolers, key=lambda u: (cost[id(u)], start[id(u)]))
+        first, *others = sorted(coolers, key=lambda u: (cost[id(u)], start[id(u)]))
+        water = min(start[id(first)], _COOLING_WATER_START)
+        return [first, *(u for u in others if start[id(u)] >= water)]
     colder = [u for u in given if start[id(u)] < ambient]
     return sorted(colder, key=lambda u: -start[id(u)])[:1]
 
@@ -269,6 +272,10 @@ def _price_rejection_at_ambient(
             )
         ambient = own[id(marginal)]
         ambient_factor = float(marginal.emission_factor)
+        # Colder than the cooler and than cooling water is: a chiller, also in
+        # weather colder than what it gives.
+        cooler = marginal if rejector is None else rejector
+        chilled = min(supply[id(cooler)], _COOLING_WATER_START)
         getattr(marginal, _AMBIENT_SINK).update({n: ambient})
         if rejector is not None and marginal is not rejector:
             notes.append(
@@ -282,7 +289,7 @@ def _price_rejection_at_ambient(
             if id(u) in own_priced:
                 priced[id(u)].append(own[id(u)])
                 factors[id(u)].append(factor)
-            elif supply[id(u)] < t_env:
+            elif supply[id(u)] < max(t_env, chilled):
                 # Refrigeration: its work, then its heat and work rejected.
                 work = own[id(u)] / electricity if electricity > 0.0 else 0.0
                 priced[id(u)].append(own[id(u)] + ambient * (1.0 + work))

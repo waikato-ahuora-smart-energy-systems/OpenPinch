@@ -64,6 +64,9 @@ Unreleased
   beside a main at 40 cost 47.00 $/h, now 5.00. An ambient cooler starts within
   30 K above ``ENV_TEMPERATURE`` (above 15 degC in colder weather); with none,
   the warmest colder one is assumed, with a warning, or else the default ``CU``.
+  In weather colder than its chilled water a case no longer takes the chiller
+  for its cooling water: 1,000 kW that water at 2 $/MWh takes cost 25.00 $/h at
+  5 degC outside, now 2.00, and 500 kW of chilled duty cost 12.50, now 13.75.
 
 0.13.0 (2026-12-26)
 -------------------
