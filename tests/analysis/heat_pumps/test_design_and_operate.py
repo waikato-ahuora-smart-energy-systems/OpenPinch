@@ -9,6 +9,7 @@ the machine each component's peak, so it is never dearer than that.
 from __future__ import annotations
 
 import dataclasses
+import warnings
 
 import numpy as np
 import pytest
@@ -170,6 +171,19 @@ def test_a_periods_own_design_is_searched_from_kink_to_kink(
     point, _ = dao._solve_alone(lambda *_a, **_k: result, None, [(0.0, 1.0)], args)
 
     assert point.tolist() == [0.25]
+
+
+def test_a_period_whose_search_finds_no_candidate_is_a_failed_result(monkeypatch):
+    # The minimum of no candidates raised ValueError.
+    args = _period(1.0, evaluations=1)
+    monkeypatch.setattr(dao, "period_design_search", lambda _type: lambda **_kwargs: ())
+    lower = [0.1, 0.2]
+
+    point, result = dao._solve_alone(None, None, [(low, 1.0) for low in lower], args)
+
+    assert not result.success
+    assert "no candidate" in result.failure_reason
+    assert point.tolist() == lower
 
 
 def test_each_period_runs_the_installed_machine(monkeypatch):
@@ -832,6 +846,86 @@ def test_an_idle_payback_period_is_priced_on_its_costs_with_its_load_fixed():
 
     assert idle.hpr_operating_cost.to("$/y").value == pytest.approx(5.0)
     assert seen[-1] == ("total_annualised_cost", True)
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [
+        ("vapour_compression_heat_pump", (900.0, 0.0)),
+        ("carnot_heat_pump", (900.0, 0.0)),
+        ("vapour_compression_refrigeration", (0.0, 500.0)),
+        ("carnot_refrigeration", (0.0, 500.0)),
+    ],
+)
+def test_a_shared_machine_off_in_the_reported_period_reports_without_a_warning(
+    monkeypatch, method, expected
+):
+    # A machine that is off has no streams, and summing their duties warned
+    # "Attempted to sum attribute 'heat_flow' on an empty stream collection".
+    # The machine is stubbed off: no search decides the result.
+    import OpenPinch.analysis.heat_pumps._multiperiod.execution as execution
+    from OpenPinch import PinchProblem
+
+    def off(*, f_obj, bnds, args, idle_point, **_kwargs):
+        period = args.period_cases[args.selected_period_idx].args
+        lowest = np.asarray(bnds, dtype=float)[:, 0]
+        return dao._idle(
+            f_obj, dao._off_point(lowest, bnds, period, idle_point), period
+        )
+
+    monkeypatch.setattr(execution, "design_and_operate", off)
+    monkeypatch.setattr(execution, "design_and_operate_carnot", off)
+
+    def stream(name, supply, target, duties):
+        return {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": {"value": supply, "unit": "degC"},
+            "t_target": {"value": target, "unit": "degC"},
+            "heat_flow": {"values": duties, "unit": "kW"},
+            "dt_cont": {"value": 5.0, "unit": "degC"},
+            "htc": {"value": 1.0, "unit": "kW/m^2/degC"},
+        }
+
+    streams = (
+        [stream("Cold room", -4.0, -5.0, [1000.0, 500.0])]
+        if "refrigeration" in method
+        else [
+            stream("Waste heat", 80.0, 70.0, [1000.0, 0.0]),
+            stream("Heating", 90.0, 95.0, [900.0, 900.0]),
+        ]
+    )
+    problem = PinchProblem(
+        {
+            "streams": streams,
+            "utilities": [],
+            "options": {
+                "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+                "HPR_AMBIENT_AIR_ENABLED": False,
+                "HPR_INITIALISE_SIMULATED_CYCLE": False,
+                "HPR_REFRIGERANTS": ["Ammonia"],
+                "PROBLEM_PERIOD_IDS": ["runs", "stops"],
+                "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+            },
+        },
+        project_name="Plant",
+    )
+
+    with warnings.catch_warnings():
+        # A Carnot refrigerator also says, rightly, that it serves nothing.
+        warnings.filterwarnings("error", message="Attempted to sum attribute")
+        target = getattr(problem.target, method)(
+            period_id="stops",
+            condensers=1,
+            evaporators=1,
+            maximum_evaluations=1,
+        )
+
+    assert (
+        float(target.hot_utility_target),
+        float(target.cold_utility_target),
+        float(target.hpr_work),
+    ) == pytest.approx((*expected, 0.0), abs=1e-6)
 
 
 def test_a_shared_machine_that_pays_back_is_kept_whatever_the_idle_year_costs(

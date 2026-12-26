@@ -11,6 +11,9 @@ Unreleased
   performance map of a single-stage machine on another fluid is no longer
   refused. A refused map's message gives the first refused point and the
   limit it broke.
+- A heat pump or refrigerator shared by several periods that stands still in
+  the reported period reports that period's own utilities. It raised
+  ``ValueError`` where the case had no ambient air.
 
 0.13.0 (2026-12-26)
 -------------------

@@ -506,6 +506,11 @@ def _solve_alone(
     candidates = period_design_search(args.hpr_type)(
         objective=f_obj, initial_points=x0_ls, bounds=bnds, args=args
     )
+    if not candidates:
+        # As one period's own target: a failure, not the minimum of nothing.
+        return np.asarray(bnds, dtype=float)[:, 0], HPRBackendResult.failure(
+            reason="The period's own design search returned no candidate."
+        )
     best = min(candidates, key=lambda candidate: candidate.objective)
     point = np.asarray(best.point, dtype=float)
     result = evaluate_hpr_candidate(objective=f_obj, point=point, args=args)

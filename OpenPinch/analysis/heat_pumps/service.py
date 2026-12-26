@@ -838,8 +838,13 @@ def _hpr_numerical_records(
                             duty=q,
                         )
                     )
-    qh = float(res.hpr_hot_streams.sum_stream_attribute("heat_flow", idx=period_idx))
-    qc = float(res.hpr_cold_streams.sum_stream_attribute("heat_flow", idx=period_idx))
+    # A machine that is off in this period has no streams: 0 kW.
+    qh, qc = (
+        float(streams.sum_stream_attribute("heat_flow", idx=period_idx))
+        if len(streams)
+        else 0.0
+        for streams in (res.hpr_hot_streams, res.hpr_cold_streams)
+    )
     return {
         "hpr_load": HPRLoadSummary(
             mode="heat_pump" if is_heat_pumping else "refrigeration",
