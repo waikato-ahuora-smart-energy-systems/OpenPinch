@@ -29,6 +29,10 @@ Unreleased
   as if its curves crossed, over a slice of 0.0003 kW; a very small case lost
   heating or cooling and was refused as unbalanced; and a case with nothing to
   recover could report a degree of integration of -200 %, where it is 100 %.
+- ``heat_recovery_dt_min(heat_recovery=0)`` answers with the hottest hot
+  temperature less the coldest cold one. It failed on rounding in one case out
+  of five, and took a stream that is idle in the period, which gave too large
+  an approach.
 
 0.13.0 (2026-12-26)
 -------------------

@@ -265,33 +265,21 @@ def solve_heat_recovery_dt_min(
             "The no-overlap dt_min did not produce a valid zero-recovery bracket."
         )
 
+    if requested == 0.0:
+        # Below this approach the hottest hot stream still heats the coldest
+        # cold one, so the closed form is exact; the cascade there is checked.
+        return _solution(
+            dt_min=upper,
+            requested=requested,
+            achieved=0.0,
+            limit=limit,
+            status=HeatRecoveryDtMinStatus.ZERO_RECOVERY_BOUNDARY,
+            iterations=0,
+        )
+
     low = 0.0
     high = upper
     iterations = 0
-    if requested == 0.0:
-        while high - low > _BISECTION_WIDTH:
-            if iterations >= MAXIMUM_ITERATIONS:
-                raise RuntimeError("Heat-recovery dt_min bisection failed to converge.")
-            midpoint = (low + high) / 2.0
-            midpoint_recovery = bounded_recovery(midpoint)
-            iterations += 1
-            if midpoint_recovery == 0.0:
-                high = midpoint
-            else:
-                low = midpoint
-        low_recovery = bounded_recovery(low)
-        high_recovery = bounded_recovery(high)
-        if high - low > DT_MIN_TOLERANCE or low_recovery == 0.0 or high_recovery != 0.0:
-            raise RuntimeError("Heat-recovery dt_min boundary verification failed.")
-        return _solution(
-            dt_min=high,
-            requested=requested,
-            achieved=high_recovery,
-            limit=limit,
-            status=HeatRecoveryDtMinStatus.ZERO_RECOVERY_BOUNDARY,
-            iterations=iterations,
-        )
-
     comparison_target = requested
 
     def is_feasible(recovery: float) -> bool:

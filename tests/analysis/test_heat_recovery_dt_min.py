@@ -86,6 +86,45 @@ def test_analytical_two_stream_interior_and_zero_boundary() -> None:
     assert zero.achieved_heat_recovery == pytest.approx(0.0, abs=1e-6)
 
 
+def _streams_in_one_zone(streams, **options):
+    """The zone of a case of (name, supply, target, duty) streams."""
+    return PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": name,
+                    "t_supply": supply,
+                    "t_target": target,
+                    "heat_flow": duty,
+                    "dt_cont": 5.0,
+                    "htc": 1.0,
+                }
+                for name, supply, target, duty in streams
+            ],
+            "utilities": [],
+            "options": options,
+        },
+        project_name="Site",
+    )._master_zone
+
+
+def test_zero_recovery_starts_where_the_hottest_stream_meets_the_coldest() -> None:
+    # 170.6 - 21.8 = 148.8 K. The bisection wanted a recovery of exactly zero
+    # there and failed on rounding.
+    zone = _streams_in_one_zone(
+        [("Hot", 170.6, 142.6, 2396.0), ("Cold", 21.8, 182.6, 4543.0)]
+    )
+
+    result = solve_heat_recovery_dt_min(
+        zone.hot_streams, zone.cold_streams, requested_heat_recovery=0.0
+    )
+
+    assert result.dt_min == pytest.approx(148.8, abs=1e-9)
+    assert result.achieved_heat_recovery == 0.0
+    assert result.status is HeatRecoveryDtMinStatus.ZERO_RECOVERY_BOUNDARY
+
+
 def test_threshold_problem_limit_returns_greatest_feasible_dt_min() -> None:
     problem = _two_stream_problem()
     zone = problem._master_zone
@@ -477,34 +516,32 @@ def test_solver_rejects_an_unstable_final_boundary(monkeypatch) -> None:
         )
 
 
-def test_zero_solver_rejects_an_unstable_final_boundary(monkeypatch) -> None:
+def test_zero_solver_rejects_a_boundary_that_still_recovers_heat(
+    monkeypatch,
+) -> None:
     zone = _two_stream_problem()._master_zone
     module = __import__(
         "OpenPinch.analysis.targeting.heat_recovery_dt_min",
         fromlist=["_evaluate_detached_process_heat_recovery"],
     )
     original = module._evaluate_detached_process_heat_recovery
-    evaluations: dict[float, int] = {}
 
-    def unstable(hot, cold, *, dt_min, period_idx):
+    def recovers(hot, cold, *, dt_min, period_idx):
         recovery = original(
             hot,
             cold,
             dt_min=dt_min,
             period_idx=period_idx,
         )
-        evaluations[dt_min] = evaluations.get(dt_min, 0) + 1
-        if recovery == 0.0 and evaluations[dt_min] > 1:
-            return 1.0
-        return recovery
+        return 1.0 if recovery == 0.0 else recovery
 
     monkeypatch.setattr(
         module,
         "_evaluate_detached_process_heat_recovery",
-        unstable,
+        recovers,
     )
 
-    with pytest.raises(RuntimeError, match="boundary verification"):
+    with pytest.raises(RuntimeError, match="zero-recovery"):
         solve_heat_recovery_dt_min(
             zone.hot_streams,
             zone.cold_streams,
