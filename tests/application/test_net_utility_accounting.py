@@ -14,6 +14,7 @@ and that work, the work per unit of heat being its price over
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from OpenPinch.application.problem import PinchProblem
@@ -130,6 +131,52 @@ def test_a_capped_rejector_leaves_the_marginal_price_to_the_default_utility():
     assert cold["LPS"] == pytest.approx(100.0)
 
 
+def test_a_limit_sets_the_cooling_price_only_where_the_case_needs_more():
+    """The process needs 100 kW of cooling. By day the cooling water may give
+    150 kW, so every price is the one without a limit, also that of the
+    default CU, which is there for H1's last kelvins. By night it may give
+    50 kW, the rest leaves through the default CU, and that one's price is
+    the cooling price."""
+    source = _problem().to_problem_json()
+    free = _prices(PinchProblem(source)._require_prepared_root_zone().cold_utilities)
+    source["options"]["PROBLEM_PERIOD_IDS"] = ["day", "night"]
+    for utility in source["utilities"]:
+        if utility["name"] == "CW":
+            utility["maximum_heat_flow"] = {"values": [150.0, 50.0], "unit": "kW"}
+
+    root = PinchProblem(source)._require_prepared_root_zone()
+
+    cold = {
+        u.name: np.broadcast_to(u.price.to("$/MW/h").value, 2)
+        for u in root.cold_utilities
+    }
+    assert {name: by_period[0] for name, by_period in cold.items()} == (
+        pytest.approx(free)
+    )
+    assert cold["LPS"][1] == pytest.approx(100.0)
+    assert cold["ChW"][1] == pytest.approx(25.0 + 100.0 * 1.25)
+    assert cold["CW"][1] == pytest.approx(5.0)
+    assert cold["CU"][1] == pytest.approx(100.0)
+
+
+def test_a_limit_is_compared_with_what_each_process_needs_on_its_own():
+    """C1 is heated in another process, so H1 needs 200 kW of cooling, more
+    than the 150 kW the water may give, though the two together would need
+    100 kW. Heat leaves through the default CU, whose price is the cooling
+    price."""
+    source = _problem().to_problem_json()
+    source.pop("zone_tree", None)
+    for stream in source["streams"]:
+        stream["zone"] = "Heating" if stream["name"] == "C1" else "Cooling"
+    for utility in source["utilities"]:
+        if utility["name"] == "CW":
+            utility["maximum_heat_flow"] = _quantity(150.0, "kW")
+
+    cold = _prices(PinchProblem(source)._require_prepared_root_zone().cold_utilities)
+
+    assert cold["LPS"] == pytest.approx(100.0)
+
+
 def test_a_residual_case_keeps_the_input_prices():
     """A residual case is written from a target's prepared utilities. Their
     prices include the rejection charge, and preparing the residual case
@@ -150,6 +197,31 @@ def test_a_residual_case_keeps_the_input_prices():
 
     (chw,) = [u for u in residual.to_problem_json()["utilities"] if u["name"] == "ChW"]
     assert chw["price"]["value"] == pytest.approx(25.0)
+
+
+def test_a_residual_case_prices_a_limit_as_the_case_it_comes_from():
+    """The cooling water may give far more than either case needs, so its
+    price is the cooling price in both. The residual case has no streams, and
+    took any limit as reached."""
+    source = PinchProblem("basic_pinch.json").to_problem_json()
+    source["utilities"].append(_utility("ChW", "Cold", 5.0, 10.0, 25.0))
+    for utility in source["utilities"]:
+        if utility["name"] == "CU":
+            utility["maximum_heat_flow"] = _quantity(1.0e6, "kW")
+    problem = PinchProblem(source)
+    heat_pump = problem.target.carnot_heat_pump(
+        load_fraction=0.25,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=1,
+    )
+
+    residual = problem.residual_utility(base_target=heat_pump)
+
+    given = _prices(problem._require_prepared_root_zone().cold_utilities)
+    left = _prices(residual._require_prepared_root_zone().cold_utilities)
+    assert left["ChW"] == pytest.approx(given["ChW"])
 
 
 def test_a_targets_provenance_names_the_utility_that_sets_the_ambient_price():
@@ -214,6 +286,24 @@ def test_a_capped_lone_utility_below_ambient_is_not_taken_as_the_sink():
         )._require_prepared_root_zone()
 
     assert not [w for w in caught if "ENV_TEMPERATURE" in str(w.message)]
+
+
+def test_a_lone_utility_that_never_reaches_its_limit_is_not_warned():
+    """The default CU the limit adds is there for the heat beyond it, at its
+    own price, so taking the lone utility to reject heat to ambient still
+    prices nothing else."""
+    import warnings
+
+    source = PinchProblem("basic_pinch.json").to_problem_json()
+    for utility in source["utilities"]:
+        if utility["name"] == "CU":
+            utility["maximum_heat_flow"] = _quantity(1.0e6, "kW")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        root = PinchProblem(source)._require_prepared_root_zone()
+
+    assert not [w for w in caught if "ENV_TEMPERATURE" in str(w.message)]
+    assert _prices(root.cold_utilities) == pytest.approx({"CU": 10.0, "CU_1": 100.0})
 
 
 def test_a_capped_ambient_sink_is_warned():

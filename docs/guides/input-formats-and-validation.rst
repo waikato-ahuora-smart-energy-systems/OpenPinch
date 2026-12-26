@@ -345,10 +345,14 @@ assumed utility sets the price for another cold utility; a lone cold utility
 below ambient keeps its own price, so the assumption changes no cost and is
 not warned (set ``ENV_TEMPERATURE`` if it is refrigeration). Air at 1 $/MWh beside
 cooling water at 5 sets the price at 1. When that utility has a
-``maximum_heat_flow``, heat beyond it leaves through the default ``CU``
-(or, with none, the cheapest uncapped utility that rejects to ambient),
-whose price is then the price at the margin. These keep their own price, and any other cold utility above
-ambient costs the same: raising steam is not a cost in itself, and steam no
+``maximum_heat_flow`` below the cooling the processes need in a period
+(each at its own heat recovery), heat beyond it leaves through the default
+``CU`` (or, with none, the cheapest uncapped utility that rejects to
+ambient), whose price is then the price at the margin. Both keep their own
+price. A limit the processes do not reach changes no price; the work a heat
+pump or refrigerator adds to the heat it rejects is not counted against it.
+Any other cold utility above ambient costs the price at the margin: raising
+steam is not a cost in itself, and steam no
 one uses is vented or condensed on cooling water. Steam that another
 process uses saves its import, which the site utility balance of a total
 site design accounts for. A negative price on steam raising is a credit

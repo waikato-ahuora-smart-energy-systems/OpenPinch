@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from ....analysis.targeting.cascade import net_heat_cascade
 from ....contracts.input import StreamSchema, UtilitySchema, ZoneTreeSchema
 from ....contracts.units import (
     filled_input_value,
@@ -76,21 +78,35 @@ def prepare_problem(
         parent_zone=master_zone,
         zone_tree=zone_tree,
     )
-    prepared_streams, process_zone_paths = _build_prepared_stream_collection(
+    process_streams, process_zone_paths = _build_process_stream_collection(
         master_zone=master_zone,
         streams=sorted(streams, key=lambda stream: stream.name),
-        utilities=utilities,
     )
     master_zone = _assign_process_streams_to_subzones(
         master_zone=master_zone,
-        process_streams=prepared_streams.get_process_streams(),
+        process_streams=process_streams,
         process_zone_paths=process_zone_paths,
     )
     master_zone.import_hot_and_cold_streams_from_sub_zones()
+    # After the streams: the default utilities are placed by their
+    # temperatures, and heat rejection is priced by the cooling they need.
+    hu_t_min, cu_t_max = _find_extreme_process_temperatures(
+        hot_streams=process_streams.get_hot_process_streams(),
+        cold_streams=process_streams.get_cold_process_streams(),
+    )
+    utility_streams = _get_hot_and_cold_utilities(
+        utilities=utilities,
+        hu_t_min=hu_t_min,
+        cu_t_max=cu_t_max,
+        config=master_zone.config,
+        dt_cont_multiplier=master_zone.dt_cont_multiplier,
+        placement_multiplier=_largest_dt_cont_multiplier(master_zone),
+        cooling_need=partial(_cooling_need, master_zone),
+    )
     master_zone = _set_utilities_for_zone_and_subzones(
         zone=master_zone,
-        hot_utilities=prepared_streams.get_hot_utility_streams(),
-        cold_utilities=prepared_streams.get_cold_utility_streams(),
+        hot_utilities=utility_streams.get_hot_utility_streams(),
+        cold_utilities=utility_streams.get_cold_utility_streams(),
     )
     master_zone = _canonicalization._apply_zone_dt_cont_multiplier(
         parent_zone=master_zone,
@@ -99,12 +115,12 @@ def prepare_problem(
     return master_zone
 
 
-def _build_prepared_stream_collection(
+def _build_process_stream_collection(
     master_zone: Zone,
     streams: List[StreamSchema],
-    utilities: List[UtilitySchema],
 ) -> tuple[StreamCollection, Dict[str, str]]:
-    """Build one canonical collection of prepared process and utility streams."""
+    """Build one canonical collection of prepared process streams, and the
+    address of each one's zone by its key."""
     process_streams = StreamCollection()
     process_streams.set_period_context(
         period_ids=master_zone.period_ids,
@@ -147,20 +163,7 @@ def _build_prepared_stream_collection(
         )
         process_zone_paths[resolved_key] = zone.address
 
-    hu_t_min, cu_t_max = _find_extreme_process_temperatures(
-        hot_streams=process_streams.get_hot_process_streams(),
-        cold_streams=process_streams.get_cold_process_streams(),
-    )
-    utility_streams = _get_hot_and_cold_utilities(
-        utilities=utilities,
-        hu_t_min=hu_t_min,
-        cu_t_max=cu_t_max,
-        config=master_zone.config,
-        dt_cont_multiplier=master_zone.dt_cont_multiplier,
-        placement_multiplier=_largest_dt_cont_multiplier(master_zone),
-    )
-    prepared_streams = process_streams + utility_streams
-    return prepared_streams, process_zone_paths
+    return process_streams, process_zone_paths
 
 
 def _assign_process_streams_to_subzones(
@@ -367,6 +370,18 @@ def _largest_dt_cont_multiplier(zone: Zone) -> float:
         [float(zone.dt_cont_multiplier)]
         + [_largest_dt_cont_multiplier(sub) for sub in zone.subzones.values()]
     )
+
+
+def _cooling_need(zone: Zone, period_idx: int) -> float:
+    """The cooling (kW) the processes of ``zone`` need in a period, each on
+    its own at its heat recovery: no target of the case needs more, before
+    the work of any machine is added."""
+    if zone.subzones and zone.type != ZoneType.P.value:
+        return sum(_cooling_need(sub, period_idx) for sub in zone.subzones.values())
+    _, net_heat = net_heat_cascade(
+        zone.hot_streams, zone.cold_streams, period_idx=period_idx
+    )
+    return float(net_heat[-1]) if net_heat.size else 0.0
 
 
 def _find_extreme_process_temperatures(
