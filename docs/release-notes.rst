@@ -22,6 +22,12 @@ Unreleased
   20.1 kW and $7,517/y. ``network_gap`` can now be negative. The as-piped
   heat pump of a network designed at a ``dt_cont`` multiplier takes the
   contributions at that multiplier.
+- ``design.retrofit_heat_pumps`` takes ``zone=``, as ``design.retrofit``
+  does, for the network of one process of a site. Without it such a network
+  is refused: it was compared with the pooled target of every process, which
+  gave a network gap of $68,777/y where the process alone gives $32,937/y.
+  For a network over several processes the ideal is now the sum of what each
+  process still needs after its own heat recovery, not the pooled need.
 
 0.13.0 (2026-12-26)
 -------------------

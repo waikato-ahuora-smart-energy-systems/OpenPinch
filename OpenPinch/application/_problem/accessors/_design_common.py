@@ -40,7 +40,8 @@ def _refuse_site_network(network, tool: str) -> None:
         raise ValueError(
             f"{tool} does not take a site network: the fixed-structure model "
             "neither holds each process's utility levels nor keeps the site "
-            "utility balance. Use each process's own network."
+            "utility balance. Use each process's own network, which "
+            "design.retrofit and design.retrofit_heat_pumps take with zone=."
         )
 
 

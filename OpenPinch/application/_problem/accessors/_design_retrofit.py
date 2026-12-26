@@ -698,8 +698,18 @@ class _RetrofitDesign:
         maximum_iterations: int | None = None,
         maximum_evaluations: int | None = None,
         options: Mapping[str, Any] | None = None,
+        zone: "str | Zone | None" = None,
     ) -> "RetrofitHeatPumpTargets":
         """The ideal and the as-piped heat pump target of ``existing``.
+
+        With ``zone``, a process of a site is targeted on its own case, as
+        ``retrofit(zone=...)`` retrofits it: ``existing`` is that process's
+        network, and the other processes' streams are left out. A network
+        that leaves a process stream without an exchanger is refused, so one
+        process's network is not compared with the whole site's target. For
+        a network over several processes the ideal is the sum of what each
+        process still needs after its own heat recovery, since a retrofit
+        adds matches only within a process.
 
         ``existing`` is a network, its JSON or, as for ``retrofit``, a mapping
         of its
@@ -758,6 +768,21 @@ class _RetrofitDesign:
         from ..targeting.execution import walk_zone_tree
         from ..targeting.state import commit_problem, snapshot_problem
 
+        if zone is not None:
+            target = self._problem._resolve_target_zone(zone)
+            if target.address != self._problem._require_prepared_root_zone().address:
+                from ...workflows.case_derivation import _zone_case
+
+                # One process of a site, as ``retrofit`` takes it: its own
+                # network against its own targets.
+                return _zone_case(self._problem, target).design.retrofit_heat_pumps(
+                    existing,
+                    cycle=cycle,
+                    topology=topology,
+                    maximum_iterations=maximum_iterations,
+                    maximum_evaluations=maximum_evaluations,
+                    options=options,
+                )
         existing = self._network_argument(existing)
         _refuse_site_network(existing, "retrofit_heat_pumps")
         spec = cycle_spec(cycle)

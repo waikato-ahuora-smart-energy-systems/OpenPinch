@@ -624,7 +624,7 @@ def test_fixed_structure_tools_refuse_a_site_network(marker, tool):
 
     site = HeatExchangerNetwork(exchangers=(), run_id="site", **marker)
 
-    with pytest.raises(ValueError, match="site network"):
+    with pytest.raises(ValueError, match="site network.*zone="):
         getattr(_site().design, tool)(site)
 
 

@@ -359,7 +359,10 @@ Sites and heat recovery loops
    To retrofit one process of a site, pass its zone and that process's
    own network: ``design.retrofit(existing, zone="Food Plant[S]")``
    retrofits on the zone's own case, as ``heat_exchanger_network(zone=
-   ...)`` designs it. A designed site network is refused.
+   ...)`` designs it, and
+   ``design.retrofit_heat_pumps(existing, zone="Food Plant[S]")`` compares
+   that network with the zone's own targets. A designed site network is
+   refused.
    When the existing network's streams span several process zones (a
    site's network given as a mapping), new matches and relocations join
    only streams of one process, and a ``UserWarning`` says the site utility
@@ -400,8 +403,12 @@ Heat pump targets
    utilities: a hand-written network by its areas (the 0.1 K guard and a
    2 % area tolerance), a designed one by the rule it records. The heat
    pump's own levels stand off by each stream's contribution, at the
-   multiplier the network records, plus ``HPR_DT_CONT``. The *ideal* target serves the process's heating
-   target from its cooling target, as a new design could. The *as-piped*
+   multiplier the network records, plus ``HPR_DT_CONT``. For one process of
+   a site, pass ``zone=`` as for ``design.retrofit``: without it, a network
+   that leaves process streams without an exchanger is refused. The *ideal*
+   target serves the process's heating target from its cooling target, as a
+   new design could; over several processes, it is the sum of what each
+   still needs after its own heat recovery. The *as-piped*
    target serves only the existing heaters from only the existing coolers,
    at their solved temperatures and duties, so it needs no process-side
    repiping: each evaporator goes in series with a cooler, each condenser

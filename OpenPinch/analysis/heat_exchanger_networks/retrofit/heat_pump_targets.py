@@ -22,7 +22,6 @@ from ....domain.enums import (
     HeatExchangerKind,
     HeatPumpAndRefrigerationCycle,
     ProblemTableLabel,
-    TargetType,
 )
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ....domain.stream import Stream
@@ -37,7 +36,8 @@ from ...heat_pumps.service import (
 from ...targeting.cascade import get_process_heat_cascade
 from ...targeting.utilities import accounted_emission_factor
 from ..solver.arrays import annual_cost_scales, problem_to_solver_arrays
-from .search import RetrofitSettings, run_retrofit_search
+from .processes import process_zones
+from .search import RetrofitSettings, _existing_names, run_retrofit_search
 
 # Solved network states carry temperatures in K; problem tables in degC.
 _KELVIN = 273.15
@@ -274,6 +274,7 @@ def retrofit_heat_pumps(
     ``design.retrofit_heat_pumps`` read them off the network alike.
     ``args`` takes the HPR search budget keys."""
 
+    _require_every_stream(problem, network)
     if not _solved(network):
         network = (
             run_retrofit_search(
@@ -284,14 +285,9 @@ def retrofit_heat_pumps(
         )
     if len(problem.period_ids) > 1:
         return _shared_targets(problem, network, args, settings.dt_cont_multiplier)
-    zone = problem.master_zone
-    pt = zone.targets[TargetType.DI.value].pt
+    (ideal_profile,) = _ideal_profiles(problem).values()
     profiles = {
-        "ideal": (
-            np.asarray(pt[ProblemTableLabel.T], dtype=float),
-            np.asarray(pt[ProblemTableLabel.H_NET_HOT], dtype=float),
-            np.asarray(pt[ProblemTableLabel.H_NET_COLD], dtype=float),
-        ),
+        "ideal": ideal_profile,
         # Shifted as the retrofit's model holds the network's contributions.
         "as_piped": as_piped_profiles(
             problem, network, dt_cont_multiplier=settings.dt_cont_multiplier
@@ -318,6 +314,36 @@ def retrofit_heat_pumps(
     )
 
 
+def _ideal_profiles(problem) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """What ``problem``'s streams still need after heat recovery, by period
+    id: the shifted temperatures (degC, hottest first) and the net hot and
+    cold heat flows, on one temperature grid.
+
+    Over several process zones it is the sum of what each still needs after
+    its own recovery: a retrofit adds matches only within a process."""
+
+    # A copy: targeting a process writes its utility loads on it.
+    zone = deepcopy(problem.master_zone)
+    processes = process_zones(zone)
+    if len(processes) < 2:
+        return aligned_direct_profiles(zone)
+    parts = [aligned_direct_profiles(process) for process in processes]
+    grid = np.unique(np.concatenate([T for p in parts for T, _, _ in p.values()]))
+    return {
+        period: (
+            grid[::-1],
+            *(
+                sum(
+                    np.interp(grid, part[period][0][::-1], part[period][side][::-1])
+                    for part in parts
+                )[::-1]
+                for side in (1, 2)
+            ),
+        )
+        for period in parts[0]
+    }
+
+
 def _shared_targets(
     problem, network, args, dt_cont_multiplier: float
 ) -> RetrofitHeatPumpTargets:
@@ -337,7 +363,7 @@ def _shared_targets(
         period: _network_prices(problem, network, int(index))
         for period, index in problem.period_ids.items()
     }
-    ideal_profiles = aligned_direct_profiles(zone)
+    ideal_profiles = _ideal_profiles(problem)
     # The ideal's heat could go anywhere a new design puts it: the blends.
     ideal = compute_shared_profile_heat_pump_target(
         profiles=ideal_profiles,
@@ -769,6 +795,27 @@ def _utility_factor(
     factors = _utility_factors(problem, arrays, side, period)
     shares = _utility_shares(arrays, network, side, period)
     return float(sum(factors[u] * share for u, share in shares.items()))
+
+
+def _require_every_stream(problem, network: HeatExchangerNetwork) -> None:
+    """Raise ``ValueError`` when a process stream of ``problem`` has no
+    exchanger in ``network``, as a rating does: the ideal target is the whole
+    problem's, which the network of one process of a site has no part in."""
+
+    thermal = problem.master_zone.config.thermal
+    axes = problem_to_solver_arrays(problem, 2.0 * thermal.dt_cont).axis_maps
+    process = {
+        side: axes[side] for side in ("hot_process_streams", "cold_process_streams")
+    }
+    used = {n for e in network.exchangers for n in (e.source_stream, e.sink_stream)}
+    names = _existing_names(process, network)
+    unserved = [key for key, name in names.items() if name not in used]
+    if unserved:
+        raise ValueError(
+            "every process stream needs at least one exchanger in the existing "
+            "network; no exchanger serves: " + ", ".join(unserved) + ". For the "
+            "network of one process of a site, name that process with zone=."
+        )
 
 
 def _solved(network: HeatExchangerNetwork) -> bool:
