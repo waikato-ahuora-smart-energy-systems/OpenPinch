@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Sequence
 
 from ....contracts.synthesis.task import (
@@ -11,6 +12,7 @@ from ....contracts.synthesis.task import (
 from ....contracts.synthesis.topology import HeatExchangerNetworkTopologyRestriction
 from ....domain.enums import HeatExchangerNetworkDesignMethod
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
+from ..duty_optimisation import dearer_than_recorded
 from ..execution.executor import LocalSynthesisExecutor, SynthesisExecutor
 from ..execution.settings import SynthesisWorkflowSettings
 from ..execution.task_builders import (
@@ -21,6 +23,7 @@ from ..execution.task_builders import (
     required_topology_restrictions_from_outcome,
 )
 from ..results.assembly import SynthesisWorkflowResult, demote_infeasible_outcomes
+from ..solver.arrays import nominal_approach_temperature, problem_to_solver_arrays
 from ._stage import build_seeded_quality_tasks, run_single_method_workflow, run_stage
 from .thermal_derivative_method import _seed_outcomes
 
@@ -89,7 +92,38 @@ def execute_seeded_network_evolution_method_stage(
     if not any(o.status == "success" for o in demote_infeasible_outcomes(outcomes)):
         # Nothing evolved: the step fails rather than return its seed.
         return tasks, outcomes
-    return tasks, (*outcomes, *_seed_outcomes(tasks, seed_networks, problem))
+    ranked = _priced_for_this_case(seed_networks, problem)
+    return tasks, (*outcomes, *_seed_outcomes(tasks, ranked, problem))
+
+
+def _priced_for_this_case(
+    seed_networks: Sequence[HeatExchangerNetwork], problem
+) -> tuple[HeatExchangerNetwork, ...]:
+    """The seeds, in order, those of another case without their cost.
+
+    A seed whose duties do not bring every stream of the case to its target
+    in every period (designed at other loads, or for one period), or that
+    names a stream or utility the case has not got, is no design of this
+    case: its cost is left out, so it gives its matches and is not ranked.
+    """
+    config = problem.master_zone.config
+    arrays = problem_to_solver_arrays(
+        problem, nominal_approach_temperature(config, 1.0)
+    )
+
+    def of_this_case(network: HeatExchangerNetwork) -> bool:
+        try:
+            # Any duties of the case cost less than infinity.
+            return dearer_than_recorded(math.inf, network, arrays)
+        except ValueError:  # a name the case has not got
+            return False
+
+    return tuple(
+        network
+        if of_this_case(network)
+        else network.model_copy(update={"total_annual_cost": None})
+        for network in seed_networks
+    )
 
 
 def execute_network_evolution_method_from_pinch_design_stage(

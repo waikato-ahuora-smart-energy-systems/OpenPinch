@@ -116,7 +116,9 @@ def _evolved_at(total_annual_cost):
 
 def test_network_evolution_is_never_dearer_than_its_seed(monkeypatch):
     # Evolution starts from the seed's matches, not from the seed, so it can
-    # end dearer: at 210,044 $/y from a design of 115,063 $/y.
+    # end dearer: at 210,044 $/y from a design of 115,063 $/y. The fake
+    # seed's duties are not the case's; here it counts as designed for it.
+    monkeypatch.setattr(evm, "dearer_than_recorded", lambda *_: True)
     _use_fake_default_executor(monkeypatch)
     monkeypatch.setattr(tdm, "priced_network", lambda network, *_: network)
     problem = _small_problem()
@@ -127,6 +129,31 @@ def test_network_evolution_is_never_dearer_than_its_seed(monkeypatch):
 
     assert view.selected_network.total_annual_cost == 115_063.0
     assert problem.results.design.network.total_annual_cost == 115_063.0
+
+
+def test_an_evolution_does_not_return_a_seed_designed_for_other_duties(monkeypatch):
+    # The seed carries 1,020 of the first hot stream's 2,800 kW: a network of
+    # a smaller case. It gives its matches, and its cost is not ranked.
+    _use_fake_default_executor(monkeypatch)
+    monkeypatch.setattr(tdm, "priced_network", lambda network, *_: network)
+    problem = _small_problem()
+    seed = _at_cost(problem.design.pinch_design().selected_network, 115_063.0)
+    monkeypatch.setattr(evm, "LocalSynthesisExecutor", _evolved_at(210_044.0))
+
+    view = problem.design.network_evolution((seed,))
+
+    assert view.selected_network.total_annual_cost == 210_044.0
+
+    # Nor one that names a utility the case has not got.
+    exchangers = tuple(
+        exchanger.model_copy(update={"source_stream": "Other.Steam"})
+        if exchanger.kind.value == "hot_utility"
+        else exchanger
+        for exchanger in seed.exchangers
+    )
+    foreign = seed.model_copy(update={"exchangers": exchangers})
+    view = problem.design.network_evolution((foreign,))
+    assert view.selected_network.total_annual_cost == 210_044.0
 
 
 def test_an_evolution_whose_every_task_failed_does_not_pass_its_seed_off(monkeypatch):
@@ -176,6 +203,7 @@ def test_an_evolution_that_fails_its_checks_does_not_pass_its_seed_off(monkeypat
 def test_evolution_ranks_a_site_seed_on_its_site_cost_and_says_so(monkeypatch):
     # The site's utility balance makes the seed cheaper than its own total;
     # its site cost is not priced again, and the call names the step.
+    monkeypatch.setattr(evm, "dearer_than_recorded", lambda *_: True)
     _use_fake_default_executor(monkeypatch)
     problem = _small_problem()
     seed = _at_cost(problem.design.pinch_design().selected_network, 300_000.0)
