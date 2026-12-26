@@ -14,6 +14,8 @@ from ..output.design_view import HeatExchangerNetworkDesignView
 from ._design_basis import _BasisDesign
 from ._design_common import (
     _FITTED_BASES,
+    component_electricity,
+    with_component_electricity,
 )
 from ._design_duties import _DutyDesign
 from ._design_finalise import _FinaliseDesign
@@ -120,6 +122,13 @@ class DesignAccessor(
             result = service(isolated, options=runtime, **service_kwargs)
             # The call's own costing, which its emissions are reported at.
             costing = root.config.costing
+            if isolated._process_components:
+                with_component_electricity(
+                    result,
+                    **component_electricity(
+                        isolated, costing, period_id=runtime.get("period_id")
+                    ),
+                )
         # A specialized service may prepare thermal targets transactionally and
         # replace the tree. Restore stored configuration on the committed tree too.
         for zone in walk_zone_tree(isolated._master_zone):

@@ -15,6 +15,7 @@ from ._design_common import (
     _default_area_tolerance,
     _held_to_the_guard,
     _refuse_site_network,
+    component_electricity,
 )
 
 if TYPE_CHECKING:
@@ -95,6 +96,33 @@ def _names_no_utility(entries) -> bool:
         isinstance(entry, str)
         or (isinstance(entry, Mapping) and entry.get("utility") is None)
         for entry in entries
+    )
+
+
+def _with_component_electricity_on_designs(result, *, work, electricity_cost):
+    """``result`` with the process components' electricity ($/y) in each
+    frontier design's utility cost and on its network. It is the same for
+    each and for the network as built, so no saving moves."""
+    from ....analysis.heat_exchanger_networks.heat_pump_cost import (
+        network_with_component_electricity,
+    )
+
+    return result.model_copy(
+        update={
+            "frontier": tuple(
+                design.model_copy(
+                    update={
+                        "utility_cost": design.utility_cost + electricity_cost,
+                        "network": network_with_component_electricity(
+                            design.network,
+                            work=work,
+                            electricity_cost=electricity_cost,
+                        ),
+                    }
+                )
+                for design in result.frontier
+            )
+        }
     )
 
 
@@ -409,6 +437,7 @@ class _RetrofitDesign:
         from functools import partial
 
         from ....analysis.heat_exchanger_networks.heat_pump_cost import (
+            network_with_component_electricity,
             network_with_heat_pumps,
         )
         from ....analysis.heat_exchanger_networks.reporting.emissions import (
@@ -462,7 +491,11 @@ class _RetrofitDesign:
                     solver=solver,
                     solve_tolerance=solve_tolerance,
                 )
-        existing = self._network_argument(existing)
+        # Searched on its utilities alone, as the networks the search solves:
+        # every design gets the process components' electricity afterwards.
+        existing = network_with_component_electricity(
+            self._network_argument(existing), work=0.0, electricity_cost=0.0
+        )
         _refuse_site_network(existing, "retrofit")
         if area_tolerance is None:
             # A designed network's areas are exact, so it is rated at its
@@ -630,6 +663,11 @@ class _RetrofitDesign:
             )
             # The call's own costing, which its emissions are reported at.
             emissions = NetworkEmissions.of_zone(isolated.master_zone)
+            if isolated._process_components:
+                costing = isolated.master_zone.config.costing
+                result = _with_component_electricity_on_designs(
+                    result, **component_electricity(isolated, costing)
+                )
         for zone in walk_zone_tree(isolated._master_zone):
             zone.config = stored_configs[zone.address]
         commit_problem(problem, isolated)

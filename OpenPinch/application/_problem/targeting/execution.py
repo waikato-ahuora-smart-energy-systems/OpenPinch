@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import warnings
 from contextlib import contextmanager
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+from ....analysis.economics import effective_electricity_price
 from ....analysis.numerics import get_period_index
 from ....contracts.output import TargetOutput
 from ....domain.enums import TargetType
 from ....domain.targets import BaseTargetModel
+from ....domain.value import Value
 from ....domain.zone import Zone
 from ..output.result_extraction import extract_results
 from .dispatch import run_targeting_for_zone_and_subzones
@@ -107,6 +110,8 @@ def attach_process_component_work_targets(
         return
     period_id = (runtime_options or {}).get("period_id")
     period_idx = (runtime_options or {}).get("period_idx")
+    # Whether a total cost is charged here: it leaves the compressors out.
+    total_cost_charged = False
     for current_zone in walk_zone_tree(zone):
         component_work = process_component_work_for_zone(
             problem,
@@ -121,13 +126,53 @@ def attach_process_component_work_targets(
             ):
                 continue
             if hasattr(target, "process_component_work_target"):
-                target.process_component_work_target = component_work
-            if (
-                component_work > 0.0
-                and hasattr(target, "work_target")
-                and getattr(target, "work_target", None) is None
-            ):
-                target.work_target = component_work
+                if getattr(target, "total_cost", None) is not None:
+                    recorded = target.process_component_work_target or 0.0
+                    total_cost_charged |= component_work > recorded
+                charge_process_component_work(target, component_work)
+    if total_cost_charged:
+        warn_compressor_capital_not_priced(problem)
+
+
+def warn_compressor_capital_not_priced(problem: "PinchProblem") -> None:
+    """Say that a total cost holds the active process components' electricity
+    and not their compressors, whose capital is not priced yet."""
+    names = [
+        repr(name)
+        for name, component in problem._process_components.items()
+        if getattr(component, "active", True)
+    ]
+    if names:
+        warnings.warn(
+            f"the total cost holds the electricity of process component "
+            f"{', '.join(names)}; its compressor's capital is not priced.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+
+def charge_process_component_work(target, work: float) -> None:
+    """Record ``work`` (kW) on ``target`` with its electricity in the costs.
+
+    The electricity is priced as a heat pump target's machine is
+    (``effective_electricity_price``), and its CO2 is counted in the
+    emissions; an area target's total cost holds it over the year. The work
+    a target already records is in them, so only the difference is added: a
+    second call charges nothing, nor does a sum over subzones that hold it.
+    ``work_target`` stays the work a turbine makes.
+    """
+    costing = target.config.costing
+    added = work - float(target.process_component_work_target or 0.0)
+    target.process_component_work_target = work
+    electricity = added * effective_electricity_price(costing) / 1000.0
+    target.utility_cost += electricity
+    target.machine_electricity_cost += electricity
+    hours = float(costing.annual_op_time)
+    if getattr(target, "utility_emissions", None) is not None:
+        co2 = added * float(costing.ele_emission_factor) * hours / 1000.0
+        target.utility_emissions += Value(co2, "t/y")
+    if getattr(target, "total_cost", None) is not None:
+        target.total_cost += electricity * hours
 
 
 def build_execution_master_zone(problem: "PinchProblem") -> Zone:

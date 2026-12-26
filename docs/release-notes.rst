@@ -24,6 +24,17 @@ Unreleased
   100 degC, was read as liquid: 72.4 kW and 474 kg/s where 82.4 kW and 0.443
   kg/s are right. A stream marked ``gas`` that is liquid at its supply state
   is refused, where it gave 84,095 kW for 1,000 kW of water.
+- The electricity of a process vapour recompression is in every cost and CO2
+  total of its process: targets, area targets, networks and a retrofit's
+  designs, for one period and for the year. ``process_mvr.json`` with its
+  component read 3.02 $/h where 8.24 $/h is right. It is priced as a heat
+  pump's, carbon price included. A target keeps the work in
+  ``process_component_work_target`` and no longer in ``work_target``, the
+  work a turbine makes; a network has ``process_component_work`` and
+  ``process_component_electricity_cost``. The compressor's capital is not
+  priced yet, and an area target or a network says so.
+- ``calc_utility_cost`` on a heat pump or refrigeration target keeps the
+  machine's electricity. It overwrote the cost with the utilities' alone.
 
 0.13.0 (2026-12-26)
 -------------------

@@ -268,9 +268,8 @@ def test_process_mvr_activate_deactivate_toggles_recorded_streams_and_invalidate
     assert first_target.process_component_work_target == pytest.approx(
         component.work_for_zone(zone, period_id="0", period_idx=0)
     )
-    assert first_target.work_target == pytest.approx(
-        first_target.process_component_work_target
-    )
+    # The compressor takes this work; work_target is what a turbine makes.
+    assert first_target.work_target is None
     assert problem.results is not None
 
     component.deactivate()
