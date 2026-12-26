@@ -4,6 +4,9 @@ Pre-Release Notes
 Unreleased
 ----------
 
+Utilities and heat integration targets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 - A utility given as ``segments`` or as a ``profile`` gets only the duty that
   fits under its own profile. It was limited by the straight line from its
   supply to its target temperature: superheated steam from 300 to 100 degC
@@ -70,6 +73,10 @@ Unreleased
   Beside a cheaper air cooler, cooling water costs its own price and not the
   air's. A site designed with placed levels keeps every such cooler of its
   own; it kept the main where the water starts below ambient.
+
+Turbines, ORC, vapour recompression and exergy
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 - The heat an ORC rejects is always in its target's cooling bill. Cooling
   water that returns above ``ORC_T_COND`` less both approaches, as 20 to 30
   degC water does at the defaults, left it in no utility: 341.7 kW of cooling
@@ -131,6 +138,10 @@ Unreleased
   the site each. The time per process about doubled with each one (0.2, 0.4,
   0.9 and 1.8 s over four); it is now 0.1 to 0.2 s for all 13 of
   ``chocolate_factory``.
+
+Heat exchanger network design
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 - Network evolution keeps a good network it used to throw away over the
   solver's own area, cost and approach variables; only the site balance and
   the network itself are checked now. Total annual cost falls by 0.05 to
@@ -184,6 +195,10 @@ Unreleased
   the short names still load and are read as before.
 - The guides say when ``HENS_PDM_STAGE_PAIR_LIMIT`` is read and that the
   default ``HPR_RHO_PENALTY`` already holds the duty.
+
+Network retrofit
+~~~~~~~~~~~~~~~~
+
 - ``design.retrofit_heat_pumps`` and a retrofit's heat pump step work on a case
   whose supply temperatures or ``dt_cont`` are given by period. Each period's
   heaters and coolers take that period's contribution; the call stopped with a
@@ -233,6 +248,7 @@ Unreleased
   the duty's area with the bare installed area and never took such a unit to
   be at its limit: 30 m2 at a factor of 0.7 was left as it was, where added
   area nets $82,458/y.
+
 Heat pumps in networks and sites
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -281,6 +297,10 @@ Heat pumps in networks and sites
   stored heat pump network at the call's electricity and carbon price,
   operating hours, interest and service life. It kept the cost it was
   designed at while the exchangers and utilities were priced again.
+
+Heat pump targets
+~~~~~~~~~~~~~~~~~
+
 - The record a CoolProp heat pump or refrigeration target keeps
   (``target_simulation_record``) names the fluid and the temperatures of the
   stages that run. A single stage was recorded on the first listed fluid, and
@@ -330,13 +350,16 @@ Heat pumps in networks and sites
   so the machine was the same at every credit: on one plant it gained
   173,776 $/y at 2 $/MWh and lost 36,971 $/y at 26. That plant now gets no
   machine from 22 $/MWh, its break-even. Carnot machines do not change.
+
+Inputs, tables and periods
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 - Every stream and utility given in a list is used. A ``StreamSchema`` or
   ``UtilitySchema`` among dicts was dropped without a word, and default
   utilities at 100 $/MWh took the place of typed ones. A row that is no record
   stops the load and is named (``streams, row 3``); ``None`` and empty rows are
   still skipped. A blank (NaN) cell of a utility counts as not given, as a
   stream's does.
-
 - A unit in a table's column header counts: ``Duty (MW)`` over a blank units
   row was read as kW. A header unit that differs from the units row, or that
   the column cannot have (``Cp (kJ/kg.K)``), is an error; a remark such as
@@ -347,7 +370,6 @@ Heat pumps in networks and sites
   own Summary sheet does, where it gave 155,529 and 58,414 kW.
 - A CSV file split by semicolons or tabs is refused by that name, and an
   ``.xlsb`` load no longer shows pandas' deprecation warning.
-
 - The same plant gives the same site target however its zones are written.
   Labels that all start with the site's name (``Site/A``, ``Site/B``) name
   processes of the site without a ``zone_tree`` too; they went into one
@@ -355,13 +377,11 @@ Heat pumps in networks and sites
   without a tree; each stood alone, so no heat passed between them. Their zone
   addresses change from ``Site/<stream>`` to ``Site/Site/O1``, and so on.
   Labels of which only some start with the site's name give a warning.
-
 - The summary, metrics, report, workbook, plots and dashboard show the run that
   was made last. An ``all_periods`` run after a single one was hidden behind it
   without a word. ``problem.results`` and ``compare_to()`` keep the single run.
   ``report().graph_catalog`` lists every graph that ``problem.plot`` can draw;
   after an ``all_periods`` run it was empty.
-
 - A target of a case with several periods that names no ``period_id`` still
   answers for the first period, and now warns once: which period, and its share
   of the year. ``crude_preheat_train_multiperiod.json`` gave 184.4 kW, its
@@ -369,7 +389,6 @@ Heat pumps in networks and sites
   ``all_periods`` run and a machine shared by the periods do not warn.
 - ``with_heat_pump_streams`` takes a shared utility heat pump whose target names
   a later period. It was compared with the site in the first period and refused.
-
 - ``load_duty`` and ``period_loads`` typed in a heat pump or refrigeration call,
   or in a design's ``heat_pump=``, are in the case's ``INPUT_UNIT_HEAT_FLOW``,
   as ``heat_recovery`` is, and may carry a unit. They were read as kW, so
@@ -380,6 +399,10 @@ Heat pumps in networks and sites
 - The command ``target.cogeneration_models`` returns each turbine model's
   figures, where it returned five times ``null``. Outside a session, a command
   for a single target gives that target's figures as its ``value`` too.
+
+Plots, reports and the summary
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 - A plot draws the zone that ``zone_name`` names. A short address such as
   ``"Area 2/Boiler"``, or a full one beside a unit of the same name, could draw
   another zone. A name that several zones share raises ``ValueError`` with
@@ -408,8 +431,7 @@ Heat pumps in networks and sites
   the workbook when a later call, such as the area target, works out the same
   base again. It went, unless the calls were made in the other order. When the
   base comes out different, in values or prices, the row goes as before and a
-  warning names it. ``target.cogeneration()`` after such a call takes the
-  machine that is still there, as it does in the other order.
+  warning names it.
 - ``objective_value`` of a designed network is its ``total_annual_cost``. It
   held the solver's own figure until the network was rated (210,256 beside
   208,923 $/y on the four-stream case).

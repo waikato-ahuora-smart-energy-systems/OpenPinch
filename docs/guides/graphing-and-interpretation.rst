@@ -51,10 +51,9 @@ refrigeration and ORC plots too:
 
 .. code-block:: python
 
-   problem.target.all_periods.direct_heat_integration()
-   peak = problem.plot.grand_composite_curve(
-       zone_name="Area 2/Boiler", period_id="peak"
-   )
+   seasonal = PinchProblem("crude_preheat_train_multiperiod.json")
+   seasonal.target.all_periods.direct_heat_integration()
+   peak = seasonal.plot.grand_composite_curve(zone_name="Site", period_id="peak")
 
 Interpretation
 --------------
