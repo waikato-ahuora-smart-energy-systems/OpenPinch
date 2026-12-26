@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from OpenPinch import PinchProblem
 from OpenPinch.application._problem.input import semantics, validation
 from OpenPinch.contracts.input import TargetInput
 from OpenPinch.domain.value import Value
@@ -691,6 +692,53 @@ def test_a_utility_whose_temperatures_run_against_its_type_is_refused():
     issues = _direction_issues("Hot", 15.0, 25.0)
     assert [issue.severity for issue in issues] == ["error"]
     assert "A Hot utility cools from t_supply to t_target" in issues[0].message
+
+
+_WARMING_IN_PIECES = {
+    "segments": [
+        {"t_supply": 15.0, "t_target": 20.0, "heat_flow": 1.0},
+        {"t_supply": 20.0, "t_target": 25.0, "heat_flow": 1.0},
+    ],
+    "profile": {
+        "points": [
+            {"cumulative_heat": 0.0, "temperature": 15.0},
+            {"cumulative_heat": 1.0, "temperature": 20.0},
+            {"cumulative_heat": 2.0, "temperature": 25.0},
+        ]
+    },
+}
+
+
+@pytest.mark.parametrize("form", ["segments", "profile"])
+def test_a_utility_in_pieces_that_runs_against_its_type_is_refused(form):
+    """Cooling water 15 to 25 degC typed Hot loaded in either form, and the
+    default cooler took its 500 kW at 50 $/h instead of 1 $/h."""
+
+    def case(utility_type):
+        return {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "H1",
+                    "t_supply": 150.0,
+                    "t_target": 60.0,
+                    "heat_flow": 500.0,
+                }
+            ],
+            "utilities": [
+                {
+                    "name": "CW",
+                    "type": utility_type,
+                    "price": 2.0,
+                    form: _WARMING_IN_PIECES[form],
+                }
+            ],
+        }
+
+    target = PinchProblem(case("Cold")).target.direct_heat_integration()
+    assert target.utility_cost == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="CW.*A Hot utility cools"):
+        PinchProblem(case("Hot"))
 
 
 def test_the_direction_check_leaves_unequal_period_lengths_to_their_own_issue():

@@ -33,13 +33,14 @@ Unreleased
   temperature less the coldest cold one. It failed on rounding in one case out
   of five, and took a stream that is idle in the period, which gave too large
   an approach.
-
 - ``DIRECT_ASSISTED_HT_ENABLED`` cuts a pocket at the depth where it is
   ``DIRECT_ASSISTED_HT_DT`` wide. A pocket with more than one temperature
   between its ends was often cut elsewhere or left whole.
   With ``DIRECT_VERTICAL_GCC_ENABLED`` on as well the utilities are netted
   against the pocket-free curve, so they reach every temperature: they could
   fall short.
+- A Hot utility that warms, or a Cold one that cools, is refused when it is
+  given as ``segments`` or a ``profile`` too. It loaded and served nothing.
 
 0.13.0 (2026-12-26)
 -------------------

@@ -184,16 +184,6 @@ def semantic_issues(
             )
         )
         issues.extend(
-            _validate_utility_direction(
-                utility_values,
-                utility_type=utility.type,
-                section="utilities",
-                record_index=index,
-                record_label=label,
-                period_ids=period_ids,
-            )
-        )
-        issues.extend(
             _nested_period_length_issues(
                 utility,
                 section="utilities",
@@ -202,13 +192,29 @@ def semantic_issues(
                 period_ids=period_ids,
             )
         )
+        nested_issues = segmented_record_issues(
+            utility,
+            section="utilities",
+            record_index=index,
+            record_label=label,
+            config=input_unit_config,
+        )
+        issues.extend(nested_issues)
+        if not any(issue.severity == "error" for issue in nested_issues):
+            utility_values |= {
+                field_name: standardise_input_value(
+                    raw_value, field_name=field_name, config=input_unit_config
+                )
+                for field_name, raw_value in _nested_end_temperatures(utility).items()
+            }
         issues.extend(
-            segmented_record_issues(
-                utility,
+            _validate_utility_direction(
+                utility_values,
+                utility_type=utility.type,
                 section="utilities",
                 record_index=index,
                 record_label=label,
-                config=input_unit_config,
+                period_ids=period_ids,
             )
         )
 
@@ -773,6 +779,22 @@ def _validate_segmented_stream_states(
     return issues
 
 
+def _nested_end_temperatures(record) -> dict[str, Any]:
+    """The temperatures a record given in segments or as a profile runs
+    between; empty for a plain one."""
+    if record.segments is not None:
+        return {
+            "t_supply": record.segments[0].t_supply,
+            "t_target": record.segments[-1].t_target,
+        }
+    if record.profile is not None:
+        return {
+            "t_supply": record.profile.points[0].temperature,
+            "t_target": record.profile.points[-1].temperature,
+        }
+    return {}
+
+
 def _validate_supplied_parent_aggregate_states(
     record,
     *,
@@ -782,11 +804,8 @@ def _validate_supplied_parent_aggregate_states(
     config,
 ) -> list[ValidationIssue]:
     """Compare supplied parent fields with the authoritative nested profile."""
+    raw_expected = _nested_end_temperatures(record)
     if record.segments is not None:
-        raw_expected = {
-            "t_supply": record.segments[0].t_supply,
-            "t_target": record.segments[-1].t_target,
-        }
         heat_values = [
             standardise_input_value(
                 segment.heat_flow,
@@ -799,10 +818,6 @@ def _validate_supplied_parent_aggregate_states(
         for heat_value in heat_values[1:]:
             expected_heat = expected_heat + heat_value
     else:
-        raw_expected = {
-            "t_supply": record.profile.points[0].temperature,
-            "t_target": record.profile.points[-1].temperature,
-        }
         first_heat = standardise_input_value(
             record.profile.points[0].cumulative_heat,
             field_name="heat_flow",
