@@ -48,6 +48,16 @@ Unreleased
   case's settings, or refused by exergy: a base over 4,000 h was valued over
   8,300 h. An earlier target of the same type is a base too until the case
   changes. A ``DIRECT_`` option that the base was not made with is refused.
+- ``cogeneration`` and ``exergy`` without a ``base_target`` stand on the zone's
+  own heat target, whatever was run before: Direct for a process or a unit
+  operation, Total Site for a site, community or region. A turbine on one
+  process stood on a heat pump nobody asked for (283.7 kW where 389.3 is
+  right) or, with unit operations, on their summed use without heat recovery:
+  the 16 processes of ``pulp_mill`` sum to 21,087 kW instead of 31,390. Exergy
+  of ``basic_pinch`` was 0.77 or 0.45 by the call before, and an error on a
+  fresh problem; it is 0.45. Name a heat pump's or refrigerator's target to
+  stand on it. Both now also take ``include_subzones=True`` on any site or
+  region, where they could raise.
 - Follow-up calls on the processes of a site no longer hold a further copy of
   the site each. The time per process about doubled with each one (0.2, 0.4,
   0.9 and 1.8 s over four); it is now 0.1 to 0.2 s for all 13 of

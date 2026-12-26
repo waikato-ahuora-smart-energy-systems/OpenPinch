@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import warnings
-from functools import partial
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -16,8 +15,8 @@ from ..economics import effective_price
 from ..numerics import get_period_index
 from ..targeting.context import (
     clone_target_with_zone_settings,
+    default_base_target_type,
     format_selected_period_suffix,
-    normalize_base_target_type,
     prepare_enrichment_run,
     target_matches_requested_period,
 )
@@ -36,7 +35,7 @@ __all__ = [
     "run_power_cogeneration_service",
 ]
 
-_COGENERATION_TARGET_ORDER = (
+_COGENERATION_BASES = (
     TargetType.II.value,
     TargetType.IHP.value,
     TargetType.IR.value,
@@ -151,58 +150,35 @@ def run_power_cogeneration_service(
     refresh_services: dict[str, object],
     cogeneration_func=get_power_cogeneration_above_pinch,
 ):
-    """Post-process one compatible target in service preference order."""
+    """Put a turbine on one target of the zone: the one of ``base_target_type``,
+    or else the zone's own heat target. ``refresh_services`` solve it when it
+    is missing or stale."""
     runtime_args, compare_args, explicit_target_type = prepare_enrichment_run(
-        zone, args, _COGENERATION_TARGET_ORDER, service="cogeneration"
+        zone, args, _COGENERATION_BASES, service="cogeneration"
     )
     zone._selected_cogeneration_target_type = None
 
-    for target_type in _get_cogeneration_candidate_order(explicit_target_type):
-        target = _ensure_cogeneration_target(
-            zone,
-            target_type=target_type,
-            refresh_args=runtime_args,
-            compare_args=compare_args,
-            refresh_services=refresh_services,
-            # A base that the caller names is used as it was made.
-            config=zone.config if explicit_target_type is None else None,
-        )
-        if target is None:
-            if explicit_target_type is not None:
-                raise RuntimeError(
-                    "Cogeneration could not produce target "
-                    f"{target_type!r} for zone {zone.name!r}"
-                    f"{format_selected_period_suffix(runtime_args)}."
-                )
-            continue
-
-        target = clone_target_with_zone_settings(target, zone, prefix="POWER_")
-        cogeneration_func(target, args=runtime_args)
-        zone.add_target(target, invalidate_dependents=False)
-        zone._selected_cogeneration_target_type = target_type
-        return zone
-
-    raise RuntimeError(
-        "Cogeneration could not find a compatible target for zone "
-        f"{zone.name!r}{format_selected_period_suffix(runtime_args)} "
-        f"using implicit order {' -> '.join(_COGENERATION_TARGET_ORDER)}."
+    target_type = explicit_target_type or default_base_target_type(zone)
+    target = _ensure_cogeneration_target(
+        zone,
+        target_type=target_type,
+        refresh_args=runtime_args,
+        compare_args=compare_args,
+        refresh_services=refresh_services,
+        # A base that the caller names is used as it was made.
+        config=zone.config if explicit_target_type is None else None,
     )
+    if target is None:
+        raise RuntimeError(
+            f"Cogeneration could not produce target {target_type!r} for zone "
+            f"{zone.name!r}{format_selected_period_suffix(runtime_args)}."
+        )
 
-
-_normalize_cogeneration_base_target_type = partial(
-    normalize_base_target_type,
-    supported=_COGENERATION_TARGET_ORDER,
-    service="cogeneration",
-)
-
-
-def _get_cogeneration_candidate_order(
-    base_target_type: str | None,
-) -> tuple[str, ...]:
-    """Return the exact cogeneration target search order for this call."""
-    if base_target_type is not None:
-        return (base_target_type,)
-    return _COGENERATION_TARGET_ORDER
+    target = clone_target_with_zone_settings(target, zone, prefix="POWER_")
+    cogeneration_func(target, args=runtime_args)
+    zone.add_target(target, invalidate_dependents=False)
+    zone._selected_cogeneration_target_type = target_type
+    return zone
 
 
 def _ensure_cogeneration_target(

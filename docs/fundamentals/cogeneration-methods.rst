@@ -9,8 +9,10 @@ Above Pinch Logic
 
 Above Pinch cogeneration interprets suitable hot utility demands as candidate
 steam extraction levels in a multistage turbine train. By default it uses the
-hot utilities of the zone's Indirect (Total Site) target when one exists, then
-the HPR targets, then the Direct target; pass ``base_target=`` to choose one.
+hot utilities of the zone's own heat target, and solves it when it is missing:
+the Total Site target of a site, community or region of several zones, the
+Direct target of a process or a unit operation. What was run before makes no
+difference. Pass ``base_target=`` for another one, such as a heat pump's.
 A utility outside water saturation, above the turbine inlet pressure, or with
 no duty is not a turbine stage; a warning names each one with a duty that the
 turbine leaves out. With no stage at all there is no work target, and the

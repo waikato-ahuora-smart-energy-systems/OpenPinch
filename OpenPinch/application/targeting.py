@@ -257,8 +257,8 @@ def direct_orc_service(zone: Zone, args: dict | None = None) -> Zone:
 
 
 def power_cogeneration_service(zone: Zone, args: dict | None = None) -> Zone:
-    """Post-process one compatible target in
-    II -> IHP -> IR -> DHP -> DR -> DI order."""
+    """Put a turbine on the named base target, or else on the zone's own heat
+    target."""
     return run_power_cogeneration_service(
         zone,
         args,
@@ -275,10 +275,15 @@ def power_cogeneration_service(zone: Zone, args: dict | None = None) -> Zone:
 
 
 def exergy_targeting_service(zone: Zone, args: dict | None = None) -> Zone:
-    """Enrich the first compatible existing target family with exergy outputs."""
+    """Enrich the named base target, or else the zone's own heat target, with
+    exergy outputs."""
     return run_exergy_targeting_service(
         zone,
         args,
+        refresh_services={
+            TargetType.DI.value: direct_heat_integration_service,
+            TargetType.II.value: indirect_heat_integration_service,
+        },
         apply_func=apply_exergy_targeting,
     )
 

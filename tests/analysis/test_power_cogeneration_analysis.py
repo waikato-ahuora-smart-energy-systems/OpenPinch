@@ -294,6 +294,8 @@ def test_get_power_cogeneration_below_pinch_uses_environment_default(monkeypatch
 def test_cogeneration_service_and_target_refresh_edge_paths():
     zone = SimpleNamespace(
         name="Area",
+        type="Process Zone",
+        subzones={},
         config=_make_zone_config(),
         targets={},
         period_ids=None,
@@ -310,7 +312,7 @@ def test_cogeneration_service_and_target_refresh_edge_paths():
         is None
     )
 
-    with pytest.raises(RuntimeError, match="could not find a compatible target"):
+    with pytest.raises(RuntimeError, match="could not produce target 'Direct"):
         pca.run_power_cogeneration_service(zone, refresh_services={})
 
 

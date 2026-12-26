@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 import OpenPinch.application.targeting as svc
+from OpenPinch import PinchProblem
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.enums import ProblemTableLabel as ProblemTableLabel
 from OpenPinch.domain.enums import TargetType, ZoneType
@@ -25,6 +26,13 @@ from OpenPinch.domain.zone import Zone
 
 def _make_zone() -> Zone:
     return Zone(name="Plant", type=ZoneType.S.value, config=Configuration())
+
+
+def _make_site() -> Zone:
+    """A site with a process in it, which has a Total Site target."""
+    site = _make_zone()
+    site.add_zone(Zone(name="Area", type=ZoneType.P.value, config=site.config))
+    return site
 
 
 def _dummy_problem_table() -> ProblemTable:
@@ -374,7 +382,7 @@ def test_indirect_hpr_services_enable_flags_and_bootstrap_total_site_targets(
 
 
 def test_exergy_targeting_service_auto_selects_total_site_first(monkeypatch):
-    zone = _make_zone()
+    zone = _make_site()
     zone.add_target(_make_target(zone, TargetType.DI.value))
     zone.add_target(_make_target(zone, TargetType.II.value))
     enriched = []
@@ -390,6 +398,18 @@ def test_exergy_targeting_service_auto_selects_total_site_first(monkeypatch):
     assert out is zone
     assert enriched == [TargetType.II.value]
     assert zone._selected_exergy_target_type == TargetType.II.value
+
+
+def test_exergy_after_a_direct_target_of_a_site_stands_on_its_total_site_target():
+    # Review of 0.13.0 (C-25): 0.7712 after a Direct target of the site,
+    # 0.4517 after a Total Site one.
+    problem = PinchProblem("basic_pinch.json")
+    problem.target.direct_heat_integration()
+
+    target = problem.target.exergy()
+
+    assert target.type == TargetType.II.value
+    assert target.ETE == pytest.approx(0.4517, abs=5e-5)
 
 
 def test_exergy_targeting_service_honours_explicit_base_target_type(monkeypatch):
@@ -446,11 +466,25 @@ def test_exergy_targeting_service_explicit_target_raises_when_unavailable():
         svc.exergy_targeting_service(zone, {"base_target_type": TargetType.II.value})
 
 
-def test_exergy_targeting_service_raises_when_no_existing_target():
+def test_exergy_targeting_service_solves_a_missing_base_target(monkeypatch):
     zone = _make_zone()
+    enriched = []
+    monkeypatch.setattr(
+        svc,
+        "direct_heat_integration_service",
+        lambda target_zone, args=None: target_zone.add_target(
+            _make_target(target_zone, TargetType.DI.value)
+        ),
+    )
+    monkeypatch.setattr(
+        svc,
+        "apply_exergy_targeting",
+        lambda target: enriched.append(target.type) or target,
+    )
 
-    with pytest.raises(RuntimeError, match="compatible existing target"):
-        svc.exergy_targeting_service(zone)
+    svc.exergy_targeting_service(zone)
+
+    assert enriched == [TargetType.DI.value]
 
 
 def test_direct_heat_integration_service_skips_exergy_when_disabled(monkeypatch):
@@ -757,10 +791,97 @@ def test_energy_transfer_total_site_uses_one_subzone_layer_of_gccs(monkeypatch):
     assert zone.targets[TargetType.ET.value].base_target_type == TargetType.II.value
 
 
-def test_cogeneration_service_prefers_total_site_before_direct_integration(
+def _two_process_site(
+    *, unit_operations: bool = False, zone_type: str = ZoneType.S.value
+) -> PinchProblem:
+    """P1 needs 1,400 kW of 250 degC and 1,000 kW of 150 degC steam on its own
+    Direct target. Its streams are unit operations of it, or of no zone."""
+
+    def level(t_supply, t_target):
+        return {
+            "t_supply": {"value": t_supply, "unit": "degC"},
+            "t_target": {"value": t_target, "unit": "degC"},
+            "dt_cont": {"value": 10, "unit": "delta_degC"},
+            "htc": {"value": 1, "unit": "kW/m^2/degC"},
+        }
+
+    payload = {
+        "streams": [
+            {
+                "zone": zone,
+                "name": name,
+                "heat_flow": {"value": heat_flow, "unit": "kW"},
+                **level(t_supply, t_target),
+            }
+            for zone, name, t_supply, t_target, heat_flow in (
+                ("P1", "C1", 60, 200, 2800),
+                ("P1", "H1", 120, 50, 700),
+                ("P2", "C2", 40, 130, 900),
+                ("P2", "H2", 180, 60, 2400),
+            )
+        ],
+        "utilities": [
+            {
+                "name": name,
+                "type": kind,
+                "price": {"value": price, "unit": "$/MWh"},
+                **level(t_supply, t_target),
+            }
+            for name, kind, t_supply, t_target, price in (
+                ("HPS", "Hot", 250, 249, 40),
+                ("LPS", "Hot", 150, 149, 30),
+                ("CW", "Cold", 20, 30, 2),
+            )
+        ],
+    }
+    if not unit_operations:
+        payload["zone_tree"] = {
+            "name": "Site",
+            "type": zone_type,
+            "children": [
+                {"name": name, "type": ZoneType.P.value} for name in ("P1", "P2")
+            ],
+        }
+    return PinchProblem(payload, project_name="Site")
+
+
+@pytest.mark.parametrize("unit_operations", [False, True])
+def test_cogeneration_of_a_process_stands_on_its_own_direct_target(
+    monkeypatch, unit_operations
+):
+    # Review of 0.13.0 (V-22, C-25): a process without zones of its own stood
+    # on a heat pump nobody asked for (283.7 kW), one with unit operations on
+    # the sum of what they use (493.3 kW).
+    monkeypatch.setattr(
+        svc,
+        "compute_direct_heat_pump_or_refrigeration_target",
+        lambda *args, **kwargs: pytest.fail("no machine was asked for"),
+    )
+    problem = _two_process_site(unit_operations=unit_operations)
+
+    target = problem.target.isentropic_cogeneration(efficiency=0.8, zone="P1")
+
+    assert target.type == TargetType.DI.value
+    assert target.work_target == pytest.approx(389.27, abs=0.01)
+
+
+def test_cogeneration_of_a_region_with_its_zones_covers_the_region_too():
+    # The traversal left the region out: "Cogeneration did not select a
+    # compatible target".
+    problem = _two_process_site(zone_type=ZoneType.R.value)
+
+    target = problem.target.isentropic_cogeneration(
+        efficiency=0.8, include_subzones=True
+    )
+
+    assert target.type == TargetType.II.value
+    assert target.work_target == pytest.approx(389.27, abs=0.01)
+
+
+def test_cogeneration_service_stands_on_the_total_site_target_of_a_site(
     monkeypatch,
 ):
-    zone = _make_zone()
+    zone = _make_site()
     zone.add_target(_make_target(zone, TargetType.DI.value))
     zone.add_target(_make_target(zone, TargetType.II.value))
     selected_targets: list[str] = []
@@ -785,54 +906,29 @@ def test_cogeneration_service_prefers_total_site_before_direct_integration(
     assert zone._selected_cogeneration_target_type == TargetType.II.value
 
 
-def test_cogeneration_service_falls_back_from_total_site_to_indirect_heat_pump(
-    monkeypatch,
-):
-    zone = _make_zone()
-    refresh_order: list[str] = []
-    selected_targets: list[str] = []
-
-    def fake_indirect_heat_integration_service(target_zone: Zone, args=None) -> Zone:
-        refresh_order.append(TargetType.II.value)
-        return target_zone
-
-    def fake_indirect_heat_pump_service(target_zone: Zone, args=None) -> Zone:
-        refresh_order.append(TargetType.IHP.value)
-        target_zone.add_target(_make_target(target_zone, TargetType.IHP.value))
-        return target_zone
-
-    def fake_get_power_cogeneration_above_pinch(target, args=None):
-        selected_targets.append(target.type)
-        return target
+def test_cogeneration_service_never_starts_a_machine_search(monkeypatch):
+    zone = _make_site()
+    zone.add_target(_make_target(zone, TargetType.IHP.value))
 
     monkeypatch.setattr(
         svc,
         "indirect_heat_integration_service",
-        fake_indirect_heat_integration_service,
+        lambda target_zone, args=None: target_zone,
     )
     monkeypatch.setattr(
         svc,
         "indirect_heat_pump_service",
-        fake_indirect_heat_pump_service,
-    )
-    monkeypatch.setattr(
-        svc,
-        "get_power_cogeneration_above_pinch",
-        fake_get_power_cogeneration_above_pinch,
+        lambda target_zone, args=None: pytest.fail("no machine was asked for"),
     )
 
-    out = svc.power_cogeneration_service(zone)
-
-    assert out is zone
-    assert refresh_order == [TargetType.II.value, TargetType.IHP.value]
-    assert selected_targets == [TargetType.IHP.value]
-    assert zone._selected_cogeneration_target_type == TargetType.IHP.value
+    with pytest.raises(RuntimeError, match="could not produce target 'Indirect'"):
+        svc.power_cogeneration_service(zone)
 
 
-def test_cogeneration_service_falls_back_to_direct_integration_when_needed(
+def test_cogeneration_service_solves_the_missing_direct_target_of_a_process(
     monkeypatch,
 ):
-    zone = _make_zone()
+    zone = Zone(name="Area", type=ZoneType.P.value, config=Configuration())
     refresh_order: list[str] = []
     selected_targets: list[str] = []
 
@@ -891,14 +987,7 @@ def test_cogeneration_service_falls_back_to_direct_integration_when_needed(
     out = svc.power_cogeneration_service(zone)
 
     assert out is zone
-    assert refresh_order == [
-        TargetType.II.value,
-        TargetType.IHP.value,
-        TargetType.IR.value,
-        TargetType.DHP.value,
-        TargetType.DR.value,
-        TargetType.DI.value,
-    ]
+    assert refresh_order == [TargetType.DI.value]
     assert selected_targets == [TargetType.DI.value]
     assert zone._selected_cogeneration_target_type == TargetType.DI.value
 
@@ -968,7 +1057,7 @@ def test_cogeneration_service_explicit_target_raises_when_unavailable(monkeypatc
 
 
 def test_cogeneration_service_refreshes_state_mismatched_target(monkeypatch):
-    zone = _make_zone()
+    zone = _make_site()
     zone.set_period_context({"peak": 0, "shoulder": 1}, weights=None, num_periods=2)
     zone.add_target(
         _make_target(
@@ -1017,7 +1106,7 @@ def test_cogeneration_service_refreshes_state_mismatched_target(monkeypatch):
 
 
 def test_cogeneration_service_no_viable_stage_does_not_fall_back(monkeypatch):
-    zone = _make_zone()
+    zone = _make_site()
     zone.add_target(_make_target(zone, TargetType.DI.value))
     zone.add_target(_make_target(zone, TargetType.II.value))
     selected_targets: list[str] = []

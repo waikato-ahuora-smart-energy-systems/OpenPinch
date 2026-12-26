@@ -1,10 +1,10 @@
 # Exergy Targeting
 
 ## Overview
-Enriches an existing thermal target with exergy outputs: the exergetic grand composite curve, exergy surplus and deficit net load profiles, source and sink totals, and the exergy transfer effectiveness of the balanced composite curves. It does not create base targets; it needs one already present for the requested period. All of the logic is in `service.py`.
+Enriches an existing thermal target with exergy outputs: the exergetic grand composite curve, exergy surplus and deficit net load profiles, source and sink totals, and the exergy transfer effectiveness of the balanced composite curves. Without a named base it stands on the zone's own heat target and has it solved when missing. All of the logic is in `service.py`.
 
 ## Interface
-- `run_exergy_targeting_service(zone, args, *, apply_func)` (`service.py`): enriches a clone of the first compatible target and adds it to the zone.
+- `run_exergy_targeting_service(zone, args, *, refresh_services, apply_func)` (`service.py`): enriches a clone of one target, the named one or the zone's own heat target, and adds it to the zone. `refresh_services` holds the Direct and Total Site services by target type.
 - `apply_exergy_targeting(target, *, dt_cont_multiplier, zone=None)` (`service.py`): writes `GCC_X` and `NLP_X` graphs and scalar exergy fields onto a target.
 - `compute_exergetic_temperature(T, T_ref_in_C, units_of_T)` (`service.py`): `T_amb * (ratio - 1 - ln(ratio))` for a temperature against a reference.
 - `build_exergy_gcc_curve(...)` (`service.py`): converts a GCC-like curve into exergetic temperature and `X_GCC` columns.
@@ -12,7 +12,7 @@ Enriches an existing thermal target with exergy outputs: the exergetic grand com
 - Subdirectories: none.
 
 ## Invariants
-- Default base-target order is Indirect Integration, Indirect Heat Pump, Direct Heat Pump, Direct Integration; an explicit type that is missing or stale for the period raises `RuntimeError`. [service.py:_EXERGY_TARGET_ORDER] [service.py:run_exergy_targeting_service]
+- With no `base_target_type` the base is `targeting.context.default_base_target_type(zone)`, solved when missing or stale; no other target on the zone is looked at. An explicit type may be Indirect Integration, Indirect Heat Pump, Direct Heat Pump or Direct Integration, and raises `RuntimeError` when it is missing or stale for the period. [service.py:_EXERGY_BASES] [service.py:run_exergy_targeting_service]
 - Exergy is computed on real temperatures: shifted curves are moved back interval by interval using the CP-weighted `dt_cont` of the streams of the zone the target belongs to (`zone`, which the service passes; not `target.parent_zone`, its parent), falling back to `THERMAL_DT_CONT` times the zone multiplier where none covers an interval or no zone is given. [service.py:_stream_interval_shifts] [service.py:apply_exergy_targeting]
 - Total Site utility profiles (Indirect targets) and heat pump stream columns are already on real temperatures and are not shifted. [service.py:_resolve_target_exergy_spec]
 - Absolute temperature must be above 0 K and the unit must be `"C"` or `"K"`. [service.py:compute_exergetic_temperature]
@@ -24,7 +24,7 @@ Enriches an existing thermal target with exergy outputs: the exergetic grand com
 
 ## Side Effects
 - `apply_exergy_targeting` mutates the target's `graphs` and its `exergy_sources`, `exergy_sinks`, `exergy_released`, `ETE`, `exergy_req_min` and `exergy_des_min` fields. [service.py:apply_exergy_targeting]
-- A target of an explicit `base_target_type` is used as it was made; one the service finds itself must match the zone's settings. The service deep-copies the base target, applies the zone's `ENV_` settings to the copy, adds it to the zone without invalidating dependents, and sets `zone._selected_exergy_target_type`. [service.py:run_exergy_targeting_service]
+- A target of an explicit `base_target_type` is used as it was made; one the service finds itself must match the zone's settings. The service deep-copies the base target, applies the zone's `ENV_` settings to the copy, adds it to the zone without invalidating dependents, and sets `zone._selected_exergy_target_type`. Solving a missing base adds that target, and those of the subzones it needs. [service.py:run_exergy_targeting_service]
 
 ## Verification
 - Run: `uv run --no-sync pytest tests/analysis/test_exergy_analysis.py tests/analysis/test_exergy_targeting.py`

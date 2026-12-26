@@ -20,8 +20,7 @@ def test_summary_frame_shows_area_and_cost_after_the_area_target():
 
 def test_summary_frame_shows_exergy_after_the_exergy_target():
     problem = PinchProblem("basic_pinch.json")
-    problem.target.direct_heat_integration()
-    problem.target.exergy()
+    problem.target.exergy(base_target=problem.target.direct_heat_integration())
     target = problem.results.targets[0]
 
     row = problem.summary_frame().iloc[0]

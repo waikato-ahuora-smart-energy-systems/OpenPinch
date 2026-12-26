@@ -228,9 +228,10 @@ Each targeting service mutates the prepared zone in place, records the
 requested period metadata on the zone, and adds or refreshes the corresponding
 target model.
 
-The exergy service follows a slightly different contract from the base thermal
-targeting services: it enriches an already existing compatible target for the
-requested period instead of re-solving direct or indirect targeting internally.
+The exergy and cogeneration services enrich one target for the requested
+period: the one of ``base_target_type``, or else the zone's own heat target,
+Total Site for a site, community or region of several zones and Direct for any
+other zone, which they solve when it is missing.
 
 Application Facade
 ------------------

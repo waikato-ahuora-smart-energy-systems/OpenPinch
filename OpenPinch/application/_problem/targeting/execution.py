@@ -332,6 +332,12 @@ def execute_cogeneration_targeting(
             direct_service_func=service_func,
             options=runtime_options,
             sid=sid,
+            # Every zone type has a turbine target, a region or community too.
+            dispatch_func=lambda *, zone, direct_service_func, args, **_: (
+                run_exergy_targeting_for_zone_and_subzones(
+                    zone=zone, service_func=direct_service_func, options=args
+                )
+            ),
             extract_func=extract_func,
         )
     else:

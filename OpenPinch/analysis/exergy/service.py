@@ -13,6 +13,7 @@ from ...domain.enums import GraphType, ProblemTableLabel, TargetType
 from ...domain.stream_collection import StreamCollection
 from ..targeting.context import (
     clone_target_with_zone_settings,
+    default_base_target_type,
     format_selected_period_suffix,
     normalize_base_target_type,
     prepare_enrichment_run,
@@ -27,7 +28,7 @@ __all__ = [
     "run_exergy_targeting_service",
 ]
 
-_EXERGY_TARGET_ORDER = (
+_EXERGY_BASES = (
     TargetType.II.value,
     TargetType.IHP.value,
     TargetType.DHP.value,
@@ -350,51 +351,46 @@ def run_exergy_targeting_service(
     zone,
     args: dict | None = None,
     *,
+    refresh_services: dict[str, Any],
     apply_func=apply_exergy_targeting,
 ):
-    """Enrich the first compatible existing target family with exergy outputs."""
+    """Enrich one target of the zone with exergy outputs: the one of
+    ``base_target_type``, which must be there, or else the zone's own heat
+    target, solved by ``refresh_services`` when it is missing or stale."""
     runtime_args, compare_args, explicit_target_type = prepare_enrichment_run(
-        zone, args, _EXERGY_TARGET_ORDER, service="exergy"
+        zone, args, _EXERGY_BASES, service="exergy"
     )
     zone._selected_exergy_target_type = None
 
-    for target_type in _get_exergy_candidate_order(explicit_target_type):
-        target = zone.targets.get(target_type)
-        if not target_matches_requested_period(
-            target,
-            args=compare_args,
-            period_ids=getattr(zone, "period_ids", None),
-            # A base that the caller names is used as it was made.
-            config=zone.config if explicit_target_type is None else None,
-        ):
-            if explicit_target_type is not None:
-                raise RuntimeError(
-                    "Exergy targeting requires an existing target "
-                    f"{target_type!r} on zone {zone.name!r}"
-                    f"{format_selected_period_suffix(runtime_args)}. "
-                    "Run the corresponding base targeting accessor first."
-                )
-            continue
-
-        # Enrichment uses this invocation's settings, not the base run's settings.
-        target = clone_target_with_zone_settings(target, zone, prefix="ENV_")
-        enriched = (
-            apply_func(
-                target, dt_cont_multiplier=float(zone.dt_cont_multiplier), zone=zone
+    target_type = explicit_target_type or default_base_target_type(zone)
+    if not target_matches_requested_period(
+        zone.targets.get(target_type),
+        args=compare_args,
+        period_ids=getattr(zone, "period_ids", None),
+        # A base that the caller names is used as it was made.
+        config=zone.config if explicit_target_type is None else None,
+    ):
+        if explicit_target_type is not None:
+            raise RuntimeError(
+                "Exergy targeting requires an existing target "
+                f"{target_type!r} on zone {zone.name!r}"
+                f"{format_selected_period_suffix(runtime_args)}. "
+                "Run the corresponding base targeting accessor first."
             )
-            if apply_func is apply_exergy_targeting
-            else apply_func(target)
-        )
-        zone.add_target(enriched, invalidate_dependents=False)
-        zone._selected_exergy_target_type = target_type
-        return zone
+        refresh_services[target_type](zone, runtime_args)
 
-    raise RuntimeError(
-        "Exergy targeting could not find a compatible existing target for zone "
-        f"{zone.name!r}{format_selected_period_suffix(runtime_args)} "
-        f"using implicit order {' -> '.join(_EXERGY_TARGET_ORDER)}. "
-        "Run a compatible thermal target accessor first."
+    # Enrichment uses this invocation's settings, not the base run's settings.
+    target = clone_target_with_zone_settings(
+        zone.targets[target_type], zone, prefix="ENV_"
     )
+    enriched = (
+        apply_func(target, dt_cont_multiplier=float(zone.dt_cont_multiplier), zone=zone)
+        if apply_func is apply_exergy_targeting
+        else apply_func(target)
+    )
+    zone.add_target(enriched, invalidate_dependents=False)
+    zone._selected_exergy_target_type = target_type
+    return zone
 
 
 ################################################################################
@@ -404,18 +400,9 @@ def run_exergy_targeting_service(
 
 _normalize_exergy_base_target_type = partial(
     normalize_base_target_type,
-    supported=_EXERGY_TARGET_ORDER,
+    supported=_EXERGY_BASES,
     service="exergy",
 )
-
-
-def _get_exergy_candidate_order(
-    base_target_type: str | None,
-) -> tuple[str, ...]:
-    """Return the exact exergy target search order for this call."""
-    if base_target_type is not None:
-        return (base_target_type,)
-    return _EXERGY_TARGET_ORDER
 
 
 def _resolve_target_exergy_spec(

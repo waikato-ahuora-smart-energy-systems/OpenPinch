@@ -2087,6 +2087,10 @@ class TargetAccessor:
         """Target cogeneration from the utility system's steam levels with the
         Medina-Flores et al. (2010) turbine model. Keywords: ``zone``,
         ``include_subzones``, ``period_id``, ``options`` and ``base_target``.
+        With no ``base_target`` the turbine stands on the zone's own heat
+        target, solved when missing: Total Site for a site, community or
+        region of several zones, Direct for a process or a unit operation. A
+        heat pump's or refrigerator's target counts only when it is named.
         """
         return self._cogeneration("cogeneration", TurbineModel.MEDINA_FLORES, **kwargs)
 
@@ -2161,7 +2165,8 @@ class TargetAccessor:
         """Target the exergy of ``zone``'s streams and utilities, relative to
         ``ENV_TEMPERATURE``: the exergy each side supplies and takes, and the
         destruction of its heat recovery. With ``base_target``, on the case that
-        target leaves.
+        target leaves; without, on the zone's own heat target, as
+        ``cogeneration``.
         """
         runtime = dict(options or {})
         if base_target is not None:
