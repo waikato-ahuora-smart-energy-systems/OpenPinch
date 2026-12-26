@@ -787,19 +787,41 @@ def _duty(utility, period_idx: int) -> float:
 AMBIENT_SINK = "_ambient_sink"
 
 
+def ambient_sink(cold_utilities, period_idx: int):
+    """The utility of ``cold_utilities`` that rejection pricing took as
+    rejecting heat to ambient in period ``period_idx``; ``None`` when none is
+    marked. The one place that says which utility the ambient cooler is."""
+    for utility in cold_utilities or ():
+        if period_idx in (getattr(utility, AMBIENT_SINK, None) or {}):
+            return utility
+    return None
+
+
 def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | None:
     """The price ($/MWh, before carbon) and emission factor (kg/kWh) of the
     heat ``cold_utilities`` reject to ambient in period ``period_idx``: those
-    of the utility rejection pricing took as the ambient sink; ``None``
-    when none is marked."""
-    for utility in cold_utilities or ():
-        prices = getattr(utility, AMBIENT_SINK, None) or {}
-        if period_idx in prices:
-            return (
-                float(prices[period_idx]),
-                accounted_emission_factor(utility, period_idx),
-            )
-    return None
+    of the ``ambient_sink``; ``None`` when none is marked."""
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None:
+        return None
+    return (
+        float(getattr(sink, AMBIENT_SINK)[period_idx]),
+        accounted_emission_factor(sink, period_idx),
+    )
+
+
+def book_on_ambient_sink(cold_utilities, duty: float, *, period_idx: int) -> None:
+    """Add ``duty`` (kW) of rejected heat to the ``ambient_sink``, whatever
+    its temperatures, so its price and its emission factor count it."""
+    sink = ambient_sink(cold_utilities, period_idx)
+    _apply_utility_duties(
+        cold_utilities,
+        tuple(
+            _duty(utility, period_idx) + (float(duty) if utility is sink else 0.0)
+            for utility in cold_utilities
+        ),
+        idx=period_idx,
+    )
 
 
 def _carbon_cost(utility, period_idx: int, carbon_price: float) -> float:
@@ -834,7 +856,7 @@ def retarget_residual_utilities(
     pinch_idx = ProblemTable(
         {ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: residual_net}
     ).pinch_idx(ProblemTableLabel.H_NET)
-    return target_utilities_for_load_profiles(
+    hot_utilities, cold_utilities = target_utilities_for_load_profiles(
         hot_utilities=hot_utilities,
         cold_utilities=cold_utilities,
         T_vals=T_vals,
@@ -845,4 +867,33 @@ def retarget_residual_utilities(
         idx=period_idx,
         by_price=by_price,
         carbon_price=carbon_price,
+    )
+    # The utilities must take all that the residual leaves (V-06).
+    cooling = abs(float(cold_profile[-1]))
+    _book_unserved_cooling(cold_utilities, cooling, period_idx=period_idx)
+    _warn_on_unmet_utility_demand(
+        hot_required=abs(float(hot_profile[0])),
+        cold_required=cooling,
+        hot_utilities=hot_utilities,
+        cold_utilities=cold_utilities,
+        idx=period_idx,
+    )
+    return hot_utilities, cold_utilities
+
+
+def _book_unserved_cooling(cold_utilities, required: float, *, period_idx: int) -> None:
+    """Book the part of ``required`` (kW) that no cold utility took on the
+    ``ambient_sink``, with a warning; without a sink it stays unmet."""
+    unserved = required - sum(_duty(u, period_idx) for u in cold_utilities)
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None or unserved <= max(_UNMET_DEMAND_ABS_TOL, 1e-6 * required):
+        return
+    book_on_ambient_sink(cold_utilities, unserved, period_idx=period_idx)
+    warnings.warn(
+        f"{unserved:.6g} kW of the {required:.6g} kW of cooling left is out of "
+        "reach of the cold utilities (by temperature or maximum_heat_flow); it "
+        f"is charged to {sink.name}, which rejects heat to ambient. Give a "
+        "colder cold utility, or one with a smaller temperature rise.",
+        UserWarning,
+        stacklevel=2,
     )

@@ -96,7 +96,8 @@ the problem. The defaults are in brackets.
      - the largest share of the heat below the pinch the ORC may take
    * - ``condensing_temperature``
      - ``ORC_T_COND`` (30 degC)
-     - where every unit condenses; keep it above your cooling water
+     - where every unit condenses; keep it above the return of your cooling
+       water plus both approaches
    * - ``minimum_lift``
      - ``ORC_MIN_LIFT`` (10 K)
      - the least difference between evaporating and condensing
@@ -145,6 +146,13 @@ power, less its capital and the change in cooling, saves money. A second unit
 helps only where the curve below the pinch has a second temperature worth
 evaporating at. Per-period targets are each a machine sized to its period; a
 plant installs one machine, so cost the shared target.
+
+The heat the condensers reject is in the target's cold utility, cost and
+emissions, on the utility that rejects heat to ambient, so the cooling falls by
+the power only. A warning says when that utility returns too warm for
+``ORC_T_COND``: water from 20 to 30 degC with 5 K on both sides needs a
+condenser at 40 degC, and one at 30 degC reports more power than such water
+allows.
 
 Next steps
 ----------

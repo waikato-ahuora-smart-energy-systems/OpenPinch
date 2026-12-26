@@ -4,6 +4,16 @@ Pre-Release Notes
 Unreleased
 ----------
 
+- The heat an ORC rejects is always in its target's cooling bill. Cooling
+  water that returns above ``ORC_T_COND`` less both approaches, as 20 to 30
+  degC water does at the defaults, left it in no utility: 341.7 kW of cooling
+  where 952.8 is right, on a stream with 1,000 kW of waste heat. It is charged
+  to the utility that rejects heat to ambient, with its emissions, and a
+  warning names the condenser temperature that water needs. Power is unchanged.
+- A heat pump, refrigeration, ORC or residual target whose cooling no cold
+  utility can reach by temperature charges it to the ambient cooler and says
+  how many kW, where it lost them.
+
 0.13.0 (2026-12-26)
 -------------------
 
