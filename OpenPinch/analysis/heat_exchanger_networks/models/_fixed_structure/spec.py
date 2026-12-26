@@ -72,7 +72,7 @@ class FixedStructureSpec:
     # index: the network being solved carries no duty on it there.
     recovery_idle: Mapping[int, frozenset[int]] = field(default_factory=dict)
     # The "retrofit" goal widens each installed area by this fraction, to
-    # cover Chen's LMTD error and rounded plant areas.
+    # cover the approximate mean's error and rounded plant areas.
     area_tolerance: float = 0.0
     # Existing units the "retrofit" goal may enlarge, by solver index.
     enlargeable_recovery: frozenset[int] = frozenset()
@@ -122,6 +122,9 @@ class ExchangerResult:
     capital_cost: float
     # Area a retrofit installs on this unit: all of a new unit's area.
     added_area: float = 0.0
+    # A retrofit's existing unit: the largest share of its area limit, as the
+    # solve holds it, that any period uses (1 at the limit).
+    limit_share: float = 0.0
 
     @property
     def active(self) -> bool:

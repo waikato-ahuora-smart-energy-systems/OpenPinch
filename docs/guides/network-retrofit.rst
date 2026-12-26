@@ -87,7 +87,12 @@ solve:
    matches are screened by the utility they could cut at first order: the
    heat they could recover where they would sit, but no more than their hot
    stream's cooling or their cold stream's heating, ties going to the larger
-   heat potential.
+   heat potential. No step puts a unit on a pair ``HENS_FORBIDDEN_MATCHES``
+   names: not a new match or a relocation, a new or switched heater or
+   cooler, nor a heat pump's own match. A unit already installed on such a
+   pair stays, and one warning names it; ``optimise_duties`` gives the same
+   warning. A heat recovery loop may still carry heat between the two
+   streams, since they do not share an exchanger.
 3. The ``ceiling_candidates`` (default 12) screened changes are ranked by the
    utility cost their structure reaches with unlimited area (its network
    pinch), and the ``new_match_candidates`` (default 4) best are solved on
@@ -174,11 +179,12 @@ Search size
    ``beam_width * (ceiling_candidates + 2 * new_match_candidates)`` small
    NLPs (stepwise: ``beam_width * (existing exchangers +
    new_match_candidates)``). ``min_approach_temperature`` applies to every
-   exchanger. With none given, each exchanger keeps the sum of its two
-   streams' temperature contributions, at the dt_cont multiplier the
-   existing network records it was designed at (times its approach share
-   for a thermal derivative or evolution network; 1 for a network that
-   records none, such as one written by hand). The network a design
+   exchanger. With none given, each exchanger of a designed network keeps
+   the sum of its two streams' temperature contributions, at the dt_cont
+   multiplier the network records it was designed at (times its approach
+   share for a thermal derivative or evolution network); a network that
+   records no design rule, such as one written by hand, is held to the
+   0.1 K guard alone, so its areas decide. The network a design
    returns, or its JSON, is therefore taken as it is: a pinch design at
    0.75 keeps 0.75 of each pair's contributions, and an evolved network a
    quarter of them by default, on its own exchangers and on new matches
@@ -245,7 +251,9 @@ Heat transfer enhancement
    added area in ``enhancement_area_cost`` if they matter. Each enhanced
    exchanger of a returned network records its factor
    (``enhancement_factor`` on the exchanger, in its JSON too), so a rating
-   or a second retrofit of the network rates it with its inserts.
+   or a second retrofit of the network rates it with its inserts. A factor
+   below 1 describes a fouled exchanger: at 0.7, 30 m2 works as 21 m2 of
+   clean area, and so does the area a retrofit adds to it.
    The stepwise search tries enhancing each exchanger at its area limit as
    a step; the default search, after sizing a structure, sizes it again
    with the exchangers it would enlarge enhanced where they have a factor,
@@ -358,7 +366,10 @@ Sites and heat recovery loops
    To retrofit one process of a site, pass its zone and that process's
    own network: ``design.retrofit(existing, zone="Food Plant[S]")``
    retrofits on the zone's own case, as ``heat_exchanger_network(zone=
-   ...)`` designs it. A designed site network is refused.
+   ...)`` designs it, and
+   ``design.retrofit_heat_pumps(existing, zone="Food Plant[S]")`` compares
+   that network with the zone's own targets. A designed site network is
+   refused.
    When the existing network's streams span several process zones (a
    site's network given as a mapping), new matches and relocations join
    only streams of one process, and a ``UserWarning`` says the site utility
@@ -395,8 +406,16 @@ Heat pump targets
    options=...)`` asks the HPR service how much a heat pump could save
    before any search. ``existing`` is a network or the structure mapping
    ``design.retrofit`` takes; one that has not been solved is rated first
-   as ``design.retrofit`` rates its base case. The *ideal* target serves the process's heating
-   target from its cooling target, as a new design could. The *as-piped*
+   as ``design.retrofit`` rates its base case, so both start from the same
+   utilities: a hand-written network by its areas (the 0.1 K guard and a
+   2 % area tolerance), a designed one by the rule it records. The heat
+   pump's own levels stand off by each stream's contribution, at the
+   multiplier the network records, plus ``HPR_DT_CONT``. For one process of
+   a site, pass ``zone=`` as for ``design.retrofit``: without it, a network
+   that leaves process streams without an exchanger is refused. The *ideal*
+   target serves the process's heating target from its cooling target, as a
+   new design could; over several processes, it is the sum of what each
+   still needs after its own heat recovery. The *as-piped*
    target serves only the existing heaters from only the existing coolers,
    at their solved temperatures and duties, so it needs no process-side
    repiping: each evaporator goes in series with a cooler, each condenser
@@ -414,7 +433,9 @@ Heat pump targets
    hot utility. Their gap
    splits into ``network_gap``, what the existing network costs beyond the
    targets before any heat pump, and ``heat_pump_gap``, how much less the
-   as-piped heat pump saves than the ideal one. On the Ciric and Floudas
+   as-piped heat pump saves than the ideal one. The ideal target keeps
+   every stream's contribution, so the network gap is negative for a
+   network whose exchangers run closer than that. On the Ciric and Floudas
    case with Carnot cycles at the case's prices (heat at 0.41 of the
    electricity price), the network gap is $2.84M/y. The as-piped heat pump
    delivers 7.9 MW of the heaters' 17.5 MW at a COP of 2.99, condensing at

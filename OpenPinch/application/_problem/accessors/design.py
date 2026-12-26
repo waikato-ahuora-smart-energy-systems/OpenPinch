@@ -69,7 +69,16 @@ class DesignAccessor(
         max_parallel=None,
         best_solutions=None,
         solve_tolerance=None,
+        step: str = "",
+        **unknown,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The run settings and the configuration of a call. ``step`` names
+        the design step that passes its own keywords on, for the refusal of
+        one there is not."""
+        for name in unknown:
+            raise TypeError(
+                f"design.{step}() got an unexpected keyword argument {name!r}"
+            )
         if options is not None and not isinstance(options, Mapping):
             raise TypeError("design options must be supplied as a mapping.")
         runtime, configuration = split_runtime_and_configuration_options(options)
@@ -537,7 +546,7 @@ class DesignAccessor(
         )
 
         runtime, configuration = self._arguments(
-            options=options, period_id=period_id, **kwargs
+            options=options, period_id=period_id, step="pinch_design", **kwargs
         )
         # The call's period, as an argument or in its options.
         self._refuse_period_scope(runtime.get("period_id"), "pinch_design")
@@ -570,7 +579,7 @@ class DesignAccessor(
         )
 
         runtime, configuration = self._arguments(
-            options=options, period_id=period_id, **kwargs
+            options=options, period_id=period_id, step="thermal_derivative", **kwargs
         )
         # The call's period, as an argument or in its options.
         self._refuse_period_scope(runtime.get("period_id"), "thermal_derivative")
@@ -597,7 +606,7 @@ class DesignAccessor(
         )
 
         runtime, configuration = self._arguments(
-            options=options, period_id=period_id, **kwargs
+            options=options, period_id=period_id, step="network_evolution", **kwargs
         )
         # The call's period, as an argument or in its options.
         self._refuse_period_scope(runtime.get("period_id"), "network_evolution")

@@ -646,13 +646,13 @@ def test_target_accessor_supports_named_workflow(monkeypatch):
         current.set_period_context({"base": 0, "peak": 1}, [1.0, 1.0], 2)
     out = obj.target.direct_heat_integration(
         zone="Plant/DI",
-        options={"dt_min": 15},
+        options={"maximum_evaluations": 15},
     )
 
     assert out == {"target": "di"}
     assert called["target_id"] == "Direct Integration"
     assert called["application_zone"] == "Plant/DI"
-    assert called["options"] == {"dt_min": 15}
+    assert called["options"] == {"maximum_evaluations": 15}
     assert called["include_subzones"] is False
 
 
@@ -691,14 +691,14 @@ def test_target_accessor_supports_named_workflow_with_period_id(monkeypatch):
         current.set_period_context({"base": 0, "peak": 1}, [1.0, 1.0], 2)
     out = obj.target.direct_heat_integration(
         zone="Plant/DI",
-        options={"dt_min": 15},
+        options={"maximum_evaluations": 15},
         period_id="peak",
     )
 
     assert out == {"target": "di"}
     assert called["target_id"] == "Direct Integration"
     assert called["application_zone"] == "Plant/DI"
-    assert called["options"] == {"dt_min": 15, "period_id": "peak"}
+    assert called["options"] == {"maximum_evaluations": 15, "period_id": "peak"}
 
 
 def test_target_accessor_cogeneration_uses_dedicated_execution_path(monkeypatch):

@@ -18,6 +18,7 @@ from ._design_common import (
     _default_area_tolerance,
     _held_to_the_guard,
     _refuse_site_network,
+    _warn_of_forbidden_units,
     _with_released_levels,
 )
 
@@ -189,6 +190,12 @@ class _DutyDesign:
                 solve_tolerance=solve_tolerance,
                 area_tolerance=area_tolerance,
             )
+        _warn_of_forbidden_units(
+            self._problem,
+            network,
+            self._effective_hens(options).forbidden_matches,
+            "optimise_duties",
+        )
         # Rating holds the approach the network was designed to, as
         # overdesign does: evolution designs down to 0.1 K.
         design = (

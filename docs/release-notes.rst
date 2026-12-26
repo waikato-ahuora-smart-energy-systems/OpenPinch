@@ -184,6 +184,55 @@ Unreleased
   the short names still load and are read as before.
 - The guides say when ``HENS_PDM_STAGE_PAIR_LIMIT`` is read and that the
   default ``HPR_RHO_PENALTY`` already holds the duty.
+- ``design.retrofit_heat_pumps`` and a retrofit's heat pump step work on a case
+  whose supply temperatures or ``dt_cont`` are given by period. Each period's
+  heaters and coolers take that period's contribution; the call stopped with a
+  ``TypeError``, or took the first period's.
+- A network that ``design.retrofit`` returned rates at the cost it was returned
+  with when it is given back. The solve of the existing network stopped at a
+  dearer point: the retrofit guide's third step, returned at $4,260,347/y,
+  started its next retrofit at $5,022,655/y, so the savings of that one read
+  too high. A rating, an overdesign's rating or a retrofit's starting solve
+  that still ends more than 1 % dearer than the network's own duties cost is
+  now solved again from Ipopt's other start, and the cheaper is kept.
+- ``design.retrofit_heat_pumps`` starts from the same plant as
+  ``design.retrofit`` and a rating. It held a network written by hand to its
+  streams' contributions, not to its areas: a 900 m2 exchanger that runs at
+  3 K started from 160.0 kW of steam and $59,760/y, where the other two give
+  20.1 kW and $7,517/y. ``network_gap`` can now be negative. The as-piped
+  heat pump of a network designed at a ``dt_cont`` multiplier takes the
+  contributions at that multiplier.
+- ``design.retrofit_heat_pumps`` takes ``zone=``, as ``design.retrofit``
+  does, for the network of one process of a site. Without it such a network
+  is refused: it was compared with the pooled target of every process, which
+  gave a network gap of $68,777/y where the process alone gives $32,937/y.
+  For a network over several processes the ideal is now the sum of what each
+  process still needs after its own heat recovery, not the pooled need.
+- ``design.retrofit`` honours ``HENS_FORBIDDEN_MATCHES``: no new match,
+  relocation, new or switched heater or cooler, or heat pump match lands on a
+  listed pair. With H1 to C2 forbidden on the Ciric and Floudas plant, the
+  first step was that very match, at a net $1,844,089/y; it is now H2 to C2,
+  at $1,362,602/y. A unit already installed on a listed pair stays, and one
+  warning names it, in ``design.optimise_duties`` too.
+- A name in ``options=`` that the package does not know is refused by every
+  target and design call, with the nearest name there is. ``design.retrofit``
+  and ``design.retrofit_heat_pumps`` dropped it, as did the other design calls
+  once the problem had targets: ``COSTING_HX_AREA_COEF``, one F short, gave a
+  design at the default area cost. An unknown keyword of
+  ``design.pinch_design``, ``design.thermal_derivative`` or
+  ``design.network_evolution`` is refused in that method's name.
+- An exchanger a retrofit enlarges gets the area its end temperatures need, as
+  a new one does. The added area rested on an approximate mean temperature
+  difference: on the Ciric and Floudas plant at four times the steam price a
+  unit was given 637.6 m2 where 474.4 m2 was right. The limit that installed
+  area sets in a rating or a retrofit follows the exact mean more closely too,
+  so other steps can win: that design's net benefit goes from $641,110/y to
+  $692,373/y.
+- The stepwise retrofit offers added area and tube inserts to an exchanger
+  whose ``enhancement_factor`` is below 1, as for a fouled one. It compared
+  the duty's area with the bare installed area and never took such a unit to
+  be at its limit: 30 m2 at a factor of 0.7 was left as it was, where added
+  area nets $82,458/y.
 
 0.13.0 (2026-12-26)
 -------------------

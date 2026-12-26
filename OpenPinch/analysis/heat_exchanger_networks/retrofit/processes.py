@@ -5,6 +5,18 @@ from __future__ import annotations
 from ....domain.enums import ZoneType
 
 
+def process_zones(zone) -> list:
+    """The outermost ``Process Zone``s at or below ``zone``."""
+
+    if str(getattr(zone, "type", "")) == ZoneType.P.value:
+        return [zone]
+    return [
+        process
+        for child in (zone.subzones or {}).values()
+        for process in process_zones(child)
+    ]
+
+
 def stream_process_zones(zone) -> dict[str, str]:
     """Each stream key of ``zone`` mapped to the address of its process
     zone (``Site/Heating``), which tells apart process zones that share a
@@ -22,18 +34,12 @@ def stream_process_zones(zone) -> dict[str, str]:
     }
     found: dict[str, str] = {}
 
-    def visit(node) -> None:
-        if str(getattr(node, "type", "")) == ZoneType.P.value:
-            for streams in (node.hot_streams, node.cold_streams):
-                for _key, stream in streams.items():
-                    if id(stream) in keys:
-                        found.setdefault(keys[id(stream)], str(node.address))
-            return
-        for child in (node.subzones or {}).values():
-            visit(child)
-
-    visit(zone)
+    for process in process_zones(zone):
+        for streams in (process.hot_streams, process.cold_streams):
+            for _key, stream in streams.items():
+                if id(stream) in keys:
+                    found.setdefault(keys[id(stream)], str(process.address))
     return found
 
 
-__all__ = ["stream_process_zones"]
+__all__ = ["process_zones", "stream_process_zones"]

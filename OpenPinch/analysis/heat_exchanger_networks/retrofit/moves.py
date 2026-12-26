@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from ....domain.enums import HeatExchangerKind
@@ -46,12 +46,14 @@ def new_utility_candidates(
     cold_streams,
     hot_utilities,
     cold_utilities,
+    forbidden: Collection[tuple[str, str]] = (),
 ) -> tuple[NewUtility, ...]:
     """New end-of-stream utility exchangers ``network`` could take.
 
     Each cold stream without an end heater may take one from each hot
     utility, then each hot stream without an end cooler one from each cold
-    utility; a heater or cooler placed after a stage does not count.
+    utility; a heater or cooler placed after a stage does not count, and
+    none goes on a (hot side, cold side) pair of ``forbidden``.
     """
 
     ends = {
@@ -64,12 +66,14 @@ def new_utility_candidates(
         for stream in sorted(cold_streams)
         if (HEATER, stream) not in ends
         for utility in hot_utilities
+        if (utility, stream) not in forbidden
     ]
     coolers = [
         NewUtility(stream, utility, heater=False)
         for stream in sorted(hot_streams)
         if (COOLER, stream) not in ends
         for utility in cold_utilities
+        if (stream, utility) not in forbidden
     ]
     return tuple(heaters + coolers)
 
@@ -101,24 +105,25 @@ def utility_switch_candidates(
     units,
     hot_utilities,
     cold_utilities,
+    forbidden: Collection[tuple[str, str]] = (),
 ) -> tuple[tuple[str, str], ...]:
     """Each ``(exchanger_id, utility)`` switch ``network`` could take: each
     heater or cooler among ``units`` to each other utility of its kind,
-    heaters first."""
+    heaters first, none onto a (hot side, cold side) pair of ``forbidden``."""
 
     heaters = [
         (e.exchanger_id, utility)
         for e in network.exchangers
         if e.exchanger_id in units and e.kind is HEATER
         for utility in hot_utilities
-        if utility != e.source_stream
+        if utility != e.source_stream and (utility, e.sink_stream) not in forbidden
     ]
     coolers = [
         (e.exchanger_id, utility)
         for e in network.exchangers
         if e.exchanger_id in units and e.kind is COOLER
         for utility in cold_utilities
-        if utility != e.sink_stream
+        if utility != e.sink_stream and (e.source_stream, utility) not in forbidden
     ]
     return tuple(heaters + coolers)
 
@@ -160,6 +165,7 @@ def screen_new_matches(
     processes: Mapping[str, str] | None = None,
     weights: Sequence[float] | None = None,
     period_ends: Sequence[Mapping[str, tuple[float, float, float]]] | None = None,
+    forbidden: Collection[tuple[str, str]] = (),
 ) -> tuple[NewMatch, ...]:
     """The ``limit`` most promising new matches for solved ``network``.
 
@@ -167,7 +173,8 @@ def screen_new_matches(
     stage at each position; a pair already matched in a stage is not
     proposed there again. With ``processes`` (stream to its process zone)
     only pairs of one process are tried; a stream it leaves out joins no
-    pair. Moves with positive
+    pair. A (hot, cold) pair of ``forbidden`` is not tried, so the next best
+    takes its place in the list. Moves with positive
     ``match_potential`` are ranked by ``utility_relief``, then potential,
     then fewest new splits, then stage, joining before a new stage, and
     stream names. ``weights`` are the period weights the network's duties
@@ -189,8 +196,11 @@ def screen_new_matches(
         NewMatch(h, c, stage, new_stage)
         for h in hot
         for c in cold
-        if processes is None
-        or (h in processes and c in processes and processes[h] == processes[c])
+        if (h, c) not in forbidden
+        and (
+            processes is None
+            or (h in processes and c in processes and processes[h] == processes[c])
+        )
         for new_stage, last in ((False, count), (True, count + 1))
         for stage in range(1, last + 1)
         if new_stage or (h, c, stage) not in existing

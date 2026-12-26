@@ -149,7 +149,11 @@ def fake_solver(monkeypatch) -> _Backend:
             )
             out.append(
                 ExchangerResult(
-                    periods=[period], area=area, capital_cost=0.0, added_area=added
+                    periods=[period],
+                    area=area,
+                    capital_cost=0.0,
+                    added_area=added,
+                    limit_share=1.0,
                 )
             )
         return out
@@ -425,12 +429,13 @@ def test_an_existing_network_is_solved_with_its_idle_periods_held(fake_solver):
     assert fake_solver.solved == 2
 
 
-def test_an_existing_network_ipopt_fails_is_tried_once_more_from_a_warm_start(
+def test_an_existing_network_ipopt_fails_is_tried_once_more_from_the_default_start(
     fake_solver, monkeypatch
 ):
-    # Ipopt can fail the first solve on rounding alone (notebook 25's network
-    # with its heat pump added failed 9 of 16 nudges by 1e-12): it is tried
-    # once more with the barrier started small, on the first solve only.
+    # The first solve starts at the network's own duties, its barrier small,
+    # as a rating does: from the default start a returned network was rated
+    # 18 % dearer than it runs. Ipopt can fail on rounding alone, so a failed
+    # one is tried once more from the default start, the candidates' own.
     from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
     from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
         RetrofitSettings,
@@ -454,7 +459,7 @@ def test_an_existing_network_ipopt_fails_is_tried_once_more_from_a_warm_start(
     )
 
     assert result.frontier[0].modifications == ()
-    assert seen[:2] == [None, 1e-4]
+    assert seen[:2] == [1e-4, None]
     assert set(seen[2:]) == {None}
 
 

@@ -40,7 +40,7 @@ def test_a_step_that_pipes_a_condenser_to_two_heaters_breaks_a_cap_of_one(
         frozenset(),
         (),
     )
-    monkeypatch.setattr(search, "_heat_pump_root", lambda *_args: root)
+    monkeypatch.setattr(search, "_heat_pump_root", lambda *_args, **_kwargs: root)
     step = SimpleNamespace(
         condensers=(Stream("HP_H1", 120.0, 119.99, heat_flow=50.0),),
         evaporators=(),
