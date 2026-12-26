@@ -267,6 +267,26 @@ class UtilitySchema(BaseModel):
         extra="forbid",
     )
 
+    @field_validator(
+        "t_supply",
+        "t_target",
+        "p_supply",
+        "p_target",
+        "h_supply",
+        "h_target",
+        "heat_flow",
+        "maximum_heat_flow",
+        "dt_cont",
+        "htc",
+        "price",
+        "emission_factor",
+        mode="before",
+    )
+    @classmethod
+    def _missing_utility_property_to_none(cls, value):
+        # As for a stream: a blank cell means "not given".
+        return None if _is_missing_value(value) else value
+
     @field_validator("type")
     @classmethod
     def _require_a_side(cls, value):

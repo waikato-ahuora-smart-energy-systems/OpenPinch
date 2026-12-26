@@ -4,6 +4,13 @@ Pre-Release Notes
 Unreleased
 ----------
 
+- Every stream and utility given in a list is used. A ``StreamSchema`` or
+  ``UtilitySchema`` among dicts was dropped without a word, and default
+  utilities at 100 $/MWh took the place of typed ones. A row that is no record
+  stops the load and is named (``streams, row 3``); ``None`` and empty rows are
+  still skipped. A blank (NaN) cell of a utility counts as not given, as a
+  stream's does.
+
 0.13.0 (2026-12-26)
 -------------------
 

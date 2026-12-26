@@ -10,7 +10,7 @@ Readers and writers that turn external problem sources (JSON, Excel workbooks, C
 - `load_packaged_sample_case` (`problem_sources.py`): parses a packaged sample case by name.
 - `get_problem_from_excel`, `get_results_from_excel` (`workbook.py`): read the "Stream Data" and "Utility Data" sheets and the optional "Options" sheet (names in column A, values in column B; a missing sheet gives `{}`), or the "Summary" sheet in the legacy workbook layout (units on row 2, data from row 4); a Summary sheet not in that layout, such as the report `export_excel` writes, raises `ValueError` saying so.
 - `get_problem_from_csv`, `get_results_from_csv` (`csv.py`): CSV equivalents; accept a path or file object.
-- `validate_stream_data`, `validate_utility_data` (`records.py`): normalise stream names and zones, drop unnamed utility rows.
+- `validate_stream_data`, `validate_utility_data` (`records.py`): normalise stream names and zones, drop unnamed utility rows. A list may mix dicts and `StreamSchema` or `UtilitySchema` records (read as the fields they were given); `None` and empty rows are skipped, and any other row raises `ValueError` naming the list and the row.
 - `get_column_names_and_units`, `problem_frame_from_sheet`, `summary_frame_from_sheet`, `problem_records_from_frame`, `target_records_from_frame` (`tabular.py`): shared table-to-record conversion.
 - The utility sheet's header aliases include `emission_factor` ("Emission factor", "CO2 factor", "Carbon intensity"); the workbook template's utility sheet has that column in kg/kWh. [tabular.py:_HEADER_ALIASES]
 - `parse_json`, `read_json`, `write_json` (`json.py`): UTF-8 JSON primitives; `read_json` takes a file with or without a byte-order mark (review finding 57).
