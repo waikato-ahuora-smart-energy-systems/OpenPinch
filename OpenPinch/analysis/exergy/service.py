@@ -12,6 +12,7 @@ from ...domain.configuration import C_to_K, tol
 from ...domain.enums import GraphType, ProblemTableLabel, TargetType
 from ...domain.stream_collection import StreamCollection
 from ..targeting.context import (
+    add_total_site_target_without_heat,
     clone_target_with_zone_settings,
     default_base_target_type,
     format_selected_period_suffix,
@@ -378,6 +379,8 @@ def run_exergy_targeting_service(
                 "Run the corresponding base targeting accessor first."
             )
         refresh_services[target_type](zone, runtime_args)
+        if target_type not in zone.targets:
+            add_total_site_target_without_heat(zone)
 
     # Enrichment uses this invocation's settings, not the base run's settings.
     target = clone_target_with_zone_settings(
