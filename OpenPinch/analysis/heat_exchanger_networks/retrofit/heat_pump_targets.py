@@ -26,6 +26,7 @@ from ....domain.enums import (
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
+from ....domain.value_resolution import get_period_value
 from ...economics import effective_electricity_price
 from ...heat_pumps.service import (
     aligned_direct_profiles,
@@ -1025,7 +1026,10 @@ def _as_piped_segments(
                 getattr(state, f"{side}_inlet_temperature") - _KELVIN,
                 getattr(state, f"{side}_outlet_temperature") - _KELVIN,
                 heat_flow=state.duty,
-                delta_t_contribution=stream.delta_t_contribution,
+                # The segment is one period wide, so it takes that period's.
+                delta_t_contribution=get_period_value(
+                    stream.delta_t_contribution, period_idx=period
+                ),
                 delta_t_contribution_multiplier=(
                     stream.delta_t_contribution_multiplier * dt_cont_multiplier
                 ),

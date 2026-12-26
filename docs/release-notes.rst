@@ -4,6 +4,11 @@ Pre-Release Notes
 Unreleased
 ----------
 
+- ``design.retrofit_heat_pumps`` and a retrofit's heat pump step work on a case
+  whose supply temperatures or ``dt_cont`` are given by period. Each period's
+  heaters and coolers take that period's contribution; the call stopped with a
+  ``TypeError``, or took the first period's.
+
 0.13.0 (2026-12-26)
 -------------------
 
