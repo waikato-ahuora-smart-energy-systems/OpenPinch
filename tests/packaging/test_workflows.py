@@ -188,6 +188,8 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
     # locally, 35 s before #748 and #749 made it search); 45 minutes.
     # notebooks-hpr took 9.7 on 2026-12-25 with a fifth notebook, and about 13
     # if one worker gets its two longest (6.4 and 6.0): 20 minutes.
+    # unit took 25.7 on the way to main on 2026-12-25, and its 30 minutes ran
+    # out the next day with every test so far passing: 45 minutes.
     jobs = workflow("ci.yml")["jobs"]
     lanes = {
         row["lane"]: row["timeout"]
@@ -195,7 +197,7 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
         for row in jobs[job]["strategy"]["matrix"]["include"]
     }
     assert lanes == {
-        "unit": "30",
+        "unit": "45",
         "tespy": "10",
         "notebooks-hpr": "20",
         "unit-py312": "35",
