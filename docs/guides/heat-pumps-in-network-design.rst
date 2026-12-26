@@ -446,7 +446,8 @@ electricity is its work in each period weighted by the period weights, its
 compressor is sized on its largest condenser duty, and
 ``NetworkHeatPump.condenser_duty`` and ``evaporator_duty`` are those
 largest duties. Without a ``load`` the sizes tried are the load kinks of
-every period, since the profile and its kinks differ between periods.
+every period, since the profile and its kinks differ between periods; a period
+without heating (for a refrigerator, without cooling) gives none.
 A period the machine is off in (an off season, or a load too small to run
 for) gives its streams no heat flow there and adds no work, while keeping
 its share of the year. A segmented (vapour compression) stream keeps its

@@ -39,6 +39,11 @@ Heat pumps in networks and sites
   level count selected can change.
 - A site design takes a steam limit (``maximum_heat_flow``) given as one value
   for all periods. It asked for one value per period and raised.
+- A period without heating (for a refrigerator, without cooling) no longer
+  stops a heat pump design given no ``load``, nor
+  ``target.all_periods.hpr_load_kinks()``: its result is empty, with a zero
+  ``maximum_duty`` and no load fractions, and the sizes come from the other
+  periods.
 
 0.13.0 (2026-12-26)
 -------------------
