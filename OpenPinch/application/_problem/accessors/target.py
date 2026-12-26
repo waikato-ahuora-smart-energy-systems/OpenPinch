@@ -46,6 +46,7 @@ from ....contracts.hpr_performance_map import (
     HprPerformanceMapRequest,
 )
 from ....contracts.output import TargetOutput
+from ....contracts.units import standardise_input_value
 from ....domain.configuration_fields import (
     CONFIG_FIELD_SPECS,
     USER_CONFIG_FIELD_SPECS,
@@ -962,11 +963,23 @@ class TargetAccessor:
             _refuse_restart_settings(maximum_restarts, options)
             _warn_of_restart_settings(self._problem.to_problem_json().get("options"))
         configuration = {"HPR_TYPE": family}
+        # A duty typed in a call is in the case's heat flow unit, as its
+        # streams' are; HPR_LOAD_DUTY is in kW. Every public call comes here
+        # once with the duty as it was typed.
+        config = self._problem._require_prepared_root_zone().config
+
+        def in_kilowatts(duty):
+            return float(
+                standardise_input_value(duty, field_name="heat_flow", config=config)
+            )
+
         configuration.update(
             _load_options(
                 load_fraction=load_fraction,
-                load_duty=load_duty,
-                period_loads=period_loads,
+                load_duty=None if load_duty is None else in_kilowatts(load_duty),
+                period_loads=None
+                if period_loads is None
+                else {key: in_kilowatts(duty) for key, duty in period_loads.items()},
             )
         )
         for key, value in (
@@ -1376,7 +1389,8 @@ class TargetAccessor:
         on the process, or on the utility system with ``is_utility_heat_pump``; a
         cascade of cycles, or parallel ones with ``is_cascade_cycle=False``. It
         serves ``load_fraction`` (``HPR_LOAD_FRACTION``, default 1.0) of the
-        available heating, or ``load_duty`` kW, or ``period_loads``, with
+        available heating, or ``load_duty``, or ``period_loads`` (each in
+        ``INPUT_UNIT_HEAT_FLOW`` unless it carries a unit), with
         ``condensers`` and ``evaporators`` levels. Counts that neither the call
         nor the case (``HPR_N_COND``, ``HPR_N_EVAP``) gives are at most 3 and 2:
         fewer are searched as well and the cheapest machine is kept.

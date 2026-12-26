@@ -392,6 +392,19 @@ def standardise_input_value(
         unit_groups=rule.unit_groups,
         overrides=overrides,
     )
+    if user_unit is None and field_name == "heat_capacity_flowrate":
+        # No option names its unit: a duty over a temperature difference, each
+        # in the unit that the case gives it in.
+        heat_flow, difference = (
+            _resolve_override(
+                key=field,
+                unit_groups=INPUT_UNIT_RULES[field].unit_groups,
+                overrides=overrides,
+            )
+            or INPUT_UNIT_RULES[field].canonical_unit
+            for field in ("heat_flow", "dt_cont")
+        )
+        user_unit = f"({heat_flow})/({_as_temperature_difference_unit(difference)})"
     resolved = _ensure_value(
         source_value,
         user_unit=rule.canonical_unit if user_unit is None else user_unit,

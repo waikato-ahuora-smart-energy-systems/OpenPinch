@@ -36,6 +36,17 @@ Unreleased
   ``report().graph_catalog`` lists every graph that ``problem.plot`` can draw;
   after an ``all_periods`` run it was empty.
 
+- ``load_duty`` and ``period_loads`` typed in a heat pump or refrigeration call,
+  or in a design's ``heat_pump=``, are in the case's ``INPUT_UNIT_HEAT_FLOW``,
+  as ``heat_recovery`` is, and may carry a unit. They were read as kW, so
+  ``load_duty=0.4`` in a case in MW asked for 0.4 kW. The options
+  ``HPR_LOAD_DUTY`` and ``HPR_LOAD_PERIOD_VALUES`` stay in kW.
+- A bare ``heat_capacity_flowrate`` is in the units that the case names for
+  duties and temperature differences. It was read in kW/K in a case in MW.
+- The command ``target.cogeneration_models`` returns each turbine model's
+  figures, where it returned five times ``null``. Outside a session, a command
+  for a single target gives that target's figures as its ``value`` too.
+
 0.13.0 (2026-12-26)
 -------------------
 

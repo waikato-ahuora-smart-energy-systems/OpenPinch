@@ -168,7 +168,7 @@ value:
      - ``dt_cont``
    * - ``INPUT_UNIT_HEAT_FLOW``
      - ``kW``
-     - duties
+     - duties, also a heat pump's ``load_duty`` and ``period_loads`` in a call
    * - ``INPUT_UNIT_HTC``
      - ``kW/m^2/delta_degC``
      - film heat transfer coefficients
@@ -178,6 +178,9 @@ value:
    * - ``INPUT_UNIT_PRESSURE``, ``INPUT_UNIT_ENTHALPY``
      - ``kPa``, ``kJ/kg``
      - stream and utility states
+
+A bare ``heat_capacity_flowrate`` is in the duty unit over the ``dt_cont`` unit:
+``MW/delta_degC`` in a case with duties in MW.
 
 A unit written on a value, or in a table's units row, always wins. These
 options do not touch the values OpenPinch fills in or other options, which
