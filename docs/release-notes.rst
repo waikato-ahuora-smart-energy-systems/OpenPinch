@@ -306,6 +306,8 @@ Documentation
 
 - The notebook pages show the tables and figures of a checked run, and every
   notebook states what it found.
+- Tutorial 22's site search does a fixed amount of work. It had a 300 s limit,
+  so its result depended on the computer's speed.
 - The guides explain 60 more configuration options, and the worked figures
   are measured again. The heat pump pages describe a Carnot target as a
   model of a real machine at ``HPR_ETA_II_CARNOT`` (0.5), not as a bound.
