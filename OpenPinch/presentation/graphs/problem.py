@@ -161,67 +161,72 @@ class PlotAccessor:
         graph_type: GraphType | None = None,
     ) -> list[tuple[str, GraphRecord]]:
         """Return all graphs matching the optional zone, period and type filters."""
-        graph_data = self.data()
-        if period_id is not None:
-            # A single run holds one period, the last all-periods run the others.
-            periods: dict[str, None] = {}
-            for run in (graph_data, self._all_periods_graphs()):
-                graph_data = {}
-                for key, graph_set in run.items():
-                    period = str(_graph_key_period(key) or graph_set.get("period_id"))
-                    periods[period] = None
-                    if period == period_id:
-                        graph_data[key] = graph_set
-                if graph_data:
-                    break
-            else:
-                raise ValueError(
-                    f"No graphs for period {period_id!r}. Periods with graphs: "
-                    f"{', '.join(periods)}."
-                )
         if graph_type is not None and not isinstance(graph_type, GraphType):
             raise TypeError("graph_type must be a GraphType selected by a plot method.")
         selected_graph_type = graph_type.value if graph_type is not None else None
+        runs = [self.data()]
+        if period_id is not None:
+            runs = self._runs_of_period(runs[0], period_id)
 
-        zone_items = graph_data.items()
-        if zone_name is not None:
-            matched_zone_items = self._matching_graph_sets(
-                graph_data, str(zone_name)
-            ).items()
-            if not matched_zone_items:
-                raise KeyError(
-                    f"Unknown zone {zone_name!r}. "
-                    f"Available zones: {', '.join(graph_data)}"
+        zone_sets: GraphData = {}
+        for graph_data in runs:
+            matched = (
+                graph_data
+                if zone_name is None
+                else self._matching_graph_sets(graph_data, str(zone_name))
+            )
+            zone_sets |= matched
+            selected = []
+            for graph_key, graph_set in matched.items():
+                zone_identifier = graph_set.get("zone_address") or graph_set.get(
+                    "zone_name", graph_key
                 )
-            zone_items = matched_zone_items
+                period = _graph_key_period(graph_key)
+                if period is not None:
+                    # One label per period after an all-periods run (G-PRES-2).
+                    zone_identifier = f"{zone_identifier} [{period}]"
+                selected += [
+                    (zone_identifier, graph)
+                    for graph in graph_set.get("graphs", [])
+                    if selected_graph_type in (None, graph.get("type"))
+                ]
+            if selected:
+                return selected
+        if zone_name is not None and not zone_sets:
+            zones = dict.fromkeys(key for graph_data in runs for key in graph_data)
+            raise KeyError(
+                f"Unknown zone {zone_name!r}. Available zones: {', '.join(zones)}"
+            )
+        types = dict.fromkeys(
+            str(graph.get("type"))
+            for graph_set in zone_sets.values()
+            for graph in graph_set.get("graphs", [])
+        )
+        raise ValueError(
+            "No graphs matched the requested selection. Graphs there are: "
+            f"{', '.join(types) or 'none'}."
+        )
 
-        selected = []
-        for graph_key, graph_set in zone_items:
-            zone_identifier = graph_set.get("zone_address") or graph_set.get(
-                "zone_name", graph_key
-            )
-            period = _graph_key_period(graph_key)
-            if period is not None:
-                # One label per period after an all-periods run (G-PRES-2).
-                zone_identifier = f"{zone_identifier} [{period}]"
-            for graph in graph_set.get("graphs", []):
-                if (
-                    selected_graph_type is not None
-                    and graph.get("type") != selected_graph_type
-                ):
-                    continue
-                selected.append((zone_identifier, graph))
-        if not selected:
-            types = dict.fromkeys(
-                str(graph.get("type"))
-                for _, graph_set in zone_items
-                for graph in graph_set.get("graphs", [])
-            )
+    def _runs_of_period(self, graph_data: GraphData, period_id: str) -> list[GraphData]:
+        """The graph sets of one period: those of ``graph_data``, the run that
+        is shown, then those of the last all-periods run, for what it lacks."""
+        periods: dict[str, None] = {}
+        runs = []
+        for run in (graph_data, self._all_periods_graphs()):
+            of_period = {}
+            for key, graph_set in run.items():
+                period = str(_graph_key_period(key) or graph_set.get("period_id"))
+                periods[period] = None
+                if period == period_id:
+                    of_period[key] = graph_set
+            if of_period:
+                runs.append(of_period)
+        if not runs:
             raise ValueError(
-                "No graphs matched the requested selection. Graphs there are: "
-                f"{', '.join(types) or 'none'}."
+                f"No graphs for period {period_id!r}. Periods with graphs: "
+                f"{', '.join(periods)}."
             )
-        return selected
+        return runs
 
     def _matching_graph_sets(self, graph_sets: GraphData, selector: str) -> GraphData:
         """The graph sets that one ``zone_name`` names.

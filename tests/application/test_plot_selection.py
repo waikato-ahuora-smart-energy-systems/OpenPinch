@@ -355,6 +355,24 @@ def test_a_period_is_found_beside_a_later_run_of_another_period():
     assert title == "Composite Curve: Site/Direct Integration [peak]"
 
 
+def test_a_period_is_found_beside_a_later_run_of_another_zone():
+    """The single run of the period held one zone, and hid the others that the
+    all-periods run had solved for it (joined 0.13.1 review, J21)."""
+    problem = PinchProblem("zonal_site_multiperiod.json")
+    problem.target.all_periods.all_heat_integration()
+    problem.target.direct_heat_integration(zone="Hospital[S]", period_id="summer")
+    try:
+        title = problem.plot.grand_composite_curve(
+            zone_name="Food Plant[S]", period_id="summer"
+        ).layout.title.text
+    except KeyError as exc:
+        title = str(exc)
+
+    assert title == (
+        "Grand Composite Curve: Site/Food Plant[S]/Direct Integration [summer]"
+    )
+
+
 def test_a_run_of_one_period_names_that_period_too():
     problem = PinchProblem("crude_preheat_train_multiperiod.json")
     problem.target.direct_heat_integration(period_id="peak")
