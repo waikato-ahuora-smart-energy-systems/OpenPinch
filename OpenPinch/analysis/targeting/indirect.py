@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import warnings
 from copy import deepcopy
+from enum import Enum
 from typing import Tuple
 
 import numpy as np
@@ -36,6 +37,18 @@ __all__ = [
     "compute_subzone_aggregate_target",
     "compute_indirect_integration_targets",
 ]
+
+
+class _Duties(Enum):
+    """The utility duties of its zones that a site balances.
+
+    Without a ``maximum_heat_flow`` the last two are the same.
+    """
+
+    BY_TEMPERATURE = "by temperature, uncapped"
+    UNCAPPED = "in each zone's own order, uncapped"
+    OWN = "each zone's own target, within its caps"
+
 
 ################################################################################
 # Public API
@@ -160,9 +173,11 @@ def compute_indirect_integration_targets(
     """
     idx, sid = get_period_index(period_ids=zone.period_ids, args=args)
     s_tzt = zone.targets[TargetType.SA.value]
+    duties = _cheapest_duties(zone, idx)
     net_hot_streams, net_cold_streams = _reconstruct_subzone_direct_profiles(
         zone,
         args,
+        duties=duties,
     )
     if len(net_hot_streams) == 0 and len(net_cold_streams) == 0:
         return None
@@ -181,10 +196,10 @@ def compute_indirect_integration_targets(
             H_cold=pt[ProblemTableLabel.H_COLD],
         )
     )
-    # The subzones' utility use and generation with no utility capped: a
-    # cap is a site-wide limit (the user's answer 4 of 2026-12-17), so the
-    # site pools first and caps after its cascade (finding 5).
-    pooled_hot, pooled_cold = _pooled_uncapped_utilities(zone, idx)
+    # The subzones' utility use and generation. A cap is a site-wide limit
+    # (the user's answer 4 of 2026-12-17), so the site pools first and caps
+    # after its cascade (finding 5).
+    pooled_hot, pooled_cold = _pooled_utilities(zone, idx, duties)
     # Apply the problem table algorithm to subzone utility use
     pt.update(
         **_build_site_utility_profile(
@@ -258,14 +273,17 @@ def compute_indirect_integration_targets(
 def _reconstruct_subzone_direct_profiles(
     zone: Zone,
     args: dict | None = None,
+    *,
+    duties: _Duties = _Duties.OWN,
 ) -> tuple[StreamCollection, StreamCollection]:
     """Build one Total Site layer from immediate-child Direct targets.
 
     A zone's ``net_hot_streams`` and ``net_cold_streams`` belong to its own
     Direct Integration target. Indirect targeting therefore reconstructs fresh
-    child profiles from the child targets and stores them in the zone's
-    dedicated immediate-subzone collections. The zone's own Direct Integration
-    profiles remain independent.
+    child profiles from the child targets, against the utility ``duties`` the
+    site balances, and stores them in the zone's dedicated immediate-subzone
+    collections. The zone's own Direct Integration profiles remain
+    independent.
     """
     if not zone.subzones:
         zone.subzone_net_hot_streams = StreamCollection()
@@ -279,17 +297,15 @@ def _reconstruct_subzone_direct_profiles(
     net_cold_streams = zone.subzone_net_cold_streams
 
     for subzone in zone.subzones.values():
-        site_target = _child_site_target(subzone)
-        if site_target is not None:
+        # The utilities the site pools, so that its process and utility
+        # profiles are of one balance.
+        hot_utilities, cold_utilities = _child_utilities(subzone, period_idx, duties)
+        if _child_site_target(subzone) is not None:
             # A child Site takes part through its own Total Site result:
             # its cold utilities give heat and its hot utilities take it
             # (review finding 19).
-            child_hot_streams = site_target.cold_utilities.get_hot_streams(
-                invert_utility=True
-            )
-            child_cold_streams = site_target.hot_utilities.get_cold_streams(
-                invert_utility=True
-            )
+            child_hot_streams = cold_utilities.get_hot_streams(invert_utility=True)
+            child_cold_streams = hot_utilities.get_cold_streams(invert_utility=True)
             for key, stream in child_hot_streams.items():
                 net_hot_streams.add(stream, key=f"{subzone.name}.{key}")
             for key, stream in child_cold_streams.items():
@@ -305,8 +321,8 @@ def _reconstruct_subzone_direct_profiles(
             _create_net_hot_and_cold_stream_collections_for_site_analysis(
                 T_vals=direct_target.pt[ProblemTableLabel.T],
                 H_vals=direct_target.pt[ProblemTableLabel.H_NET_A],
-                hot_utilities=direct_target.hot_utilities,
-                cold_utilities=direct_target.cold_utilities,
+                hot_utilities=hot_utilities,
+                cold_utilities=cold_utilities,
                 idx=target_period_idx,
             )
         )
@@ -338,25 +354,25 @@ def _warn_of_shared_caps(utilities, totals, idx: int | None) -> None:
 
 
 def _uncapped_direct_utilities(
-    direct_target, idx: int | None
+    direct_target, idx: int | None, *, by_temperature: bool = False
 ) -> tuple[StreamCollection, StreamCollection]:
     """A child's Direct Integration utilities with no ``maximum_heat_flow``.
 
     The child's own target holds each cap as if it were alone; on a site the
     cap is shared, so the site layer takes what the child would use
-    uncapped and caps after pooling. Without a cap the target's own
-    utilities are returned.
+    uncapped and caps after pooling. They are taken in the order the child's
+    own target used (``DIRECT_UTILITY_ORDER``), whose own utilities are
+    returned when none has a cap, or in temperature order.
     """
     hot, cold = direct_target.hot_utilities, direct_target.cold_utilities
-    if all(u.maximum_heat_flow is None for u in (*hot, *cold)):
+    if not by_temperature and all(u.maximum_heat_flow is None for u in (*hot, *cold)):
         return hot, cold
     hot, cold = deepcopy(hot), deepcopy(cold)
     for utility in (*hot, *cold):
         utility._maximum_heat_flow = None
     pt = direct_target.pt
     direct = direct_target.config.direct
-    # In the order the child's own target used (DIRECT_UTILITY_ORDER).
-    by_price = direct.utility_order == "price"
+    by_price = direct.utility_order == "price" and not by_temperature
     carbon_price = direct_target.config.costing.carbon_price
     hot, cold = target_utilities_for_load_profiles(
         hot_utilities=hot,
@@ -391,28 +407,75 @@ def _uncapped_direct_utilities(
     return hot, cold
 
 
-def _child_utilities(subzone: Zone, idx: int | None):
-    """A child's utility duties as the site layer pools them: a child site's
-    Total Site result, else its Direct Integration uncapped."""
+def _child_utilities(subzone: Zone, idx: int | None, duties: _Duties):
+    """A child's utility duties as the site layer pools them: those of a child
+    site's Total Site result, or of a zone's Direct Integration. By
+    temperature they are taken so from the innermost zones up."""
+    by_temperature = duties is _Duties.BY_TEMPERATURE
     site_target = _child_site_target(subzone)
     if site_target is not None:
+        if by_temperature:
+            return _target_site_utilities(*_pooled_utilities(subzone, idx, duties), idx)
         return site_target.hot_utilities, site_target.cold_utilities
     direct_target = subzone.targets[TargetType.DI.value]
+    if duties is _Duties.OWN:
+        return direct_target.hot_utilities, direct_target.cold_utilities
     target_idx = (
         direct_target.period_idx if direct_target.period_idx is not None else idx
     )
-    return _uncapped_direct_utilities(direct_target, target_idx)
+    return _uncapped_direct_utilities(
+        direct_target, target_idx, by_temperature=by_temperature
+    )
 
 
-def _pooled_uncapped_utilities(
-    zone: Zone, idx: int | None
+def _cheapest_duties(zone: Zone, idx: int | None) -> _Duties:
+    """The duties of its zones that leave the site the lowest cost.
+
+    A process alone is cheapest in price order, but added up on a site that
+    order can buy a level which another process would have raised; taken by
+    temperature the utilities recover the most heat between the processes. A
+    cap is the site's, so the zones are pooled without it, but then what is
+    above it goes to hotter (colder) utilities, which can cost more than the
+    zones' own targets do. The site is balanced each way and keeps the
+    cheapest, the first of them at one cost. One that leaves less heat above
+    the site's caps goes before any that is cheaper. Both are compared to a
+    millionth (kW, $/h). With ``DIRECT_UTILITY_ORDER`` "temperature" the site
+    keeps that order whatever it costs.
+    """
+    if zone.config.direct.utility_order == "temperature":
+        return _Duties.BY_TEMPERATURE
+    carbon_price = zone.config.costing.carbon_price
+
+    def over_caps_then_cost(duties: _Duties) -> tuple[float, float]:
+        hot_utilities, cold_utilities = _target_site_utilities(
+            *_pooled_utilities(zone, idx, duties), idx
+        )
+        over_caps = sum(
+            _over_cap(utility, idx) for utility in (*hot_utilities, *cold_utilities)
+        )
+        cost = compute_utility_cost(
+            hot_utilities,
+            cold_utilities,
+            period_idx=idx,
+            carbon_price=carbon_price,
+        )
+        return round(over_caps, 6), round(cost, 6)
+
+    ways = list(_Duties)
+    if all(_cap(u, idx) is None for u in (*zone.hot_utilities, *zone.cold_utilities)):
+        ways.remove(_Duties.UNCAPPED)
+    return min(ways, key=over_caps_then_cost)
+
+
+def _pooled_utilities(
+    zone: Zone, idx: int | None, duties: _Duties
 ) -> tuple[StreamCollection, StreamCollection]:
-    """The site's utilities carrying the sum of its children's duties, each
-    child's taken uncapped (``_child_utilities``)."""
+    """The site's utilities carrying the sum of its children's duties
+    (``_child_utilities``)."""
     hot_totals = [0.0] * len(zone.hot_utilities)
     cold_totals = [0.0] * len(zone.cold_utilities)
     for subzone in zone.subzones.values():
-        hot, cold = _child_utilities(subzone, idx)
+        hot, cold = _child_utilities(subzone, idx, duties)
         for j in range(len(hot_totals)):
             hot_totals[j] += float(hot[j].heat_flow[idx])
         for j in range(len(cold_totals)):
@@ -511,8 +574,7 @@ def _pass_over_caps(
     generated backup (the default HU or CU) can serve any process
     temperature, so it takes what is left, last whatever its level, as the
     canonical allocator orders it. What no utility can take stays on the
-    capped one, and the unmet-utility warning reports it (review finding
-    18 and the review of #623).
+    capped one, above its cap (review finding 18 and the review of #623).
     """
     duties = list(duties)
     spans = [_span(utilities[i], idx) for i in range(len(duties))]
@@ -626,6 +688,12 @@ def _cap(utility, idx: int | None) -> float | None:
         return None
     cap = StreamCollection._value_at_idx(utility._maximum_heat_flow, idx)
     return float(cap) if np.isfinite(cap) else None
+
+
+def _over_cap(utility, idx: int | None) -> float:
+    """The duty (kW) a utility carries beyond its ``maximum_heat_flow``."""
+    cap = _cap(utility, idx)
+    return 0.0 if cap is None else max(float(utility.heat_flow[idx]) - cap, 0.0)
 
 
 def _utility_spans(utility, idx: int | None) -> list[tuple[float, float, float]]:

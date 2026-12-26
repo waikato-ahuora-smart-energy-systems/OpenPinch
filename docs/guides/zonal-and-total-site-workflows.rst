@@ -69,6 +69,14 @@ Compare zonal results by scope before comparing numbers:
 - Use Grand Composite Curves, Total Site profiles, and SUGCC views to explain
   why the utility targets changed.
 
+A process's own target uses the cheapest utility first. That is not always
+cheapest for the site: one process may buy a cheap hot utility while another
+cools away steam it could have raised for it. The Total Site target therefore
+also takes the processes' utilities by temperature, which recovers the most
+heat between them, and keeps the balance that costs the site less within its
+``maximum_heat_flow`` limits. Its utility levels can differ from those in the
+process rows.
+
 For multiperiod inputs, pass ``period_id=...`` to the targeting accessor.
 ``zonal_site_multiperiod.json`` has summer, shoulder and winter periods:
 

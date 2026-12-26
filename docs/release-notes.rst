@@ -58,6 +58,10 @@ Changed defaults
   network design does. It went by temperature alone, whatever the price. The new
   ``DIRECT_UTILITY_ORDER`` set to ``"temperature"`` gives the old order, which
   utility placement keeps. No packaged sample case's targets change.
+- The Total Site target takes its processes' utilities by temperature, as
+  before, which recovers the most heat between them, or in the order above
+  where that costs the site less within its limits. Its utility levels can
+  therefore differ from those of the processes' own targets.
 - Stages of one fluid in a vapour compression cascade have no temperature
   difference between them, since they are one circuit. Stages of different
   fluids keep ``HPR_DT_CASCADE_HX`` (5 K).
