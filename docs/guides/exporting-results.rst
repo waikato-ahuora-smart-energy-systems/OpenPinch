@@ -73,6 +73,26 @@ case itself (a stream, a utility or an option set with ``update_options``)
 clears every result. Rows of other zones are not shown: use
 ``target.all_heat_integration()`` to have every zone in one summary.
 
+Targets beside Designs
+----------------------
+
+``PinchProblem.compare`` puts labelled targets and designs in one table, one
+row each and one unit per column:
+
+.. code-block:: python
+
+   target = PinchProblem("basic_pinch.json").target.heat_exchanger_area_and_cost()
+   design = PinchProblem("basic_pinch.json").design.pinch_design()
+   PinchProblem.compare({"target": target, "design": design})
+
+Costs are in $/y. ``capital_cost`` is the annualised capital, 100,646 $/y for
+this target; the installed cost, $1,066,247, is the target's own
+``capital_cost``. Units, area, capital and total need the area target: a plain
+heat integration target leaves them empty. To put a retrofit in the table,
+rate its network first with
+``design.optimise_duties(network, objective="rating")``; its capital is then
+that of the whole network, not of the changes.
+
 Units in Reports
 ----------------
 

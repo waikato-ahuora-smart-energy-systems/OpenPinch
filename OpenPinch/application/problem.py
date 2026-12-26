@@ -647,8 +647,10 @@ class PinchProblem:
     def compare(results: Mapping[str, Any]) -> "pd.DataFrame":
         """Labelled results (``{"label": target_or_design, ...}``) as one
         table, one row per label: a heat integration target's hot and cold
-        utility, recovery and utility cost; a heat pump target's as well,
-        with its ``summary()`` values; a design's costs, units and utility.
+        utility, recovery and utility cost; an area target's as well, with
+        its units, area, annualised capital and total; a heat pump target's
+        with its ``summary()`` values; a design's costs, units, area, utility
+        and recovery.
         Each column holds one unit, which its values carry: costs in $/y (a
         target's $/h over ``COSTING_ANNUAL_OP_TIME``), duties in kW and
         emissions in t/y.

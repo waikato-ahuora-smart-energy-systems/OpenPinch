@@ -34,8 +34,11 @@ def _metrics(result: Any) -> dict[str, Any]:
             # The selected network's, as its costs are (Codex review of #795).
             "utility_emissions": Value(result._emissions(network), "t/y"),
             "units": network_units(network),
+            # Empty for a network whose exchangers are not sized.
+            "area": _valued(network.total_area() or None, "m^2"),
             "hot_utility": _valued(result.total_hot_utility, "kW"),
             "cold_utility": _valued(result.total_cold_utility, "kW"),
+            "heat_recovery": _valued(result.total_heat_recovery, "kW"),
         }
     if isinstance(result, UtilitySummaryTarget):
         hours = float(result.config.costing.annual_op_time)
@@ -49,6 +52,15 @@ def _metrics(result: Any) -> dict[str, Any]:
             ),
             "utility_emissions": result.utility_emissions,
         }
+        if getattr(result, "area", None) is not None:
+            # An area target, in a design's columns. Its ``capital_cost`` is
+            # the installed $, a design's the $/y of ``annualized_capital_cost``.
+            metrics |= {
+                "total_annual_cost": _valued(result.total_cost, "$/y"),
+                "capital_cost": _valued(result.annualized_capital_cost, "$/y"),
+                "units": result.num_units,
+                "area": _valued(result.area, "m^2"),
+            }
         if getattr(result, "work_target", None) is not None:
             # A cogeneration target: its turbines' work and efficiency, and
             # their value and CO2 change against no turbine.

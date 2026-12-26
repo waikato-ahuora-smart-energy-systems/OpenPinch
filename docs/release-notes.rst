@@ -37,6 +37,9 @@ Unreleased
 - ``objective_value`` of a designed network is its ``total_annual_cost``. It
   held the solver's own figure until the network was rated (210,256 beside
   208,923 $/y on the four-stream case).
+- ``PinchProblem.compare`` shows an area target's units, area, annualised
+  capital and total beside a design's, and a design's area and heat recovery
+  beside a target's.
 
 0.13.0 (2026-12-26)
 -------------------
