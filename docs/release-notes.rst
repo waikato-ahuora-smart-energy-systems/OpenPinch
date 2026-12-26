@@ -25,6 +25,11 @@ Unreleased
   key when the case had no zone tree; the second now has a key of its own
   (``P.X_1``), as it already had with a tree. Name it by that key in
   ``HENS_FORBIDDEN_MATCHES`` and in networks written by hand.
+- The fit of a multiperiod design to every period no longer puts an evolved
+  network back on the utility levels of the pinch design it started from.
+  Designs of several processes with two or more hot or cold levels are
+  cheaper: 112,019 instead of 161,360 $/y for two hot streams and a cold one.
+  ``HENS_EVOLUTION_LEVEL_HOLDS: "fixed"`` still holds the levels.
 
 0.13.0 (2026-12-26)
 -------------------
