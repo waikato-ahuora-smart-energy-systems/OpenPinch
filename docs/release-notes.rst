@@ -30,6 +30,9 @@ Unreleased
   Designs of several processes with two or more hot or cold levels are
   cheaper: 112,019 instead of 161,360 $/y for two hot streams and a cold one.
   ``HENS_EVOLUTION_LEVEL_HOLDS: "fixed"`` still holds the levels.
+- ``design.network_evolution(...)`` ranks the networks it is given beside
+  those it finds, as ``thermal_derivative`` does, so it no longer returns a
+  dearer one: a design of 115,063 $/y came back at 210,044 $/y.
 
 0.13.0 (2026-12-26)
 -------------------
