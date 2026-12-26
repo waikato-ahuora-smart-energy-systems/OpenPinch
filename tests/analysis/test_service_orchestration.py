@@ -865,6 +865,21 @@ def test_cogeneration_of_a_process_stands_on_its_own_direct_target(
     assert target.work_target == pytest.approx(389.27, abs=0.01)
 
 
+def test_cogeneration_after_a_heat_pump_and_a_plain_target_leaves_the_pump_out():
+    # The heat pump's target may still be on the process when the plain one
+    # is solved again. The turbine took it: 283.7 kW.
+    problem = _two_process_site()
+    problem.target.carnot_heat_pump(
+        zone="P1", load_fraction=0.3, condensers=1, evaporators=1, maximum_restarts=1
+    )
+    problem.target.direct_heat_integration(zone="P1")
+
+    target = problem.target.isentropic_cogeneration(efficiency=0.8, zone="P1")
+
+    assert target.type == TargetType.DI.value
+    assert target.work_target == pytest.approx(389.27, abs=0.01)
+
+
 def test_cogeneration_of_a_region_with_its_zones_covers_the_region_too():
     # The traversal left the region out: "Cogeneration did not select a
     # compatible target".
