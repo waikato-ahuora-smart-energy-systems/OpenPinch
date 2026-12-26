@@ -612,6 +612,11 @@ def test_a_cold_utility_credit_price_passes_validation_silently():
     assert _price_issues("Hot", -50.0) == ["utilities[0].price"]
 
 
+def test_a_steam_main_with_an_export_price_passes_validation_silently():
+    """The guide gives a main a negative price for the steam it exports."""
+    assert _price_issues("Both", -10.0) == []
+
+
 def test_a_profiled_cold_utility_credit_price_still_warns():
     """A segmented utility's profile takes non-negative prices only, so a
     credit on one is still warned of."""

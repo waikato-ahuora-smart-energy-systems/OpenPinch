@@ -41,6 +41,7 @@ Unreleased
   fall short.
 - A Hot utility that warms, or a Cold one that cools, is refused when it is
   given as ``segments`` or a ``profile`` too. It loaded and served nothing.
+  A steam main's negative export price no longer draws a warning.
 
 0.13.0 (2026-12-26)
 -------------------
