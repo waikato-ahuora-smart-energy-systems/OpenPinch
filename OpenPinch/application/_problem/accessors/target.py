@@ -1993,7 +1993,6 @@ class TargetAccessor:
         include_subzones=False,
         period_id=None,
         options=None,
-        utility_price=None,
         annual_operating_hours=None,
         exchanger_fixed_cost=None,
         area_cost_coefficient=None,
@@ -2004,12 +2003,15 @@ class TargetAccessor:
         """Target the heat exchanger area and capital cost of direct integration.
 
         The keyword arguments override ``COSTING_*`` options for this call: the
-        utility price, annual operating hours, an exchanger's fixed and area cost
-        (coefficient and exponent), the discount rate and the service life.
+        annual operating hours, an exchanger's fixed and area cost (coefficient
+        and exponent), the discount rate and the service life.
+
+        On a site the target pools the streams of every zone as if they could
+        all exchange heat directly. For zones that do not, target each zone and
+        add their areas up instead.
         """
         configuration = {}
         for key, value in (
-            ("COSTING_UTILITY_PRICE", utility_price),
             ("COSTING_ANNUAL_OP_TIME", annual_operating_hours),
             ("COSTING_HX_UNIT_COST", exchanger_fixed_cost),
             ("COSTING_HX_AREA_COEFF", area_cost_coefficient),

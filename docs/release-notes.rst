@@ -42,6 +42,9 @@ Unreleased
 - A Hot utility that warms, or a Cold one that cools, is refused when it is
   given as ``segments`` or a ``profile`` too. It loaded and served nothing.
   A steam main's negative export price no longer draws a warning.
+- ``target.heat_exchanger_area_and_cost()`` no longer takes ``utility_price``.
+  The price is fixed when a case loads, so every call with it was refused; set
+  ``COSTING_UTILITY_PRICE`` in the case's options.
 
 0.13.0 (2026-12-26)
 -------------------
