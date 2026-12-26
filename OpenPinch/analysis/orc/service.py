@@ -317,7 +317,8 @@ def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...
     try:
         for pid, at in items:
             period_args = {**(args or {}), "period_id": pid, "period_idx": at}
-            pt = compute_direct_integration_targets(zone, period_args).pt
+            target = compute_direct_integration_targets(zone, period_args)
+            pt = target.pt
             source = orc_heat_source_from_gcc(
                 np.asarray(pt[ProblemTableLabel.T], dtype=float),
                 np.asarray(pt[ProblemTableLabel.H_NET_A], dtype=float),
@@ -325,15 +326,17 @@ def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...
             )
             if source is not None:
                 # Each period's cooling at its own price (Codex review of #821).
-                cooling = ambient_cooling(zone.cold_utilities, at)
+                _, cooling, relieved = _cooling_with_an_orc(target, zone.config, at)
+                inputs = orc_target_inputs(
+                    zone.config, args, cooling=cooling, relieved=relieved
+                )
                 periods.append(
                     SharedOrcPeriod(
                         pid,
                         float(weights[at]) / total,
                         source,
-                        cooling_value=orc_target_inputs(
-                            zone.config, args, cooling=cooling
-                        ).cooling_value,
+                        cooling_value=inputs.cooling_value,
+                        relieved_value=inputs.relieved_value,
                     )
                 )
     finally:

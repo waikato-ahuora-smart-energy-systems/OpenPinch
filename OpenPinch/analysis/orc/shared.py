@@ -318,6 +318,13 @@ def _year_costs(
         )
         for period in periods
     )
+    cooling_change += sum(
+        period.share
+        * operation[period.period_id].Q_in_total
+        * (float(period.cooling_value) - float(period.relieved_value))
+        for period in periods
+        if period.cooling_value is not None and period.relieved_value is not None
+    )
     power_value = power * inputs.power_value
     return OrcCosts(
         machine_capital_costs=tuple(float(c) for c in machine),
