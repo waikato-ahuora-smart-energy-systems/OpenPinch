@@ -6,6 +6,7 @@ from collections.abc import Iterable
 
 import numpy as np
 
+from .....domain.configuration import tol
 from ...indexing import build_index_grid
 from .._base import approach as _approach
 from .._base import piecewise as _piecewise
@@ -75,6 +76,46 @@ def calculate_pinch(owner) -> None:
             else owner.CU_target_by_period
         )
     )
+
+
+# Excess (kW) of a target over its side's heat balance that a solver's own
+# tolerance absorbs. Such a target is held as it is.
+_ABSORBED_EXCESS = 5e-7
+
+
+def _hold_targets_within_the_balance(owner, targets, sign: float) -> None:
+    """Lower each target that rounding put above what its side can take.
+
+    The targets rest on a temperature grid rounded to ``tol`` K, the side's
+    loads on the streams as given. A target a few 1e-6 kW above the side's own
+    heat balance, held as the least utility duty, makes every network
+    infeasible, so the balance is held instead. A target below the balance is
+    kept. ``sign`` is 1 for the hot utility (cold loads less hot ones) and -1
+    for the cold one.
+    """
+
+    from ...solver.pinch_design_decomposition import PINCH_CROSSING_TOLERANCE
+
+    arrays = owner.solver_arrays.arrays
+    for n, target in enumerate(targets):
+        balance = sign * float(
+            np.sum(owner.Qtot_sc_period[n]) - np.sum(owner.Qtot_sh_period[n])
+        )
+        # Each of two temperatures of a stream may move by a grid step.
+        steepest = sum(
+            float(np.sum(np.max(arrays[f"{side}_segment_cp_period"][n], axis=1)))
+            for side in ("hot", "cold")
+        )
+        excess = target - balance
+        if excess <= _ABSORBED_EXCESS:
+            continue
+        if excess > PINCH_CROSSING_TOLERANCE + 2.0 * tol * steepest:
+            raise ValueError(
+                f"The utility target of the side {owner.pinch_loc} the pinch in "
+                f"period {str(owner.period_ids[n])!r}, {target:g} kW, is above the "
+                f"{balance:g} kW its streams can take."
+            )
+        targets[n] = balance
 
 
 def set_preprocessing(owner) -> None:
@@ -162,6 +203,10 @@ def _set_multiperiod_preprocessing(owner) -> None:
     )
     owner.Qtot_sh = np.max(owner.Qtot_sh_period, axis=0)
     owner.Qtot_sc = np.max(owner.Qtot_sc_period, axis=0)
+    if owner.minimisation_goal == "hot utility":
+        _hold_targets_within_the_balance(owner, owner.HU_target_by_period, 1.0)
+    elif owner.minimisation_goal == "cold utility":
+        _hold_targets_within_the_balance(owner, owner.CU_target_by_period, -1.0)
     # A side with a load above tol has recovery to do even at zero utility
     # target; a smaller load gets no recovery match, so it cannot require one.
     owner.side_required = bool(

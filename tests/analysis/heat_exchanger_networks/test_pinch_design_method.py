@@ -3326,11 +3326,22 @@ def test_pinch_decomp_calculate_pinch_keeps_period_targets_and_later_side_need()
     assert model.side_required is True
 
 
+def test_a_target_well_above_the_sides_heat_balance_is_an_error() -> None:
+    # Rounding of the targeting grid explains a small excess, which is held at
+    # the balance. No network can meet a larger one, so its cause is named.
+    above, _ = _moved_pdm_models()
+    above.HU_target_by_period = [above.HU_target_by_period[0] + 1.0]
+
+    with pytest.raises(ValueError, match="above the .* kW its streams can take"):
+        above.set_preprocessing()
+
+
 def test_pinch_decomp_below_preprocessing_handles_inactive_streams_and_manual_stages(
     monkeypatch,
 ) -> None:
     model = PinchDecompModel.__new__(PinchDecompModel)
     model.pinch_loc = "below"
+    model.minimisation_goal = "min units"
     model.pinch_decomposition = SimpleNamespace(
         manual_stage_selection=(2, 3),
         S=3,

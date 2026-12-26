@@ -13,6 +13,11 @@ Unreleased
 - With ``COSTING_HX_AREA_EXP`` = 0 (a fixed price for each exchanger) a
   network design pays only for the exchangers it has. Before, every empty
   place of the model paid the price too.
+- A network can be designed whatever the number of decimals in the
+  temperatures. Before, about half of the cases in whole degrees Fahrenheit,
+  with a simulator's full precision or at an approach multiplier such as 4/3
+  raised an error, because the pinch design held targets rounded to 1e-6 K
+  against streams that were not rounded.
 
 0.13.0 (2026-12-26)
 -------------------

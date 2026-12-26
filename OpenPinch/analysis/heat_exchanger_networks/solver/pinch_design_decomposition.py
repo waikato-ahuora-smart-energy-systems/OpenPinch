@@ -297,6 +297,10 @@ def _calculate_openpinch_targets(
             # refrigerator's condenser rejecting to outside air for example.
             # Neither side balances there, so split at the case's own pinch.
             shifted_pinch_temperature = float(target.cold_pinch) + 273.15
+        if shifted_pinch_temperature is not None:
+            shifted_pinch_temperature = _at_its_stream_end(
+                zone, shifted_pinch_temperature, period_idx
+            )
         targets.append(
             PinchDesignTarget(
                 period_id=str(period_id),
@@ -316,6 +320,35 @@ def _calculate_openpinch_targets(
             )
         )
     return tuple(targets)
+
+
+def _at_its_stream_end(
+    zone: Zone, shifted_temperature: float, period_idx: int
+) -> float:
+    """The shifted pinch (K) at the stream end or segment corner it is.
+
+    The problem table rounds its temperatures to ``tol``, so the pinch can lie
+    a sliver past the end that makes it. Streams cut there would keep the
+    sliver as a segment of its own.
+    """
+    ends = [
+        _value(temperature, "K", period_idx=period_idx)
+        + sign
+        * _value(
+            part.effective_delta_t_contribution, "delta_degC", period_idx=period_idx
+        )
+        for streams, sign in ((zone.hot_streams, -1.0), (zone.cold_streams, 1.0))
+        for stream in streams
+        for part in (stream.segments if stream.has_segments else (stream,))
+        for temperature in (part.supply_temperature, part.target_temperature)
+    ]
+    end = min(ends, key=lambda value: abs(value - shifted_temperature))
+    if math.isclose(end, shifted_temperature, rel_tol=1e-14):
+        # The same temperature but for the arithmetic's last digits.
+        return shifted_temperature
+    if abs(end - shifted_temperature) > 1.001 * tol:
+        return shifted_temperature
+    return end
 
 
 def _heat_crossing(table: ProblemTable, shifted_temperature: float) -> float:
