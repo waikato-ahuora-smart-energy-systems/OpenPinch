@@ -501,10 +501,11 @@ class _RetrofitDesign:
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
             if target.address != self._problem._require_prepared_root_zone().address:
-                from ...workflows.case_derivation import _zone_case
+                from ...workflows.case_derivation import _zone_case, zone_options
 
                 # One process of a site: its own network on its own case.
-                return _zone_case(self._problem, target).design.retrofit(
+                case = _zone_case(self._problem, target)
+                return case.design.retrofit(
                     existing,
                     max_modifications=max_modifications,
                     beam_width=beam_width,
@@ -533,7 +534,7 @@ class _RetrofitDesign:
                     heat_pump_search=heat_pump_search,
                     heat_recovery_loop_cost=heat_recovery_loop_cost,
                     utility_switch_cost=utility_switch_cost,
-                    options=options,
+                    options=zone_options(self._problem, case, options),
                     solver=solver,
                     solve_tolerance=solve_tolerance,
                 )
@@ -817,17 +818,18 @@ class _RetrofitDesign:
         if zone is not None:
             target = self._problem._resolve_target_zone(zone)
             if target.address != self._problem._require_prepared_root_zone().address:
-                from ...workflows.case_derivation import _zone_case
+                from ...workflows.case_derivation import _zone_case, zone_options
 
                 # One process of a site, as ``retrofit`` takes it: its own
                 # network against its own targets.
-                return _zone_case(self._problem, target).design.retrofit_heat_pumps(
+                case = _zone_case(self._problem, target)
+                return case.design.retrofit_heat_pumps(
                     existing,
                     cycle=cycle,
                     topology=topology,
                     maximum_iterations=maximum_iterations,
                     maximum_evaluations=maximum_evaluations,
-                    options=options,
+                    options=zone_options(self._problem, case, options),
                 )
         existing = self._network_argument(existing)
         _refuse_site_network(existing, "retrofit_heat_pumps")
