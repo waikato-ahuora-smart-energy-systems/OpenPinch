@@ -417,6 +417,11 @@ project_name=None)`` creates an unsolved receiver-based study with the donor's
 canonical utilities. Matching period sets are required and arrays follow period
 identity; runtime components and receiver thermal inputs are preserved.
 
+``problem.single_period_case(period_id, project_name=None)`` creates an
+unsolved case of one period's data alone, with a weight of one. Use it to run
+on one period what a multiperiod problem runs over all of them, such as
+``design.pinch_design``. A problem with process components is refused.
+
 ``problem.with_heat_pump_streams(target, zone=None, machine="HP",
 project_name=None)`` creates an unsolved case that holds the problem's
 streams and the streams of a direct heat pump target: each condenser a hot

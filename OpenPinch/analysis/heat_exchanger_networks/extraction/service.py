@@ -201,7 +201,7 @@ def extract_heat_exchanger_network(
         exchangers=tuple(exchangers),
         run_id=run_id,
         task_id=task_id,
-        method=method,
+        method=_result_method(method),
         stage_count=stage_total,
         objective_value=objective,
         total_annual_cost=total_annual_cost,

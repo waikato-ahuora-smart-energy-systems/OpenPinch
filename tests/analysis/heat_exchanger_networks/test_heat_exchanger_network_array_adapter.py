@@ -310,6 +310,59 @@ def test_adapter_uses_input_heat_capacity_flowrate_without_heat_flow() -> None:
     assert _single_state_array(payload, "f_c").tolist() == [6.1]
 
 
+def _stream_row(name: str, supply: float, target: float, flowrate: float) -> dict:
+    """A process stream of zone P, given by its heat capacity flowrate."""
+    return {
+        "zone": "P",
+        "name": name,
+        "t_supply": supply,
+        "t_target": target,
+        "heat_capacity_flowrate": flowrate,
+    }
+
+
+def test_streams_that_share_a_name_keep_their_own_flowrates() -> None:
+    # A record is paired with a prepared stream by its name, so of two hot
+    # streams called Feed the hotter one took the flowrate of the other.
+    problem = PinchProblem(
+        source={
+            "streams": [
+                _stream_row("Feed", 150.0, 50.0, 4.0),
+                _stream_row("Feed", 250.0, 190.0, 10.0),
+                _stream_row("Cold", 60.0, 240.0, 8.0),
+            ],
+            "utilities": [],
+        }
+    )
+
+    arrays = problem_to_solver_arrays(problem, 10.0).arrays
+
+    flowrate_by_supply = dict(
+        zip(
+            arrays["T_h_in_period"][0].tolist(),
+            arrays["f_h_period"][0].tolist(),
+            strict=True,
+        )
+    )
+    assert flowrate_by_supply == pytest.approx({523.15: 10.0, 423.15: 4.0})
+
+
+def test_a_flowrate_given_beside_its_heat_flow_is_kept_as_given() -> None:
+    # Input accepts the two within 1e-4 of each other, as a spreadsheet rounds
+    # them. The models of such a case keep the number that was given.
+    rounded = {**_stream_row("Hot", 150.0, 50.0, 4.0001), "heat_flow": 400.0}
+    problem = PinchProblem(
+        source={
+            "streams": [rounded, _stream_row("Cold", 60.0, 240.0, 8.0)],
+            "utilities": [],
+        }
+    )
+
+    arrays = problem_to_solver_arrays(problem, 10.0).arrays
+
+    assert arrays["f_h_period"][0].tolist() == [4.0001]
+
+
 def test_adapter_scales_explicit_dt_cont_by_active_multiplier() -> None:
     problem = PinchProblem(
         source={

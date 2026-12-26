@@ -1,8 +1,7 @@
-"""Focused StageWise helper tests backed by static edge-case fixtures."""
+"""Focused StageWise helper tests."""
 
 from __future__ import annotations
 
-import json
 import math
 import tempfile
 from types import SimpleNamespace
@@ -12,7 +11,10 @@ import pytest
 from OpenPinch.analysis.heat_exchanger_networks.models._base import (
     alpha as base_alpha,
 )
-from OpenPinch.analysis.heat_exchanger_networks.models._base.values import _set_value
+from OpenPinch.analysis.heat_exchanger_networks.models._base.values import (
+    _set_value,
+    _value,
+)
 from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
     evolution as stagewise_evolution,
 )
@@ -31,9 +33,6 @@ from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.evolution impo
 from OpenPinch.analysis.heat_exchanger_networks.models.stagewise import (
     StageWiseModel,
 )
-from tests.support.paths import FIXTURES_ROOT
-
-FIXTURE_PATH = FIXTURES_ROOT / "stagewise_helper_cases.json"
 
 
 class _ObjectiveModel:
@@ -157,11 +156,6 @@ def _source_variables(values):
     if isinstance(values, list):
         return [_source_variables(value) for value in values]
     return _SourceVariable(float(values))
-
-
-def _case(name: str) -> SimpleNamespace:
-    data = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))[name]
-    return SimpleNamespace(**data)
 
 
 def _single_state_objective_case(goal: str) -> StageWiseModel:
@@ -373,130 +367,6 @@ def _asymmetric_isothermal_source() -> SimpleNamespace:
     )
 
 
-def _source_area_case(*, model_area: float | None = None) -> SimpleNamespace:
-    expected = 2.0 * (10.0 / ((10.0 * 20.0 * (10.0 + 20.0) / 2.0 + 1e-3) ** (1 / 3)))
-    return SimpleNamespace(
-        I=1,
-        J=1,
-        S=1,
-        z_allowed=[[[1]]],
-        Q_r=[[[[10.0]]]],
-        U_r=[[1.0]],
-        theta_1=[[[[10.0]]]],
-        theta_2=[[[[20.0]]]],
-        A_exp=[1.0],
-        A_coeff=[2.0],
-        recovery_area_cost_filtered=[[expected if model_area is None else model_area]],
-    )
-
-
-def _shared_area_case() -> SimpleNamespace:
-    case = SimpleNamespace(
-        I=1,
-        J=1,
-        S=1,
-        N_periods=1,
-        NHU=1,
-        NCU=1,
-        Q_r_by_period=[[[[10.0]]]],
-        Q_h_by_period=[[[10.0]]],
-        Q_c_by_period=[[[10.0]]],
-        U_r_period=[[[1.0]]],
-        U_hu_period=[[[1.0]]],
-        U_cu_period=[[[1.0]]],
-        theta_1_by_period=[[[[10.0]]]],
-        theta_2_by_period=[[[[20.0]]]],
-        T_hu_in_period=[[200.0]],
-        T_hu_out_period=[[180.0]],
-        T_c_out_period=[[50.0]],
-        T_c_by_period=[[[40.0, 60.0]]],
-        T_h_by_period=[[[100.0, 80.0]]],
-        T_h_out_period=[[60.0]],
-        T_cu_in_period=[[20.0]],
-        T_cu_out_period=[[30.0]],
-        area_r_shared=[[[100.0]]],
-        area_hu_shared=[[100.0]],
-        area_cu_shared=[[100.0]],
-        A_coeff=[2.0],
-        A_exp=[1.0],
-        hu_coeff=[3.0],
-        hu_exp=[1.0],
-        cu_coeff=[4.0],
-        cu_exp=[1.0],
-        recovery_area_cost_total=200.0,
-        hu_area_cost_total=300.0,
-        cu_area_cost_total=400.0,
-    )
-    case._utility_solved_outlet_temperature = (
-        lambda side, period_idx, match_index, utility, heat_duty: (
-            case.T_hu_out_period[period_idx][utility]
-            if side == "hot"
-            else case.T_cu_out_period[period_idx][utility]
-        )
-    )
-    return case
-
-
-@pytest.mark.parametrize(
-    ("case_name", "expected"),
-    [
-        ("source_temperature_valid", True),
-        ("source_temperature_crossed", False),
-        ("source_non_isothermal_valid", True),
-        ("source_non_isothermal_inconsistent", False),
-        ("state_temperature_valid", True),
-        ("state_temperature_crossed", False),
-        ("state_non_isothermal_valid", True),
-    ],
-)
-def test_stagewise_temperature_verification_from_static_cases(case_name, expected):
-    assert stagewise_verification._check_temperatures(_case(case_name)) is expected
-
-
-def test_stagewise_utility_cost_verification_handles_source_and_period_cases():
-    assert (
-        stagewise_verification._check_utility_costs(_case("utility_cost_source"))
-        is True
-    )
-    assert (
-        stagewise_verification._check_utility_costs(_case("utility_cost_state")) is True
-    )
-
-    bad_source = _case("utility_cost_source")
-    bad_source.hu_cost_solver_by_period = [999.0]
-    assert stagewise_verification._check_utility_costs(bad_source) is False
-
-    bad_state = _case("utility_cost_state")
-    bad_state.cu_cost_solver_by_period = [15.0, 999.0]
-    assert stagewise_verification._check_utility_costs(bad_state) is False
-
-
-def test_stagewise_area_cost_verification_handles_source_and_shared_cases():
-    assert stagewise_verification._check_area_costs(_source_area_case()) is True
-    assert (
-        stagewise_verification._check_area_costs(_source_area_case(model_area=0.0))
-        is False
-    )
-
-    assert stagewise_verification._check_area_costs(_shared_area_case()) is True
-
-    failed_recovery = _shared_area_case()
-    failed_recovery.area_r_shared = [[[0.0]]]
-    assert stagewise_verification._check_area_costs(failed_recovery) is False
-
-    failed_hot_utility = _shared_area_case()
-    failed_hot_utility.area_hu_shared = [[0.0]]
-    assert stagewise_verification._check_area_costs(failed_hot_utility) is False
-
-    failed_cold_utility = _shared_area_case()
-    failed_cold_utility.area_cu_shared = [[0.0]]
-    assert stagewise_verification._check_area_costs(failed_cold_utility) is False
-
-    failed_total = _shared_area_case()
-    failed_total.recovery_area_cost_total = 999.0
-    assert stagewise_verification._check_area_costs(failed_total) is False
-
-
 @pytest.mark.parametrize(
     ("goal", "expected", "method"),
     [
@@ -666,12 +536,13 @@ def test_stagewise_multiperiod_initial_values_use_source_fallback_and_shared_are
     assert model.z[0][0][0].value == 1
     # The fixture disallows its heaters and coolers (z_cu_allowed and
     # z_hu_allowed are 0), so the warm start leaves them off, as the
-    # single-period path does, rather than copying the source's flags.
+    # single-period path does, rather than copying the source's flags, and
+    # without the area the source had there.
     assert model.z_cu[0][0].value == 0
     assert model.z_hu[0][0].value == 0
     assert model.area_r_shared[0][0][0].value == pytest.approx(11.0)
-    assert model.area_hu_shared[0][0].value == pytest.approx(13.0)
-    assert model.area_cu_shared[0][0].value == pytest.approx(14.0)
+    assert model.area_hu_shared[0][0].value == pytest.approx(0.0, abs=1e-12)
+    assert model.area_cu_shared[0][0].value == pytest.approx(0.0, abs=1e-12)
     assert model.X_by_period[1][0][0][0].value == pytest.approx(0.25)
     assert model.Y_by_period[1][0][0][0].value == pytest.approx(0.35)
     assert model.T_h_out_x_by_period[1][0][0][0].value == pytest.approx(80.0)
@@ -725,10 +596,10 @@ def test_stagewise_candidate_helpers_cover_invalid_and_verified_paths():
 
 
 def test_stagewise_value_coercion_accepts_solver_like_shapes():
-    assert stagewise_verification._value(1) == 1.0
-    assert stagewise_verification._value([2.5]) == 2.5
-    assert stagewise_verification._value(SimpleNamespace(value=5.5)) == 5.5
-    assert math.isclose(stagewise_verification._value(_FloatOnly(7.5)), 7.5)
+    assert _value(1) == 1.0
+    assert _value([2.5]) == 2.5
+    assert _value(SimpleNamespace(value=5.5)) == 5.5
+    assert math.isclose(_value(_FloatOnly(7.5)), 7.5)
 
 
 def _evolution_model(*, tac: float = 100.0, success: int = 1) -> StageWiseModel:
@@ -968,21 +839,21 @@ def test_stagewise_post_process_and_verify_failure_edges(monkeypatch):
     verify_model = StageWiseModel.__new__(StageWiseModel)
     verify_model.minimisation_goal = "total cost"
     monkeypatch.setattr(
-        stagewise_verification, "_check_temperatures", lambda case: False
+        stagewise_verification._site, "balance_misses", lambda case: ["site level"]
     )
     monkeypatch.setattr(
-        stagewise_verification, "_check_utility_costs", lambda case: False
+        stagewise_verification, "_check_network_feasibility", lambda case: ()
     )
-    monkeypatch.setattr(stagewise_verification, "_check_area_costs", lambda case: False)
 
-    assert verify_model.verify() == (False, ["temperature", "cost", "area"])
+    # The solver's own cost, area and approach variables are not compared:
+    # they are no part of the network, and good networks were refused for
+    # them. Only the site balance and the extracted network are checked.
+    assert verify_model.verify() == (False, ["site level"])
 
 
 def test_stagewise_verify_rejects_network_feasibility_failures(monkeypatch):
     model = StageWiseModel.__new__(StageWiseModel)
     model.minimisation_goal = "total cost"
-    for check in ("_check_temperatures", "_check_utility_costs", "_check_area_costs"):
-        monkeypatch.setattr(stagewise_verification, check, lambda case: True)
     monkeypatch.setattr(
         stagewise_verification,
         "_check_network_feasibility",
@@ -1551,6 +1422,42 @@ def test_post_process_reads_each_stream_temperature_once(monkeypatch):
     # Once for dQ/dA, once for the alpha solve and at most twice for heater
     # and cooler areas; it was twice per partner in every stage.
     assert max(value.reads for value in counted) <= 4
+
+
+def test_post_process_sizes_a_match_on_its_solved_temperatures(monkeypatch):
+    # The solver may leave a match's approach below the difference its solved
+    # temperatures give (free area, or a period that does not set the shared
+    # area); an area read from it was up to twice too large.
+    model = _built_two_stage_model(monkeypatch, non_isothermal_model=True)
+    model.Q_r_by_period[0][0][0][0].set_value(100.0)
+    model.T_h_by_period[0][0][0].set_value(400.0)
+    model.T_h_out_x_by_period[0][0][0][0].set_value(380.0)
+    model.T_c_out_y_by_period[0][0][0][0].set_value(350.0)
+    model.T_c_by_period[0][0][1].set_value(330.0)
+    model.theta_1_by_period[0][0][0][0].set_value(12.0)
+    model.theta_2_by_period[0][0][0][0].set_value(12.0)
+
+    model._get_multiperiod_post_process()
+
+    assert model.LMTD_r_by_period[0][0][0][0] == pytest.approx(50.0, abs=1e-9)
+
+
+def test_post_process_keeps_an_approach_within_the_solver_tolerance(monkeypatch):
+    # Solved approaches may lie a constraint tolerance above the temperatures'
+    # difference. Lowering them too moved every cost by its last digits, which
+    # chose another of several equal networks.
+    model = _built_two_stage_model(monkeypatch, non_isothermal_model=True)
+    model.Q_r_by_period[0][0][0][0].set_value(100.0)
+    model.T_h_by_period[0][0][0].set_value(400.0)
+    model.T_h_out_x_by_period[0][0][0][0].set_value(380.0)
+    model.T_c_out_y_by_period[0][0][0][0].set_value(350.0)
+    model.T_c_by_period[0][0][1].set_value(330.0)
+    model.theta_1_by_period[0][0][0][0].set_value(50.000001)
+    model.theta_2_by_period[0][0][0][0].set_value(50.000001)
+
+    model._get_multiperiod_post_process()
+
+    assert model.LMTD_r_by_period[0][0][0][0] == pytest.approx(50.000001, abs=1e-9)
 
 
 def test_post_process_leaves_the_alpha_solve_to_benefit_ranking(monkeypatch):

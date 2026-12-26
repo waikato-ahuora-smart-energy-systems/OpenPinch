@@ -371,18 +371,26 @@ class _DutyDesign:
                     )
                 )
             raise
-        return _with_released_levels(view, levels, held=False)
+        # A network that was not held to its targets keeps its record of them.
+        recorded = (network.source_metadata or {}).get("utility_level_targets")
+        return _with_released_levels(view, levels or recorded, held=False)
 
     def _period_level_targets(
         self, network, options=None
     ) -> dict[str, list[float]] | None:
         """Each utility level's targeted duty in every period of the case.
 
-        Only for a network that holds its levels (``utility_level_targets``):
-        the network's own when they cover every period, else the case
-        targeted at the network's dt_cont multiplier with the design call's
-        ``options``, as the pinch design targets the levels it holds.
+        Only for a network that holds its levels: one that meets the
+        ``utility_level_targets`` it records (``holds_utility_levels``). An
+        evolved network records its seed's, which evolution need not meet
+        unless ``HENS_EVOLUTION_LEVEL_HOLDS`` is ``"fixed"``.
+        They are the network's own when they cover every period, else the
+        case targeted at the network's dt_cont multiplier with the design
+        call's ``options``, as the pinch design targets the levels it holds.
         """
+        from ....analysis.heat_exchanger_networks.reporting.ranking import (
+            holds_utility_levels,
+        )
         from ....analysis.heat_exchanger_networks.site.levels import (
             COLD_PREFIX,
             HOT_PREFIX,
@@ -396,6 +404,11 @@ class _DutyDesign:
 
         held = (network.source_metadata or {}).get("utility_level_targets")
         if not held:
+            return None
+        if (
+            not holds_utility_levels(network)
+            and self._effective_hens(options).evolution_level_holds != "fixed"
+        ):
             return None
         periods = len(self._problem.period_ids)
         if all(len(duties) == periods for duties in held.values()):

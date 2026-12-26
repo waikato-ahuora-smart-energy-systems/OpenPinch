@@ -21,7 +21,7 @@ Objectives:
 ``"cost"``
     Minimise total annual cost: exchanger capital on the common areas
     (``COSTING_HX_*`` settings) plus utility cost. Only feasibility is
-    imposed: a small positive approach (1 K by default) at both ends of every
+    imposed: a small positive approach (0.1 K by default) at both ends of every
     exchanger.
 
 A listed exchanger that ends at zero duty in every period is removed, together
@@ -69,7 +69,11 @@ from .models.fixed_structure import (
 )
 from .prepared_problem import SynthesisProblem
 from .reporting.verification import _TEMPERATURE_ABS_TOL, verify_network_feasibility
-from .solver.backend import LIMIT_TERMINATION_CONDITIONS
+from .solver.backend import (
+    IPOPT_RETRIES,
+    LIMIT_TERMINATION_CONDITIONS,
+    WARM_START_IPOPT_OPTIONS,
+)
 from .solver.utility_slices import (
     slice_label,
     slice_labels,
@@ -97,15 +101,6 @@ DEFAULT_FEASIBILITY_APPROACH = 0.1
 objectives when none is given, of a network that records no design rule, and
 of a fit that cannot hold the design approach. Areas, not an approach rule,
 then limit the network (decided 2026-12-01, review finding 43)."""
-WARM_START_IPOPT_OPTIONS: dict[str, Any] = {"mu_init": 1e-4}
-"""Ipopt options for a solve that starts at a network's own duties, and for the
-second try of one that failed, under the user's ``HENS_SOLVER_OPTIONS_EVM``."""
-_IPOPT_RETRIES: tuple[dict[str, Any], ...] = (
-    WARM_START_IPOPT_OPTIONS,
-    {"mu_strategy": "adaptive", "bound_push": 1e-4, "bound_frac": 1e-4},
-)
-"""Ipopt options for each further try of a solve that failed, in order: Ipopt
-can fail on rounding alone, which differs between processors."""
 
 _METHOD = HeatExchangerNetworkDesignMethod.NetworkEvolution
 
@@ -166,7 +161,7 @@ def build_duty_optimisation_request(
     With ``problem_approach`` and no ``min_approach_temperature``, the
     ``"cost"`` and ``"rating"`` objectives keep each exchanger at its
     streams' temperature contributions (the case's minimum approach) instead
-    of 1 K.
+    of 0.1 K.
     """
 
     if not isinstance(network, HeatExchangerNetwork):
@@ -666,7 +661,7 @@ class FixedStructureDutyExecutor:
             solver_options = {**WARM_START_IPOPT_OPTIONS, **solver_options}
         own_options = solver_options
         retries = iter(
-            _IPOPT_RETRIES
+            IPOPT_RETRIES
             if solver == "ipopt-pyomo" and "mu_init" not in own_options
             else ()
         )

@@ -64,11 +64,18 @@ def area_cost(coefficient: float, exponent: float, *area_groups: Iterable[Any]):
     """``coefficient`` times the sum of each area to ``exponent``.
 
     The areas may come in several groups (a model's stream-end and staged
-    heaters); each group is summed, then the groups.
+    heaters); each group is summed, then the groups. An empty place, whose
+    area is the number 0, is no unit and costs nothing whatever the exponent
+    (0 to the power 0 is 1); a model's expression is priced as it stands.
     """
     return coefficient * sum(
-        sum(area**exponent for area in group) for group in area_groups
+        sum(area**exponent for area in group if not _is_empty(area))
+        for group in area_groups
     )
+
+
+def _is_empty(area: Any) -> bool:
+    return isinstance(area, int | float) and area == 0
 
 
 def utility_cost(

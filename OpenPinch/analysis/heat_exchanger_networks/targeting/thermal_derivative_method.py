@@ -123,8 +123,9 @@ def _seed_outcomes(
             network, work=0.0, electricity_cost=0.0
         )
         if SITE_TOTAL_ANNUAL_COST in network.summary_metrics:
+            step = tasks[0].method.removesuffix("_method").replace("_", " ")
             warnings.warn(
-                "a site network seeds this thermal derivative at the site cost "
+                f"a site network seeds this {step} at the site cost "
                 "it was designed at: its site utility accounting is not priced "
                 "again at this call's costing.",
                 UserWarning,

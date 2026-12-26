@@ -264,5 +264,5 @@ class _BasisDesign:
             f"{tool} designs over every period; to design on period "
             f"{period_id!r}, use heat_exchanger_network(design_basis='period', "
             f"period_id={period_id!r}), or {tool} on "
-            f"single_period_case(problem, {period_id!r})."
+            f"problem.single_period_case({period_id!r})."
         )

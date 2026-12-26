@@ -131,6 +131,59 @@ Unreleased
   the site each. The time per process about doubled with each one (0.2, 0.4,
   0.9 and 1.8 s over four); it is now 0.1 to 0.2 s for all 13 of
   ``chocolate_factory``.
+- Network evolution keeps a good network it used to throw away over the
+  solver's own area, cost and approach variables; only the site balance and
+  the network itself are checked now. Total annual cost falls by 0.05 to
+  0.3 % on most multiperiod designs and by 27 to 48 % with a segmented stream
+  and two steam levels. The areas of a network are read from its solved
+  temperatures; where area is free they were up to twice too large.
+- With ``COSTING_HX_AREA_EXP`` = 0 (a fixed price for each exchanger) a
+  network design pays only for the exchangers it has. Before, every empty
+  place of the model paid the price too.
+- A network can be designed whatever the number of decimals in the
+  temperatures. Before, about half of the cases in whole degrees Fahrenheit,
+  with a simulator's full precision or at an approach multiplier such as 4/3
+  raised an error, because the pinch design held targets rounded to 1e-6 K
+  against streams that were not rounded.
+- Streams that share a name are no longer confused in a network design. Of
+  two streams with one name, given by ``heat_capacity_flowrate``, one could
+  take the flowrate of the other, so a network was sized for the wrong duty
+  or none was found. A hot and a cold stream with one name also shared one
+  key when the case had no zone tree; the second now has a key of its own
+  (``P.X_1``), as it already had with a tree. Name it by that key in
+  ``HENS_FORBIDDEN_MATCHES`` and in networks written by hand.
+- The fit of a multiperiod design to every period no longer puts an evolved
+  network back on the utility levels of the pinch design it started from.
+  Designs of several processes with two or more hot or cold levels are
+  cheaper: 112,019 instead of 161,360 $/y for two hot streams and a cold one.
+  ``HENS_EVOLUTION_LEVEL_HOLDS: "fixed"`` still holds the levels.
+- ``design.network_evolution(...)`` ranks the networks it is given beside
+  those it finds, as ``thermal_derivative`` does, so it no longer returns a
+  dearer one: a design of 115,063 $/y came back at 210,044 $/y.
+- Of several networks with the same heat pump score (``HPR_OBJECTIVE``
+  ``"least_work"``, ``"operating_cost"`` or ``"payback"``) the cheapest is
+  selected, where the task's number decided before: 401,477 instead of
+  417,222 $/y in one case. A retrofit keeps the one with the better net
+  annual benefit.
+- A network design with several worker processes finishes on Linux with
+  Python 3.12 and 3.13. Its workers were forked and could wait for ever once
+  the session had solved anything. They now start from a fork server, so a
+  script that designs in parallel needs an ``if __name__ == "__main__":``
+  guard there too; without one it is solved serially, with a message.
+- A network evolution whose first solve fails in Ipopt is tried twice more
+  from other starts, as a duty optimisation is. Rounding alone could fail it,
+  and the network it started from was then lost. ``mu_init`` in
+  ``HENS_SOLVER_OPTIONS_EVM`` turns the further tries off. The failure, seen
+  once on one processor, cannot be reproduced on demand, so a forced failure
+  stands in for it in the tests.
+- New: ``problem.single_period_case("peak")`` gives one period of a
+  multiperiod problem as a case of its own. The errors that refuse a
+  ``period_id`` named it before it could be called.
+- A designed network's ``method`` is the ranking's name for it,
+  ``"network_evolution_method"`` rather than ``"ESM"``. Saved networks with
+  the short names still load and are read as before.
+- The guides say when ``HENS_PDM_STAGE_PAIR_LIMIT`` is read and that the
+  default ``HPR_RHO_PENALTY`` already holds the duty.
 
 0.13.0 (2026-12-26)
 -------------------

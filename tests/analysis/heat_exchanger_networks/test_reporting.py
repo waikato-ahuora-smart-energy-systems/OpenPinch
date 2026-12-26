@@ -724,6 +724,48 @@ def test_network_feasibility_reports_summary_and_temperature_failures() -> None:
     assert verify_network_feasibility(inactive_bad) == ()
 
 
+def test_temperature_order_leaves_out_a_match_idle_in_a_period() -> None:
+    # A solver leaves 5e-6 kW on a match that stands still in a period, and
+    # that period's temperatures say nothing about the network.
+    running = _period_state(
+        duty=500.0,
+        source_inlet_temperature=150.0,
+        source_outlet_temperature=100.0,
+        sink_inlet_temperature=60.0,
+        sink_outlet_temperature=90.0,
+    )
+    idle = running.model_copy(
+        update={
+            "period_id": "1",
+            "period_idx": 1,
+            "duty": 5e-6,
+            "sink_outlet_temperature": 40.0,
+        }
+    )
+    network = HeatExchangerNetwork(
+        exchangers=(
+            HeatExchanger(
+                exchanger_id="R1",
+                kind=HeatExchangerKind.RECOVERY,
+                source_stream="H1",
+                sink_stream="C1",
+                source_stream_role=StreamID.Process,
+                sink_stream_role=StreamID.Process,
+                stage=1,
+                period_states=(running, idle),
+                area=10.0,
+            ),
+        ),
+        run_id="idle-in-a-period",
+        source_metadata={"hot_stream_total_duties": [500.0]},
+        solver_axis_metadata={"axis_maps": {"hot_process_streams": {"H1": 0}}},
+    )
+
+    failures = verify_network_feasibility(network)
+
+    assert not [reason for reason in failures if "temperature decreases" in reason]
+
+
 def test_network_feasibility_checks_minimum_approach_temperature() -> None:
     network = _feasible_balance_network(
         "low-approach",
@@ -2759,3 +2801,28 @@ def test_network_feasibility_recomputes_capital_from_exchanger_costs() -> None:
         "capital cost 50 does not match the exchangers' capital costs 100" in reason
         for reason in verify_network_feasibility(halved)
     )
+
+
+def test_of_two_networks_with_one_heat_pump_score_the_cheaper_ranks_first():
+    # The value comes out of each network's own solve, so equal machines
+    # score alike only to about 5e-13; the task id decided between them.
+    from OpenPinch.analysis.heat_exchanger_networks.reporting.ranking import (
+        HEAT_PUMP_OBJECTIVE,
+        outcome_ranking_key,
+    )
+
+    def outcome(task_id, score, total_annual_cost):
+        network = HeatExchangerNetwork(
+            total_annual_cost=total_annual_cost,
+            summary_metrics={HEAT_PUMP_OBJECTIVE: score},
+        )
+        return SimpleNamespace(
+            network=network,
+            objective_value=total_annual_cost,
+            task=SimpleNamespace(task_id=task_id),
+        )
+
+    dear = outcome("a", 0.35, 417_222.0)
+    cheap = outcome("b", 0.35 * (1 + 5e-13), 401_477.0)
+
+    assert min((dear, cheap), key=outcome_ranking_key) is cheap
