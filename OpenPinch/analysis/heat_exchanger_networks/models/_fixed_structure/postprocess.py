@@ -304,8 +304,8 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
     periods, of the required area verification sizes (exact LMTD, or summed
     slice areas) over the area the cap needs at that duty (duty over the
     cap's factor and mean), at least 1, times a rating's area tolerance
-    widening. Off its design point the cap's
-    calibration and Chen's LMTD let an installed area carry more duty than
+    widening. The cap's cube-root mean is
+    a little over the exact one, so an installed area can carry more duty than
     exact sizing allows. A cap on slices (``thetas`` ``None``) needs the
     reported slices' areas at Chen's LMTD, times its factor."""
 
@@ -354,14 +354,39 @@ def _chen_slice_area(slices) -> float:
     return total
 
 
+# A solve that adds less (m2) leaves a unit as it is.
+_ENLARGED = 1e-3
+
+
+def _added_area(owner, installed: float, index: int, periods, side: str) -> float:
+    """The area a retrofit adds to an existing unit of ``installed`` m2.
+
+    A unit the solve enlarged gets what its periods need on the exact mean,
+    as a new unit does, beyond its installed area at the tolerance it is
+    rated with, up to the cap on added area. The solver's own figure is on an
+    approximate mean, a third over where one end is tight (review finding
+    G-HENR-9); it only tells whether the unit was enlarged.
+    """
+
+    solved = _numeric(
+        (owner.added_area_r if side == "recovery" else owner.added_area_u)[index]
+    )
+    if solved < _ENLARGED:
+        return max(0.0, solved)
+    needed = _design_area(periods, _enhancement(owner, side, index))
+    added = max(0.0, needed - installed * (1.0 + float(owner.spec.area_tolerance)))
+    fraction = owner.spec.max_added_area_fraction
+    return added if fraction is None else min(added, float(fraction) * installed)
+
+
 def _reported_area(
     owner, installed: Mapping[int, float], index: int, periods, side: str
 ) -> tuple[float, float]:
     """A unit's reported area and the part of it a retrofit adds.
 
     Rating reports the installed area. A retrofit reports an existing unit's
-    installed area plus any area it adds, and a new unit's design area, all
-    of it added.
+    installed area plus any area it adds (``_added_area``), and a new unit's
+    design area, all of it added.
     """
 
     goal = owner.minimisation_goal
@@ -372,8 +397,7 @@ def _reported_area(
         sliced = [p.required_area for p in periods if p.active and p.slices]
         return max([float(installed[index]), *sliced]), 0.0
     if goal == "retrofit" and index in installed:
-        added_areas = owner.added_area_r if side == "recovery" else owner.added_area_u
-        added = max(0.0, _numeric(added_areas[index]))
+        added = _added_area(owner, float(installed[index]), index, periods, side)
         return float(installed[index]) + added, added
     area = _design_area(periods, _enhancement(owner, side, index))
     return area, area if goal == "retrofit" else 0.0

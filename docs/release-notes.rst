@@ -41,6 +41,13 @@ Unreleased
   design at the default area cost. An unknown keyword of
   ``design.pinch_design``, ``design.thermal_derivative`` or
   ``design.network_evolution`` is refused in that method's name.
+- An exchanger a retrofit enlarges gets the area its end temperatures need, as
+  a new one does. The added area rested on an approximate mean temperature
+  difference: on the Ciric and Floudas plant at four times the steam price a
+  unit was given 637.6 m2 where 474.4 m2 was right. The limit that installed
+  area sets in a rating or a retrofit follows the exact mean more closely too,
+  so other steps can win: that design's net benefit goes from $641,110/y to
+  $692,373/y.
 
 0.13.0 (2026-12-26)
 -------------------

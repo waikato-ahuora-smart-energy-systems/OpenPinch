@@ -72,7 +72,7 @@ class FixedStructureSpec:
     # index: the network being solved carries no duty on it there.
     recovery_idle: Mapping[int, frozenset[int]] = field(default_factory=dict)
     # The "retrofit" goal widens each installed area by this fraction, to
-    # cover Chen's LMTD error and rounded plant areas.
+    # cover the approximate mean's error and rounded plant areas.
     area_tolerance: float = 0.0
     # Existing units the "retrofit" goal may enlarge, by solver index.
     enlargeable_recovery: frozenset[int] = frozenset()

@@ -1750,7 +1750,7 @@ class _Evaluator:
         """``network`` with each existing unit's installed area widened by
         ``area_tolerance`` and by the model's rating allowance for it
         (``allowances``: how much more area exact or slice sizing needs than
-        the model's calibrated Chen cap), and an ``enhanced`` unit's area
+        the model's cap), and an ``enhanced`` unit's area
         times its enhancement factor (verification sizes at the base
         coefficient, but a unit's slices at its enhanced one), as the model
         rates them."""
@@ -2007,7 +2007,7 @@ def _with_rating_allowances(
 ) -> HeatExchangerNetwork:
     """``network`` recording, per existing unit, how much its reported area
     was widened to rate it (``widened``'s area over its own: the area
-    tolerance, the Chen cap's rating allowance and any enhancement), as
+    tolerance, the cap's rating allowance and any enhancement), as
     ``rating_area_allowances``, so verification judges it as it was rated;
     the largest is ``summary_metrics["rating_area_allowance"]``."""
 
