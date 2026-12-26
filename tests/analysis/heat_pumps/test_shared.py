@@ -402,6 +402,40 @@ def test_simulated_hpr_annualized_costs_price_utilities_and_installed_capital():
     assert costs.feasibility_penalty.value == pytest.approx(2.0 * 10000.0)
 
 
+@pytest.mark.parametrize(
+    ("ratio", "duty"),
+    [
+        ("heat_to_power_ratio", "Q_ext_heat"),
+        ("cooling_water_to_power_ratio", "Q_cooling_water"),
+        ("refrigeration_to_power_ratio", "Q_refrigeration"),
+    ],
+)
+def test_a_utility_that_earns_a_credit_lowers_the_operating_cost(ratio, duty):
+    # Steam sold for 26 $/MWh: 100 kW of it earns 2,600 $ in 1,000 h, which a
+    # machine that takes the heat gives up. It counted as nothing (R-PAY-2).
+    ratios = dict.fromkeys(
+        (
+            "heat_to_power_ratio",
+            "cooling_water_to_power_ratio",
+            "refrigeration_to_power_ratio",
+        ),
+        0.0,
+    )
+    duties = {"Q_ext_heat": 0.0, "Q_cooling_water": 0.0, "Q_refrigeration": 0.0}
+
+    costs = hp_shared.calc_simulated_hpr_annualized_costs(
+        work=0.0,
+        **(duties | {duty: 100.0}),
+        machine_capital=[],
+        penalty_weight=0.0,
+        args=_base_args(
+            ele_price=100.0, annual_op_time=1000.0, **(ratios | {ratio: -0.26})
+        ),
+    )
+
+    assert costs.hpr_operating_cost.value == pytest.approx(-2600.0)
+
+
 def test_annualized_costs_credit_utility_capital_and_can_drop_capital_recovery():
     kwargs = dict(
         ele_price=100.0,

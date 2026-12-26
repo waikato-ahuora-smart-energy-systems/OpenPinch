@@ -185,9 +185,10 @@ def calc_simulated_hpr_annualized_costs(
     """
     annual_hours = max(float(args.annual_op_time), 0.0)
     ele_price = max(float(args.ele_price), 0.0)
-    heat_price = ele_price * max(float(args.heat_to_power_ratio), 0.0)
-    cw_price = ele_price * max(float(args.cooling_water_to_power_ratio), 0.0)
-    ref_price = ele_price * max(float(args.refrigeration_to_power_ratio), 0.0)
+    # A utility sold for a credit has a price, and so a ratio, below 0.
+    heat_price = ele_price * float(args.heat_to_power_ratio)
+    cw_price = ele_price * float(args.cooling_water_to_power_ratio)
+    ref_price = ele_price * float(args.refrigeration_to_power_ratio)
 
     # The heating outside a heat pump's target is served by hot utility in
     # every design, so the costs cover the whole process's heating.

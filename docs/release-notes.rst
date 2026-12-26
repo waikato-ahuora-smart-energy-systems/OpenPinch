@@ -47,6 +47,12 @@ Unreleased
   ``HPR_ENFORCE_HEATING_DUTY``).
 - A refrigerant name CoolProp does not have is refused when the options are
   read, with the nearest names (``PROPAN``: n-Propane or Propyne).
+- A vapour compression machine that ``design.retrofit_heat_pumps`` or
+  ``design.retrofit`` sizes for a plant that sells steam is charged the
+  credit of the heat it takes from that steam. The credit counted as nothing,
+  so the machine was the same at every credit: on one plant it gained
+  173,776 $/y at 2 $/MWh and lost 36,971 $/y at 26. That plant now gets no
+  machine from 22 $/MWh, its break-even. Carnot machines do not change.
 
 0.13.0 (2026-12-26)
 -------------------
