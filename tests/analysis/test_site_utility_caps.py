@@ -379,6 +379,70 @@ def test_a_cap_that_never_binds_leaves_an_assisted_site_as_it_is():
     assert site_hot_utility(capped) == pytest.approx(site_hot_utility(data))
 
 
+def test_a_site_with_a_limit_ranks_its_utilities_with_their_carbon():
+    # Package review of 0.13.0 (V-09): with a limit on any utility the site
+    # layer targets each process again without it. That ranked utilities on
+    # their price alone, though they are charged with their carbon: MPS costs
+    # 70 $/MWh (30, and 0.4 kg/kWh at 100 $/t) and HPS 40.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("B1", "C1", 50, 90, 300),
+                _stream("B2", "C2", 40, 95, 300),
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 250, 249.9, 40.0),
+                _utility("MPS", "Hot", 150, 149.9, 30.0, emission_factor=0.4),
+                _utility(
+                    "CW", "Cold", 20, 25, 5.0, maximum_heat_flow=_value(100.0, "kW")
+                ),
+            ],
+            "options": {"COSTING_CARBON_PRICE": 100.0},
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+
+    hot = _duties(problem.master_zone.targets["Indirect"].hot_utilities)
+    assert hot["HPS"] == pytest.approx(600.0)
+
+
+def test_an_assisted_site_with_a_limit_nets_in_the_order_with_carbon():
+    # As above for the netting of assisted heat transfer: HPS costs 130
+    # $/MWh with its carbon and LPS 60, so LPS serves the 1,300 kW it can
+    # reach in Plant, and Other's 10. Netted against duties ranked without
+    # carbon, Plant kept 400 of it.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("Plant", "H0", 260, 180, 1600),
+                _stream("Plant", "C0", 100, 160, 1200),
+                _stream("Plant", "C1", 250, 300, 1000),
+                _stream("Plant", "C2", 30, 110, 1700),
+                _stream("Other", "C3", 30, 60, 10),
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 350, 349, 30.0, emission_factor=1.0),
+                _utility("LPS", "Hot", 125, 124, 60.0),
+                _utility("LPgen", "Cold", 145, 146, 0.0),
+                _utility(
+                    "CW", "Cold", 10, 15, 5.0, maximum_heat_flow=_value(1e6, "kW")
+                ),
+            ],
+            "options": {
+                "COSTING_CARBON_PRICE": 100.0,
+                "DIRECT_ASSISTED_HT_ENABLED": True,
+            },
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+
+    plant = problem.master_zone.subzones["Plant"].targets["Direct Integration"]
+    hot = _duties(problem.master_zone.targets["Indirect"].hot_utilities)
+    assert hot["LPS"] == pytest.approx(_duties(plant.hot_utilities)["LPS"] + 10.0)
+
+
 def test_zones_that_together_exceed_a_cap_warn():
     # Answer 4: each zone's own target holds the cap as if alone, and says
     # so when the zones together use more than the site-wide limit.

@@ -36,6 +36,7 @@ def get_utility_targets(
     is_direct_integration: bool = True,
     idx: int | None = None,
     by_price: bool = True,
+    carbon_price: float = 0.0,
     net_profile: np.ndarray | None = None,
 ) -> Tuple[ProblemTable, ProblemTable, StreamCollection, StreamCollection]:
     """Target utility usage and compute GCC variants for a zone.
@@ -51,6 +52,9 @@ def get_utility_targets(
         When ``True`` (default) the function assumes the zone represents a
         process area and applies additional targeting logic appropriate for that
         context.
+    by_price, carbon_price:
+        Take the cheapest utility first, its carbon priced in at
+        ``carbon_price`` ($/t), or go by temperature alone.
 
     Returns
     -------
@@ -71,6 +75,7 @@ def get_utility_targets(
             is_real_temperatures=False,
             idx=idx,
             by_price=by_price,
+            carbon_price=carbon_price,
         )
         hot_required = abs(float(pt[ProblemTableLabel.H_NET_COLD][0]))
         cold_required = abs(float(pt[ProblemTableLabel.H_NET_HOT][-1]))
@@ -83,6 +88,7 @@ def get_utility_targets(
                 cold_utilities,
                 idx=idx,
                 by_price=by_price,
+                carbon_price=carbon_price,
             )
         _warn_on_unmet_utility_demand(
             hot_required=hot_required,
@@ -147,9 +153,11 @@ def target_utilities_for_load_profiles(
     is_real_temperatures: bool = False,
     idx: int | None = None,
     by_price: bool = True,
+    carbon_price: float = 0.0,
 ) -> Tuple[StreamCollection, StreamCollection]:
     """Targets multiple utilities for precomputed hot- and cold-side load
-    profiles, the cheapest first (``by_price``, then by temperature), or by
+    profiles, the cheapest first (``by_price``, its carbon at
+    ``carbon_price`` in $/t priced in, then by temperature), or by
     temperature alone."""
     hot_duties, cold_duties = _calculate_utility_duties_for_load_profiles(
         hot_utilities=hot_utilities,
@@ -161,6 +169,7 @@ def target_utilities_for_load_profiles(
         is_real_temperatures=is_real_temperatures,
         idx=idx,
         by_price=by_price,
+        carbon_price=carbon_price,
     )
     hot_utilities = _apply_utility_duties(hot_utilities, hot_duties, idx=idx)
     cold_utilities = _apply_utility_duties(cold_utilities, cold_duties, idx=idx)
@@ -245,6 +254,7 @@ def _calculate_utility_duties_for_load_profiles(
     is_real_temperatures: bool = False,
     idx: int | None = None,
     by_price: bool = True,
+    carbon_price: float = 0.0,
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Calculate duties without mutating reusable candidate utility streams."""
     hot_duties = (0.0,) * len(hot_utilities)
@@ -264,6 +274,7 @@ def _calculate_utility_duties_for_load_profiles(
             is_real_temperatures=is_real_temperatures,
             idx=idx,
             by_price=by_price,
+            carbon_price=carbon_price,
         )
     if abs(H_net_hot[-1]) > tol:
         if len(cold_utilities) == 0:
@@ -280,6 +291,7 @@ def _calculate_utility_duties_for_load_profiles(
             is_real_temperatures=is_real_temperatures,
             idx=idx,
             by_price=by_price,
+            carbon_price=carbon_price,
         )
     return hot_duties, cold_duties
 
@@ -313,6 +325,7 @@ def _calculate_assigned_utility_duties(
     is_real_temperatures: bool,
     idx: int | None,
     by_price: bool = True,
+    carbon_price: float = 0.0,
 ) -> tuple[float, ...]:
     """Return ordered utility duties using the canonical targeting algorithm."""
     # Assisted heat transfer can keep a pocket below the pinch whose heating
@@ -378,7 +391,7 @@ def _calculate_assigned_utility_duties(
     )
     # By temperature alone (DIRECT_UTILITY_ORDER "temperature"), every
     # utility ranks at one price.
-    prices = [_price_at(u, idx) if by_price else 0.0 for u in utilities]
+    prices = [_price_at(u, idx, carbon_price) if by_price else 0.0 for u in utilities]
     indices = sorted(
         collection_order,
         key=lambda i: (
@@ -568,6 +581,7 @@ def _net_assisted_utilities(
     *,
     idx: int | None,
     by_price: bool,
+    carbon_price: float = 0.0,
 ) -> tuple[float, float]:
     """Charge only the net utility of assisted heat transfer.
 
@@ -595,6 +609,7 @@ def _net_assisted_utilities(
         ),
         idx=idx,
         by_price=by_price,
+        carbon_price=carbon_price,
     )
     _apply_utility_duties(hot_utilities, hot_duties, idx=idx)
     _apply_utility_duties(cold_utilities, cold_duties, idx=idx)
@@ -611,6 +626,7 @@ def net_assisted_duties(
     *,
     idx: int | None,
     by_price: bool = True,
+    carbon_price: float = 0.0,
 ) -> tuple[tuple[float, ...], tuple[float, ...], float, float]:
     """``hot_duties`` and ``cold_duties`` netted as ``_net_assisted_utilities``
     nets them, without touching the streams, and the targets they meet."""
@@ -629,6 +645,7 @@ def net_assisted_duties(
         pinch_idx=table.pinch_idx(ProblemTableLabel.H_NET),
         idx=idx,
         by_price=by_price,
+        carbon_price=carbon_price,
     )
     hot_target = abs(float(plain_cold[0]))
     cold_target = abs(float(plain_hot[-1]))
@@ -649,13 +666,15 @@ def net_assisted_duties(
     )
 
 
-def _price_at(utility, idx: int | None) -> float:
-    """``utility``'s price ($/MWh) in one period; a utility with none ranks
-    as free, so temperature alone orders it."""
+def _price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
+    """``utility``'s price ($/MWh) in one period with its carbon priced in,
+    as ``compute_utility_cost`` charges it; a utility with none ranks as
+    free, so temperature alone orders it."""
     price = getattr(utility, "_price", None)
     if price is None:
         return 0.0
-    return float(StreamCollection._value_at_idx(price, idx))
+    price = float(StreamCollection._value_at_idx(price, idx))
+    return price + float(carbon_price) * accounted_emission_factor(utility, idx or 0)
 
 
 def _maximise_utility_duty(
@@ -802,6 +821,7 @@ def retarget_residual_utilities(
     is_real_temperatures: bool,
     period_idx: int,
     by_price: bool = True,
+    carbon_price: float = 0.0,
 ):
     """Reassign the utilities' duties to a residual heating and cooling profile.
 
@@ -824,4 +844,5 @@ def retarget_residual_utilities(
         is_real_temperatures=is_real_temperatures,
         idx=period_idx,
         by_price=by_price,
+        carbon_price=carbon_price,
     )

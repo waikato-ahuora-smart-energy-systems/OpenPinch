@@ -15,11 +15,18 @@ from .utilities import (
 
 
 def allocate_residual_utilities(
-    data, hot_utilities, cold_utilities, *, period_idx=0, by_price=True
+    data,
+    hot_utilities,
+    cold_utilities,
+    *,
+    period_idx=0,
+    by_price=True,
+    carbon_price=0.0,
 ):
     p = data.profile
     return retarget_residual_utilities(
         by_price=by_price,
+        carbon_price=carbon_price,
         T_vals=np.asarray(p.temperatures),
         residual_net=np.asarray(p.net),
         hot_profile=np.asarray(p.heating),
@@ -39,6 +46,7 @@ def compute_residual_utility_target(zone, data):
         # In the case's own order (DIRECT_UTILITY_ORDER): a placed residual
         # case targets by temperature (Codex review of #818).
         by_price=zone.config.direct.utility_order == "price",
+        carbon_price=zone.config.costing.carbon_price,
     )
     p = data.profile
     pt = ProblemTable(

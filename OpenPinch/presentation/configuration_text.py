@@ -198,8 +198,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "DIRECT_UTILITY_ORDER": FieldText(
         "Utility targeting order", None,
         (
-            "The order utilities are targeted in: \"price\" uses the cheapest first "
-            "and, at one price, the coldest hot and hottest cold utility first; "
+            "The order utilities are targeted in: \"price\" uses the cheapest first, "
+            "its carbon at COSTING_CARBON_PRICE included, and, at one price, the "
+            "coldest hot and hottest cold utility first; "
             "\"temperature\" uses the coldest hot and hottest cold first whatever "
             "their price, as a case written by utility placement does."
         ),

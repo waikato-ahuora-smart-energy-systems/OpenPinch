@@ -141,6 +141,7 @@ def compute_direct_integration_targets(
         is_direct_integration=True,
         idx=idx,
         by_price=direct.utility_order == "price",
+        carbon_price=zone.config.costing.carbon_price,
         # With assisted heat transfer only the net utility is charged, the
         # profile's without it (the user's answer of 2026-12-21, R4.7).
         net_profile=(

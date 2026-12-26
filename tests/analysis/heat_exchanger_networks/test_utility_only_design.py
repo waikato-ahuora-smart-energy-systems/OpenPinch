@@ -177,6 +177,34 @@ def test_a_one_sided_network_takes_its_levels_in_the_cases_order():
     _assert_same_duties(_design_duties(network), expected)
 
 
+def test_a_one_sided_network_ranks_its_levels_with_their_carbon():
+    # Package review of 0.13.0 (V-09): the one-sided design ranked its levels
+    # on their price alone, though it charges their carbon. MPS costs 130
+    # $/MWh (30, and 1 kg/kWh at 100 $/t) and LPS 60, so its targets use LPS
+    # as far as it reaches and the design used MPS alone.
+    utilities = [
+        _utility("MPS", "Both", 180.0, 179.9, 30.0) | {"emission_factor": 1.0},
+        _utility("LPS", "Both", 140.0, 139.9, 60.0),
+        _utility("CW", "Cold", 20.0, 25.0, 5.0),
+    ]
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("C1", 40.0, 150.0, 110.0),
+                _stream("C2", 60.0, 120.0, 120.0),
+            ],
+            "utilities": utilities,
+            "options": {"COSTING_CARBON_PRICE": 100.0},
+        }
+    )
+    expected = _targets(problem)
+
+    network = problem.design.heat_exchanger_network(width=0, depth=0).selected_network
+
+    assert "LPS" in expected
+    _assert_same_duties(_design_duties(network), expected)
+
+
 def test_a_stream_spanning_levels_has_heaters_in_series_coldest_first():
     network = (
         _cold_only().design.heat_exchanger_network(width=0, depth=0).selected_network
