@@ -15,6 +15,13 @@ Unreleased
   too high. A rating, an overdesign's rating or a retrofit's starting solve
   that still ends more than 1 % dearer than the network's own duties cost is
   now solved again from Ipopt's other start, and the cheaper is kept.
+- ``design.retrofit_heat_pumps`` starts from the same plant as
+  ``design.retrofit`` and a rating. It held a network written by hand to its
+  streams' contributions, not to its areas: a 900 m2 exchanger that runs at
+  3 K started from 160.0 kW of steam and $59,760/y, where the other two give
+  20.1 kW and $7,517/y. ``network_gap`` can now be negative. The as-piped
+  heat pump of a network designed at a ``dt_cont`` multiplier takes the
+  contributions at that multiplier.
 
 0.13.0 (2026-12-26)
 -------------------

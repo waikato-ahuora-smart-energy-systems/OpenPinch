@@ -174,11 +174,12 @@ Search size
    ``beam_width * (ceiling_candidates + 2 * new_match_candidates)`` small
    NLPs (stepwise: ``beam_width * (existing exchangers +
    new_match_candidates)``). ``min_approach_temperature`` applies to every
-   exchanger. With none given, each exchanger keeps the sum of its two
-   streams' temperature contributions, at the dt_cont multiplier the
-   existing network records it was designed at (times its approach share
-   for a thermal derivative or evolution network; 1 for a network that
-   records none, such as one written by hand). The network a design
+   exchanger. With none given, each exchanger of a designed network keeps
+   the sum of its two streams' temperature contributions, at the dt_cont
+   multiplier the network records it was designed at (times its approach
+   share for a thermal derivative or evolution network); a network that
+   records no design rule, such as one written by hand, is held to the
+   0.1 K guard alone, so its areas decide. The network a design
    returns, or its JSON, is therefore taken as it is: a pinch design at
    0.75 keeps 0.75 of each pair's contributions, and an evolved network a
    quarter of them by default, on its own exchangers and on new matches
@@ -395,7 +396,11 @@ Heat pump targets
    options=...)`` asks the HPR service how much a heat pump could save
    before any search. ``existing`` is a network or the structure mapping
    ``design.retrofit`` takes; one that has not been solved is rated first
-   as ``design.retrofit`` rates its base case. The *ideal* target serves the process's heating
+   as ``design.retrofit`` rates its base case, so both start from the same
+   utilities: a hand-written network by its areas (the 0.1 K guard and a
+   2 % area tolerance), a designed one by the rule it records. The heat
+   pump's own levels stand off by each stream's contribution, at the
+   multiplier the network records, plus ``HPR_DT_CONT``. The *ideal* target serves the process's heating
    target from its cooling target, as a new design could. The *as-piped*
    target serves only the existing heaters from only the existing coolers,
    at their solved temperatures and duties, so it needs no process-side
@@ -414,7 +419,9 @@ Heat pump targets
    hot utility. Their gap
    splits into ``network_gap``, what the existing network costs beyond the
    targets before any heat pump, and ``heat_pump_gap``, how much less the
-   as-piped heat pump saves than the ideal one. On the Ciric and Floudas
+   as-piped heat pump saves than the ideal one. The ideal target keeps
+   every stream's contribution, so the network gap is negative for a
+   network whose exchangers run closer than that. On the Ciric and Floudas
    case with Carnot cycles at the case's prices (heat at 0.41 of the
    electricity price), the network gap is $2.84M/y. The as-piped heat pump
    delivers 7.9 MW of the heaters' 17.5 MW at a COP of 2.99, condensing at

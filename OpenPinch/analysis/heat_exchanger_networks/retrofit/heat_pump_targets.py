@@ -8,6 +8,7 @@ each evaporator goes in series with a cooler, each condenser with a heater.
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -258,27 +259,31 @@ def _agrees(nxt: dict, basis: dict) -> bool:
 
 
 def retrofit_heat_pumps(
-    problem, network: HeatExchangerNetwork, *, args: dict | None = None
+    problem,
+    network: HeatExchangerNetwork,
+    *,
+    args: dict | None = None,
+    settings: RetrofitSettings = RetrofitSettings(),
 ) -> RetrofitHeatPumpTargets:
     """The HPR service's heat pump targets for ``problem`` (its master
     zone's direct-integration cascade, already targeted) and for
     ``network``'s solved coolers and heaters (``as_piped_profiles``), with
     the zone's HPR configuration. A ``network`` whose heaters and coolers
     have no solved temperatures is solved first, as the retrofit search's
-    existing design with ``design.retrofit``'s defaults (each exchanger held
-    to its two streams' contributions). ``args`` takes the HPR search
-    budget keys."""
+    existing design, held as ``settings`` hold it: ``design.retrofit`` and
+    ``design.retrofit_heat_pumps`` read them off the network alike.
+    ``args`` takes the HPR search budget keys."""
 
     if not _solved(network):
         network = (
             run_retrofit_search(
-                problem, network, RetrofitSettings(max_modifications=0, approach=None)
+                problem, network, replace(settings, max_modifications=0)
             )
             .frontier[0]
             .network
         )
     if len(problem.period_ids) > 1:
-        return _shared_targets(problem, network, args)
+        return _shared_targets(problem, network, args, settings.dt_cont_multiplier)
     zone = problem.master_zone
     pt = zone.targets[TargetType.DI.value].pt
     profiles = {
@@ -287,7 +292,10 @@ def retrofit_heat_pumps(
             np.asarray(pt[ProblemTableLabel.H_NET_HOT], dtype=float),
             np.asarray(pt[ProblemTableLabel.H_NET_COLD], dtype=float),
         ),
-        "as_piped": as_piped_profiles(problem, network),
+        # Shifted as the retrofit's model holds the network's contributions.
+        "as_piped": as_piped_profiles(
+            problem, network, dt_cont_multiplier=settings.dt_cont_multiplier
+        ),
     }
     prices = _network_prices(problem, network)
     # The ideal's heat could go anywhere a new design puts it: the blends.
@@ -298,7 +306,9 @@ def retrofit_heat_pumps(
     results["as_piped"], relieved = _sized_on_relief(
         prices,
         lambda basis: _profile_target(problem, profiles["as_piped"], basis, args),
-        lambda result: _relieved_prices(problem, network, result),
+        lambda result: _relieved_prices(
+            problem, network, result, dt_cont_multiplier=settings.dt_cont_multiplier
+        ),
     )
     return RetrofitHeatPumpTargets(
         ideal=_summary(results["ideal"], *profiles["ideal"][1:], prices),
@@ -308,11 +318,15 @@ def retrofit_heat_pumps(
     )
 
 
-def _shared_targets(problem, network, args) -> RetrofitHeatPumpTargets:
+def _shared_targets(
+    problem, network, args, dt_cont_multiplier: float
+) -> RetrofitHeatPumpTargets:
     """``retrofit_heat_pumps`` over a network's several periods: the ideal
     and the as-piped target each one machine shared by every period, each
     period's operation at its own network prices (and the as-piped one at
-    what it relieves then), and the year of each on top (``_year``)."""
+    what it relieves then), and the year of each on top (``_year``). The
+    as-piped one takes each stream's contribution times
+    ``dt_cont_multiplier``."""
 
     zone = problem.master_zone
     weights = {
@@ -335,7 +349,7 @@ def _shared_targets(problem, network, args) -> RetrofitHeatPumpTargets:
         args=args,
     )
     as_piped, relieved, as_piped_profiles_ = _shared_as_piped(
-        problem, network, args=args
+        problem, network, args=args, dt_cont_multiplier=dt_cont_multiplier
     )
     periods = {
         period: RetrofitHeatPumpPeriodTargets(

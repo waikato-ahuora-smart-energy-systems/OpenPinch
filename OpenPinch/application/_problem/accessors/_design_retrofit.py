@@ -18,6 +18,7 @@ from ._design_common import (
 )
 
 if TYPE_CHECKING:
+    from ....analysis.heat_exchanger_networks.retrofit.search import RetrofitSettings
     from ....contracts.synthesis.retrofit import (
         HeatExchangerNetworkRetrofitResult,
         RetrofitHeatPumpTargets,
@@ -201,6 +202,47 @@ class _RetrofitDesign:
         if "exchangers" in value:
             return HeatExchangerNetwork.model_validate(value)
         return self._network_from_structure(value)
+
+    def _held_as(
+        self,
+        existing: "HeatExchangerNetwork",
+        options,
+        *,
+        min_approach_temperature: float | None = None,
+        area_tolerance: float | None = None,
+    ) -> "RetrofitSettings":
+        """How ``existing`` is held when it is rated as a retrofit's base,
+        by ``retrofit`` and ``retrofit_heat_pumps`` alike."""
+        from ....analysis.heat_exchanger_networks.retrofit.search import (
+            RetrofitSettings,
+        )
+
+        if area_tolerance is None:
+            # A designed network's areas are exact, so it is rated at its
+            # design point; hand-written areas come rounded from elsewhere
+            # (review finding 76, decided 2026-12-07).
+            area_tolerance = _default_area_tolerance(existing)
+        # The approach the network records: the floor it was solved at, or
+        # the multiplier it was designed at (times its approach share for an
+        # evolved one); a network that records neither has a multiplier of
+        # 1. A given approach replaces the contributions, so nothing is
+        # scaled.
+        design = (
+            self._design_approach(existing, self._effective_hens(options))
+            if min_approach_temperature is None
+            else {"min_approach_temperature": min_approach_temperature}
+        )
+        return RetrofitSettings(
+            approach=design.get("min_approach_temperature"),
+            # A hand-written network's guard (or a retrofit design's of one,
+            # which records it) holds its installed units; the heat pump
+            # step keeps the contributions.
+            approach_is_guard=(
+                min_approach_temperature is None and _held_to_the_guard(existing)
+            ),
+            dt_cont_multiplier=float(design.get("dt_cont_multiplier", 1.0)),
+            area_tolerance=area_tolerance,
+        )
 
     def retrofit(
         self,
@@ -464,22 +506,12 @@ class _RetrofitDesign:
                 )
         existing = self._network_argument(existing)
         _refuse_site_network(existing, "retrofit")
-        if area_tolerance is None:
-            # A designed network's areas are exact, so it is rated at its
-            # design point; hand-written areas come rounded from elsewhere
-            # (review finding 76, decided 2026-12-07).
-            area_tolerance = _default_area_tolerance(existing)
-        # The approach the network records: the floor it was solved at, or
-        # the multiplier it was designed at (times its approach share for an
-        # evolved one); a network that records neither has a multiplier of
-        # 1. A given approach replaces the contributions, so nothing is
-        # scaled.
-        design = (
-            self._design_approach(existing, self._effective_hens(options))
-            if min_approach_temperature is None
-            else {"min_approach_temperature": min_approach_temperature}
+        held = self._held_as(
+            existing,
+            options,
+            min_approach_temperature=min_approach_temperature,
+            area_tolerance=area_tolerance,
         )
-        recorded = float(design.get("dt_cont_multiplier", 1.0))
         outside = [s for s in heat_pump_sizes if not 0.0 <= float(s) <= 1.0]
         # A heat pump enters as streams: the linked move is retired.
         streams = heat_pump_cycle in ("carnot", "vapour_compression")
@@ -568,17 +600,11 @@ class _RetrofitDesign:
                     max_modifications=max_modifications,
                     beam_width=beam_width,
                     new_match_candidates=new_match_candidates,
-                    area_tolerance=area_tolerance,
+                    area_tolerance=held.area_tolerance,
                     max_added_area_fraction=max_added_area_fraction,
-                    approach=design.get("min_approach_temperature"),
-                    # A hand-written network's guard (or a retrofit design's
-                    # of one, which records it) holds its installed units;
-                    # the heat pump step keeps the contributions.
-                    approach_is_guard=(
-                        min_approach_temperature is None
-                        and _held_to_the_guard(existing)
-                    ),
-                    dt_cont_multiplier=recorded,
+                    approach=held.approach,
+                    approach_is_guard=held.approach_is_guard,
+                    dt_cont_multiplier=held.dt_cont_multiplier,
                     new_unit_cost=float(unit_cost),
                     area_addition_cost=float(area_addition_cost),
                     split_cost=float(split_cost),
@@ -679,8 +705,9 @@ class _RetrofitDesign:
         of its
         recovery matches, heaters and coolers with their installed areas. One
         that has not been solved is rated first as ``retrofit`` rates its
-        existing network by default, each exchanger held to its two streams'
-        temperature contributions.
+        existing network by default: at its installed areas, held to the
+        approach rule it records, or to a 0.1 K guard when it records none
+        (one written by hand).
 
         Both come from the HPR service with the ``cycle`` (``"carnot"`` or
         ``"vapour_compression"``) and ``topology`` (``"cascade"`` or
@@ -713,7 +740,9 @@ class _RetrofitDesign:
         each heat pump at those prices, in place of
         ``COSTING_HPR_PRICE_RATIO_*``. The gap between the targets is split
         into the network's (``network_gap``) and the heat pump's
-        (``heat_pump_gap``). The problem's cached design is not changed.
+        (``heat_pump_gap``). The ideal target keeps every contribution, so
+        ``network_gap`` is negative for a network whose exchangers run
+        closer than that. The problem's cached design is not changed.
         """
 
         from ....analysis.heat_exchanger_networks.context import (
@@ -752,7 +781,12 @@ class _RetrofitDesign:
         first_period = min(isolated.period_ids.items(), key=lambda item: item[1])[0]
         with temporary_zone_configuration(root, configuration):
             ensure_target_results(isolated, {"period_id": first_period}, first_period)
-            result = retrofit_heat_pumps(isolated, existing, args=args)
+            result = retrofit_heat_pumps(
+                isolated,
+                existing,
+                args=args,
+                settings=self._held_as(existing, options),
+            )
         for zone in walk_zone_tree(isolated._master_zone):
             zone.config = stored_configs[zone.address]
         commit_problem(self._problem, isolated)
