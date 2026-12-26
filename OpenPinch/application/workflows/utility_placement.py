@@ -1058,13 +1058,16 @@ class _ExactTargetReplayAdapter:
             UtilitySchema.model_validate({"price": price, **item}) for item in utilities
         ]
         hu_t_min, cu_t_max = self._utility_temperature_extremes
-        prepared = _get_hot_and_cold_utilities(
-            utilities=utility_schemas,
-            hu_t_min=hu_t_min,
-            cu_t_max=cu_t_max,
-            config=master.config,
-            dt_cont_multiplier=master.dt_cont_multiplier,
-        )
+        with warnings.catch_warnings():
+            # Nor does a trial need to say which level sets the cooling price.
+            warnings.filterwarnings("ignore", message="No cooling water or air is")
+            prepared = _get_hot_and_cold_utilities(
+                utilities=utility_schemas,
+                hu_t_min=hu_t_min,
+                cu_t_max=cu_t_max,
+                config=master.config,
+                dt_cont_multiplier=master.dt_cont_multiplier,
+            )
         return (
             prepared.get_hot_utility_streams(),
             prepared.get_cold_utility_streams(),

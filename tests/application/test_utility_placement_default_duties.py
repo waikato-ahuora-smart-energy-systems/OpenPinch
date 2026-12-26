@@ -77,6 +77,22 @@ def test_a_placement_period_says_what_it_leaves_to_the_default_utilities():
         assert abs(needed.value - placed - fallback.value) < 1e-6
 
 
+def test_placement_does_not_say_what_a_trial_rejects_heat_to():
+    # The product ends at 60 degC, so every trial level that cools it starts
+    # above the reach of cooling water and air, and each trial named its
+    # default CU as the utility taken to reject heat to ambient.
+    source = _priced_case().to_problem_json()
+    source["streams"][1]["t_target"] = 60.0
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        PinchProblem(source).target.utility_placement(
+            isothermal=2, zone="P", options=_OPTIONS
+        )
+
+    assert [w for w in caught if "ENV_TEMPERATURE" in str(w.message)] == []
+
+
 def test_placement_does_not_call_its_own_trial_levels_unpriced():
     # E-PKG-12 (package review of 2026-12-25): the levels a search tries have
     # no price of the user's, and each trial said so for each of them, 1,793
