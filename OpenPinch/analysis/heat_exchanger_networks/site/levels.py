@@ -17,6 +17,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from ....contracts.synthesis.site import SiteUtilityLevel, SiteUtilityLevels
+from ..solver.arrays import _optional_value
 from ..solver.utility_slices import utility_slices
 
 HOT_PREFIX = "Hot Utility."
@@ -226,16 +227,17 @@ def priced_by_site_balance(network, system: SiteUtilitySystem):
 
 
 def utility_capacities(zone) -> dict[str, tuple[float | None, ...]]:
-    """Each hot utility's ``maximum_heat_flow`` per period, by identity."""
+    """Each hot utility's ``maximum_heat_flow`` (kW) in each of the zone's
+    periods, by identity; one value holds in every period."""
     caps = {}
     for key, stream in zone.hot_utilities.items():
         value = getattr(stream, "maximum_heat_flow", None)
         if value is None:
             continue
-        per_period = tuple(
-            None if not math.isfinite(float(q)) else float(q)
-            for q in value.period_values
-        )
+        flows = [
+            _optional_value(value, "kW", period_idx=n) for n in range(len(zone.weights))
+        ]
+        per_period = tuple(q if math.isfinite(q) else None for q in flows)
         if any(q is not None for q in per_period):
             caps[key] = per_period
     return caps

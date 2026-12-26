@@ -37,6 +37,8 @@ Heat pumps in networks and sites
   designed. The case's own levels are designed first, so a sweep that runs
   into ``HENS_SITE_TIME_LIMIT`` still compares with them; with a limit, the
   level count selected can change.
+- A site design takes a steam limit (``maximum_heat_flow``) given as one value
+  for all periods. It asked for one value per period and raised.
 
 0.13.0 (2026-12-26)
 -------------------
