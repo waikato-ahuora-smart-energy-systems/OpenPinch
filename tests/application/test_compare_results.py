@@ -24,7 +24,27 @@ def test_heat_integration_targets_compare_by_utility_and_recovery():
         assert row["hot_utility"] == target.hot_utility_target
         assert row["cold_utility"] == target.cold_utility_target
         assert row["heat_recovery"] == target.heat_recovery_target
-        assert row["utility_cost"] == target.utility_cost
+        # In $/y, a design's unit, where it was the target's $/h (review
+        # 2026-12-16 finding 25).
+        assert row["utility_cost"] == (
+            target.utility_cost * target.config.costing.annual_op_time
+        )
+
+
+def test_a_targets_utility_cost_compares_in_a_designs_unit():
+    # Review 2026-12-16 finding 25: a target's $/h sat in the column a
+    # design fills in $/y (67.5 beside 458,788 on the Four-stream case).
+    from OpenPinch.domain.value import Value
+
+    target = PinchProblem(
+        "Four-stream-Yee-and-Grossmann-1990-1.json"
+    ).target.direct_heat_integration()
+    hours = target.config.costing.annual_op_time
+
+    row = PinchProblem.compare({"Target": target}).loc["Target"]
+
+    assert row["utility_cost"] == Value(target.utility_cost * hours, "$/y")
+    assert row["utility_cost"].unit == "$/y"
 
 
 def test_a_target_compares_by_its_emissions_beside_its_cost():
@@ -136,6 +156,39 @@ def test_a_design_compares_by_its_emissions():
     row = PinchProblem.compare({"Design": design}).loc["Design"]
 
     assert row.get("utility_emissions") == design.utility_emissions()
+
+
+def test_a_designs_emissions_are_its_selected_networks(monkeypatch):
+    # With another ranked network selected (``select_network(..., 2)``), the
+    # row's emissions are the selected network's, as its costs are, not the
+    # first-ranked one's (Codex review of #795).
+    from types import SimpleNamespace
+
+    from OpenPinch.application._problem.output.design_view import (
+        HeatExchangerNetworkDesignView,
+    )
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from OpenPinch.domain.value import Value
+
+    structure = HeatExchangerNetwork.from_structure(
+        recovery=[], heaters=[("C1", "Hot Utility.LPS")], coolers=[]
+    )
+    (heater,) = structure.exchangers
+    state = heater.period_states[0].model_copy(update={"duty": 150.0, "active": True})
+    selected = structure.model_copy(
+        update={"exchangers": (heater.model_copy(update={"period_states": (state,)}),)}
+    )
+    design = HeatExchangerNetworkDesignView(
+        SimpleNamespace(network=selected, ranked_networks=()),
+        emission_factors={"Hot Utility.LPS": (0.2,)},
+        annual_op_time=1000.0,
+    )
+    # The first-ranked network has no utility at all.
+    monkeypatch.setattr(design, "network", lambda rank=1: structure)
+
+    row = PinchProblem.compare({"Design": design}).loc["Design"]
+
+    assert row.get("utility_emissions") == Value(30.0, "t/y")
 
 
 def test_a_design_compares_by_its_costs_units_and_utility():

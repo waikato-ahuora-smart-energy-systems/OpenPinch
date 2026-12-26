@@ -14,6 +14,9 @@ from OpenPinch.analysis.heat_pumps.cycles.cascade_vapour_compression_cycle impor
 from OpenPinch.analysis.heat_pumps.cycles.parallel_vapour_compression_cycles import (
     ParallelVapourCompressionCycles,
 )
+from OpenPinch.analysis.heat_pumps.cycles.vapour_compression_mvr_cascade import (
+    VapourCompressionMvrCascade,
+)
 from OpenPinch.analysis.heat_pumps.optimisation_adapter import (
     aggregate_hpr_period_results,
 )
@@ -91,10 +94,47 @@ def test_a_stage_lifting_less_than_the_minimum_is_not_active():
     assert [stage.index for stage in topology.active_stages] == [1]
 
 
+def test_an_mvr_stage_takes_its_own_minimum_lift():
+    # HPR_MIN_MVR_STAGE_LIFT (user, 2026-12-18): an MVR stage lifting 8 K
+    # is used at a 5 K MVR minimum though the stage minimum is 20 K.
+    from OpenPinch.analysis.heat_pumps.common.topology import topology_from_stages
+
+    stages = [
+        HPRActiveStage(
+            index=0,
+            role="vapour_compression",
+            fluid="Ammonia",
+            evaporating_temperature=40.0,
+            condensing_temperature=90.0,
+            work=50.0,
+        ),
+        HPRActiveStage(
+            index=1,
+            role="mvr",
+            fluid="Water",
+            evaporating_temperature=90.0,
+            condensing_temperature=98.0,
+            work=10.0,
+        ),
+    ]
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        n_cond=1,
+        n_evap=1,
+        min_stage_lift=20.0,
+        min_mvr_stage_lift=5.0,
+    )
+
+    topology = topology_from_stages(stages, args)
+
+    assert [stage.role for stage in topology.active_stages] == [
+        "vapour_compression",
+        "mvr",
+    ]
+
+
 _SMALL_SEARCH = dict(
     load_fraction=0.5,
-    maximum_restarts=1,
-    maximum_iterations=2,
     maximum_evaluations=20,
 )
 # basic_pinch's sink needs a condenser near 177 C, above R1233zd(E)'s
@@ -125,22 +165,38 @@ def test_a_vapour_compression_target_reports_its_effective_topology():
     assert "1 of 1 stages used" in topology.label
 
 
-def test_an_mvr_target_reports_its_mvr_stages():
-    # R1233zd(E) found a paying MVR design here only from some seeds: moving
-    # the warm start's evaporator by 0.01 K lost it. Cyclopentane at a 0.3
-    # load keeps its MVR stage for seed shifts of 0 to 0.05 K.
-    target = PinchProblem("basic_pinch.json").target.mvr_heat_pump(
-        mvr_fluids=[_SUBCRITICAL_HYDROCARBON],
-        mvr_stages=1,
-        condensers=1,
-        evaporators=1,
-        options=_PERMISSIVE,
-        **{**_SMALL_SEARCH, "load_fraction": 0.3},
+def test_an_mvr_stage_is_reported_after_the_vapour_compression_ones():
+    # A solved cascade: whether a target's search uses its MVR stage depends
+    # on the site.
+    cascade = VapourCompressionMvrCascade()
+    cascade.solve(
+        T_evap_vc=np.array([20.0]),
+        T_cond_vc=np.array([90.0]),
+        dT_lift_mvr=np.array([15.0]),
+        Q_heat_vc=np.array([1000.0]),
+        mvr_source_split=0.25,
+        mvr_process_split=np.array([]),
+        dT_subcool_vc=np.array([0.0]),
+        dT_subcool_mvr=np.array([4.0]),
+        dT_ihx_gas_side_vc=np.array([0.0]),
+        eta_comp=0.75,
+        eta_mvr_comp=0.75,
+        eta_motor=0.9,
+        refrigerant=["R134A"],
+        dt_cascade_hx=5.0,
+    )
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.VapourCompMVR.value, n_cond=1, n_evap=1
     )
 
-    topology = target.hpr_details.effective_topology
+    topology = effective_topology(cascade, args)
+
     assert topology.configured_stages == 2
-    assert [stage.role for stage in topology.active_stages][-1:] == ["mvr"]
+    assert [stage.role for stage in topology.active_stages] == [
+        "vapour_compression",
+        "mvr",
+    ]
+    assert topology.active_stages[-1].fluid == "Water"
 
 
 def _period_result(active_index):

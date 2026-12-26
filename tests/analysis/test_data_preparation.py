@@ -65,7 +65,7 @@ from OpenPinch.application._problem.input.canonicalization import (
 )
 from OpenPinch.application._problem.input.construction import (
     _assign_process_streams_to_subzones,
-    _build_prepared_stream_collection,
+    _build_process_stream_collection,
     _find_extreme_process_temperatures,
     prepare_problem,
 )
@@ -1521,7 +1521,7 @@ def test_build_prepared_stream_collection_rejects_neutral_process_stream():
         )
     ]
 
-    sc, _ = _build_prepared_stream_collection(master_zone, streams, [])
+    sc, _ = _build_process_stream_collection(master_zone, streams)
 
     assert len(sc.get_hot_process_streams()) == 0
 
@@ -1562,7 +1562,7 @@ def test_utility_temperature_helpers_reject_missing_and_inconsistent_inputs():
         )
 
 
-def test_build_prepared_stream_collection_rejects_unresolved_stream_zone():
+def test_build_process_stream_collection_rejects_unresolved_stream_zone():
     master_zone = Zone(name="Site", type=ZoneType.S.value, config=Configuration())
     stream = StreamSchema.model_validate(
         {
@@ -1578,7 +1578,7 @@ def test_build_prepared_stream_collection_rejects_unresolved_stream_zone():
 
     with pytest.warns(UserWarning, match="Subzone 'Site/Missing' not found."):
         with pytest.raises(ValueError, match="could not resolve zone"):
-            _build_prepared_stream_collection(master_zone, [stream], [])
+            _build_process_stream_collection(master_zone, [stream])
 
 
 def test_prepare_problem_process_streams_are_referenced_in_parent_imports():
@@ -2094,6 +2094,18 @@ def test_raises_on_utility_zone_input():
         _validate_zone_tree_structure(utility_tree, [])
 
 
+def test_a_utility_zone_root_given_by_key_is_refused(dummy_streams):
+    """``PROBLEM_TOP_ZONE_IDENTIFIER="Utility Zone"`` made the root a Utility
+    Zone, which gets no targets; it is refused as the same tree is."""
+    with pytest.raises(
+        ValueError, match="Pinch analysis does not apply to Utility Zones."
+    ):
+        prepare_problem(
+            streams=dummy_streams,
+            options={"PROBLEM_TOP_ZONE_IDENTIFIER": "Utility Zone"},
+        )
+
+
 def test_nested_path_with_whitespace_trimming():
     streams = [make_stream(zone="Plant / Line A ")]
     tree = _validate_zone_tree_structure(None, streams)
@@ -2456,3 +2468,94 @@ def test_all_inactive_process_streams_still_prepare():
 
     assert not any(stream.is_active for stream in zone.hot_streams)
     assert not any(stream.is_active for stream in zone.cold_streams)
+
+
+@pytest.mark.parametrize(
+    ("options", "temperature"),
+    [
+        ({"INPUT_UNIT_TEMPERATURE": "degF"}, lambda degc: degc * 1.8 + 32.0),
+        ({"INPUT_UNIT_DELTA_T": "delta_degF"}, float),
+        ({"INPUT_UNIT_HTC": "W/m^2/K"}, float),
+        ({"INPUT_UNIT_PRICE": "$/GJ"}, float),
+    ],
+)
+def test_input_units_do_not_reread_the_values_preparation_fills_in(
+    options, temperature
+):
+    # The defaults (THERMAL_DT_CONT, THERMAL_HTC, COSTING_UTILITY_PRICE and the
+    # default utilities' temperatures) have units of their own: INPUT_UNIT_* is
+    # for the numbers the case gives.
+    def prepared(options, temperature):
+        def stream(name, supply, target):
+            return StreamSchema.model_validate(
+                {
+                    "name": name,
+                    "zone": "Z1",
+                    "t_supply": temperature(supply),
+                    "t_target": temperature(target),
+                    "heat_flow": 100.0,
+                }
+            )
+
+        site = prepare_problem(
+            streams=[stream("H1", 200.0, 80.0), stream("C1", 20.0, 160.0)],
+            utilities=[
+                UtilitySchema.model_validate(
+                    {
+                        "name": "Steam",
+                        "type": "Hot",
+                        "t_supply": temperature(190.0),
+                        "t_target": temperature(189.0),
+                    }
+                )
+            ],
+            options=options,
+        )
+        zone = site.subzones["Z1"]
+        return [
+            float(getattr(stream, attribute).value)
+            for stream in (
+                *zone.hot_streams,
+                *zone.cold_streams,
+                *site.hot_utilities,
+                *site.cold_utilities,
+            )
+            for attribute in (
+                "supply_temperature",
+                "target_temperature",
+                "delta_t_contribution",
+                "heat_transfer_coefficient",
+                "price",
+            )
+        ]
+
+    assert prepared(options, temperature) == pytest.approx(
+        prepared({}, float), abs=1e-9
+    )
+
+
+def test_a_stream_without_a_film_coefficient_takes_thermal_htc():
+    # As THERMAL_HTC's description says of streams and utilities alike.
+    streams = [
+        StreamSchema.model_validate(
+            {
+                "name": name,
+                "zone": "Z1",
+                "t_supply": supply,
+                "t_target": target,
+                "heat_flow": 100.0,
+                **own,
+            }
+        )
+        for name, supply, target, own in (
+            ("H1", 200.0, 80.0, {}),
+            ("H2", 190.0, 70.0, {"htc": 0.5}),
+        )
+    ]
+
+    zone = prepare_problem(streams=streams, options={"THERMAL_HTC": 2.0}).subzones["Z1"]
+
+    assert {
+        stream.name: float(stream.heat_transfer_coefficient.value)
+        for stream in zone.hot_streams
+    } == {"H1": pytest.approx(2.0), "H2": pytest.approx(0.5)}

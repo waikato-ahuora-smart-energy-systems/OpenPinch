@@ -2,14 +2,16 @@
 
 Each machine is its compressors and its exchangers. Internal exchangers are
 sized from their own temperatures: the IHX from its end temperatures, the
-cascade exchanger at ``dt_cascade_hx``. The process-side exchangers are sized
+cascade exchanger at ``dt_cascade_hx``, none between stages of one fluid (one
+circuit, ``shares_circuit_above``). The process-side exchangers are sized
 interval by interval against the background profiles they exchange with: the
 condensers against the closest part of the sink below them, the evaporators
 against the closest part of the source above them, with the working fluid's
 and the process streams' approaches added. Heat a machine rejects to, or draws
 from, ambient air goes through an air cooler or heater, sized against the air
 temperature with the air side's coefficient in series: the coldest part of the
-condensing curve and the warmest part of the evaporating curve. Heat the cascade
+condensing curve above the air and the warmest part of the evaporating curve
+below it. Heat the cascade
 puts on the wrong side of the process (penalised) has no exchanger.
 """
 
@@ -24,6 +26,7 @@ import numpy as np
 from ....domain.configuration import tol
 from ....domain.stream_collection import StreamCollection
 from ...targeting.temperature_driving_force import get_temperature_driving_forces
+from ..cycles.linear_segments import LinearSegments
 from .bundles import HeatPumpTargetInputs
 from .capital import CompressorDuty, MachineComponents, matched_area
 
@@ -31,8 +34,13 @@ __all__ = ["machine_components", "process_side_areas"]
 
 # A curve interval cooler or warmer by less than this is a phase change.
 _ISOTHERMAL_K = 0.05
-# Bisection steps placing a heat pump curve on the background curve.
+# Bisection steps placing a heat pump curve on the background curve, and how
+# far either side of the estimated offset is tested first, as a share of the
+# background's heat.
 _BISECTIONS = 40
+_ESTIMATE_MARGIN = 1e-7
+# Orders points at one temperature on a curve read by temperature.
+_ISOTHERMAL_ORDER_K = 1e-9
 # A process duty below this share of a curve's heat is cascade round-off.
 _NEGLIGIBLE_PROCESS_DUTY_FRACTION = 1e-4
 
@@ -83,20 +91,26 @@ def process_side_areas(
             np.asarray(args.T_cold, float),
             np.asarray(args.H_cold, float) - float(np.asarray(args.H_cold)[-1]),
         )
+        # The machine's curve is at its real temperatures; air is at
+        # ENV_TEMPERATURE (review finding 37).
+        T_air = float(args.T_env)
+        air_from = Q_wrong
+        # Where the machine also warms a process colder than the air, the air
+        # takes the coldest condensing heat above it.
+        to_air = float(np.interp(T_air, T_hp[::-1], H_hp[::-1]))
+        if Q_air > tol and Q_wrong < to_air <= total - Q_air + tol:
+            air_from = min(to_air, total - Q_air)
         if is_process_duty(total - Q_wrong - Q_air, total):
             condenser = _closest_area(
-                _window(T_hp, H_hp, Q_wrong + Q_air, total),
+                _without((T_hp, H_hp), Q_wrong, air_from, air_from + Q_air, total),
                 (T_sink, H_sink),
                 heat_pump_is_hot=True,
                 extra_dt=extra_dt,
                 heat_transfer_coefficient=condenser_u,
             )
         if Q_air > tol:
-            # The machine's curve is at its real temperatures; air is at
-            # ENV_TEMPERATURE (review finding 37).
-            T_air = float(args.T_env)
             air_cooler = matched_area(
-                *_window(T_hp, H_hp, Q_wrong, Q_wrong + Q_air),
+                *_window(T_hp, H_hp, air_from, air_from + Q_air),
                 np.array([T_air, T_air]),
                 np.array([Q_air, 0.0]),
                 extra_dt=0.0,
@@ -113,20 +127,27 @@ def process_side_areas(
         Q_air = min(Q_air_heating, total - Q_wrong)
         H_src = np.asarray(args.H_hot, float)
         T_src, H_src = _trim(np.asarray(args.T_hot, float), H_src - H_src[-1])
+        T_air = float(args.T_env)
+        air_from, air_to = total - Q_wrong - Q_air, total - Q_wrong
+        # Where the process also feeds evaporators warmer than the air, the
+        # air heats the warmest of those below it.
+        below_air = float(np.interp(T_air, T_hp[::-1], H_hp[::-1]))
+        if Q_air > tol and Q_air - tol <= below_air < air_to:
+            air_to = max(below_air, Q_air)
+            air_from = air_to - Q_air
         if is_process_duty(total - Q_wrong - Q_air, total):
             evaporator = _closest_area(
-                _window(T_hp, H_hp, 0.0, total - Q_wrong - Q_air),
+                _without((T_hp, H_hp), 0.0, air_from, air_to, total - Q_wrong),
                 (T_src, H_src),
                 heat_pump_is_hot=False,
                 extra_dt=extra_dt,
                 heat_transfer_coefficient=evaporator_u,
             )
         if Q_air > tol:
-            T_air = float(args.T_env)
             air_heater = matched_area(
                 np.array([T_air, T_air]),
                 np.array([Q_air, 0.0]),
-                *_window(T_hp, H_hp, total - Q_wrong - Q_air, total - Q_wrong),
+                *_window(T_hp, H_hp, air_from, air_to),
                 extra_dt=0.0,
                 heat_transfer_coefficient=with_air(evaporator_u),
             )
@@ -230,9 +251,11 @@ def _stage_condensing_temperature(
 
 
 def _stream_segments(
-    streams: StreamCollection, args: HeatPumpTargetInputs
+    streams: StreamCollection | LinearSegments, args: HeatPumpTargetInputs
 ) -> list[list[tuple[float, float, float]]]:
     """Each stream's linear segments as ``(hot end, cold end, heat)``."""
+    if isinstance(streams, LinearSegments):
+        return streams.levels()
     period = int(getattr(args, "period_idx", 0) or 0)
 
     def value(quantity) -> float:
@@ -284,13 +307,43 @@ def _trim(T: np.ndarray, H: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def _window(
     T: np.ndarray, H: np.ndarray, low: float, high: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The part of a curve between heat flows ``low`` and ``high``, from zero."""
-    T_high = float(np.interp(high, H[::-1], T[::-1]))
-    T_low = float(np.interp(low, H[::-1], T[::-1]))
-    keep = (H > low) & (H < high)
+    """The part of a curve between heat flows ``low`` and ``high``, from zero.
+
+    At a temperature gap the curve has two temperatures at one heat flow. An
+    end that lands there takes the one inside the window: the colder at
+    ``high``, the hotter at ``low``. Points within ``tol`` of an end count as
+    at it, and an end only ever moves inwards.
+    """
+    T_up, H_up = T[::-1], H[::-1]
+    first = int(np.searchsorted(H_up, high - tol, side="left"))
+    last = int(np.searchsorted(H_up, low + tol, side="right")) - 1
+    T_high = min(float(np.interp(high, H_up, T_up)), float(T_up[first]))
+    T_low = max(float(np.interp(low, H_up, T_up)), float(T_up[last]))
+    keep = (H > low + tol) & (H < high - tol)
     return (
         np.concatenate([[T_high], T[keep], [T_low]]),
         np.concatenate([[high], H[keep], [low]]) - low,
+    )
+
+
+def _without(
+    curve: tuple[np.ndarray, np.ndarray],
+    bottom: float,
+    low: float,
+    high: float,
+    top: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """A curve between heat flows ``bottom`` and ``top`` with its part between
+    ``low`` and ``high`` taken out, from zero."""
+    if top - high <= tol:
+        return _window(*curve, bottom, low)
+    T_above, H_above = _window(*curve, high, top)
+    if low - bottom <= tol:
+        return T_above, H_above
+    T_below, H_below = _window(*curve, bottom, low)
+    return (
+        np.concatenate([T_above, T_below]),
+        np.concatenate([H_above + (low - bottom), H_below]),
     )
 
 
@@ -315,12 +368,21 @@ def _closest_area(
     duty = min(float(H_hp[0]), total)
     if duty <= tol:
         return 0.0
-    T_hp, H_hp = _window(T_hp, H_hp, float(H_hp[0]) - duty, float(H_hp[0]))
+
+    def spanning(T, H, low: float, high: float):
+        # The ends of a window far up a large profile differ from the duty by
+        # the round-off of its heat flows, which can be more than the balance
+        # test allows a sliver of duty.
+        T, H = _window(T, H, low, high)
+        H[0] = duty
+        return T, H
+
+    T_hp, H_hp = spanning(T_hp, H_hp, float(H_hp[0]) - duty, float(H_hp[0]))
 
     def window(offset: float):
         if heat_pump_is_hot:
-            return _window(T_bg, H_bg, total - offset - duty, total - offset)
-        return _window(T_bg, H_bg, offset, offset + duty)
+            return spanning(T_bg, H_bg, total - offset - duty, total - offset)
+        return spanning(T_bg, H_bg, offset, offset + duty)
 
     def curves(offset: float):
         T_win, H_win = window(offset)
@@ -336,15 +398,59 @@ def _closest_area(
     if crosses(high):
         return float("inf")
     if crosses(low):
+        # The curves touch near the estimate, so tests either side of it
+        # settle most of the bisection's steps. They only save tests: the
+        # steps, and so the area's last digits, do not depend on them.
+        crossing, clear = low, high
+        margin = max(_ESTIMATE_MARGIN * total, tol)
+        estimate = _touching_offset((T_hp, H_hp), background, heat_pump_is_hot)
+        for offset in (estimate - margin, estimate + margin):
+            if crossing < offset < clear:
+                crossing, clear = (
+                    (offset, clear) if crosses(offset) else (crossing, offset)
+                )
         for _ in range(_BISECTIONS):
             middle = 0.5 * (low + high)
-            low, high = (middle, high) if crosses(middle) else (low, middle)
+            if middle <= crossing or (middle < clear and crosses(middle)):
+                low = middle
+            else:
+                high = middle
         low = high
     return matched_area(
         *curves(low),
         extra_dt=extra_dt,
         heat_transfer_coefficient=heat_transfer_coefficient,
     )
+
+
+def _touching_offset(
+    heat_pump: tuple[np.ndarray, np.ndarray],
+    background: tuple[np.ndarray, np.ndarray],
+    heat_pump_is_hot: bool,
+) -> float:
+    """Estimate the offset at which a window just touches the heat pump curve.
+
+    Straight pieces touch at a corner of one of the curves. At a corner's
+    temperature, the heat between the heat pump curve and the background is
+    the furthest the window may reach there.
+    """
+    # Coldest first, so heat rises with temperature.
+    T_hp, H_hp = (values[::-1] for values in heat_pump)
+    T_bg, H_bg = (values[::-1] for values in background)
+
+    def heat_at(T, T_curve, H_curve, *, hottest: bool):
+        # Hair-width steps order the points of an isothermal section, so the
+        # section's hottest (largest heat) or coldest end is read.
+        steps = _ISOTHERMAL_ORDER_K * np.arange(T_curve.size)
+        return np.interp(T, T_curve + steps - (steps[-1] if hottest else 0.0), H_curve)
+
+    inside = (T_bg >= T_hp[0]) & (T_bg <= T_hp[-1])
+    T = np.concatenate([T_hp, T_bg[inside]])
+    H = np.concatenate([H_hp, heat_at(T_bg[inside], T_hp, H_hp, hottest=True)])
+    reach = heat_at(T, T_bg, H_bg, hottest=heat_pump_is_hot) - H
+    if heat_pump_is_hot:
+        return float(H_bg[-1] - H_hp[-1] - np.min(reach))
+    return float(np.max(reach))
 
 
 def _process_heat(stage: Any) -> float:
@@ -392,7 +498,8 @@ def _internal_areas(stage: Any, args: HeatPumpTargetInputs) -> list[float]:
             ihx_duty * 1000.0 / (args.u_gas * lmtd) if lmtd > tol else float("inf")
         )
     cascade_heat = float(getattr(stage, "Q_cas_heat", 0.0) or 0.0)
-    if cascade_heat > tol:
+    # Stages of one fluid are one circuit, with no exchanger between them.
+    if cascade_heat > tol and not getattr(stage, "shares_circuit_above", False):
         dt = float(getattr(args, "dt_cascade_hx", 0.0))
         areas[1] = (
             cascade_heat * 1000.0 / (args.u_two_phase * dt)

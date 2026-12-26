@@ -178,12 +178,25 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
     arrays = model.solver_arrays.arrays
     _set_segmented_utility_capacity_constraints(model)
     _set_piecewise_utility_outlet_states(model)
+    # Imported here: free_streams reads this module's helpers.
+    from .._stagewise import free_streams as _free
+
     model._segmented_hot_parents = (
         np.asarray(arrays.get("hot_segment_count", np.ones(model.I)), dtype=int) > 1
     )
     model._segmented_cold_parents = (
         np.asarray(arrays.get("cold_segment_count", np.ones(model.J)), dtype=int) > 1
     )
+    # A free tail runs on past its stream's given profile, so its stream is
+    # piecewise in the model even when it was one segment (R12: an
+    # evaporator at no superheat is its evaporating segment alone).
+    for flags, side in (
+        (model._segmented_hot_parents, "hot"),
+        (model._segmented_cold_parents, "cold"),
+    ):
+        for index in range(len(flags)):
+            if _free.tail(model, side, index) is not None:
+                flags[index] = True
     if not (
         np.any(model._segmented_hot_parents) or np.any(model._segmented_cold_parents)
     ):
@@ -193,9 +206,6 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
         add_piecewise_temperature_mapping,
         profile_from_solver_arrays,
     )
-
-    # Imported here: free_streams reads this module's helpers.
-    from .._stagewise import free_streams as _free
 
     integer_capable = model.solver in backend.INTEGER_SOLVERS
     model.Q_coordinate_h_by_period = [
@@ -215,20 +225,34 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                 and model.z_i_active_period[n][i] <= 0
             ):
                 continue
-            profile = profile_from_solver_arrays(
-                model.solver_arrays,
-                side="hot",
-                parent_index=i,
-                period_index=n,
-            ).clipped(model.T_h_in_period[n][i], model.T_h_out_period[n][i])
+            # A free tail's runs on past its target (R12).
+            profile = (
+                _free.stream_profile(model, "hot", n, i)
+                if _free.tail(model, "hot", i) is not None
+                else profile_from_solver_arrays(
+                    model.solver_arrays,
+                    side="hot",
+                    parent_index=i,
+                    period_index=n,
+                ).clipped(model.T_h_in_period[n][i], model.T_h_out_period[n][i])
+            )
+            # A free tail starts at its given outlet, not its floor.
+            given_total = profile.total_duty - _free.tail_heat(model, "hot", n, i)
             for k in range(model.K):
-                initial_q = profile.total_duty * k / max(model.S, 1)
+                initial_q = given_total * k / max(model.S, 1)
                 coordinate = (
                     model.m.Param(value=0.0)
                     if k == 0
                     else model.m.Var(
                         value=initial_q,
-                        lb=0.0,
+                        # A free tail's outlet is no warmer than its
+                        # condensing end, nor back past its reach: it gives
+                        # up its latent heat.
+                        lb=(
+                            _free.tail_lower_heat(model, "hot", n, i, profile)
+                            if k == model.S and _free.tail(model, "hot", i) is not None
+                            else 0.0
+                        ),
                         ub=profile.total_duty,
                     )
                 )
@@ -276,20 +300,34 @@ def _set_piecewise_stage_heat_coordinates(model) -> None:
                 and model.z_j_active_period[n][j] <= 0
             ):
                 continue
-            profile = profile_from_solver_arrays(
-                model.solver_arrays,
-                side="cold",
-                parent_index=j,
-                period_index=n,
-            ).clipped(model.T_c_in_period[n][j], model.T_c_out_period[n][j])
+            # A free tail's runs on past its target (R12 step 4).
+            profile = (
+                _free.stream_profile(model, "cold", n, j)
+                if _free.tail(model, "cold", j) is not None
+                else profile_from_solver_arrays(
+                    model.solver_arrays,
+                    side="cold",
+                    parent_index=j,
+                    period_index=n,
+                ).clipped(model.T_c_in_period[n][j], model.T_c_out_period[n][j])
+            )
+            # A free tail starts at its given outlet, not its end.
+            given_total = profile.total_duty - _free.tail_heat(model, "cold", n, j)
             for k in range(model.K):
-                initial_q = profile.total_duty * (model.S - k) / max(model.S, 1)
+                initial_q = given_total * (model.S - k) / max(model.S, 1)
                 coordinate = (
                     model.m.Param(value=0.0)
                     if k == model.S
                     else model.m.Var(
                         value=initial_q,
-                        lb=0.0,
+                        # A free tail's outlet is no colder than its
+                        # evaporating end, its fluid's least superheat on:
+                        # it takes up its latent heat.
+                        lb=(
+                            _free.tail_lower_heat(model, "cold", n, j, profile)
+                            if k == 0 and _free.tail(model, "cold", j) is not None
+                            else 0.0
+                        ),
                         ub=profile.total_duty,
                     )
                 )
@@ -586,7 +624,11 @@ def _set_piecewise_match_outlet_equations(model) -> None:
     for n in range(model.N_periods):
         for i in range(model.I):
             hot_profile = (
-                profile_from_solver_arrays(
+                # A free tail's runs on past its target (R12).
+                _free.stream_profile(model, "hot", n, i)
+                if _hot_parent_segmented(model, i)
+                and _free.tail(model, "hot", i) is not None
+                else profile_from_solver_arrays(
                     model.solver_arrays,
                     side="hot",
                     parent_index=i,
@@ -597,7 +639,11 @@ def _set_piecewise_match_outlet_equations(model) -> None:
             )
             for j in range(model.J):
                 cold_profile = (
-                    profile_from_solver_arrays(
+                    # A free tail's runs on past its target (R12 step 4).
+                    _free.stream_profile(model, "cold", n, j)
+                    if _cold_parent_segmented(model, j)
+                    and _free.tail(model, "cold", j) is not None
+                    else profile_from_solver_arrays(
                         model.solver_arrays,
                         side="cold",
                         parent_index=j,
@@ -610,9 +656,18 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                     if model.z_allowed[i][j][k] <= 0:
                         continue
                     if hot_profile is not None:
+                        # A free tail starts at its given outlet.
+                        hot_start = (
+                            (
+                                hot_profile.total_duty
+                                - _free.tail_heat(model, "hot", n, i)
+                            )
+                            * (k + 1)
+                            / max(model.S, 1)
+                        )
                         q_in = model.Q_coordinate_h_by_period[n][i][k]
                         q_out = model.m.Var(
-                            value=hot_profile.total_duty * (k + 1) / max(model.S, 1),
+                            value=hot_start,
                             lb=0.0,
                             ub=hot_profile.total_duty,
                         )
@@ -637,16 +692,23 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                                 hot_profile,
                                 integer_capable=integer_capable,
                                 initial_segment=hot_profile.segment_index_at_heat(
-                                    hot_profile.total_duty * (k + 1) / max(model.S, 1)
+                                    hot_start
                                 ),
                             ),
                         )
                     if cold_profile is not None:
+                        # A free tail starts at its given outlet.
+                        cold_start = (
+                            (
+                                cold_profile.total_duty
+                                - _free.tail_heat(model, "cold", n, j)
+                            )
+                            * (model.S - k)
+                            / max(model.S, 1)
+                        )
                         q_in = model.Q_coordinate_c_by_period[n][j][k + 1]
                         q_out = model.m.Var(
-                            value=cold_profile.total_duty
-                            * (model.S - k)
-                            / max(model.S, 1),
+                            value=cold_start,
                             lb=0.0,
                             ub=cold_profile.total_duty,
                         )
@@ -671,9 +733,7 @@ def _set_piecewise_match_outlet_equations(model) -> None:
                                 cold_profile,
                                 integer_capable=integer_capable,
                                 initial_segment=cold_profile.segment_index_at_heat(
-                                    cold_profile.total_duty
-                                    * (model.S - k)
-                                    / max(model.S, 1)
+                                    cold_start
                                 ),
                             ),
                         )

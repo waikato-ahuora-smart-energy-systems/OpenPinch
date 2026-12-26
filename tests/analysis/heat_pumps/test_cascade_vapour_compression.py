@@ -140,6 +140,18 @@ def test_cascade_refrigeration_uses_full_evaporator_duty_seed():
     )
 
 
+def test_cascade_subcooling_spans_a_one_fluid_stages_whole_lift():
+    # Stages of one fluid meet at 0 K (user 2026-12-18), so the top stage
+    # evaporates at the next condenser level, not dt_cascade_hx below it.
+    args = _base_args(n_cond=2, n_evap=1, dt_cascade_hx=5.0)
+    x = np.full(len(hp_cascade._get_cascade_hp_opt_setup(None, args)[1]), 0.5)
+    x[:2] = [0.2, 0.6]
+
+    vars = hp_cascade._parse_cascade_hp_state_variables(x, args)
+
+    assert vars.dT_subcool[0] == pytest.approx(0.5 * (vars.T_cond[0] - vars.T_cond[1]))
+
+
 def test_cascade_x0_bounds_and_parse(monkeypatch):
     args = _base_args(n_cond=2, n_evap=2)
     init_res = SimpleNamespace(
@@ -184,9 +196,11 @@ def test_cascade_x0_bounds_and_parse(monkeypatch):
     np.testing.assert_allclose(vars.T_cond, np.array([110.0, 78.0]))
     np.testing.assert_allclose(vars.T_evap, np.array([105.0, 70.0]))
     # Each condenser's lift to its own stage's evaporator: the stage below's
-    # condenser level less the 2 K cascade gap, then the first process evaporator.
+    # condenser level, then the first process evaporator. Was 76 C, 2 K below
+    # it: every stage runs R134A, so the link has no approach since same-fluid
+    # links closed to 0 K (user 2026-12-18).
     np.testing.assert_allclose(
-        vars.dT_subcool, np.array([0.01 * (110.0 - 76.0), 0.02 * abs(78.0 - 105.0)])
+        vars.dT_subcool, np.array([0.01 * (110.0 - 78.0), 0.02 * abs(78.0 - 105.0)])
     )
     assert vars.Q_heat_base == pytest.approx(
         decode_available_fractions(vars.x_heat_split, vars.Q_heat_available).sum()
@@ -395,7 +409,7 @@ def test_cascade_optimiser_allows_missing_initial_seed(monkeypatch):
         lambda num_stages, args: ["R134A"] * num_stages,
     )
 
-    def fake_solve_hpr_placement(*, f_obj, x0_ls, bnds, args, final_polish=False):
+    def fake_solve_hpr_placement(*, x0_ls, **_kwargs):
         captured["x0_ls"] = x0_ls
         return SimpleNamespace(success=True)
 
@@ -508,11 +522,13 @@ def test_cascade_subcooling_scales_with_each_stages_own_evaporator():
 
     T_cond, T_evap = state.T_cond, state.T_evap
     # The first two condensers pass heat to the stage below's condenser level;
-    # the last pairs with the warmest process evaporator.
+    # the last pairs with the warmest process evaporator. Was 5 K below it:
+    # every stage runs water, so each link has no approach since same-fluid
+    # links closed to 0 K (user 2026-12-18).
     assert state.dT_subcool == pytest.approx(
         [
-            0.5 * (T_cond[0] - (T_cond[1] - 5.0)),
-            0.25 * (T_cond[1] - (T_cond[2] - 5.0)),
+            0.5 * (T_cond[0] - T_cond[1]),
+            0.25 * (T_cond[1] - T_cond[2]),
             T_cond[2] - T_evap[0],
         ]
     )
@@ -621,17 +637,17 @@ def test_a_cascade_state_records_the_fluids_its_stages_ran_on():
     assert state.refrigerants == ("WATER", "WATER")
 
 
-def test_a_cascade_target_polishes_its_best_point(monkeypatch):
-    # Every basic_pinch, Five-stream and crude_preheat_train design uses one
-    # stage of four, sized differently by each seed; a Nelder-Mead descent
-    # from the best point settles it.
+def test_a_cascade_target_is_searched_from_kink_to_kink(monkeypatch):
     seen = []
 
     def recording(**kwargs):
-        seen.append(kwargs.get("final_polish"))
+        seen.append(kwargs["candidate_search"])
         raise RuntimeError("stop")
 
-    monkeypatch.setattr(hp_cascade, "initialise_hpr_seed", lambda *_a: None)
+    def no_seed(*_args):
+        raise AssertionError("The kink search takes no Carnot seed.")
+
+    monkeypatch.setattr(hp_cascade, "initialise_hpr_seed", no_seed)
     monkeypatch.setattr(hp_cascade, "preflight_coolprop_fluid_names", lambda *_a: None)
     monkeypatch.setattr(
         hp_cascade, "preflight_coolprop_hpr_targeting", lambda **_k: None
@@ -643,7 +659,7 @@ def test_a_cascade_target_polishes_its_best_point(monkeypatch):
             _base_args(n_cond=2, n_evap=1, refrigerant_ls=["Ammonia"])
         )
 
-    assert seen == [True]
+    assert seen == [hp_cascade.CASCADE_KINK_SEARCH]
 
 
 def test_cascade_one_condenser_delivers_its_duty_once_with_two_evaporators():
@@ -687,8 +703,8 @@ def test_cascade_one_condenser_delivers_its_duty_once_with_two_evaporators():
 
 def test_public_target_with_one_condenser_has_no_phantom_process_condensers():
     pytest.importorskip("CoolProp")
-    # The Carnot seed gives a design straight away, so a very short search is
-    # enough. Keep it short: Pyodide runs this search far slower than CPython.
+    # Its first starts give a design straight away, so a very short search is
+    # enough.
     target = PinchProblem(
         "OpenPinch/tutorials/sample_cases/chocolate_factory.json", project_name="m"
     ).target.vapour_compression_heat_pump(
@@ -696,9 +712,6 @@ def test_public_target_with_one_condenser_has_no_phantom_process_condensers():
         condensers=1,
         evaporators=2,
         refrigerants=["Ammonia"],
-        initialize_from_carnot=True,
-        maximum_restarts=1,
-        maximum_iterations=5,
         maximum_evaluations=10,
     )
 

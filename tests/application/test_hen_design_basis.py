@@ -515,9 +515,11 @@ def test_a_fitted_networks_json_rates_at_its_dt_cont_multiplier():
     assert rated.total_annual_cost == pytest.approx(network.total_annual_cost, rel=1e-6)
 
 
-def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_the_guard(
-    monkeypatch,
-):
+def test_a_fit_that_cannot_keep_its_design_approach_raises(monkeypatch):
+    # W12 row 12.0b (user, 2026-12-17): no fallback to the 0.1 K guard. A
+    # network that cannot keep the approach it was designed to in every
+    # period is left out of the design; with the free heat pump the machine
+    # moves until it fits (row 12.0).
     from OpenPinch.application._problem.accessors.design import DesignAccessor
     from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
@@ -534,17 +536,46 @@ def test_a_fit_that_cannot_keep_the_minimum_approach_warns_and_fits_at_the_guard
         recovery=[("Process A.Raw Milk", "Process A.CIP Water", 1)], stage_count=1
     ).model_copy(update={"method": "pinch_design_method"})
 
-    # One guard value: the fit falls back to 0.1 K, not 1 K (decided
-    # 2026-12-01, review finding 43), and its warning says so.
-    with pytest.warns(
-        UserWarning,
-        match="approach the network was designed to.*infeasible in period peak.*"
-        "fitted at 0.1 K",
-    ):
-        result = _two_period_problem().design._fit_to_all_periods(network)
+    with pytest.raises(RuntimeError, match="infeasible in period peak"):
+        _two_period_problem().design._fit_to_all_periods(network)
 
-    assert result == "fitted at the guard"
-    assert calls == [True, False]
+    assert calls == [True]
+
+
+def test_a_case_collecting_failed_fits_records_the_network_instead_of_the_guard(
+    monkeypatch,
+):
+    # W12 row 12.0: a heat pump design case collects the networks whose fit
+    # cannot keep their design approach (``_period_fit_failures``), so the
+    # free heat pump can move the machine until they fit; none is fitted at
+    # the 0.1 K guard.
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+
+    calls = []
+
+    def fit(self, network, *, problem_approach=False, **kwargs):
+        calls.append(problem_approach)
+        raise RuntimeError("infeasible in period peak")
+
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", fit)
+    network = HeatExchangerNetwork.from_structure(
+        recovery=[("Process A.Raw Milk", "Process A.CIP Water", 1)], stage_count=1
+    ).model_copy(update={"method": "pinch_design_method"})
+    problem = _two_period_problem()
+    problem._period_fit_failures = []
+
+    with pytest.raises(RuntimeError, match="infeasible in period peak"):
+        problem.design._fit_to_all_periods(network)
+
+    assert calls == [True]
+    (failure,) = problem._period_fit_failures
+    assert failure.network is network
+    assert failure.approach == {"problem_approach": True, "dt_cont_multiplier": 1.0}
+    # The network the fit started from: padded with stream-end utilities,
+    # keeping the method its design approach is read from.
+    assert failure.start.method == "pinch_design_method"
+    assert len(failure.start.exchangers) > len(network.exchangers)
 
 
 @pytest.mark.solver
@@ -597,6 +628,44 @@ def test_a_fit_that_cannot_hold_the_levels_says_so():
             depth=0,
             options={"HENS_UTILITY_PLACEMENT": "temperature"},
         )
+
+
+def test_the_fit_targets_the_levels_as_the_design_call_did(monkeypatch):
+    """A design on the median period holds its levels there; the fit targets
+    them again in every period. With temperature placement given in the call
+    LPS (dearer than HPS) holds 40 kW in the base period. The fit read the
+    case's stored options instead, and by price LPS holds nothing."""
+    from OpenPinch.analysis.heat_exchanger_networks import period_fit
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+    from tests.application.test_site_heat_exchanger_network import _site
+
+    held = {}
+
+    def fit(self, network, *, level_targets=None, **kwargs):
+        held.update(level_targets)
+        return "fitted"
+
+    monkeypatch.setattr(DesignAccessor, "_optimise_duties", fit)
+    monkeypatch.setattr(
+        period_fit, "with_stream_end_utilities", lambda problem, network, **_: network
+    )
+    problem = _site(("Heating",), periods=True)
+    problem.update_options({"DIRECT_UTILITY_ORDER": "price"})
+    network = HeatExchangerNetwork.from_structure(
+        recovery=[("Heating.H1", "Heating.C1", 1)], stage_count=1
+    ).model_copy(
+        update={
+            "method": "pinch_design_method",
+            "source_metadata": {"utility_level_targets": {"Hot Utility.LPS": [40.0]}},
+        }
+    )
+
+    problem.design._fit_to_all_periods(
+        network, options={"HENS_UTILITY_PLACEMENT": "temperature"}
+    )
+
+    assert held["Hot Utility.LPS"][0] == pytest.approx(40.0, rel=1e-6)
 
 
 @pytest.mark.parametrize(

@@ -20,6 +20,8 @@ from ....analysis.targeting.direct import (
     compute_direct_integration_targets,
 )
 from ....domain.configuration import tol
+from ....domain.enums import ProblemTableLabel
+from ....domain.problem_table import ProblemTable
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ....domain.zone import Zone
@@ -36,6 +38,10 @@ from .arrays import (
 
 PinchLocation = Literal["above", "below"]
 StageSelection = Literal["automated"] | tuple[int, int]
+
+# Heat (kW) a case's cascade may carry at the process pinch and still be split
+# there. A target sized to its pocket leaves its rounding, up to about 1e-4 kW.
+PINCH_CROSSING_TOLERANCE = 1e-3
 
 _MODEL_CONFIG = ConfigDict(extra="forbid", frozen=True, validate_assignment=True)
 
@@ -252,6 +258,10 @@ def _calculate_openpinch_targets(
     cold_utilities: tuple[str, ...] = (),
 ) -> tuple[PinchDesignTarget, ...]:
     zone = _zone_with_hen_dt_contribution(problem, dTmin=dTmin)
+    if zone.config.hens.utility_placement == "temperature":
+        # The least valuable level first, whatever order the case's own
+        # targets go in. The zone and its config are a detached copy.
+        zone.config.update_values(DIRECT_UTILITY_ORDER="temperature")
     # A heat pump's condenser and evaporator, each sized to its pocket, make
     # pinches of their own. The case is split at the process pinch: the
     # pinch of the same zone without the heat pump's streams.
@@ -276,6 +286,17 @@ def _calculate_openpinch_targets(
             hot_pinch=split.hot_pinch,
             cold_pinch=split.cold_pinch,
         )
+        if (
+            process is not None
+            and shifted_pinch_temperature is not None
+            and target.cold_pinch is not None
+            and _heat_crossing(target.pt, shifted_pinch_temperature)
+            > PINCH_CROSSING_TOLERANCE
+        ):
+            # The heat pump's streams carry heat past the process pinch, a
+            # refrigerator's condenser rejecting to outside air for example.
+            # Neither side balances there, so split at the case's own pinch.
+            shifted_pinch_temperature = float(target.cold_pinch) + 273.15
         targets.append(
             PinchDesignTarget(
                 period_id=str(period_id),
@@ -295,6 +316,18 @@ def _calculate_openpinch_targets(
             )
         )
     return tuple(targets)
+
+
+def _heat_crossing(table: ProblemTable, shifted_temperature: float) -> float:
+    """Heat (kW) the cascade of ``table`` carries down past a temperature (K)."""
+    # The table is in degrees C, hottest first; interpolation needs the reverse.
+    return float(
+        np.interp(
+            shifted_temperature - 273.15,
+            np.asarray(table[ProblemTableLabel.T], dtype=float)[::-1],
+            np.asarray(table[ProblemTableLabel.H_NET], dtype=float)[::-1],
+        )
+    )
 
 
 def _without_streams(zone: Zone, keys: frozenset[str]) -> Zone | None:

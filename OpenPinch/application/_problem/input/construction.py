@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from ....analysis.targeting.cascade import net_heat_cascade
 from ....contracts.input import StreamSchema, UtilitySchema, ZoneTreeSchema
 from ....contracts.units import (
+    filled_input_value,
     heat_flow_from_heat_capacity_flowrate,
     standardise_input_value,
 )
 from ....domain.configuration import tol
-from ....domain.enums import StreamType
+from ....domain.enums import StreamType, ZoneType
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ....domain.value import Value
@@ -48,6 +51,10 @@ def prepare_problem(
         top_zone_name=top_zone_name,
         top_zone_identifier=top_zone_identifier,
     )
+    # A PROBLEM_TOP_ZONE_IDENTIFIER option overrides the tree's root type, so
+    # the root is checked here as a given tree's is (review finding 32).
+    if config.problem.top_zone_identifier == ZoneType.U.value:
+        raise ValueError("Pinch analysis does not apply to Utility Zones.")
     zone_tree, streams, utilities, config = _canonicalization._validate_input_data(
         zone_tree=zone_tree,
         streams=streams,
@@ -71,21 +78,35 @@ def prepare_problem(
         parent_zone=master_zone,
         zone_tree=zone_tree,
     )
-    prepared_streams, process_zone_paths = _build_prepared_stream_collection(
+    process_streams, process_zone_paths = _build_process_stream_collection(
         master_zone=master_zone,
         streams=sorted(streams, key=lambda stream: stream.name),
-        utilities=utilities,
     )
     master_zone = _assign_process_streams_to_subzones(
         master_zone=master_zone,
-        process_streams=prepared_streams.get_process_streams(),
+        process_streams=process_streams,
         process_zone_paths=process_zone_paths,
     )
     master_zone.import_hot_and_cold_streams_from_sub_zones()
+    # After the streams: the default utilities are placed by their
+    # temperatures, and heat rejection is priced by the cooling they need.
+    hu_t_min, cu_t_max = _find_extreme_process_temperatures(
+        hot_streams=process_streams.get_hot_process_streams(),
+        cold_streams=process_streams.get_cold_process_streams(),
+    )
+    utility_streams = _get_hot_and_cold_utilities(
+        utilities=utilities,
+        hu_t_min=hu_t_min,
+        cu_t_max=cu_t_max,
+        config=master_zone.config,
+        dt_cont_multiplier=master_zone.dt_cont_multiplier,
+        placement_multiplier=_largest_dt_cont_multiplier(master_zone),
+        cooling_need=partial(_cooling_need, master_zone),
+    )
     master_zone = _set_utilities_for_zone_and_subzones(
         zone=master_zone,
-        hot_utilities=prepared_streams.get_hot_utility_streams(),
-        cold_utilities=prepared_streams.get_cold_utility_streams(),
+        hot_utilities=utility_streams.get_hot_utility_streams(),
+        cold_utilities=utility_streams.get_cold_utility_streams(),
     )
     master_zone = _canonicalization._apply_zone_dt_cont_multiplier(
         parent_zone=master_zone,
@@ -94,12 +115,12 @@ def prepare_problem(
     return master_zone
 
 
-def _build_prepared_stream_collection(
+def _build_process_stream_collection(
     master_zone: Zone,
     streams: List[StreamSchema],
-    utilities: List[UtilitySchema],
 ) -> tuple[StreamCollection, Dict[str, str]]:
-    """Build one canonical collection of prepared process and utility streams."""
+    """Build one canonical collection of prepared process streams, and the
+    address of each one's zone by its key."""
     process_streams = StreamCollection()
     process_streams.set_period_context(
         period_ids=master_zone.period_ids,
@@ -109,12 +130,18 @@ def _build_prepared_stream_collection(
     process_zone_paths: Dict[str, str] = {}
 
     for stream_schema in streams:
-        if stream_schema.dt_cont is None:
-            # A stream without its own dt_cont uses THERMAL_DT_CONT, as
-            # utilities do.
-            stream_schema = stream_schema.model_copy(
-                update={"dt_cont": master_zone.config.thermal.dt_cont}
+        # A stream without its own dt_cont or htc uses THERMAL_DT_CONT or
+        # THERMAL_HTC, as utilities do.
+        thermal = master_zone.config.thermal
+        filled = {
+            field_name: filled_input_value(
+                getattr(thermal, field_name), field_name=field_name
             )
+            for field_name in ("dt_cont", "htc")
+            if getattr(stream_schema, field_name) is None
+        }
+        if filled:
+            stream_schema = stream_schema.model_copy(update=filled)
         zone = master_zone.get_subzone(stream_schema.zone)
         if zone is None:
             raise ValueError(
@@ -136,20 +163,7 @@ def _build_prepared_stream_collection(
         )
         process_zone_paths[resolved_key] = zone.address
 
-    hu_t_min, cu_t_max = _find_extreme_process_temperatures(
-        hot_streams=process_streams.get_hot_process_streams(),
-        cold_streams=process_streams.get_cold_process_streams(),
-    )
-    utility_streams = _get_hot_and_cold_utilities(
-        utilities=utilities,
-        hu_t_min=hu_t_min,
-        cu_t_max=cu_t_max,
-        config=master_zone.config,
-        dt_cont_multiplier=master_zone.dt_cont_multiplier,
-        placement_multiplier=_largest_dt_cont_multiplier(master_zone),
-    )
-    prepared_streams = process_streams + utility_streams
-    return prepared_streams, process_zone_paths
+    return process_streams, process_zone_paths
 
 
 def _assign_process_streams_to_subzones(
@@ -198,10 +212,27 @@ def _validate_stream_temperatures(stream: StreamSchema, config=None):
         stream.t_target, field_name="t_target", config=config
     ).period_values
     heat_flow = _stream_heat_flow(stream, config).period_values
-    if np.all((abs(t_supply - t_target) < tol) * (heat_flow != 0.0)):
+    undirected = _enthalpy_direction(stream, config) == 0.0
+    if np.all((abs(t_supply - t_target) < tol) * (heat_flow != 0.0) * undirected):
         raise ValueError(
             f"Process stream '{stream.name}' must classify as Hot or Cold."
         )
+
+
+def _enthalpy_direction(stream: StreamSchema, config=None) -> np.ndarray:
+    """Per period, the sign of ``h_target - h_supply``: -1 for a stream that
+    gives heat, 1 for one that takes it, 0 without both enthalpies. A stream
+    that changes phase at one temperature has no other direction (review
+    finding 12)."""
+    if stream.h_supply is None or stream.h_target is None:
+        return np.zeros(1)
+    h_supply = standardise_input_value(
+        stream.h_supply, field_name="h_supply", config=config
+    ).period_values
+    h_target = standardise_input_value(
+        stream.h_target, field_name="h_target", config=config
+    ).period_values
+    return np.nan_to_num(np.sign(np.asarray(h_target) - np.asarray(h_supply)))
 
 
 def _stream_heat_flow(stream: StreamSchema, config=None) -> Value:
@@ -239,6 +270,7 @@ def _create_process_stream(stream: StreamSchema, zone: Zone) -> Stream:
             config=zone.config,
         ),
         minimum_span=zone.config.thermal.dt_phase_change,
+        direction=_enthalpy_direction(stream, zone.config),
     )
     stream_obj = Stream(
         name=stream.name,
@@ -285,26 +317,37 @@ def _create_process_stream(stream: StreamSchema, zone: Zone) -> Stream:
 
 
 def _widen_near_isothermal_target(
-    supply: Value, target: Value, *, minimum_span: float
+    supply: Value,
+    target: Value,
+    *,
+    minimum_span: float,
+    direction: np.ndarray | None = None,
 ) -> Value:
     """Widen a stream's temperature span to at least ``minimum_span``.
 
     A near-isothermal stream (e.g. condensing steam) narrower than the problem
     table's interval tolerance would drop out of every interval and lose its
     duty. Its target moves away from the supply to ``minimum_span``
-    (``THERMAL_DT_PHASE_CHANGE``); the duty is unchanged.
+    (``THERMAL_DT_PHASE_CHANGE``); the duty is unchanged. An exactly
+    isothermal one moves the way ``direction`` (per period, -1 for a stream
+    that gives heat, 1 for one that takes it, 0 for none) says.
     """
     if minimum_span <= 0.0:
         return target
     supply_values = np.asarray(supply.period_values, dtype=float)
     target_values = np.asarray(target.period_values, dtype=float)
-    supply_values, target_values = np.broadcast_arrays(supply_values, target_values)
+    if direction is None:
+        direction = np.zeros(1)
+    supply_values, target_values, direction = np.broadcast_arrays(
+        supply_values, target_values, np.asarray(direction, dtype=float)
+    )
     delta = target_values - supply_values
-    narrow = np.isfinite(delta) & (np.abs(delta) > 0.0) & (np.abs(delta) < minimum_span)
+    sign = np.where(delta == 0.0, direction, np.sign(delta))
+    narrow = np.isfinite(delta) & (np.abs(delta) < minimum_span) & (sign != 0.0)
     if not narrow.any():
         return target
     widened = target_values.copy()
-    widened[narrow] = supply_values[narrow] + np.sign(delta[narrow]) * minimum_span
+    widened[narrow] = supply_values[narrow] + sign[narrow] * minimum_span
     unit = target.to_dict()["unit"]
     if widened.size == 1:
         return Value({"value": float(widened[0]), "unit": unit})
@@ -327,6 +370,18 @@ def _largest_dt_cont_multiplier(zone: Zone) -> float:
         [float(zone.dt_cont_multiplier)]
         + [_largest_dt_cont_multiplier(sub) for sub in zone.subzones.values()]
     )
+
+
+def _cooling_need(zone: Zone, period_idx: int) -> float:
+    """The cooling (kW) the processes of ``zone`` need in a period, each on
+    its own at its heat recovery: no target of the case needs more, before
+    the work of any machine is added."""
+    if zone.subzones and zone.type != ZoneType.P.value:
+        return sum(_cooling_need(sub, period_idx) for sub in zone.subzones.values())
+    _, net_heat = net_heat_cascade(
+        zone.hot_streams, zone.cold_streams, period_idx=period_idx
+    )
+    return float(net_heat[-1]) if net_heat.size else 0.0
 
 
 def _find_extreme_process_temperatures(

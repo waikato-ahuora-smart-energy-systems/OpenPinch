@@ -93,6 +93,7 @@ def _evaluate_multi_vc_objective(
             include_evap=True,
             is_process_stream=False,
             dtcont=args.dtcont_hp,
+            numeric=artifact_mode is HPREvaluationMode.SEARCH,
         )
         cycle_evaluated = True
         w_hpr = hp.work

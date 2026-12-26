@@ -177,6 +177,27 @@ def test_graph_helper_normalisation_and_series_meta_edges():
     assert meta.description == "unregistered-series"
 
 
+def test_refrigeration_net_load_series_name_the_refrigerator():
+    """Review G-PRES-3: the refrigeration condenser and evaporator series
+    were titled "Hot Utility" and "Cold Utility", read as the plant's
+    utility demand."""
+    labels = [
+        _graph_cc(
+            GraphType.NLP_RFRG.value,
+            stream_loc,
+            [0.0, 10.0],
+            [100.0, 50.0],
+            column_key=key.value,
+        )[0]["title"]
+        for stream_loc, key in (
+            (StreamLoc.HotU, ProblemTableLabel.H_HOT_RFRG),
+            (StreamLoc.ColdU, ProblemTableLabel.H_COLD_RFRG),
+        )
+    ]
+
+    assert labels == ["Refrigeration Condenser", "Refrigeration Evaporator"]
+
+
 def test_graph_column_extraction_supports_table_column_and_index_protocols():
     table = ProblemTable(
         {ProblemTableLabel.T: [100.0, 80.0], ProblemTableLabel.H_NET: [0.0, 20.0]}

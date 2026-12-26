@@ -40,6 +40,8 @@ def test_a_stream_names_its_heat_pump_machine_and_one_of_three_roles():
         "placement": "process",
         # The machine's duty, heating by default (row 10.8).
         "duty": "heat_pump",
+        # No design point level unless written (W12 row 12.1).
+        "level": None,
     }
     for role in ("evaporator", "ambient_source"):
         StreamSchema.model_validate(_stream({"machine": "HP", "role": role}))

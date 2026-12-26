@@ -39,7 +39,10 @@ def test_a_shared_multiperiod_search_stopped_by_its_budget_says_so():
             load_fraction=0.25,
             options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
             maximum_restarts=0,
-            maximum_evaluations=3,
+            # 3 until review row R1.1: a Carnot heat pump now has two warm
+            # starts, and at 3 to 6 evaluations no period designs; at 8 the
+            # search still stops at its budget.
+            maximum_evaluations=8,
         )
 
     assert target.hpr_details.search_budget_exhausted is True
@@ -59,10 +62,7 @@ def test_a_designed_and_operated_search_stopped_by_its_budget_says_so():
             load_fraction=0.25,
             condensers=1,
             evaporators=1,
-            maximum_restarts=0,
-            # At 10 every search here happens to finish within its budget;
-            # one evaluation keeps the Pyodide shard inside its time limit.
-            maximum_evaluations=1,
+            maximum_evaluations=10,
         )
 
     assert target.hpr_details.search_budget_exhausted is True
@@ -127,7 +127,6 @@ def test_an_operation_search_stopped_by_its_budget_says_so(monkeypatch):
             load_fraction=0.25,
             condensers=1,
             evaporators=1,
-            maximum_restarts=0,
             maximum_evaluations=10,
         )
 

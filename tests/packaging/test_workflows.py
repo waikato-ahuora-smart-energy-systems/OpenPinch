@@ -120,6 +120,18 @@ def test_main_bound_unit_runs_publish_the_test_map():
     assert upload["with"]["retention-days"] == "30"
 
 
+def test_the_test_map_run_uses_a_coverage_core_that_records_every_test():
+    # On Python 3.12+ coverage defaults to sys.monitoring, which records a
+    # line under the first test to run it only (warning no-sysmon-context),
+    # so the map would miss tests. The map run must ask for the C tracer.
+    tests = workflow("ci.yml")["jobs"]["tests"]
+    (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
+    assert (
+        '[ "$FULL" = true ] && contexts=(--cov-context=test) && export COVERAGE_CORE=ctrace'
+        in run["run"]
+    )
+
+
 def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():
     ci = workflow("ci.yml")
     tests = ci["jobs"]["tests"]
@@ -156,6 +168,14 @@ def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():
     assert 'pytest -n auto "${args[@]}" "${selected[@]}"' in run["run"]
 
 
+def test_the_heat_pump_notebooks_share_the_runners_cores():
+    # Five notebooks of mostly one-core searches: one after another they take
+    # the sum of their times, side by side about the longest one's.
+    tests = workflow("ci.yml")["jobs"]["tests"]
+    (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
+    assert '[ "$LANE" = notebooks-hpr ] && args+=(-n auto)' in run["run"]
+
+
 def test_timeouts_leave_headroom_over_the_slowest_successful_run():
     # About 1.5 to 2 times the slowest success from 2026-11-20 to 12-04, so a
     # hang costs minutes, not hours: one solver run hung for its whole 120.
@@ -166,6 +186,10 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
     # its 20 minutes ran out on the release run of 0.11.1, with the default
     # vapour compression call on basic_pinch past 14 minutes (about 290 s
     # locally, 35 s before #748 and #749 made it search); 45 minutes.
+    # notebooks-hpr took 9.7 on 2026-12-25 with a fifth notebook, and about 13
+    # if one worker gets its two longest (6.4 and 6.0): 20 minutes.
+    # unit took 25.7 on the way to main on 2026-12-25, and its 30 minutes ran
+    # out the next day with every test so far passing: 45 minutes.
     jobs = workflow("ci.yml")["jobs"]
     lanes = {
         row["lane"]: row["timeout"]
@@ -173,9 +197,9 @@ def test_timeouts_leave_headroom_over_the_slowest_successful_run():
         for row in jobs[job]["strategy"]["matrix"]["include"]
     }
     assert lanes == {
-        "unit": "30",
+        "unit": "45",
         "tespy": "10",
-        "notebooks-hpr": "10",
+        "notebooks-hpr": "20",
         "unit-py312": "35",
         "unit-py313": "35",
         "floors": "35",

@@ -294,8 +294,12 @@ def test_the_default_configuration_sets_the_practical_limits():
         max_discharge_pressure=60e5,
         max_discharge_pressure_co2=140e5,
         min_suction_pressure=0.5e5,
-        # HPR_MIN_STAGE_LIFT's default rose from 5 K to 10 K.
-        min_lift=10.0,
+        # HPR_MIN_STAGE_LIFT's default rose from 5 K to 10 K, then to 20 K
+        # (user, 2026-12-18; test_minimum_stage_lift_defaults_to_twenty_kelvin).
+        # An MVR stage lifts at most 20 K, so it keeps its own 5 K minimum
+        # (HPR_MIN_MVR_STAGE_LIFT, test_an_mvr_stage_lifts_at_least_five_kelvin_by_default).
+        min_lift=20.0,
+        min_mvr_lift=5.0,
     )
 
 
@@ -309,6 +313,8 @@ def test_each_limit_is_configurable():
                 "HPR_MAX_DISCHARGE_PRESSURE_CO2": 130.0,
                 "HPR_SCREEN_MIN_SUCTION_PRESSURE": 0.3,
                 "HPR_MIN_STAGE_LIFT": 8.0,
+                # New on 2026-12-18 (user): an MVR stage's own minimum lift.
+                "HPR_MIN_MVR_STAGE_LIFT": 3.0,
             }
         )
     )
@@ -320,6 +326,7 @@ def test_each_limit_is_configurable():
         max_discharge_pressure_co2=130e5,
         min_suction_pressure=0.3e5,
         min_lift=8.0,
+        min_mvr_lift=3.0,
     )
 
 

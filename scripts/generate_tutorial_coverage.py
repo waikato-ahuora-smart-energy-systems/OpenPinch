@@ -6,6 +6,8 @@ import csv
 import inspect
 import io
 import json
+import re
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 
 from OpenPinch import PinchProblem, PinchWorkspace
@@ -28,6 +30,10 @@ from OpenPinch.application.workspace import (
     CaseBatchDesignAccessor,
     CaseBatchResult,
     CaseBatchTargetAccessor,
+)
+from OpenPinch.domain.configuration_fields import (
+    CONFIG_FIELD_SPECS,
+    INTERNAL_METHOD_OPTION_KEYS,
 )
 from OpenPinch.presentation.graphs.problem import PlotAccessor
 
@@ -90,8 +96,8 @@ ALL_PERIOD_TUTORIALS = {
     "heat_pump_and_refrigeration": 10,
     "carnot_refrigeration": 10,
     "hpr_load_kinks": 6,
-    "vapour_compression_heat_pump": 10,
-    "vapour_compression_refrigeration": 10,
+    "vapour_compression_heat_pump": 9,
+    "vapour_compression_refrigeration": 9,
     "mvr_heat_pump": 10,
     "cogeneration": 13,
     "sun_smith_cogeneration": 13,
@@ -123,12 +129,13 @@ DOCUMENTED_ALL_PERIOD_HPR_METHODS = frozenset(
 DESIGN_TUTORIALS = {
     "design_basis": 17,
     "heat_exchanger_network": 15,
+    "network_record": 16,
     "pinch_design": 16,
     "thermal_derivative": 16,
     "network_evolution": 16,
     "optimise_duties": 16,
     "retrofit": 22,
-    "retrofit_heat_pumps": 22,
+    "retrofit_heat_pumps": 25,
     "total_site_heat_exchanger_network": 22,
 }
 PLOT_TUTORIALS = {
@@ -364,8 +371,12 @@ def _dimensions(
 
 
 def _problem_tutorial(name: str) -> int:
-    if name in {"residual_utility", "with_utilities_from", "copy", "compare"}:
+    if name in {"residual_utility", "with_utilities_from", "copy"}:
         return 8
+    if name == "compare":
+        return 23
+    if name == "source_validation_report":
+        return 24
     if name == "with_heat_pump_streams":
         return 20
     if name == "utility_placement_result":
@@ -390,7 +401,6 @@ def _problem_tutorial(name: str) -> int:
         "target",
         "validate",
         "validation_report",
-        "source_validation_report",
         "project_name",
     }:
         return 1
@@ -594,7 +604,7 @@ KEY_OPTIONS = (
         "problem.design.heat_exchanger_network",
         'heat_pump duty "refrigeration"',
         '"duty": "refrigeration"',
-        None,
+        25,
     ),
     (
         "problem.design.heat_exchanger_network",
@@ -626,7 +636,7 @@ KEY_OPTIONS = (
         'levels="placed"',
         22,
     ),
-    ("problem.design.retrofit", "heat_pump_cycle", "heat_pump_cycle=", None),
+    ("problem.design.retrofit", "heat_pump_cycle", "heat_pump_cycle=", 25),
 )
 
 
@@ -650,11 +660,116 @@ def render_option_manifest() -> str:
     return stream.getvalue()
 
 
+CONFIGURATION_DESTINATION = (
+    ROOT / "docs" / "_data" / "configuration-option-coverage.csv"
+)
+# The options no notebook or guide names, so a reader meets them only in the
+# generated reference: each does nothing a guide could teach, for the reason
+# above it. A new option must be shown somewhere or added here.
+REFERENCE_ONLY_OPTIONS = frozenset(
+    {
+        # No current code reads them.
+        "REPORTING_DECIMAL_PLACES",
+        "ENV_PRESSURE",
+        "HPR_ETA_PENALTY",
+        # Recorded with a synthesis run and nothing more.
+        "HENS_LOG_LEVEL",
+        "HENS_OUTPUT_FOLDER",
+        "HENS_OUTPUT_FORMATS",
+        # Only caps a turbine inlet pressure above 220 bar on loading.
+        "POWER_TURBINE_WORK_ENABLED",
+        # Brayton cycles only, which are under development.
+        "HPR_ETA_EXP",
+    }
+)
+
+
+def option_coverage(
+    options: Iterable[str],
+    *,
+    notebooks: Mapping[str, str],
+    guides: Mapping[str, str],
+    reference_only: Collection[str],
+    internal: Collection[str],
+) -> list[tuple[str, str, str]]:
+    """Return each option, how it is covered and the first page that names it."""
+
+    def words(pages: Mapping[str, str]) -> dict[str, set[str]]:
+        return {name: set(re.findall(r"\w+", text)) for name, text in pages.items()}
+
+    pages = {"notebook": words(notebooks), "guide": words(guides)}
+    rows = []
+    for option in options:
+        shown = next(
+            (
+                (kind, name)
+                for kind, named in pages.items()
+                for name, found in named.items()
+                if option in found
+            ),
+            None,
+        )
+        if option in internal:
+            rows.append((option, "internal", ""))
+        elif shown is not None:
+            rows.append((option, *shown))
+        elif option in reference_only:
+            rows.append((option, "reference only", ""))
+        else:
+            raise ValueError(
+                f"{option} is in no notebook or guide. Show it, or add it to "
+                "REFERENCE_ONLY_OPTIONS."
+            )
+    listed = {option for option, coverage, _ in rows if coverage == "reference only"}
+    if stale := sorted(set(reference_only) - listed):
+        raise ValueError(
+            f"{', '.join(stale)} is listed as reference only, but a notebook or "
+            "guide names it, or it no longer exists. Take it off the list."
+        )
+    return rows
+
+
+def render_configuration_manifest() -> str:
+    """Return the configuration option coverage CSV text."""
+    docs = ROOT / "docs"
+    rows = option_coverage(
+        CONFIG_FIELD_SPECS,
+        notebooks={
+            name: "\n".join(
+                "".join(cell["source"])
+                for cell in json.loads(
+                    (NOTEBOOK_DIR / name).read_text(encoding="utf-8")
+                )["cells"]
+                if cell["cell_type"] == "code"
+            )
+            for name in NOTEBOOKS.values()
+        },
+        guides={
+            path.relative_to(docs).as_posix(): path.read_text(encoding="utf-8")
+            for folder in ("guides", "fundamentals")
+            for path in sorted((docs / folder).rglob("*.rst"))
+        },
+        reference_only=REFERENCE_ONLY_OPTIONS,
+        internal=INTERNAL_METHOD_OPTION_KEYS,
+    )
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(["option", "group", "coverage", "first_shown_in"])
+    writer.writerows(
+        (option, CONFIG_FIELD_SPECS[option].group, coverage, page)
+        for option, coverage, page in rows
+    )
+    return stream.getvalue()
+
+
 def main() -> None:
     DESTINATION.parent.mkdir(parents=True, exist_ok=True)
     DESTINATION.write_text(render_manifest(), encoding="utf-8", newline="")
     OPTION_DESTINATION.write_text(
         render_option_manifest(), encoding="utf-8", newline=""
+    )
+    CONFIGURATION_DESTINATION.write_text(
+        render_configuration_manifest(), encoding="utf-8", newline=""
     )
 
 

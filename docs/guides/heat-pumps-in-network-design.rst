@@ -99,7 +99,7 @@ Total site targeting of the new case gives the hot and cold utility the
 heat pump target left. The target's cold utility holds the heat it rejects
 to ambient air, which is not written into the case either. On a site that imports
 800 kW of steam at 180 degC and has 1000 kW to spare at 140 degC, a full
-load heat pump leaves 0.08 kW of import, and so does the case.
+load heat pump leaves no import, and neither does the case.
 
 A level is written as a narrow band of temperature, a steam main as 0.1 K,
 and a target ends its streams inside those bands. A level serves a stream
@@ -139,17 +139,17 @@ The machine stands ``HPR_DT_CONT`` off the levels, or the
 contribution scales with the dt_cont multiplier, and the approach varies
 only with it. Standing the machine close to the steam raises its COP but
 needs large exchangers: on the two-level site a fully searched machine at
-1 K (COP 5.90) needed 2,804 m2 and cost $330,740/y with the site, more
-than the site without it ($315,299/y), where at 5 K (COP 5.08, 572 m2) it
-cost $259,717/y, at 10 K $262,354/y and at 20 K $289,897/y. Give the
+1 K (COP 5.90) needed 3,016 m2 and cost $328,295/y with the site, more
+than the site without it ($323,527/y), where at 5 K (COP 5.08, 769 m2) it
+cost $254,759/y, at 10 K $257,396/y and at 20 K $286,595/y. Give the
 approach in ``levels`` to stand the machine further off.
 On a site with several periods the target is a shared design
 (``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED``) and the zones write each stream
 with its temperatures and duty per period, each period's stream moved
 within its level band on its own. On the
-two-level site above, a 50-evaluation target (COP 2.65) designs to a site
-cost of $76,000/y, but its machine costs $273,000/y, so the site without a
-heat pump ($315,000/y) is selected.
+two-level site above, over a base and a peak period, a 50-evaluation
+target (COP 4.96) designs to $290,024/y with its machine,
+against $313,668/y for the site without a heat pump, and is selected.
 
 Designing a network with and without the heat pump
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -199,14 +199,21 @@ electricity cost, compressor capital) and its total annual cost is
 
    utility cost + exchanger capital
      + work x COSTING_HPR_ELE_PRICE x COSTING_ANNUAL_OP_TIME
-     + annualised (heat_pump_cost x condenser capacity)
+     + annualised (machine capital)
 
 ``utility_cost`` holds the network's utilities and the machine's
 electricity, and ``capital_cost`` the network's own exchangers; the
 condenser and the evaporator are exchangers of the network and are priced
-there. ``heat_pump_cost`` prices the compressor
-and its motor for every cycle for now; left at 0 the design warns that the
-compressor is free.
+there. The machine capital is the target's own wherever the target priced
+its machine: a vapour compression or MVR target's installed capital, and
+a Carnot target's internal capital (its motor and the areas inside the
+machine) under ``HPR_OBJECTIVE`` ``"total_annualised_cost"`` or
+``"payback"`` or with an ``HPR_CAPITAL_BUDGET``, all without the
+condenser and evaporator. Only a target that prices no machine, Carnot
+under ``"auto"`` or ``"operating_cost"``, takes ``heat_pump_cost`` x
+condenser capacity. Left at 0, ``heat_pump_cost`` raises a warning that the
+compressor is free, also where the target's own capital is used and the
+warning does not apply.
 
 The network names the heat pump's condenser and evaporator streams, which
 the problem does not hold: the design added them to a case of its own. The
@@ -231,14 +238,16 @@ own rating problem.
 
 On the basic pinch sample (steam at 30 $/MWh, cooling at 10 $/MWh,
 electricity at 100 $/MWh) with the compressor at 200 $/kW, the best heat
-pump network, around 0.4 of the load at multiplier 1.0 where the machine
-draws 44.1 kW (36,614 $/y of electricity), costs 343,219 $/y against
-299,602 $/y for the best design without a heat pump, at multiplier 0.75,
-which is selected. With steam at 200 $/MWh the design without it costs
-930,071 $/y and the full-load heat pump design is selected: at multiplier
-0.75 the machine draws 176.7 kW and the network costs 385,795 $/y. At half
-load (``"load": {"fraction": 0.5}``) the best heat pump network costs
-348,861 $/y, at multiplier 0.75 with the machine drawing 51.5 kW.
+pump network, designed at 0.42 of the load at multiplier 0.75, frees its
+machine down to 0.02 of the load, where it draws 3.8 kW (3,156 $/y of
+electricity), and costs 307,521 $/y against 299,602 $/y for the best design
+without a heat pump, also at multiplier 0.75, which is selected. With steam
+at 200 $/MWh the design without it costs 930,071 $/y and the full-load heat
+pump design is selected: at multiplier 0.75 the freed machine serves 0.68
+of the load, draws 156.1 kW and the network costs 338,186 $/y. At half load
+(``"load": {"fraction": 0.5}``) the best heat pump network costs 352,157
+$/y, at multiplier 0.75, where freeing grows the machine to 0.68 of the
+load, drawing 161.4 kW.
 
 The size of a heat pump is not a variable of the design (unless the
 heat pump is freed, below): each size is its own target and its own
@@ -271,35 +280,35 @@ with one cost, over every multiplier:
      - Its size, multiplier
      - Selected
    * - 10
-     - 222,146
-     - 243,960
-     - 0.42, 0.75
+     - 222,022
+     - none
+     - none
      - no heat pump
    * - 30
      - 299,602
-     - 343,219
-     - 0.4, 1.0
+     - 307,521
+     - 0.42, 0.75
      - no heat pump
    * - 40
      - 336,621
-     - 375,575
+     - 348,648
      - 0.37, 1.5
      - no heat pump
    * - 100
      - 559,165
-     - 384,650
-     - full load, 0.75
+     - 337,888
+     - full load, 1.0
      - full load
    * - 200
      - 930,071
-     - 385,795
+     - 338,186
      - full load, 0.75
      - full load
 
-Each size ranks at each multiplier where its target finds a heat pump
-(at 10 $/MWh none at 0.37 of the load, multiplier 1.5), so ``design.top()``
-shows the best network of every size. Up to 40 $/MWh the part load is the
-best heat pump and none pays; from somewhere between 40 and 100 $/MWh the
+Each size ranks at each multiplier where its target finds a heat pump (at
+10 $/MWh no target finds one: none beats the steam), so ``design.top()``
+shows the best network of every size. At 30 and 40 $/MWh the part load is
+the best heat pump and none pays; from somewhere between 40 and 100 $/MWh the
 full load, which saves the most steam, is the best heat pump and is
 selected. A full-load case whose design finds no network is designed once
 more with the machine at 0.9999 of its size: a level condensing over
@@ -338,7 +347,8 @@ where it moved them, on the actual cycle (a vapour compression condenser
 takes the cycle's own profile there, desuperheat and all). The step is
 kept only when that network costs less, so the network returned is never
 dearer than the one designed around the target's point; a dearer step
-halves the range. ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
+halves the range and a kept step doubles it back, up to its setting.
+``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` (10 K) and
 ``HENS_HEAT_PUMP_SIZE_RANGE`` (0.25 of the condenser duty, never above the
 full load) bound one pass, ``HENS_HEAT_PUMP_PASSES`` (15) the passes, and
 ``HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE`` (0.1 K) and
@@ -358,7 +368,8 @@ ended at, so the network's JSON rates and retrofits as any heat pump
 network does.
 
 On the basic pinch sample at half load, a Carnot target found with one
-evaluation evaporates at -6 degC. Freed on the network evolution adopts,
+evaluation and no lift limit (``HPR_MAX_CARNOT_LIFT`` set to ``None``; at
+the default 140 K such a target finds no heat pump) evaporates at -6 degC. Freed on the network evolution adopts,
 the evaporator rises about 10 K a pass to 98 degC, the condenser settles at
 202 degC and its duty falls from 375 to 176 kW: the network falls from
 425,140 to 322,668 $/y in 13 passes, 6 s. Started at 0.45 to 0.7 of the load on the same network the
@@ -370,14 +381,15 @@ ambient temperature and carries whatever the cycle draws at the point.
 On a case with 1000 kW of heating against 200 kW of waste heat, a
 full-load Carnot machine drawing 374 kW of air at -6 degC settles at
 10 degC evaporating and 92 degC condensing, drawing 475 kW, and its network
-falls from 395,951 to 335,567 $/y in 17 passes.
+falls from 395,951 to 335,569 $/y in 26 passes.
 
 A machine shared over several periods moves at its own point in each:
 every period's temperatures and duty are free, one installed size covers
 the largest duty, and each period it runs in draws at least its target's
 ``HPR_TURNDOWN_DUTY`` share of that size. ``free.start`` and
 ``free.point`` then hold ``{"periods": [...]}``, a point per period. On the
-crude preheat train's machine the evaporators rise from -6 to 33-39 degC,
+crude preheat train's machine (a one-evaluation target, again with no lift
+limit) the evaporators rise from -6 to 33-39 degC,
 the condensers move by -2, +4 and +10 K from turndown to peak, and the
 installed size falls from 1,337 to 683 kW: the network falls from 629,447
 to 455,916 $/y within 20 passes.
@@ -392,13 +404,22 @@ stops those loops early. The passes of the machines that settled ranged
 from 3 to 16.
 
 The machine is freed on the topology evolution adopted; the search over
-topologies keeps the target's streams. A machine with more than one
-condenser or evaporator, a machine shared over periods that is off in one, a refrigerator, a heat pump on a site's utility system, a design
-without network evolution, one with an overdesign margin or with utility
-levels held in evolution (``HENS_EVOLUTION_LEVEL_HOLDS``), and a network
-with heaters or coolers between stages or one whose heat pump streams may
-meet a segmented stream keep the target's streams, with a warning (none
-for a utility heat pump).
+topologies keeps the target's streams. A VC+MVR machine or a parallel
+vapour compression machine with more than one condenser or evaporator (a
+Carnot machine or a vapour compression cascade of any levels is freed, see
+`A machine with several levels`_), a machine shared over periods that is
+off in one, a design without network evolution, one with an overdesign
+margin or with utility levels held in evolution
+(``HENS_EVOLUTION_LEVEL_HOLDS``), and a network with heaters or coolers
+between stages or one whose heat pump streams may meet a segmented stream
+keep the target's streams, with a warning when the call sets
+``HENS_HEAT_PUMP_FREE`` in its options.
+
+A heat pump on a site's utility system
+(``total_site_heat_exchanger_network(heat_pump=...)``) is freed too. Its
+levels stay at the site's levels and only their duties move; each pass is
+checked by solving the moved site network's duties again, priced by the
+site balance, and the site is evolved once, from the point the loop keeps.
 
 A multiplier and size at which no heat pump target is found, or no network
 is designed around its streams, is left out with a warning. ``record=`` is
@@ -407,7 +428,8 @@ not available with ``heat_pump=``.
 On a problem with several periods the heat pump is solved as one machine
 over all of them (``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED``, which the
 design turns on itself), and its streams carry a value in every period:
-on the crude preheat train sample the condenser gives 184, 750 and 1337 kW
+on the crude preheat train sample the one-evaluation target above gives
+its condenser 184, 750 and 1337 kW
 at turndown, base and peak, at 227, 236 and 248 degC. The network is
 synthesised on the design basis and fitted to every period like any other,
 and the fit adds no heater or cooler to a heat pump stream. The machine's
@@ -451,6 +473,78 @@ placement; other analyses require original physical streams. Their input JSON
 retains the residual basis, but ordinary JSON serialization does not persist a
 solved result cache: reconstructing it creates an unsolved case. A derived target
 belongs to its derived case, rather than becoming a local handle on the source.
+
+A machine with several levels
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A Carnot machine of several condensers and evaporators, the default 3
+condensers and 2 evaporators included, is freed as the machine of one of
+each is: every level moves on its own. The machine is taken as a cascade
+of Carnot cycles, in which a condenser and the evaporator it feeds within
+the cascade are one saturation temperature, so each level's temperature
+and each condenser level's duty are free in the network solve, and the
+cycle sets what each evaporator level draws. The model of the work and
+the draws is first order in every level's temperature and linear in each
+condenser level's duty, taken from the cycle at the pass's point.
+
+Two rules keep the machine one machine:
+
+- Neighbouring levels, the condensers hottest first and then the
+  evaporators, stay ``HPR_MIN_STAGE_LIFT`` (20 K) apart, or as far apart
+  as they start if that is less: a stage may widen, but it closes no
+  further than its slack to the minimum. Levels cannot cross.
+- A level with no duty at the pass's point has no stream in the network,
+  so the network cannot move it: it follows its nearest level on its side,
+  by that level's move.
+
+Every level moves within the pass's whole range
+(``HENS_HEAT_PUMP_TEMPERATURE_RANGE``), as a machine of one level does.
+A pass whose fixed-stream network is kept doubles the ranges back, never
+past their settings; a dearer one halves them, so the loop narrows only
+while it fails. A pass dearer than the best by less than
+``HENS_HEAT_PUMP_COST_TOLERANCE`` of it (0.01) is within the scatter of
+the check itself (two checks of nearly the same point differ by about 1 %
+on the crude preheat train), so the loop goes on from it at the same
+ranges, still returning the cheapest network it checked. A case whose
+check scatters more or less can set its own share; 0 halves the ranges
+on any dearer pass, as before.
+
+On a heating profile with two kinks, 200 kW from 100 to 130 degC and
+100 kW from 170 to 180 degC, a 2x1 machine with condensers at 160 and
+150 degC lifts its upper condenser 40 K, to serve the upper kink in place
+of steam, and its lower one 22 K: the gap between them widens from 10 to
+28 K, which a machine whose levels moved together could not do.
+
+A vapour compression cascade of several levels is freed the same way.
+Each process level is one saturation temperature and moves on its own;
+where one stage's condenser feeds the next stage's evaporator, the two
+follow the levels, the condensing temperature the evaporating one plus the
+link's approach (0 K between stages of one fluid, ``HPR_DT_CASCADE_HX``
+between different fluids). Each stage keeps its fluid: a point where a
+stage would run past what its fluid can (a pressure ratio, discharge or
+suction pressure, or a wet discharge) is refused, and the pass counts as
+dearer. A heat pump's warmer evaporators draw their share of what the
+machine draws, in the split the network solved, the coldest the rest; a
+refrigerator's lower condensers reject their share likewise. Levels a
+target leaves idle above its hottest condenser with duty, or below its
+coldest evaporator with duty, run stages that carry nothing, so they do
+not count wherever they sit. The cascade's levels model is off its cycle
+by up to 1.6 % with one level moved 10 K (a link between two fluids, one
+near its critical point) and by at most 0.6 % at 5 K, so a cascade moves
+half ``HENS_HEAT_PUMP_TEMPERATURE_RANGE`` a pass.
+
+Each vapour compression condenser level's subcooling and each evaporator
+level's superheat are free too. A level's subcooled liquid, or superheated
+vapour, runs on past its target's outlet at the cycle's heat capacity
+flowrate: a condenser's outlet no lower than its circuit's evaporating
+temperature plus the least approach of a match its stream may make, an
+evaporator's no higher than its circuit's condensing temperature less that
+approach, and no nearer saturation than the target's superheat. Each pass
+moves an outlet no further than the level's temperature range, and a
+tail's heat counts towards the condenser's full load and capital budget.
+A free solve with these tails that fails is solved again without them. A
+machine shared over periods, a site machine, a refrigerator and a level
+whose stream meets a utility keep their target's subcooling and superheat.
 
 Next steps
 ----------

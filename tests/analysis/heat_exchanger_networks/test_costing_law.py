@@ -333,3 +333,45 @@ def test_a_site_seed_keeps_its_site_cost_and_says_so(monkeypatch):
 
     assert outcome.network.total_annual_cost == seed.total_annual_cost
     assert outcome.network.summary_metrics["site_total_annual_cost"] == 1_200.0
+
+
+def _steam_heater(duties: tuple[float, ...]) -> HeatExchangerNetwork:
+    periods = ("turndown", "base", "peak")
+    return HeatExchangerNetwork(
+        exchangers=(
+            HeatExchanger(
+                exchanger_id="steam->crude",
+                kind=HeatExchangerKind.HOT_UTILITY,
+                source_stream="Hot Utility.MP Steam",
+                sink_stream="Crude Unit.Desalted crude to preheat train",
+                source_stream_role=StreamID.Utility,
+                sink_stream_role=StreamID.Process,
+                period_states=tuple(
+                    HeatExchangerPeriodState(period_id=p, period_idx=n, duty=d)
+                    for n, (p, d) in enumerate(zip(periods, duties))
+                ),
+                area=10.0,
+            ),
+        ),
+        utility_cost=0.0,
+        capital_cost=0.0,
+        total_annual_cost=0.0,
+    )
+
+
+def test_a_multiperiod_networks_utility_cost_is_weighted_by_period():
+    """Review G-CI-4: an unweighted mean of the periods' utility costs moved
+    the crude case's annual cost 2.1 % and no test saw it. Weights 0.2, 0.6
+    and 0.2: 100, 200 and 600 kW of steam cost what a steady 260 kW costs
+    (an unweighted mean would make it 300 kW)."""
+    problem = PinchProblem(
+        source="OpenPinch/tutorials/sample_cases/crude_preheat_train_multiperiod.json"
+    )
+    arrays = problem_to_solver_arrays(problem, 1.0)
+    costing = problem.master_zone.config.costing
+
+    varying = network_costs(_steam_heater((100.0, 200.0, 600.0)), arrays, costing)
+    steady = network_costs(_steam_heater((260.0, 260.0, 260.0)), arrays, costing)
+
+    assert steady.utility_cost > 0.0
+    assert varying.utility_cost == pytest.approx(steady.utility_cost, rel=1e-12)

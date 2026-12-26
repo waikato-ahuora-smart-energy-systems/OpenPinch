@@ -259,6 +259,228 @@ def test_an_ambient_sink_given_as_both_is_kept_as_a_cold_utility(monkeypatch):
     assert {("CW", "Both"), ("CW", "Hot")}.isdisjoint(kept)
 
 
+def test_a_both_sink_given_falling_is_kept_cold_and_rising(monkeypatch):
+    """A ``Both`` utility runs either way, so cooling water given 25 to 15
+    degC is valid. Kept as its cold side it must warm, or the placed case
+    is refused as a cold utility that cools (Codex review of #809)."""
+    from OpenPinch.application._problem.accessors import target
+    from tests.application.test_site_heat_exchanger_network import _utility
+
+    source = _site().to_problem_json()
+    for utility in source["utilities"]:
+        if utility["name"] == "CW":
+            utility["type"] = "Both"
+            utility["t_supply"], utility["t_target"] = (
+                utility["t_target"],
+                utility["t_supply"],
+            )
+    problem = PinchProblem(source)
+    placed_source = problem.to_problem_json()
+    placed_source["utilities"] = [
+        _utility(f"{side}_iso_{level}", kind, t, t + step, 60.0)
+        for level, t in ((1, 180.0), (2, 100.0))
+        for side, kind, step in (("hot", "Hot", -0.01), ("cold", "Cold", 0.01))
+    ]
+    placed = PinchProblem(placed_source)
+    monkeypatch.setattr(
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
+    )
+    monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
+
+    case = site_levels.placed_case(problem, 2)
+
+    [cooling] = [u for u in case.cold_utilities if u.name == "CW"]
+    assert float(cooling.supply_temperature) < float(cooling.target_temperature)
+
+
+def test_an_ambient_sink_given_as_plain_numbers_is_kept(monkeypatch):
+    """Temperatures given as bare numbers stay bare in the problem's JSON;
+    orienting the sink read them as quantities and raised (Codex review of
+    #809)."""
+    from OpenPinch.application._problem.accessors import target
+    from tests.application.test_site_heat_exchanger_network import _utility
+
+    source = _site().to_problem_json()
+    for utility in source["utilities"]:
+        if utility["name"] == "CW":
+            utility["t_supply"] = utility["t_supply"]["value"]
+            utility["t_target"] = utility["t_target"]["value"]
+    problem = PinchProblem(source)
+    placed_source = problem.to_problem_json()
+    placed_source["utilities"] = [
+        _utility(f"{side}_iso_{level}", kind, t, t + step, 60.0)
+        for level, t in ((1, 180.0), (2, 100.0))
+        for side, kind, step in (("hot", "Hot", -0.01), ("cold", "Cold", 0.01))
+    ]
+    placed = PinchProblem(placed_source)
+    monkeypatch.setattr(
+        target.TargetAccessor, "utility_placement", lambda self, **_: placed
+    )
+    monkeypatch.setattr(site_levels, "_fallback_utilities", lambda _placed: {})
+
+    case = site_levels.placed_case(problem, 2)
+
+    assert "CW" in {u.name for u in case.cold_utilities}
+
+
+def test_a_both_utility_equal_in_one_period_is_still_turned_round():
+    """Falling in one period and level in the other, a ``Both`` utility is
+    oriented as preparation orients it (Codex review of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": {"values": [25.0, 20.0], "unit": "degC"},
+        "t_target": {"values": [15.0, 20.0], "unit": "degC"},
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert cold["t_supply"]["values"] == [15.0, 20.0]
+    assert cold["t_target"]["values"] == [25.0, 20.0]
+
+
+def test_a_segmented_both_utility_is_turned_round_segment_by_segment():
+    """Its segments run with the parent, so they turn round with it, or the
+    parent no longer matches its segments (Codex review of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    def quantity(value):
+        return {"value": value, "unit": "degC"}
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": quantity(35.0),
+        "t_target": quantity(25.0),
+        "segments": [
+            {"t_supply": quantity(35.0), "t_target": quantity(30.0), "heat_flow": 1},
+            {"t_supply": quantity(30.0), "t_target": quantity(25.0), "heat_flow": 2},
+        ],
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert [
+        (s["t_supply"]["value"], s["t_target"]["value"], s["heat_flow"])
+        for s in cold["segments"]
+    ] == [(25.0, 30.0, 2), (30.0, 35.0, 1)]
+
+
+def test_a_both_utility_with_a_profile_is_turned_round_point_by_point():
+    """A profile runs with the parent too: its last point becomes the first,
+    and the heat counts from there (Codex review of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    def point(heat, temperature):
+        return {
+            "cumulative_heat": {"value": heat, "unit": "kW"},
+            "temperature": {"value": temperature, "unit": "degC"},
+        }
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": {"value": 35.0, "unit": "degC"},
+        "t_target": {"value": 25.0, "unit": "degC"},
+        "profile": {"points": [point(0.0, 35.0), point(1.0, 30.0), point(3.0, 25.0)]},
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert [
+        (p["cumulative_heat"]["value"], p["temperature"]["value"])
+        for p in cold["profile"]["points"]
+    ] == [(0.0, 25.0), (2.0, 30.0), (3.0, 35.0)]
+
+
+def test_a_profile_in_mixed_heat_units_is_turned_round_in_one_unit():
+    """Its heat is counted back in one unit, kW and MW alike (Codex review
+    of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    def point(heat, unit, temperature):
+        return {
+            "cumulative_heat": {"value": heat, "unit": unit},
+            "temperature": {"value": temperature, "unit": "degC"},
+        }
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": {"value": 35.0, "unit": "degC"},
+        "t_target": {"value": 25.0, "unit": "degC"},
+        "profile": {
+            "points": [
+                point(0.0, "kW", 35.0),
+                point(1000.0, "kW", 30.0),
+                point(2.0, "MW", 25.0),
+            ]
+        },
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert [
+        (p["cumulative_heat"]["value"], p["cumulative_heat"]["unit"])
+        for p in cold["profile"]["points"]
+    ] == [(0.0, "kW"), (1000.0, "kW"), (2000.0, "kW")]
+
+
+def test_a_profile_mixing_one_and_per_period_heat_keeps_every_period():
+    """A single heat coordinate stands for every period of a per-period one,
+    so the turned profile keeps every period (Codex review of #809)."""
+    from OpenPinch.domain.configuration import Configuration
+
+    def point(heat, temperature):
+        return {
+            "cumulative_heat": heat,
+            "temperature": {"value": temperature, "unit": "degC"},
+        }
+
+    utility = {
+        "name": "CW",
+        "type": "Both",
+        "t_supply": {"value": 35.0, "unit": "degC"},
+        "t_target": {"value": 25.0, "unit": "degC"},
+        "profile": {
+            "points": [
+                point({"value": 0.0, "unit": "kW"}, 35.0),
+                point({"value": 4.0, "unit": "kW"}, 30.0),
+                point({"values": [10.0, 20.0], "unit": "kW"}, 25.0),
+            ]
+        },
+    }
+
+    cold = site_levels._as_side(utility, "Cold", Configuration())
+
+    assert [p["cumulative_heat"]["values"] for p in cold["profile"]["points"]] == [
+        [0.0, 0.0],
+        [6.0, 16.0],
+        [10.0, 20.0],
+    ]
+
+
+def test_a_both_stand_in_given_falling_keeps_its_side_rising():
+    """A ``Both`` cooling water given 25 to 15 degC stands in for
+    placement's fallback cooler; kept as its cold side it must warm."""
+    source = _site().to_problem_json()
+    for utility in source["utilities"]:
+        if utility["name"] == "CW":
+            utility["type"] = "Both"
+            utility["t_supply"], utility["t_target"] = (
+                utility["t_target"],
+                utility["t_supply"],
+            )
+    problem = PinchProblem(source)
+
+    [cooling] = site_levels._stand_ins(problem, {("CU", "Cold"): ((None, 20.0),)})
+
+    assert cooling["type"] == "Cold"
+    assert cooling["t_supply"]["value"] < cooling["t_target"]["value"]
+
+
 def test_a_both_sink_standing_in_for_a_fallback_cooler_is_kept_cold(monkeypatch):
     """The ``Both`` cooling water also stands in for placement's fallback
     cooler. The stand-in kept the record as given, so the sink was found
@@ -861,6 +1083,27 @@ def test_a_placed_sweep_does_not_become_the_problems_design(monkeypatch):
 
     assert site_levels.level_sweep_view(problem, (run,), settings={}) is view
     assert results.design == "the problem's own design"
+
+
+def test_a_placed_sweeps_view_keeps_the_case_its_network_was_designed_on(
+    monkeypatch,
+):
+    """A site heat pump is freed on that case (W12 row 12.12)."""
+    from OpenPinch.analysis.heat_exchanger_networks.results import selection
+    from OpenPinch.application._problem.targeting import provenance
+
+    monkeypatch.setattr(selection, "ranked_networks", lambda result, n=None: ())
+    monkeypatch.setattr(selection, "select_network", lambda result: result)
+    monkeypatch.setattr(provenance, "make_provenance", lambda *a, **k: "provenance")
+    view = SimpleNamespace(result=SimpleNamespace(name="two"))
+    run = site_levels.LevelCountRun(2, 2, 0, "designed", view, 30.0, case="c2")
+    problem = SimpleNamespace(
+        _require_prepared_root_zone=lambda: None, period_ids=(), _results=None
+    )
+
+    swept = site_levels.level_sweep_view(problem, (run,), settings={})
+
+    assert getattr(swept, "designed_case", None) == "c2"
 
 
 def test_a_hot_and_a_cold_stand_in_may_share_a_name():

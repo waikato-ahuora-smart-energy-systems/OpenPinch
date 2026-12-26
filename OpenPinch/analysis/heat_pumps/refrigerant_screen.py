@@ -16,20 +16,8 @@ from ...contracts.hpr_refrigerant_screen import (
     ordered_fluid_sets,
 )
 from ...domain.configuration import Configuration
-from ...domain.fluids import validate_coolprop_fluid_name
+from ...domain.fluids import NATURAL_REFRIGERANTS, validate_coolprop_fluid_name
 from .targeting.vapour_compression_mvr import MAX_MVR_STAGE_LIFT
-
-NATURAL_REFRIGERANTS = (
-    "Water",
-    "Ammonia",
-    "CarbonDioxide",
-    "n-Propane",
-    "n-Butane",
-    "IsoButane",
-    "n-Pentane",
-    "Isopentane",
-    "Neopentane",
-)
 
 _KELVIN = 273.15
 
@@ -89,7 +77,7 @@ class RefrigerantScreenThresholds:
     dt_cascade_hx: float = 5.0
     max_stage_lift: float = 70.0
     level_tolerance: float = 5.0
-    min_stage_lift: float = 10.0
+    min_stage_lift: float = 20.0
 
     @classmethod
     def from_configuration(cls, config: Configuration) -> "RefrigerantScreenThresholds":

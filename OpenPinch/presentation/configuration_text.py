@@ -24,8 +24,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "PROBLEM_TOP_ZONE_IDENTIFIER": FieldText(
         "Top zone type", None,
         (
-            "Zone type of the top zone: Region, Community, Site, Process Zone, Utility "
-            "Zone or Unit Operation."
+            "Zone type of the top zone: Region, Community, Site, Process Zone or "
+            "Unit Operation. A Utility Zone is refused: pinch analysis does not "
+            "apply to it."
         ),
     ),
     "PROBLEM_PERIOD_IDS": FieldText(
@@ -152,7 +153,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Phase change temperature span", "delta_degC",
         (
             "Smallest temperature span of a stream. Narrower streams, such as phase "
-            "changes, are widened to it with the same duty."
+            "changes, are widened to it with the same duty. A process stream at one "
+            "temperature is widened the way its h_supply and h_target run."
         ),
     ),
     "THERMAL_HTC": FieldText(
@@ -172,15 +174,18 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "DIRECT_VERTICAL_GCC_ENABLED": FieldText(
         "Vertical heat transfer GCC", None,
         (
-            "Also build the grand composite curve assuming vertical heat transfer "
-            "between the composite curves."
+            "Target utilities on the grand composite curve of vertical heat "
+            "transfer between the composite curves: it sets the utility targets, "
+            "which levels supply and take heat, not only a curve."
         ),
     ),
     "DIRECT_ASSISTED_HT_ENABLED": FieldText(
         "Assisted heat transfer GCC", None,
         (
             "Build an assisted-integration grand composite curve by partly cutting "
-            "pockets; it then sets the utility targets."
+            "pockets; it then splits the utility targets between levels. The "
+            "pocket heat it moves runs in a loop of its own, so only the net "
+            "utility is charged."
         ),
     ),
     "DIRECT_ASSISTED_HT_DT": FieldText(
@@ -188,6 +193,17 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         (
             "Pockets spanning at least this temperature range are partly cut for "
             "assisted heat transfer; narrower pockets are kept."
+        ),
+    ),
+    "DIRECT_UTILITY_ORDER": FieldText(
+        "Utility targeting order", None,
+        (
+            "The order utilities are targeted in: \"price\" uses the cheapest first, "
+            "its carbon at COSTING_CARBON_PRICE included, and, at one price, the "
+            "coldest hot and hottest cold utility first, except that a Total Site "
+            "target goes by temperature where that costs the site less; "
+            "\"temperature\" uses the coldest hot and hottest cold first whatever "
+            "their price, as a case written by utility placement does."
         ),
     ),
     "COSTING_UTILITY_PRICE": FieldText(
@@ -268,13 +284,20 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": FieldText(
         "HPR cooling water to electricity price ratio", None,
         (
-            "Price of cooling water in HPR costing, as a multiple of the HPR "
-            "electricity price."
+            "Price of cooling water in HPR costing, before carbon, as a multiple "
+            "of the HPR electricity price. Unset (the default), it is the price "
+            "of the case's cold utility that rejects heat to ambient (the one "
+            "that sets the cooling price) over the HPR electricity price; set, "
+            "it overrides that."
         ),
     ),
     "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": FieldText(
         "HPR cooling water emission factor", "kg/kWh",
-        "CO2 emitted per kWh of cooling water in HPR costing.",
+        (
+            "CO2 emitted per kWh of cooling water in HPR costing. Unset (the "
+            "default), it is the factor of the case's cold utility that rejects "
+            "heat to ambient; set, it overrides that."
+        ),
     ),
     "COSTING_HPR_COOLING_WATER_TEMPERATURE": FieldText(
         "HPR cooling water temperature", "degC",
@@ -334,12 +357,18 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "ORC cooling price", "$/MWh",
         (
             "Price of cooling in ORC costing, for both the process cooling saved and "
-            "the condenser cooling added."
+            "the condenser cooling added. Unset (the default), it is the price of "
+            "the case's cold utility that rejects heat to ambient; set, it "
+            "overrides that."
         ),
     ),
     "COSTING_ORC_COOLING_EMISSION_FACTOR": FieldText(
         "ORC cooling emission factor", "kg/kWh",
-        "CO2 emitted per kWh of cooling in ORC costing.",
+        (
+            "CO2 emitted per kWh of cooling in ORC costing. Unset (the default), it "
+            "is the factor of the case's cold utility that rejects heat to ambient; "
+            "set, it overrides that."
+        ),
     ),
     "COSTING_ORC_EQUIPMENT_COST": FieldText(
         "ORC equipment cost at 1 MW", "$",
@@ -475,13 +504,14 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         (
             "How synthesis shares duty between utility levels when there is more "
             "than one hot or cold utility. \"temperature\" holds each level at the "
-            "duty targeting gives it, the least valuable (lowest exergy) level "
-            "first, as the grand composite curve places them, as a site design "
-            "does. \"price\" lets the pinch design choose the levels by utility "
-            "cost, as an isolated process does, with utilities in series on a "
-            "stream where that is cheaper. \"auto\" (the default) is "
-            "\"price\" for a design covering one process zone and \"temperature\" "
-            "for one covering more."
+            "duty targeting gives it by temperature, the least valuable (lowest "
+            "exergy) level first whatever the prices, so a process uses the steam "
+            "others on its site can raise. \"price\" lets the pinch design choose "
+            "the levels by utility cost, as an isolated process does, with "
+            "utilities in series on a stream where that is cheaper. \"auto\" (the "
+            "default) is \"price\" for a design covering one process zone; one "
+            "covering more holds each level at its target in the case's own order "
+            "(DIRECT_UTILITY_ORDER)."
         ),
     ),
     "HENS_UTILITY_SLICES": FieldText(
@@ -524,7 +554,9 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Free heat pump temperature range", "delta_degC",
         (
             "How far one step of the free heat pump may move each of its "
-            "temperatures. A step that costs more halves the range."
+            "temperatures; a vapour compression cascade of more than one "
+            "stage moves half as far. A step that costs more halves the "
+            "range."
         ),
     ),
     "HENS_HEAT_PUMP_SIZE_RANGE": FieldText(
@@ -552,6 +584,14 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "The free heat pump stops when a step changes its condenser duty "
             "by less than this fraction and each temperature by less than "
             "its temperature tolerance."
+        ),
+    ),
+    "HENS_HEAT_PUMP_COST_TOLERANCE": FieldText(
+        "Free heat pump cost tolerance", None,
+        (
+            "A step of the free heat pump that costs more than the best "
+            "network by less than this fraction of it moves the point on at "
+            "the same range; 0 halves the range on any dearer step."
         ),
     ),
     "HENS_SITE_LEVELS": FieldText(
@@ -906,11 +946,16 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     "HPR_SIZE_SEARCH_EVALUATIONS": FieldText(
         "HPR installed size search evaluations", None,
         (
-            "On a heat pump installed for several periods, how many resized "
-            "machines the search tries after installing each size at its peak: "
-            "each trial operates every period on the resized machine, and the "
-            "machine kept is never dearer over the year than the peak one. 0 "
-            "keeps the peak machine."
+            "On a heat pump installed for several periods, how far its sizes "
+            "are searched after installing each at its peak; the machine kept "
+            "is never dearer over the year than the peak one. For vapour "
+            "compression it is how many resized machines are tried, each "
+            "operated in every period, from the peak machine and from each "
+            "period's own. For Carnot it is how many times a period's "
+            "operation is searched again, the sizes following it, from the "
+            "peak machine and from the middle period's own. 0 keeps the peak "
+            "machine. It takes most of a shared target's time, and "
+            "maximum_evaluations does not limit it."
         ),
     ),
     "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": FieldText(
@@ -969,14 +1014,17 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR condenser levels", None,
         (
             "Number of condensing temperature levels in the heat pump or refrigeration "
-            "cycle."
+            "cycle. When neither the case nor the call gives it, a target may use "
+            "fewer: a cascade is also searched with one evaporator and 3, 2 and 1 "
+            "condensers, and the cheapest machine is kept."
         ),
     ),
     "HPR_N_EVAP": FieldText(
         "HPR evaporator levels", None,
         (
             "Number of evaporating temperature levels in the heat pump or refrigeration"
-            " cycle."
+            " cycle. When neither the case nor the call gives it, a target may use "
+            "one instead of 2, as for HPR_N_COND."
         ),
     ),
     "HPR_ETA_COMP": FieldText(
@@ -1080,7 +1128,17 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
             "Vapour compression stages that carry flow and lift less than this "
             "from evaporating to condensing are penalised, as are cascade "
             "Carnot stages, from one level to the next, that carry heat and "
-            "lift less."
+            "lift less. The free heat pump in network design keeps every "
+            "stage at this lift, or at its own if already less. MVR stages "
+            "take HPR_MIN_MVR_STAGE_LIFT instead."
+        ),
+    ),
+    "HPR_MIN_MVR_STAGE_LIFT": FieldText(
+        "HPR minimum MVR stage lift", "delta_degC",
+        (
+            "MVR stages that do work and lift less than this from "
+            "evaporating to condensing are penalised and not counted as "
+            "used. An MVR stage lifts at most 20 K."
         ),
     ),
     "HPR_MAX_CARNOT_LIFT": FieldText(
@@ -1130,7 +1188,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR cascade heat exchanger approach", "delta_degC",
         (
             "Temperature difference between a lower cycle's condenser and the upper "
-            "cycle's evaporator in cascades."
+            "cycle's evaporator in cascades, where the two run different fluids. "
+            "Stages of one fluid are one circuit and meet at 0 K."
         ),
     ),
     "HPR_AMBIENT_AIR_ENABLED": FieldText(
@@ -1148,7 +1207,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR optimiser restarts", None,
         (
             "Number of HPR optimiser runs. The first starts from the warm start; "
-            "the rest start from Latin hypercube points across the bounds."
+            "the rest start from Latin hypercube points across the bounds. For "
+            "Carnot, parallel and TESPy targets."
         ),
     ),
     "HPR_SEARCH_SEED": FieldText(
@@ -1156,7 +1216,7 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         (
             "Offset added to the restart seeds and used to draw the Latin "
             "hypercube restart points, so independent repetitions of a target "
-            "can differ."
+            "can differ. For Carnot, parallel and TESPy targets."
         ),
     ),
     "HPR_ETA_PENALTY": FieldText(
@@ -1174,12 +1234,16 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "HPR optimiser", None,
         (
             "Black-box optimiser for HPR targeting: dual_annealing, cmaes, bo or "
-            "rbf_surrogate."
+            "rbf_surrogate. For Carnot, parallel and TESPy targets."
         ),
     ),
     "HPR_INITIALISE_SIMULATED_CYCLE": FieldText(
         "Seed simulated cycles from Carnot", None,
-        "Start simulated vapour compression searches from a Carnot-model placement.",
+        (
+            "Start parallel and TESPy vapour compression searches, and the "
+            "operation of a shared multiperiod machine, from a Carnot-model "
+            "placement."
+        ),
     ),
     "ORC_N_STAGES": FieldText(
         "ORC units", None,

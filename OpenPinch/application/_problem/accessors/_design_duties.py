@@ -6,18 +6,68 @@ every period.
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
+from ..arguments import (
+    split_runtime_and_configuration_options,
+    temporary_zone_configuration,
+)
 from ..output.design_view import HeatExchangerNetworkDesignView
 from ._design_common import (
-    _HAND_WRITTEN_AREA_TOLERANCE,
-    _records_no_rule,
+    _default_area_tolerance,
+    _held_to_the_guard,
     _refuse_site_network,
     _with_released_levels,
 )
 
 if TYPE_CHECKING:
     from ....domain.heat_exchanger_network import HeatExchangerNetwork
+
+
+def _with_guard_marked(view):
+    """``view`` with every network it holds marking the approach it records
+    as a hand-written network's guard (``approach_is_guard``), for a rating
+    held to that guard: a later retrofit of it holds its units to the guard
+    and keeps the guard off a heat pump step."""
+
+    from ....analysis.heat_exchanger_networks.results.selection import (
+        ranked_networks,
+        select_network,
+    )
+
+    def marked(network):
+        return network.model_copy(
+            update={
+                "summary_metrics": dict(network.summary_metrics or {})
+                | {"approach_is_guard": True}
+            }
+        )
+
+    result = view.result
+    ranked = ranked_networks(result)
+    if not ranked:
+        result.network = marked(result.network)
+        return view
+    result.ranked_networks = tuple(
+        outcome.model_copy(update={"network": marked(outcome.network)})
+        for outcome in ranked
+    )
+    select_network(result)
+    return view
+
+
+@dataclass(frozen=True)
+class UnfittedNetwork:
+    """A network whose fit to every period could not keep its design
+    approach: the network synthesis returned, the network the fit started
+    from (padded with stream-end utilities, with the network's method,
+    source metadata and summary metrics, which its design approach is read
+    from) and that approach as duty optimisation arguments."""
+
+    network: "HeatExchangerNetwork"
+    start: "HeatExchangerNetwork"
+    approach: dict[str, Any]
 
 
 class _DutyDesign:
@@ -146,15 +196,12 @@ class _DutyDesign:
             if objective == "rating" and min_approach_temperature is None
             else {"min_approach_temperature": min_approach_temperature}
         )
-        if (
-            objective == "rating"
-            and area_tolerance is None
-            and _records_no_rule(network)
-        ):
+        if objective == "rating" and area_tolerance is None:
             # A hand-written network's areas come from elsewhere, rounded, as
             # a retrofit's existing units' do: it is rated as a retrofit
-            # rates its base case.
-            area_tolerance = _HAND_WRITTEN_AREA_TOLERANCE
+            # rates its base case, and a retrofit's network at the widening
+            # it records.
+            area_tolerance = _default_area_tolerance(network)
         view = self._optimise_duties(
             network,
             objective=objective,
@@ -168,6 +215,13 @@ class _DutyDesign:
             solve_tolerance=solve_tolerance,
             area_tolerance=area_tolerance,
         )
+        if (
+            objective == "rating"
+            and min_approach_temperature is None
+            and _held_to_the_guard(network)
+        ):
+            # Rated at the guard alone: the approach it records says so.
+            view = _with_guard_marked(view)
         # The solve returns networks of exchangers alone: a heat pump
         # network's keep its machines and their annual cost.
         return with_heat_pumps(view, network.heat_pumps) if network.heat_pumps else view
@@ -245,13 +299,10 @@ class _DutyDesign:
         period needs less, and removes the exchangers no period uses. A
         network that holds its utility levels is first fitted holding them;
         when that fails, a ``UserWarning`` says so and the levels are
-        released. When the fit cannot keep the approach, a ``UserWarning``
-        says so and the fit is repeated at the 0.1 K guard
-        (``DEFAULT_FEASIBILITY_APPROACH``).
+        released. When the fit cannot keep the approach it raises (no
+        fallback to a smaller approach, W12 row 12.0b), recording the
+        network first on a problem that collects ``_period_fit_failures``.
         """
-        from ....analysis.heat_exchanger_networks.duty_optimisation import (
-            DEFAULT_FEASIBILITY_APPROACH,
-        )
         from ....analysis.heat_exchanger_networks.period_fit import (
             with_stream_end_utilities,
         )
@@ -273,56 +324,64 @@ class _DutyDesign:
             "approach": design.get("min_approach_temperature"),
             "dt_cont_multiplier": float(design.get("dt_cont_multiplier", 1.0)),
         }
-        levels = self._period_level_targets(network)
-        held = frozenset(name for name, duties in (levels or {}).items() if any(duties))
-        attempts = [
-            *(
-                [(approach, held, design | {"level_targets": levels}, "hold")]
-                if levels
-                else []
-            ),
-            (approach, frozenset(), design, "approach"),
-        ]
-        for pad, placed, extra, kept in attempts:
+        levels = self._period_level_targets(network, options)
+        if levels:
+            held = frozenset(name for name, duties in levels.items() if any(duties))
             try:
                 start = with_stream_end_utilities(
-                    self._problem, network, **pad, levels=placed
+                    self._problem, network, **approach, levels=held
                 )
-                view = self._optimise_duties(start, **extra, **arguments)
+                view = self._optimise_duties(
+                    start, **design, level_targets=levels, **arguments
+                )
             except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
                 raise
             except (ValueError, RuntimeError) as exc:
-                released = (
-                    "hold the design's utility levels in every period"
-                    if kept == "hold"
-                    else "keep the approach the network was designed to"
-                )
-                fallback = (
-                    "the levels are released"
-                    if kept == "hold"
-                    else f"it is fitted at {DEFAULT_FEASIBILITY_APPROACH:g} K instead"
-                )
                 warnings.warn(
-                    f"the fit to every period cannot {released} ({exc}); {fallback}.",
+                    "the fit to every period cannot hold the design's utility "
+                    f"levels in every period ({exc}); the levels are released.",
                     UserWarning,
                     stacklevel=3,
                 )
-                continue
-            return _with_released_levels(view, levels, held=kept == "hold")
-        padded = with_stream_end_utilities(
-            self._problem, network, approach=DEFAULT_FEASIBILITY_APPROACH
-        )
-        return _with_released_levels(
-            self._optimise_duties(padded, **arguments), levels, held=False
-        )
+            else:
+                return _with_released_levels(view, levels, held=True)
+        # No fallback to a smaller approach (W12 row 12.0b): a network that
+        # cannot keep its design approach in every period raises, and the
+        # design leaves it out. A heat pump design case collects it, for the
+        # free heat pump to move its machine until it fits (row 12.0).
+        start = with_stream_end_utilities(self._problem, network, **approach)
+        try:
+            view = self._optimise_duties(start, **design, **arguments)
+        except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
+            raise
+        except (ValueError, RuntimeError):
+            failures = getattr(self._problem, "_period_fit_failures", None)
+            if failures is not None:
+                failures.append(
+                    UnfittedNetwork(
+                        network=network,
+                        start=start.model_copy(
+                            update={
+                                "method": network.method,
+                                "source_metadata": network.source_metadata,
+                                "summary_metrics": network.summary_metrics,
+                            }
+                        ),
+                        approach=design,
+                    )
+                )
+            raise
+        return _with_released_levels(view, levels, held=False)
 
-    def _period_level_targets(self, network) -> dict[str, list[float]] | None:
+    def _period_level_targets(
+        self, network, options=None
+    ) -> dict[str, list[float]] | None:
         """Each utility level's targeted duty in every period of the case.
 
         Only for a network that holds its levels (``utility_level_targets``):
         the network's own when they cover every period, else the case
-        targeted at the network's dt_cont multiplier, as the pinch design
-        targets the levels it holds.
+        targeted at the network's dt_cont multiplier with the design call's
+        ``options``, as the pinch design targets the levels it holds.
         """
         from ....analysis.heat_exchanger_networks.site.levels import (
             COLD_PREFIX,
@@ -345,12 +404,14 @@ class _DutyDesign:
         root = self._problem._require_prepared_root_zone()
         hot = tuple(HOT_PREFIX + utility.name for utility in root.hot_utilities)
         cold = tuple(COLD_PREFIX + utility.name for utility in root.cold_utilities)
-        targets = decomposition._calculate_openpinch_targets(
-            self._problem,
-            dTmin=nominal_approach_temperature(root.config, float(multiplier)),
-            hot_utilities=hot,
-            cold_utilities=cold,
-        )
+        _runtime, configuration = split_runtime_and_configuration_options(options)
+        with temporary_zone_configuration(root, configuration):
+            targets = decomposition._calculate_openpinch_targets(
+                self._problem,
+                dTmin=nominal_approach_temperature(root.config, float(multiplier)),
+                hot_utilities=hot,
+                cold_utilities=cold,
+            )
         levels: dict[str, list[float]] = {}
         for names, field_name in (
             (hot, "hot_utility_level_targets"),

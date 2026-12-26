@@ -1574,3 +1574,49 @@ def test_a_branch_never_carries_more_than_its_stream():
 
     assert np.all(branch.duties <= profile.duties)
     assert np.all(branch.heat_capacity_flowrates <= profile.heat_capacity_flowrates)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _binary_available('ipopt')", reason="needs ipopt")
+def test_an_enhanced_segmented_unit_is_verified_at_its_reported_area():
+    """Codex review on #810: an enhanced unit's slices carry its factor, so
+    a retrofit's verification may not widen its area by the factor again."""
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
+        RetrofitSettings,
+        run_retrofit_search,
+    )
+    from OpenPinch.domain.enums import HeatExchangerKind
+    from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
+
+    network = HeatExchangerNetwork.from_structure(
+        recovery=[("Hot parent", "Cold parent", 1)],
+        heaters=["Cold parent"],
+        coolers=["Hot parent"],
+        hot_utility="HU",
+        cold_utility="CU",
+    )
+    network = network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(update={"area": 2.0, "enhancement_factor": 1.5})
+                if e.kind is HeatExchangerKind.RECOVERY
+                else e.model_copy(update={"area": 1000.0})
+                for e in network.exchangers
+            )
+        }
+    )
+    (recovery_id,) = (
+        e.exchanger_id
+        for e in network.exchangers
+        if e.kind is HeatExchangerKind.RECOVERY
+    )
+
+    result = run_retrofit_search(
+        _segmented_problem(),
+        network,
+        RetrofitSettings(max_modifications=0, area_tolerance=0.0),
+    )
+
+    existing = result.frontier[0].network
+    allowances = existing.source_metadata.get("rating_area_allowances", {})
+    assert allowances.get(recovery_id, 1.0) < 1.1

@@ -51,8 +51,8 @@ def heat_pump_record(
     ``COSTING_ANNUAL_OP_TIME``. Capital is the target's own machine capital
     without its process and air exchangers
     (``hpr_machine_internal_capital_costs``: compressors, motors, cascade
-    exchangers and IHXs; a Carnot machine's motor), each machine of a
-    shared design at the largest any period needs; a target that prices no
+    exchangers and IHXs; a Carnot machine's motor), a shared design's at
+    the machine installed for every period; a target that prices no
     machine (Carnot under "auto" or "operating_cost") costs ``cost_per_kw``
     ($ per kW of condenser capacity). It is annualised at the capital
     recovery factor of ``COSTING_DISCOUNT_RATE`` and
@@ -89,8 +89,9 @@ def heat_pump_record(
             (_duty(output["hpr_cold_streams"]) for output in running.values()),
             default=0.0,
         )
-        # Each machine installed for the period that needs it largest: the
-        # target's own costs are one period's alone.
+        # A shared design's period outputs carry the installed machine's
+        # internal capital, each component at its peak (Codex review of
+        # #804); the largest guards an output that does not.
         each = [internal] + [
             tuple(output.get("hpr_machine_internal_capital_costs") or ())
             for output in running.values()

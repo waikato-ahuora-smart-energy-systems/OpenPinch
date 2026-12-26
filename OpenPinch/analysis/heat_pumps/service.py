@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import replace
 
 import numpy as np
 
 from ...analysis.economics import effective_electricity_price
 from ...analysis.numerics import get_period_index
 from ...analysis.targeting.cascade import create_problem_table_with_t_int
+from ...analysis.targeting.utilities import ambient_cooling
 from ...contracts.hpr import HPRSearchBudget
 from ...domain.configuration import Configuration, tol
 from ...domain.enums import (
@@ -42,7 +44,7 @@ from ._multiperiod.preparation import (
     period_id_for_index,
 )
 from ._multiperiod.state import _PreparedHPRPeriodCase
-from .common.bundles import HeatPumpTargetOutputs, HPRPeriodCase
+from .common.bundles import HeatPumpTargetInputs, HeatPumpTargetOutputs, HPRPeriodCase
 from .common.load_selection import resolve_hpr_target_load
 from .common.postprocessing import _get_hpr_residual_utility_summary
 from .common.preprocessing import (
@@ -51,6 +53,7 @@ from .common.preprocessing import (
 )
 from .common.prices import period_heat_emission_factor, period_heat_price
 from .cycles.registry import family_handlers, resolve_handler
+from .level_counts import cheapest_of_level_counts
 from .optimisation_adapter import translate_hpr_output
 from .performance_maps.targeting import (
     normalize_hpr_simulation_backend,
@@ -321,6 +324,9 @@ def _compute_single_period_hpr_target(
             len(zone.period_ids or ()),
             carbon_price=zone.config.costing.carbon_price,
         ),
+        # The heat it rejects leaves as the case's does (finding 22).
+        cooling=ambient_cooling(zone.cold_utilities, idx),
+        free_level_counts=(args or {}).get("_free_level_counts", ()),
     )
     pt = _calc_hpr_cascade(
         pt=pt,
@@ -402,14 +408,28 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
     if selected_period_id not in {str(case.period_id) for case in cases}:
         # No HPR load in the selected period: no target, as for one period.
         return None
-    res = get_multiperiod_hpr_targets(
-        period_cases=cases,
-        selected_period_id=selected_period_id,
-        selected_period_idx=idx,
-        # Periods without HPR load have no case but keep their schedule share.
-        idle_period_weight=idle_period_weight(zone, cases),
-    )
     selected_case = period_case_by_id(cases, selected_period_id)
+
+    def shared_machine(at: HeatPumpTargetInputs) -> HeatPumpTargetOutputs:
+        """The machine the periods share, at the level counts of ``at``."""
+        return get_multiperiod_hpr_targets(
+            period_cases=[
+                _at_level_counts(case, at.n_cond, at.n_evap) for case in cases
+            ],
+            selected_period_id=selected_period_id,
+            selected_period_idx=idx,
+            # Periods without HPR load have no case but keep their schedule share.
+            idle_period_weight=idle_period_weight(zone, cases),
+        )
+
+    # Each search takes a minute or more here, and fewer levels were not
+    # cheaper where the default's found a machine.
+    res = cheapest_of_level_counts(
+        shared_machine,
+        selected_case.solver_case.args,
+        (args or {}).get("_free_level_counts", ()),
+        only_if_none=True,
+    )
     pt = _calc_hpr_cascade(
         pt=deepcopy(selected_case.base_target.pt),
         res=res,
@@ -463,6 +483,15 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
     ).model_validate(general_results | hpr_results | util_results | numerical)
 
 
+def _at_level_counts(
+    case: _PreparedHPRPeriodCase, n_cond: int, n_evap: int
+) -> _PreparedHPRPeriodCase:
+    """``case`` with its machine's condenser and evaporator counts."""
+    counts = {"n_cond": n_cond, "n_evap": n_evap}
+    args = case.solver_case.args.model_copy(update=counts)
+    return replace(case, solver_case=case.solver_case.model_copy(update={"args": args}))
+
+
 def _with_machine_electricity(util_results: dict, hpr_results: dict, *, config):
     """Add the machine's electricity to the target's ``utility_cost`` ($/h).
 
@@ -513,6 +542,8 @@ def _get_hpr_targets(
     background_is_utility: bool = False,
     heat_price: float | None = None,
     heat_emission_factor: float = 0.0,
+    cooling: tuple[float, float] | None = None,
+    free_level_counts: tuple[str, ...] = (),
 ) -> HeatPumpTargetOutputs:
     normalized_backend = normalize_hpr_simulation_backend(simulation_backend)
     args = construct_HPRTargetInputs(
@@ -529,6 +560,7 @@ def _get_hpr_targets(
         background_is_utility=background_is_utility,
         heat_price=heat_price,
         heat_emission_factor=heat_emission_factor,
+        cooling=cooling,
     )
     handler = _placement_handler(args.hpr_type)
     if getattr(args, "simulation_backend", normalized_backend) == "tespy":
@@ -538,7 +570,7 @@ def _get_hpr_targets(
             prepared_tespy=prepared_tespy,
         )
     else:
-        result = handler(args)
+        result = cheapest_of_level_counts(handler, args, free_level_counts)
     return translate_hpr_output(result, objective=objective_label(args))
 
 

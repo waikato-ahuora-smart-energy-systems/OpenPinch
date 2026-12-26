@@ -6,14 +6,20 @@ from typing import List, Optional
 
 import numpy as np
 
+from ....domain.fluids import same_fluid
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
 from ..common.encoding import DutyAllocationRequest
+from .cascade_vapour_compression_cycle import cascade_link_approaches
 from .limits import CycleLimits
+from .linear_segments import LinearSegments
 from .mechanical_vapour_recompression_cycle import MechanicalVapourRecompressionCycle
 from .vapour_compression_cycle import VapourCompressionCycle
 
 __all__ = ["VapourCompressionMvrCascade"]
+
+# The MVR stages recompress process or utility steam.
+MVR_FLUID = "Water"
 
 
 class VapourCompressionMvrCascade:
@@ -298,7 +304,9 @@ class VapourCompressionMvrCascade:
             )
             * self._max_work
         )
-        penalties.extend(np.maximum(1e-6 - dT_lift_mvr, 0.0) * self._max_work)
+        # Each MVR stage lifts at least its own minimum (user, 2026-12-18).
+        min_mvr_lift = max(limits.min_mvr_lift if limits is not None else 0.0, 1e-6)
+        penalties.extend(np.maximum(min_mvr_lift - dT_lift_mvr, 0.0) * self._max_work)
         penalties.extend(
             np.maximum(
                 dT_lift_mvr - self.MAX_MVR_STAGE_LIFT,
@@ -356,14 +364,72 @@ class VapourCompressionMvrCascade:
                 self._max_work += max(failed_work, 1.0)
                 return self._max_work
 
+        # A water stage below the MVR stages is one circuit with them, so its
+        # link has no approach (user 2026-12-18).
+        self._vc_cycles[0].shares_circuit_above = same_fluid(
+            refrigerant_all[0], MVR_FLUID
+        )
         T_evap_mvr, T_cond_mvr = self._derive_mvr_temperatures(
             vc_cycle=self._vc_cycles[0],
             dT_lift_mvr=dT_lift_mvr,
-            dt_cascade_hx=float(dt_cascade_hx),
+            dt_cascade_hx=float(
+                cascade_link_approaches([MVR_FLUID, refrigerant_all[0]], dt_cascade_hx)[
+                    0
+                ]
+            ),
         )
         self._T_evap_mvr = T_evap_mvr
         self._T_cond_mvr = T_cond_mvr
 
+        stage_args = dict(
+            dT_subcool_mvr=dT_subcool_mvr,
+            eta_mvr_comp=eta_mvr_comp,
+            eta_motor=eta_motor,
+        )
+        failed = self._solve_mvr_stages(**stage_args, feed_enthalpy_rise=0.0)
+        if failed is not None:
+            return failed
+        # The open stages' net condensate returns as the first stage's feed
+        # (review 2026-12-16 G-HPC-6): its enthalpy above saturated liquid is
+        # what source heat and shaft work left undelivered, per kg of feed.
+        # Every duty scales with the feed, so one more pass closes the
+        # balance.
+        undelivered = (
+            self._internal_heat[0]
+            + sum(cycle.shaft_work for cycle in self._mvr_cycles)
+            - float(self._mvr_stage_heat.sum())
+        )
+        if undelivered > 0.0:
+            failed = self._solve_mvr_stages(
+                **stage_args,
+                feed_enthalpy_rise=undelivered / self._mvr_stage_mass_in[0],
+            )
+            if failed is not None:
+                return failed
+
+        work = sum(cycle.work for cycle in self.subcycles)
+        if not np.isfinite(float(work)) or float(work) < 0.0:
+            failed_work = abs(float(work))
+            failed_work = failed_work if np.isfinite(failed_work) else 1.0
+            self._max_work = max(failed_work, 1.0)
+            return self._max_work
+        self._solved = True
+        return self.work
+
+    def _solve_mvr_stages(
+        self,
+        *,
+        dT_subcool_mvr: np.ndarray,
+        eta_mvr_comp,
+        eta_motor: float,
+        feed_enthalpy_rise: float,
+    ) -> float | None:
+        """Solve the serial MVR stages from the first stage's source heat;
+        return the penalty work of a stage that fails, else ``None``."""
+        T_evap_mvr = self._T_evap_mvr
+        T_cond_mvr = self._T_cond_mvr
+        n_mvr = T_evap_mvr.size
+        self._mvr_cycles = []
         self._mvr_stage_heat = np.zeros(n_mvr, dtype=float)
         self._mvr_stage_desuperheat = np.zeros(n_mvr, dtype=float)
         self._mvr_stage_latent_heat = np.zeros(n_mvr, dtype=float)
@@ -381,6 +447,7 @@ class VapourCompressionMvrCascade:
                 solve_kwargs = {
                     "Q_source": self._internal_heat[0],
                     "source_heat_is_external": False,
+                    "feed_enthalpy_rise": feed_enthalpy_rise,
                 }
             else:
                 solve_mvr_stage = cycle.solve_from_mass_flow
@@ -394,7 +461,7 @@ class VapourCompressionMvrCascade:
                 dT_subcool=dT_subcool_mvr[j],
                 eta_mvr_comp=eta_mvr_comp,
                 eta_motor=eta_motor,
-                fluid="Water",
+                fluid=MVR_FLUID,
                 process_split=self._process_split[j],
                 **solve_kwargs,
             )
@@ -418,15 +485,7 @@ class VapourCompressionMvrCascade:
             m_dot_out = float(cycle.process_m_dot_out or 0.0)
             self._mvr_stage_mass_out[j] = m_dot_out
             m_dot_in = m_dot_out
-
-        work = sum(cycle.work for cycle in self.subcycles)
-        if not np.isfinite(float(work)) or float(work) < 0.0:
-            failed_work = abs(float(work))
-            failed_work = failed_work if np.isfinite(failed_work) else 1.0
-            self._max_work = max(failed_work, 1.0)
-            return self._max_work
-        self._solved = True
-        return self.work
+        return None
 
     def build_stream_collection(
         self,
@@ -437,12 +496,17 @@ class VapourCompressionMvrCascade:
         dtcont: float = 0.0,
         dt_diff_max: float = 0.5,
         include_internal: bool = False,
-    ) -> StreamCollection:
-        """Build external HPR streams, excluding internal cascade heat by default."""
+        numeric: bool = False,
+    ) -> StreamCollection | LinearSegments:
+        """Build external HPR streams, excluding internal cascade heat by default.
+
+        ``numeric`` gives the same external segments as plain numbers, for a
+        search.
+        """
         self._require_solution()
         self._dtcont = dtcont
         self._dt_diff_max = dt_diff_max
-        streams = StreamCollection()
+        streams = LinearSegments() if numeric else StreamCollection()
         for cycle in self._vc_cycles:
             streams += cycle.build_stream_collection(
                 include_cond=include_cond,
@@ -450,9 +514,12 @@ class VapourCompressionMvrCascade:
                 is_process_stream=is_process_stream,
                 dtcont=dtcont,
                 dt_diff_max=dt_diff_max,
+                numeric=numeric,
             )
         if include_cond:
-            streams += self._build_mvr_process_streams(dtcont=dtcont)
+            streams += self._build_mvr_process_streams(dtcont=dtcont, numeric=numeric)
+        if numeric:
+            return streams
         if include_internal and include_evap and self._internal_heat.size:
             heat_flow = self._internal_heat[0]
             if heat_flow > 0.0:
@@ -497,15 +564,19 @@ class VapourCompressionMvrCascade:
                 T_evap_mvr[j + 1] = T_cond_mvr[j]
         return T_evap_mvr, T_cond_mvr
 
-    def _build_mvr_process_streams(self, *, dtcont: float) -> StreamCollection:
-        streams = StreamCollection()
+    def _build_mvr_process_streams(
+        self, *, dtcont: float, numeric: bool = False
+    ) -> StreamCollection | LinearSegments:
+        streams = LinearSegments() if numeric else StreamCollection()
         for j, cycle in enumerate(self._mvr_cycles):
             stage_streams = cycle.build_stream_collection(
                 include_cond=True,
                 include_evap=False,
                 dtcont=dtcont,
+                numeric=numeric,
             )
-            self._set_mvr_stream_stage_names(stage_streams, stage_index=j + 1)
+            if not numeric:
+                self._set_mvr_stream_stage_names(stage_streams, stage_index=j + 1)
             streams += stage_streams
         return streams
 

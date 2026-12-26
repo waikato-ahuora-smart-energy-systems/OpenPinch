@@ -52,6 +52,36 @@ Use this order:
 4. inspect Total Site profiles only after confirming the workflow is multizone
 5. inspect exergetic graphs only after running exergy post-processing
 
+Two Direct Integration options change the utility targets, not only a
+curve. ``DIRECT_VERTICAL_GCC_ENABLED`` targets utilities on the grand
+composite curve of vertical heat transfer between the composite curves, so
+it can move duty between levels: on ``pulp_mill.json`` LPS heating falls
+from 4,381 kW to 0 and HTHW raising from 32,269 kW to 0, and cooling water
+takes all 58,414 kW of cooling. The total hot and cold utility targets do
+not change. ``DIRECT_ASSISTED_HT_ENABLED`` splits the utility targets on the
+assisted-integration curve, but the pocket heat it moves runs in a loop of
+its own, so only the net utility is charged: on ``basic_pinch`` 750 kW of
+hot and 1,000 kW of cold utility, as with the option off. Compare the utility rows with the option on and
+off before reading the curves.
+
+``DIRECT_ASSISTED_HT_DT`` (10 K) is the smallest temperature span a pocket
+needs before assisted integration cuts into it; narrower pockets stay whole.
+
+``DIRECT_UTILITY_ORDER`` decides which utility serves first where several
+could. ``"price"`` (the default) uses the cheapest first, its carbon at
+``COSTING_CARBON_PRICE`` included, and at one price the coldest hot utility and
+the hottest cold one. ``"temperature"`` always goes by
+temperature, whatever the prices. They differ when a hotter utility is the
+cheaper one: on ``pulp_mill.json`` with HPS priced at $1/MWh, ordering by price
+takes all 155,529 kW of heating from HPS, and ordering by temperature gives
+the first 4,381 kW of it to LPS. With ``"price"`` a Total Site target also
+tries its processes' utilities by temperature and keeps the cheaper balance
+(:doc:`zonal-and-total-site-workflows`).
+
+``DIRECT_BALANCED_CC_ENABLED`` set to ``False`` skips the balanced composite
+curves, which include the utilities, when only targets are wanted. Area and
+cost targeting builds them regardless.
+
 After exergy enrichment:
 
 .. code-block:: python

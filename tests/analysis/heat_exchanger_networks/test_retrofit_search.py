@@ -73,6 +73,9 @@ class _Backend:
         self.area_values = lambda spec: None
         self.unbuildable = lambda spec: False
         self.rating_allowances = lambda spec: None
+        # The ids of the exchangers a serial solve leaves with no duty.
+        self.idle: frozenset[str] = frozenset()
+        self.ids: list[str] = []
         self.utilities: list = []
         self.loops: list = []
 
@@ -118,7 +121,10 @@ def fake_solver(monkeypatch) -> _Backend:
     def results(structure, model) -> list:
         spec = structure.spec
         out = []
-        for kind, index in structure.slots:
+        for position, (kind, index) in zip(
+            structure.positions, structure.slots, strict=True
+        ):
+            idle = bool(backend.idle) and backend.ids[position] in backend.idle
             recovery = kind == "recovery"
             installed = (spec.recovery_areas if recovery else spec.utility_areas).get(
                 index
@@ -132,8 +138,8 @@ def fake_solver(monkeypatch) -> _Backend:
                 added = ADDED_AREA if index in enlargeable else 0.0
                 area = installed + added
             period = ExchangerPeriodResult(
-                duty=100.0,
-                active=True,
+                duty=0.0 if idle else 100.0,
+                active=not idle,
                 approach=(10.0, 10.0),
                 source_inlet=400.0,
                 source_outlet=300.0,
@@ -173,6 +179,11 @@ def fake_solver(monkeypatch) -> _Backend:
             }
         )
 
+    def structure_of(request, *args, **kwargs):
+        backend.ids = [e.exchanger_id for e in request.network.exchangers]
+        return duty_optimisation.fixed_network_structure(request, *args, **kwargs)
+
+    monkeypatch.setattr(search, "fixed_network_structure", structure_of)
     monkeypatch.setattr(fixed_structure, "FixedStructureModel", FakeModel)
     monkeypatch.setattr(duty_optimisation.FixedNetworkStructure, "results", results)
     monkeypatch.setattr(search, "build_solution_network", solution)
@@ -323,17 +334,20 @@ def test_an_existing_unit_reports_its_installed_area_and_what_was_added(fake_sol
         )
 
 
-def test_an_existing_network_that_does_not_solve_is_an_error(fake_solver):
+def test_an_existing_network_that_does_not_solve_is_an_error(fake_solver, monkeypatch):
+    # Two solves, the second Ipopt's one more try from a warm start.
     from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
         RetrofitSettings,
         run_retrofit_search,
     )
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
 
+    monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
     fake_solver.fail = lambda spec: True
 
     with pytest.raises(ValueError, match="does not meet its targets"):
         run_retrofit_search(_problem(), _existing_network(), RetrofitSettings())
-    assert fake_solver.cleaned == fake_solver.solved == 1
+    assert fake_solver.cleaned == fake_solver.solved == 2
 
 
 def _existing_network_idling_one_period() -> HeatExchangerNetwork:
@@ -409,6 +423,110 @@ def test_an_existing_network_is_solved_with_its_idle_periods_held(fake_solver):
     (existing,) = result.frontier
     assert existing.modifications == ()
     assert fake_solver.solved == 2
+
+
+def test_an_existing_network_ipopt_fails_is_tried_once_more_from_a_warm_start(
+    fake_solver, monkeypatch
+):
+    # Ipopt can fail the first solve on rounding alone (notebook 25's network
+    # with its heat pump added failed 9 of 16 nudges by 1e-12): it is tried
+    # once more with the barrier started small, on the first solve only.
+    from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit.search import (
+        RetrofitSettings,
+        run_retrofit_search,
+    )
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+
+    monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
+    seen = []
+
+    class FailsCold(fixed_structure.FixedStructureModel):
+        def __init__(self, *, solver_options, **settings) -> None:
+            seen.append(solver_options.get("mu_init"))
+            super().__init__(solver_options=solver_options, **settings)
+
+    monkeypatch.setattr(fixed_structure, "FixedStructureModel", FailsCold)
+    fake_solver.fail = lambda spec: len(seen) == 1
+
+    result = run_retrofit_search(
+        _problem(), _existing_network(), RetrofitSettings(max_modifications=1, **COSTS)
+    )
+
+    assert result.frontier[0].modifications == ()
+    assert seen[:2] == [None, 1e-4]
+    assert set(seen[2:]) == {None}
+
+
+def _heat_pump_state(existing: HeatExchangerNetwork, *pairs: tuple[str, str]):
+    """``existing`` with a match for each of ``pairs`` in one new last stage,
+    as a heat pump step adds the matches that serve one of its streams."""
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import moves, search
+
+    network, placed = existing, []
+    stage = moves.stage_count(existing) + 1
+    for hot, cold in pairs:
+        match = moves.NewMatch(hot, cold, stage, not placed)
+        exchanger_id = f"new:HP:{hot}->{cold}"
+        splits = moves.new_splits(network, match)
+        network = moves.apply_new_match(network, match, exchanger_id)
+        placed.append(
+            search._Move(
+                "new_match", exchanger_id, match=match, splits=splits, machine="HP"
+            )
+        )
+    return search._State(network, frozenset(), tuple(placed))
+
+
+def test_a_heat_pump_match_left_idle_is_dropped_not_its_design(fake_solver):
+    # A heat pump gets a match on every stream that could serve it. One left
+    # with no duty means the others cover it: the design stands without it
+    # (notebook 25 lost its whole heat pump step to one on AVX-512 machines).
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+
+    fake_solver.idle = frozenset({"new:HP:H1->C1"})
+    problem = _problem()
+    problem.target.direct_heat_integration()
+    network = _existing_network()
+    evaluator = search._Evaluator(problem, network, search.RetrofitSettings(), None)
+
+    evaluated = evaluator.evaluate(
+        _heat_pump_state(network, ("H1", "C1"), ("H2", "C1"))
+    )
+
+    assert evaluated is not None
+    assert [m.exchanger_id for m in evaluated.design.modifications] == ["new:HP:H2->C1"]
+    kept = {e.exchanger_id for e in evaluated.design.network.exchangers}
+    assert kept == {e.exchanger_id for e in network.exchangers} | {"new:HP:H2->C1"}
+    assert [m.exchanger_id for m in evaluated.state.moves] == ["new:HP:H2->C1"]
+
+
+def test_a_match_alone_in_its_stage_after_an_idle_one_pays_for_no_split(fake_solver):
+    # H1's match made the stage and the others split C1 to join it. Without
+    # it H2's makes the stage, and only H3's still splits C1.
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+
+    fake_solver.idle = frozenset({"new:HP:H1->C1"})
+    problem = _problem()
+    problem.target.direct_heat_integration()
+    network = _existing_network()
+    evaluator = search._Evaluator(
+        problem, network, search.RetrofitSettings(**COSTS), None
+    )
+
+    evaluated = evaluator.evaluate(
+        _heat_pump_state(network, ("H1", "C1"), ("H2", "C1"), ("H3", "C1"))
+    )
+
+    assert [(m.match.new_stage, m.splits) for m in evaluated.state.moves] == [
+        (True, ()),
+        (False, ("C1",)),
+    ]
+    unit, split = COSTS["new_unit_cost"], COSTS["split_cost"]
+    assert [m.fixed_cost for m in evaluated.design.modifications] == [
+        unit,
+        unit + split,
+    ]
 
 
 def test_designs_that_fail_to_solve_or_verify_stay_off_the_frontier(fake_solver):
@@ -855,6 +973,83 @@ def test_the_stepwise_search_can_enhance_an_existing_unit_at_its_cap(fake_solver
     assert step.fixed_cost == pytest.approx(500.0 + 10.0 * 1008.5)
     assert step.area_cost == 0.0
     assert result.frontier[1].annual_savings == pytest.approx(20_000.0)
+
+
+def test_an_enhanced_unit_records_its_factor_in_the_networks_json(fake_solver):
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+
+    # Review finding 4: the factor lived only in source_metadata, which the
+    # JSON drops, so a later rating treated the unit as un-enhanced.
+    result = search.run_retrofit_search(
+        _problem(),
+        _existing_network(),
+        search.RetrofitSettings(
+            max_modifications=1,
+            strategy="stepwise",
+            new_unit_cost=1e9,
+            area_addition_cost=1e9,
+            split_cost=1e4,
+            enhancement_factors={"E3": 1.3},
+            enhancement_cost=500.0,
+        ),
+    )
+
+    saved = json.loads(result.frontier[1].network.model_dump_json())
+    factors = {
+        e["exchanger_id"]: e.get("enhancement_factor") for e in saved["exchangers"]
+    }
+    assert factors["E3"] == pytest.approx(1.3)
+
+
+def test_a_retrofits_networks_record_the_area_tolerance_they_were_rated_at(
+    fake_solver,
+):
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+
+    # Review finding 27: a hand-written network is rated with its units 2 %
+    # wider; the networks returned recorded a design rule and so defaulted
+    # to no widening when rated or retrofitted again.
+    result = search.run_retrofit_search(
+        _problem(),
+        _existing_network(),
+        search.RetrofitSettings(max_modifications=1, area_tolerance=0.02, **COSTS),
+    )
+
+    for design in result.frontier:
+        assert design.network.summary_metrics.get("area_tolerance") == 0.02
+
+
+def test_a_unit_enhanced_before_is_rated_enhanced_in_its_retrofit(fake_solver):
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+
+    # A network an enhanced retrofit returned, retrofitted again: its base
+    # is rated, and verified, with E3's inserts in place.
+    existing = _existing_network()
+    existing = existing.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(update={"enhancement_factor": 1.3})
+                if e.exchanger_id == "E3"
+                else e
+                for e in existing.exchangers
+            )
+        }
+    )
+    verified = []
+
+    def record(network):
+        areas = {e.exchanger_id: e.area for e in network.exchangers}
+        verified.append(areas["E3"])
+        return ()
+
+    fake_solver.reject = record
+    search.run_retrofit_search(
+        _problem(),
+        existing,
+        search.RetrofitSettings(max_modifications=0, area_tolerance=0.02, **COSTS),
+    )
+
+    assert verified[0] == pytest.approx(1008.5 * 1.02 * 1.3)
 
 
 def test_an_enhanced_unit_is_verified_at_its_enhanced_capacity(fake_solver):

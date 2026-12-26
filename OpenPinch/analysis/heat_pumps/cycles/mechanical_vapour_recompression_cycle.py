@@ -7,10 +7,8 @@ from typing import Optional, Sequence
 import numpy as np
 
 from ....domain.stream_collection import StreamCollection
-from ....domain.stream_linearisation import (
-    build_segmented_stream_from_profile,
-    get_piecewise_data_points,
-)
+from ....domain.stream_linearisation import get_piecewise_data_points
+from .linear_segments import LinearSegments, add_profile_stream
 from .vapour_compression_cycle import VapourCompressionCycle
 
 __all__ = ["MechanicalVapourRecompressionCycle"]
@@ -207,13 +205,16 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
         liquid_injection: bool = True,
         process_split: float = 1.0,
         source_heat_is_external: bool = True,
+        feed_enthalpy_rise: float = 0.0,
     ) -> float:
         """Solve an open MVR stage from source heat.
 
         The generated inlet vapour is saturated at ``T_evap`` plus any supplied
         ``dT_superheat``. When ``source_heat_is_external`` is false, the source
         duty is retained for cycle accounting but omitted from
-        ``build_stream_collection()``.
+        ``build_stream_collection()``. The feed is saturated liquid at the
+        inlet pressure raised by ``feed_enthalpy_rise`` (J/kg), so a feed of
+        returned warm condensate needs less source heat per kg.
         """
         Q_source = float(Q_source)
         if Q_source < 0.0:
@@ -230,6 +231,7 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
             eta_motor=eta_motor,
             fluid=fluid,
             liquid_injection=liquid_injection,
+            feed_enthalpy_rise=feed_enthalpy_rise,
         )
         if specific is None:
             return self._max_work
@@ -378,6 +380,7 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
         eta_motor: float = 1.0,
         fluid: str = "Water",
         liquid_injection: bool = True,
+        feed_enthalpy_rise: float = 0.0,
     ) -> dict[str, object] | None:
         """Return one-kg/s open-stage state points and specific duties.
 
@@ -448,7 +451,7 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
             return None
 
         gas_mass_factor = desuperheating["gas_mass_factor"]
-        q_source = state0.hmass() - state_low_liq.hmass()
+        q_source = state0.hmass() - state_low_liq.hmass() - float(feed_enthalpy_rise)
         q_desuperheat = desuperheating["q_desuperheat"]
         q_liquid_injection = desuperheating["q_liquid_injection"]
         q_latent_condense = gas_mass_factor * max(
@@ -649,27 +652,33 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
         is_process_stream: bool = False,
         dtcont: float = 0.0,
         dt_diff_max: float = 0.5,
-    ) -> StreamCollection:
+        numeric: bool = False,
+    ) -> StreamCollection | LinearSegments:
         """Build external MVR process-heating streams.
 
         ``include_evap`` emits the source/generator duty only for cycles solved
         from external source heat. Serial cascade source heat is internal and is
-        not emitted by this unit model.
+        not emitted by this unit model. ``numeric`` gives the same segments as
+        plain numbers, for a search.
         """
         self._require_solution()
         self._dtcont = dtcont
         self._dt_diff_max = dt_diff_max
-        streams = StreamCollection()
+        streams = LinearSegments() if numeric else StreamCollection()
         if include_cond:
-            streams += self._build_process_condenser_streams(dtcont=dtcont)
+            streams += self._build_process_condenser_streams(
+                dtcont=dtcont, numeric=numeric
+            )
         if include_evap and self._source_heat_is_external:
             streams += self._build_streams(
                 self._build_evaporator_profile(),
                 False,
                 mass_flow=float(self._m_dot_source or 0.0),
+                numeric=numeric,
             )
-        for stream in streams:
-            stream.is_process_stream = is_process_stream
+        if not numeric:
+            for stream in streams:
+                stream.is_process_stream = is_process_stream
         return streams
 
     def _build_streams(
@@ -678,23 +687,23 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
         is_condenser: bool,
         *,
         mass_flow: float,
-    ) -> StreamCollection:
-        sc = StreamCollection()
+        numeric: bool = False,
+    ) -> StreamCollection | LinearSegments:
+        sc = LinearSegments() if numeric else StreamCollection()
         if mass_flow <= 0.0 or np.ptp(np.asarray(profile)[:, 0]) <= 0.0:
             return sc
         is_hot_profile = bool(profile[0, 1] > profile[-1, 1])
         if np.isclose(profile[0, 1], profile[-1, 1]):
             is_hot_profile = is_condenser
-        sc.add(
-            build_segmented_stream_from_profile(
-                name="MVR_H" if is_condenser else "MVR_C",
-                profile=profile,
-                heat_scale=mass_flow,
-                is_hot_stream=is_hot_profile,
-                # HPR_DT_CONT is applied once, to the background profiles;
-                # cycle streams carry none of their own, as Carnot streams.
-                delta_t_contribution=0.0,
-            )
+        add_profile_stream(
+            sc,
+            name="MVR_H" if is_condenser else "MVR_C",
+            profile=profile,
+            heat_scale=mass_flow,
+            is_hot_stream=is_hot_profile,
+            # HPR_DT_CONT is applied once, to the background profiles;
+            # cycle streams carry none of their own, as Carnot streams.
+            delta_t_contribution=0.0,
         )
         return sc
 
@@ -703,7 +712,8 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
         *,
         stage_index: int = 1,
         dtcont: float | None = None,
-    ) -> StreamCollection:
+        numeric: bool = False,
+    ) -> StreamCollection | LinearSegments:
         """Build process-heating streams for this MVR stage."""
         self._require_solution()
         components = self.process_heat_components()
@@ -722,15 +732,14 @@ class MechanicalVapourRecompressionCycle(VapourCompressionCycle):
         if components["subcool"] > 0.0:
             heat += components["subcool"]
             profile.append([heat, t_sat - self.dT_subcool])
-        streams = StreamCollection()
+        streams = LinearSegments() if numeric else StreamCollection()
         if len(profile) > 1:
-            streams.add(
-                build_segmented_stream_from_profile(
-                    name=f"MVR_process_H{stage_index}",
-                    profile=profile,
-                    is_hot_stream=True,
-                    delta_t_contribution=dt_cont,
-                )
+            add_profile_stream(
+                streams,
+                name=f"MVR_process_H{stage_index}",
+                profile=profile,
+                is_hot_stream=True,
+                delta_t_contribution=dt_cont,
             )
         return streams
 

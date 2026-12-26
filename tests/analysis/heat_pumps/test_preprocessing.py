@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 import OpenPinch.analysis.heat_pumps.common.preprocessing as hp_pre
-from OpenPinch.domain.configuration import Configuration
+from OpenPinch.domain.configuration import Configuration, tol
 from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
 from OpenPinch.domain.stream_collection import StreamCollection
 
@@ -145,6 +145,58 @@ def test_prepare_hpr_background_profile_trims_and_builds_stream_collection():
     assert isinstance(streams, StreamCollection)
 
 
+def test_heat_pump_target_cut_just_above_a_steep_point_keeps_no_zero_width_interval():
+    # The pulp mill's heating profile at dt_cont multiplier 1.5, captured
+    # going into the reduction. The load fraction 0.040074 is the kink
+    # 0.0400735 rounded: Q sits 0.078 kW above the point at 153.65 degC on a
+    # segment of 1302 kW over 0.0011 K, so the cut fell 6.6e-8 K above it and
+    # the background streams were refused.
+    T_vals = np.array(
+        [
+            190.14423,
+            190.05,
+            154.100371,
+            154.05,
+            153.749941,
+            153.651099,
+            153.65,
+            110.983759,
+            110.65,
+            108.15,
+            101.75,
+            101.05,
+            7.15,
+        ]
+    )
+    H_vals = np.array(
+        [
+            158065.10499999078,
+            130671.39099999244,
+            130671.39099999244,
+            124755.93099999311,
+            124755.93099999311,
+            7636.446530208748,
+            6334.222999999853,
+            6334.222999999853,
+            5948.151000000013,
+            4644.001000000018,
+            407.39300000001094,
+            0.0,
+            0.0,
+        ]
+    )
+    Q_hpr_target = 6334.301017769631
+
+    T_out, H_out = hp_pre._get_reduced_bckgrd_cascade_till_Q_target(
+        Q_hpr_target, T_vals, H_vals
+    )
+
+    assert np.min(T_out[:-1] - T_out[1:]) > tol
+    assert H_out[0] == Q_hpr_target
+    np.testing.assert_array_equal(T_out, T_vals[6:])
+    np.testing.assert_array_equal(H_out[1:], H_vals[7:])
+
+
 def test_construct_hpr_target_inputs_carries_penalty_options_from_config():
     config = Configuration(
         options={
@@ -240,3 +292,19 @@ def test_only_vapour_compression_cycles_take_a_compressor_model():
     )
 
     assert args.eta_comp == pytest.approx(0.7, abs=0.0)
+
+
+def test_a_vapour_cycle_on_a_synthetic_refrigerant_warns_and_names_it():
+    # Only natural refrigerants are offered (review G-HPC-8): R134a and the
+    # R32/R125 blend are named, the natural fluids beside them are not.
+    config = Configuration(
+        options={"HPR_REFRIGERANTS": ["R134a", "R717", "R410A.mix", "propane"]}
+    )
+    config.update_values(HPR_TYPE=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value)
+
+    with pytest.warns(UserWarning, match="not natural") as caught:
+        hp_pre._configured_fields(config, T_min=0.0)
+
+    message = str(caught[0].message)
+    assert "R134a" in message and "R410A.mix" in message
+    assert "R717" not in message and "propane" not in message

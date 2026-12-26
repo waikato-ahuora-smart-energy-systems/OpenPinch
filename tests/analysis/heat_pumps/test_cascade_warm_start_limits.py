@@ -94,6 +94,23 @@ def test_the_basic_pinch_warm_start_is_inside_every_stage_limit():
         assert t_cond - t_evap >= _MIN_LIFT * (1 - relative), (fluid, t_cond, t_evap)
 
 
+def test_a_one_fluid_link_is_fitted_with_no_approach():
+    # Stages of one fluid meet at 0 K (user 2026-12-18): the stage below the
+    # 110 C evaporator level condenses at it, so the minimum lift puts the
+    # next level 20 K under it, not 20 K under 115 C.
+    from OpenPinch.analysis.heat_pumps.common.shared import fit_cascade_stage_limits
+
+    args = _base_args(
+        refrigerant_ls=["water", "water"], dt_cascade_hx=5.0, min_stage_lift=20.0
+    )
+
+    _, T_evap = fit_cascade_stage_limits(
+        np.array([150.0]), np.array([110.0, 105.0]), args
+    )
+
+    np.testing.assert_allclose(T_evap, [110.0, 90.0])
+
+
 def test_a_warm_start_is_fitted_to_the_fluids_its_stages_would_run_on():
     # Today's default Carnot levels on basic_pinch. Fitted to the positional
     # ammonia, the three lower stages were pulled under ammonia's 60 bar

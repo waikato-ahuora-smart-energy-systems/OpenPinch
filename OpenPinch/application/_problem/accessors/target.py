@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import warnings
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
+from contextlib import contextmanager
+from contextvars import ContextVar, copy_context
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Mapping, overload
+from itertools import count
+from typing import TYPE_CHECKING, Any, Iterator, Mapping, overload
 
 from pydantic import ValidationError
 
 from ....analysis.heat_pumps.cycles.registry import (
     cycle_spec,
+    family_handlers,
     family_value,
     registered_cycles,
 )
@@ -132,6 +135,56 @@ def _load_options(
 def _set_if_not_none(options: dict[str, Any], key: str, value: Any) -> None:
     if value is not None:
         options[key] = value
+
+
+# The settings of a search from random restarts.
+_RESTART_SETTINGS = ("HPR_MAX_MULTISTART", "HPR_SEARCH_SEED", "HPR_BB_MINIMISER")
+
+
+def _refuse_restart_settings(maximum_restarts, options) -> None:
+    """Refuse the settings of a search with restarts, given in a call, for a
+    target searched from kink to kink (user decision 2026-12-24)."""
+    given = [] if maximum_restarts is None else ["maximum_restarts"]
+    given += [key for key in _RESTART_SETTINGS if key in (options or {})]
+    if given:
+        raise ValueError(
+            f"{', '.join(given)} cannot be given here: a cascade vapour "
+            "compression or MVR target is searched from kink to kink, with no "
+            "restarts, seed or optimiser to set. maximum_evaluations bounds "
+            "the search."
+        )
+
+
+# Counts the targets run so far by one call that runs several.
+_CALL_TARGETS: ContextVar[Iterator[int] | None] = ContextVar(
+    "call_targets", default=None
+)
+
+
+@contextmanager
+def _one_call():
+    """One call that runs a target for each period or fluid set, so what holds
+    for them all is warned of once. Threads share its counter."""
+    token = _CALL_TARGETS.set(_CALL_TARGETS.get() or count())
+    try:
+        yield
+    finally:
+        _CALL_TARGETS.reset(token)
+
+
+def _warn_of_restart_settings(case_options) -> None:
+    """Warn, once a call, that a case's own settings of a search with restarts
+    do nothing for a kink-searched target. Its Carnot targets may use them, so
+    they are not refused as they are in a call (user decision 2026-12-25)."""
+    given = [key for key in _RESTART_SETTINGS if key in (case_options or {})]
+    if given and next(_CALL_TARGETS.get() or count()) == 0:
+        warnings.warn(
+            f"{', '.join(given)} in the case's options has no effect on this "
+            "target: a cascade vapour compression or MVR target is searched "
+            "from kink to kink, with no restarts, seed or optimiser to set.",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 # A recorded gateway run keeps the request's cycle, duty, topology and
@@ -393,6 +446,7 @@ class AllPeriodsTargetAccessor:
     def __init__(self, target: "TargetAccessor") -> None:
         self._target = target
 
+    @_one_call()
     def _run(
         self, method_name: str, *, workers: int, kwargs: dict[str, Any]
     ) -> dict[str, TargetOutput]:
@@ -629,12 +683,14 @@ class TargetAccessor:
                 direct_service_func=direct_service,
                 indirect_service_func=indirect_service,
             )
-        # Options the method selects itself (HPR_TYPE, ORC_MODEL) cannot be
-        # passed back to it, so a replay leaves them to the method.
+        # Options the method selects itself (HPR_TYPE, ORC_MODEL and
+        # _free_level_counts) cannot be passed back to it, so a replay leaves
+        # them to the method.
         recorded = {
             key: value
             for key, value in {**config_overrides, **runtime}.items()
-            if not (key in CONFIG_FIELD_SPECS and key not in USER_CONFIG_FIELD_SPECS)
+            if key != "_free_level_counts"
+            and not (key in CONFIG_FIELD_SPECS and key not in USER_CONFIG_FIELD_SPECS)
         }
         self._problem._record_target_run(
             surface,
@@ -899,7 +955,12 @@ class TargetAccessor:
             if simulation_backend is None
             else normalize_hpr_simulation_backend(simulation_backend)
         )
-        configuration = {"HPR_TYPE": family_value(cycle)}
+        family = family_value(cycle)
+        # A TESPy target keeps the search from restarts.
+        if normalized_backend != "tespy" and family_handlers(family).kink_searched:
+            _refuse_restart_settings(maximum_restarts, options)
+            _warn_of_restart_settings(self._problem.to_problem_json().get("options"))
+        configuration = {"HPR_TYPE": family}
         configuration.update(
             _load_options(
                 load_fraction=load_fraction,
@@ -953,6 +1014,21 @@ class TargetAccessor:
             )
         if normalized_backend is not None:
             runtime_options["simulation_backend"] = normalized_backend
+        # The search may lower a count that neither the call nor the case's
+        # options, which hold only the keys set, give.
+        free = {
+            name: key
+            for name, count, key in (
+                ("condensers", condensers, "HPR_N_COND"),
+                ("evaporators", evaporators, "HPR_N_EVAP"),
+            )
+            if count is None and key not in runtime_options
+        }
+        if free:
+            given = self._problem.to_problem_json().get("options") or {}
+            free = {name: key for name, key in free.items() if key not in given}
+        if free:
+            runtime_options["_free_level_counts"] = tuple(free)
         return self._execute(
             surface=surface,
             target_id=target_id,
@@ -1021,6 +1097,7 @@ class TargetAccessor:
 
         return self._run_fluid_sets(plan, run)
 
+    @_one_call()
     def _run_fluid_sets(self, plan, run):
         """Run each planned fluid set with ``run(fluids, condensers,
         evaporators, mvr_stages)``, then hold the state of the run the
@@ -1298,8 +1375,10 @@ class TargetAccessor:
         cascade of cycles, or parallel ones with ``is_cascade_cycle=False``. It
         serves ``load_fraction`` (``HPR_LOAD_FRACTION``, default 1.0) of the
         available heating, or ``load_duty`` kW, or ``period_loads``, with
-        ``condensers`` and ``evaporators`` levels (``HPR_N_COND`` 3 and
-        ``HPR_N_EVAP`` 2 by default). ``maximum_*`` bound its search.
+        ``condensers`` and ``evaporators`` levels. Counts that neither the call
+        nor the case (``HPR_N_COND``, ``HPR_N_EVAP``) gives are at most 3 and 2:
+        fewer are searched as well and the cheapest machine is kept.
+        ``maximum_*`` bound the search at each count.
         ``load`` (``HprLoad``), ``levels`` (``HprLevels``) and ``search``
         (``HprSearchLimits``, for example ``HprSearchLimits.screening()``)
         take the same as models or mappings, in place of their flat arguments.
@@ -1435,9 +1514,10 @@ class TargetAccessor:
         ``refrigerants`` (``HPR_REFRIGERANTS``, default water and ammonia), a
         cascade or, with ``is_cascade_cycle=False``, parallel, started from the
         Carnot design unless ``initialize_from_carnot`` is False. Load and levels
-        are as for ``carnot_heat_pump`` (``HPR_N_COND`` 3, ``HPR_N_EVAP`` 2 by
-        default). A screen of several refrigerants returns an
-        ``HprFluidSetRunsResult``.
+        are as for ``carnot_heat_pump``; parallel cycles are searched with fewer
+        levels only when the most find no machine, and a TESPy target takes one
+        condenser and one evaporator. A screen of several refrigerants returns
+        an ``HprFluidSetRunsResult``.
         """
         if is_screened(refrigerants):
             return self._fluid_set_runs(
@@ -1691,7 +1771,8 @@ class TargetAccessor:
 
         A shortcut for ``heat_pump_and_refrigeration("mvr")``: closed cycles of
         ``refrigerants`` lift heat to the MVR stages of ``mvr_fluids``, with load
-        and levels as for ``carnot_heat_pump``. A screen of several refrigerants
+        and levels as for ``carnot_heat_pump``, but fewer levels are searched
+        only when the most find no machine. A screen of several refrigerants
         returns an ``HprFluidSetRunsResult``.
         """
         if is_screened(refrigerants):

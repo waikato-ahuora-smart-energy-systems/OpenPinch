@@ -25,6 +25,9 @@ _PLACED = re.compile(r"(iso|sensible)_\d+")
 
 
 def _values(quantity) -> list[float]:
+    if not isinstance(quantity, Mapping):
+        # A plain number, as the first-solve guide writes temperatures.
+        return [float(quantity)]
     return list(quantity["values"]) if "values" in quantity else [quantity["value"]]
 
 
@@ -160,13 +163,14 @@ def placed_case(
         if side == utility["type"].casefold() and name.startswith(_PLACED_KINDS):
             utility["name"] = name
     source["utilities"] = _distinct_levels(utilities) + _stand_ins(problem, fallbacks)
-    for sink in _ambient_sinks(problem):
+    for given in _ambient_sinks(problem):
         # Only a sink's cold side rejects to ambient: a ``Both`` utility
         # would also bring a hot utility outside the placed levels.
-        sink = sink | {"type": "Cold"}
+        sink = _as_side(given, "Cold", problem._require_prepared_root_zone().config)
         # Already there as a stand-in, for its cold side or both.
-        if any(
-            sink | {"type": kind} in source["utilities"] for kind in ("Cold", "Both")
+        if (
+            sink in source["utilities"]
+            or given | {"type": "Both"} in source["utilities"]
         ):
             continue
         if any(
@@ -274,6 +278,92 @@ def _degc(quantity: Mapping, value: float) -> float:
     return Value(value, quantity.get("unit") or "degC").to("degC").value
 
 
+def _as_side(utility: dict, side: str, config) -> dict:
+    """``utility`` as a ``side`` (``Hot`` or ``Cold``) utility record.
+
+    A ``Both`` utility runs either way, but a hot one must cool from its
+    supply and a cold one warm, or validation refuses it (review finding
+    31): a record that runs against ``side`` in every period has its supply
+    and target states swapped, pressures and enthalpies with them (Codex
+    review of #809). Its temperatures are read in ``config``'s input units,
+    so a bare number is read as the case reads it.
+    """
+    from ...contracts.units import standardise_input_value, without_period_ids
+    from ...domain.configuration import tol
+
+    narrowed = utility | {"type": side}
+    if utility.get("type") == side:
+        return narrowed
+    if narrowed.get("t_supply") is None or narrowed.get("t_target") is None:
+        return narrowed
+    supply, target = (
+        standardise_input_value(
+            without_period_ids(narrowed[key]), field_name=key, config=config
+        ).period_values
+        for key in ("t_supply", "t_target")
+    )
+    if supply.size != target.size and 1 not in (supply.size, target.size):
+        return narrowed
+    # As preparation orients a ``Both`` utility (``_orient_utility_temperatures``),
+    # at validation's equal-temperature tolerance: left as given when it runs
+    # the side's way in every period, a level period included, else turned
+    # round when it runs the other way in every period.
+    rise = (target - supply) * (1.0 if side == "Cold" else -1.0)
+    if rise.size and not (rise >= -tol).all() and (rise <= tol).all():
+        narrowed = _turned_round(narrowed)
+        if narrowed.get("segments") is not None:
+            # Segments run with the parent: the last becomes the first.
+            narrowed["segments"] = [
+                _turned_round(segment) for segment in reversed(narrowed["segments"])
+            ]
+        if narrowed.get("profile") is not None:
+            # So does a profile: its heat counts from the new first point.
+            points = narrowed["profile"]["points"]
+            narrowed["profile"] = narrowed["profile"] | {
+                "points": [
+                    point | {"cumulative_heat": heat}
+                    for point, heat in zip(reversed(points), _heat_left(points, config))
+                ]
+            }
+    return narrowed
+
+
+def _heat_left(points: Sequence[Mapping], config) -> list[dict]:
+    """The heat from each of ``points`` to the last, last point first.
+
+    Each coordinate is read in ``config``'s input units (a bare number, one
+    value or per-period values) and written in kW, a single value standing
+    for every period of the others.
+    """
+    from ...contracts.units import standardise_input_value, without_period_ids
+
+    heats = [
+        standardise_input_value(
+            without_period_ids(point["cumulative_heat"]),
+            field_name="heat_flow",
+            config=config,
+        ).period_values
+        for point in points
+    ]
+    periods = max(heat.size for heat in heats)
+    left = [heats[-1] - heat for heat in reversed(heats)]
+    if periods == 1:
+        return [{"value": float(heat[0]), "unit": "kW"} for heat in left]
+    return [{"values": heat.tolist(), "unit": "kW"} for heat in left]
+
+
+def _turned_round(record: dict) -> dict:
+    """``record`` with its supply and target states swapped."""
+    turned = dict(record)
+    for first, second in (
+        ("t_supply", "t_target"),
+        ("p_supply", "p_target"),
+        ("h_supply", "h_target"),
+    ):
+        turned[first], turned[second] = record.get(second), record.get(first)
+    return turned
+
+
 def _stand_ins(
     problem: "PinchProblem",
     fallbacks: Mapping[tuple[str, str], Sequence[tuple[str | None, float]]],
@@ -318,7 +408,7 @@ def _stand_ins(
             kept.setdefault(key, utility)
             sides.setdefault(key, set()).add(side)
     return [
-        utility | {"type": next(iter(sides[key]))}
+        _as_side(utility, next(iter(sides[key])), zone.config)
         if utility["type"] == "Both" and len(sides[key]) == 1
         else utility
         for key, utility in kept.items()
@@ -494,7 +584,9 @@ def level_sweep_view(problem: "PinchProblem", runs, *, settings: Mapping):
     result.ranked_networks = tuple(ranked)
     select_network(result)
     # Not committed as the problem's design: the networks name the placed
-    # case's utilities, which the problem lacks.
+    # case's utilities, which the problem lacks. The view keeps that case,
+    # which a site heat pump is freed on (W12 row 12.12).
+    selected.view.designed_case = selected.case
     return selected.view
 
 

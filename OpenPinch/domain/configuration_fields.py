@@ -31,6 +31,8 @@ class ConfigurationFieldSpec:
     numeric_max: float | None = None
     # When true, the value must be strictly greater than zero.
     positive: bool = False
+    # When true, the value must be below numeric_max, not at it.
+    below_max: bool = False
     runtime_status: str = "supported"
     validator: Callable[[str, Any], Any] | None = dataclass_field(
         default=None, compare=False, repr=False
@@ -51,6 +53,7 @@ HENS_STAGE_PACKING_VALUES = frozenset({"auto", "none", "pdm", "tdm", "all"})
 # temperature (least valuable level first), or by price; "auto" is by price
 # for a design of one process zone and by temperature for a site's.
 HENS_UTILITY_PLACEMENT_VALUES = frozenset({"auto", "temperature", "price"})
+DIRECT_UTILITY_ORDER_VALUES = frozenset({"price", "temperature"})
 # What a multiperiod HEN is synthesised from before it is fitted to every period.
 HENS_DESIGN_BASIS_VALUES = frozenset({"all", "period", "median"})
 # Which utility levels a total site network design uses: the case's own, or
@@ -370,6 +373,7 @@ def _spec(
     numeric_min: float | None = None,
     numeric_max: float | None = None,
     positive: bool = False,
+    below_max: bool = False,
     runtime_status: str = "supported",
     validator: Callable[[str, Any], Any] | None = None,
 ) -> ConfigurationFieldSpec:
@@ -382,6 +386,7 @@ def _spec(
         numeric_min=numeric_min,
         numeric_max=numeric_max,
         positive=positive,
+        below_max=below_max,
         runtime_status=runtime_status,
         validator=validator,
     )
@@ -456,6 +461,9 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "DIRECT_VERTICAL_GCC_ENABLED": _spec(bool, False, "direct", "vertical_gcc_enabled"),
     "DIRECT_ASSISTED_HT_ENABLED": _spec(bool, False, "direct", "assisted_ht_enabled"),
     "DIRECT_ASSISTED_HT_DT": _spec(float, 10.0, "direct", "assisted_ht_dt", numeric_min=0.0),
+    # The order utilities are targeted in: "price" (then temperature, the
+    # user's answer 3 of 2026-12-17) or "temperature" (a placed case's).
+    "DIRECT_UTILITY_ORDER": _spec(str, "price", "direct", "utility_order", validator=partial(_string_choice, choices=DIRECT_UTILITY_ORDER_VALUES)),
 
     # Costing and economics.
     "COSTING_UTILITY_PRICE": _spec(float, 100.0, "costing", "utility_price", numeric_min=0.0),
@@ -475,8 +483,10 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "COSTING_ELE_EMISSION_FACTOR": _spec(float, 0.0, "costing", "ele_emission_factor", numeric_min=0.0),
     # HPR prices, relative to the electricity price.
     "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": _spec(float | None, None, "costing", "hpr_price_ratio_heat_to_ele", numeric_min=0.0),
-    "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": _spec(float, 0.025, "costing", "hpr_price_ratio_cooling_water_to_ele", numeric_min=0.0),
-    "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": _spec(float, 0.0, "costing", "hpr_cooling_water_emission_factor", numeric_min=0.0),
+    # None: the price and factor of the case's utility that rejects heat to
+    # ambient (review 2026-12-16 finding 22).
+    "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": _spec(float | None, None, "costing", "hpr_price_ratio_cooling_water_to_ele", numeric_min=0.0),
+    "COSTING_HPR_COOLING_WATER_EMISSION_FACTOR": _spec(float | None, None, "costing", "hpr_cooling_water_emission_factor", numeric_min=0.0),
     # Default cold utilities: cooling water, then refrigeration below it.
     "COSTING_HPR_COOLING_WATER_TEMPERATURE": _spec(float, 25.0, "costing", "hpr_cooling_water_temperature"),
     "COSTING_HPR_COOLING_WATER_DT_MIN": _spec(float, 5.0, "costing", "hpr_cooling_water_dt_min", numeric_min=0.0),
@@ -494,8 +504,9 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     # ORC prices and installed capital: C = F_inst * C_eq * (W_net / 1 MW)^exp
     # per unit, about $3,000/kW installed at 1 MW (2025 USD, +/-30 %).
     "COSTING_ORC_ELE_PRICE": _spec(float, 100.0, "costing", "orc_ele_price", numeric_min=0.0),
-    "COSTING_ORC_COOLING_PRICE": _spec(float, 2.5, "costing", "orc_cooling_price", numeric_min=0.0),
-    "COSTING_ORC_COOLING_EMISSION_FACTOR": _spec(float, 0.0, "costing", "orc_cooling_emission_factor", numeric_min=0.0),
+    # None: the case's cooling, as the heat pump's (review finding 22).
+    "COSTING_ORC_COOLING_PRICE": _spec(float | None, None, "costing", "orc_cooling_price", numeric_min=0.0),
+    "COSTING_ORC_COOLING_EMISSION_FACTOR": _spec(float | None, None, "costing", "orc_cooling_emission_factor", numeric_min=0.0),
     "COSTING_ORC_EQUIPMENT_COST": _spec(float, 2.3e6, "costing", "orc_equipment_cost", numeric_min=0.0),
     "COSTING_ORC_INSTALLATION_FACTOR": _spec(float, 1.3, "costing", "orc_installation_factor", numeric_min=0.0),
     "COSTING_ORC_COST_EXP": _spec(float, 0.75, "costing", "orc_cost_exp", numeric_min=0.0),
@@ -507,13 +518,13 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HENS_SEARCH_DEPTH": _spec(int, 1, "hens", "search_depth", numeric_min=0.0, numeric_max=4.0),
     "HENS_DESIGN_BASIS": _spec(str, "median", "hens", "design_basis", validator=partial(_string_choice, choices=HENS_DESIGN_BASIS_VALUES)),
     "HENS_BASIS_CLUSTERS": _spec(int, 1, "hens", "basis_clusters", numeric_min=1.0),
-    "HENS_BASIS_ACTIVE_SHARE": _spec(float, 0.5, "hens", "basis_active_share", validator=_share_in_unit_interval),
+    "HENS_BASIS_ACTIVE_SHARE": _spec(float, 0.5, "hens", "basis_active_share", numeric_min=0.0, numeric_max=1.0, positive=True, validator=_share_in_unit_interval),
     "HENS_BASIS_CANDIDATES": _spec(str, "dominant", "hens", "basis_candidates", validator=partial(_string_choice, choices=HENS_BASIS_CANDIDATES_VALUES)),
     "HENS_OVERDESIGN_PERCENTAGE": _spec(float | str | None, None, "hens", "overdesign_percentage", validator=_overdesign_margin),
     "HENS_OVERDESIGN_MAX": _spec(float, 50.0, "hens", "overdesign_max", numeric_min=0.0),
     "HENS_DT_CONT_MULTIPLIERS": _spec(List[float] | None, None, "hens", "dt_cont_multipliers", validator=_positive_float_grid_or_none),
     "HENS_DERIVATIVE_THRESHOLDS": _spec(List[float], [0.5], "hens", "derivative_thresholds", validator=_positive_float_grid),
-    "HENS_MIN_EXCHANGER_APPROACH_SHARE": _spec(float, 0.25, "hens", "min_exchanger_approach_share", validator=_share_below_one),
+    "HENS_MIN_EXCHANGER_APPROACH_SHARE": _spec(float, 0.25, "hens", "min_exchanger_approach_share", numeric_min=0.0, numeric_max=1.0, below_max=True, validator=_share_below_one),
     "HENS_PDM_STAGE_PAIR_LIMIT": _spec(int | None, None, "hens", "pdm_stage_pair_limit", numeric_min=0.0, numeric_max=12.0),
     "HENS_PDM_STAGES": _spec(List[int] | None, None, "hens", "pdm_stages", validator=_stage_pair_or_none),
     "HENS_PDM_MIN_UNIT_NETWORKS": _spec(int, 0, "hens", "pdm_min_unit_networks", numeric_min=0.0),
@@ -527,16 +538,17 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HENS_HEAT_PUMP_STREAM_EXCHANGERS": _spec(int, 2, "hens", "heat_pump_stream_exchangers", numeric_min=1.0),
     "HENS_HEAT_PUMP_FREE": _spec(bool, True, "hens", "heat_pump_free"),
     "HENS_HEAT_PUMP_TEMPERATURE_RANGE": _spec(float, 10.0, "hens", "heat_pump_temperature_range", numeric_min=0.0),
-    "HENS_HEAT_PUMP_SIZE_RANGE": _spec(float, 0.25, "hens", "heat_pump_size_range", validator=_share_below_one),
+    "HENS_HEAT_PUMP_SIZE_RANGE": _spec(float, 0.25, "hens", "heat_pump_size_range", numeric_min=0.0, numeric_max=1.0, below_max=True, validator=_share_below_one),
     "HENS_HEAT_PUMP_PASSES": _spec(int, 15, "hens", "heat_pump_passes", numeric_min=1.0),
-    "HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE": _spec(float, 0.1, "hens", "heat_pump_tolerance_temperature", validator=_positive_float),
-    "HENS_HEAT_PUMP_TOLERANCE_SIZE": _spec(float, 0.001, "hens", "heat_pump_tolerance_size", validator=_positive_float),
+    "HENS_HEAT_PUMP_TOLERANCE_TEMPERATURE": _spec(float, 0.1, "hens", "heat_pump_tolerance_temperature", numeric_min=0.0, positive=True, validator=_positive_float),
+    "HENS_HEAT_PUMP_TOLERANCE_SIZE": _spec(float, 0.001, "hens", "heat_pump_tolerance_size", numeric_min=0.0, positive=True, validator=_positive_float),
+    "HENS_HEAT_PUMP_COST_TOLERANCE": _spec(float, 0.01, "hens", "heat_pump_cost_tolerance", numeric_min=0.0, numeric_max=1.0, below_max=True, validator=_share_below_one),
     "HENS_SITE_LEVELS": _spec(str, "given", "hens", "site_levels", validator=partial(_string_choice, choices=HENS_SITE_LEVELS_VALUES)),
     "HENS_SITE_LEVEL_COUNTS": _spec(List[int], [2, 3, 4, 5], "hens", "site_level_counts", validator=_site_level_counts),
     "HENS_SITE_LEVEL_EARLY_STOP": _spec(bool, False, "hens", "site_level_early_stop"),
     "HENS_SITE_LEVEL_STEP": _spec(float, 5.0, "hens", "site_level_step", numeric_min=0.0),
-    "HENS_SITE_LEVEL_STEP_MIN": _spec(float, 1.0, "hens", "site_level_step_min", numeric_min=0.0, validator=_positive_float),
-    "HENS_SITE_TIME_LIMIT": _spec(float | None, None, "hens", "site_time_limit", validator=_positive_float_or_none),
+    "HENS_SITE_LEVEL_STEP_MIN": _spec(float, 1.0, "hens", "site_level_step_min", numeric_min=0.0, positive=True, validator=_positive_float),
+    "HENS_SITE_TIME_LIMIT": _spec(float | None, None, "hens", "site_time_limit", numeric_min=0.0, positive=True, validator=_positive_float_or_none),
     "HENS_SITE_LETDOWN_PRICE": _spec(float, 0.0, "hens", "site_letdown_price", numeric_min=0.0),
     "HENS_SITE_LEVEL_HOLDS": _spec(str, "relaxed", "hens", "site_level_holds", validator=partial(_string_choice, choices=HENS_SITE_LEVEL_HOLDS_VALUES)),
     "HENS_EVOLUTION_LEVEL_HOLDS": _spec(str, "none", "hens", "evolution_level_holds", validator=partial(_string_choice, choices=HENS_EVOLUTION_LEVEL_HOLDS_VALUES)),
@@ -550,7 +562,7 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HENS_SOLVER_OPTIONS_PDM": _spec(dict[str, Any], {}, "hens", "solver_options_pdm", validator=_solver_options),
     "HENS_SOLVER_OPTIONS_TDM": _spec(dict[str, Any], {}, "hens", "solver_options_tdm", validator=_solver_options),
     "HENS_SOLVER_OPTIONS_EVM": _spec(dict[str, Any], {}, "hens", "solver_options_evm", validator=_solver_options),
-    "HENS_SOLVE_TOLERANCE": _spec(float, 1e-3, "hens", "solve_tolerance", numeric_min=0.0, validator=_positive_float),
+    "HENS_SOLVE_TOLERANCE": _spec(float, 1e-3, "hens", "solve_tolerance", numeric_min=0.0, positive=True, validator=_positive_float),
     "HENS_MAX_PARALLEL": _spec(int, 1, "hens", "max_parallel", numeric_min=1.0, validator=_positive_int),
     "HENS_EVM_N_AD_BRANCHES": _spec(int | None, None, "hens", "evm_n_ad_branches", numeric_min=1.0, validator=_positive_int_or_none),
     "HENS_EVM_N_RM_BRANCHES": _spec(int | None, None, "hens", "evm_n_rm_branches", numeric_min=1.0, validator=_positive_int_or_none),
@@ -602,7 +614,8 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     "HPR_MAX_DISCHARGE_SUPERHEAT": _spec(float, 50.0, "hpr", "max_discharge_superheat", numeric_min=0.0),
     "HPR_MAX_DISCHARGE_PRESSURE": _spec(float, 60.0, "hpr", "max_discharge_pressure", numeric_min=0.0, positive=True),
     "HPR_MAX_DISCHARGE_PRESSURE_CO2": _spec(float, 140.0, "hpr", "max_discharge_pressure_co2", numeric_min=0.0, positive=True),
-    "HPR_MIN_STAGE_LIFT": _spec(float, 10.0, "hpr", "min_stage_lift", numeric_min=0.0),
+    "HPR_MIN_STAGE_LIFT": _spec(float, 20.0, "hpr", "min_stage_lift", numeric_min=0.0),
+    "HPR_MIN_MVR_STAGE_LIFT": _spec(float, 5.0, "hpr", "min_mvr_stage_lift", numeric_min=0.0),
     "HPR_MAX_CARNOT_LIFT": _spec(float | None, 140.0, "hpr", "max_carnot_lift", numeric_min=0.0, positive=True),
     "HPR_SCREEN_MIN_SUCTION_PRESSURE": _spec(float, 0.5, "hpr", "screen_min_suction_pressure", numeric_min=0.0),
     "HPR_SCREEN_CRITICAL_MARGIN": _spec(float, 5.0, "hpr", "screen_critical_margin", numeric_min=0.0),

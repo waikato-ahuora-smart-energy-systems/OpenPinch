@@ -5,8 +5,9 @@ basins between them, so a restart finds a basin by chance. For each sample
 case and duty this runs the default search under several ``HPR_SEARCH_SEED``
 values and reports each seed's gap to the best objective seen for that case
 (in this run, and in any ``--reference`` records). ``--cycle`` picks the
-Carnot targets (default) or the vapour compression ones, and ``--options``
-(JSON) adds options to every run. Non-gating; it takes
+Carnot targets (default) or the vapour compression ones, whose search has no
+seed or restarts and so runs once a case, and ``--options`` (JSON) adds
+options to every run. Non-gating; it takes
 minutes. Records are JSON lines, so runs before and after a change can be
 compared.
 
@@ -46,6 +47,23 @@ METHODS = {
 }
 
 
+def seeds(cycle: str, count: int) -> range:
+    """The seeds a cycle's search is run under."""
+    return range(count if cycle == "carnot" else 1)
+
+
+def search_settings(
+    cycle: str, *, seed: int, restarts: int | None
+) -> tuple[dict, dict]:
+    """The options and arguments that set a search's seed and restarts."""
+    if cycle != "carnot":
+        return {}, {}
+    return (
+        {"HPR_SEARCH_SEED": seed},
+        {} if restarts is None else {"maximum_restarts": restarts},
+    )
+
+
 def run_case(
     case: str,
     duty: str,
@@ -60,7 +78,7 @@ def run_case(
 
     problem = PinchProblem(str(SAMPLES / f"{case}.json"), project_name=case)
     method = getattr(problem.target, METHODS[(cycle, duty)])
-    kwargs = {} if restarts is None else {"maximum_restarts": restarts}
+    seeded, kwargs = search_settings(cycle, seed=seed, restarts=restarts)
     record = {
         "case": case,
         "duty": duty,
@@ -71,7 +89,7 @@ def run_case(
     }
     start = time.perf_counter()
     try:
-        target = method(options={**(options or {}), "HPR_SEARCH_SEED": seed}, **kwargs)
+        target = method(options={**(options or {}), **seeded}, **kwargs)
         record["objective"] = float(target.hpr_details.obj)
     except Exception as exc:  # A search that finds no design is a result here.
         record["error"] = f"{type(exc).__name__}: {exc}"[:200]
@@ -130,7 +148,7 @@ def _key(record: dict) -> tuple[str, str, str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--seeds", type=int, default=8, help="seeds 0..N-1")
+    parser.add_argument("--seeds", type=int, default=8, help="seeds 0..N-1 (Carnot)")
     parser.add_argument("--restarts", type=int, default=None)
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument(
@@ -146,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     jobs = [
         (case, duty, seed, args.restarts, args.cycle, args.options)
         for case, duty in CASES
-        for seed in range(args.seeds)
+        for seed in seeds(args.cycle, args.seeds)
     ]
     records = []
     with (

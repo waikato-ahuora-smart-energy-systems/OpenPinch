@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import OpenPinch.analysis.targeting.direct as direct
@@ -249,6 +249,10 @@ def test_prepared_direct_profile_matches_fresh_target_for_generated_utilities(
 
 @settings(max_examples=8, deadline=None)
 @given(temperatures=_utility_temperature_sets())
+# The seed-dependent failure at 1e-8 kW: 1.6e-8 kW apart.
+@example(
+    temperatures=dict(hot_supply=123.0, hot_span=1.0, cold_supply=0.0, cold_span=1.0)
+)
 def test_completed_load_profile_matches_fresh_duties_for_generated_utilities(
     temperatures,
 ) -> None:
@@ -256,13 +260,19 @@ def test_completed_load_profile_matches_fresh_duties_for_generated_utilities(
         _prepared_profile_source(**temperatures)
     )
 
+    # The cached profile already holds the corner where a pocket closes, at
+    # 126.666... C, and the problem table keeps temperatures to 6 decimals. A
+    # utility level put in beside it is read off a line whose end is up to
+    # 5e-7 K out, at most 1.3 kW/K (the cold stream) of duty. Fresh targeting
+    # puts the level in before it closes the pocket, so its line is exact.
+    table_resolution = 0.5e-6 * 1.3
     assert [float(utility.heat_flow[0]) for utility in cached_hot] == pytest.approx(
         [float(utility.heat_flow[0]) for utility in fresh.hot_utilities],
-        abs=1e-8,
+        abs=table_resolution,
     )
     assert [float(utility.heat_flow[0]) for utility in cached_cold] == pytest.approx(
         [float(utility.heat_flow[0]) for utility in fresh.cold_utilities],
-        abs=1e-8,
+        abs=table_resolution,
     )
 
 
@@ -312,6 +322,9 @@ def test_balanced_curve_predicate_and_area_cost_payload(monkeypatch):
         "area": 120.0,
         "num_units": 3,
         "capital_cost": "capital",
+        # The payload now carries the annualised capital on its own, so a
+        # multiperiod year can take the peak period's (review finding 2).
+        "annualized_capital_cost": Value(250.0, "$/y"),
         # No utilities, so the total is the annualised capital alone.
         "total_cost": Value(250.0, "$/y"),
     }
@@ -359,6 +372,8 @@ def test_compute_direct_integration_targets_uses_empty_area_payload_when_disable
                 assisted_ht_enabled=False,
                 assisted_ht_dt=0.0,
                 balanced_cc_enabled=False,
+                # DIRECT_UTILITY_ORDER (R4.6) is read by direct targeting.
+                utility_order="price",
             ),
             targeting=SimpleNamespace(area_cost_enabled=False),
             costing=SimpleNamespace(annual_op_time=8300.0, carbon_price=0.0),
@@ -457,6 +472,8 @@ def test_compute_direct_integration_targets_uses_unshifted_real_table_for_limit(
                 assisted_ht_enabled=False,
                 assisted_ht_dt=0.0,
                 balanced_cc_enabled=False,
+                # DIRECT_UTILITY_ORDER (R4.6) is read by direct targeting.
+                utility_order="price",
             ),
             targeting=SimpleNamespace(area_cost_enabled=False),
             costing=SimpleNamespace(annual_op_time=8300.0, carbon_price=0.0),
@@ -688,4 +705,22 @@ def test_area_target_total_cost_adds_annual_utility_cost_to_capital() -> None:
     assert target.utility_cost == pytest.approx(67.5, rel=1e-9)
     assert target.total_cost == pytest.approx(
         target.capital_cost + 67.5 * 1000.0, rel=1e-9
+    )
+
+
+def test_area_target_reports_its_annualised_capital_cost() -> None:
+    """Yee and Grossmann: no discounting over one year, so the annualised
+    capital is the capital, and the total is that plus the utility cost."""
+    problem = PinchProblem(
+        "OpenPinch/tutorials/sample_cases/Four-stream-Yee-and-Grossmann-1990-1.json",
+        project_name="x",
+    )
+
+    target = problem.target.heat_exchanger_area_and_cost()
+
+    assert target.annualized_capital_cost == pytest.approx(
+        target.capital_cost, rel=1e-9
+    )
+    assert target.total_cost == pytest.approx(
+        target.annualized_capital_cost + 67.5 * 1000.0, rel=1e-9
     )

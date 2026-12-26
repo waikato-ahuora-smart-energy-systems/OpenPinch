@@ -2015,7 +2015,9 @@ def test_validate_formats_schema_errors_with_stream_context(tmp_path: Path):
     assert "t_target" in message
 
 
-def test_validate_normalizes_invalid_utility_temperature_direction(tmp_path: Path):
+def test_load_refuses_a_utility_whose_temperatures_run_against_its_type(
+    tmp_path: Path,
+):
     payload = {
         "streams": [
             {
@@ -2046,12 +2048,8 @@ def test_validate_normalizes_invalid_utility_temperature_direction(tmp_path: Pat
     path.write_text(json.dumps(payload), encoding="utf-8")
 
     problem = PinchProblem()
-    problem.load(source=path)
-
-    utility = problem.cold_utilities[0]
-    assert utility.name == "Cooling Water"
-    assert float(utility.supply_temperature) == pytest.approx(25.0)
-    assert float(utility.target_temperature) == pytest.approx(35.0)
+    with pytest.raises(ValueError, match="A Cold utility warms from t_supply"):
+        problem.load(source=path)
 
 
 def test_load_allows_missing_optional_utility_and_stream_fields():
@@ -3535,6 +3533,15 @@ def test_output_helpers_cover_report_summary_and_formatting_edges():
     assert format_res(name="Utility", value=None) == "Utility: n/a"
     assert format_res(value=12.0) == "12.00"
     assert format_res(name="Utility", value=12.0) == "Utility: 12.00"
+
+
+def test_format_res_keeps_four_significant_figures_below_one():
+    """Review G-APP-6: 10.128 kW in MW printed as "0.01 MW", 1.3 % off, and
+    anything under 5 kW as "0.00 MW"."""
+    assert format_res(value=0.010128, unit="MW") == "0.01013 MW"
+    assert format_res(name="Qh", value=0.0042, unit="MW") == "Qh: 0.004200 MW"
+    assert format_res(value=0.0, unit="MW") == "0.00 MW"
+    assert format_res(value=750.0, unit="kW") == "750.00 kW"
 
 
 def test_comparison_text_columns_keep_none_for_missing_values():

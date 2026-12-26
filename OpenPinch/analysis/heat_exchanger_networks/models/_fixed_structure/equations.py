@@ -483,15 +483,20 @@ def _linear_utility_interior(
     A constant-flow utility's temperature is linear in duty, so with ``d`` the
     stream-side duty at the boundary the utility temperature there is
     ``util_in + (util_out - util_in) * (q - d) / q``. Multiplying by ``q``
-    keeps the constraint smooth and trivially true at zero duty.
+    keeps the constraint smooth and true at zero duty.
 
     When the goal sizes areas by slices, returns the stream's boundaries as
     ``(position, approach)`` on its side, none on the utility's, for
     ``_slice_area``; otherwise ``None``. Each approach is a variable bounded
-    at zero that ``q`` times holds the constraint's left side.
+    at zero that ``q`` plus a floor times holds the constraint's left side.
+    The floor (a millionth of the duty tolerance, as the slices' smoothing
+    width has) lets that equation hold at zero duty, where the smooth clip
+    leaves ``d``, and so the left side, slightly off zero: without it a unit
+    run dry made the solve infeasible (review finding 28).
     """
 
     sized = owner.minimisation_goal in _SIZED_GOALS
+    floor = 1e-6 * float(owner.duty_tolerance)
     bounds = []
     for index, (boundary, width) in enumerate(
         zip(profile.breakpoints, profile.rounding_widths)
@@ -509,7 +514,7 @@ def _linear_utility_interior(
         owner._at_least(gap, dt * q)
         if sized:
             approach = _approach_var(owner, f"ds{index}{tag}", dt)
-            owner._equal(q * approach, gap)
+            owner._equal((q + floor) * approach, gap)
             bounds.append((position, approach))
     if not sized:
         return None

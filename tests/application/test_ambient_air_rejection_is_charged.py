@@ -50,7 +50,7 @@ def test_a_vapour_compression_target_pays_to_reject_heat_to_air():
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_iterations=1,
+        maximum_evaluations=10,
         options={
             "HPR_AMBIENT_AIR_ENABLED": True,
             "COSTING_HPR_CAPITAL_RECOVERY_ENABLED": False,
@@ -61,7 +61,6 @@ def test_a_vapour_compression_target_pays_to_reject_heat_to_air():
             "COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.025,
             "COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE": 0.3,
         },
-        **_SHORT,
     )
 
     details = target.hpr_details

@@ -765,6 +765,135 @@ def test_multi_period_area_uses_one_common_area(scipy_backend) -> None:
         assert state.duty <= 900.0 + 1e-3
 
 
+def _installed_small_network(recovery_area: float, factor: float = 1.0):
+    """The small structure with installed areas: the recovery match at
+    ``recovery_area`` (m2) with an ``factor`` enhancement, the utility
+    exchangers ample."""
+    network = HeatExchangerNetwork.from_structure(**SMALL_STRUCTURE, cold_utility="CW")
+    return network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(
+                    update={"area": recovery_area, "enhancement_factor": factor}
+                )
+                if e.kind is HeatExchangerKind.RECOVERY
+                else e.model_copy(update={"area": 1000.0})
+                for e in network.exchangers
+            )
+        }
+    )
+
+
+def test_a_rating_raises_an_enhanced_units_coefficient(scipy_backend) -> None:
+    # Review finding 4: inserts recorded on the exchanger raise its heat
+    # transfer coefficient in a later rating, as in the retrofit that chose
+    # them: 2 m2 at a factor of 1.3 carries what 2.6 m2 does.
+    problem = PinchProblem(_small_payload())
+
+    enhanced = problem.design.optimise_duties(
+        _installed_small_network(2.0, 1.3), objective="rating"
+    )
+    wider = problem.design.optimise_duties(
+        _installed_small_network(2.6), objective="rating"
+    )
+
+    assert enhanced.total_heat_recovery == pytest.approx(
+        wider.total_heat_recovery, rel=1e-3
+    )
+
+
+@pytest.mark.parametrize(
+    "objective, limits, raised",
+    [
+        ("cost", {}, 2.0),
+        ("area", {"min_approach_temperature": 10.0, "max_hot_utility": 900.0}, 2.0),
+        ("utility", {"min_approach_temperature": 10.0}, 2.0),
+        # The check of the design counts the factor once: counted twice, one
+        # under 1 was refused as short of area.
+        ("cost", {}, 0.7),
+    ],
+)
+def test_factors_on_every_unit_size_a_network_as_raised_coefficients_do(
+    scipy_backend, objective, limits, raised
+) -> None:
+    # Codex review on #853: only a rating used the factor, so a design by
+    # cost or area sized and priced an enhanced unit as one without inserts.
+    # Area is dear here, so what it costs moves the duties too.
+    def _designed(factor: float, coefficient: float) -> HeatExchangerNetwork:
+        payload = _small_payload()
+        payload["options"]["COSTING_HX_AREA_COEFF"] = 15000.0
+        for record in payload["streams"] + payload["utilities"]:
+            record["htc"]["value"] *= coefficient
+        network = _installed_small_network(1.0)
+        network = network.model_copy(
+            update={
+                "exchangers": tuple(
+                    e.model_copy(update={"enhancement_factor": factor})
+                    for e in network.exchangers
+                )
+            }
+        )
+        return (
+            PinchProblem(payload)
+            .design.optimise_duties(network, objective=objective, **limits)
+            .selected_network
+        )
+
+    enhanced = _designed(raised, 1.0)
+    plain = _designed(1.0, raised)
+
+    assert [e.period_states[0].duty for e in enhanced.exchangers] == pytest.approx(
+        [e.period_states[0].duty for e in plain.exchangers], abs=0.05
+    )
+    assert [e.area for e in enhanced.exchangers] == pytest.approx(
+        [e.area for e in plain.exchangers], rel=1e-3
+    )
+    assert enhanced.capital_cost == pytest.approx(plain.capital_cost, rel=1e-3)
+
+
+def test_a_network_designed_with_inserts_is_rated_at_its_design_duties(
+    scipy_backend,
+) -> None:
+    payload = _small_payload()
+    payload["options"]["COSTING_HX_AREA_COEFF"] = 15000.0
+    problem = PinchProblem(payload)
+
+    designed = problem.design.optimise_duties(
+        _installed_small_network(1.0, 2.0), objective="cost"
+    ).selected_network
+    rated = problem.design.optimise_duties(
+        designed, objective="rating", area_tolerance=0.0
+    ).selected_network
+
+    assert [e.period_states[0].duty for e in rated.exchangers] == pytest.approx(
+        [e.period_states[0].duty for e in designed.exchangers], abs=0.05
+    )
+
+
+def test_a_rated_network_keeps_its_units_enhancement(scipy_backend) -> None:
+    problem = PinchProblem(_small_payload())
+
+    view = problem.design.optimise_duties(
+        _installed_small_network(2.0, 1.3), objective="rating"
+    )
+
+    factors = {e.kind: e.enhancement_factor for e in view.selected_network.exchangers}
+    assert factors[HeatExchangerKind.RECOVERY] == 1.3
+    assert factors[HeatExchangerKind.HOT_UTILITY] == 1.0
+
+
+def test_a_rated_network_records_its_area_tolerance(scipy_backend) -> None:
+    # Review finding 27: the rated network records a design rule, so a
+    # later rating would default to no widening; it keeps the one it had.
+    problem = PinchProblem(_small_payload())
+
+    view = problem.design.optimise_duties(
+        _installed_small_network(2.0), objective="rating", area_tolerance=0.02
+    )
+
+    assert view.selected_network.summary_metrics.get("area_tolerance") == 0.02
+
+
 def _two_period_payload(hot_supplies) -> dict:
     """The small case over two periods, H1 arriving at ``hot_supplies``."""
     payload = _small_payload()
@@ -785,6 +914,62 @@ def _two_period_payload(hot_supplies) -> dict:
         {"PROBLEM_PERIOD_IDS": ["warm", "cool"], "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5]}
     )
     return payload
+
+
+@pytest.mark.parametrize("case", ["segmented", "two periods"])
+def test_inserts_size_slices_and_common_areas_as_doubled_coefficients_do(
+    scipy_backend, case
+) -> None:
+    # Slice areas and an area shared by several periods are sized apart from
+    # a plain match's (``_common_area``).
+    def _designed(factor: float, coefficient: float) -> HeatExchangerNetwork:
+        if case == "segmented":
+            payload = _small_payload()
+            payload["streams"][0]["segments"] = [
+                {
+                    "t_supply": {"unit": "K", "value": supply},
+                    "t_target": {"unit": "K", "value": target},
+                    "heat_flow": {"unit": "kW", "value": duty},
+                    "htc": {"unit": "kW/m^2/K", "value": coefficient},
+                }
+                for supply, target, duty in ((500, 490, 150.0), (490, 300, 1850.0))
+            ]
+            del payload["streams"][0]["heat_capacity_flowrate"]
+        else:
+            payload = _two_period_payload([500.0, 490.0])
+        payload["options"]["COSTING_HX_AREA_COEFF"] = 15000.0
+        for record in payload["streams"] + payload["utilities"]:
+            record["htc"]["value"] *= coefficient
+        network = _installed_small_network(1.0)
+        network = network.model_copy(
+            update={
+                "exchangers": tuple(
+                    e.model_copy(update={"enhancement_factor": factor})
+                    for e in network.exchangers
+                )
+            }
+        )
+        problem = PinchProblem(payload)
+        if case == "two periods":
+            problem.target.all_periods.direct_heat_integration()
+        return problem.design.optimise_duties(
+            network, objective="cost"
+        ).selected_network
+
+    enhanced = _designed(2.0, 1.0)
+    doubled = _designed(1.0, 2.0)
+
+    assert [
+        s.duty for e in enhanced.exchangers for s in e.period_states
+    ] == pytest.approx(
+        [s.duty for e in doubled.exchangers for s in e.period_states], abs=0.05
+    )
+    assert [e.area for e in enhanced.exchangers] == pytest.approx(
+        [e.area for e in doubled.exchangers], rel=1e-3
+    )
+    assert enhanced.total_annual_cost == pytest.approx(
+        doubled.total_annual_cost, rel=1e-6
+    )
 
 
 def test_a_match_idles_in_a_period_where_its_supplies_are_too_close(
@@ -1015,7 +1200,7 @@ def test_verify_solution_checks_each_exchanger_against_its_own_approach(
 def test_executor_reports_solver_failure_after_removals() -> None:
     class Failing(_ScriptedModel):
         def optimise(self, print_output=False):
-            if len(type(self).calls) == 2:
+            if len(type(self).calls) >= 2:
                 self.mSuccess = 0
                 self.solver_run = SimpleNamespace(
                     failure_reason="infeasible", status=None
@@ -1798,6 +1983,73 @@ def test_segmented_streams_respect_the_approach_inside_the_exchanger(
     )
 
 
+def test_an_enhanced_segmented_unit_is_rated_at_its_installed_area(
+    scipy_backend,
+) -> None:
+    # Codex review on #810: an enhanced unit's slices were sized at the base
+    # coefficient, so the rated unit reported its installed area times the
+    # factor, which a later rating would raise by the factor again.
+    network = HeatExchangerNetwork.from_structure(
+        **SEGMENTED_STRUCTURE, hot_utility="HU", cold_utility="CU"
+    )
+    network = network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(update={"area": 2.0, "enhancement_factor": 1.5})
+                if e.kind is HeatExchangerKind.RECOVERY
+                else e.model_copy(update={"area": 1000.0})
+                for e in network.exchangers
+            )
+        }
+    )
+
+    view = _segmented().design.optimise_duties(
+        network, objective="rating", area_tolerance=0.0
+    )
+
+    recovery = next(
+        e
+        for e in view.selected_network.exchangers
+        if e.kind is HeatExchangerKind.RECOVERY
+    )
+    assert recovery.segment_area_contributions
+    assert recovery.area == pytest.approx(2.0, rel=1e-3)
+
+
+def test_an_enhanced_segmented_unit_rated_again_carries_the_same_duty(
+    scipy_backend,
+) -> None:
+    # Codex review on #810: the recorded slices are at the enhanced
+    # coefficient, so calibrating the cap on them against base-coefficient
+    # slices counted the factor a second time when the network was rated
+    # again.
+    network = HeatExchangerNetwork.from_structure(
+        **SEGMENTED_STRUCTURE, hot_utility="HU", cold_utility="CU"
+    )
+    network = network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(update={"area": 2.0, "enhancement_factor": 1.5})
+                if e.kind is HeatExchangerKind.RECOVERY
+                else e.model_copy(update={"area": 1000.0})
+                for e in network.exchangers
+            )
+        }
+    )
+    problem = _segmented()
+    first = problem.design.optimise_duties(
+        network, objective="rating", area_tolerance=0.0
+    )
+
+    again = problem.design.optimise_duties(
+        first.selected_network, objective="rating", area_tolerance=0.0
+    )
+
+    assert again.total_heat_recovery == pytest.approx(
+        first.total_heat_recovery, rel=1e-3
+    )
+
+
 def test_segmented_streams_without_a_binding_kink_recover_fully(scipy_backend) -> None:
     view = _segmented().design.optimise_duties(
         SEGMENTED_STRUCTURE, objective="utility", min_approach_temperature=10.0
@@ -1966,6 +2218,121 @@ def test_executor_drops_ipopt_options_when_it_falls_back(monkeypatch) -> None:
         )
 
     assert seen == [("mindtpy", {})]
+
+
+def test_executor_starts_ipopt_warm_under_the_user_options(monkeypatch) -> None:
+    # A rating starts at the network's own duties, so Ipopt starts with a
+    # small barrier parameter; a mu_init the user gives wins.
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+
+    monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
+    monkeypatch.setattr(duty_module, "verify_solution", lambda *_args: ())
+    payload = json.loads(FOUR_STREAM_FIXTURE.read_text(encoding="utf-8"))
+    payload["options"] = {
+        key: value
+        for key, value in payload.get("options", {}).items()
+        if key != "HENS_SOLVER_EVM"
+    } | {"HENS_SOLVER_OPTIONS_EVM": {"max_iter": 50, "mu_init": 0.1}}
+    problem = PinchProblem(payload)
+    problem.target.direct_heat_integration()
+    structure = _four_stream_structure()
+    installed = structure.model_copy(
+        update={
+            "exchangers": tuple(
+                exchanger.model_copy(update={"area": 10.0})
+                for exchanger in structure.exchangers
+            )
+        }
+    )
+    request = _request(installed, objective="rating", min_approach_temperature=10.0)
+    seen = []
+
+    class _Recording(_ScriptedModel):
+        def __init__(self, *, spec, solver, solver_options, **kwargs) -> None:
+            seen.append((solver, solver_options))
+            super().__init__(spec=spec, **kwargs)
+
+    _ScriptedModel.calls = []
+    _ScriptedModel.zero_by_call = [set()]
+
+    FixedStructureDutyExecutor(request, model_factory=_Recording).execute(
+        (_scripted_task(request),),
+        problem=problem,
+        parent_outcomes={},
+        max_parallel=1,
+    )
+
+    assert seen == [("ipopt-pyomo", {"mu_init": 0.1, "max_iter": 50})]
+
+
+def test_executor_tries_a_failed_ipopt_solve_again_from_two_other_starts(
+    monkeypatch,
+) -> None:
+    # A cost solve can fail on rounding alone (notebook 17's fit failed for 5
+    # of 12 nudges of its inputs by 1e-7): tried once more with Ipopt's
+    # barrier started small, it solves.
+    from OpenPinch.analysis.heat_exchanger_networks.solver import backend
+
+    monkeypatch.setattr(backend, "require_solver_backend", lambda _name: None)
+    monkeypatch.setattr(duty_module, "verify_solution", lambda *_args: ())
+    payload = json.loads(FOUR_STREAM_FIXTURE.read_text(encoding="utf-8"))
+    payload["options"] = {
+        key: value
+        for key, value in payload.get("options", {}).items()
+        if key != "HENS_SOLVER_EVM"
+    } | {"HENS_SOLVER_OPTIONS_EVM": {"max_iter": 50}}
+    problem = PinchProblem(payload)
+    problem.target.direct_heat_integration()
+    request = _request(min_approach_temperature=10.0)
+    seen = []
+
+    class _FailsCold(_ScriptedModel):
+        solving_option = "mu_init"
+
+        def __init__(self, *, spec, solver_options, **kwargs) -> None:
+            seen.append(solver_options)
+            self.warm = self.solving_option in solver_options
+            super().__init__(spec=spec, **kwargs)
+
+        def optimise(self, print_output=False):
+            if self.warm:
+                super().optimise(print_output)
+                return
+            self.mSuccess = 0
+            self.solver_run = SimpleNamespace(failure_reason="infeasible", status=None)
+
+    def status() -> str:
+        seen.clear()
+        _FailsCold.calls = []
+        _FailsCold.zero_by_call = [set(), set(), set()]
+        (outcome,) = FixedStructureDutyExecutor(
+            request, model_factory=_FailsCold
+        ).execute(
+            (_scripted_task(request),),
+            problem=problem,
+            parent_outcomes={},
+            max_parallel=1,
+        )
+        return outcome.status
+
+    assert status() == "success"
+    assert seen == [{"max_iter": 50}, {"mu_init": 1e-4, "max_iter": 50}]
+
+    # On processors with AVX-512 both of notebook 17's tries failed. The
+    # adaptive barrier from further inside the bounds solved all 60 nudged
+    # copies of it, there and on a Mac; it is the last try.
+    _FailsCold.solving_option = "mu_strategy"
+    assert status() == "success"
+    adaptive = {"mu_strategy": "adaptive", "bound_push": 1e-4, "bound_frac": 1e-4}
+    assert seen == [
+        {"max_iter": 50},
+        {"mu_init": 1e-4, "max_iter": 50},
+        adaptive | {"max_iter": 50},
+    ]
+
+    _FailsCold.solving_option = "none"
+    assert status() == "failed"
+    assert len(seen) == 3
 
 
 def test_rating_design_points_follow_the_solver_periods_and_utility_temperatures():

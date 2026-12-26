@@ -26,7 +26,7 @@ One Gateway for Every Cycle
        load=HprLoad(fraction=0.25),
        levels=HprLevels(condensers=1, evaporators=1),
        cycle_options={"compressor_efficiency": 0.7},
-       search=HprSearchLimits(restarts=1),
+       search=HprSearchLimits(restarts=1),  # evaluations=... for the others
    )
 
 - ``load`` takes exactly one of ``fraction``, ``duty`` (kW) or
@@ -91,6 +91,12 @@ higher than eta times the heating Carnot COP, eta * T_h / (T_h - T_l), by
 1 - eta. Cascade Carnot cycles use the entropic mean temperatures of their
 condenser and evaporator duties as T_h and T_l.
 
+A Carnot target is a model of a real machine at ``HPR_ETA_II_CARNOT`` (0.5
+by default), not a bound on one: a simulated vapour compression cycle can
+beat it, most often at small lifts, where real cycles reach a larger share
+of the Carnot COP. Screen with it, then size the machine on a vapour
+compression target; raise ``HPR_ETA_II_CARNOT`` for a more generous model.
+
 Load, economics and target-specific plots
 -----------------------------------------
 
@@ -102,7 +108,11 @@ than its selected ceiling if utilities are cheaper. Inspect
 ``heat_pump.hpr_load`` for available, selected and achieved service, cycle duties,
 work and separate ambient exchanges (kW). Zero selected load returns no HPR target.
 Use ``load_duty`` for an absolute duty or ``period_loads`` for per-period duties
-instead of ``load_fraction``; these selectors are mutually exclusive.
+instead of ``load_fraction``; these selectors are mutually exclusive. As
+options they are ``HPR_LOAD_MODE`` (``"fraction"``, ``"duty"`` or
+``"period_values"``) with ``HPR_LOAD_FRACTION``, ``HPR_LOAD_DUTY`` (kW) or
+``HPR_LOAD_PERIOD_VALUES`` (kW for each period name). A duty above what the
+profile offers is cut to it.
 
 To choose a load from the shape of the profile rather than a round number,
 ``problem.target.hpr_load_kinks()`` lists the logical load fractions: the steps
@@ -133,7 +143,14 @@ HPR utilities are priced relative to the HPR electricity price
   add no ``AIR`` streams, and cooling water still applies.
 - Cooling water takes heat at ``COSTING_HPR_COOLING_WATER_TEMPERATURE``
   (default 25 °C) plus ``COSTING_HPR_COOLING_WATER_DT_MIN`` (default 5 K) and
-  costs ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` (default 0.025).
+  costs what the case's cooling costs: the price and emission factor of the
+  cold utility that rejects heat to ambient (the one that sets the cooling
+  price, named in ``provenance.effective_settings["AMBIENT_SINK"]``), so a
+  target's ``hpr_operating_cost`` is its ``utility_cost`` over the year and
+  its ``hpr_emissions`` its ``utility_emissions``.
+  ``COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE`` (a ratio to
+  ``COSTING_HPR_ELE_PRICE``, before carbon) and
+  ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR`` override them when set.
 - Cooling below cooling water uses a default refrigeration utility. It
   evaporates ``COSTING_HPR_REFRIGERATION_DT`` (default 5 K) below the
   minimum shifted temperature of the targeted zone's problem table, rejects
@@ -142,9 +159,6 @@ HPR utilities are priced relative to the HPR electricity price
   price is the larger of electricity divided by that COP and the cooling-water
   price ratio, and it falls back to the cooling-water ratio when the
   condensing temperature does not exceed the evaporating temperature.
-
-Notebook 08 uses a cooling-water ratio of 0.1 to illustrate inexpensive
-cooling without changing global defaults.
 
 Every ``HPR_*`` and ``COSTING_HPR_*`` option is listed in
 :doc:`../api/configuration-options`.
@@ -177,7 +191,8 @@ so that Ommen's 1 MW ammonia example costs the IEA HPT Annex 68 level for
 ``HPR_U_GAS`` (400) by the heat pump side's phase, a stage's sensible
 sections counting as gas above its own condensing temperature and liquid
 below it. The IHX uses its own end
-temperatures and the cascade exchanger ``HPR_DT_CASCADE_HX``. The condensers
+temperatures and the cascade exchanger ``HPR_DT_CASCADE_HX``; stages of one
+fluid are one circuit, with no cascade exchanger. The condensers
 and evaporators are matched interval by interval against the closest part of
 the sink below them and the source above them, with ``HPR_DT_CONT`` and the
 process streams' ``THERMAL_DT_CONT`` added. Heat a machine rejects to, or
@@ -230,8 +245,6 @@ Simulated Models
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       maximum_restarts=1,
-       maximum_iterations=20,
        maximum_evaluations=50,
    )
    mvr_cascade = problem.target.mvr_heat_pump(
@@ -239,35 +252,49 @@ Simulated Models
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       maximum_restarts=1,
-       maximum_iterations=3,
        maximum_evaluations=50,
        options={"HPR_REFRIGERANTS": ["water"]},
    )
 
-The ``maximum_*`` arguments cap the optimizer budget so the example finishes
-quickly. Other refrigerants can raise ``HPRTargetingError`` on this case when no
-design beats the baseline; ammonia does on this case.
+``maximum_evaluations`` caps the search so the example finishes quickly.
+These targets are searched from kink to kink of the process profiles, with no
+restarts: ``maximum_restarts``, ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER``
+raise ``ValueError`` on them (see
+:doc:`../fundamentals/heat-pump-and-refrigeration-methods`), and a warning
+when the case's own options set ``HPR_MAX_MULTISTART``, ``HPR_SEARCH_SEED`` or
+``HPR_BB_MINIMISER``. Other
+refrigerants can raise ``HPRTargetingError`` when no design beats the
+baseline; ammonia does on this case.
 
-Without them the default search budget applies. Wall times of the default
-calls on ``basic_pinch.json``, measured on an Apple M3 Max (14 cores, macOS,
-Python 3.14) on 2026-12-13, each in a fresh process with nothing else running:
+A call that gives no level counts may use up to 3 condensers and 2
+evaporators, and fewer when they cost less. A search over many levels can stop
+at a dearer machine than one over few, or find none, so a cascade is searched
+at 3 and 2 and then with one evaporator and 3, 2 and 1 condensers, and the
+cheapest machine is kept. Parallel cycles, VC+MVR machines and a machine shared
+by several periods are searched with fewer only when 3 and 2 find none.
+``condensers`` and ``evaporators``, or ``HPR_N_COND`` and ``HPR_N_EVAP`` in the
+case's options, are used as given; giving both searches once and takes a third
+to a half of the time. ``maximum_evaluations`` limits each search.
+
+A call with no limit has the default search budget. Wall times of such calls
+on ``basic_pinch.json``, measured on an Apple M3 Max (14 cores, macOS, Python
+3.14), each in a fresh process with nothing else running, on 2026-12-26:
 
 .. list-table::
    :header-rows: 1
 
    * - Call
      - Wall time
-   * - ``target.carnot_heat_pump()`` (3 condenser and 2 evaporator levels)
-     - 12 s
+   * - ``target.carnot_heat_pump()``
+     - 26 s
    * - ``target.carnot_heat_pump(condensers=1, evaporators=1)``
      - 2 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"], condensers=1, evaporators=1)``
-     - 29 s
+     - 4 s
    * - ``target.vapour_compression_heat_pump(refrigerants=["water"])``
-     - 47 s
+     - 62 s
    * - ``design.heat_exchanger_network(heat_pump="carnot")``
-     - 128 s
+     - 211 s
 
 These were 84, 12, 27, 135 and 566 s on 2026-12-08 and 2026-12-10; the
 searches have since become faster and, on the vapour compression target,
@@ -289,6 +316,12 @@ The MVR stages are open cycles on process or utility steam, so they always run
 on water. ``mvr_fluids`` (``HPR_MVR_FLUIDS``) names the fluids of the vapour
 compression stages below them and must not include water; when it is omitted,
 those stages take ``HPR_REFRIGERANTS``.
+
+The target uses an MVR stage only where it makes the machine better on the
+objective, so asking for one does not mean the design has one:
+``hpr_details.effective_topology`` lists the stages in use. A water compressor
+may lift up to a pressure ratio of ``HPR_MAX_PRESSURE_RATIO`` (15) in one
+stage, and one large compressor often costs less than two smaller ones.
 
 Compressor efficiency models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -356,6 +389,32 @@ MVR (``PROCESS_MVR_ETA_COMP``) keeps its constant efficiency. With a model, the
 target simulation record reports the efficiency each compressor ran at, and
 the work-weighted mean as the record's ``compressor_isentropic_efficiency``.
 
+Settings of the cycle and its search
+------------------------------------
+
+Most settings are arguments of the call. These are options only, or worth
+knowing when a result looks odd:
+
+- ``HPR_DT_IHX`` (5 K) is the least approach at the hot end of the internal
+  heat exchanger of a simulated vapour compression cycle. A larger value
+  leaves less suction superheat and a smaller exchanger.
+- ``HPR_MVR_COUNT`` (1) is the number of vapour recompression stages above a
+  vapour compression cycle in a combined VC+MVR system, and
+  ``HPR_MVR_ETA_MOTOR`` (0.95) the efficiency of their motors. A process MVR
+  has its own, ``PROCESS_MVR_ETA_MOTOR`` (0.95), used unless the call gives
+  ``motor_efficiency``.
+- ``HPR_INTEGRATED_EXPANDER_ENABLED`` (off) lets a Carnot-model cycle earn
+  work where heat falls from a hotter evaporator level to a colder condenser
+  level, at ``HPR_HE_ETA_II_CARNOT`` (0.5) of the Carnot efficiency. Off, such
+  a pair is plain heat recovery. Leave it off unless the plant would really
+  install an expander.
+- ``HPR_INITIALISE_SIMULATED_CYCLE`` (on) starts parallel and TESPy searches,
+  and the operation of a machine shared by periods, from a Carnot-model
+  placement. Turn it off only to test whether a result depends on its start.
+- ``HPR_RHO_PENALTY`` (10) weighs a broken constraint against the duty in the
+  search. Raise it if a returned design misses its duty slightly; a high
+  value makes the search harder.
+
 TESPy Targeting and a Target-Owned Map
 --------------------------------------
 
@@ -370,33 +429,36 @@ CoolProp remains the result-identical default when the selector is omitted or
 set explicitly to ``"coolprop"``.
 
 The first TESPy targeting surface is one refrigerant loop with one evaporator
-and one condenser. Disable features that require a different topology. This
-example uses ``process_mvr.json``, where at this small budget the water heat
-pump delivers 1.8 of the 5.0 kW selected, 1.5 kW of it drawn from ambient air:
-a sample of the TESPy surface, not a design. On ``basic_pinch.json`` the same
-call with water delivers 7.2 of 187.5 kW selected and raises
-``HPRTargetingError`` for ammonia, R134a and the R32/R125 mixture (TESPy
-0.12.1), so guard a TESPy call on a new case as notebook 09 does:
+and one condenser. Disable features that require a different topology. A
+TESPy target is ranked against no heat pump, as a CoolProp one is, and few
+fluids pay on the packaged cases. At a quarter load on ``basic_pinch.json``
+water does; ammonia, R134a, isobutane, propane and R245fa raise
+``HPRTargetingError`` there, and all six do on ``process_mvr.json`` (TESPy
+0.12.1). Keep the default start: with ``initialize_from_carnot=False`` the
+water target is not found either. So guard a TESPy call as notebook 09 does, with
+``screen_heat_pump``, which returns the target's summary, its failure record,
+or the reason it cannot run (TESPy not installed):
 
 .. code-block:: python
 
-   tespy_problem = PinchProblem("process_mvr.json", project_name="TESPy Study")
-   tespy_target = tespy_problem.target.vapour_compression_heat_pump(
+   from OpenPinch.presentation.reporting.hpr import screen_heat_pump
+
+   tespy_problem = PinchProblem("basic_pinch.json", project_name="TESPy Study")
+   tespy_screen = screen_heat_pump(
+       tespy_problem.target.vapour_compression_heat_pump,
+       "TESPy water heat pump",
        simulation_backend="tespy",
        refrigerants=["water"],
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       initialize_from_carnot=False,
-       allow_integrated_expander=False,
-       maximum_restarts=1,
-       maximum_iterations=20,
-       maximum_evaluations=50,
    )
+   tespy_screen["status"]
 
 The selected backend, winning temperatures, duty, working-fluid identity, and
 assumptions are retained in a detached target simulation record. Generate a map
-only when the downstream study needs one:
+only when the downstream study needs one; here from the CoolProp water target
+``vc`` of `Simulated Models`_:
 
 .. code-block:: python
 
@@ -404,7 +466,7 @@ only when the downstream study needs one:
        HprPerformanceMapRequest,
    )
 
-   winning = tespy_target.hpr_details.target_simulation_record
+   winning = vc.hpr_details.target_simulation_record
    source_at_design = (
        winning.nominal_evaporating_temperature
        + winning.source_approach_temperature
@@ -419,13 +481,14 @@ only when the downstream study needs one:
        sink_temperatures=[sink_at_design],
        load_fractions=[0.50, 0.75, 1.00],
    )
-   performance_map = tespy_problem.target.hpr_performance_map(
-       target=tespy_target,
+   performance_map = problem.target.hpr_performance_map(
+       target=vc,
        request=request,
    )
    plain_json_data = performance_map.model_dump(mode="json")
 
-The map backend comes from ``tespy_target`` rather than current configuration.
+The map backend comes from the target (here ``vc``, CoolProp) rather than
+current configuration: a map of a TESPy target is simulated with TESPy.
 An explicit ``reference_capacity`` on the request overrides the winning useful
 duty; otherwise that duty is the fixed reference capacity. Likewise a request
 without ``motor_efficiency`` takes the target's (``HPR_ETA_MOTOR`` for a
@@ -439,7 +502,7 @@ Notebook 09 is the comprehensive executable target-to-map example. It starts
 with the omitted/default CoolProp selector, inspects the detached winning
 record, derives the design source and sink coordinates, generates three
 part-load points, and serializes the versioned result as plain JSON. A separate
-optional call demonstrates explicit TESPy selection and molar-mixture syntax.
+optional call targets the same water heat pump with TESPy.
 Its result distinguishes an unavailable dependency, an unavailable method, and
 typed infeasibility; none of those outcomes triggers a CoolProp fallback. The
 default CoolProp heat-pump and refrigeration examples are required and therefore
@@ -482,8 +545,6 @@ does not reduce the optimization to that period:
        load_fraction=0.25,
        condensers=1,
        evaporators=1,
-       maximum_restarts=1,
-       maximum_iterations=20,
        maximum_evaluations=50,
        options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
    )
@@ -492,22 +553,36 @@ does not reduce the optimization to that period:
    assert all(output["success"] for output in details.period_outputs.values())
 
 A vapour compression heat pump shared by the periods is one installed machine.
-Each period is first solved alone; the machine installed is each compressor at
+Each period is first solved alone, every stage running the listed fluid that
+suits its temperatures. The machine keeps one fluid per stage: where the
+periods choose differently, a machine is designed for each choice and the one
+with the cheapest year is installed. The machine starts as each compressor at
 its peak suction volume flow, shaft power and pressure ratio, and each
-exchanger at its peak area. Each period then runs that machine at its cheapest
+exchanger at its peak area. Its sizes are then searched on the year's cost,
+from there and from each period's own machine, ``HPR_SIZE_SEARCH_EVALUATIONS``
+trials each (24 by default; 0 installs the peak sizes), and the cheapest is
+installed. Each trial operates every period, so this search takes most of the
+target's time, and ``maximum_evaluations`` does not limit it: with one
+condenser, one evaporator, three periods and 50 evaluations a target takes about
+40 seconds, and 2 or 3 with 0. Each period runs that machine at its cheapest
 operation within those sizes. A running compressor moves at least
 ``HPR_TURNDOWN_DUTY`` of its installed volume flow and keeps at least
 ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25 by
 default); a period with no such operation runs without the machine, on its
 utilities. The machine's capital is charged once, in the year's figures
-(``weighted_output``), and a machine no period can run is no heat pump. Carnot
-cycles still share one design vector across the periods.
+(``weighted_output``), and a machine no period can run is no heat pump. A
+shared Carnot machine is operated the same way, level by level, each period
+running within its sizes or idling. It is sized from the peak of the periods'
+own machines and from the middle period's own, each period's operation in turn
+searched again on the year's cost with the sizes following it, at most
+``HPR_SIZE_SEARCH_EVALUATIONS`` times from each. ``design_vector`` holds the
+installed duties, then the work.
 
 Create a fresh :class:`OpenPinch.PinchProblem` for each technology so their
 committed targets and design vectors cannot contaminate one another. Notebook
 10 applies that pattern separately to Carnot heat pumping, Carnot refrigeration,
-CoolProp VC heat pumping, CoolProp VC refrigeration, and CoolProp VC+MVR. These
-are five optimizations, not a joint technology-selection problem.
+and CoolProp VC+MVR. These
+are three optimizations, not a joint technology-selection problem.
 
 TESPy supports one selected scalar period and independent
 ``target.all_periods.vapour_compression_heat_pump(...)`` replay with

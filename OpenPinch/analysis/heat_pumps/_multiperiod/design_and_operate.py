@@ -4,7 +4,9 @@ Design-and-operate for shared multiperiod designs (review finding 19,
 decided 2026-11-28). The installed machine starts as each period solved
 alone, each component at its peak, which every period's own operation
 fits. Each period then runs that machine at its cheapest operation within
-its sizes (``operate_installed_machine``).
+its sizes (``operate_installed_machine``). The sizes are then searched from
+that machine and from each period's own, and the cheapest year is kept
+(decided 2026-12-25).
 """
 
 from __future__ import annotations
@@ -22,17 +24,23 @@ from ..common.bundles import (
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
 )
-from ..common.capital import MachineComponents, installed_capital, installed_machine
+from ..common.capital import (
+    MachineComponents,
+    installed_capital,
+    installed_machine,
+    internal_capital,
+)
 from ..common.shared import no_heat_pump_operating_cost
 from ..optimisation_adapter import (
     aggregate_hpr_period_results,
     evaluate_hpr_candidate,
-    run_hpr_candidate_search,
     search_exhausted,
 )
 from .aggregation import _as_idle_period, _with_installed_capital, selected_period_case
 from .operation import _PER_KW_OBJECTIVES, operate_installed_machine
+from .setup import period_design_search
 from .size_search import search_sizes, trial_args
+from .stage_fluids import keep_stage_fluids, machine_fluids
 
 __all__ = ["design_and_operate"]
 
@@ -45,6 +53,7 @@ def design_and_operate(
     args: MultiPeriodHPRTargetInputs,
     idle_point: Callable | None = None,
     period_starts: dict | None = None,
+    same_duty_point: Callable | None = None,
 ) -> HPRBackendResult:
     """Return the selected period's result of the designed and operated machine.
 
@@ -54,19 +63,71 @@ def design_and_operate(
     without it the machine off is the cycle at its lower bounds.
     """
     cases = args.period_cases
-    weights = np.asarray([case.weight for case in cases], dtype=float)
-    # Each period's own design search starts from its own warm starts, then
-    # the others': on a tight budget the joined list, largest duty first,
-    # could leave a smaller period no evaluations for its own.
-    alone = [
-        _solve_alone(
+
+    def solve_alone(case):
+        # Each period's own design search starts from its own warm starts, then
+        # the others': on a tight budget the joined list, largest duty first,
+        # could leave a smaller period no evaluations for its own.
+        return _solve_alone(
             f_obj,
             _own_first((period_starts or {}).get(str(case.period_id)), x0_ls),
             bnds,
             case.args,
         )
-        for case in cases
-    ]
+
+    def design_from(alone):
+        return _design_from(
+            alone,
+            f_obj=f_obj,
+            x0_ls=x0_ls,
+            bnds=bnds,
+            args=args,
+            idle_point=idle_point,
+            same_duty_point=same_duty_point,
+        )
+
+    own = [solve_alone(case) for case in cases]
+    designs = {}
+    # One machine for each list of stage fluids the periods choose alone. The
+    # largest period comes first, so it names the fluid of a stage that no
+    # period runs: the machine is sized at its peak.
+    by_load = sorted(
+        range(len(cases)), key=lambda i: cases[i].args.Q_hpr_target, reverse=True
+    )
+    for fluids in machine_fluids([own[i] for i in by_load]):
+        keep_stage_fluids(cases, fluids)
+        designs[fluids] = design_from(
+            [
+                solve_alone(case)
+                if result.success and tuple(result.refrigerants or ()) != fluids
+                else (point, result)
+                for case, (point, result) in zip(cases, own, strict=True)
+            ]
+        )
+    if not designs:
+        return design_from(own)
+    # The first of equals, and a failure only when every machine is one.
+    fluids = min(
+        designs, key=lambda key: (not designs[key].success, float(designs[key].obj))
+    )
+    keep_stage_fluids(cases, fluids)
+    return designs[fluids]
+
+
+def _design_from(
+    alone: Sequence[tuple[np.ndarray, HPRBackendResult]],
+    *,
+    f_obj: Callable,
+    x0_ls: Sequence[float] | np.ndarray | None,
+    bnds: Sequence[Sequence[float]],
+    args: MultiPeriodHPRTargetInputs,
+    idle_point: Callable | None,
+    same_duty_point: Callable | None,
+) -> HPRBackendResult:
+    """The machine that every period's design ``alone`` fits, resized and
+    operated in each period (``design_and_operate``)."""
+    cases = args.period_cases
+    weights = np.asarray([case.weight for case in cases], dtype=float)
     # Periods whose own best is no heat pump size nothing.
     sized = [
         result.hpr_machine_components
@@ -75,11 +136,15 @@ def design_and_operate(
     ]
     if not sized:
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+    capital_budget = getattr(cases[0].args, "capital_budget", None)
     peak = _within_budget(
-        tuple(installed_machine(periods) for periods in zip(*sized)),
-        getattr(cases[0].args, "capital_budget", None),
+        tuple(installed_machine(periods) for periods in zip(*sized)), capital_budget
     )
     points = [point for point, _ in alone]
+    starts = [
+        _starts(index, points, x0_ls, _carried(index, points, cases, same_duty_point))
+        for index in range(len(cases))
+    ]
     off = [
         _off_point(point, bnds, case.args, idle_point)
         for point, case in zip(points, cases, strict=True)
@@ -105,7 +170,7 @@ def design_and_operate(
             operate_installed_machine(
                 machines,
                 objective=f_obj,
-                initial_points=_starts(index, points, x0_ls),
+                initial_points=starts[index],
                 bounds=bnds,
                 # A trial re-operates with a small search (row 10.6).
                 args=trial_args(case.args) if trial else case.args,
@@ -145,39 +210,54 @@ def design_and_operate(
             objective = priced
         return operated, outputs, weighted, objective
 
-    operated, outputs, weighted, objective = year(peak)
-    if not any(operation.success for operation in operated):
+    def resized_from(start):
+        """The cheapest year found resizing from the machines ``start`` (row
+        10.6), with its machines; ``None`` where no period can run them."""
+        first = year(start)
+        if not any(operation.success for operation in first[0]):
+            return None
+        tried = {}
+
+        def resized_year(multipliers):
+            resized = _scaled(start, multipliers)
+            if capital_budget is not None and sum(
+                installed_capital(machine) for machine in resized
+            ) > float(capital_budget) * (1.0 + 1e-6):
+                # The search may grow sizes past the budget (Codex review of
+                # #764).
+                return float("inf")
+            result = year(resized, trial=True)
+            if not any(operation.success for operation in result[0]):
+                # A machine no period can run is no heat pump.
+                return float("inf")
+            tried[multipliers] = result
+            return result[3]
+
+        if budget > 0:
+            multipliers, _ = search_sizes(
+                resized_year, _size_count(start), start_cost=first[3], budget=budget
+            )
+            if multipliers in tried:
+                return _scaled(start, multipliers), *tried[multipliers]
+        return start, *first
+
+    # The peak machine can be far from the cheapest: a search from there found
+    # no heat pump on the crude preheat train, and one from its base period's
+    # own machine a year 7 % cheaper than none (VC+MVR). So the sizes are
+    # searched from each period's own machine too; the peak is first of equals.
+    budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)
+    from_machines = [peak]
+    for machines in sized if budget > 0 else ():
+        machines = _within_budget(tuple(machines), capital_budget)
+        if machines not in from_machines:
+            from_machines.append(machines)
+    years = [found for start in from_machines if (found := resized_from(start))]
+    if not years:
         # A machine no period can run is no heat pump.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    # Resize from the peak machine; a machine is kept only for a cheaper year
-    # (row 10.6).
-    tried = {}
-
-    capital_budget = getattr(cases[0].args, "capital_budget", None)
-
-    def resized_year(multipliers):
-        resized = _scaled(peak, multipliers)
-        if capital_budget is not None and sum(
-            installed_capital(machine) for machine in resized
-        ) > float(capital_budget) * (1.0 + 1e-6):
-            # The search may grow sizes past the budget (Codex review of #764).
-            return float("inf")
-        result = year(resized, trial=True)
-        if not any(operation.success for operation in result[0]):
-            # A machine no period can run is no heat pump.
-            return float("inf")
-        tried[multipliers] = result
-        return result[3]
-
-    budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)
-    machines = peak
-    if budget > 0:
-        multipliers, _ = search_sizes(
-            resized_year, _size_count(peak), start_cost=objective, budget=budget
-        )
-        if multipliers in tried:
-            machines = _scaled(peak, multipliers)
-            operated, outputs, weighted, objective = tried[multipliers]
+    machines, operated, outputs, weighted, objective = min(
+        years, key=lambda found: float(found[4])
+    )
     idle = {
         str(case.period_id): _idle(f_obj, point, case.args)
         for case, point in zip(cases, off, strict=True)
@@ -194,9 +274,13 @@ def design_and_operate(
     if objective >= without:
         # The year costs no less with the machine than without one.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    selected = _with_installed_capital(
-        outputs[str(selected_period_case(args).period_id)], weighted
-    )
+    # One machine is installed for the year, so every period's row carries
+    # its capital (answer 5 of 2026-12-17); each runs its own operation.
+    outputs = {
+        period: _with_installed_capital(output, weighted)
+        for period, output in outputs.items()
+    }
+    selected = outputs[str(selected_period_case(args).period_id)]
     return selected.with_updates(
         obj=objective,
         period_outputs=outputs,
@@ -257,10 +341,15 @@ def _payback_year(
     """The simple payback of a shared machine, in years: its installed
     capital (``weighted``) over the year's saving, each period's saving on
     its operating cost with no heat pump at its weight (periods with no load
-    save nothing); infinite when the year saves nothing."""
+    save nothing), less its $/y penalty, so load left unserved is no saving;
+    infinite when the year saves nothing."""
     weights = np.asarray(weights, dtype=float)
     savings = np.asarray(baselines, dtype=float) - np.asarray(
-        [float(result.hpr_operating_cost.to("$/y").value) for result in results]
+        [
+            float(result.hpr_operating_cost.to("$/y").value)
+            + float(result.feasibility_penalty)
+            for result in results
+        ]
     )
     saving = float(np.sum(weights * savings) / (np.sum(weights) + float(idle_weight)))
     if saving <= 0.0:
@@ -340,6 +429,12 @@ def _priced_on(
             hpr_machine_components=tuple(machines),
             hpr_machine_capital_costs=tuple(capital),
             hpr_machine_annualized_capital_costs=tuple(annualized),
+            # Without the process and air exchangers, which a network prices:
+            # what a network records the installed machine at (Codex review
+            # of #804).
+            hpr_machine_internal_capital_costs=tuple(
+                internal_capital(machine) for machine in machines
+            ),
             hpr_capital_cost=Value(sum(capital), "$"),
             hpr_annualized_capital_cost=Value(sum(annualized), "$/y"),
             hpr_total_annualized_cost=(
@@ -408,7 +503,7 @@ def _solve_alone(
 ) -> tuple[np.ndarray, HPRBackendResult]:
     """One period's own best design and its point; the result says whether
     its search stopped at the evaluation budget."""
-    candidates = run_hpr_candidate_search(
+    candidates = period_design_search(args.hpr_type)(
         objective=f_obj, initial_points=x0_ls, bounds=bnds, args=args
     )
     best = min(candidates, key=lambda candidate: candidate.objective)
@@ -433,13 +528,47 @@ def _own_first(own, joined):
     return np.asarray(rows, dtype=float)
 
 
-def _starts(index: int, points: Sequence[np.ndarray], x0_ls) -> np.ndarray:
-    """A period's operation starts from its own design, then the other
-    periods' designs (each fits the installed machine), then the warm
-    starts."""
-    rows = [np.atleast_2d(points[index])] + [
-        np.atleast_2d(point) for other, point in enumerate(points) if other != index
+def _carried(
+    index: int, points: Sequence[np.ndarray], cases, same_duty_point: Callable | None
+) -> list[np.ndarray | None] | None:
+    """Each other period's design carried into period ``index`` at the
+    duties it serves in its own period (``same_duty_point``), by period;
+    ``None`` without ``same_duty_point``."""
+    if same_duty_point is None:
+        return None
+    return [
+        None
+        if other == index
+        else same_duty_point(point, cases[other].args, cases[index].args)
+        for other, point in enumerate(points)
     ]
+
+
+def _starts(
+    index: int,
+    points: Sequence[np.ndarray],
+    x0_ls,
+    carried: Sequence[np.ndarray | None] | None = None,
+) -> np.ndarray:
+    """A period's operation starts from its own design, then each other
+    period's design: first carried at the duties it serves in its own period
+    (``carried``, which runs its compressors as installed where the periods'
+    levels match), then as its duty fractions read here; then the warm
+    starts.
+
+    A design holds each stage's duty as a fraction of the duty its period
+    has available there, so another period's design read here as it is
+    serves this period's share of it, which is more than installed where
+    this period has more heat to serve (the two-period VC retrofit's peak
+    served 734 of its 1500 kW).
+    """
+    rows = [np.atleast_2d(points[index])]
+    for other, point in enumerate(points):
+        if other == index:
+            continue
+        if carried is not None:
+            rows.append(np.atleast_2d(carried[other]))
+        rows.append(np.atleast_2d(point))
     if x0_ls is not None:
         rows.append(np.atleast_2d(np.asarray(x0_ls, dtype=float)))
     return np.vstack(rows)

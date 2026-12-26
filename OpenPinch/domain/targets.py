@@ -5,14 +5,22 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Optional
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .analysis import AnalysisProvenance
 from .configuration import Configuration
+from .emission_accounting import accounted_emission_factor
 from .enums import IntegrationType, TargetMethod, TargetType, ZoneType
 from .hpr import HPRLoadSummary, HPRResidualData
 from .problem_table import ProblemTable
 from .stream_collection import StreamCollection
+
+
+def _period_value(values, idx: int) -> float:
+    """One period's value of a scalar or a value per period."""
+    values = np.atleast_1d(np.asarray(values, float))
+    return float(values[min(idx, values.size - 1)])
 
 
 def _normalise_target_name(
@@ -174,8 +182,20 @@ class UtilitySummaryTarget(BaseTargetModel):
         return self.hot_utilities + self.cold_utilities
 
     def calc_utility_cost(self) -> float:
-        """Calculate and cache the total utility cost across attached utilities."""
-        self.utility_cost = sum(u.utility_cost for u in self.utility_streams)
+        """Calculate and cache the utility cost ($/h) of the attached
+        utilities in the target's period, as targeting reports it: each
+        utility's price on its duty plus its carbon (``COSTING_CARBON_PRICE``
+        times the factor its duty is accounted at)."""
+        idx = self.period_idx or 0
+        carbon = float(self.config.costing.carbon_price)
+        cost = 0.0
+        for utility in self.utility_streams:
+            if utility.utility_cost is None:
+                continue
+            cost += _period_value(utility.utility_cost.to("$/h").value, idx)
+            duty = _period_value(utility.heat_flow.to("kW").value, idx)
+            cost += carbon * accounted_emission_factor(utility, idx) * duty / 1000.0
+        self.utility_cost = cost
         return float(self.utility_cost)
 
 
@@ -195,6 +215,7 @@ class DirectIntegrationTarget(GraphBackedTarget, UtilitySummaryTarget):
     area: Optional[float] = None
     num_units: Optional[float] = None
     capital_cost: Optional[float] = None
+    annualized_capital_cost: Optional[float] = None
     total_cost: Optional[float] = None
     work_target: Optional[float] = None
     turbine_efficiency_target: Optional[float] = None

@@ -18,7 +18,12 @@ from ....domain.configuration import tol
 from ....domain.fluids import build_coolprop_abstract_state
 from ....domain.stream import Stream
 from ....domain.stream_collection import StreamCollection
-from ..common.bundles import HeatPumpTargetInputs, HPRBackendResult, HPRParsedState
+from ..common.bundles import (
+    ZERO_USEFUL_DUTY_REASON,
+    HeatPumpTargetInputs,
+    HPRBackendResult,
+    HPRParsedState,
+)
 from ..common.encoding import (
     DutyAllocation,
     DutyAllocationRequest,
@@ -48,9 +53,11 @@ from ..common.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.topology import topology_from_stages
 from ..cycles.cascade_vapour_compression_cycle import (
     CascadeVapourCompressionCycle,
+    cascade_link_approaches,
     cascade_stage_levels,
 )
 from ..cycles.vapour_compression_cycle import VapourCompressionCycle
+from ..kink_search.search import KinkSearch
 from ..optimisation_adapter import initialise_hpr_seed, solve_hpr_placement
 from ..performance_maps.coolprop_preflight import (
     preflight_coolprop_fluid_names,
@@ -105,26 +112,22 @@ def optimise_cascade_heat_pump_placement(
 
     num_stages = int(args.n_cond + args.n_evap - 1)
     preflight_coolprop_fluid_names(args, _cascade_topology_id(args))
-    init_res = initialise_hpr_seed(optimise_cascade_carnot_heat_pump_placement, args)
-
     args.refrigerant_ls = validate_vapour_hp_refrigerant_ls(num_stages, args)
-    x0_ls, bnds = _get_cascade_hp_opt_setup(init_res, args)
-    warm_state = _parse_cascade_hp_state_variables(
-        representative_hpr_point(x0_ls, bnds), args
+    _, bnds = _get_cascade_hp_opt_setup(None, args)
+    middle = _parse_cascade_hp_state_variables(
+        representative_hpr_point(None, bnds), args
     )
     preflight_coolprop_hpr_targeting(
         args=args,
-        state=_cascade_stage_preflight_state(warm_state, args),
+        state=_cascade_stage_preflight_state(middle, args),
         topology_id=_cascade_topology_id(args),
     )
     return solve_hpr_placement(
         f_obj=_compute_cascade_hp_system_obj,
-        x0_ls=_with_one_condenser_starts(x0_ls, args),
+        x0_ls=None,
         bnds=bnds,
         args=args,
-        # The restarts leave the working stages' sizing unsettled; a
-        # Nelder-Mead descent from the best point settles it.
-        final_polish=True,
+        candidate_search=CASCADE_KINK_SEARCH,
     )
 
 
@@ -275,38 +278,21 @@ def _get_cascade_hp_opt_setup(
     return clip_to_bounds(layout.pack(**pack_kwargs), bnds), bnds
 
 
-def _with_one_condenser_starts(
-    x0: np.ndarray | None,
-    args: HeatPumpTargetInputs,
-) -> np.ndarray | None:
-    """The warm start, then the warm start with all the heat in each
-    condenser in turn; a heat pump with one condenser keeps its one start.
-
-    The cheapest cascade often uses one condenser, which a search from the
-    Carnot warm start found for some seeds only (review finding 23).
-    """
-    is_heat_pumping = getattr(args, "is_heat_pumping", True)
+def _cascade_layout(args: HeatPumpTargetInputs) -> HPRoptVectorLayout:
+    """The cascade's optimisation vector layout."""
     n_heat, n_cool = _cascade_process_control_counts(
         n_cond=int(args.n_cond),
         n_evap=int(args.n_evap),
-        is_heat_pumping=is_heat_pumping,
+        is_heat_pumping=getattr(args, "is_heat_pumping", True),
     )
-    if x0 is None or not is_heat_pumping or n_heat < 2:
-        return x0
-    split = HPRoptVectorLayout(
+    return HPRoptVectorLayout(
         n_cond=int(args.n_cond),
         n_evap=int(args.n_evap),
         n_subcool=int(args.n_cond),
         n_heat_split=n_heat,
         n_cool_split=n_cool,
         n_ihx=int(args.n_cond) + int(args.n_evap) - 1,
-    ).heat_split_slice
-    starts = [np.asarray(x0, dtype=float)]
-    for condenser in range(n_heat):
-        start = starts[0].copy()
-        start[split] = np.eye(n_heat)[condenser]
-        starts.append(start)
-    return np.vstack(starts)
+    )
 
 
 def _cascade_idle_point(x: np.ndarray, args: HeatPumpTargetInputs) -> np.ndarray:
@@ -316,19 +302,7 @@ def _cascade_idle_point(x: np.ndarray, args: HeatPumpTargetInputs) -> np.ndarray
     stage such as ammonia cannot reach (above its critical pressure), so it
     is infeasible rather than off.
     """
-    n_heat, n_cool = _cascade_process_control_counts(
-        n_cond=int(args.n_cond),
-        n_evap=int(args.n_evap),
-        is_heat_pumping=getattr(args, "is_heat_pumping", True),
-    )
-    layout = HPRoptVectorLayout(
-        n_cond=int(args.n_cond),
-        n_evap=int(args.n_evap),
-        n_subcool=int(args.n_cond),
-        n_heat_split=n_heat,
-        n_cool_split=n_cool,
-        n_ihx=int(args.n_cond) + int(args.n_evap) - 1,
-    )
+    layout = _cascade_layout(args)
     off = np.asarray(x, dtype=float).copy()
     off[layout.heat_split_slice] = 0.0
     off[layout.cool_split_slice] = 0.0
@@ -436,9 +410,41 @@ def _condenser_stage_evaporating_temperatures(
     T_evap: np.ndarray,
     args: HeatPumpTargetInputs,
 ) -> np.ndarray:
-    """Evaporating temperature of each process condenser's own stage."""
-    dt_cascade_hx = float(getattr(args, "dt_cascade_hx", 0.0))
-    return np.concatenate([T_cond[1:] - dt_cascade_hx, T_evap[:1]])
+    """Evaporating temperature of each process condenser's own stage: the
+    next condenser level less its link's approach, 0 K between stages of
+    one fluid (user 2026-12-18), then the warmest process evaporator."""
+    n_cond = T_cond.size
+    if n_cond < 2:
+        return np.asarray(T_evap[:1], dtype=float)
+    # TESPy has chosen its working fluid already, and runs it on every stage.
+    fluids = (
+        list(args.refrigerant_ls)
+        if getattr(args, "simulation_backend", "coolprop") == "tespy"
+        else _cascade_stage_fluids(T_cond, T_evap, args)
+    )
+    # A shorter list runs its last fluid on the stages below, as the cycle.
+    fluids += fluids[-1:] * (n_cond + T_evap.size - 1 - len(fluids))
+    links = cascade_link_approaches(fluids, float(getattr(args, "dt_cascade_hx", 0.0)))
+    return np.concatenate([T_cond[1:] - links[: n_cond - 1], T_evap[:1]])
+
+
+def _cascade_stage_fluids(
+    T_cond: np.ndarray,
+    T_evap: np.ndarray,
+    args: HeatPumpTargetInputs,
+) -> list[str]:
+    """The fluid each stage runs at these process levels (hottest first).
+
+    Chosen at the stage levels with ``dt_cascade_hx`` at every link
+    (``stage_refrigerants``); the cycle then closes the links between stages
+    of one fluid, which only narrows those stages, so the fluids still work.
+    """
+    return stage_refrigerants(
+        *cascade_stage_levels(
+            T_cond, T_evap, float(getattr(args, "dt_cascade_hx", 0.0))
+        ),
+        args,
+    )
 
 
 def _cascade_process_control_counts(
@@ -492,16 +498,56 @@ def _compute_cascade_hp_system_obj(
     )
 
 
+def _cascade_streams(x: np.ndarray, args: HeatPumpTargetInputs):
+    """The cascade's streams at ``x`` as plain numbers, not costed; ``None``
+    where the cycle does not solve."""
+    try:
+        hp = _build_and_solve_cascade_cycle(
+            _parse_cascade_hp_state_variables(x, args), args, args.is_heat_pumping
+        )
+        if not hp.solved:
+            return None
+        return hp.build_stream_collection(
+            include_cond=True,
+            include_evap=True,
+            is_process_stream=False,
+            dtcont=args.dtcont_hp,
+            numeric=True,
+        )
+    except ValueError:
+        return None
+
+
+def _cascade_stages(state_vars: HPRParsedState, args: HeatPumpTargetInputs):
+    """Each stage's fluid, evaporating and condensing temperature (degC) and
+    subcooling (K), hottest first, as the cycle runs them."""
+    fluids = _cascade_stage_fluids(state_vars.T_cond, state_vars.T_evap, args)
+    T_evap, T_cond = cascade_stage_levels(
+        state_vars.T_cond,
+        state_vars.T_evap,
+        cascade_link_approaches(fluids, float(args.dt_cascade_hx)),
+    )
+    subcooling = np.zeros(T_cond.size)
+    subcooling[: state_vars.dT_subcool.size] = state_vars.dT_subcool
+    return list(zip(fluids, T_evap.tolist(), T_cond.tolist(), subcooling.tolist()))
+
+
+# The only search of a CoolProp cascade's design.
+CASCADE_KINK_SEARCH = KinkSearch(
+    layout_of=_cascade_layout,
+    parse=_parse_cascade_hp_state_variables,
+    streams_of=_cascade_streams,
+    stages_of=_cascade_stages,
+)
+
+
 def _build_and_solve_cascade_cycle(
     state_vars: HPRParsedState,
     args: HeatPumpTargetInputs,
     is_heat_pumping: bool,
 ) -> CascadeVapourCompressionCycle:
     hp = CascadeVapourCompressionCycle()
-    fluids = stage_refrigerants(
-        *cascade_stage_levels(state_vars.T_cond, state_vars.T_evap, args.dt_cascade_hx),
-        args,
-    )
+    fluids = _cascade_stage_fluids(state_vars.T_cond, state_vars.T_evap, args)
     hp.solve(
         T_evap=state_vars.T_evap,
         T_cond=state_vars.T_cond,
@@ -537,10 +583,27 @@ def _compute_tespy_cascade_hp_system_obj(
     allocation = _tespy_primary_duty_allocation(state, args)
     useful_duty = float(allocation.Q_model[0])
     if useful_duty <= tol:
-        return _tespy_candidate_failure(
-            state,
-            "TESPy target candidate requires a positive allocated useful duty.",
-        )
+        # The machine off, ranked at the no-heat-pump cost as a CoolProp
+        # candidate with no duty is (review finding 20), and no target.
+        if artifact_mode is HPREvaluationMode.FINAL:
+            return HPRBackendResult.failure(
+                reason=ZERO_USEFUL_DUTY_REASON
+            ).with_updates(simulation_backend="tespy")
+        return evaluate_vapour_hpr_result(
+            args=args,
+            state=state,
+            work=0.0,
+            work_arr=np.array([0.0]),
+            Q_heat=np.array([0.0]),
+            Q_cool=np.array([0.0]),
+            cop_h=1.0,
+            hpr_streams=StreamCollection(),
+            model=None,
+            penalty_terms=[],
+            dT_subcool=state.dT_subcool,
+            machines=[],
+            artifact_mode=artifact_mode,
+        ).with_updates(simulation_backend="tespy")
 
     try:
         request = HprTargetThermodynamicRequest(
@@ -590,7 +653,9 @@ def _compute_tespy_cascade_hp_system_obj(
         cop_h=evaluated.cop * args.eta_motor,
         hpr_streams=hpr_streams,
         model=None,
-        penalty_terms=[],
+        # The replica's penalty holds the candidate to the practical cycle
+        # limits a CoolProp stage is held to (review finding 20).
+        penalty_terms=[float(np.sum(replica.penalty))],
         dT_subcool=state.dT_subcool,
         dT_superheat=np.array([request.superheat], dtype=float),
         machines=[[replica]],
@@ -685,6 +750,7 @@ def _coolprop_replica(
         Q_heat=request.useful_duty if is_heat_pump else None,
         Q_cool=None if is_heat_pump else request.useful_duty,
         is_heat_pump=is_heat_pump,
+        limits=cycle_limits(args),
     )
     return cycle
 

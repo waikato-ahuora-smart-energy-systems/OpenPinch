@@ -1,0 +1,176 @@
+{
+ "exchangers": [
+  {
+   "exchanger_id": "recovery:Process A.Raw Milk->Process A.Milk Concentrate:S1",
+   "kind": "recovery",
+   "source_stream": "Process A.Raw Milk",
+   "sink_stream": "Process A.Milk Concentrate",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 1,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 849.999882433027,
+     "active": true,
+     "approach_temperatures": [
+      35.078018578525395,
+      6.7446826741483745
+     ],
+     "source_split_fraction": 1.0,
+     "sink_split_fraction": 1.0,
+     "source_inlet_temperature": 650.0,
+     "source_outlet_temperature": 565.0000117566973,
+     "sink_inlet_temperature": 558.2553290925239,
+     "sink_outlet_temperature": 614.9219879213923
+    }
+   ],
+   "area": 98.92919176981445,
+   "match_allowed": true,
+   "capital_cost": null,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "recovery:Process A.Raw Milk->Process A.CIP Water:S2",
+   "kind": "recovery",
+   "source_stream": "Process A.Raw Milk",
+   "sink_stream": "Process A.CIP Water",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 2,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 1950.000000009812,
+     "active": true,
+     "approach_temperatures": [
+      65.00001176578766,
+      19.999999799969842
+     ],
+     "source_split_fraction": 0.9999999207401182,
+     "sink_split_fraction": 1.0,
+     "source_inlet_temperature": 565.0000117566973,
+     "source_outlet_temperature": 369.9999963000379,
+     "sink_inlet_temperature": 350.0,
+     "sink_outlet_temperature": 500.00000000075477
+    }
+   ],
+   "area": 102.15008907553934,
+   "match_allowed": true,
+   "capital_cost": null,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "recovery:Process A.HT Flash->Process A.Milk Concentrate:S2",
+   "kind": "recovery",
+   "source_stream": "Process A.HT Flash",
+   "sink_stream": "Process A.Milk Concentrate",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Process",
+   "stage": 2,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 2223.829818830698,
+     "active": true,
+     "approach_temperatures": [
+      31.74466762389527,
+      68.8085131582758
+     ],
+     "source_split_fraction": 1.0,
+     "sink_split_fraction": 0.99999992492268,
+     "source_inlet_temperature": 590.0,
+     "source_outlet_temperature": 478.8085090584651,
+     "sink_inlet_temperature": 410.0,
+     "sink_outlet_temperature": 558.2553323859929
+    }
+   ],
+   "area": 92.8322873981392,
+   "match_allowed": true,
+   "capital_cost": null,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "hot-utility:Hot Utility.HPS->Process A.Milk Concentrate",
+   "kind": "hot_utility",
+   "source_stream": "Hot Utility.HPS",
+   "sink_stream": "Process A.Milk Concentrate",
+   "source_stream_role": "Utility",
+   "sink_stream_role": "Process",
+   "stage": null,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 526.170181179114,
+     "active": true,
+     "approach_temperatures": [],
+     "source_split_fraction": null,
+     "sink_split_fraction": null,
+     "source_inlet_temperature": 680.0,
+     "source_outlet_temperature": 680.0,
+     "sink_inlet_temperature": 614.9219879213923,
+     "sink_outlet_temperature": 650.0
+    }
+   ],
+   "area": 13.939008379397208,
+   "match_allowed": true,
+   "capital_cost": null,
+   "segment_area_contributions": []
+  },
+  {
+   "exchanger_id": "cold-utility:Process A.HT Flash->Cold Utility.CW",
+   "kind": "cold_utility",
+   "source_stream": "Process A.HT Flash",
+   "sink_stream": "Cold Utility.CW",
+   "source_stream_role": "Process",
+   "sink_stream_role": "Utility",
+   "stage": null,
+   "period_states": [
+    {
+     "period_id": "0",
+     "period_idx": 0,
+     "duty": 2176.170181169302,
+     "active": true,
+     "approach_temperatures": [],
+     "source_split_fraction": null,
+     "sink_split_fraction": null,
+     "source_inlet_temperature": 478.80850905846506,
+     "source_outlet_temperature": 370.0,
+     "sink_inlet_temperature": 300.0,
+     "sink_outlet_temperature": 320.0
+    }
+   ],
+   "area": 40.147663642766524,
+   "match_allowed": true,
+   "capital_cost": null,
+   "segment_area_contributions": []
+  }
+ ],
+ "run_id": "Four-stream-Yee-and-Grossmann-1990-1",
+ "task_id": "hens-task-8bbe8070d4440c82",
+ "period_id": null,
+ "method": "ESM",
+ "stage_count": 2,
+ "objective_value": 127110.92928908947,
+ "total_annual_cost": 154435.9032509322,
+ "utility_cost": 74736.1672110837,
+ "capital_cost": 79699.7360398485,
+ "summary_metrics": {
+  "total_units": 5,
+  "recovery_units": 3,
+  "hot_utility_units": 1,
+  "cold_utility_units": 1,
+  "hot_utility_load": 526.170181169302,
+  "cold_utility_load": 2176.170181169302,
+  "recovery_load": 5023.829818830698,
+  "dt_cont_multiplier": 0.75,
+  "min_exchanger_approach_share": 0.25
+ },
+ "overdesign": null,
+ "heat_pumps": [],
+ "site": null
+}

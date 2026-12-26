@@ -24,8 +24,15 @@ from ...analysis.heat_exchanger_networks.reporting.ranking import (
 from ...analysis.heat_exchanger_networks.solver.arrays import heat_pump_stream_roles
 from ...analysis.heat_pumps.common.prices import drawn_emission_factor
 from ...analysis.heat_pumps.common.prices import drawn_price as _drawn_price
+from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...analysis.targeting.utilities import accounted_emission_factor
-from ...contracts.hpr import HprLevels, HprLoad, HPRTargetingError
+from ...contracts.hpr import (
+    HPRFailureSummary,
+    HprLevels,
+    HprLoad,
+    HPRSearchBudget,
+    HPRTargetingError,
+)
 from ...domain.value import Value
 from .case_derivation import (
     _case_with_heat_pump_streams,
@@ -365,6 +372,26 @@ def heat_pump_design_case(
         search=search,
         options=options,
     )
+    if target is None:
+        # The target found no load: the zone needs none of the duty the
+        # machine would serve, so there is no machine to design around.
+        heating = duty == "heat_pump"
+        where = "the site's utility system" if placement == "utility" else "the process"
+        raise HPRTargetingError(
+            f"No {'heat pump' if heating else 'refrigerator'} target: "
+            f"{where} needs no {'hot' if heating else 'cold'} utility "
+            "in the period targeted, so the machine has nothing to serve.",
+            # Nothing was searched: no load, so no candidate to evaluate.
+            diagnostics=HPRFailureSummary(
+                simulation_backend="coolprop",
+                cycle=str(cycle),
+                evaluated_count=0,
+                category_counts={},
+                budget=HPRSearchBudget(),
+                warm_start_evaluated=False,
+                warm_start_viable=False,
+            ),
+        )
     record = heat_pump_record(
         target,
         machine=machine,
@@ -383,11 +410,18 @@ def heat_pump_design_case(
     if record.load_fraction is None and asked is not None:
         # A target with no load summary: the share asked is the best known.
         record = record.model_copy(update={"load_fraction": float(asked)})
+    # Each stream's level of the design point (W12 row 12.1): over several
+    # periods, of each period's.
+    point = period_points(target) if target.hpr_shared_design else design_point(target)
     if placement == "utility":
         # The heat pump's zones of the site; their writer takes the approach
         # the root's multiplier scales to and writes it over that multiplier.
         case = _case_with_utility_heat_pump_zones(
-            problem, target, dt_cont=approach * zone_multiplier, machine=machine
+            problem,
+            target,
+            dt_cont=approach * zone_multiplier,
+            machine=machine,
+            point=point,
         )
         # As with_heat_pump_streams does: the case at the design's multiplier
         # must target as the heat pump did.
@@ -409,6 +443,7 @@ def heat_pump_design_case(
                 if zone_multiplier * multiplier > 0.0
                 else 1.0
             ),
+            point=point,
         )
         # A level the search left a hair off a process temperature goes on
         # it: the design at this multiplier sees the heat pump's streams
@@ -589,12 +624,22 @@ def design_with_heat_pump(
                         **request,
                     )
                     if site:
-                        view = design(run.case, multiplier)
+                        # The utility machine freed in site evolution (W12
+                        # row 12.12).
+                        designed = [
+                            _freed(
+                                run,
+                                design(run.case, multiplier),
+                                arguments=arguments,
+                                capital_budget=capital_budget,
+                                site=True,
+                            )
+                        ]
                     else:
-                        run, view = _design_or_trimmed(design, run, multiplier)
-                        run, view = _freed(
+                        designed = _designed(
+                            design,
                             run,
-                            view,
+                            multiplier,
                             arguments=arguments,
                             capital_budget=capital_budget,
                         )
@@ -609,7 +654,7 @@ def design_with_heat_pump(
                         stacklevel=2,
                     )
                     continue
-                runs.append((run, view))
+                runs.extend(designed)
     if skipped:
         warnings.warn(
             f"{skipped} heat pump design{'s were' if skipped > 1 else ' was'} "
@@ -646,39 +691,100 @@ def _design_or_trimmed(design, run, multiplier):
         return trimmed, design(trimmed.case, multiplier)
 
 
-def _freed(run, view, *, arguments, capital_budget=None):
-    """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on (the default) in
-    the design's ``arguments`` the run and view the free heat pump's outer
-    loop keeps (``heat_pump_free.free_heat_pump``). A machine the loop
-    cannot free keeps its streams; the design says why only when the call
-    asked for ``HENS_HEAT_PUMP_FREE`` in its options."""
+def _designed(design, run, multiplier, *, arguments, capital_budget=None):
+    """The ``(run, view)`` pairs of ``run``'s design at ``multiplier``: its
+    own, freed (``_freed``), then each network whose fit to every period
+    could not keep its design approach and that the free heat pump fits by
+    moving the machine (``heat_pump_free.rescue_heat_pump``, W12 row 12.0).
+    The case collects those networks only where the loop applies."""
+    from . import heat_pump_free
+
+    rescuing = _fixed_because(run, arguments) is None
+
+    def collecting(case, at):
+        if rescuing:
+            case._period_fit_failures = []
+        return design(case, at)
+
+    first = run
+    try:
+        run, view = _design_or_trimmed(collecting, run, multiplier)
+        designed = [
+            _freed(run, view, arguments=arguments, capital_budget=capital_budget)
+        ]
+        failed = None
+    except WorkflowContractError as error:
+        # No network fitted: those the rescue fits may still be ranked.
+        designed, failed = [], error
+    # The first case's networks: a trimmed case (``_design_or_trimmed``) is
+    # designed only when that one has none. Like the free heat pump's loop,
+    # which frees the cheapest network, the rescue keeps the cheapest it
+    # fits: each rescue is a run of the outer loop. A rescue whose networks
+    # are all over the exchanger cap would be left out of the view, so the
+    # next is tried.
+    failures = first.case._period_fit_failures if rescuing else []
+    for failure in sorted(failures, key=lambda one: one.network.total_annual_cost):
+        rescued = heat_pump_free.rescue_heat_pump(
+            first, failure, arguments=arguments, capital_budget=capital_budget
+        )
+        if rescued is not None and heat_pump_free.within_exchanger_cap(
+            rescued[0], rescued[1], arguments
+        ):
+            designed.append(rescued[:2])
+            break
+    if failed is not None and not designed:
+        raise failed
+    return designed
+
+
+def _fixed_because(run, arguments) -> str | None:
+    """Why the free heat pump's loop does not apply to ``run``'s design
+    with ``arguments``: ``""`` with ``HENS_HEAT_PUMP_FREE`` off, a reason
+    for a gate it fails, or ``None`` when it applies."""
     from . import heat_pump_free
 
     hens = heat_pump_free.design_hens(run.case, arguments)
     if not hens.heat_pump_free:
-        return run, view
+        return ""
     from ...analysis.heat_exchanger_networks.execution.search import resolve_search
 
-    reason = None
     if not resolve_search(hens).level.evolution:
-        reason = (
+        return (
             "moves the machine in network evolution, which this design's "
             "depth does not run"
         )
-    elif (
+    if (
         run.case.design._overdesign_margin(arguments.get("overdesign_percentage"), hens)
         is not None
     ):
         # The loop's check sizes areas afresh, without the margin.
-        reason = "does not apply an overdesign margin (HENS_OVERDESIGN_PERCENTAGE)"
-    elif hens.evolution_level_holds != "none":
+        return "does not apply an overdesign margin (HENS_OVERDESIGN_PERCENTAGE)"
+    if hens.evolution_level_holds != "none":
         # The loop's solves do not carry the levels' held duties.
-        reason = "does not hold utility levels (HENS_EVOLUTION_LEVEL_HOLDS)"
-    elif not heat_pump_free.freeable(run):
-        reason = (
-            "takes a heat pump with one condenser and one evaporator, running "
-            "in every period"
+        return "does not hold utility levels (HENS_EVOLUTION_LEVEL_HOLDS)"
+    if not heat_pump_free.freeable(run):
+        return (
+            "takes a Carnot heat pump or a vapour compression cascade of any "
+            "levels, or another with one condenser and one evaporator, "
+            "running in every period"
         )
+    return None
+
+
+def _freed(run, view, *, arguments, capital_budget=None, site=False):
+    """``(run, view)``, or with ``HENS_HEAT_PUMP_FREE`` on (the default) in
+    the design's ``arguments`` the run and view the free heat pump's outer
+    loop keeps (``heat_pump_free.free_heat_pump``; on a site,
+    ``free_site_heat_pump``, W12 row 12.12). A machine the loop
+    cannot free keeps its streams; the design says why only when the call
+    asked for ``HENS_HEAT_PUMP_FREE`` in its options."""
+    from . import heat_pump_free
+
+    reason = _fixed_because(run, arguments)
+    if site and reason is not None and reason != "":
+        reason = None
+    if reason == "":
+        return run, view
     if reason is not None:
         if "HENS_HEAT_PUMP_FREE" in (arguments.get("options") or {}):
             warnings.warn(
@@ -688,7 +794,8 @@ def _freed(run, view, *, arguments, capital_budget=None):
                 stacklevel=2,
             )
         return run, view
-    freed_run, freed_view, _outcome = heat_pump_free.free_heat_pump(
+    free = heat_pump_free.free_site_heat_pump if site else heat_pump_free.free_heat_pump
+    freed_run, freed_view, _outcome = free(
         run, view, arguments=arguments, capital_budget=capital_budget
     )
     return freed_run, freed_view

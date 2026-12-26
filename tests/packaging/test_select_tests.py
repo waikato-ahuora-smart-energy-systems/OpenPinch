@@ -115,6 +115,66 @@ def test_a_change_the_map_cannot_trace_runs_every_test(path):
     assert selection == Selection(tests=("tests",), everything_because=path)
 
 
+def test_a_pytest_configuration_change_runs_every_test():
+    # pytest.ini sets markers, options and warning filters for every test.
+    selection = select_tests(["pytest.ini"], MAP, TEST_FILES)
+
+    assert selection == Selection(tests=("tests",), everything_because="pytest.ini")
+
+
+def test_a_repository_file_change_selects_the_packaging_and_architecture_checks():
+    # These checks read docs, scripts and examples as files, but they also run
+    # some package code, so the map has seen them and names them under it.
+    test_map = {
+        "OpenPinch/domain/value.py": [
+            "tests/analysis/test_pinch.py",
+            "tests/architecture/test_dependency_rules.py",
+            "tests/packaging/test_docs_consistency.py",
+        ]
+    }
+    test_files = [*TEST_FILES, *test_map["OpenPinch/domain/value.py"][1:]]
+
+    selection = select_tests(
+        ["docs/guides/heat-pump-workflows.rst"], test_map, test_files
+    )
+
+    assert selection == Selection(
+        tests=(
+            "tests/analysis/test_hen.py",
+            "tests/architecture/test_dependency_rules.py",
+            "tests/packaging/test_docs_consistency.py",
+            "tests/packaging/test_package_readmes.py",
+        )
+    )
+
+
+def test_a_package_readme_change_selects_the_packaging_checks():
+    test_map = {
+        "OpenPinch/domain/value.py": ["tests/packaging/test_docs_consistency.py"]
+    }
+    test_files = [*TEST_FILES, "tests/packaging/test_docs_consistency.py"]
+
+    selection = select_tests(["OpenPinch/analysis/README.md"], test_map, test_files)
+
+    assert "tests/packaging/test_docs_consistency.py" in selection.tests
+
+
+def test_a_script_change_selects_the_test_files_that_name_it():
+    # A test outside the packaging checks can load a script by its path.
+    bench = "tests/analysis/test_benchmark.py"
+    sources = {bench: 'SCRIPT = ROOT / "scripts" / "benchmark_performance.py"\n'}
+    test_map = {"OpenPinch/domain/value.py": [bench]}
+
+    selection = select_tests(
+        ["scripts/benchmark_performance.py"],
+        test_map,
+        [*TEST_FILES, bench],
+        test_sources=sources,
+    )
+
+    assert bench in selection.tests
+
+
 def git(repo, *args):
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 
@@ -337,6 +397,33 @@ def test_find_test_importers_reads_every_kind_of_import_between_test_files(tmp_p
         "tests/analysis/test_pinch.py": ["tests/application/test_report.py"],
         "tests/application/test_site.py": ["tests/application/test_other.py"],
     }
+
+
+def test_select_adds_the_test_files_that_name_a_changed_script(tmp_path, capsys):
+    repo = repository(tmp_path)
+    git(repo, "switch", "-q", "develop")
+    (repo / "tests/analysis/test_hen.py").write_text(
+        'SCRIPT = "scripts/benchmark_performance.py"\n'
+    )
+    git(repo, "commit", "-q", "-am", "test_hen loads a script")
+    git(repo, "switch", "-q", "feature")
+    git(repo, "merge", "-q", "develop")
+    (repo / "scripts").mkdir()
+    (repo / "scripts/benchmark_performance.py").write_text("x = 1\n")
+
+    main(
+        [
+            "select",
+            "--map",
+            str(repo / "test-map.json"),
+            "--base",
+            "develop",
+            "--root",
+            str(repo),
+        ]
+    )
+
+    assert capsys.readouterr().out.splitlines() == ["tests/analysis/test_hen.py"]
 
 
 def test_select_adds_the_test_files_that_import_a_changed_test(tmp_path, capsys):

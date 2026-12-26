@@ -2,12 +2,12 @@
 
 Review row 10.10, the 2026-11-25 plan's row 6.6. One machine's point moves
 in passes: evaluate the actual cycle there, rebuild the local model
-(``local_model``), solve the network with the machine free inside its range,
-then solve the network again with the streams fixed at the solved point on
-the actual cycle. Only a fixed-stream network that costs less than the
-best so far replaces it, so the loop returns a fixed-stream network never
-dearer than the one it started from. The solves are passed in, so the loop
-holds no network model of its own.
+(``local_levels_model``, each level free), solve the network with the
+machine free inside its range, then solve the network again with the
+streams fixed at the solved point on the actual cycle. Only a fixed-stream
+network that costs less than the best so far replaces it, so the loop
+returns a fixed-stream network never dearer than the one it started from.
+The solves are passed in, so the loop holds no network model of its own.
 """
 
 from __future__ import annotations
@@ -15,7 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .local_model import local_model
+from .design_point import level_offsets
+from .local_model import local_levels_model
 
 __all__ = ["FixedSolve", "OuterLoopOutcome", "OuterLoopSettings", "run_outer_loop"]
 
@@ -26,7 +27,9 @@ class OuterLoopSettings:
     each temperature, ``size_range`` a fraction of the condenser duty), the
     most passes, when a point counts as unmoved, and the share of its
     starting condenser duty below which a machine is dropped
-    (``drop_size``: the network shrinking it away says it does not pay)."""
+    (``drop_size``: the network shrinking it away says it does not pay),
+    and the share of the best cost within which a dearer step still moves
+    the point on at the same range (``cost_tolerance``)."""
 
     temperature_range: float = 10.0
     size_range: float = 0.25
@@ -34,6 +37,10 @@ class OuterLoopSettings:
     tolerance_temperature: float = 0.1
     tolerance_size: float = 0.001
     drop_size: float = 0.05
+    # A step dearer than the best by less than this share of it moves the
+    # point on at the same range (W12b): the check of nearly the same point
+    # varies by about 1 % on the crude preheat train.
+    cost_tolerance: float = 0.01
 
 
 @dataclass(frozen=True)
@@ -47,7 +54,9 @@ class FixedSolve:
 
 @dataclass(frozen=True)
 class OuterLoopOutcome:
-    """The point the loop ended at and the fixed-stream network there."""
+    """The point the kept fixed-stream network was checked at, and that
+    network (not where a pass within the cost tolerance last moved the
+    loop on to)."""
 
     point: Any
     network: Any
@@ -57,49 +66,90 @@ class OuterLoopOutcome:
     dropped: bool = False
 
 
-def run_outer_loop(point, today, *, evaluate, solve_free, solve_fixed, settings):
+def run_outer_loop(
+    point, today, *, evaluate, solve_free, solve_fixed, settings, model_evaluate=None
+):
     """Move ``point`` from ``today``'s fixed-stream network.
 
-    ``evaluate`` is the design point evaluator; ``solve_free(point,
+    ``evaluate`` is the design point evaluator a point the network moves
+    the machine to is checked with; ``model_evaluate`` (``evaluate`` by
+    default) the one the point the loop stands at, and its local model's
+    differences, are solved with: one that solves past the machine's
+    limits, since a target sits on one as often as not (#825).
+    ``solve_free(point,
     performance, model, temperature_range, size_range)`` returns the point
     the network moves the machine to, or ``None`` when that network did not
-    solve, which ends the loop; ``solve_fixed(point, performance)``
+    solve, which is tried once more at half the range, a second failure in
+    a row ending the loop; ``solve_fixed(point, performance)``
     returns the ``FixedSolve`` there, or ``None`` when there is no network
     around the streams there.
     """
     best = today
+    # The point the best network was checked at, which the outcome returns;
+    # ``point`` is where the loop goes on from, which a pass within the
+    # cost tolerance moves without a kept network (W12b).
+    best_point = point
     temperature_range, size_range = settings.temperature_range, settings.size_range
-    converged, passes, dropped = False, 0, False
+    converged, passes, dropped, failed_free = False, 0, False, False
     starting_size = _size(point)
     while passes < settings.passes:
         passes += 1
         try:
-            performance = _each(evaluate, point)
-            model = _each(lambda one: local_model(one, evaluate), point)
+            performance = _each(model_evaluate or evaluate, point)
+            # Each level free (user 2026-12-18): one way to move.
+            model = _each(
+                lambda one: local_levels_model(one, model_evaluate or evaluate), point
+            )
         except ValueError:
             # The cycle does not solve where the model's differences reach:
             # no step can be taken from here.
             break
         moved = solve_free(point, performance, model, temperature_range, size_range)
         if moved is None:
-            break
+            if failed_free:
+                break
+            # An Ipopt free solve can fail where a smaller step solves (user
+            # 2026-12-23): tried once more at half the range; a second
+            # failure in a row ends the loop.
+            failed_free = True
+            temperature_range, size_range = temperature_range / 2.0, size_range / 2.0
+            continue
+        failed_free = False
         if _agrees(moved, point, settings):
+            if best.network is None:
+                # No incumbent (a rescue, W12 row 12.0): the point the
+                # network settles at is checked before the loop stops.
+                trial = _checked(moved, evaluate, solve_fixed)
+                if trial is not None and trial.cost < best.cost:
+                    point, best, best_point = moved, trial, moved
             converged = True
             break
         trial = _checked(moved, evaluate, solve_fixed)
         if trial is not None and trial.cost < best.cost:
-            point, best = moved, trial
+            point, best, best_point = moved, trial, moved
+            # A kept step regrows the range, never past its setting, so one
+            # dearer step does not slow every pass after it (user
+            # 2026-12-18, basic_pinch x1.5).
+            temperature_range = min(2.0 * temperature_range, settings.temperature_range)
+            size_range = min(2.0 * size_range, settings.size_range)
             if _size(point) < settings.drop_size * starting_size:
                 # Shrinking away: it does not pay, and the design without
                 # it is ranked anyway.
                 dropped = True
                 break
+        elif trial is not None and trial.cost < best.cost * (
+            1.0 + settings.cost_tolerance
+        ):
+            # Within the check's own scatter: no worse than the best by what
+            # the check can tell, so the loop goes on from there at the same
+            # range, keeping the best network (W12b, crude x1.5).
+            point = moved
         else:
             # The local model led the network astray: a smaller step from
             # the same point.
             temperature_range, size_range = temperature_range / 2.0, size_range / 2.0
     return OuterLoopOutcome(
-        point=point,
+        point=best_point,
         network=best.network,
         cost=best.cost,
         converged=converged,
@@ -134,6 +184,12 @@ def _each(function, point):
     return function(point)
 
 
+def _shares(levels) -> list[float]:
+    """Each level's share of the duty of ``levels`` together."""
+    total = sum(level.duty for level in levels)
+    return [level.duty / total if total > 0.0 else 0.0 for level in levels]
+
+
 def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
     if isinstance(point, tuple):
         return all(
@@ -141,13 +197,17 @@ def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
             for one_moved, one in zip(moved, point, strict=True)
         )
     """Whether ``moved`` is ``point`` within the tolerances: each level's
-    temperature within ``tolerance_temperature`` K, and the condenser duty
-    and the air the evaporators draw on each within ``tolerance_size`` of
-    the point's condenser duty."""
-    levels = zip(
-        (*moved.condensers, *moved.evaporators),
-        (*point.condensers, *point.evaporators),
-        strict=True,
+    temperature, subcooling and superheat within ``tolerance_temperature``
+    K; the condenser duty, each condenser level's duty and the air the
+    evaporators draw on each within ``tolerance_size`` of the point's
+    condenser duty; and each evaporator level's share of their duty within
+    ``tolerance_size``."""
+    levels = tuple(
+        zip(
+            (*moved.condensers, *moved.evaporators),
+            (*point.condensers, *point.evaporators),
+            strict=True,
+        )
     )
     duty = sum(level.duty for level in point.condensers)
     return (
@@ -157,5 +217,30 @@ def _agrees(moved, point, settings: OuterLoopSettings) -> bool:
         )
         and abs(sum(level.duty for level in moved.condensers) - duty)
         <= settings.tolerance_size * duty
+        # Each condenser level's duty too (W12 row 12.8): with each level
+        # free the network may move duty between levels.
+        and all(
+            abs(a.duty - b.duty) <= settings.tolerance_size * duty
+            for a, b in zip(moved.condensers, point.condensers, strict=True)
+        )
+        # The evaporators' likewise (review of #853), as shares: the network
+        # gives what they may draw, up to the condensers' duty, and a
+        # target's point what they draw.
+        and all(
+            abs(a - b) <= settings.tolerance_size
+            for a, b in zip(
+                _shares(moved.evaporators), _shares(point.evaporators), strict=True
+            )
+        )
         and abs(moved.air_duty - point.air_duty) <= settings.tolerance_size * duty
+        # Each level's subcooling and superheat, which the network may free
+        # (R12), within the temperature tolerance too, read per level however
+        # each state holds them.
+        and all(
+            abs(a - b) <= settings.tolerance_temperature
+            for key in ("subcooling", "superheat")
+            for a, b in zip(
+                level_offsets(moved, key), level_offsets(point, key), strict=False
+            )
+        )
     )

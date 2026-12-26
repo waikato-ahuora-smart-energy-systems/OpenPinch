@@ -75,7 +75,14 @@ Docs Maintenance Expectations
   ``docs/_data/tutorial-option-coverage.csv`` from its ``KEY_OPTIONS``) are
   generated the same way, each checked by its own test. A new public method
   needs a tutorial mapping in the coverage generator and its name in the
-  owning notebook's code; a new key option, a ``KEY_OPTIONS`` row.
+  owning notebook's code; a new key option, a ``KEY_OPTIONS`` row. The same
+  script writes ``docs/_data/configuration-option-coverage.csv``, so run it
+  after naming an option in a notebook or guide. A new configuration option
+  that neither names goes in ``REFERENCE_ONLY_OPTIONS``.
+- Each packaged notebook declares the results it must produce in
+  ``NOTEBOOK_RESULTS`` (``tests/support/notebook_results.py``). Name figures,
+  not result objects: the check fails on a result that is missing, zero or
+  empty, in any period.
 - The docs build runs in nitpicky mode with warnings as errors: every
   explicit cross-reference (``:func:``, ``:meth:``, ``:mod:``, ``:doc:``) must
   resolve. Write a module or object that no page documents as a literal.

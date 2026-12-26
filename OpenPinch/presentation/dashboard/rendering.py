@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Iterator, Mapping
 from importlib.resources import files
 
@@ -41,6 +42,15 @@ def _collect_targets(zone: Zone) -> dict[str, BaseTargetModel]:
     return collected
 
 
+def _natural_key(name: str) -> list[tuple[int, int | str]]:
+    """Sort key that orders the numbers in a name by value: O2 before O10."""
+    return [
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in re.split(r"(\d+)", str(name))
+        if part
+    ]
+
+
 def _display(value, *, canonical: str, unit: str, fmt: str) -> str:
     """Format a metric in the configured output unit, or "n/a" when absent."""
     if value is None:
@@ -76,9 +86,16 @@ def render_streamlit_dashboard(
     page_title: str | None = None,
     value_rounding: int = 2,
     key: str | None = None,
+    periods: Mapping[str, tuple[Zone, Mapping[str, Mapping[str, object]]]]
+    | None = None,
 ) -> None:
     """Render a basic Streamlit dashboard for ``zone``; ``key`` tells apart
-    two on one page whose zones share an address."""
+    two on one page whose zones share an address.
+
+    ``periods`` maps each period id to its solved zone and graph data, as an
+    all-periods run leaves them: the sidebar then chooses the period, whose
+    zone and graphs stand in for ``zone`` and ``graph_data``.
+    """
     st = _require_streamlit()
 
     st.set_page_config(
@@ -105,6 +122,17 @@ def render_streamlit_dashboard(
         unsafe_allow_html=True,
     )
 
+    if periods:
+        period_ids = list(periods)
+        period_key = zone.address if key is None else f"{key}:{zone.address}"
+        selected_period = st.sidebar.selectbox(
+            "Select period",
+            period_ids,
+            index=0,
+            key=f"period_select_{period_key}",
+        )
+        zone, graph_data = periods[selected_period]
+
     targets = _collect_targets(zone)
     if not targets:
         st.warning("No targets available for the selected zone.")
@@ -121,9 +149,9 @@ def render_streamlit_dashboard(
     # on every interaction, which builds the zone again (review finding 11).
     base_key = zone.address if key is None else f"{key}:{zone.address}"
 
-    target_names = sorted(targets.keys())
+    target_names = sorted(targets.keys(), key=_natural_key)
     selected_target_name = st.sidebar.selectbox(
-        "Select zone",
+        "Select target",
         target_names,
         index=0 if target_names else None,
         key=f"target_select_{base_key}",
@@ -261,7 +289,7 @@ def render_streamlit_dashboard(
                     figure = build_plotly_figure(graph)
                     st.plotly_chart(
                         figure,
-                        use_container_width=True,
+                        width="stretch",
                         config={"displaylogo": False},
                         key=f"graph_{base_key}_{selected_target_name}_{idx}",
                     )

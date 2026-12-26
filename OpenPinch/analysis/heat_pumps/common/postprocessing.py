@@ -19,6 +19,12 @@ from ....domain.hpr import HPRResidualProfile
 from ....domain.problem_table import ProblemTable
 
 
+def _by_price(base_target) -> bool:
+    """Whether ``base_target``'s case orders its utilities by price."""
+    config = getattr(base_target, "config", None)
+    return config is None or config.direct.utility_order == "price"
+
+
 def _get_hpr_residual_utility_summary(
     *,
     pt: ProblemTable,
@@ -56,6 +62,11 @@ def _get_hpr_residual_utility_summary(
         cold_utilities=base_target.cold_utilities.copy(deep=True),
         is_real_temperatures=not is_direct,
         period_idx=period_idx,
+        # In the case's own order (DIRECT_UTILITY_ORDER), as its residual
+        # case targets (Codex review of #818). A target with no
+        # configuration orders by price, the default.
+        by_price=_by_price(base_target),
+        carbon_price=_carbon_price(base_target),
     )
     hot_utility_target = float(
         hot_utilities.sum_stream_attribute("heat_flow", idx=period_idx)

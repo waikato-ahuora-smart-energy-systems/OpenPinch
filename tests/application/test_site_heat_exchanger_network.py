@@ -104,7 +104,12 @@ def _site(processes=("Heating", "Cooling"), *, periods=False) -> PinchProblem:
                     {"name": zone, "type": "Process Zone"} for zone in processes
                 ],
             },
-            "options": (
+            # The unit site's levels are targeted by temperature: Heating's
+            # target holds LPS (dearer than HPS), the level-held family these
+            # tests are built on. Since R4.6 targeting orders by price unless
+            # DIRECT_UTILITY_ORDER says "temperature".
+            "options": {"DIRECT_UTILITY_ORDER": "temperature"}
+            | (
                 {
                     "PROBLEM_PERIOD_IDS": ["base", "peak"],
                     "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
@@ -231,6 +236,66 @@ def test_a_site_network_needs_more_than_one_process():
         _site(("Heating",)).design.total_site_heat_exchanger_network()
 
 
+def test_a_unit_operation_directly_under_the_site_is_designed_as_a_process():
+    # The Total Site target takes every zone under the site through its
+    # Direct Integration, a Unit Operation too; site design dropped the
+    # zones that were not Process Zones, so their streams were left out
+    # (finding 29 of the 2026-12-16 review).
+    source = _site().to_problem_json()
+    source["zone_tree"]["children"].append({"name": "Dryer", "type": "Unit Operation"})
+    source["streams"].append(_stream("Dryer", "H4", 150.0, 40.0, 65.0))
+    site = PinchProblem(source=source)
+
+    assert site.design._process_zones() == ["Heating", "Cooling", "Dryer"]
+
+
+def test_a_site_within_the_site_is_refused():
+    # The Total Site target takes a child site through its own Total Site
+    # result, which no process design holds: refused, not designed as one
+    # process.
+    source = _site().to_problem_json()
+    source["zone_tree"]["children"].append(
+        {
+            "name": "Annex",
+            "type": "Site",
+            "children": [{"name": "Kiln", "type": "Process Zone"}],
+        }
+    )
+    source["streams"].append(_stream("Annex/Kiln", "H4", 150.0, 40.0, 65.0))
+    site = PinchProblem(source=source)
+
+    # Through the site design itself, which checks before any design runs
+    # (the pooled designs keep working: Codex review of #817).
+    with pytest.raises(ValueError, match="Annex"):
+        site.design.total_site_heat_exchanger_network()
+
+
+def test_a_pooled_design_of_a_case_with_a_site_within_it_still_runs(monkeypatch):
+    # heat_exchanger_network pools every stream, so a site within the site
+    # is no obstacle; it only counts processes to warn (Codex review of #817).
+    from OpenPinch.application._problem.accessors import design
+
+    monkeypatch.setattr(
+        design.DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
+    )
+    source = _site().to_problem_json()
+    source["zone_tree"]["children"].append(
+        {
+            "name": "Annex",
+            "type": "Site",
+            "children": [{"name": "Kiln", "type": "Process Zone"}],
+        }
+    )
+    source["streams"].append(_stream("Annex/Kiln", "H4", 150.0, 40.0, 65.0))
+    site = PinchProblem(source=source)
+
+    try:
+        designed = site.design.heat_exchanger_network()
+    except ValueError as error:
+        designed = f"refused: {error}"
+    assert designed == "designed"
+
+
 def test_a_pooled_design_of_a_site_warns_that_processes_may_match(monkeypatch):
     """``heat_exchanger_network()`` on a site pools every process's streams;
     it says so and names the site method. A single process does not warn."""
@@ -240,7 +305,9 @@ def test_a_pooled_design_of_a_site_warns_that_processes_may_match(monkeypatch):
         design.DesignAccessor, "_synthesise", lambda self, **kwargs: "designed"
     )
 
-    with pytest.warns(UserWarning, match="total_site_heat_exchanger_network"):
+    with pytest.warns(
+        UserWarning, match="at the target of the pooled streams.*total_site_heat_ex"
+    ):
         assert _site().design.heat_exchanger_network() == "designed"
 
 
@@ -392,6 +459,42 @@ def test_each_process_is_designed_by_price_and_by_its_level_targets(monkeypatch)
         ("Heating", "temperature"),
     ]
     assert set(captured["pools"]) == set(captured["held"]) == {"Heating", "Cooling"}
+
+
+def test_a_site_design_uses_the_steam_a_process_raises_whatever_steam_costs():
+    # Package review of 0.13.0 (C-91): one process raises 1,000 kW of LP and
+    # the other needs 1,000 kW that LP can serve, so the site need buy
+    # nothing. With HP cheaper than LP the site design cooled the LP away and
+    # bought HP, 222,828 $/y, because both runs of each process went by
+    # price: the one that holds its targets too, since targets do.
+    problem = PinchProblem(
+        source={
+            "streams": [
+                _stream("Gives", "H1", 200.0, 150.0, 1000.0),
+                _stream("Takes", "C1", 60.0, 100.0, 1000.0),
+            ],
+            "utilities": [
+                _utility("HP", "Both", 230.0, 229.9, 20.0),
+                _utility("LP", "Both", 135.0, 134.9, 30.0),
+                _utility("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [
+                    {"name": zone, "type": "Process Zone"}
+                    for zone in ("Gives", "Takes")
+                ],
+            },
+        }
+    )
+
+    network = problem.design.total_site_heat_exchanger_network(
+        width=0, depth=0
+    ).selected_network
+
+    assert network.utility_cost == pytest.approx(0.0, abs=1e-6)
+    assert _holds(network, {("Takes", "Hot Utility.LP"): [1000.0]})
 
 
 def _fake_process_designs(monkeypatch, failing):

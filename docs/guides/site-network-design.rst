@@ -28,8 +28,9 @@ with its utilities chosen by price and held at the duties targeting gives
 each level. At each dt_cont multiplier it joins one network per process from
 each run into a lowest-cost and a level-held site seed, and refines the
 seeds with network evolution as one problem, with no thermal derivative
-step. Every process keeps each utility level at its seed's duty, heat is
-recovered only between streams of one process, and the site pays for its
+step. Heat is recovered only between streams of one process, the
+evolution holds no process's level duties by default (see
+``HENS_SITE_LEVEL_HOLDS`` below), and the site pays for its
 net utility use after the site utility balance, so the selected network may
 follow price where that is cheaper for the site. ``depth`` sets the evolution's breadth, and from 2
 the MILP pinch design method joins the heuristic for the process networks.
@@ -143,14 +144,27 @@ evolutions; the process designs before them are not interrupted. A
 ``levels="given"`` design warns when ``level_counts`` or ``placement`` is
 set, as it ignores both.
 
+The example designs the packaged ``zonal_site`` on two and three placed
+levels, as tutorial 22 does: one branch each way in network evolution, and
+no level moved, so the result does not depend on the computer's speed. A
+time limit bounds the run too, but what it returns then does.
+
 .. code-block:: python
 
+    from OpenPinch import PinchProblem
+
+    site = PinchProblem("zonal_site.json", project_name="Zonal Site")
     view = site.design.total_site_heat_exchanger_network(
         levels="placed",
         level_counts=[2, 3],
         placement={"evaluation_limit": 300},
         width=0,
         depth=1,
+        options={
+            "HENS_EVM_N_AD_BRANCHES": 1,
+            "HENS_EVM_N_RM_BRANCHES": 1,
+            "HENS_SITE_LEVEL_STEP": 0,
+        },
     )
 
 Next steps

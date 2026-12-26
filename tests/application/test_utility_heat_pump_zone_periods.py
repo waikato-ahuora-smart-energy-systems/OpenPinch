@@ -40,6 +40,44 @@ def _shared_target(problem):
     )
 
 
+def test_the_zones_name_each_streams_level_from_its_period():
+    # W12 row 12.1: over several periods the design point is one per
+    # period, and each stream's level is read from the period it is taken
+    # from, as the process writer does.
+    from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+        heat_pump_stream_levels,
+    )
+    from OpenPinch.analysis.heat_pumps.design_point import period_points
+
+    problem = PinchProblem(
+        source=two_level_site_source(PERIODS), project_name="periods"
+    )
+    target = _shared_target(problem)
+
+    case = _case_with_utility_heat_pump_zones(
+        problem, target, dt_cont=1.0, point=period_points(target)
+    )
+
+    levels = heat_pump_stream_levels(case, ("utility",))
+    assert sorted(levels.values()) == [0, 0]
+
+
+def test_with_heat_pump_streams_names_a_shared_designs_levels():
+    # The public writer gives the zones each period's design point too.
+    from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+        heat_pump_stream_levels,
+    )
+
+    problem = PinchProblem(
+        source=two_level_site_source(PERIODS), project_name="periods"
+    )
+
+    case = problem.with_heat_pump_streams(_shared_target(problem))
+
+    levels = heat_pump_stream_levels(case, ("utility",))
+    assert sorted(levels.values()) == [0, 0]
+
+
 def test_the_zones_write_each_heat_pump_stream_in_every_period():
     problem = PinchProblem(
         source=two_level_site_source(PERIODS), project_name="periods"

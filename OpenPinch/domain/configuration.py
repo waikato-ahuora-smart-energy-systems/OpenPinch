@@ -155,6 +155,7 @@ class DirectConfig:
     vertical_gcc_enabled: bool
     assisted_ht_enabled: bool
     assisted_ht_dt: float
+    utility_order: str
 
 
 @_frozen_group
@@ -173,8 +174,8 @@ class CostingConfig:
     hpr_ele_price: float
     ele_emission_factor: float
     hpr_price_ratio_heat_to_ele: float | None
-    hpr_price_ratio_cooling_water_to_ele: float
-    hpr_cooling_water_emission_factor: float
+    hpr_price_ratio_cooling_water_to_ele: float | None
+    hpr_cooling_water_emission_factor: float | None
     hpr_cooling_water_temperature: float
     hpr_cooling_water_dt_min: float
     hpr_refrigeration_eta_ii: float
@@ -185,8 +186,8 @@ class CostingConfig:
     hpr_hot_utility_capital_cost: float
     hpr_refrigeration_capital_cost: float
     orc_ele_price: float
-    orc_cooling_price: float
-    orc_cooling_emission_factor: float
+    orc_cooling_price: float | None
+    orc_cooling_emission_factor: float | None
     orc_equipment_cost: float
     orc_installation_factor: float
     orc_cost_exp: float
@@ -225,6 +226,7 @@ class HensConfig:
     heat_pump_passes: int
     heat_pump_tolerance_temperature: float
     heat_pump_tolerance_size: float
+    heat_pump_cost_tolerance: float
     site_levels: str
     site_level_counts: list[int]
     site_level_early_stop: bool
@@ -302,6 +304,7 @@ class HprConfig:
     max_discharge_pressure: float
     max_discharge_pressure_co2: float
     min_stage_lift: float
+    min_mvr_stage_lift: float
     max_carnot_lift: float | None
     screen_min_suction_pressure: float
     screen_critical_margin: float

@@ -116,6 +116,11 @@ Interaction Matrix
      - design view
      - designed
      - HEN solver
+   * - ``design.network_record``
+     - Make an empty record to follow a synthesis run with
+     - ``HeatExchangerNetworkRecord``
+     - none
+     - base
    * - ``design.retrofit``
      - Find cost-effective modifications of an existing network
      - ``HeatExchangerNetworkRetrofitResult``
@@ -266,10 +271,10 @@ list of fluid names.
        T_evap=50.0, T_cond=[180.0, 120.0, 90.0], topology="cascade"
    )
 
-``refrigerants`` defaults to every fluid in the installed CoolProp; pass
-``"natural"`` for water, ammonia, CO2 and the hydrocarbons, or a list of fluid
-names. See :doc:`../fundamentals/heat-pump-and-refrigeration-methods` for the
-verdicts and thresholds.
+The natural refrigerants are water, ammonia, CO2 and the hydrocarbons
+(propane, the butanes and the pentanes). See
+:doc:`../fundamentals/heat-pump-and-refrigeration-methods` for the verdicts
+and thresholds.
 
 .. autoclass:: OpenPinch.contracts.hpr_refrigerant_screen.HprRefrigerantScreenResult
    :members:

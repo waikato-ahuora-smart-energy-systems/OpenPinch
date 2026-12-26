@@ -14,11 +14,13 @@ def create_utility_duty_grids(owner) -> None:
     ``Q_h_by_period[period][cold][utility]``.
     """
 
+    # A unit on a free stream that scales may carry its largest duty
+    # (``_stagewise/free_streams.py``).
     owner.Q_c_by_period = build_index_grid(
         lambda n, i, u: (
             owner.m.Var(
                 value=0,
-                ub=owner.Qtot_sh_period[n][i],
+                ub=_free.largest_duty(owner, "hot", n, i),
                 lb=0.0,
             )
             if owner.z_cu_allowed[i][u] > 0
@@ -30,7 +32,7 @@ def create_utility_duty_grids(owner) -> None:
         lambda n, j, u: (
             owner.m.Var(
                 value=0,
-                ub=owner.Qtot_sc_period[n][j],
+                ub=_free.largest_duty(owner, "cold", n, j),
                 lb=0.0,
             )
             if owner.z_hu_allowed[j][u] > 0
@@ -205,7 +207,7 @@ def set_match_switch_equations(owner) -> None:
             (
                 owner.m.Equation(
                     owner.Q_c_by_period[n][i][u]
-                    <= owner.Qtot_sh_period[n][i] * owner.z_cu[i][u]
+                    <= _free.largest_duty(owner, "hot", n, i) * owner.z_cu[i][u]
                 )
                 if owner.z_cu_allowed[i][u] > 0
                 else None
@@ -217,7 +219,7 @@ def set_match_switch_equations(owner) -> None:
             (
                 owner.m.Equation(
                     owner.Q_h_by_period[n][j][u]
-                    <= owner.Qtot_sc_period[n][j] * owner.z_hu[j][u]
+                    <= _free.largest_duty(owner, "cold", n, j) * owner.z_hu[j][u]
                 )
                 if owner.z_hu_allowed[j][u] > 0
                 else None

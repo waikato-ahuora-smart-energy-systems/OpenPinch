@@ -529,6 +529,101 @@ def test_render_streamlit_dashboard_handles_energy_transfer_target(monkeypatch):
     assert any("No real temperature Problem Table data" in msg for msg in st.infos)
 
 
+def test_dashboard_charts_use_width_not_the_removed_container_argument(monkeypatch):
+    """Review G-PRES-5: every chart passed ``use_container_width``, which
+    Streamlit marks for removal after 2025-12-31."""
+    chart_kwargs = []
+
+    class _Recording(_StreamlitStubExtra):
+        def plotly_chart(self, *_args, **kwargs):
+            chart_kwargs.append(kwargs)
+
+    monkeypatch.setitem(sys.modules, "streamlit", _Recording())
+    zone = Zone(name="Plant")
+    zone.add_target(
+        DirectIntegrationTarget(
+            zone_name="Plant",
+            type="Direct Integration",
+            pt=ProblemTable({ProblemTableLabel.T: []}),
+            pt_real=ProblemTable({ProblemTableLabel.T: []}),
+            cold_pinch=80.0,
+            hot_pinch=120.0,
+            hot_utility_target=100.0,
+            cold_utility_target=50.0,
+            heat_recovery_target=75.0,
+            degree_of_int=0.5,
+        )
+    )
+    graph = {
+        "type": "Grand Composite Curve",
+        "name": "GCC",
+        "segments": [
+            {
+                "title": "GCC",
+                "colour": 0,
+                "data_points": [{"x": 20.0, "y": 150.0}, {"x": 0.0, "y": 100.0}],
+            }
+        ],
+    }
+
+    dashboard.render_streamlit_dashboard(
+        zone,
+        graph_data={
+            "Plant/Direct Integration": {
+                "name": "Plant/Direct Integration",
+                "graphs": [graph],
+            }
+        },
+    )
+
+    assert [
+        ("use_container_width" in kwargs, kwargs.get("width"))
+        for kwargs in chart_kwargs
+    ] == [(False, "stretch")]
+
+
+def test_dashboard_target_selector_is_named_and_sorted_by_number(monkeypatch):
+    """Review G-PRES-6: the selector said "Select zone" but listed targets,
+    sorted as text, so O10 and O11 came before O2."""
+    boxes = []
+
+    class _Sidebar(_SidebarExtra):
+        def selectbox(self, label, options, index=0, **kwargs):
+            boxes.append((label, list(options)))
+            return options[index]
+
+    class _Recording(_StreamlitStubExtra):
+        def __init__(self):
+            super().__init__()
+            self.sidebar = _Sidebar(self)
+
+    monkeypatch.setitem(sys.modules, "streamlit", _Recording())
+    zone = Zone(name="Plant")
+    for name in ("O10", "O2", "O1"):
+        child = Zone(name=name)
+        zone.add_zone(child)
+        child.add_target(
+            DirectIntegrationTarget(
+                zone_name=name,
+                type="Direct Integration",
+                pt=ProblemTable({ProblemTableLabel.T: []}),
+                pt_real=ProblemTable({ProblemTableLabel.T: []}),
+                cold_pinch=80.0,
+                hot_pinch=120.0,
+                hot_utility_target=100.0,
+                cold_utility_target=50.0,
+                heat_recovery_target=75.0,
+                degree_of_int=0.5,
+            )
+        )
+
+    dashboard.render_streamlit_dashboard(zone, graph_data={})
+
+    label, options = boxes[0]
+    assert label == "Select target"
+    assert [option.split("/")[0] for option in options] == ["O1", "O2", "O10"]
+
+
 def test_segment_trace_vertical_colour_and_zero_length_cases():
     traces = plotly_graphs._segment_traces(
         segment={

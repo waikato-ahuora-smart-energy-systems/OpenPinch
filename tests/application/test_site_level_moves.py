@@ -91,6 +91,21 @@ def test_a_move_shifts_the_levels_hot_and_cold_utility_together():
     assert _temperatures(shifted, "CU") == _temperatures(_mains_site(), "CU")
 
 
+def test_a_move_takes_stream_temperatures_given_as_plain_numbers():
+    # The first-solve guide writes temperatures as plain numbers; the move
+    # read only {"value": ...} records and raised (finding 30 of the
+    # 2026-12-16 review).
+    source = _mains_site().to_problem_json()
+    for stream in source["streams"]:
+        for key in ("t_supply", "t_target"):
+            stream[key] = float(stream[key]["value"])
+    plain = PinchProblem(source)
+
+    shifted = moves.shifted_case(plain, "iso_2", 5.0)
+
+    assert _hot_supply(shifted, "iso_2") == pytest.approx(105.0)
+
+
 def test_a_move_shifts_every_period():
     shifted = moves.shifted_case(_mains_site(periods=True), "iso_1", -5.0)
 
@@ -121,6 +136,18 @@ def test_each_processs_level_duties_are_retargeted_at_the_levels_temperatures():
     assert duties["Heating"]["Hot Utility.LPS"] == pytest.approx([40.0])
     assert duties["Cooling"]["Cold Utility.LPG"] == pytest.approx([40.0])
     assert set(duties) == {"Heating", "Cooling"}
+
+
+def test_level_duties_go_by_temperature_whatever_the_steam_prices():
+    """A site's level-held process designs hold LPS though HPS is cheaper;
+    in the default order (by price) the duties re-targeted for a moved
+    heat pump or level put Heating's 40 kW on HPS and held it there."""
+    source = _site().to_problem_json()
+    source["options"].pop("DIRECT_UTILITY_ORDER")
+
+    duties = moves.level_duties(PinchProblem(source), 1.0)
+
+    assert duties["Heating"]["Hot Utility.LPS"] == pytest.approx([40.0])
 
 
 def test_a_one_sided_processs_level_duties_are_retargeted_too():

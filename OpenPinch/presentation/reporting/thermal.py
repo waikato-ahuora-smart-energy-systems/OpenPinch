@@ -27,6 +27,7 @@ def direct_result(target, *, is_total=False):
             "area": _metric(target, "area"),
             "num_units": target.num_units,
             "capital_cost": _metric(target, "capital_cost"),
+            "annualized_capital_cost": _metric(target, "annualized_capital_cost"),
             "total_cost": _metric(target, "total_cost"),
         }
     )
@@ -187,6 +188,7 @@ def _utility_summary_result(
         Qh=_metric(target, "hot_utility_target", metric_name="Qh"),
         Qc=_metric(target, "cold_utility_target", metric_name="Qc"),
         Qr=_metric(target, "heat_recovery_target", metric_name="Qr"),
+        heat_recovery_limit=_metric(target, "heat_recovery_limit"),
         utility_cost=_metric(target, "utility_cost"),
         utility_emissions=_metric(target, "utility_emissions"),
         process_component_work_target=_metric(

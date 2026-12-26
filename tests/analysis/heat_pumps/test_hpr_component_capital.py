@@ -243,6 +243,41 @@ def test_a_cascade_machine_has_both_compressors_and_its_cascade_exchanger():
         T_evap=np.array([5.0]),
         T_cond=np.array([80.0, 45.0]),
         dtcont=0.0,
+        # Was Ammonia on both stages: one fluid is one circuit with no
+        # cascade exchanger since same-fluid links closed (user 2026-12-18).
+        refrigerant=["Ammonia", "R134a"],
+        dT_ihx_gas_side=0.0,
+        dt_cascade_hx=5.0,
+        Q_heat=np.array([100.0, 0.0]),
+    )
+    args = _base_args(
+        dt_cascade_hx=5.0, u_two_phase=2000.0, u_liquid=1000.0, u_gas=400.0
+    )
+
+    (machine,) = machine_components(
+        [cascade._subcycles], process_areas=(10.0, 20.0, 0.0, 0.0), args=args
+    )
+
+    assert [c.fluid for c in machine.compressors] == ["Ammonia", "R134a"]
+    assert [c.volume_flow for c in machine.compressors] == pytest.approx(
+        [stage.suction_volume_flow for stage in cascade._subcycles]
+    )
+    cascade_heat = cascade._subcycles[1].Q_cas_heat
+    assert cascade_heat > 0.0
+    # Idle exchangers (no IHX here) keep their places at 0.
+    assert sorted(area for area in machine.exchanger_areas if area > 0.0) == (
+        pytest.approx(sorted([10.0, 20.0, cascade_heat * 1e3 / (2000.0 * 5.0)]))
+    )
+
+
+def test_a_cascade_of_one_fluid_is_one_circuit_with_no_cascade_exchanger():
+    # Stages of one fluid are one circuit (user 2026-12-18): the 0 K link is
+    # no exchanger, where sizing it would need an infinite area.
+    cascade = CascadeVapourCompressionCycle()
+    cascade.solve(
+        T_evap=np.array([5.0]),
+        T_cond=np.array([80.0, 45.0]),
+        dtcont=0.0,
         refrigerant=["Ammonia", "Ammonia"],
         dT_ihx_gas_side=0.0,
         dt_cascade_hx=5.0,
@@ -256,15 +291,9 @@ def test_a_cascade_machine_has_both_compressors_and_its_cascade_exchanger():
         [cascade._subcycles], process_areas=(10.0, 20.0, 0.0, 0.0), args=args
     )
 
-    assert [c.fluid for c in machine.compressors] == ["Ammonia", "Ammonia"]
-    assert [c.volume_flow for c in machine.compressors] == pytest.approx(
-        [stage.suction_volume_flow for stage in cascade._subcycles]
-    )
-    cascade_heat = cascade._subcycles[1].Q_cas_heat
-    assert cascade_heat > 0.0
-    # Idle exchangers (no IHX here) keep their places at 0.
+    assert cascade._subcycles[1].Q_cas_heat > 0.0
     assert sorted(area for area in machine.exchanger_areas if area > 0.0) == (
-        pytest.approx(sorted([10.0, 20.0, cascade_heat * 1e3 / (2000.0 * 5.0)]))
+        pytest.approx([10.0, 20.0])
     )
 
 
@@ -464,6 +493,124 @@ def _air_args(**overrides):
     )
 
 
+@pytest.mark.parametrize("round_off", [0.0, 1e-9, -1e-9])
+@pytest.mark.parametrize("side", ["condenser", "evaporator"])
+def test_a_duty_that_uses_up_a_segment_stops_at_the_temperature_gap(side, round_off):
+    # The background carries 100 kW from 40 to 60 C and 100 kW from 100 to
+    # 120 C, none between. A machine of 100 kW takes the cooler part alone,
+    # up to 60 C. Its window ends at the gap, where the curve has two
+    # temperatures; read as 100 C, a condenser at 80 C crossed the sink (an
+    # infinite area) and an evaporator at 30 C was sized too small.
+    T, H = np.array([120.0, 100.0, 60.0, 40.0]), np.array([200.0, 100.0, 100.0, 0.0])
+    duty = 100.0 + round_off
+    if side == "condenser":
+        streams = _condenser_stream(80.0, 79.99, duty)
+        args = _air_args(T_cold=T, H_cold=H)
+        near, far = 80.0 - 60.0, 80.0 - 40.0
+    else:
+        streams = _evaporator_stream(29.99, 30.0, duty)
+        args = _air_args(T_hot=T, H_hot=H)
+        near, far = 40.0 - 30.0, 60.0 - 30.0
+
+    condenser, evaporator, *_ = process_side_areas(
+        streams, args, condensing_temperatures=[80.0]
+    )
+
+    lmtd = (far - near) / np.log(far / near)
+    area = condenser if side == "condenser" else evaporator
+    assert area == pytest.approx(100e3 / (2000.0 * lmtd), rel=2e-3)
+
+
+@pytest.mark.parametrize("side", ["condenser", "evaporator"])
+def test_a_curve_is_placed_in_a_few_crossing_tests(side, monkeypatch):
+    # 100 kW at 80 C against a background of 10 kW/K from 20 to 120 C: the
+    # condenser meets the sink at 70 to 80 C and the evaporator the source at
+    # 80 to 90 C, 5 K added. Placing each took 42 crossing tests, most of a
+    # search evaluation's capital costing.
+    from OpenPinch.analysis.heat_pumps.common import machine_capital
+
+    driving_forces = machine_capital.get_temperature_driving_forces
+    calls = []
+
+    def counted(*a, **k):
+        calls.append(1)
+        return driving_forces(*a, **k)
+
+    monkeypatch.setattr(machine_capital, "get_temperature_driving_forces", counted)
+    T, H = np.array([120.0, 60.0, 20.0]), np.array([1000.0, 400.0, 0.0])
+    if side == "condenser":
+        streams = _condenser_stream(80.0, 79.99, 100.0)
+        args = _air_args(T_cold=T, H_cold=H, process_dt_cont=5.0)
+    else:
+        streams = _evaporator_stream(79.99, 80.0, 100.0)
+        args = _air_args(T_hot=T, H_hot=H, process_dt_cont=5.0)
+
+    condenser, evaporator, *_ = process_side_areas(
+        streams, args, condensing_temperatures=[80.0]
+    )
+
+    lmtd = 10.0 / np.log(15.0 / 5.0)
+    area = condenser if side == "condenser" else evaporator
+    assert area == pytest.approx(100e3 / (2000.0 * lmtd), rel=2e-3)
+    assert len(calls) <= 25
+
+
+@pytest.mark.parametrize("side", ["condenser", "evaporator"])
+def test_the_estimated_touch_only_saves_crossing_tests(side, monkeypatch):
+    # The search ranks near-equal designs, so an area that differs in its
+    # last digits sends it elsewhere: the chocolate factory's best machine
+    # came out 1.7 % dearer. The estimate must not move the placement, so
+    # one that is no use gives the same area to the last bit.
+    from OpenPinch.analysis.heat_pumps.common import machine_capital
+
+    if side == "condenser":
+        T, H = np.array([138.2, 60.0, 20.0]), np.array([2481.7, 812.9, 0.0])
+        streams = _condenser_stream(80.0, 79.99, 100.0)
+        args = _air_args(T_cold=T, H_cold=H, process_dt_cont=5.0)
+    else:
+        T, H = np.array([105.3, 69.8, 20.0]), np.array([2449.5, 893.8, 0.0])
+        streams = _evaporator_stream(79.99, 80.0, 100.0)
+        args = _air_args(T_hot=T, H_hot=H, process_dt_cont=5.0)
+
+    def areas():
+        return process_side_areas(streams, args, condensing_temperatures=[80.0])
+
+    estimated = areas()
+    monkeypatch.setattr(machine_capital, "_touching_offset", lambda *_: 0.0)
+
+    assert estimated == areas()
+
+
+def test_a_window_end_never_moves_outside_the_window():
+    # The condensing curve ends in a round-off tail, 2e-6 kW from 79.99 down
+    # to 50 C, of which 1.7e-7 kW is on the wrong side. The rest leaves at
+    # 52.5 C, above the sink's 51 C; the tail's own end, within round-off of
+    # it in heat, is colder than the sink.
+    streams = _condenser_stream(80.0, 79.99, 100.0)
+    streams.add(
+        Stream(
+            name="Tail",
+            supply_temperature=79.99,
+            target_temperature=50.0,
+            heat_flow=2e-6,
+            delta_t_contribution=0.0,
+            heat_transfer_coefficient=1.0,
+            is_process_stream=False,
+        )
+    )
+    args = _air_args(T_cold=np.array([60.0, 51.0]), H_cold=np.array([100.001, 0.0]))
+
+    condenser, *_ = process_side_areas(
+        streams,
+        args,
+        condensing_temperatures=[80.0],
+        wrong_side_duties=(1.7e-7, 0.0),
+    )
+
+    lmtd = (29.0 - 20.0) / np.log(29.0 / 20.0)
+    assert condenser == pytest.approx(100e3 / (2000.0 * lmtd), rel=2e-3)
+
+
 def test_condenser_heat_rejected_to_air_is_sized_against_the_air():
     # The sink takes 100 kW from 50 to 70 C; the other 50 kW goes to air.
     args = _air_args(T_cold=np.array([70.0, 50.0]), H_cold=np.array([100.0, 0.0]))
@@ -518,6 +665,61 @@ def test_evaporator_heat_drawn_from_air_is_sized_against_the_air():
     u = 1.0 / (1.0 / 2000.0 + 1.0 / 50.0)
     assert air_heater == pytest.approx(50e3 / (u * 20.0), rel=1e-3)
     assert (condenser, air_cooler) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("duty", [3e-6, 7e-6, 1e-5, 3e-5, 1e-4])
+def test_a_sliver_of_duty_on_a_large_sink_is_sized(duty):
+    # The window of a sink of 123 MW spans the duty only to the round-off of
+    # its heat flows, which is more than the balance test allows a duty of
+    # 1e-5 kW: a pulp mill MVR search stopped on "composite curves to be
+    # balanced".
+    args = _air_args(T_cold=np.array([70.0, 50.0]), H_cold=np.array([123_456.789, 0.0]))
+
+    condenser, *_ = process_side_areas(
+        _condenser_stream(80.0, 79.99, duty), args, condensing_temperatures=[80.0]
+    )
+
+    assert condenser == pytest.approx(duty * 1e3 / (2000.0 * 10.0), rel=1e-2)
+
+
+def test_the_condenser_warmer_than_the_air_rejects_heat_to_it():
+    # A condenser at 10 C warms a sink from 0 to 5 C, and one at 40 C rejects
+    # its heat to air at 20 C; the air was given the 10 C condenser's.
+    args = _air_args(T_cold=np.array([5.0, 0.0]), H_cold=np.array([100.0, 0.0]))
+    streams = _condenser_stream(10.0, 9.99, 100.0)
+    streams += _condenser_stream(40.0, 39.99, 50.0)
+
+    condenser, _, air_cooler, _ = process_side_areas(
+        streams,
+        args,
+        condensing_temperatures=[40.0, 10.0],
+        air_duties=(50.0, 0.0),
+    )
+
+    assert condenser == pytest.approx(100e3 / (2000.0 * 5.0 / np.log(2.0)), rel=1e-3)
+    u = 1.0 / (1.0 / 2000.0 + 1.0 / 50.0)
+    assert air_cooler == pytest.approx(50e3 / (u * 20.0), rel=1e-3)
+
+
+def test_air_heats_the_evaporator_that_is_colder_than_it():
+    # Waste heat at 45 to 35 C feeds an evaporator at 25 C, and air at 20 C
+    # one at 0 C. The air was given the warmest evaporating heat, which it
+    # cannot reach, so the exchanger and the design's capital were infinite
+    # (R9's syn00-vc32 beside its best design).
+    args = _air_args(T_hot=np.array([45.0, 35.0]), H_hot=np.array([100.0, 0.0]))
+    streams = _evaporator_stream(24.99, 25.0, 100.0)
+    streams += _evaporator_stream(-0.01, 0.0, 50.0)
+
+    _, evaporator, _, air_heater = process_side_areas(
+        streams,
+        args,
+        condensing_temperatures=[80.0],
+        air_duties=(0.0, 50.0),
+    )
+
+    assert evaporator == pytest.approx(100e3 / (2000.0 * 10.0 / np.log(2.0)), rel=1e-3)
+    u = 1.0 / (1.0 / 2000.0 + 1.0 / 50.0)
+    assert air_heater == pytest.approx(50e3 / (u * 20.0), rel=1e-3)
 
 
 def test_an_air_heater_is_sized_against_the_configured_air_temperature():

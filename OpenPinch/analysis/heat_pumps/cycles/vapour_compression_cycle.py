@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any, Optional, Sequence
 
 import CoolProp
@@ -11,19 +12,20 @@ from scipy.optimize import brentq
 from ....domain.configuration import tol
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
 from ....domain.stream_collection import StreamCollection
-from ....domain.stream_linearisation import (
-    build_segmented_stream_from_profile,
-    get_piecewise_data_points,
-)
+from ....domain.stream_linearisation import get_piecewise_data_points
 from ..common.compressor_efficiency import (
     CompressorConditions,
     evaluate_compressor_model,
 )
 from .limits import CycleLimits
+from .linear_segments import LinearSegments, add_profile_stream
 
 # Qualities this close to 0 or 1 are saturated liquid or vapour; differences
 # below it are CoolProp round-off and must not change the cycle's path.
 _SATURATION_QUALITY_TOL = 1e-9
+
+# Bubble and dew temperatures this close are one saturation temperature.
+_NO_GLIDE_K = 1e-6
 
 __all__ = ["VapourCompressionCycle"]
 
@@ -157,6 +159,9 @@ class VapourCompressionCycle:
         self._T_evap: Optional[float] = None
         self._T_cond: Optional[float] = None
         self.temperature_unit = "K"
+        # Set by a cascade: the stage this one passes heat up to runs the
+        # same fluid, so the two are one circuit with no cascade exchanger.
+        self.shares_circuit_above: bool = False
 
     @staticmethod
     def _get_fluid_state(value: str | Any):
@@ -314,6 +319,16 @@ class VapourCompressionCycle:
         internal heat exchanger short of its gas rise is penalised but is not
         a breach: the cycle holds its approach instead."""
         return self._limit_breaches
+
+    @property
+    def discharge_above_dew_point(self) -> float:
+        """How far the compressor's discharge lies above its dew point
+        (J/kg): negative where it is wet, infinite above the critical
+        pressure."""
+        if self.Ps[1] >= self._p_crit:
+            return np.inf
+        dew = self._compute_state_from_pressure_quality(self.Ps[1], 1.0)
+        return float(self.Hs[1] - dew.hmass())
 
     @property
     def penalty(self) -> Optional[float]:
@@ -571,19 +586,28 @@ class VapourCompressionCycle:
         h_start: float,
         h_end: float,
         num: int,
+        *,
+        two_phase: bool = False,
     ) -> list[list[float]]:
         """Return ``num`` [h, T] points from ``h_start`` to ``h_end`` on isobar ``P``.
 
-        Pure fluids step in enthalpy. A HEOS mixture's pressure-enthalpy flash
-        costs tens of milliseconds, so a mixture steps in quality inside the
-        two-phase region and in temperature outside it; both give exact points
-        on the same isobar. Segment ends keep their exact enthalpies so that
+        Pure fluids step in enthalpy, at the saturation temperature where the
+        whole part is ``two_phase`` and does not glide. A HEOS mixture's
+        pressure-enthalpy flash costs tens of milliseconds, so a mixture steps
+        in quality inside the two-phase region and in temperature outside it;
+        both give exact points on the same isobar. Segment ends keep their
+        exact enthalpies so that
         adjacent profile blocks still share their boundary point.
         """
         if len(self._flash().fluid_names()) == 1:
+            isobar = (P, h_start, h_end, num, two_phase)
+            temperatures = (
+                _pure_isobar_temperatures(self._refrigerant, *isobar)
+                if isinstance(self._refrigerant, str)
+                else self._trace_pure_isobar(*isobar)
+            )
             return [
-                [h, float(self._compute_state_from_pressure_enthalpy(P=P, h=h).T())]
-                for h in np.linspace(h_start, h_end, num)
+                [h, T] for h, T in zip(np.linspace(h_start, h_end, num), temperatures)
             ]
 
         h_liquid = self._compute_state_from_pressure_quality(P, 0.0).hmass()
@@ -603,6 +627,23 @@ class VapourCompressionCycle:
             ]
         interior = [[float(s.hmass()), float(s.T())] for s in states]
         return [[start[0], start[1]], *interior, [end[0], end[1]]]
+
+    def _trace_pure_isobar(
+        self, P: float, h_start: float, h_end: float, num: int, two_phase: bool
+    ) -> tuple[float, ...]:
+        """The temperatures of a pure fluid's ``_isobar_points``."""
+        if two_phase:
+            T_bubble, T_dew = (
+                float(self._compute_state_from_pressure_quality(P, Q).T())
+                for Q in (0.0, 1.0)
+            )
+            # A pseudo-pure blend (R407C) has one name and still glides.
+            if abs(T_dew - T_bubble) < _NO_GLIDE_K:
+                return (T_dew,) * num
+        return tuple(
+            float(self._compute_state_from_pressure_enthalpy(P=P, h=h).T())
+            for h in np.linspace(h_start, h_end, num)
+        )
 
     def _isobar_end_state(
         self,
@@ -1120,45 +1161,39 @@ class VapourCompressionCycle:
         is_process_stream: bool = False,
         dtcont: float = 0.0,
         dt_diff_max: float = 0.5,
-    ) -> StreamCollection:
-        """Approximate condenser and evaporator duties as piecewise stream segments."""
+        numeric: bool = False,
+    ) -> StreamCollection | LinearSegments:
+        """Approximate condenser and evaporator duties as piecewise stream segments.
+
+        ``numeric`` gives the same segments as plain numbers, for a search.
+        """
         self._require_solution()
         self._dtcont = dtcont
         self._dt_diff_max = dt_diff_max
-        streams = StreamCollection()
+        streams = LinearSegments() if numeric else StreamCollection()
 
-        def _build_streams(profile: np.ndarray, is_condenser: bool = True):
-            sc = StreamCollection()
+        def _add_stream(profile: np.ndarray, is_condenser: bool) -> None:
             if self._m_dot <= 0.0 or np.ptp(np.asarray(profile)[:, 0]) <= 0.0:
-                return sc
-            name = "Condenser" if is_condenser else "Evaporator"
+                return
             is_hot_profile = bool(profile[0, 1] > profile[-1, 1])
             if np.isclose(profile[0, 1], profile[-1, 1]):
                 is_hot_profile = is_condenser
-            sc.add(
-                build_segmented_stream_from_profile(
-                    name=name,
-                    profile=profile,
-                    heat_scale=self._m_dot,
-                    is_hot_stream=is_hot_profile,
-                    is_process_stream=is_process_stream,
-                    # HPR_DT_CONT is applied once, to the background profiles;
-                    # cycle streams carry none of their own, as Carnot streams.
-                    delta_t_contribution=0.0,
-                )
+            add_profile_stream(
+                streams,
+                name="Condenser" if is_condenser else "Evaporator",
+                profile=profile,
+                heat_scale=self._m_dot,
+                is_hot_stream=is_hot_profile,
+                is_process_stream=is_process_stream,
+                # HPR_DT_CONT is applied once, to the background profiles;
+                # cycle streams carry none of their own, as Carnot streams.
+                delta_t_contribution=0.0,
             )
-            return sc
 
         if include_cond and abs(float(self._Q_heat)) > tol:
-            streams += _build_streams(
-                self._build_condenser_profile(),
-                is_condenser=True,
-            )
+            _add_stream(self._build_condenser_profile(), is_condenser=True)
         if include_evap and abs(float(self._Q_cool)) > tol:
-            streams += _build_streams(
-                self._build_evaporator_profile(),
-                is_condenser=False,
-            )
+            _add_stream(self._build_evaporator_profile(), is_condenser=False)
         return streams
 
     def _coldest_outlet_serving_cascade_heat(self, P_hi: float, h_in: float) -> float:
@@ -1304,7 +1339,11 @@ class VapourCompressionCycle:
 
             if H[4] > h_sat_liquid and not (H[2] > h_sat_vapor):
                 for point in self._isobar_points(
-                    p_high, min(h_sat_vapor, H[4]), max(h_sat_liquid, H[2]), 21
+                    p_high,
+                    min(h_sat_vapor, H[4]),
+                    max(h_sat_liquid, H[2]),
+                    21,
+                    two_phase=True,
                 ):
                     if not _repeats_last_point(t_h_curve_points, point[0]):
                         t_h_curve_points.append(point)
@@ -1373,7 +1412,11 @@ class VapourCompressionCycle:
 
             if H[3] < h_sat_vapor and not (H[5] < h_sat_liquid):
                 for point in self._isobar_points(
-                    p_low, max(h_sat_liquid, H[3]), min(h_sat_vapor, H[5]), 21
+                    p_low,
+                    max(h_sat_liquid, H[3]),
+                    min(h_sat_vapor, H[5]),
+                    21,
+                    two_phase=True,
                 ):
                     if not _repeats_last_point(t_h_curve_points, point[0]):
                         t_h_curve_points.append(point)
@@ -1410,6 +1453,23 @@ class VapourCompressionCycle:
     def _require_solution(self) -> None:
         if not self._solved:
             raise RuntimeError("Solve the cycle before accessing results.")
+
+
+@lru_cache(maxsize=4096)
+def _pure_isobar_temperatures(
+    refrigerant: str,
+    P: float,
+    h_start: float,
+    h_end: float,
+    num: int,
+    two_phase: bool,
+) -> tuple[float, ...]:
+    """A named pure fluid's isobar, remembered: a search scores each design at
+    several duties, which share it."""
+    cycle = VapourCompressionCycle()
+    cycle.state = refrigerant
+    cycle._refrigerant = refrigerant
+    return cycle._trace_pure_isobar(P, h_start, h_end, num, two_phase)
 
 
 def _repeats_last_point(points: list, h: float) -> bool:

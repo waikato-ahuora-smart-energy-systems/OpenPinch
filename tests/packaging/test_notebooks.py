@@ -7,7 +7,9 @@ import csv
 import json
 import re
 import tomllib
+import warnings
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import nbformat
 import pytest
@@ -21,6 +23,14 @@ from OpenPinch.resources import (
     notebook_metadata,
     read_sample_case,
     sample_case_metadata,
+)
+from tests.support.notebook_results import (
+    NOTEBOOK_FIGURES,
+    NOTEBOOK_RESULTS,
+    empty_results,
+    is_raw_output,
+    unexplained_warnings,
+    wrong_figures,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,12 +89,46 @@ def _combined_source(notebook: dict) -> str:
     return "\n".join(_code_sources(notebook))
 
 
-def _execute_notebook(name: str, tmp_path: Path) -> None:
+def _markdown_text(notebook: dict) -> str:
+    return "\n".join(
+        "".join(cell.get("source", []))
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "markdown"
+    )
+
+
+class _NotebookRun(NamedTuple):
+    namespace: dict[str, Any]
+    warnings: list[str]
+    shown: list[Any]
+
+
+def _run_cell(source: str, label: str, namespace: dict[str, Any]) -> Any:
+    """Run a cell; return its last expression, which Jupyter would show."""
+    tree = ast.parse(source, filename=label)
+    last = None
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        last = ast.Expression(tree.body.pop().value)
+    exec(compile(tree, label, "exec"), namespace)
+    return None if last is None else eval(compile(last, label, "eval"), namespace)
+
+
+def _execute_notebook(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> _NotebookRun:
     namespace = {"__name__": "__main__"}
+    shown: list[Any] = []
+    messages: list[str] = []
+    monkeypatch.setattr("IPython.display.display", lambda *items: shown.extend(items))
     notebook = _copied_notebook(tmp_path, name)
     for index, source in enumerate(_code_sources(notebook), start=1):
         try:
-            exec(compile(source, f"{name}:cell-{index}", "exec"), namespace)
+            with warnings.catch_warnings(record=True) as raised:
+                warnings.simplefilter("always")
+                shown.append(_run_cell(source, f"{name}:cell-{index}", namespace))
+            messages += [
+                str(item.message) for item in raised if item.category is UserWarning
+            ]
         except Exception as error:
             # Structured solver diagnostics (e.g. HPRTargetingError) explain
             # *why* a cell failed; include them so CI logs are actionable.
@@ -97,6 +141,7 @@ def _execute_notebook(name: str, tmp_path: Path) -> None:
             raise AssertionError(
                 f"{name} failed in code cell {index}{detail}"
             ) from error
+    return _NotebookRun(namespace, messages, shown)
 
 
 def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
@@ -127,11 +172,10 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert "process_maximum_duties" not in source
     assert "maximum_duties=" not in source
     assert "process_evidence.best.fallback_penalty" in source
-    assert "display(process_fallback_penalty)" in source
     assert 'process_evidence.termination.model_dump(mode="json")' in source
     assert 'site_evidence.termination.model_dump(mode="json")' in source
-    assert "display(process_search)" in source
-    assert "display(site_search)" in source
+    assert "display(level_table)" in source
+    assert "display(search_table)" in source
     # The placement result tabulates its own retarget comparison (wave 11).
     assert "def retarget_comparison" not in source
     assert source.count(".retarget_frame()") == 2
@@ -153,8 +197,6 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert "site_case.plot.total_site_profiles(" in source
     assert "display(process_gcc)" in source
     assert "display(site_tsp)" in source
-    assert "display(process_summary)" in source
-    assert "display(site_summary)" in source
     assert "argparse" not in source
     assert "openpinch utility" not in source
     markdown = "\n".join(
@@ -169,7 +211,7 @@ def test_utility_placement_has_one_executable_thermodynamic_notebook() -> None:
     assert "monetary" not in markdown.lower()
 
 
-def test_utility_placement_notebook_uses_a_bounded_demonstration_search() -> None:
+def test_utility_placement_notebook_searches_past_its_starting_levels() -> None:
     notebook = _load_notebook(
         ROOT
         / "OpenPinch"
@@ -189,7 +231,8 @@ def test_utility_placement_notebook_uses_a_bounded_demonstration_search() -> Non
     )
 
     assert search_options["iteration_limit"] <= 30
-    assert search_options["evaluation_limit"] <= 50
+    # At 10 evaluations the site's best levels were the evenly spaced start.
+    assert 200 <= search_options["evaluation_limit"] <= 500
     assert search_options["candidate_limit"] <= 4
     assert search_options["run_count"] <= 2
 
@@ -218,16 +261,15 @@ def test_inverse_heat_recovery_has_complete_selected_period_notebook_example() -
         "thermodynamic_limit_matches_direct",
         "cached_results_before_inverse",
         "ordinary_target_preserved",
-        'recovery_dt_min.model_dump(mode="json")',
-        "display(recovery_dt_min_summary)",
+        "display(recovery_dt_min_table)",
     ):
         assert token in source
     for phrase in (
-        "thermodynamic limit",
-        "requested and achieved recovery",
-        "non-mutating",
-        "greatest feasible",
-        "exchanger EMAT",
+        "threshold problem",
+        "`at_thermodynamic_limit`",
+        "left the solved results alone",
+        "the greatest global `dt_min`",
+        "(its EMAT)",
     ):
         assert phrase in markdown_text
 
@@ -429,7 +471,6 @@ def test_notebook_09_demonstrates_comprehensive_hpr_target_to_map() -> None:
         "screen_heat_pump",
         "assert coolprop_target.hpr_success",
         'simulation_backend="tespy"',
-        "HEOS::R32[0.5]&R125[0.5]",
         "target_simulation_record",
         "hpr_performance_map",
         "load_fractions=[0.50, 0.75, 1.00]",
@@ -479,7 +520,6 @@ def test_notebook_21_targets_carnot_and_simulated_orcs_over_periods() -> None:
     for token in (
         "target.carnot_orc(",
         "target.organic_rankine_cycle(",
-        "maximum_iterations=20",
         "plot.grand_composite_curve_with_orc(",
         "plot.net_load_profiles_with_orc(",
         "target.all_periods.carnot_orc(",
@@ -487,6 +527,8 @@ def test_notebook_21_targets_carnot_and_simulated_orcs_over_periods() -> None:
         "with_periods(",
     ):
         assert token in source, token
+    # The default search takes seconds; a capped one gave 6 % less power.
+    assert "maximum_" not in source
 
 
 def test_notebook_17_designs_from_a_period_and_with_an_overdesign_margin() -> None:
@@ -511,7 +553,7 @@ def test_notebook_17_designs_from_a_period_and_with_an_overdesign_margin() -> No
     assert "PROBLEM_PERIOD_IDS" not in source
 
 
-def test_notebook_08_hpr_calls_are_explicitly_bounded() -> None:
+def test_notebook_08_searches_with_the_default_limits() -> None:
     notebook = _load_notebook(
         ROOT
         / "OpenPinch"
@@ -521,18 +563,17 @@ def test_notebook_08_hpr_calls_are_explicitly_bounded() -> None:
     )
     source = _combined_source(notebook)
 
-    assert source.count("maximum_restarts=1") == 2
-    assert source.count("maximum_iterations=20") == 2
-    assert source.count("maximum_evaluations=50") == 2
-    # The gateway step repeats the heat pump's levels and bounds as models.
+    # A capped search costs 6 % more here and warns; the default takes seconds.
+    assert "maximum_" not in source
+    assert "HprSearchLimits" not in source
+    # The gateway step repeats the heat pump's levels as models.
     assert source.count("condensers=1") == 3
     assert source.count("evaporators=1") == 3
-    assert "HprSearchLimits(restarts=1, iterations=20, evaluations=50)" in source
     assert "assert heat_pump.hpr_success" in source
     assert "assert refrigeration.hpr_success" in source
 
 
-def test_notebook_09_required_coolprop_calls_fail_loudly_and_are_bounded() -> None:
+def test_notebook_09_required_coolprop_calls_fail_loudly() -> None:
     notebook = _load_notebook(
         ROOT / "OpenPinch" / "tutorials" / "notebooks" / "09_vapour_compression.ipynb"
     )
@@ -545,14 +586,18 @@ def test_notebook_09_required_coolprop_calls_fail_loudly_and_are_bounded() -> No
     )
     assert "assert coolprop_target.hpr_success" in source
     assert "assert vc_refrigeration.hpr_success" in source
-    # Each target runs the bounded screening search, typed (wave 11).
-    assert source.count("search=HprSearchLimits.screening()") == 3
+    # The default searches take seconds; a 50 evaluation cap found no TESPy
+    # design at all.
+    assert "HprSearchLimits" not in source
+    # Water runs in both backends; R32/R125 is above its critical point here.
+    assert source.count('refrigerants=["water"]') == 2
+    assert "R32" not in source
     assert source.count("screen_heat_pump(") == 1
     assert "def screen_optional_hpr" not in source
     assert "except Exception" not in source
 
 
-def test_notebook_10_uses_five_isolated_scalar_shared_designs() -> None:
+def test_notebook_10_uses_three_isolated_scalar_shared_designs() -> None:
     notebook = _load_notebook(
         ROOT
         / "OpenPinch"
@@ -563,30 +608,27 @@ def test_notebook_10_uses_five_isolated_scalar_shared_designs() -> None:
     source = _combined_source(notebook)
 
     assert ".target.all_periods." not in source
-    assert source.count("HPR_MULTIPERIOD_OPTIMIZATION_ENABLED") >= 1
-    # Refrigeration screens run on the sub-ambient dairy case.
-    assert source.count("= new_shared_problem()") == 4
-    assert source.count("= new_refrigeration_problem()") == 2
+    assert source.count('"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True') == 1
+    # The size search takes most of a shared target's time, so the tutorial
+    # leaves it out and says so.
+    assert source.count('"HPR_SIZE_SEARCH_EVALUATIONS": 0') == 1
+    assert source.count("= new_shared_problem()") == 2
+    assert source.count("= new_refrigeration_problem()") == 1
     assert '"dairy_chilling_multiperiod.json"' in source
-    assert source.count('period_id="base"') == 6
-    # The Carnot refrigeration screen runs through the gateway, its limits
-    # as one HprSearchLimits.
-    assert source.count("maximum_restarts=1") == 5
-    assert source.count("maximum_iterations=20") == 4
-    assert source.count("maximum_evaluations=50") == 4
-    assert (
-        source.count("HprSearchLimits(restarts=1, iterations=20, evaluations=50)") == 1
-    )
+    assert source.count('period_id="base"') == 3
+    # Every search keeps its default limits: capped ones cost up to 5 % more.
+    assert "maximum_" not in source
+    assert "HprSearchLimits" not in source
     assert source.count(".target.carnot_heat_pump(") == 1
+    # The Carnot refrigeration screen runs through the gateway.
     assert source.count(".target.heat_pump_and_refrigeration(") == 1
-    assert source.count(".target.vapour_compression_heat_pump(") == 2
-    assert source.count(".target.vapour_compression_refrigeration(") == 1
+    # A simulated refrigerator takes half the lane's time: notebook 09 has it.
+    assert ".target.vapour_compression_refrigeration(" not in source
     assert source.count(".target.mvr_heat_pump(") == 1
+    assert "mvr_stages=2" in source
     assert 'EXPECTED_PERIODS = {"turndown", "base", "peak"}' in source
     assert "assert set(details.period_ids) == EXPECTED_PERIODS" in source
-    assert "hpr_failure_summary(error)" in source
-    assert "except HPRTargetingError as error" in source
-    assert "except Exception" not in source
+    assert "except" not in source
 
 
 def test_notebook_16_follows_the_live_network_record() -> None:
@@ -595,7 +637,8 @@ def test_notebook_16_follows_the_live_network_record() -> None:
     )
     source = _combined_source(notebook)
 
-    assert "record = HeatExchangerNetworkRecord()" in source
+    assert "record = problem.design.network_record()" in source
+    assert "OpenPinch.analysis" not in source
     assert "record=record" in source
     assert "record.changed_since(seen)" in source
     assert "assert deeper.result.ranked_networks == record.outcomes()" in source
@@ -639,7 +682,7 @@ def test_notebook_22_designs_sites_and_retrofits_networks() -> None:
         assert moved not in sixteen, moved
 
 
-def test_notebook_11_required_mvr_paths_are_explicit_and_bounded() -> None:
+def test_notebook_11_required_mvr_paths_are_explicit() -> None:
     notebook = _load_notebook(
         ROOT
         / "OpenPinch"
@@ -649,11 +692,10 @@ def test_notebook_11_required_mvr_paths_are_explicit_and_bounded() -> None:
     )
     source = _combined_source(notebook)
 
-    assert "mvr_stages=1" in source
+    assert "mvr_stages=2" in source
     assert "mvr_fluids" not in source
-    assert "maximum_restarts=1" in source
-    assert "maximum_iterations=3" in source
-    assert "maximum_evaluations=50" in source
+    # The default searches take seconds each on one period.
+    assert "maximum_" not in source
     assert "try:" not in source
     assert "except HPRTargetingError" not in source
     assert "assert cascade.hpr_success" in source
@@ -761,6 +803,25 @@ def test_every_notebook_has_one_execution_profile_with_ci_marks() -> None:
     )
 
 
+def test_every_notebook_declares_the_results_it_must_produce() -> None:
+    assert sorted(NOTEBOOK_RESULTS) == EXPECTED_NOTEBOOKS
+    assert all(NOTEBOOK_RESULTS.values())
+
+
+def test_every_notebook_quotes_a_figure_from_its_own_run() -> None:
+    assert sorted(NOTEBOOK_FIGURES) == EXPECTED_NOTEBOOKS
+    assert all(NOTEBOOK_FIGURES.values())
+
+
+@pytest.mark.parametrize("name", EXPECTED_NOTEBOOKS)
+def test_every_notebook_promises_an_outcome_of_its_own(name: str) -> None:
+    text = _markdown_text(
+        _load_notebook(ROOT / "OpenPinch" / "tutorials" / "notebooks" / name)
+    )
+
+    assert "through the public" not in text
+
+
 @pytest.mark.parametrize(("name", "profile"), _notebook_execution_params())
 def test_notebook_executes(
     name: str, profile: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -772,7 +833,13 @@ def test_notebook_executes(
         monkeypatch.setattr(PinchWorkspace, "show_dashboard", lambda *_a, **_k: None)
 
     monkeypatch.chdir(tmp_path)
-    _execute_notebook(name, tmp_path)
+    run = _execute_notebook(name, tmp_path, monkeypatch)
+    text = _markdown_text(_copied_notebook(tmp_path, name))
+
+    assert empty_results(name, run.namespace) == []
+    assert unexplained_warnings(name, run.warnings) == []
+    assert [type(item).__name__ for item in run.shown if is_raw_output(item)] == []
+    assert wrong_figures(NOTEBOOK_FIGURES[name], text, run.namespace) == []
 
 
 def test_packaged_resource_metadata_and_friendly_errors() -> None:

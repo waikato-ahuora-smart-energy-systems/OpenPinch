@@ -55,9 +55,13 @@ def test_crf_zero_years_raises():
 
 
 def test_crf_negative_interest():
-    """Negative interest should compute (though rarely used)."""
+    """Negative interest should compute (though rarely used). Review G-CI-5:
+    only the type was checked; the value is i(1+i)^n / ((1+i)^n - 1), below
+    1/n when money loses value."""
     result = compute_capital_recovery_factor(-0.01, 10)
-    assert isinstance(result, float)
+    growth = 0.99**10
+    assert result == pytest.approx(-0.01 * growth / (growth - 1.0), rel=1e-12)
+    assert result < 1.0 / 10
 
 
 def test_compute_capital_cost_matches_formula():

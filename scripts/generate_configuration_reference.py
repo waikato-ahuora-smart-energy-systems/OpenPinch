@@ -46,9 +46,11 @@ def _limits(field) -> str:
         return ""
     if high is None:
         return f"{'>' if field.numeric_min_exclusive else '>='} {low:g}"
+    below = "< " if field.numeric_max_exclusive else ""
     if low is None:
-        return f"<= {high:g}"
-    return f"{'> ' if field.numeric_min_exclusive else ''}{low:g} to {high:g}"
+        return f"{below or '<= '}{high:g}"
+    above = "> " if field.numeric_min_exclusive else ""
+    return f"{above}{low:g} to {below}{high:g}"
 
 
 def render_reference() -> str:

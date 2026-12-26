@@ -36,11 +36,16 @@ CI and release
 Developer tooling
 - `update_toolchain.py` (`update_toolchain.py`): runs `uv python install`, `uv python pin`,
   `uv lock --upgrade` and `uv sync` for the version in `.python-version`.
+- `save_notebook_results.py` (`save_notebook_results.py`): `run_notebook`, `notebook_page`; runs
+  packaged notebooks (all, or the names given), holds each to what `tests/support/notebook_results.py`
+  declares, and writes its outputs to `docs/_data/notebook-results/`. `docs/conf.py` puts them into the
+  notebook's page. Run it for a notebook whose code changed: `tests/packaging/test_notebook_pages.py`
+  fails until then.
 - `format_repo.py` (`format_repo.py`): runs `uv run --group dev ruff format .`.
 - `select_tests.py` (`select_tests.py`): `build_map`, `select_tests`, `changed_files`, `find_test_importers`,
   `Selection`.
   `build --output <map.json> [--coverage-file .coverage]` turns a unit run with
-  `--cov-context=test` into a JSON map from each `OpenPinch/` source file to the test files that
+  `--cov-context=test` (under `COVERAGE_CORE=ctrace`, which `ci.yml` sets) into a JSON map from each `OpenPinch/` source file to the test files that
   ran it; `select --map <map.json> [--base origin/develop]` prints the test files a branch's
   changes can affect, one per line, or `tests` for the whole suite. Used by the unit lane of
   `ci.yml`: main-bound runs build the map and publish it as the `test-map` artifact, and pull
@@ -55,6 +60,9 @@ Generators
   `docs/_data/tutorial-coverage.csv` by introspecting the public accessors and notebook metadata (`render_manifest`),
   and `docs/_data/tutorial-option-coverage.csv` from `KEY_OPTIONS` (`render_option_manifest`): each key option of a
   mapped operation with the source text that shows it and the notebook that demonstrates it, or "not yet demonstrated".
+  Also `docs/_data/configuration-option-coverage.csv` (`render_configuration_manifest`): every configuration option with
+  the first notebook or guide that names it. `option_coverage` raises for an option that is neither shown nor in
+  `REFERENCE_ONLY_OPTIONS`, and for a listed option that is shown or no longer exists.
 - `generate_hpr_performance_map_contract.py` (`generate_hpr_performance_map_contract.py`):
   `render_contract_resources`, `check_contract_resources`, `write_contract_resources`
   (`--check` or `--write`); owns `OpenPinch/contracts/resources/hpr_performance_map`.
@@ -73,7 +81,7 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   benchmark writing incremental JSON. `--hens-case` takes an OpenHENS fixture, a packaged sample
   case (for example `pulp_mill.json`, the large manual case) or a path; `--baseline-json`
   compares acceptance metrics with an earlier run's JSON.
-- `benchmark_hpr_search.py` (`benchmark_hpr_search.py`): `run_case`, `summarise`, `CASES`; runs the default Carnot (or, with `--cycle vapour_compression`, vapour compression) heat pump or refrigeration target on seven sample cases and duties under `HPR_SEARCH_SEED` 0 to `--seeds`-1 (default 8), at `--restarts` (default the search's own), with `--options` (JSON) added to every run, on `--workers` processes, writes one JSON line per run to `--out` and prints each case's worst gap to the best objective seen (in this run and any `--reference` files, matched by case, duty, cycle and options, so a run with other `--options` is never compared with one without; records without a cycle are Carnot, records without options have none) and its mean time. Non-gating; it takes minutes.
+- `benchmark_hpr_search.py` (`benchmark_hpr_search.py`): `run_case`, `summarise`, `CASES`; runs the default Carnot (or, with `--cycle vapour_compression`, vapour compression) heat pump or refrigeration target on seven sample cases and duties under `HPR_SEARCH_SEED` 0 to `--seeds`-1 (default 8), at `--restarts` (default the search's own; a vapour compression target has neither and runs once, `seeds`, `search_settings`), with `--options` (JSON) added to every run, on `--workers` processes, writes one JSON line per run to `--out` and prints each case's worst gap to the best objective seen (in this run and any `--reference` files, matched by case, duty, cycle and options, so a run with other `--options` is never compared with one without; records without a cycle are Carnot, records without options have none) and its mean time. Non-gating; it takes minutes.
 - `benchmark_nine_stream.py` (`benchmark_nine_stream.py`): `compare_to_expected`; the live-solver
   nine-stream OpenHENS run with eight workers, checked against the expected values. Can take
   hours, no CI use.
@@ -87,8 +95,11 @@ OpenHENS migration and benchmarks (manual, not run in CI)
 - `select_tests.py` selects test files, never single tests. A changed test file also selects the
   test files that import from it, transitively, since the map sees only package code; mapped
   test files the branch deleted are dropped [select_tests.py:select_tests, find_test_importers].
-  It always adds the test files the map never saw (they run no package code: READMEs, architecture and packaging checks), and selects
-  the whole suite when a change cannot be traced: `pyproject.toml`, `uv.lock`, `.python-version`,
+  It always adds the test files the map never saw (they run no package code). A change outside
+  `OpenPinch/` and `tests/` (docs, scripts, examples, workflows) or to a package `README.md` also
+  adds every file under `tests/packaging/` and `tests/architecture/`, and a changed Python file
+  there adds the test files whose text names its module. It selects
+  the whole suite when a change cannot be traced: `pyproject.toml`, `uv.lock`, `.python-version`, `pytest.ini`,
   any file under `tests/` other than a `test_*.py`, package data under `OpenPinch/`, or a source
   file missing from the map (new, renamed, or only run at import)
   [select_tests.py:select_tests, _untraceable]. A stale map can miss a test; the full suite stays the
@@ -153,6 +164,6 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   `tests/application/test_analysis_contracts.py`, `tests/contracts/test_hpr_performance_map.py`,
   `tests/analysis/heat_exchanger_networks/test_benchmark_performance.py` and
   `tests/analysis/heat_exchanger_networks/test_heat_exchanger_network_array_adapter.py`).
-- `generate_tutorial_coverage.py`: `tests/packaging/test_tutorial_coverage.py` compares `render_manifest` and `render_option_manifest` with the committed CSVs, and checks that a demonstrated option's source text is in its notebook's code cells.
+- `generate_tutorial_coverage.py`: `tests/packaging/test_tutorial_coverage.py` compares `render_manifest`, `render_option_manifest` and `render_configuration_manifest` with the committed CSVs, and checks that a demonstrated option's source text is in its notebook's code cells.
 - `format_repo.py` and `update_toolchain.py` have no direct test of their own beyond
   `tests/packaging/test_packaging_metadata.py` for the latter.

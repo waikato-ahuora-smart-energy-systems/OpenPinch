@@ -41,9 +41,11 @@ defaults:
 
 jobs:
   lint:
-    # Lint, the docs build and the dependency audit share one job: each takes
-    # under a minute, and as their own jobs each was billed a whole one. The
-    # docs build and the audit run even after a lint failure, so each reports.
+    # Lint, the docs lane and the dependency audit share one job: lint and the
+    # audit take under a minute, and as their own jobs each was billed a whole
+    # one. The docs lane (the Sphinx build and every guide's code blocks, on
+    # the runner's cores) takes a few minutes. The docs lane and the audit run
+    # even after a lint failure, so each reports.
     name: Lint, docs and audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -69,9 +71,9 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tgz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
-      - name: Docs build
+      - name: Docs build and guide code blocks
         if: ${{ !cancelled() }}
-        run: uv run --no-sync pytest --hypothesis-seed="$HYPOTHESIS_SEED" -m docs --durations=5
+        run: uv run --no-sync pytest --hypothesis-seed="$HYPOTHESIS_SEED" -m docs -n auto --durations=5
       # Informational: a newly published advisory must not block unrelated
       # merges. A failed step failed the job, and release.yml calls this
       # workflow, so a failed audit blocked the release (review finding 70):
@@ -108,7 +110,9 @@ jobs:
         include:
           - lane: unit
             runner: ubuntu-latest
-            timeout: 30
+            # The full run on the way to main records coverage per test: it
+            # takes 25 minutes, and 30 ran out on a slower runner (0.13.0).
+            timeout: 45
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs
             coverage: true
@@ -121,7 +125,7 @@ jobs:
           # notebook shows as its own lane's failure, not the tespy lane's.
           - lane: notebooks-hpr
             runner: ubuntu-latest
-            timeout: 10
+            timeout: 20
             sync: --group dev --extra tespy
             markers: tespy and tutorial_profile
     steps:
@@ -170,6 +174,8 @@ jobs:
           FULL: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
         run: |
           args=(--hypothesis-seed="$HYPOTHESIS_SEED" -m "$MARKERS" --junitxml="reports/$LANE.xml" --durations=20)
+          # Each notebook's search runs on one core: run them side by side.
+          [ "$LANE" = notebooks-hpr ] && args+=(-n auto)
           selected=()
           if [ -s "$RUNNER_TEMP/selected-tests.txt" ]; then
             while IFS= read -r path; do selected+=("$path"); done < "$RUNNER_TEMP/selected-tests.txt"
@@ -179,9 +185,11 @@ jobs:
             uv run --no-sync pytest -n auto "${args[@]}" "${selected[@]}"
           elif [ "$COVERAGE" = true ]; then
             # On the way to main, record which tests ran which source file:
-            # scripts/select_tests.py builds the test map from it.
+            # scripts/select_tests.py builds the test map from it. Per-test
+            # contexts need the C tracer: the sys.monitoring core, the default
+            # on this Python, records a line under the first test only.
             contexts=()
-            [ "$FULL" = true ] && contexts=(--cov-context=test)
+            [ "$FULL" = true ] && contexts=(--cov-context=test) && export COVERAGE_CORE=ctrace
             uv run --no-sync pytest -n auto --cov=OpenPinch --cov-branch "${contexts[@]}" --cov-report= "${args[@]}"
             uv run --no-sync coverage report --fail-under=95
             if [ "$FULL" = true ]; then

@@ -12,7 +12,7 @@ Private modules of `FixedStructureModel` (`../fixed_structure.py`), the duty NLP
 - `_interior_approaches`, `_slice_area`, `_design_slice_area`, `_linear_utility_interior` and the slice geometry (`slices.py`): the approach at segment boundaries inside a match and the duty-aligned slice areas on segmented streams.
 - `cube_root_lmtd`, `_common_areas`, `_installed_areas`, `_retrofit_areas`, `_cap_installed` (`areas.py`): common areas over the periods, installed-area caps for rating and retrofit, and the means that size them.
 - `set_fixed_structure_objective`, `operating_cost_expression`, `capital_cost_expression`, `retrofit_capital_expression`, `fixed_unit_cost` (`objective.py`): the objective of each goal.
-- `post_process_fixed_structure` (`postprocess.py`): solved duties, temperatures, areas and costs per exchanger and period, with `_area_values` and `_rating_allowances` for the rating and retrofit goals.
+- `post_process_fixed_structure` (`postprocess.py`): solved duties, temperatures, areas and costs per exchanger and period, with `_area_values` and `_rating_allowances` for the rating and retrofit goals, and `_enhanced_allowances` (each enhanced unit's factor) for the others.
 - Subdirectories: none.
 
 ## Invariants

@@ -65,20 +65,22 @@ def _shared_carnot(evaluations: int):
 
 def test_a_resized_carnot_machine_is_never_dearer_than_the_peak_one(monkeypatch):
     # The periods alone are searched alike in both calls, so both start from
-    # the same peak machine; the size search only keeps a cheaper year.
+    # the same peak machine; a descent only keeps a cheaper year.
     from OpenPinch.analysis.heat_pumps._multiperiod import carnot
+    from OpenPinch.analysis.heat_pumps._multiperiod.size_search import descend_periods
 
     budgets = []
 
-    def spy(year, count, *, start_cost, budget):
+    def spy(operations, year, options, *, budget):
         budgets.append(budget)
-        return search_sizes(year, count, start_cost=start_cost, budget=budget)
+        return descend_periods(operations, year, options, budget=budget)
 
-    monkeypatch.setattr(carnot, "search_sizes", spy)
+    monkeypatch.setattr(carnot, "descend_periods", spy)
     peak = _shared_carnot(0)
     resized = _shared_carnot(6)
 
-    assert budgets == [6]
+    # From the peak machine, and from the medoid period's.
+    assert budgets == [6, 6]
     assert float(resized.obj) <= float(peak.obj) + 1e-12
 
 
@@ -95,8 +97,6 @@ def _shared_vapour_compression(evaluations: int):
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=1,
-        maximum_iterations=20,
         maximum_evaluations=50,
         options={
             "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
@@ -121,7 +121,9 @@ def test_a_resized_vapour_compression_machine_is_never_dearer_than_the_peak_one(
     peak = _shared_vapour_compression(0)
     resized = _shared_vapour_compression(4)
 
-    assert budgets == [4]
+    # The peak machine and the periods' own machines are each searched from.
+    assert len(budgets) > 1
+    assert set(budgets) == {4}
     assert float(resized.obj) <= float(peak.obj) + 1e-9 * abs(float(peak.obj))
 
 

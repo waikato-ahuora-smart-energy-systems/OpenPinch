@@ -5,6 +5,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from OpenPinch import PinchProblem
+from tests.application.test_hpr_period_batch_boundaries import _two_period_payload
 from tests.application.test_hpr_residual_workflow import solved_hpr as _solved_hpr
 
 # Heat pump mechanics with a small search: heat at the electricity price,
@@ -256,8 +257,9 @@ def test_exergy_enriches_a_solved_heat_pump_target():
     commands=st.lists(st.sampled_from(["copy", "roundtrip", "allocate"]), max_size=4),
 )
 def test_transfer_state_model(order, duties, active, unit, commands):
-    from tests.application.test_hpr_period_batch_boundaries import _two_period_payload
-
+    # _two_period_payload is imported at the top: its module imports test
+    # modules that define @given tests, which Hypothesis refuses as nested
+    # @given when first imported inside this one (CI on #819).
     receiver = PinchProblem(_two_period_payload())
     payload = _two_period_payload()
     payload["options"]["PROBLEM_PERIOD_IDS"] = list(order)

@@ -118,7 +118,10 @@ def checked_given_network(
     the reference's stream data, so verification checks it against this
     problem whatever it was read from, and the failures (review of #695).
     """
-    reference = utility_only_network(problem)
+    reference = utility_only_network(
+        problem,
+        held=bool((network.source_metadata or {}).get("utility_level_targets")),
+    )
 
     def pair(exchanger) -> tuple:
         return (exchanger.kind, exchanger.source_stream, exchanger.sink_stream)
@@ -239,7 +242,13 @@ def checked_given_network(
             "objective_value": utility + capital,
             # The period-weighted loads the problem gives.
             "summary_metrics": {
-                **(network.summary_metrics or {}),
+                # A given minimum replaces the recorded one and any mark that
+                # it was only a hand-written network's guard.
+                **{
+                    key: value
+                    for key, value in (network.summary_metrics or {}).items()
+                    if min_approach_temperature is None or key != "approach_is_guard"
+                },
                 **{key: reference.summary_metrics[key] for key in loads},
                 # A given minimum is recorded, as a solved network records
                 # it, for later ratings to hold.
@@ -350,8 +359,20 @@ def _refuse_forbidden_pairs(
         )
 
 
-def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
-    """Heaters or coolers serving every stream at the targeted utility levels."""
+def utility_only_network(
+    problem: PreparedProblem, *, held: bool | None = None
+) -> HeatExchangerNetwork:
+    """Heaters or coolers serving every stream at the targeted utility levels.
+
+    The levels go in the case's own order, as its targets (Codex review of
+    #818). ``held`` takes the least valuable level first whatever the prices
+    (``None``: when ``HENS_UTILITY_PLACEMENT`` is "temperature"). The network
+    then records the levels it uses (``utility_level_targets``), as a pinch
+    design records those it holds, so a site design takes it for its
+    process's level-held one.
+    """
+    from .site.seeds import process_level_duties
+
     zone = problem.master_zone
     side = _Side(heating=bool(len(zone.cold_streams)))
     streams = _ordered_stream_items(
@@ -369,6 +390,9 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
     period_ids, weights = _period_ids_and_weights(zone)
     costing = zone.config.costing
     price_scale, capital_scale = annual_cost_scales(costing)
+    if held is None:
+        held = zone.config.hens.utility_placement == "temperature"
+    by_price = zone.config.direct.utility_order == "price" and not held
 
     # states[(utility, stream)][n]: the exchanger's duty, slices and temperatures.
     states: dict[tuple[int, int], dict[int, tuple]] = {}
@@ -376,7 +400,14 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
     load_by_period = []
     for n in range(len(period_ids)):
         pieces = [_pieces(key, stream, n) for key, stream, _ in streams]
-        levels = _level_duties(side, pieces, utilities, n)
+        levels = _level_duties(
+            side,
+            pieces,
+            utilities,
+            n,
+            by_price=by_price,
+            carbon_price=costing.carbon_price,
+        )
         bands = _bands(side, pieces, utilities, levels, n)
         load_by_period.append(sum(levels))
         utility_cost_by_period.append(
@@ -411,7 +442,7 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
     )
     load = sum(w * q for w, q in zip(weights, load_by_period)) / weight_sum
     kind = "hot" if side.heating else "cold"
-    return HeatExchangerNetwork(
+    network = HeatExchangerNetwork(
         exchangers=tuple(exchangers),
         objective_value=annual_utility_cost + capital_cost,
         total_annual_cost=annual_utility_cost + capital_cost,
@@ -453,6 +484,12 @@ def utility_only_network(problem: PreparedProblem) -> HeatExchangerNetwork:
                 for n in range(len(period_ids))
             ],
         },
+    )
+    if not held:
+        return network
+    levels = {"utility_level_targets": process_level_duties(network)}
+    return network.model_copy(
+        update={"source_metadata": network.source_metadata | levels}
     )
 
 
@@ -529,8 +566,18 @@ def _composite(
     return temperatures, heat
 
 
-def _level_duties(side: _Side, pieces, utilities, n: int) -> list[float]:
-    """Each utility's duty in period ``n``, as targeting assigns it."""
+def _level_duties(
+    side: _Side,
+    pieces,
+    utilities,
+    n: int,
+    *,
+    by_price: bool = True,
+    carbon_price: float = 0.0,
+) -> list[float]:
+    """Each utility's duty in period ``n``, as targeting assigns it, in the
+    case's order (``by_price``, carbon at ``carbon_price`` in $/t priced in,
+    else by temperature)."""
     levels = [
         _value(getattr(utility, name), "K", period_idx=n)
         for _, utility, _ in utilities
@@ -549,6 +596,8 @@ def _level_duties(side: _Side, pieces, utilities, n: int) -> list[float]:
             is_hot_ut=side.heating,
             is_real_temperatures=False,
             idx=n,
+            by_price=by_price,
+            carbon_price=carbon_price,
         )
     )
 

@@ -156,6 +156,74 @@ def test_corner_revivals_of_a_long_profile_are_thinned_to_a_bounded_count():
     assert 0 < len(starts) <= 2_000
 
 
+def test_a_design_with_no_duty_is_revived_at_the_corners_of_its_profiles():
+    # A one-run search on basic_pinch fell from its warm start onto the
+    # machine off, where no level carries duty, and stopped there: each
+    # level carried no less than 1 % of nothing, so none was idle and no
+    # revival restarted it (review finding 1). With no duty every level is
+    # idle.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        _carnot_layout,
+        revive_at_profile_corners,
+    )
+
+    args = _base_args(n_cond=1, n_evap=1)
+    off = SimpleNamespace(
+        success=True,
+        T_cond=[120.0],
+        Q_cond=[0.0],
+        Q_cond_he=None,
+        T_evap=[80.0],
+        Q_evap=[0.0],
+        Q_evap_he=None,
+    )
+
+    starts = revive_at_profile_corners(
+        np.zeros(_carnot_layout(args).size), args, lambda *_a, **_k: off
+    )
+
+    assert len(starts) > 0
+
+
+def test_a_carnot_heat_pump_also_starts_where_its_source_holds_its_duty():
+    # The warm start puts the condensers at their most duty and the
+    # evaporators at the bottom of the source: the largest lift. From there
+    # a one-run search on basic_pinch fell onto the machine off. A second
+    # start keeps the condensers and lifts the evaporators to where the
+    # source above them holds the condensers' duty: here 80 kW, which the
+    # source holds above 90 C (review finding 1).
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        carnot_opt_setup,
+        parse_carnot_state_variables,
+    )
+
+    # A one-run search: a search of several runs keeps its one start (below).
+    args = _base_args(n_cond=1, n_evap=1, Q_heat_max=80.0, max_multi_start=1)
+
+    starts, _bounds = carnot_opt_setup(args)
+
+    states = [parse_carnot_state_variables(x, args) for x in np.atleast_2d(starts)]
+    T_evap = [float(T) for state in states for T in state.T_evap]
+    assert T_evap == pytest.approx([40.0, 90.0])
+
+
+def test_a_carnot_heat_pump_search_of_several_runs_keeps_its_one_warm_start():
+    # The second start is for a one-run search, which runs from one start
+    # only. With several runs the restarts explore anyway, and the extra
+    # start moved a budget-limited search: a two-period retrofit's Carnot
+    # design went from 0.383 to 0.631 and its net benefit from 31,176 to
+    # 23,956 $/y.
+    from OpenPinch.analysis.heat_pumps.targeting._carnot_common import (
+        carnot_opt_setup,
+    )
+
+    starts, _bounds = carnot_opt_setup(
+        _base_args(n_cond=1, n_evap=1, Q_heat_max=80.0, max_multi_start=5)
+    )
+
+    assert np.atleast_2d(starts).shape[0] == 1
+
+
 def test_the_cascade_carnot_search_revives_its_idle_levels(monkeypatch):
     # With seed 1 the default search on Four-stream-Yee-and-Grossmann-1990-1
     # stopped on one condenser of three and missed the best design by 13 %.

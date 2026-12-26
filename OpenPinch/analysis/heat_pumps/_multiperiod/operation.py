@@ -143,6 +143,10 @@ def operate_within(
         initial_points=initial_points,
         bounds=bounds,
         args=args,
+        # The starts are in order (the period's own design first): from the
+        # cheapest, a low-duty start, a small search fell to the machine off
+        # and missed the operation that fits.
+        keep_start_order=True,
     )
     # The penalty guides the search; the operation is the best candidate that
     # fits the machine's sizes and turndown, or none.

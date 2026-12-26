@@ -1004,6 +1004,107 @@ def test_hpr_residual_utility_summary_retargets_direct_utilities():
     )
 
 
+def test_hpr_residual_utility_summary_targets_in_the_cases_order():
+    # Codex review of #818: the live heat pump residual retargeted by price
+    # whatever DIRECT_UTILITY_ORDER said, so a residual case built from it
+    # (in the case's order) could split its utilities differently.
+    hot_utilities = StreamCollection()
+    for name, supply, price in (("Cheap", 120.0, 10.0), ("Dear", 100.0, 50.0)):
+        hot_utilities.add(
+            Stream(
+                name=name,
+                supply_temperature=supply,
+                target_temperature=supply - 0.1,
+                heat_flow=0.0,
+                price=price,
+                delta_t_contribution=0.0,
+            )
+        )
+    _hot, cold_utilities = _make_base_utility_collections()
+    base_target = SimpleNamespace(
+        hot_utilities=hot_utilities,
+        cold_utilities=cold_utilities,
+        hot_utility_target=40.0,
+        cold_utility_target=30.0,
+        heat_recovery_target=10.0,
+        heat_recovery_limit=50.0,
+        config=SimpleNamespace(direct=SimpleNamespace(utility_order="temperature")),
+    )
+    pt = ProblemTable(
+        {
+            ProblemTableLabel.T: [120.0, 100.0, 80.0, 60.0, 20.0],
+            ProblemTableLabel.H_NET_W_AIR: [40.0, 20.0, 0.0, 0.0, 30.0],
+            ProblemTableLabel.H_NET_HP: [15.0, 7.5, 0.0, 0.0, 10.0],
+        }
+    )
+
+    summary = hp._get_hpr_residual_utility_summary(
+        pt=pt,
+        base_target=base_target,
+        period_idx=0,
+        is_direct=True,
+        is_heat_pumping=True,
+    )
+
+    duties = {u.name: float(u.heat_flow[0]) for u in summary["hot_utilities"]}
+    # By temperature the colder level serves all below 100 degC: 12.5 kW.
+    assert duties["Dear"] == pytest.approx(12.5)
+
+
+def test_hpr_residual_utility_summary_ranks_utilities_with_their_carbon():
+    # Package review of 0.13.0 (V-09): what a heat pump leaves was assigned
+    # to utilities ranked on their price alone, though they are charged with
+    # their carbon. The hotter steam costs 40 $/MWh (10, and 0.3 kg/kWh at
+    # 100 $/t), the colder one 20.
+    hot_utilities = StreamCollection()
+    for name, supply, price, factor in (
+        ("Hotter", 120.0, 10.0, 0.3),
+        ("Colder", 100.0, 20.0, 0.0),
+    ):
+        hot_utilities.add(
+            Stream(
+                name=name,
+                supply_temperature=supply,
+                target_temperature=supply - 0.1,
+                heat_flow=0.0,
+                price=price,
+                emission_factor=factor,
+                delta_t_contribution=0.0,
+            )
+        )
+    _hot, cold_utilities = _make_base_utility_collections()
+    base_target = SimpleNamespace(
+        hot_utilities=hot_utilities,
+        cold_utilities=cold_utilities,
+        hot_utility_target=40.0,
+        cold_utility_target=30.0,
+        heat_recovery_target=10.0,
+        heat_recovery_limit=50.0,
+        config=SimpleNamespace(
+            direct=SimpleNamespace(utility_order="price"),
+            costing=SimpleNamespace(carbon_price=100.0, annual_op_time=8000.0),
+        ),
+    )
+    pt = ProblemTable(
+        {
+            ProblemTableLabel.T: [120.0, 100.0, 80.0, 60.0, 20.0],
+            ProblemTableLabel.H_NET_W_AIR: [40.0, 20.0, 0.0, 0.0, 30.0],
+            ProblemTableLabel.H_NET_HP: [15.0, 7.5, 0.0, 0.0, 10.0],
+        }
+    )
+
+    summary = hp._get_hpr_residual_utility_summary(
+        pt=pt,
+        base_target=base_target,
+        period_idx=0,
+        is_direct=True,
+        is_heat_pumping=True,
+    )
+
+    duties = {u.name: float(u.heat_flow[0]) for u in summary["hot_utilities"]}
+    assert duties["Colder"] == pytest.approx(12.5)
+
+
 def test_hpr_residual_utility_summary_removes_direct_hpr_pockets():
     hot_utilities, cold_utilities = _make_base_utility_collections()
     base_target = SimpleNamespace(

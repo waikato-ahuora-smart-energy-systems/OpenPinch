@@ -8,6 +8,12 @@ from typing import Tuple
 import numpy as np
 
 from ...domain.configuration import tol
+
+# Kept here too: the input preparation and the heat pump prices read it.
+from ...domain.emission_accounting import (
+    ACCOUNTED_EMISSION_FACTOR as ACCOUNTED_EMISSION_FACTOR,
+)
+from ...domain.emission_accounting import accounted_emission_factor
 from ...domain.enums import ProblemTableLabel
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_collection import StreamCollection
@@ -29,6 +35,9 @@ def get_utility_targets(
     cold_utilities: StreamCollection = None,
     is_direct_integration: bool = True,
     idx: int | None = None,
+    by_price: bool = True,
+    carbon_price: float = 0.0,
+    net_profile: np.ndarray | None = None,
 ) -> Tuple[ProblemTable, ProblemTable, StreamCollection, StreamCollection]:
     """Target utility usage and compute GCC variants for a zone.
 
@@ -43,6 +52,9 @@ def get_utility_targets(
         When ``True`` (default) the function assumes the zone represents a
         process area and applies additional targeting logic appropriate for that
         context.
+    by_price, carbon_price:
+        Take the cheapest utility first, its carbon priced in at
+        ``carbon_price`` ($/t), or go by temperature alone.
 
     Returns
     -------
@@ -62,10 +74,25 @@ def get_utility_targets(
             pinch_idx=pt.pinch_idx(ProblemTableLabel.H_NET_A),
             is_real_temperatures=False,
             idx=idx,
+            by_price=by_price,
+            carbon_price=carbon_price,
         )
+        hot_required = abs(float(pt[ProblemTableLabel.H_NET_COLD][0]))
+        cold_required = abs(float(pt[ProblemTableLabel.H_NET_HOT][-1]))
+        if net_profile is not None:
+            # Takes the pocket loop's heat off the levels (R4.7).
+            hot_required, cold_required = _net_assisted_utilities(
+                pt[ProblemTableLabel.T],
+                np.asarray(net_profile, dtype=float),
+                hot_utilities,
+                cold_utilities,
+                idx=idx,
+                by_price=by_price,
+                carbon_price=carbon_price,
+            )
         _warn_on_unmet_utility_demand(
-            hot_required=abs(float(pt[ProblemTableLabel.H_NET_COLD][0])),
-            cold_required=abs(float(pt[ProblemTableLabel.H_NET_HOT][-1])),
+            hot_required=hot_required,
+            cold_required=cold_required,
             hot_utilities=hot_utilities,
             cold_utilities=cold_utilities,
             idx=idx,
@@ -125,8 +152,13 @@ def target_utilities_for_load_profiles(
     pinch_idx: Tuple[int, int],
     is_real_temperatures: bool = False,
     idx: int | None = None,
+    by_price: bool = True,
+    carbon_price: float = 0.0,
 ) -> Tuple[StreamCollection, StreamCollection]:
-    """Targets multiple utilities for precomputed hot- and cold-side load profiles."""
+    """Targets multiple utilities for precomputed hot- and cold-side load
+    profiles, the cheapest first (``by_price``, its carbon at
+    ``carbon_price`` in $/t priced in, then by temperature), or by
+    temperature alone."""
     hot_duties, cold_duties = _calculate_utility_duties_for_load_profiles(
         hot_utilities=hot_utilities,
         cold_utilities=cold_utilities,
@@ -136,6 +168,8 @@ def target_utilities_for_load_profiles(
         pinch_idx=pinch_idx,
         is_real_temperatures=is_real_temperatures,
         idx=idx,
+        by_price=by_price,
+        carbon_price=carbon_price,
     )
     hot_utilities = _apply_utility_duties(hot_utilities, hot_duties, idx=idx)
     cold_utilities = _apply_utility_duties(cold_utilities, cold_duties, idx=idx)
@@ -219,6 +253,8 @@ def _calculate_utility_duties_for_load_profiles(
     pinch_idx: Tuple[int, int],
     is_real_temperatures: bool = False,
     idx: int | None = None,
+    by_price: bool = True,
+    carbon_price: float = 0.0,
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Calculate duties without mutating reusable candidate utility streams."""
     hot_duties = (0.0,) * len(hot_utilities)
@@ -237,6 +273,8 @@ def _calculate_utility_duties_for_load_profiles(
             is_hot_ut=True,
             is_real_temperatures=is_real_temperatures,
             idx=idx,
+            by_price=by_price,
+            carbon_price=carbon_price,
         )
     if abs(H_net_hot[-1]) > tol:
         if len(cold_utilities) == 0:
@@ -252,6 +290,8 @@ def _calculate_utility_duties_for_load_profiles(
             is_hot_ut=False,
             is_real_temperatures=is_real_temperatures,
             idx=idx,
+            by_price=by_price,
+            carbon_price=carbon_price,
         )
     return hot_duties, cold_duties
 
@@ -284,6 +324,8 @@ def _calculate_assigned_utility_duties(
     is_hot_ut: bool,
     is_real_temperatures: bool,
     idx: int | None,
+    by_price: bool = True,
+    carbon_price: float = 0.0,
 ) -> tuple[float, ...]:
     """Return ordered utility duties using the canonical targeting algorithm."""
     # Assisted heat transfer can keep a pocket below the pinch whose heating
@@ -336,19 +378,25 @@ def _calculate_assigned_utility_duties(
             levels.append((float(t_hi[idx]), float(t_lo[idx])))
         else:
             levels.append((float(t_lo[idx]), float(t_hi[idx])))
-    # Use the least valuable utility first: the coldest hot utility and the
-    # hottest cold utility, by shifted level in this period. The collection's
-    # own order compares whole multi-period values and can differ from this.
+    # The cheapest utility first, at this period's price (the user's answer 3
+    # of 2026-12-17, as network design's price placement); at one price, the
+    # least valuable first: the coldest hot utility and the hottest cold
+    # utility, by shifted level in this period. The collection's own order
+    # compares whole multi-period values and can differ from this.
     # A default HU/CU added during input preparation is a backup for what the
     # given utilities cannot supply (for example because of maximum_heat_flow
     # caps), so it always goes last. A user utility named HU/CU is not one.
     collection_order = (
         range(len(utilities) - 1, -1, -1) if is_hot_ut else range(len(utilities))
     )
+    # By temperature alone (DIRECT_UTILITY_ORDER "temperature"), every
+    # utility ranks at one price.
+    prices = [_price_at(u, idx, carbon_price) if by_price else 0.0 for u in utilities]
     indices = sorted(
         collection_order,
         key=lambda i: (
             is_default_utility(utilities[i]),
+            prices[i],
             *(
                 (levels[i][0], levels[i][1])
                 if is_hot_ut
@@ -357,17 +405,34 @@ def _calculate_assigned_utility_duties(
         ),
     )
     Q_assigned = 0.0
+    # The demand no utility serves yet, interval by interval: a utility
+    # taken out of temperature order (by price) serves the intervals within
+    # its reach nearest its level first, which no colder hot (hotter cold)
+    # utility could, so a capped one leaves the rest to them (Codex review
+    # of #818). In temperature order this is the earlier scalar reduction.
+    pieces = {
+        i: _pieces(utilities[i], idx, is_real_temperatures, default=levels[i])
+        for i in indices
+    }
+    # Every utility's ends on the grid, the curve straight between rows, so
+    # a level inside an interval serves only the demand beyond it (a frozen
+    # residual's grid omits them; Codex review of #818).
+    T_segment, H_residual = _refined(
+        T_segment,
+        H_segment,
+        [end for i in indices for piece in pieces[i] for end in piece[:2]],
+    )
     for utility_index in indices:
         u = utilities[utility_index]
         Ts, Tt = levels[utility_index]
 
         Q_ut_max = _maximise_utility_duty(
             T_segment,
-            H_segment,
+            H_residual,
             Ts,
             Tt,
             is_hot_ut,
-            Q_assigned,
+            0.0,
         )
         if u.maximum_heat_flow is not None:
             maximum_duty = StreamCollection._value_at_idx(u._maximum_heat_flow, idx)
@@ -376,11 +441,240 @@ def _calculate_assigned_utility_duties(
         if Q_ut_max > tol:
             duties[utility_index] = float(Q_ut_max)
             Q_assigned += Q_ut_max
+            H_residual = _served(
+                T_segment, H_residual, pieces[utility_index], Q_ut_max, is_hot_ut
+            )
 
         if abs(segment_limit - Q_assigned) < tol:
             break
 
     return tuple(duties)
+
+
+def _refined(T_segment, H_segment, temperatures):
+    """``T_segment`` (descending) with each of ``temperatures`` strictly
+    inside it inserted, and ``H_segment`` read straight between rows."""
+    T = np.asarray(T_segment, dtype=float)
+    H = np.asarray(H_segment, dtype=float)
+    if T.size < 2:
+        return T, H
+    low, high = float(T.min()), float(T.max())
+    inside = [
+        float(t)
+        for t in temperatures
+        if low + tol < float(t) < high - tol and not np.any(np.abs(T - float(t)) <= tol)
+    ]
+    if not inside:
+        return T, H
+    refined = np.unique(np.concatenate([T, np.asarray(inside)]))[::-1]
+    # np.interp needs ascending abscissae; the rows are kept as they were.
+    heat = np.interp(refined, T[::-1], H[::-1])
+    return refined, heat
+
+
+def _pieces(utility, idx, is_real_temperatures, *, default):
+    """``utility``'s heat profile as (end, end, share of duty) pieces: each
+    segment of a segmented utility at its own share in the period (as
+    ``_apply_utility_duties`` keeps them), else one piece over ``default``.
+    """
+    if not utility.has_segments:
+        return ((default[0], default[1], 1.0),)
+    period = 0 if idx is None else idx
+    segments = utility.segments
+    duties = [float(StreamCollection._value_at_idx(s.heat_flow, idx)) for s in segments]
+    total = sum(duties)
+    if total > tol:
+        shares = [duty / total for duty in duties]
+    else:
+        cached = utility._segment_targeting_fractions.get(period)
+        shares = list(cached) if cached else [1.0 / len(segments)] * len(segments)
+    pieces = []
+    for segment, share in zip(segments, shares, strict=True):
+        if is_real_temperatures:
+            ends = (segment.minimum_temperature, segment.maximum_temperature)
+        else:
+            ends = (
+                segment.shifted_minimum_temperature,
+                segment.shifted_maximum_temperature,
+            )
+        low, high = (float(StreamCollection._value_at_idx(t, idx)) for t in ends)
+        pieces.append((low, high, share))
+    return tuple(pieces)
+
+
+def _served(
+    T_segment: np.ndarray,
+    H_segment: np.ndarray,
+    pieces,
+    duty: float,
+    is_hot_ut: bool,
+) -> np.ndarray:
+    """The cumulative demand left once a utility serves ``duty``.
+
+    ``pieces`` are the utility's (end, end, share) pieces (``_pieces``). Each
+    gives its share of the heat (a cold utility takes it) evenly along its
+    range, an isothermal one at its level; what an interval does not need
+    passes on towards the pinch, as heat cascades: down for a hot utility,
+    up for a cold one. So a sensible or segmented utility serves the
+    intervals along its whole profile, not only those nearest its supply
+    (Codex review of #818).
+
+    ``H_segment`` is cumulative from the pinch: for the hot side it falls
+    to the pinch at its last row, for the cold side it rises from the pinch
+    at its first.
+    """
+    T = np.asarray(T_segment, dtype=float)
+    H = np.asarray(H_segment, dtype=float)
+    if H.size < 2:
+        return H
+    upper, lower = T[:-1], T[1:]
+    given = np.zeros(len(upper))
+    beyond = 0.0
+    for first, second, share in pieces:
+        low, high = min(first, second), max(first, second)
+        part = float(duty) * float(share)
+        span = high - low
+        if span > tol:
+            overlap = np.clip(np.minimum(upper, high) - np.maximum(lower, low), 0, None)
+            given += overlap * (part / span)
+            # The part of the range beyond the segment enters at its far end.
+            beyond += (
+                max(high - max(low, upper[0]), 0.0)
+                if is_hot_ut
+                else max(min(high, lower[-1]) - low, 0.0)
+            ) * (part / span)
+            continue
+        # An isothermal piece gives its heat where it sits, or at the far end
+        # of the segment when it lies beyond it.
+        inside = np.flatnonzero(
+            (lower < high) & (high <= upper)
+            if is_hot_ut
+            else (lower <= low) & (low < upper)
+        )
+        if inside.size:
+            given[inside[0]] += part
+        else:
+            beyond += part
+    if is_hot_ut:
+        demand = H[:-1] - H[1:]
+        order = range(len(demand))
+    else:
+        demand = H[1:] - H[:-1]
+        order = range(len(demand) - 1, -1, -1)
+    demand = np.maximum(demand, 0.0)
+    carry = float(beyond)
+    for k in order:
+        available = carry + float(given[k])
+        take = min(available, float(demand[k]))
+        demand[k] -= take
+        carry = available - take
+    if is_hot_ut:
+        return H[-1] + np.concatenate([np.cumsum(demand[::-1])[::-1], [0.0]])
+    return H[0] + np.concatenate([[0.0], np.cumsum(demand)])
+
+
+def _net_assisted_utilities(
+    T_vals: np.ndarray,
+    net_profile: np.ndarray,
+    hot_utilities: StreamCollection,
+    cold_utilities: StreamCollection,
+    *,
+    idx: int | None,
+    by_price: bool,
+    carbon_price: float = 0.0,
+) -> tuple[float, float]:
+    """Charge only the net utility of assisted heat transfer.
+
+    The utilities are assigned on the assisted grand composite curve, so
+    they also carry the pocket heat the transfer moves; that heat is taken
+    to run in a loop of its own (the user's answer of 2026-12-21, finding 11
+    of the 2026-12-16 review). Each side's duty beyond its target without
+    assisted transfer (``net_profile``, that grand composite curve) is taken
+    off the levels that carry more than they do without it, in proportion
+    to what each carries more, so the levels serve the net. Returns the hot
+    and cold targets the duties now meet.
+    """
+    hot_duties, cold_duties, hot_target, cold_target = net_assisted_duties(
+        T_vals,
+        net_profile,
+        hot_utilities,
+        cold_utilities,
+        tuple(
+            float(StreamCollection._value_at_idx(u.heat_flow, idx))
+            for u in hot_utilities
+        ),
+        tuple(
+            float(StreamCollection._value_at_idx(u.heat_flow, idx))
+            for u in cold_utilities
+        ),
+        idx=idx,
+        by_price=by_price,
+        carbon_price=carbon_price,
+    )
+    _apply_utility_duties(hot_utilities, hot_duties, idx=idx)
+    _apply_utility_duties(cold_utilities, cold_duties, idx=idx)
+    return hot_target, cold_target
+
+
+def net_assisted_duties(
+    T_vals: np.ndarray,
+    net_profile: np.ndarray,
+    hot_utilities: StreamCollection,
+    cold_utilities: StreamCollection,
+    hot_duties: tuple[float, ...],
+    cold_duties: tuple[float, ...],
+    *,
+    idx: int | None,
+    by_price: bool = True,
+    carbon_price: float = 0.0,
+) -> tuple[tuple[float, ...], tuple[float, ...], float, float]:
+    """``hot_duties`` and ``cold_duties`` netted as ``_net_assisted_utilities``
+    nets them, without touching the streams, and the targets they meet."""
+    table = ProblemTable({ProblemTableLabel.T: T_vals})
+    table[ProblemTableLabel.H_NET] = net_profile
+    profiles = get_seperated_gcc_heat_load_profiles(T_col=T_vals, H_net=net_profile)
+    separated = profiles["updates"]
+    plain_cold = np.asarray(separated[ProblemTableLabel.H_NET_COLD], dtype=float)
+    plain_hot = np.asarray(separated[ProblemTableLabel.H_NET_HOT], dtype=float)
+    plain_hot_duties, plain_cold_duties = _calculate_utility_duties_for_load_profiles(
+        hot_utilities=hot_utilities,
+        cold_utilities=cold_utilities,
+        T_vals=T_vals,
+        H_net_cold=plain_cold,
+        H_net_hot=plain_hot,
+        pinch_idx=table.pinch_idx(ProblemTableLabel.H_NET),
+        idx=idx,
+        by_price=by_price,
+        carbon_price=carbon_price,
+    )
+    hot_target = abs(float(plain_cold[0]))
+    cold_target = abs(float(plain_hot[-1]))
+
+    def netted(duties, plain, target):
+        excess = sum(duties) - target
+        more = [max(duty - base, 0.0) for duty, base in zip(duties, plain, strict=True)]
+        if excess <= tol or sum(more) <= tol:
+            return tuple(duties)
+        share = min(excess / sum(more), 1.0)
+        return tuple(duty - share * extra for duty, extra in zip(duties, more))
+
+    return (
+        netted(hot_duties, plain_hot_duties, hot_target),
+        netted(cold_duties, plain_cold_duties, cold_target),
+        hot_target,
+        cold_target,
+    )
+
+
+def _price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
+    """``utility``'s price ($/MWh) in one period with its carbon priced in,
+    as ``compute_utility_cost`` charges it; a utility with none ranks as
+    free, so temperature alone orders it."""
+    price = getattr(utility, "_price", None)
+    if price is None:
+        return 0.0
+    price = float(StreamCollection._value_at_idx(price, idx))
+    return price + float(carbon_price) * accounted_emission_factor(utility, idx or 0)
 
 
 def _maximise_utility_duty(
@@ -487,20 +781,25 @@ def _duty(utility, period_idx: int) -> float:
     return float(duties[min(period_idx, duties.size - 1)])
 
 
-# Where a cold utility's duty is accounted at another factor than its own
-# (heat priced at the ambient price leaves through the ambient sink and
-# emits as it), the utility holds that factor in each period here.
-ACCOUNTED_EMISSION_FACTOR = "_accounted_emission_factor"
+# The cold utility whose price is the ambient (cooling) price holds that
+# price by period index here: the utility rejection pricing takes as
+# rejecting heat to ambient.
+AMBIENT_SINK = "_ambient_sink"
 
 
-def accounted_emission_factor(utility, period_idx: int) -> float:
-    """The emission factor (kg/kWh) ``utility``'s duty is accounted at in
-    one period: its own, unless rejection pricing accounted it at another
-    (``ACCOUNTED_EMISSION_FACTOR``)."""
-    accounted = getattr(utility, ACCOUNTED_EMISSION_FACTOR, None)
-    if accounted:
-        return float(accounted[min(period_idx, len(accounted) - 1)])
-    return float(getattr(utility, "emission_factor", 0.0))
+def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | None:
+    """The price ($/MWh, before carbon) and emission factor (kg/kWh) of the
+    heat ``cold_utilities`` reject to ambient in period ``period_idx``: those
+    of the utility rejection pricing took as the ambient sink; ``None``
+    when none is marked."""
+    for utility in cold_utilities or ():
+        prices = getattr(utility, AMBIENT_SINK, None) or {}
+        if period_idx in prices:
+            return (
+                float(prices[period_idx]),
+                accounted_emission_factor(utility, period_idx),
+            )
+    return None
 
 
 def _carbon_cost(utility, period_idx: int, carbon_price: float) -> float:
@@ -521,6 +820,8 @@ def retarget_residual_utilities(
     cold_utilities,
     is_real_temperatures: bool,
     period_idx: int,
+    by_price: bool = True,
+    carbon_price: float = 0.0,
 ):
     """Reassign the utilities' duties to a residual heating and cooling profile.
 
@@ -542,4 +843,6 @@ def retarget_residual_utilities(
         pinch_idx=pinch_idx,
         is_real_temperatures=is_real_temperatures,
         idx=period_idx,
+        by_price=by_price,
+        carbon_price=carbon_price,
     )

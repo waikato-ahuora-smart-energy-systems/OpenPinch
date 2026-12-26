@@ -167,6 +167,8 @@ def prepare_residual_problem(input_data, project_name):
         hu_t_min=max(temperatures),
         cu_t_max=min(temperatures),
         config=config,
+        # The profile adds up the cooling along the grid.
+        cooling_need=lambda _period_idx: max(data.profile.cooling),
     )
 
     _apply_utility_duties(utilities, (0.0,) * len(utilities), idx=0)

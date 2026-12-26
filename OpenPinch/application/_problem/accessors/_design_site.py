@@ -115,6 +115,7 @@ class _SiteDesign:
             select_level_count,
         )
 
+        self._require_no_site_within()
         processes = self._process_zones()
         if len(processes) < 2:
             raise ValueError(
@@ -541,10 +542,24 @@ class _SiteDesign:
         )
 
     def _process_zones(self) -> list[str]:
-        """The master zone's immediate subzones of type ``Process Zone``."""
+        """The master zone's immediate subzones, each designed as a process.
 
-        return [
-            name
-            for name, zone in (self._problem.master_zone.subzones or {}).items()
-            if str(getattr(zone, "type", "")) == ZoneType.P.value
-        ]
+        As the Total Site target takes them through their Direct
+        Integration: a Unit Operation directly under the site is a process
+        of its own, so its streams are not left out (finding 29 of the
+        2026-12-16 review).
+        """
+        return list(self._problem.master_zone.subzones or {})
+
+    def _require_no_site_within(self) -> None:
+        """Refuse a zone with zones of its own that is not a Process Zone (a
+        site within the site): the site target takes it through its own
+        Total Site result, which no process design holds. Only the site
+        design checks; a pooled design takes every stream."""
+        for name, zone in (self._problem.master_zone.subzones or {}).items():
+            if zone.subzones and str(getattr(zone, "type", "")) != ZoneType.P.value:
+                raise ValueError(
+                    f"Zone {name!r} is a {zone.type} with zones of its own; a "
+                    "site network designs the zones directly under the site "
+                    "as processes, so design that site on its own."
+                )

@@ -283,6 +283,15 @@ def test_a_network_cost_may_be_negative(field, value):
     assert getattr(network, field) == value
 
 
+@pytest.mark.parametrize("factor", [0.0, -1.3, float("inf"), float("nan")])
+def test_an_enhancement_factor_is_positive_and_finite(factor):
+    # A zero factor would rate the unit as carrying no duty at any area.
+    with pytest.raises(ValidationError, match="enhancement factor"):
+        HeatExchanger.model_validate(
+            _recovery_exchanger().model_dump() | {"enhancement_factor": factor}
+        )
+
+
 def test_a_network_capital_cost_stays_non_negative():
     with pytest.raises(ValidationError, match="finite and non-negative"):
         HeatExchangerNetwork(capital_cost=-1.0)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -434,7 +435,7 @@ def test_heat_pump_docs_keep_advanced_workflow_boundaries():
         "08_carnot_heat_pump_and_refrigeration.ipynb",
         "11_process_mvr_and_cascade.ipynb",
         "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED",
-        "five optimizations, not a joint technology-selection problem",
+        "three optimizations, not a joint technology-selection problem",
         "independent target for every period",
     ):
         assert phrase in guide
@@ -687,8 +688,8 @@ def test_the_api_reference_documents_every_accessor_in_one_tree():
 
 
 def test_the_tutorials_render_on_the_site_without_running():
-    # Wave 11 decision 2: every packaged notebook is a page, static and
-    # without outputs (no execution in the docs build).
+    # Every packaged notebook is a page with the results of a checked run
+    # (user, 2026-12-25); the docs build itself runs nothing.
     config = _sphinx_config()
 
     assert "myst_nb" in config["extensions"]
@@ -701,6 +702,9 @@ def test_the_tutorials_render_on_the_site_without_running():
         )
     )
     assert sorted(path.name for path in pages.glob("*.ipynb")) == notebooks
+    for name in notebooks:
+        page = json.loads(_read(pages / name))
+        assert any(cell.get("outputs") for cell in page["cells"]), name
     series = _read(EXAMPLES_ROOT / "notebook-series.rst")
     assert "   notebooks/*\n" in series
 

@@ -39,6 +39,7 @@ from .utilities import (
     compute_utility_cost,
     compute_utility_emissions,
     get_utility_targets,
+    net_assisted_duties,
 )
 
 __all__ = [
@@ -68,6 +69,9 @@ class PreparedUtilityLoadProfile:
     pt: ProblemTable
     hot_utility_target: float
     cold_utility_target: float
+    # With assisted heat transfer, the column of the curve without it, which
+    # the duties are netted against; None without.
+    net_column: ProblemTableLabel | None = None
 
 
 ################################################################################
@@ -136,6 +140,19 @@ def compute_direct_integration_targets(
         cold_utilities=zone.cold_utilities,
         is_direct_integration=True,
         idx=idx,
+        by_price=direct.utility_order == "price",
+        carbon_price=zone.config.costing.carbon_price,
+        # With assisted heat transfer only the net utility is charged, the
+        # profile's without it (the user's answer of 2026-12-21, R4.7).
+        net_profile=(
+            pt[
+                ProblemTableLabel.H_NET_V
+                if direct.vertical_gcc_enabled
+                else ProblemTableLabel.H_NET_NP
+            ]
+            if direct.assisted_ht_enabled
+            else None
+        ),
     )
     zone.net_hot_streams, zone.net_cold_streams = (
         _create_net_hot_and_cold_stream_collections_for_site_analysis(
@@ -251,6 +268,15 @@ def prepare_utility_load_profile(
         cold_utility_target=float(
             prepared_profile.zonal_targets["cold_utility_target"]
         ),
+        net_column=(
+            (
+                ProblemTableLabel.H_NET_V
+                if direct.vertical_gcc_enabled
+                else ProblemTableLabel.H_NET_NP
+            )
+            if direct.assisted_ht_enabled
+            else None
+        ),
     )
 
 
@@ -277,7 +303,7 @@ def _target_prepared_utility_load_profile_duties(
         )
     )
     hot_pinch, cold_pinch, *_ = pt.pinch_idx(ProblemTableLabel.H_NET_A)
-    return _calculate_utility_duties_for_load_profiles(
+    hot_duties, cold_duties = _calculate_utility_duties_for_load_profiles(
         hot_utilities=hot_utilities,
         cold_utilities=cold_utilities,
         T_vals=pt[ProblemTableLabel.T],
@@ -287,6 +313,20 @@ def _target_prepared_utility_load_profile_duties(
         is_real_temperatures=False,
         idx=period_idx,
     )
+    if prepared_profile.net_column is None:
+        return hot_duties, cold_duties
+    # Netted as targeting nets assisted heat transfer (R4.7), so a candidate
+    # replays as the returned case targets (Codex review of #818).
+    hot_duties, cold_duties, _hot, _cold = net_assisted_duties(
+        pt[ProblemTableLabel.T],
+        np.asarray(pt[prepared_profile.net_column], dtype=float),
+        hot_utilities,
+        cold_utilities,
+        hot_duties,
+        cold_duties,
+        idx=period_idx,
+    )
+    return hot_duties, cold_duties
 
 
 def _build_direct_integration_profile(
@@ -441,6 +481,7 @@ def build_area_cost_target_data(
         "area": area,
         "num_units": num_units,
         "capital_cost": capital_cost,
+        "annualized_capital_cost": annual_capital_cost,
         "total_cost": annual_capital_cost + annual_utility_cost,
     }
 

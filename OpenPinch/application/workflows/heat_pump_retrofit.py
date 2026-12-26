@@ -56,8 +56,8 @@ def heat_pump_machine(
     ``period_outputs``, the duties are the largest of any period, the work
     each period's at its share of the weights (none where the machine is
     off) and the COP the heat so delivered over that work; a
-    "vapour_compression" machine installs each of its machines at the
-    largest internal capital any period needs.
+    "vapour_compression" machine costs the internal capital of the machine
+    installed for every period, which each period output carries.
     """
 
     def duty(streams) -> float:
@@ -87,8 +87,9 @@ def heat_pump_machine(
         evaporator = max(
             (duty(o["hpr_cold_streams"]) for o in running.values()), default=0.0
         )
-        # Each machine installed for the period that needs it largest: the
-        # solve's own costs are the selected period's alone.
+        # A shared design's period outputs carry the installed machine's
+        # internal capital, each component at its peak (Codex review of
+        # #804); the largest guards an output that does not.
         each = [internal] + [
             tuple(o.get("hpr_machine_internal_capital_costs") or ())
             for o in running.values()
@@ -175,7 +176,7 @@ def heat_pump_case(problem, solved, *, machine: str, dt_cont_multiplier: float =
     )
 
 
-LEVEL_DUTY_FLOOR = 1e-6
+LEVEL_DUTY_FLOOR = 1e-5
 """The share of its side's duty under which a level's duty is round-off."""
 
 
@@ -183,7 +184,7 @@ def _carrying(streams) -> tuple:
     """The streams of ``streams`` that carry duty.
 
     A search leaves a level it does not use at round-off, not at 0 (0.0003
-    of 1,500 kW): one that carries under ``LEVEL_DUTY_FLOOR`` of the
+    of 1,500 kW, 0.0011 of 675 kW): one that carries under ``LEVEL_DUTY_FLOOR`` of the
     streams' duty together is no stream, as one at 0 is not.
     """
 
@@ -248,9 +249,14 @@ def heat_pump_step(
         cycle=settings.heat_pump_cycle,
         # The coolers and heaters shifted as the retrofit's model holds them.
         dt_cont_multiplier=settings.dt_cont_multiplier,
-        # A given approach replaces the contributions for every match, the
-        # heat pump's among them.
-        approach=getattr(settings, "approach", None),
+        # A given (or recorded) approach replaces the contributions for
+        # every match, the heat pump's among them; a hand-written network's
+        # guard holds only its installed units.
+        approach=(
+            None
+            if getattr(settings, "approach_is_guard", False)
+            else getattr(settings, "approach", None)
+        ),
     )
     if solved is None:
         # The heaters carry no load: no heat pump to add.

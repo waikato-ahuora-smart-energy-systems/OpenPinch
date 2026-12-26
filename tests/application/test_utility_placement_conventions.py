@@ -107,10 +107,12 @@ def test_direct_case_keeps_the_nearest_original_utility_properties():
         isothermal=2, sensible=2, zone="Almond", period_ids=("0",), options=_OPTIONS
     )
 
-    (period,) = placed.utility_placement_result.best.period_results
+    # The candidate's levels where they are placed (shifted). The period's
+    # levels are reported where the case installs them since finding 6 of
+    # the 2026-12-16 review, so the placed ones are the candidate's.
+    best = placed.utility_placement_result.best
     levels = {
-        level.template_key.name: level
-        for level in period.hot_levels + period.cold_levels
+        level.template_key.name: level for level in best.hot_levels + best.cold_levels
     }
     for utility in placed.to_problem_json()["utilities"]:
         level = levels[utility["name"]]
@@ -135,6 +137,20 @@ def test_direct_case_keeps_the_nearest_original_utility_properties():
         assert utility["t_target"]["value"] == pytest.approx(
             level.target_temperature.value + offset
         )
+
+
+def test_a_placed_case_targets_its_utilities_by_temperature():
+    # The user's answer of 2026-12-21 (R4.6): targeting orders by price,
+    # but placement places its levels as a temperature cascade and each
+    # level takes the price of its nearest utility, so the case it writes
+    # keeps that order; by price its levels would disagree with the
+    # placement's allocation.
+    problem = PinchProblem("basic_pinch.json")
+
+    placed = problem.target.utility_placement(isothermal=2, options=_OPTIONS)
+
+    options = placed.to_problem_json().get("options") or {}
+    assert options.get("DIRECT_UTILITY_ORDER") == "temperature"
 
 
 def test_total_site_case_keeps_price_and_htc_with_unshifted_levels():

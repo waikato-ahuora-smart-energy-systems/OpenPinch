@@ -12,8 +12,9 @@ steam extraction levels in a multistage turbine train. By default it uses the
 hot utilities of the zone's Indirect (Total Site) target when one exists, then
 the HPR targets, then the Direct target; pass ``base_target=`` to choose one.
 A utility at or above water's critical temperature, outside water saturation,
-above the turbine inlet pressure, or with no duty is not a turbine stage. The
-workflow estimates:
+above the turbine inlet pressure, or with no duty is not a turbine stage. With
+no stage at all there is no work target, and a warning says why. The workflow
+estimates:
 
 - turbine work target
 - turbine efficiency target

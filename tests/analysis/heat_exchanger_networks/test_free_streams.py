@@ -195,6 +195,43 @@ def test_a_stream_a_utility_may_meet_is_not_free_yet():
         )
 
 
+def test_a_stream_its_network_heats_with_no_utility_may_move():
+    # The heater is feasible but the network the free solve keeps has none
+    # on the stream: the model does not offer one, so the stream may shift
+    # (a refrigerator's condenser may always reject to cold utility, row
+    # 10.8, whether its network does or not).
+    source = _one_condenser_case()
+    arrays = problem_to_solver_arrays(
+        PinchProblem(source=source, project_name="half"), D_TMIN
+    )
+    cold = len(arrays.axis_maps["cold_process_streams"])
+    hot_utilities = len(arrays.axis_maps["hot_utilities"])
+    hot = len(arrays.axis_maps["hot_process_streams"])
+    cold_utilities = len(arrays.axis_maps["cold_utilities"])
+
+    model = StageWiseModel(
+        name="free",
+        framework="ESM",
+        solver="ipopt-pyomo",
+        solver_arrays=arrays,
+        stages=1,
+        dTmin=D_TMIN,
+        z_restriction=[
+            None,
+            [[0.0] * hot_utilities for _ in range(cold)],
+            [[0.0] * cold_utilities for _ in range(hot)],
+        ],
+        min_dqda=0.0,
+        minimisation_goal="total cost",
+        non_isothermal_model=True,
+        integers=False,
+        tol=1e-6,
+        free_streams={"Plant.C": FreeStream(shift=5.0)},
+    )
+
+    assert model.free_cold
+
+
 def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
     # The hot utility enters at 170 degC, below the cold stream's 180 degC
     # target, so no heater can sit at the stream's end; a staged heater
@@ -212,6 +249,182 @@ def test_a_stream_a_staged_utility_may_meet_is_not_free_yet():
             stages=2,
             staged_utilities=True,
         )
+
+
+def test_a_scaled_streams_staged_heater_may_carry_its_largest_duty():
+    # W12 row 12.11: a stream that scales but does not shift may meet a
+    # staged utility, as a site's utility heat pump streams do; the staged
+    # heater's duty is bounded by the stream's largest duty over its box,
+    # twice the given 1000 kW.
+    source = _one_condenser_case()
+    (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
+    utility["t_supply"] = _degc(170.0)
+    utility["t_target"] = _degc(169.0)
+
+    model = _model(
+        {"Plant.C": FreeStream(scale=(0.5, 2.0))},
+        source=source,
+        stages=2,
+        staged_utilities=True,
+    )
+
+    cold = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.C"]
+    heater = model.Q_hs_by_period[0][cold][0][1]
+    assert heater.ub == pytest.approx(2000.0, rel=1e-9)
+
+
+def test_a_scaled_streams_staged_cooler_may_carry_its_largest_duty():
+    # As a staged heater: a hot stream that may grow to twice its size
+    # carries up to twice its given 100 kW through a cooler between stages.
+    model = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 2.0))},
+        source=_cooled_case(),
+        stages=2,
+        staged_utilities=True,
+    )
+
+    hot = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    staged = [
+        q for row in model.Q_cs_by_period[0][hot] for q in row if hasattr(q, "ub")
+    ]
+    assert staged
+    assert [q.ub for q in staged] == pytest.approx([200.0] * len(staged), rel=1e-9)
+
+
+def test_a_staged_coolers_balance_follows_its_streams_scale():
+    # A staged cooler's duty is the stream's heat capacity flowrate times
+    # its temperature change across the unit: for a scaled stream, the
+    # scaled flowrate, so the balance holds the stream's scale variable.
+    from pyomo.core.expr.visitor import identify_variables
+
+    model = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 2.0))},
+        source=_cooled_case(),
+        stages=2,
+        staged_utilities=True,
+    )
+
+    hot = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    scale = model.free_scale_h[0][hot]
+    mids = {id(t) for t in model.T_h_mid_by_period[0][hot] if hasattr(t, "value")}
+    balances = [
+        constraint
+        for constraint in model.m.model.constraints.values()
+        if mids & {id(v) for v in identify_variables(constraint.body)}
+        and any(
+            id(q) in {id(v) for v in identify_variables(constraint.body)}
+            for row in model.Q_cs_by_period[0][hot]
+            for q in row
+            if hasattr(q, "value")
+        )
+        and constraint.equality
+    ]
+    assert balances
+    assert all(
+        id(scale) in {id(v) for v in identify_variables(constraint.body)}
+        for constraint in balances
+    )
+
+
+def _staged_balances(model, side: str, index: int) -> list:
+    """The equalities linking a stream's staged duties to its mid
+    temperatures."""
+    from pyomo.core.expr.visitor import identify_variables
+
+    mids = (model.T_h_mid_by_period if side == "hot" else model.T_c_mid_by_period)[0]
+    duties = (model.Q_cs_by_period if side == "hot" else model.Q_hs_by_period)[0]
+    mid_ids = {id(t) for t in mids[index] if hasattr(t, "value")}
+    duty_ids = {id(q) for row in duties[index] for q in row if hasattr(q, "value")}
+    found = []
+    for constraint in model.m.model.constraints.values():
+        held = {id(v) for v in identify_variables(constraint.body)}
+        if constraint.equality and held & mid_ids and held & duty_ids:
+            found.append(held)
+    return found
+
+
+def test_a_staged_heaters_balance_follows_its_streams_scale():
+    # As a staged cooler's: the scaled flowrate times the temperature rise.
+    source = _one_condenser_case()
+    (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
+    utility["t_supply"] = _degc(170.0)
+    utility["t_target"] = _degc(169.0)
+    model = _model(
+        {"Plant.C": FreeStream(scale=(0.5, 2.0))},
+        source=source,
+        stages=2,
+        staged_utilities=True,
+    )
+
+    cold = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.C"]
+    scale = model.free_scale_c[0][cold]
+    balances = _staged_balances(model, "cold", cold)
+    assert balances
+    assert all(id(scale) in held for held in balances)
+
+
+def test_a_staged_heaters_match_lets_it_carry_its_streams_largest_duty():
+    # The staged heater's duty is held under its stream's duty times its
+    # match; for a stream that may grow to twice its 1000 kW, 1500 kW fits.
+    from pyomo.core.expr.visitor import identify_variables
+    from pyomo.environ import value
+
+    source = _one_condenser_case()
+    (utility,) = [u for u in source["utilities"] if u["name"] == "HU"]
+    utility["t_supply"] = _degc(170.0)
+    utility["t_target"] = _degc(169.0)
+    model = _model(
+        {"Plant.C": FreeStream(scale=(0.5, 2.0))},
+        source=source,
+        stages=2,
+        staged_utilities=True,
+    )
+
+    cold = model.solver_arrays.axis_maps["cold_process_streams"]["Plant.C"]
+    duties = [
+        q for row in model.Q_hs_by_period[0][cold] for q in row if hasattr(q, "value")
+    ]
+    caps = []
+    for constraint in model.m.model.constraints.values():
+        held = list(identify_variables(constraint.body))
+        if constraint.equality or len(held) > 2:
+            continue
+        if any(v is q for v in held for q in duties):
+            caps.append(constraint)
+    assert caps
+    for q in duties:
+        q.set_value(1500.0)
+    assert all(value(c.body) <= value(c.upper) + 1e-9 for c in caps)
+
+
+def test_a_staged_coolers_match_lets_it_carry_its_streams_largest_duty():
+    # As a staged heater's: 150 kW fits a hot stream of 100 kW that may
+    # grow to twice its size.
+    from pyomo.core.expr.visitor import identify_variables
+    from pyomo.environ import value
+
+    model = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 2.0))},
+        source=_cooled_case(),
+        stages=2,
+        staged_utilities=True,
+    )
+
+    hot = model.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    duties = [
+        q for row in model.Q_cs_by_period[0][hot] for q in row if hasattr(q, "value")
+    ]
+    caps = [
+        constraint
+        for constraint in model.m.model.constraints.values()
+        if not constraint.equality
+        and len(list(identify_variables(constraint.body))) <= 2
+        and any(v is q for v in identify_variables(constraint.body) for q in duties)
+    ]
+    assert caps
+    for q in duties:
+        q.set_value(150.0)
+    assert all(value(c.body) <= value(c.upper) + 1e-9 for c in caps)
 
 
 def test_a_stream_that_may_match_a_segmented_stream_is_not_free_yet():
@@ -324,3 +537,70 @@ def test_a_condenser_free_to_grow_serves_more_of_the_cold_stream():
         for duty in by_cold
     )
     assert 400.0 < recovered < 531.5
+
+
+def _cooled_case() -> dict:
+    # A hot stream from 150 to 50 degC that only the cold utility can cool:
+    # the one cold stream, at 200 degC, is above it.
+    source = _one_condenser_case()
+    contribution = {"value": 5.0, "unit": "delta_degC"}
+    source["streams"] = [
+        {
+            "zone": "Plant",
+            "name": "H",
+            "t_supply": _degc(150.0),
+            "t_target": _degc(50.0),
+            "heat_flow": {"value": 100.0, "unit": "kW"},
+            "dt_cont": contribution,
+        },
+        {
+            "zone": "Plant",
+            "name": "C",
+            "t_supply": _degc(200.0),
+            "t_target": _degc(210.0),
+            "heat_flow": {"value": 10.0, "unit": "kW"},
+            "dt_cont": contribution,
+        },
+    ]
+    return source
+
+
+def test_a_scaled_streams_cooler_may_carry_its_largest_duty():
+    # A cooler's duty is bounded by its stream's duty, which for a stream
+    # that may grow to twice its size is twice the given 100 kW.
+    scaled = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 2.0))}, source=_cooled_case(), stages=1
+    )
+
+    hot = scaled.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    (cooler,) = scaled.Q_c_by_period[0][hot]
+    assert cooler.ub == pytest.approx(200.0, rel=1e-9)
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _ipopt_available()", reason="needs ipopt")
+def test_a_scaled_stream_halves_its_coolers_duty_and_area():
+    # W12 row 12.10: a stream that scales but does not shift may meet a
+    # utility. Its cooler's duty follows the stream's scaled flowrate, while
+    # its temperatures, the stream's and the utility's, stay where they
+    # were, so the log-mean is unchanged and the area halves with the duty.
+    fixed = _model(source=_cooled_case(), stages=1)
+    scaled = _model(
+        {"Plant.H": FreeStream(scale=(0.5, 0.5))}, source=_cooled_case(), stages=1
+    )
+
+    fixed.optimise(False)
+    scaled.optimise(False)
+
+    assert fixed.mSuccess == scaled.mSuccess == 1
+    hot = scaled.solver_arrays.axis_maps["hot_process_streams"]["Plant.H"]
+    (duty,) = [float(q.value) for q in scaled.Q_c_by_period[0][hot]]
+    (given,) = [float(q.value) for q in fixed.Q_c_by_period[0][hot]]
+    assert given == pytest.approx(100.0, rel=1e-6)
+    assert duty == pytest.approx(0.5 * given, rel=1e-6)
+    assert scaled.LMTD_cu_by_period[0][hot][0] == pytest.approx(
+        fixed.LMTD_cu_by_period[0][hot][0], rel=1e-6
+    )
+    assert scaled.area_cu[hot][0] == pytest.approx(
+        0.5 * fixed.area_cu[hot][0], rel=1e-6
+    )

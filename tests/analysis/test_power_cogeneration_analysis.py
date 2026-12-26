@@ -236,11 +236,41 @@ def test_get_power_cogeneration_above_pinch_returns_zone_when_no_viable_stage(
 
     cfg = _make_zone_config()
     zone = _make_zone(cfg, StreamCollection())
+    zone.name = "Plant/Direct Integration"
+    zone.period_id = "summer"
 
-    out = pca.get_power_cogeneration_above_pinch(zone)
+    with pytest.warns(
+        UserWarning,
+        match=(
+            "Cogeneration target 'Plant/Direct Integration' for period_id 'summer' "
+            "has no turbine work: no hot utility has a heat flow"
+        ),
+    ):
+        out = pca.get_power_cogeneration_above_pinch(zone)
     assert out is zone
     assert out.work_target is None
     assert out.turbine_efficiency_target is None
+
+
+def test_cogeneration_names_the_utilities_that_cannot_drive_the_turbine():
+    # The 20 bar inlet condenses at 212 degC and water is critical at 374 degC.
+    utilities = StreamCollection()
+    utilities.add(_steam_utility("Hot oil", t_supply=390.0, t_target=340.0, q=50.0))
+    utilities.add(_steam_utility("HP steam", t_supply=240.5, t_target=240.0, q=50.0))
+    utilities.add(_steam_utility("Unused", t_supply=150.5, t_target=150.0, q=0.0))
+    zone = _make_zone(_make_zone_config(), utilities)
+    zone.name = "Plant/Direct Integration"
+    zone.period_id = None
+
+    with pytest.warns(UserWarning) as caught:
+        pca.get_power_cogeneration_above_pinch(zone)
+
+    assert [str(warning.message) for warning in caught] == [
+        "Cogeneration target 'Plant/Direct Integration' has no turbine work: "
+        "'Hot oil' needs steam condensing at 396 degC, outside water's saturation "
+        "range; 'HP steam' needs steam condensing at 240 degC, which the 20 bar "
+        "turbine inlet (POWER_TURB_P_IN) cannot give."
+    ]
 
 
 def test_get_power_cogeneration_below_pinch_uses_environment_default(monkeypatch):

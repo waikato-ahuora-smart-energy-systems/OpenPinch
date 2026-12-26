@@ -48,6 +48,40 @@ def _assert_stage_matches_simple(cascade, i, *, T_evap, T_cond, **kwargs):
     assert np.isclose(stage.Q_heat, ref.Q_heat, rtol=1e-7, atol=1e-8)
 
 
+def test_a_link_between_stages_of_one_fluid_has_no_approach():
+    # User 2026-12-18: stages of one fluid are one circuit, modelled as two
+    # with a 0 K approach; stages of different fluids keep dt_cascade_hx.
+    cycle = CascadeVapourCompressionCycle()
+    cycle.solve(
+        T_evap=np.array([20.0, 0.0]),
+        T_cond=np.array([80.0, 60.0]),
+        dtcont=0.0,
+        dt_cascade_hx=5.0,
+        refrigerant=["R134a", "R134a", "Ammonia"],
+        Q_heat=np.array([1200.0, 700.0]),
+        Q_cool=np.array([100.0, None], dtype=object),
+    )
+
+    assert cycle.solved
+    assert [stage.T_evap for stage in cycle.subcycles] == pytest.approx(
+        [60.0, 20.0, 0.0]
+    )
+    assert [stage.T_cond for stage in cycle.subcycles] == pytest.approx(
+        [80.0, 60.0, 25.0]
+    )
+
+
+def test_each_link_keeps_its_approach_on_its_own_stages():
+    # Codex on #822: levels closer than the approach, sorted after the
+    # per-link offsets, moved a link's temperature onto another stage.
+    T_evap_all, T_cond_all = cascade_mod.cascade_stage_levels(
+        np.array([80.0, 60.0, 58.0]), np.array([20.0]), np.array([5.0, 0.0])
+    )
+
+    assert T_evap_all.tolist() == pytest.approx([55.0, 58.0, 20.0])
+    assert T_cond_all.tolist() == pytest.approx([80.0, 60.0, 58.0])
+
+
 def test_cascade_requires_solution_before_dependent_properties():
     cycle = CascadeVapourCompressionCycle()
     with pytest.raises(RuntimeError):
@@ -178,7 +212,9 @@ def test_each_cascade_stage_matches_simple_heat_pump_solution():
         Q_cool=Q_cool,
     )
 
-    T_evap_all, T_cond_all = _cascade_stage_temperatures(T_evap, T_cond, dt_cascade_hx)
+    # Was dt_cascade_hx: every stage runs R134a, so each link has no approach
+    # since same-fluid links closed to 0 K (user 2026-12-18).
+    T_evap_all, T_cond_all = _cascade_stage_temperatures(T_evap, T_cond, 0.0)
 
     for i in range(cycle.num_cycles):
         _assert_stage_matches_simple(
@@ -349,7 +385,9 @@ def test_each_cascade_stage_matches_simple_refrigeration_solution():
         is_heat_pump=False,
     )
 
-    T_evap_all, T_cond_all = _cascade_stage_temperatures(T_evap, T_cond, dt_cascade_hx)
+    # Was dt_cascade_hx: every stage runs R134a, so each link has no approach
+    # since same-fluid links closed to 0 K (user 2026-12-18).
+    T_evap_all, T_cond_all = _cascade_stage_temperatures(T_evap, T_cond, 0.0)
     for i in range(cycle.num_cycles):
         _assert_stage_matches_simple(
             cycle,
@@ -1060,9 +1098,11 @@ def test_refrigeration_cascade_passes_heat_from_cold_stage_to_warm_stage():
     cycle = _two_condenser_refrigeration()
     warm, cold = cycle.subcycles
 
-    assert (warm.T_cond, warm.T_evap) == pytest.approx((40.0, 5.0))
+    # Was (40, 5): both stages run ammonia, so the link has no approach since
+    # same-fluid links closed to 0 K (user 2026-12-18).
+    assert (warm.T_cond, warm.T_evap) == pytest.approx((40.0, 10.0))
     assert (cold.T_cond, cold.T_evap) == pytest.approx((10.0, -20.0))
-    # The cold stage's condenser at 10 C feeds the warm stage's evaporator at 5 C.
+    # The cold stage's condenser at 10 C feeds the warm stage's evaporator.
     assert cold.Q_cas_heat == pytest.approx(cold.Q_cond)
     assert warm.Q_cas_cool == pytest.approx(cold.Q_cas_heat)
     assert warm.Q_cas_heat == pytest.approx(0.0)

@@ -136,13 +136,12 @@ def make_monotonic(h_vals: np.ndarray, side: str, tol: float = 1e-6) -> np.ndarr
 
     eps = tol * 0.5
     # Identify the start of each strictly increasing block
-    diff = np.abs(np.diff(adjusted)) > tol
+    diff = np.abs(adjusted[1:] - adjusted[:-1]) > tol
+    if diff.all():
+        return adjusted
     starts = np.flatnonzero(np.concatenate(([True], diff)))
     n = adjusted.size
     lengths = np.diff(np.append(starts, n))
-
-    if np.all(lengths == 1):
-        return adjusted
 
     # Compute position within each block using vectorised repetition
     within_block = np.arange(n) - np.repeat(starts, lengths)

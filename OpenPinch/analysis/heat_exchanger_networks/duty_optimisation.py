@@ -97,6 +97,15 @@ DEFAULT_FEASIBILITY_APPROACH = 0.1
 objectives when none is given, of a network that records no design rule, and
 of a fit that cannot hold the design approach. Areas, not an approach rule,
 then limit the network (decided 2026-12-01, review finding 43)."""
+WARM_START_IPOPT_OPTIONS: dict[str, Any] = {"mu_init": 1e-4}
+"""Ipopt options for a solve that starts at a network's own duties, and for the
+second try of one that failed, under the user's ``HENS_SOLVER_OPTIONS_EVM``."""
+_IPOPT_RETRIES: tuple[dict[str, Any], ...] = (
+    WARM_START_IPOPT_OPTIONS,
+    {"mu_strategy": "adaptive", "bound_push": 1e-4, "bound_frac": 1e-4},
+)
+"""Ipopt options for each further try of a solve that failed, in order: Ipopt
+can fail on rounding alone, which differs between processors."""
 
 _METHOD = HeatExchangerNetworkDesignMethod.NetworkEvolution
 
@@ -297,6 +306,9 @@ def fixed_network_structure(
     recovery_areas: dict[int, float] = {}
     utility_areas: dict[int, float] = {}
     recovery_points: dict[int, dict[int, tuple]] = {}
+    # Each enhanced unit's factor (``HeatExchanger.enhancement_factor``).
+    recovery_enhanced: dict[int, float] = {}
+    utility_enhanced: dict[int, float] = {}
     recovery_idle: dict[int, frozenset[int]] = {}
     utility_points: dict[int, dict[int, tuple]] = {}
     # Solver period index by period id; without one, the network's own.
@@ -339,6 +351,8 @@ def fixed_network_structure(
             if exchanger.area is not None:
                 recovery_areas[index] = float(exchanger.area)
                 recovery_points[index] = _design_points(exchanger, periods)
+            if exchanger.enhancement_factor != 1.0:
+                recovery_enhanced[index] = float(exchanger.enhancement_factor)
             idle = _idle_periods(exchanger, periods) if hold_idle else None
             if idle:
                 recovery_idle[index] = idle
@@ -391,6 +405,8 @@ def fixed_network_structure(
             if exchanger.area is not None:
                 utility_areas[index] = float(exchanger.area)
                 utility_points[index] = _design_points(exchanger, periods)
+            if exchanger.enhancement_factor != 1.0:
+                utility_enhanced[index] = float(exchanger.enhancement_factor)
         positions.append(position)
 
     _require_every_stream_served(hot_axis, cold_axis, recovery, utilities)
@@ -411,6 +427,8 @@ def fixed_network_structure(
             utility_design_points=utility_points,
             level_holds=level_holds,
             area_tolerance=float(request.area_tolerance),
+            enhanced_recovery=recovery_enhanced,
+            enhanced_utilities=utility_enhanced,
         ),
         positions=tuple(positions),
         slots=tuple(slots),
@@ -543,6 +561,7 @@ def build_solution_network(
                 if request.objective == "rating" or not slices
                 else None,
                 capital_cost=result.capital_cost,
+                enhancement_factor=user.enhancement_factor,
                 segment_area_contributions=slices,
             )
         )
@@ -560,6 +579,10 @@ def build_solution_network(
     }
     if request.min_approach_temperature is not None:
         summary["approach_temperature"] = float(request.min_approach_temperature)
+    if request.objective == "rating":
+        # The widening the installed areas were rated with, for a later
+        # rating or retrofit to default to (review finding 27).
+        summary["area_tolerance"] = float(request.area_tolerance)
     network = HeatExchangerNetwork(
         exchangers=tuple(exchangers),
         run_id=run_id,
@@ -634,6 +657,19 @@ class FixedStructureDutyExecutor:
         factory = self.model_factory or FixedStructureModel
         solver = configured_stage_solver(hens, "HENS_SOLVER_EVM")
         solver_options = stage_solver_options(hens, "evm", solver)
+        if solver == "ipopt-pyomo" and request.objective == "rating":
+            # A rating starts at the network's own duties, the point it
+            # checks. Ipopt's default barrier start (mu_init 0.1) leaves
+            # them: a rating of the retrofit guide's third step ended with a
+            # new exchanger at zero duty, 18 % dearer than the network runs.
+            # The other objectives move a network on purpose and keep it.
+            solver_options = {**WARM_START_IPOPT_OPTIONS, **solver_options}
+        own_options = solver_options
+        retries = iter(
+            _IPOPT_RETRIES
+            if solver == "ipopt-pyomo" and "mu_init" not in own_options
+            else ()
+        )
         user_exchangers = _structural_exchangers(request.network)
         excluded: set[int] = set()
         removed: list[str] = []
@@ -687,6 +723,13 @@ class FixedStructureDutyExecutor:
                         removed.clear()
                         warm = None
                         continue
+                    # Ipopt can fail on rounding alone where a design fits:
+                    # tried again from its other starts (user 2026-12-26). A
+                    # last resort: a solve that converges keeps the default.
+                    retry = next(retries, None)
+                    if retry is not None:
+                        solver_options = {**retry, **own_options}
+                        continue
                     reason = _solver_failure(model)
                     if removed:
                         reason += (
@@ -736,7 +779,8 @@ class FixedStructureDutyExecutor:
                 # A rating's cap is calibrated with Chen's LMTD at the design
                 # point; off it, exact sizing can need a little more area. It
                 # is judged as the model rated it, as retrofit does, and the
-                # largest allowance is recorded.
+                # largest allowance is recorded. Under another goal it is an
+                # enhanced unit's factor.
                 network.summary_metrics["rating_area_allowance"] = max(
                     allowances.values()
                 )
@@ -747,11 +791,15 @@ class FixedStructureDutyExecutor:
                     )
                     if exchanger.exchanger_id is not None
                 }
-                failures = verify_solution(
-                    structure, model, _with_allowances(network, structure, allowances)
-                )
-            else:
-                failures = verify_solution(structure, model, network)
+            # Verification reads an enhanced design's factors from the metadata
+            # just recorded; widening its areas too would count them twice.
+            failures = verify_solution(
+                structure,
+                model,
+                _with_allowances(network, structure, allowances)
+                if allowances and request.objective == "rating"
+                else network,
+            )
         except ValueError as exc:
             return _failed_task_outcome(task, str(exc))
         if failures:
@@ -982,7 +1030,8 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
     ``(duty, theta_1, theta_2, required area or None)``: the end approaches
     are the recorded ones, else follow from the inlet and outlet temperatures
     (counter-current); the required area is the period's segment slice area
-    when the exchanger has slices, and the point then adds the source and
+    when the exchanger has slices (at the base coefficient: an enhanced
+    unit's recorded area times its factor), and the point then adds the source and
     sink inlet and outlet temperatures (the slices' extremes when the state
     records none; the source is the hot side) and split fractions, from which
     the model rebuilds its own slices there to calibrate its slice cap.
@@ -1030,11 +1079,14 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             thetas = (source_in - sink_out, source_out - sink_in)
         if len(thetas) < 2:
             continue
+        sliced = slice_areas.get(str(state.period_id))
         point = (
             float(state.duty),
             float(thetas[0]),
             float(thetas[1]),
-            slice_areas.get(str(state.period_id)),
+            # Slices are recorded at an enhanced unit's raised coefficient;
+            # the model rebuilds its own at the base one to calibrate.
+            None if sliced is None else sliced * float(exchanger.enhancement_factor),
         )
         if pieces:
             point += (

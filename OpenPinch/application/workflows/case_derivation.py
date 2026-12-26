@@ -8,6 +8,7 @@ import numpy as np
 
 from ...analysis.heat_pumps.common.air import UTILITY_BAND_MAX_SPAN_K
 from ...analysis.heat_pumps.common.streams import get_ambient_air_stream
+from ...analysis.heat_pumps.design_point import design_point, period_points
 from ...contracts.units import (
     INPUT_UNIT_RULES,
     standardise_input_value,
@@ -296,6 +297,7 @@ def with_heat_pump_streams(
             dt_cont=float(target.provenance.effective_settings["HPR_DT_CONT"]),
             machine=machine,
             project_name=project_name,
+            point=_design_points(target),
         )
         _require_heat_pump_site_target(case, target)
         return case
@@ -321,6 +323,7 @@ def with_heat_pump_streams(
         machine=machine,
         project_name=project_name,
         ambient_scale=1.0 / multiplier,
+        point=_design_points(target),
     )
 
 
@@ -457,14 +460,16 @@ def _moved_record(record: dict, moves: list[float]) -> dict:
 
 
 def _case_with_utility_heat_pump_zones(
-    problem, target, *, dt_cont: float, machine="HP", project_name=None
+    problem, target, *, dt_cont: float, machine="HP", project_name=None, point=None
 ):
     """``problem`` with a utility heat pump ``target``'s streams, each side
     in a process zone of its own under the zone the target was solved on.
 
     The condensers are the hot streams of ``"<machine> condenser"`` and
     the evaporators the cold streams of ``"<machine> evaporator"``. In one
-    zone the two would recover heat from each other.
+    zone the two would recover heat from each other. With ``point``, the
+    target's design point, each stream's mark names its level there
+    (``_stream_level``, W12 row 12.1).
     """
     root = problem._require_prepared_root_zone()
     scope = next(
@@ -510,11 +515,21 @@ def _case_with_utility_heat_pump_zones(
         }
         for each in named.values():
             running = next(stream for stream in each if stream is not None)
+            mark = {"machine": machine, "role": role, "placement": "utility"}
+            if point is not None:
+                # Over several periods, the design point of the period the
+                # stream is taken from: ``point`` holds one per period.
+                at = point
+                if by_period:
+                    at = point[next(i for i, s in enumerate(each) if s is not None)]
+                side = at.condensers if role == "condenser" else at.evaporators
+                level = _stream_level(running, side)
+                mark |= {} if level is None else {"level": level}
             record = _heat_pump_stream_record(
                 running,
                 zone=f"{scope.address}/{name}",
                 dt_cont=dt_cont,
-                mark={"machine": machine, "role": role, "placement": "utility"},
+                mark=mark,
             )
             if by_period:
                 record |= _period_thermal_record(each)
@@ -783,10 +798,14 @@ def _case_with_heat_pump_streams(
     machine="HP",
     project_name=None,
     ambient_scale: float = 1.0,
+    point=None,
 ):
     """``problem`` with the streams of ``target`` at ``dt_cont`` (K), with no
     check that the target is this problem's own. The air is written at its
-    own contribution times ``ambient_scale``."""
+    own contribution times ``ambient_scale``. With ``point``, the target's
+    design point, each condenser and evaporator's mark names its level
+    there (``_stream_level``, W12 row 12.1); a retrofit's as-piped target
+    has none."""
     _require_heat_pump_stream_support(problem, target)
     address = _heat_pump_zone_address(problem, target, zone)
     dt_cont = {"value": float(dt_cont), "unit": "delta_degC"}
@@ -837,7 +856,17 @@ def _case_with_heat_pump_streams(
             for role, named in by_period.items()
         }
     for role, streams in groups.items():
-        for stream in streams:
+        for index, stream in enumerate(streams):
+            level = None
+            if point is not None and role in ("condenser", "evaporator"):
+                at = point
+                if by_period:
+                    # The design point of the period the stream is taken
+                    # from: ``point`` holds one per period.
+                    each = list(by_period[role].values())[index]
+                    at = point[next(i for i, s in enumerate(each) if s is not None)]
+                side = at.condensers if role == "condenser" else at.evaporators
+                level = _stream_level(stream, side)
             if stream.name in taken:
                 raise ValueError(
                     f"Zone {address!r} already has a stream named "
@@ -852,7 +881,8 @@ def _case_with_heat_pump_streams(
                     if role in ("ambient_source", "ambient_sink")
                     else dt_cont
                 ),
-                mark={"machine": machine, "role": role, "duty": duty},
+                mark={"machine": machine, "role": role, "duty": duty}
+                | ({} if level is None else {"level": level}),
             )
             if by_period:
                 # A shared design: the stream's value in every period.
@@ -862,6 +892,41 @@ def _case_with_heat_pump_streams(
         source,
         project_name=problem.project_name if project_name is None else project_name,
     )
+
+
+def _design_points(target):
+    """The design point a target's stream levels are read from: its own, or
+    over several periods (a shared design) one per period."""
+    return period_points(target) if target.hpr_shared_design else design_point(target)
+
+
+def _stream_level(stream, levels) -> int | None:
+    """The index in ``levels`` (one side's levels of a design point, in
+    degC) of the level with duty whose temperature ``stream`` spans, the
+    nearest when none lies within; ``None`` when no level has duty. Levels
+    a target merged into one stream are its first (W12 row 12.1)."""
+    return level_spanning(
+        float(stream.supply_temperature.to("degC").value),
+        float(stream.target_temperature.to("degC").value),
+        levels,
+    )
+
+
+def level_spanning(supply: float, target: float, levels) -> int | None:
+    """The index in ``levels`` (one side's levels of a design point, in
+    degC) of the level with duty whose temperature a stream from
+    ``supply`` to ``target`` degC spans, the nearest when none lies
+    within; ``None`` when no level has duty."""
+    low, high = min(supply, target), max(supply, target)
+    running = [index for index, level in enumerate(levels) if level.duty > tol]
+    if not running:
+        return None
+
+    def gap(index: int) -> float:
+        temperature = levels[index].temperature
+        return max(low - temperature, temperature - high, 0.0)
+
+    return min(running, key=lambda index: (gap(index), index))
 
 
 def _is_refrigeration(target) -> bool:

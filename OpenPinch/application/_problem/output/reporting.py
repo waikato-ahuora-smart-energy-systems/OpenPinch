@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from typing import Any, Optional
 
@@ -428,15 +429,19 @@ def format_res(
             return f"{name}: n/a"
         else:
             return "n/a"
-    if unt is None:
-        if name:
-            return f"{name}: {float(val):.2f}"
-        else:
-            return f"{float(val):.2f}"
-    if name:
-        return f"{name}: {float(val):.2f} {unt}"
-    else:
-        return f"{float(val):.2f} {unt}"
+    text = _summary_number(float(val))
+    if unt is not None:
+        text = f"{text} {unt}"
+    return f"{name}: {text}" if name else text
+
+
+def _summary_number(value: float) -> str:
+    """Two decimals, or four significant figures for a value below one, so a
+    small duty in a large unit is not shown as 0.01 or 0.00 (review G-APP-6)."""
+    if value == 0.0 or not math.isfinite(value) or abs(value) >= 1.0:
+        return f"{value:.2f}"
+    decimals = 3 - math.floor(math.log10(abs(value)))
+    return f"{value:.{decimals}f}"
 
 
 def _target_attr(target: Any, attr_path: str) -> Any:

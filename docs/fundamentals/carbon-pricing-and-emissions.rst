@@ -2,8 +2,10 @@ Carbon Pricing and Emissions
 ============================
 
 OpenPinch can put a price on the CO2 a design's utilities emit, and reports
-those emissions beside every utility cost. The carbon price and every
-emission factor default to 0, so results do not change until you set them.
+those emissions beside every utility cost. The carbon price and the
+emission factors default to 0 (the two cooling factors below default to
+unset, and take the factor of the case's ambient cold utility), so results
+do not change until you set them.
 
 The Effective Price
 -------------------
@@ -54,11 +56,13 @@ Each factor sits beside the price it applies to.
        power displaces.
    * - ``COSTING_HPR_COOLING_WATER_EMISSION_FACTOR``
      - The cooling water a heat pump or refrigeration target rejects heat
-       to, ambient air included.
+       to, ambient air included, when set. Unset (the default), it is the
+       factor of the case's cold utility that rejects heat to ambient.
    * - ``COSTING_HPR_REFRIGERATION_EMISSION_FACTOR``
      - The default refrigeration a refrigeration target leaves.
    * - ``COSTING_ORC_COOLING_EMISSION_FACTOR``
-     - An ORC condenser's cooling.
+     - An ORC condenser's cooling, when set. Unset (the default), it is the
+       factor of the case's cold utility that rejects heat to ambient.
 
 Factors are scalars, the same in every period.
 

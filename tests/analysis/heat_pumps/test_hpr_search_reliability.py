@@ -279,7 +279,7 @@ def test_named_public_budget_overrides_runtime_options(monkeypatch) -> None:
         "_execute",
         lambda _self, **kwargs: kwargs,
     )
-    accessor = TargetAccessor(SimpleNamespace())
+    accessor = TargetAccessor(SimpleNamespace(to_problem_json=dict))
 
     captured = accessor.carnot_heat_pump(
         options={"maximum_iterations": 9, "maximum_evaluations": 90},

@@ -245,7 +245,7 @@ def test_an_approach_inside_an_exchanger_is_checked(monkeypatch):
     monkeypatch.setattr(
         utility_only,
         "utility_only_network",
-        lambda _problem: reference.model_copy(update={"exchangers": (sliced,)}),
+        lambda _problem, held: reference.model_copy(update={"exchangers": (sliced,)}),
     )
 
     with pytest.raises(WorkflowContractError, match="approaches to 8"):

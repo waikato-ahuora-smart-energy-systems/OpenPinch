@@ -21,6 +21,7 @@ from ....domain.configuration import tol as _tol
 from ....domain.fluids import build_coolprop_abstract_state, critical_point
 from ....domain.stream_collection import StreamCollection, StreamCollectionNumericView
 from ....domain.value import Value
+from ..cycles.cascade_vapour_compression_cycle import cascade_link_approaches
 from ..cycles.limits import CycleLimits
 from ..optimisation_adapter import (
     build_hpr_accounting as _build_hpr_accounting,
@@ -85,6 +86,7 @@ __all__ = [
     "calc_simulated_hpr_annualized_costs",
     "hpr_penalty_cost_scale",
     "refrigeration_allowance",
+    "refrigeration_load",
     "heating_allowance",
     "calc_carnot_heat_engine_eta",
     "calc_carnot_heat_pump_cop",
@@ -281,21 +283,33 @@ def refrigeration_allowance(args: HeatPumpTargetInputs) -> float:
     cached = getattr(args, "refrigeration_allowance", None)
     if cached is not None:
         return float(cached)
-    full_need = _cascade_air_duties(
-        args.bckgrd_hot_streams,
-        StreamCollection(),
-        args,
-        _process_air_source_temperature(args),
-        _process_air_sink_temperature(args),
-        _cooling_water_sink_temperature(args),
-        T_background=args.T_hot,
-    ).Q_ext_bottom
-    allowance = max(float(full_need) - float(args.Q_hpr_target), 0.0)
+    allowance = max(_refrigeration_need(args) - float(args.Q_hpr_target), 0.0)
     try:
         args.refrigeration_allowance = allowance
     except (AttributeError, TypeError, ValueError):
         pass
     return allowance
+
+
+def refrigeration_load(args: HeatPumpTargetInputs) -> float:
+    """Return the cooling a refrigerator must serve: its target, or all that
+    air and cooling water leave where that is less."""
+    return min(_refrigeration_need(args), float(args.Q_hpr_target))
+
+
+def _refrigeration_need(args: HeatPumpTargetInputs) -> float:
+    """The cooling left with no machine, after air and cooling water."""
+    return float(
+        _cascade_air_duties(
+            args.bckgrd_hot_streams,
+            StreamCollection(),
+            args,
+            _process_air_source_temperature(args),
+            _process_air_sink_temperature(args),
+            _cooling_water_sink_temperature(args),
+            T_background=args.T_hot,
+        ).Q_ext_bottom
+    )
 
 
 def heating_allowance(args: HeatPumpTargetInputs) -> float:
@@ -438,6 +452,20 @@ def _stream_count(streams: StreamCollection | StreamCollectionNumericView) -> in
     return len(streams)
 
 
+INFINITE_CAPITAL_REASON = (
+    "Heat pump candidate has infinite installed capital (an exchanger of "
+    "infinite area), over any HPR_CAPITAL_BUDGET."
+)
+
+
+def _infinite_under_a_budget(capital: float, args: HeatPumpTargetInputs) -> bool:
+    """Whether a candidate's installed capital is infinite with a budget set:
+    over any budget, and no finite penalty (review finding 16)."""
+    return getattr(args, "capital_budget", None) is not None and not np.isfinite(
+        capital
+    )
+
+
 def _over_capital_budget(capital: float, args: HeatPumpTargetInputs) -> list:
     """The penalty term for installed capital over ``HPR_CAPITAL_BUDGET``: its
     relative excess as a share of the targeted duty, so it is penalised as a
@@ -449,13 +477,23 @@ def _over_capital_budget(capital: float, args: HeatPumpTargetInputs) -> list:
     return [excess * _penalty_duty_scale(args)]
 
 
-def _unserved_fixed_heating(Q_ext_heat: float, args: HeatPumpTargetInputs) -> list:
+def _unserved_fixed_heating(
+    Q_ext_heat: float, args: HeatPumpTargetInputs, Q_cond_total: np.ndarray
+) -> list:
     """A Carnot heat pump's penalty term for the targeted heating it leaves
     to hot utility, where its load is fixed (``fixes_heating_load``); none
-    otherwise."""
+    otherwise.
+
+    The condensers serve no more than their duty, so at least the target
+    less ``Q_cond_total`` is unserved: the cascade's 1e-6 K grid can widen
+    a level's 0.01 K span and credit it 1e-4 more (review 2026-12-16
+    G-HPT-9).
+    """
     if not fixes_heating_load(args) or not getattr(args, "is_heat_pumping", True):
         return []
-    return [max(float(Q_ext_heat) - heating_allowance(args), 0.0)]
+    shortfall = float(args.Q_hpr_target) - float(np.sum(Q_cond_total))
+    unserved = max(float(Q_ext_heat), shortfall)
+    return [max(unserved - heating_allowance(args), 0.0)]
 
 
 def evaluate_carnot_hpr_result(
@@ -556,17 +594,16 @@ def evaluate_carnot_hpr_result(
                 wrong_side_duties=(cond.Q_ext_bottom, evap.Q_ext_top),
             ),
         )
+    capital = None if machine is None else installed_capital(machine)
+    if capital is not None and _infinite_under_a_budget(capital, args):
+        return HPRBackendResult.failure(reason=INFINITE_CAPITAL_REASON)
     cycle_terms = [
         *_normalise_hpr_penalty_terms(penalty_terms),
         cond.Q_ext_bottom,
         evap.Q_ext_top,
         _air_to_air(cond, evap),
-        *_unserved_fixed_heating(cond.Q_ext_top, args),
-        *(
-            []
-            if machine is None
-            else _over_capital_budget(installed_capital(machine), args)
-        ),
+        *_unserved_fixed_heating(cond.Q_ext_top, args, Q_cond_total),
+        *([] if capital is None else _over_capital_budget(capital, args)),
     ]
     Q_ext_heat, Q_ext_cold, penalty, obj = _build_hpr_accounting(
         work=float(w_net),
@@ -779,13 +816,14 @@ def evaluate_vapour_hpr_result(
         ),
         args=args,
     )
+    capital = sum(installed_capital(machine) for machine in components)
+    if _infinite_under_a_budget(capital, args):
+        return HPRBackendResult.failure(reason=INFINITE_CAPITAL_REASON)
     all_penalty_terms = [
         *_normalise_hpr_penalty_terms(penalty_terms),
         cond_wrong_side,
         evap_wrong_side,
-        *_over_capital_budget(
-            sum(installed_capital(machine) for machine in components), args
-        ),
+        *_over_capital_budget(capital, args),
     ]
     if getattr(args, "is_heat_pumping", True):
         # Heat a heat pump's condensers reject to air is heat the process could
@@ -1199,7 +1237,7 @@ def floor_stage_evaporating_temperatures(
         positional = refrigerants[min(first_stage + index, len(refrigerants) - 1)]
         try:
             t_min = min(
-                float(_coolprop.PropsSI("Tmin", refrigerant)) - 273.15
+                _minimum_temperature(refrigerant)
                 for refrigerant in (listed or [positional])
             )
         except (ValueError, TypeError):
@@ -1362,8 +1400,10 @@ def fit_cascade_stage_limits(
 
     The levels run hottest first through ``T_cond`` then ``T_evap``, and stage
     ``i`` with ``args.refrigerant_ls[i]`` lifts from level ``i + 1`` to level
-    ``i``. A stage condensing at an evaporator level sits ``dt_cascade_hx``
+    ``i``. A stage condensing at an evaporator level sits its link's approach
     above it; one evaporating below a condenser level sits that far below it.
+    The approach is ``dt_cascade_hx``, or 0 K between stages of one fluid
+    (``cascade_link_approaches``).
     The limits are those the cycle penalises: the discharge pressure, the
     suction pressure, the pressure ratio and the minimum lift.
 
@@ -1394,13 +1434,17 @@ def fit_cascade_stage_limits(
     def fluid(stage: int) -> str:
         return refrigerants[min(stage, len(refrigerants) - 1)]
 
+    # The link at level ``i`` joins stages ``i - 1`` and ``i``: no approach
+    # between stages of one fluid (user 2026-12-18).
+    links = cascade_link_approaches([fluid(s) for s in range(n_stages)], dt_hx)
+
     def above(stage: int) -> float:
         # A stage's condensing temperature over its upper level.
-        return dt_hx if stage >= n_cond else 0.0
+        return links[stage - 1] if stage >= n_cond else 0.0
 
     def below(stage: int) -> float:
         # A stage's evaporating temperature under its lower level.
-        return dt_hx if stage + 1 < n_cond else 0.0
+        return links[stage] if stage + 1 < n_cond else 0.0
 
     ceilings = np.full(levels.shape, np.inf)
     for stage in range(n_stages - 1, -1, -1):
@@ -1557,6 +1601,7 @@ def cycle_limits(args: HeatPumpTargetInputs) -> CycleLimits:
         max_discharge_pressure_co2=getattr(args, "max_discharge_pressure_co2", None),
         min_suction_pressure=getattr(args, "min_suction_pressure", None),
         min_lift=float(getattr(args, "min_stage_lift", 0.0) or 0.0),
+        min_mvr_lift=float(getattr(args, "min_mvr_stage_lift", 0.0) or 0.0),
     )
 
 

@@ -134,6 +134,12 @@ class HeatPumpStreamSchema(BaseModel):
     # or refrigeration (its evaporator duty is; its condenser heat is a
     # by-product it may reject to cold utility, row 10.8).
     duty: Literal["heat_pump", "refrigeration"] = "heat_pump"
+    # The stream's index in its side's levels of the target's design point
+    # (W12 row 12.1): the level whose temperature it spans. A target builds
+    # streams for levels with duty alone and merges levels closer than the
+    # phase change, so a stream's name does not give it. None for air and
+    # for a mark written without it.
+    level: Optional[int] = Field(default=None, ge=0)
 
     model_config = ConfigDict(extra="forbid")
 
@@ -154,9 +160,10 @@ class StreamSchema(BaseModel):
     # Validated before heat_flow, which it can stand in for.
     heat_capacity_flowrate: Optional[ScalarOrVU] = None
     heat_flow: Optional[ScalarOrVU] = None
-    # None means THERMAL_DT_CONT, filled in when the problem is built.
+    # None means THERMAL_DT_CONT and THERMAL_HTC, filled in when the problem is
+    # built.
     dt_cont: Optional[ScalarOrVU] = None
-    htc: Optional[ScalarOrVU] = 1.0
+    htc: Optional[ScalarOrVU] = None
     fluid_name: Optional[str] = None
     fluid_phase: Optional[FluidPhase] = None
     active: bool = True
@@ -475,9 +482,15 @@ class HeatExchangerSchema(BaseModel):
     area: float | None = None
     match_allowed: bool = True
     capital_cost: float | None = None
+    enhancement_factor: float = 1.0
     segment_area_contributions: list[HeatExchangerAreaSliceSchema] = Field(
         default_factory=list
     )
+
+    @field_validator("enhancement_factor")
+    @classmethod
+    def _validate_enhancement_factor(cls, value: float) -> float:
+        return _hx_rules.enhancement_factor(value)
 
     @field_validator("exchanger_id", "source_stream", "sink_stream")
     @classmethod

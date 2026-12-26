@@ -5,7 +5,10 @@ OpenPinch separates engineering model choice into descriptive methods:
 
 ``carnot_heat_pump`` and ``carnot_refrigeration``
    Fast thermodynamic screening. Use utility-placement and cascade-topology
-   booleans to express the physical arrangement.
+   booleans to express the physical arrangement. A Carnot cycle is a model
+   of a real machine at ``HPR_ETA_II_CARNOT`` (0.5 of the Carnot COP by
+   default), not a bound: real cycles can beat it, most often at small
+   lifts.
 
 ``vapour_compression_heat_pump`` and ``vapour_compression_refrigeration``
    Refrigerant-specific simulated cycles with explicit refrigerant candidates.
@@ -43,39 +46,61 @@ warmer stage, and the top stage rejects the remainder. A stage's subcooling heat
 must fit in its own process duty, so a stage that only passes heat up does not
 subcool.
 
+Where two stages run different fluids, the lower stage condenses
+``HPR_DT_CASCADE_HX`` (default 5 K) above the upper stage's evaporator, across
+a cascade exchanger. Two stages of one fluid are in practice one circuit: they
+are modelled as two circuits meeting at 0 K, with no cascade exchanger to buy.
+The same holds where a water stage feeds the steam of an MVR stage above it.
+
 A shared multiperiod vapour-compression design
 (``HPR_MULTIPERIOD_OPTIMIZATION_ENABLED``) is one installed machine, designed
 once and operated in each period. Each period is first solved alone; the
-machine installed is each compressor at its peak suction volume flow, shaft
-power and pressure ratio, and each exchanger at its peak area. Each period then
+machine starts as each compressor at its peak suction volume flow, shaft
+power and pressure ratio, and each exchanger at its peak area. Its sizes are
+searched on the year's cost from there and from each period's own machine, and
+the cheapest is installed. Each period
 runs it at its cheapest operation within those sizes: a running compressor
 moves at least ``HPR_TURNDOWN_DUTY`` of its installed volume flow and keeps at
 least ``HPR_TURNDOWN_PRESSURE_RATIO`` of its design pressure ratio (both 0.25
 by default), and a period with no such operation runs without the machine.
 The year pays for the machine installed, and a machine the year pays more for
-than it saves is no heat pump. Carnot cycles share one design vector across the
-periods.
+than it saves is no heat pump.
+
+A shared Carnot machine is operated the same way, level by level, and sized
+from two starts: each condenser and evaporator level at its peak duty with the
+work at its peak, and the machine of the middle period, the one whose own sizes
+are nearest, at the period weights, to every other running period's. From
+each, one period's operation at a time is searched again on the whole year's
+cost while the others are held. The machine is always what the operations need,
+so a period that needs more than the others pays for it, and may instead turn
+down, run within the others' sizes or, except under ``"payback"``, stay off.
+The passes over the periods stop when one lowers the year by 0.01 % or less,
+and the cheapest year found is kept, never dearer than the peak machine's.
 
 Each stage's fluid comes from ``HPR_REFRIGERANTS``. With
 ``HPR_REFRIGERANT_SORT_ENABLED`` on (the default) the fluids are sorted by
 critical temperature, hottest first, and the stages take them in that order
 from the top, the last repeating (water, then ammonia for the default list). A
-cascade stage whose fluid cannot work between its evaporating and condensing
+cascade or VC+MVR stage whose fluid cannot work between its evaporating and condensing
 temperatures takes instead the listed fluid of lowest critical temperature that
 can. A fluid can work a stage when it condenses below its critical point and
 its saturation pressures meet the pressure ratio, discharge pressure and
 suction pressure limits below; if none can, the stage keeps its fluid and is
 penalised. A cascade whose upper stages carry no duty can so run its working
 stage on the fluid that suits it: on ``basic_pinch`` the cheapest cascade runs
-one stage, from 137.5 to 157.1 degC, where its positional fluid, ammonia,
-cannot condense. Every listed fluid is a candidate, also when the list is
+one stage, from 131.2 to 176.0 degC, on water, where its positional fluid,
+ammonia, cannot condense. Every listed fluid is a candidate, also when the list is
 longer than the stages. An evaporator is floored where the coldest listed
 fluid can still evaporate, and the warm start is fitted to the fluids its
-stages would run on at the Carnot levels. With sorting off the list is one fluid per stage, in
-order, as given; each fluid set of a refrigerant screen runs that way.
-Parallel and VC+MVR cycles take their fluids in order, and so does a shared
-multiperiod cascade, one installed machine whose stages keep their fluids in
-every period.
+stages would run on at the Carnot levels. The fluids are chosen at stage
+levels with ``HPR_DT_CASCADE_HX`` at every link; closing a link between
+stages of one fluid only narrows those stages, so the fluids still work. A
+VC+MVR machine's stages choose among ``HPR_MVR_FLUIDS`` when it is given. With
+sorting off the list is one fluid per stage, in order, as given; each fluid set
+of a refrigerant screen runs that way. Parallel cycles take their fluids in
+order. A shared multiperiod cascade or VC+MVR machine keeps one fluid per stage
+in every period: those its periods' own designs choose, and where they differ
+the choice with the cheapest year.
 
 A CoolProp stage may condense above its fluid's critical temperature. It then
 runs transcritical: its high pressure is the critical isochore's pressure at
@@ -93,9 +118,10 @@ its pressure ratio is above ``HPR_MAX_PRESSURE_RATIO`` (default 15), its
 discharge pressure above ``HPR_MAX_DISCHARGE_PRESSURE`` (default 60 bar;
 ``HPR_MAX_DISCHARGE_PRESSURE_CO2``, 140 bar, for carbon dioxide), its suction
 pressure below ``HPR_SCREEN_MIN_SUCTION_PRESSURE`` (default 0.5 bar), or its
-lift below ``HPR_MIN_STAGE_LIFT`` (default 10 K), and whenever the compressor
+lift below ``HPR_MIN_STAGE_LIFT`` (default 20 K), and whenever the compressor
 discharges two-phase. MVR stages on process vapour are not held to these
-limits.
+limits; an MVR stage lifts at most 20 K and is penalised below
+``HPR_MIN_MVR_STAGE_LIFT`` (default 5 K).
 
 A vapour-compression design that still carries a feasibility penalty at the
 end of the search is not a target, for heat pumps as for refrigeration. A heat
@@ -162,8 +188,8 @@ compressor on. Under ``"total_annualised_cost"`` or ``"payback"``, or with a
 capital budget, its work is priced on the motor cost law alone (the R134a
 family, at no suction volume) and its condensers and evaporators on area, as
 vapour compression's are. Otherwise it carries no capital. On ``basic_pinch``
-``"total_annualised_cost"`` chooses a 500 kW Carnot machine where
-``"operating_cost"`` chooses 750 kW.
+the default cascade under ``"total_annualised_cost"`` serves 300 kW where
+under ``"operating_cost"`` it serves 497 kW.
 
 **Capital budget.** ``HPR_CAPITAL_BUDGET`` caps a heat pump's installed
 capital, in $, under any objective: capital over it is a feasibility penalty,
@@ -176,8 +202,9 @@ scaled down alike where its peak machine is over it.
 of per-period ratios. A per-kW objective is the year's cost over the year's
 targeted duty, each period's cost and duty at its weight; a $/y objective is
 the weighted sum; a payback is the installed capital over the year's
-weighted saving. A period with no heat pump load targets nothing and only
-dilutes the loaded periods' share. Under ``"operating_cost"`` and
+weighted saving, less the penalty for load a period leaves unserved. A period
+with no heat pump load targets nothing and only dilutes the loaded periods'
+share. Under ``"operating_cost"`` and
 ``"least_work"`` each period runs the installed machine at its best
 operation on that objective. Under ``"total_annualised_cost"``,
 ``"payback"`` or a budget a shared multi-period Carnot machine is priced as
@@ -216,15 +243,28 @@ retrofit keeps its plant).
 Bounded Search and Failure Evidence
 -----------------------------------
 
-HPR targeting accepts explicit ``maximum_restarts``, ``maximum_iterations``,
-and ``maximum_evaluations`` limits. These are work bounds, not promises that an
+HPR targeting accepts an explicit ``maximum_evaluations`` limit; Carnot,
+parallel vapour compression and TESPy targets also take ``maximum_restarts``
+and ``maximum_iterations``. These are work bounds, not promises that an
 arbitrary topology will converge. Start with a one-condenser,
 one-evaporator configuration and one MVR stage where applicable, prove that the
 required service succeeds, and only then increase topology complexity or search
 allowances.
 
-The first restart starts from the warm start; the others start from Latin
-hypercube points across the search bounds, so they explore different designs.
+A cascade vapour compression target (heat pump or refrigerator) and a vapour
+compression with MVR target are searched from kink to kink. The best designs
+sit where a level touches a corner of a process profile or a limit of the
+machine, so the search starts there, works each unit's duty out from the
+profile, moves levels from corner to corner while that pays, and refines the
+best few designs between corners. It has no restarts and no random numbers:
+the same case always gives the same design. ``maximum_restarts``
+(``HPR_MAX_MULTISTART``), ``HPR_SEARCH_SEED`` and ``HPR_BB_MINIMISER`` given to
+such a target raise ``ValueError``, set in the case's own options they raise a
+warning, and ``maximum_iterations`` has no effect on it.
+
+The other targets (Carnot, parallel vapour compression, TESPy) use restarts.
+The first starts from the warm start; the others start from Latin hypercube
+points across the search bounds, so they explore different designs.
 ``HPR_SEARCH_SEED`` shifts the restart seeds and those points, for independent
 repetitions of a target.
 
@@ -442,8 +482,9 @@ the Grand Composite Curve and net-load profiles.
 
 Simulated-cycle integration accounting ranks targets by annualized cost:
 electricity, external heating, cooling water and default refrigeration, the
-heat pump's installed capital, and the installed capital of the default
-utilities the design still needs. The costs cover the whole process at every
+heat pump's installed capital, and, with
+``COSTING_HPR_UTILITY_CAPITAL_RECOVERY_ENABLED`` on (off by default), the
+installed capital of the default utilities the design still needs. The costs cover the whole process at every
 load fraction: a heat pump targets the coldest share of the heating, and the
 heating outside it is priced as hot utility, so a target's costs compare
 across load fractions and tend to the plain target's as the load falls. A
@@ -451,7 +492,9 @@ target's ``utility_cost`` ($/h) includes the machine's electricity at the HPR
 electricity price, as a network's does. Heat-pump capital is priced
 from the machine's components: compressors on suction volume flow, their
 motors on shaft power and plate exchangers on area, after Ommen et al. (2015),
-installed at 4.16 times the purchased cost. Heat pumps
+installed at 4.16 times the purchased cost and scaled by 3.418 to the Annex
+68 cost of an industrial heat pump: 14.2 times Ommen's purchased cost in
+all. Heat pumps
 do not always pay, particularly at high lift. Multiperiod summaries weight
 operating quantities and size shared equipment, and the default-utility
 capacity, against the governing period rather than averaging away the peak

@@ -319,10 +319,25 @@ def test_pinch_design_solver_defaults_to_highs():
     assert Configuration().hens.solver_pdm == "highs"
 
 
-def test_minimum_stage_lift_defaults_to_ten_kelvin():
+def test_minimum_stage_lift_defaults_to_twenty_kelvin():
     # Each heat pump stage, vapour compression or cascade Carnot, lifts at
-    # least 10 K unless HPR_MIN_STAGE_LIFT says otherwise.
-    assert Configuration().hpr.min_stage_lift == pytest.approx(10.0, abs=0.0)
+    # least 20 K unless HPR_MIN_STAGE_LIFT says otherwise (user, 2026-12-18;
+    # it was 10 K).
+    assert Configuration().hpr.min_stage_lift == pytest.approx(20.0, abs=0.0)
+
+
+def test_an_mvr_stage_lifts_at_least_five_kelvin_by_default():
+    # An MVR stage lifts at most 20 K, so it keeps its own minimum lift
+    # (HPR_MIN_MVR_STAGE_LIFT, user 2026-12-18), 5 K by default.
+    assert Configuration().hpr.min_mvr_stage_lift == pytest.approx(5.0, abs=0.0)
+
+
+def test_no_option_picks_how_a_free_machines_levels_move():
+    # User 2026-12-18: "There shouldn't be two ways to move." Each level
+    # moves on its own, bounded by the minimum lift, so the tied or each
+    # option is gone.
+    with pytest.raises(ValueError, match="HENS_HEAT_PUMP_LEVELS"):
+        Configuration.from_options({"HENS_HEAT_PUMP_LEVELS": "each"})
 
 
 def test_the_free_heat_pump_is_on_with_the_measured_passes():
@@ -340,3 +355,10 @@ def test_the_free_heat_pump_is_on_with_the_measured_passes():
         hens.heat_pump_tolerance_temperature,
         hens.heat_pump_tolerance_size,
     ) == (True, 10.0, 0.25, 15, 0.1, 0.001)
+
+
+def test_the_free_heat_pump_moves_on_within_a_percent_of_its_best():
+    # W12b (user 2026-12-21, exposed as a key): a pass dearer than the
+    # best by less than 1 %, the scatter of the check on the crude preheat
+    # train, moves the point on at the same range.
+    assert Configuration().hens.heat_pump_cost_tolerance == 0.01

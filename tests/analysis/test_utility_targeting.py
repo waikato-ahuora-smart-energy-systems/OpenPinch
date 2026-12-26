@@ -275,6 +275,205 @@ def test_assign_utility_replaces_stale_duty_when_cap_is_zero() -> None:
     assert targeted.get_stream_by_name("HU").heat_flow.value == pytest.approx(100.0)
 
 
+def test_a_capped_cheaper_hot_utility_leaves_a_colder_one_what_it_can_serve():
+    # Codex review of #818: by price, a cheap hot utility capped at 500 kW
+    # goes first. Its 500 kW serves the 450 kW above 200 degC and 50 below,
+    # so the dearer level at 205 degC can serve the other 250 kW. Taking the
+    # 500 kW off every interval left that level nothing.
+    cheap = Stream(
+        "Cheap",
+        310.0,
+        309.99,
+        heat_flow=0.0,
+        price=10.0,
+        maximum_heat_flow=500.0,
+        is_process_stream=False,
+    )
+    dear = Stream(
+        "Dear", 205.0, 204.99, heat_flow=0.0, price=50.0, is_process_stream=False
+    )
+
+    targeted = _assign_utility(
+        T_vals=np.asarray([300.0, 200.0, 100.0]),
+        H_vals=np.asarray([750.0, 300.0, 0.0]),
+        u_ls=StreamCollection([cheap, dear]),
+        pinch_row=2,
+        is_hot_ut=True,
+        is_real_temperatures=False,
+        idx=None,
+    )
+
+    assert targeted.get_stream_by_name("Cheap").heat_flow.value == pytest.approx(500)
+    assert targeted.get_stream_by_name("Dear").heat_flow.value == pytest.approx(250)
+
+
+def test_a_sensible_utility_served_first_releases_its_heat_along_its_range():
+    # Codex review of #818: a cheap 300 to 100 degC utility capped at 400 kW
+    # releases 200 kW above 200 degC and 200 below; taking it hottest-first
+    # left the 200 degC level 300 kW where only 100 is unserved below it,
+    # so the dear backup got 50 kW instead of 250.
+    cheap = Stream(
+        "Cheap",
+        300.0,
+        100.0,
+        heat_flow=0.0,
+        price=10.0,
+        maximum_heat_flow=400.0,
+        is_process_stream=False,
+    )
+    level = Stream(
+        "Level", 200.0, 199.99, heat_flow=0.0, price=20.0, is_process_stream=False
+    )
+    backup = Stream(
+        "Backup", 400.0, 399.99, heat_flow=0.0, price=90.0, is_process_stream=False
+    )
+
+    targeted = _assign_utility(
+        T_vals=np.asarray([300.0, 200.0, 100.0]),
+        H_vals=np.asarray([750.0, 300.0, 0.0]),
+        u_ls=StreamCollection([cheap, level, backup]),
+        pinch_row=2,
+        is_hot_ut=True,
+        is_real_temperatures=False,
+        idx=None,
+    )
+
+    duties = {u.name: float(u.heat_flow.value) for u in targeted}
+    assert sum(duties.values()) == pytest.approx(750.0)
+    assert duties["Level"] == pytest.approx(300.0 - duties["Cheap"] / 2.0)
+
+
+def test_a_segmented_utility_served_first_releases_its_heat_by_segment():
+    # Codex review of #818: a cheap utility capped at 400 kW whose 300 to
+    # 200 degC and 200 to 100 degC segments carry 30 % and 70 % of its duty
+    # gives 280 kW below 200 degC; spread evenly over its range it gave 200,
+    # so the 200 degC level got 100 kW where only 20 is unserved there.
+    from OpenPinch.domain.stream_segment import StreamSegment
+
+    cheap = Stream(
+        name="Cheap",
+        segments=[
+            StreamSegment(
+                supply_temperature=300.0, target_temperature=200.0, heat_flow=30.0
+            ),
+            StreamSegment(
+                supply_temperature=200.0, target_temperature=100.0, heat_flow=70.0
+            ),
+        ],
+        price=10.0,
+        maximum_heat_flow=400.0,
+        is_process_stream=False,
+    )
+    level = Stream(
+        "Level", 200.0, 199.99, heat_flow=0.0, price=20.0, is_process_stream=False
+    )
+    backup = Stream(
+        "Backup", 400.0, 399.99, heat_flow=0.0, price=90.0, is_process_stream=False
+    )
+
+    utilities = StreamCollection([cheap, level, backup])
+    duties = _calculate_assigned_utility_duties(
+        T_vals=np.asarray([300.0, 200.0, 100.0]),
+        H_vals=np.asarray([750.0, 300.0, 0.0]),
+        u_ls=utilities,
+        pinch_row=2,
+        is_hot_ut=True,
+        is_real_temperatures=False,
+        idx=None,
+    )
+
+    found = dict(zip((u.name for u in utilities), duties, strict=True))
+    assert sum(duties) == pytest.approx(750.0)
+    # Below 200 degC the level serves what Cheap's 70 % segment leaves.
+    assert found["Level"] == pytest.approx(300.0 - 0.7 * found["Cheap"])
+
+
+def test_a_level_inside_an_interval_serves_only_the_demand_below_it():
+    # Codex review of #818: on a grid without a utility's temperature (a
+    # frozen residual's), the first 205 degC level took 300 kW off the 300
+    # to 200 degC interval, demand hotter than it, so a second one at 205
+    # got 300 kW more and the backup only 150. Below 205 degC there is
+    # 322.5 kW (the curve is straight between rows), so the backup gets
+    # 427.5.
+    def level(name, supply, price):
+        return Stream(
+            name,
+            supply,
+            supply - 0.01,
+            heat_flow=0.0,
+            price=price,
+            is_process_stream=False,
+        )
+
+    utilities = StreamCollection(
+        [level("A", 205.0, 10.0), level("B", 205.0, 20.0), level("Backup", 400.0, 90.0)]
+    )
+    duties = _calculate_assigned_utility_duties(
+        T_vals=np.asarray([300.0, 200.0, 100.0]),
+        H_vals=np.asarray([750.0, 300.0, 0.0]),
+        u_ls=utilities,
+        pinch_row=2,
+        is_hot_ut=True,
+        is_real_temperatures=False,
+        idx=None,
+    )
+
+    found = dict(zip((u.name for u in utilities), duties, strict=True))
+    assert found["A"] + found["B"] == pytest.approx(322.5)
+    assert found["Backup"] == pytest.approx(427.5)
+
+
+def test_a_residual_case_targets_in_its_own_order() -> None:
+    # Codex review of #818: a frozen heat pump residual was targeted by
+    # price whatever its DIRECT_UTILITY_ORDER, so a placed residual case
+    # (by temperature) disagreed with its placement.
+    from OpenPinch.analysis.targeting.residual import allocate_residual_utilities
+    from OpenPinch.domain.hpr import HPRResidualProfile
+
+    def hot_utilities():
+        return StreamCollection(
+            [
+                Stream(
+                    "Cheap",
+                    310.0,
+                    309.99,
+                    heat_flow=0.0,
+                    price=10.0,
+                    is_process_stream=False,
+                ),
+                Stream(
+                    "Dear",
+                    205.0,
+                    204.99,
+                    heat_flow=0.0,
+                    price=50.0,
+                    is_process_stream=False,
+                ),
+            ]
+        )
+
+    profile = HPRResidualProfile(
+        temperatures=(300.0, 200.0, 100.0),
+        net=(750.0, 300.0, 0.0),
+        heating=(750.0, 300.0, 0.0),
+        cooling=(0.0, 0.0, 0.0),
+        temperature_basis="shifted",
+    )
+    data = SimpleNamespace(profile=profile)
+
+    try:
+        hot, _cold = allocate_residual_utilities(
+            data, hot_utilities(), StreamCollection(), by_price=False
+        )
+        dear = float(hot.get_stream_by_name("Dear").heat_flow[0])
+    except TypeError:
+        dear = None
+    # By temperature the colder level serves all it can reach: 322.5 kW
+    # below 205 degC, the curve read straight between rows (it read the
+    # 300 kW at the 200 degC row before levels were put on the grid).
+    assert dear == pytest.approx(322.5)
+
+
 def test_target_utilities_replaces_stale_duties_on_zero_load_sides() -> None:
     hot = StreamCollection(
         [Stream("HU", 300.0, 299.99, heat_flow=25.0, is_process_stream=False)]
@@ -557,6 +756,53 @@ def test_target_utility(filename):
     pass
 
 
+def test_assisted_heat_transfer_charges_only_the_net_utility():
+    # Finding 11 of the 2026-12-16 review and the user's answer of
+    # 2026-12-21 (R4.7): the pocket heat assisted transfer moves is carried
+    # by a loop of its own, so only the plain targets are charged. On
+    # basic_pinch it bought 1,110 kW of HU and 1,360 of CU against targets of
+    # 750 and 1,000 (46.9 against 32.5 $/h).
+    with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as f:
+        data = json.load(f)
+    data["options"] = {"DIRECT_ASSISTED_HT_ENABLED": True}
+
+    target = PinchProblem(data, project_name="R4.7").target.direct_heat_integration()
+
+    hot = sum(float(u.heat_flow[0]) for u in target.hot_utilities)
+    cold = sum(float(u.heat_flow[0]) for u in target.cold_utilities)
+    assert hot == pytest.approx(float(target.hot_utility_target), abs=1e-3)
+    assert cold == pytest.approx(float(target.cold_utility_target), abs=1e-3)
+
+
+def test_a_cached_profile_nets_assisted_heat_transfer_as_targeting_does():
+    # Codex review of #818: Total Site placement replays candidates on a
+    # cached load profile, which returned the gross assisted duties (1,110
+    # kW of HU on basic_pinch) where targeting nets them to 750.
+    from OpenPinch.analysis.targeting.direct import (
+        _target_prepared_utility_load_profile_duties,
+        prepare_direct_integration_profile,
+        prepare_utility_load_profile,
+    )
+
+    with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as f:
+        data = json.load(f)
+    data["options"] = {"DIRECT_ASSISTED_HT_ENABLED": True}
+    problem = PinchProblem(data, project_name="cached")
+    zone = problem.master_zone
+    prepared = prepare_utility_load_profile(
+        zone, prepare_direct_integration_profile(zone)
+    )
+
+    hot, _cold = _target_prepared_utility_load_profile_duties(
+        prepared,
+        hot_utilities=zone.hot_utilities,
+        cold_utilities=zone.cold_utilities,
+        period_idx=None,
+    )
+
+    assert sum(hot) == pytest.approx(750.0, abs=1e-3)
+
+
 @pytest.mark.parametrize(
     "case", ["zonal_site.json", "basic_pinch.json", "pulp_mill.json"]
 )
@@ -634,11 +880,14 @@ def test_assisted_heat_transfer_gives_a_pockets_surplus_a_cold_utility():
         warnings.simplefilter("error", UserWarning)
         target = PinchProblem(data).target.direct_heat_integration()
 
-    # The pocket is serviced by utilities, not recovered: the utilities
-    # carry 1,800 kW more each way than the targets, and balance as they do.
+    # The pocket's surplus reaches a cold utility in the assignment, but
+    # since R4.7 (the user's answer of 2026-12-21) the heat assisted transfer
+    # moves runs in a loop of its own and only the net is charged: the
+    # 1,800 kW each way the utilities carried beyond the targets is taken
+    # off, so they meet the targets, and balance as they do.
     hot = sum(float(u.heat_flow[0]) for u in target.hot_utilities)
     cold = sum(float(u.heat_flow[0]) for u in target.cold_utilities)
-    assert cold == pytest.approx(1800.0)
+    assert cold == pytest.approx(float(target.cold_utility_target), abs=1e-6)
     assert hot - cold == pytest.approx(
         float(target.hot_utility_target) - float(target.cold_utility_target)
     )
@@ -695,6 +944,33 @@ def test_the_vertical_gcc_does_not_turn_on_a_rounding_residue():
     assert hot == pytest.approx(1850.0)
 
 
+@pytest.mark.parametrize(
+    ("vertical", "split"),
+    [
+        (False, {"LPS": 4381.1, "HTHW raised": 32269.49, "CW": 26144.17}),
+        (True, {"LPS": 0.0, "HTHW raised": 0.0, "CW": 58413.67}),
+    ],
+)
+def test_the_vertical_gcc_sets_pulp_mills_utility_split(vertical, split):
+    # The user's answer A of 2026-12-17 (finding 10): vertical heat transfer
+    # is a targeting choice, so the option moves duty between levels; the
+    # hot and cold totals do not change.
+    with open("OpenPinch/tutorials/sample_cases/pulp_mill.json") as f:
+        data = json.load(f)
+    data.setdefault("options", {})["DIRECT_VERTICAL_GCC_ENABLED"] = vertical
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = PinchProblem(data, project_name="pulp")
+        target = problem.target.direct_heat_integration()
+
+    hot = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    cold = {u.name: float(u.heat_flow[0]) for u in target.cold_utilities}
+    found = {"LPS": hot["LPS"], "HTHW raised": cold["HTHW"], "CW": cold["CW"]}
+    assert found == pytest.approx(split, abs=0.01)
+    assert sum(hot.values()) == pytest.approx(155528.90, abs=0.01)
+    assert sum(cold.values()) == pytest.approx(58413.67, abs=0.01)
+
+
 def test_the_vertical_gcc_keeps_a_micro_duty_load():
     # A fixed 1e-6 kW tolerance took a real sub-watt load for rounding
     # (raised by the review of #619): the tolerance scales with the duties.
@@ -738,3 +1014,120 @@ def test_compute_utility_cost_prices_each_utilitys_carbon():
     assert compute_utility_cost(
         [steam], period_idx=0, carbon_price=100.0
     ) == pytest.approx(5.0)
+
+
+def _basic_pinch_with_lps(price, options=None):
+    """basic_pinch with an LPS at 160 degC beside its HU at 30 $/MWh."""
+    with open("OpenPinch/tutorials/sample_cases/basic_pinch.json") as f:
+        data = json.load(f)
+    data["utilities"].insert(
+        1,
+        {
+            "name": "LPS",
+            "type": "Hot",
+            "t_supply": {"value": 160, "unit": "degC"},
+            "t_target": {"value": 159.9, "unit": "degC"},
+            "dt_cont": {"value": 1, "unit": "degC"},
+            "price": {"value": price, "unit": "$/MWh"},
+            "htc": {"value": 1, "unit": "kW/m^2/degC"},
+            "heat_flow": None,
+        },
+    )
+    if options:
+        data["options"] = dict(options)
+    return PinchProblem(data, project_name="price order")
+
+
+def test_utility_targeting_uses_the_cheaper_hot_utility_first():
+    # The user's answer 3 of 2026-12-17 (Low G-UTIL-6): hot utilities in
+    # order of price, then temperature, as network design's price
+    # placement. LPS at 60 $/MWh took 140 kW ahead of HU at 30, 36.7 $/h
+    # where all 750 kW on HU, which is feasible, is 32.5.
+    target = _basic_pinch_with_lps(60.0).target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert duties["LPS"] == pytest.approx(0.0, abs=1e-6)
+    # basic_pinch's own hot target is 749.999995 kW (its streams' rounding).
+    assert duties["HU"] == pytest.approx(750.0, abs=1e-3)
+
+
+def test_utility_targeting_ranks_by_the_price_with_its_carbon():
+    # Package review of 0.13.0 (V-09): utilities were ranked on their price
+    # alone and charged with their carbon. HU at 30 $/MWh and 1 kg/kWh costs
+    # 130 with carbon at 100 $/t, LPS at 60 and none costs 60, so LPS serves
+    # the 140 kW it can reach.
+    source = _basic_pinch_with_lps(60.0).to_problem_json()
+    for utility in source["utilities"]:
+        if utility["name"] == "HU":
+            utility["emission_factor"] = 1.0
+    source["options"] = {"COSTING_CARBON_PRICE": 100.0}
+
+    target = PinchProblem(source).target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert duties["LPS"] == pytest.approx(140.0, abs=1e-6)
+
+
+def test_assisted_heat_transfer_is_netted_in_the_order_it_was_assigned_in():
+    # Package review of 0.13.0 (V-09): HPS costs 130 $/MWh with its carbon
+    # and LPS 60, so LPS serves the 1,300 kW it can reach, with assisted heat
+    # transfer as without. Netted against duties ranked without carbon, the
+    # pocket's heat came off LPS alone: 1,920 kW of HPS and 380 of LPS.
+    def quantity(value, unit):
+        return {"value": value, "unit": unit}
+
+    streams = [
+        {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "heat_flow": quantity(duty, "kW"),
+            "dt_cont": quantity(5.0, "delta_degC"),
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+        for name, supply, target, duty in (
+            ("H0", 260, 180, 1600),
+            ("C0", 100, 160, 1200),
+            ("C1", 250, 300, 1000),
+            ("C2", 30, 110, 1700),
+        )
+    ]
+    utilities = [
+        {
+            "name": name,
+            "type": kind,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "dt_cont": quantity(1.0, "delta_degC"),
+            "price": quantity(price, "$/MWh"),
+            "emission_factor": factor,
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+        for name, kind, supply, target, price, factor in (
+            ("HPS", "Hot", 350, 349, 30.0, 1.0),
+            ("LPS", "Hot", 120, 119, 60.0, 0.0),
+            ("LPgen", "Cold", 150, 151, 0.0, 0.0),
+            ("CW", "Cold", 15, 20, 5.0, 0.0),
+        )
+    ]
+    options = {"COSTING_CARBON_PRICE": 100.0, "DIRECT_ASSISTED_HT_ENABLED": True}
+
+    target = PinchProblem(
+        {"streams": streams, "utilities": utilities, "options": options}
+    ).target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert duties["LPS"] == pytest.approx(1300.0)
+
+
+def test_a_case_can_target_its_utilities_by_temperature():
+    # The user's answer of 2026-12-21 (R4.6): a case utility placement
+    # writes keeps the temperature cascade its levels were placed by, so
+    # DIRECT_UTILITY_ORDER "temperature" uses the coldest hot utility first
+    # whatever its price, as targeting did before.
+    problem = _basic_pinch_with_lps(60.0, {"DIRECT_UTILITY_ORDER": "temperature"})
+    target = problem.target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert duties["LPS"] == pytest.approx(140.0, abs=1e-6)

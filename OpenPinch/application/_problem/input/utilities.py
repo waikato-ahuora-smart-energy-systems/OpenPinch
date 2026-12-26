@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import List, Sequence, Tuple
 
@@ -11,11 +11,12 @@ import numpy as np
 
 from ....analysis.targeting.utilities import (
     ACCOUNTED_EMISSION_FACTOR,
+    AMBIENT_SINK,
     is_default_utility,
     mark_default_utility,
 )
 from ....contracts.input import UtilitySchema
-from ....contracts.units import standardise_input_value
+from ....contracts.units import filled_input_value, standardise_input_value
 from ....domain.configuration import Configuration
 from ....domain.enums import StreamLoc, StreamType
 from ....domain.stream import Stream
@@ -68,6 +69,7 @@ def _get_hot_and_cold_utilities(
     config: Configuration,
     dt_cont_multiplier: float = 1.0,
     placement_multiplier: float | None = None,
+    cooling_need: Callable[[int], float] | None = None,
 ) -> StreamCollection:
     """Extract all utility data into class instances.
 
@@ -75,7 +77,9 @@ def _get_hot_and_cold_utilities(
     ``placement_multiplier`` (default ``dt_cont_multiplier``) is the largest
     multiplier any zone applies to the utilities: the default utilities are
     placed so that, shifted by it, they still reach those temperatures, and a
-    user utility replaces a default only if it does too.
+    user utility replaces a default only if it does too. ``cooling_need``
+    gives the cooling (kW) the case needs in a period, which says whether a
+    limit on cooling water binds (``_price_rejection_at_ambient``).
     """
     placement = (
         dt_cont_multiplier if placement_multiplier is None else placement_multiplier
@@ -113,7 +117,7 @@ def _get_hot_and_cold_utilities(
         config=config,
         defaults=defaults,
     )
-    _price_rejection_at_ambient(cold_utilities, config)
+    _price_rejection_at_ambient(cold_utilities, config, cooling_need)
     prepared = hot_utilities + cold_utilities
     period_ids = {
         str(period_id): index
@@ -162,7 +166,9 @@ def _at(value, unit: str, n: int) -> float:
 
 
 def _price_rejection_at_ambient(
-    cold_utilities: StreamCollection, config: Configuration
+    cold_utilities: StreamCollection,
+    config: Configuration,
+    cooling_need: Callable[[int], float] | None = None,
 ) -> None:
     """Price each cold utility for the heat it rejects to ambient.
 
@@ -172,10 +178,14 @@ def _price_rejection_at_ambient(
     ambient, and the cheapest of them whose price is not a credit sets the
     ambient price (with none above ambient, the warmest given one: cooling
     water colder than the ambient given). Its price is the ambient price,
-    unless it is capped or there is none, when heat beyond it leaves
-    through the default CU (with none, the cheapest uncapped one near
-    ambient) and that one's price is the ambient price at the margin; both
-    keep their own price. Any other cold utility above
+    unless there is none or the case needs more cooling than its cap allows,
+    when heat beyond it leaves through the default CU (with none, the
+    cheapest uncapped one near ambient) and that one's price is the ambient
+    price at the margin; both keep their own price. ``cooling_need`` gives
+    the cooling (kW) the case needs in a period, before the work of any heat
+    pump or refrigerator; where it is not known, every cap counts as reached.
+    A cap that is not reached changes no other price, and the default CU
+    added for the heat beyond it keeps its own. Any other cold utility above
     ambient, steam raising included, costs the ambient price, unless its
     price is a credit (negative): steam raised for export earns it, as a
     neighbour is taken to buy it (user, 2026-12-08; row 10.3). Refrigeration
@@ -222,17 +232,34 @@ def _price_rejection_at_ambient(
         backup = next((u for u in utilities if is_default_utility(u)), None)
         if backup is None and rejector is not None and above:
             backup = _cheapest_rejector(above, supply, effective, n, uncapped=True)
+        capped = rejector is not None and _capped(rejector, n)
+        overflows = capped and (
+            cooling_need is None or cooling_need(n) > _cap(rejector, n)
+        )
         marginal = (
             backup
-            if backup is not None and (rejector is None or _capped(rejector, n))
+            if backup is not None and (rejector is None or overflows)
             else rejector
         )
+        own_priced = {id(rejector), id(marginal)}
+        # A default CU that cools no lower than a capped rejector is there
+        # only for the heat beyond the cap, at its own price, also where the
+        # case is not taken to need that much.
+        own_priced |= {
+            id(u)
+            for u in utilities
+            if capped
+            and is_default_utility(u)
+            and at(u.shifted_maximum_temperature, "degC", n)
+            >= at(rejector.shifted_maximum_temperature, "degC", n)
+            - _TEMPERATURE_EQUAL_TOL
+        }
         # Only where the assumed one sets the price and prices another.
         if (
             rejector is not None
             and not above
             and marginal is rejector
-            and len(utilities) > 1
+            and any(id(u) not in own_priced for u in utilities)
         ):
             notes.append(
                 f"No cold utility is at or above ENV_TEMPERATURE ({t_env:g} C), "
@@ -252,7 +279,7 @@ def _price_rejection_at_ambient(
             )
         for u in utilities:
             factor = float(u.emission_factor)
-            if u is rejector or u is marginal:
+            if id(u) in own_priced:
                 priced[id(u)].append(own[id(u)])
                 factors[id(u)].append(factor)
             elif supply[id(u)] < t_env:
@@ -286,7 +313,7 @@ def _price_rejection_at_ambient(
 
 
 _INPUT_PRICE = "_input_price"
-_AMBIENT_SINK = "_ambient_sink"
+_AMBIENT_SINK = AMBIENT_SINK
 
 
 def ambient_sinks(cold_utilities) -> dict[int, dict]:
@@ -304,12 +331,17 @@ def input_price(utility: Stream) -> Value | None:
     return getattr(utility, _INPUT_PRICE, utility.price)
 
 
+def _cap(utility: Stream, n: int) -> float:
+    """``utility``'s maximum heat flow (kW) in period ``n``, not finite with
+    none."""
+    if utility.maximum_heat_flow is None:
+        return np.inf
+    return float(StreamCollection._value_at_idx(utility._maximum_heat_flow, n))
+
+
 def _capped(utility: Stream, n: int) -> bool:
     """Whether ``utility`` has a finite maximum heat flow in period ``n``."""
-    if utility.maximum_heat_flow is None:
-        return False
-    cap = StreamCollection._value_at_idx(utility._maximum_heat_flow, n)
-    return bool(np.isfinite(cap))
+    return bool(np.isfinite(_cap(utility, n)))
 
 
 def _set_utilities_for_zone_and_subzones(
@@ -344,6 +376,26 @@ def _emission_factor(utility: UtilitySchema, config: Configuration) -> float:
     if _value_is_missing(factor):
         return float(config.costing.utility_emission_factor)
     return float(factor.value)
+
+
+def _import_off_an_export(price: Value, factor: float) -> tuple[Value, float]:
+    """The price and emission factor of the hot side of a ``Both`` main
+    whose price is an export credit (negative): the credit's size in each
+    such period, and a negative factor's size. Steam a scope draws from the
+    main is steam it could have sold, so it costs the sale and the buyer's
+    CO2 (review finding 23; the user, 2026-12-21: "export earns money,
+    import costs money"). A scope then pays the credit on what it uses
+    beyond what it raises at that level and earns it on what it raises
+    beyond what it uses; steam used up to what it raises nets to nothing.
+    A main with no credit keeps both."""
+    prices = price.period_values.astype(float)
+    if np.all(prices >= 0.0):
+        return price, factor
+    sized = np.abs(prices)
+    return (
+        Value(sized if sized.size > 1 else float(sized[0]), unit=str(price.unit)),
+        abs(float(factor)),
+    )
 
 
 def _refuse_a_credit_off_an_export(utility: Stream) -> None:
@@ -520,7 +572,7 @@ def _complete_utility_data(
             config=config,
         )
         if _value_is_missing(dt_cont):
-            utility.dt_cont = thermal.dt_cont
+            utility.dt_cont = filled_input_value(thermal.dt_cont, field_name="dt_cont")
             dt_cont = standardise_input_value(
                 utility.dt_cont,
                 field_name="dt_cont",
@@ -534,7 +586,17 @@ def _complete_utility_data(
         )
         if _value_is_missing(price_value):
             # Same as the default utilities: a price in $/MWh, not $/y.
-            utility.price = config.costing.utility_price
+            utility.price = filled_input_value(
+                config.costing.utility_price, field_name="price"
+            )
+            # Once per utility as a problem is prepared (review answer 6).
+            warnings.warn(
+                f"Utility {utility.name} has no price, so it is priced at "
+                f"COSTING_UTILITY_PRICE ({config.costing.utility_price:g} $/MWh); "
+                "give it a price to cost it otherwise.",
+                UserWarning,
+                stacklevel=2,
+            )
 
         htc_value = standardise_input_value(
             utility.htc,
@@ -542,7 +604,7 @@ def _complete_utility_data(
             config=config,
         )
         if _value_is_missing(htc_value):
-            utility.htc = thermal.htc
+            utility.htc = filled_input_value(thermal.htc, field_name="htc")
 
         t_supply_arr = t_supply.period_values
         t_target_arr = t_target.period_values
@@ -628,7 +690,13 @@ def _add_default_utilities(
                 dt_cont_multiplier=dt_cont_multiplier,
             )
         )
-    _warn_defaults_behind_given(utilities, defaults, config)
+    _warn_defaults_behind_given(
+        utilities,
+        defaults,
+        config,
+        limits={StreamType.Hot.value: hu_t_min, StreamType.Cold.value: cu_t_max},
+        dt_cont_multiplier=dt_cont_multiplier,
+    )
     utilities.extend(defaults)
     return utilities, defaults
 
@@ -637,12 +705,18 @@ def _warn_defaults_behind_given(
     utilities: List[UtilitySchema],
     defaults: List[UtilitySchema],
     config: Configuration,
+    *,
+    limits: dict[str, float],
+    dt_cont_multiplier: float,
 ) -> None:
     """Warn when a default utility is added although the case gives an active,
     uncapped utility of that kind: it cannot reach the process, so the default
     serves the rest at ``COSTING_UTILITY_PRICE`` (review finding 73). A capped
     given utility needing a default for its shortfall is the intended case
-    and is not warned."""
+    and is not warned. Nor is a given utility whose near end reaches the
+    process's limit: the default is only a backup beside it, and takes
+    nothing when the given one's sloped line fits under the curve (review
+    G-APP-4)."""
     for default in defaults:
         kinds = (
             [StreamType.Hot.value, StreamType.Both.value]
@@ -650,14 +724,24 @@ def _warn_defaults_behind_given(
             else [StreamType.Cold.value, StreamType.Both.value]
         )
         given = [
-            utility.name
+            utility
             for utility in utilities
             if utility.type in kinds
             and utility.active
             and not _has_finite_heat_flow_cap(utility, config)
         ]
-        if not given:
+        if not given or any(
+            _near_end_reaches(
+                utility,
+                config,
+                side=default.type,
+                limit=limits[default.type],
+                dt_cont_multiplier=dt_cont_multiplier,
+            )
+            for utility in given
+        ):
             continue
+        given = [utility.name for utility in given]
         side = "hot" if default.type == StreamType.Hot.value else "cold"
         need = "heat to" if side == "hot" else "cool to"
         supply = standardise_input_value(
@@ -672,6 +756,32 @@ def _warn_defaults_behind_given(
             UserWarning,
             stacklevel=3,
         )
+
+
+def _near_end_reaches(
+    utility: UtilitySchema,
+    config: Configuration,
+    *,
+    side: str,
+    limit: float,
+    dt_cont_multiplier: float,
+) -> bool:
+    """Whether a utility's end nearest the process, shifted, reaches the
+    process's limit (a hot utility's colder end, a cold utility's warmer
+    one is the far end)."""
+    t_supply, t_target = _utility_temperature_arrays(
+        utility, config, allow_missing_target=True
+    )
+    dt_cont = standardise_input_value(
+        utility.dt_cont, field_name="dt_cont", config=config
+    )
+    shift = dt_cont.period_values * float(dt_cont_multiplier)
+    tolerance = config.thermal.dt_phase_change
+    if side == StreamType.Hot.value:
+        near = np.maximum(t_supply.period_values, t_target.period_values) - shift
+        return bool(np.min(near) >= limit - tolerance)
+    near = np.minimum(t_supply.period_values, t_target.period_values) + shift
+    return bool(np.max(near) <= limit + tolerance)
 
 
 def _create_default_utility(
@@ -689,13 +799,20 @@ def _create_default_utility(
         {
             "name": name,
             "type": utility_type,
-            "t_supply": temperature + dt_cont_act * direction,
-            "t_target": temperature
-            + (dt_cont_act - config.thermal.dt_phase_change) * direction,
+            "t_supply": filled_input_value(
+                temperature + dt_cont_act * direction, field_name="t_supply"
+            ),
+            "t_target": filled_input_value(
+                temperature
+                + (dt_cont_act - config.thermal.dt_phase_change) * direction,
+                field_name="t_target",
+            ),
             "heat_flow": 0,
-            "dt_cont": dt_cont,
-            "price": config.costing.utility_price,
-            "htc": config.thermal.htc,
+            "dt_cont": filled_input_value(dt_cont, field_name="dt_cont"),
+            "price": filled_input_value(
+                config.costing.utility_price, field_name="price"
+            ),
+            "htc": filled_input_value(config.thermal.htc, field_name="htc"),
         }
     )
 
@@ -752,6 +869,15 @@ def _create_utilities_list(
                 emission_factor=_emission_factor(selected, config),
             )
         else:
+            price = standardise_input_value(
+                selected.price, field_name="price", config=config
+            )
+            factor = _emission_factor(selected, config)
+            if (
+                selected.type == StreamType.Both.value
+                and utility_type == StreamType.Hot.value
+            ):
+                price, factor = _import_off_an_export(price, factor)
             created = Stream(
                 name=selected.name,
                 supply_temperature=supply_value,
@@ -787,15 +913,11 @@ def _create_utilities_list(
                     config=config,
                 ),
                 maximum_heat_flow=maximum_heat_flow,
-                price=standardise_input_value(
-                    selected.price,
-                    field_name="price",
-                    config=config,
-                ),
+                price=price,
                 is_process_stream=False,
                 fluid_name=selected.fluid_name,
                 fluid_phase=selected.fluid_phase,
-                emission_factor=_emission_factor(selected, config),
+                emission_factor=factor,
             )
         _refuse_a_credit_off_an_export(created)
         if any(selected is default for default in defaults):

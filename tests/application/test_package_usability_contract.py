@@ -57,6 +57,7 @@ EXPECTED_DESIGN_METHODS = {
     "design_basis",
     "heat_exchanger_network",
     "network_evolution",
+    "network_record",
     "optimise_duties",
     "pinch_design",
     "retrofit",

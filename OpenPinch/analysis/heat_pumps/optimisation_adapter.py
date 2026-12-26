@@ -116,6 +116,9 @@ class _CachedHPRScalarObjective:
     # Multistart runs finished of ``run_count``, while the search runs.
     runs_done: int | None = None
     run_count: int = 0
+    # Added to a design's value this many times its feasibility penalty: a
+    # search that follows a limit's edge then stops on its feasible side.
+    penalty_weight: float = 0.0
 
     def report(self, stage: str, done: int, total: int, unit: str) -> None:
         """Report search progress with the best viable objective so far."""
@@ -161,6 +164,8 @@ class _CachedHPRScalarObjective:
                 debug=False,
             )
             value = float(result.obj)
+            if self.penalty_weight:
+                value += self.penalty_weight * float(result.feasibility_penalty)
             if result.success and np.isfinite(value):
                 self.viable[key] = OptimisationCandidate(objective=value, point=key)
                 self._record_design(result, key, value)
@@ -253,11 +258,10 @@ def solve_hpr_placement(
     candidate_search: HPRCandidateSearch | None = None,
     revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
-    final_polish: bool = False,
 ) -> HPRBackendResult:
     """Optimise one HPR case and translate the first successful candidate.
 
-    ``revive``, ``refine`` and ``final_polish`` go to the search
+    ``revive`` and ``refine`` go to the search
     (``run_hpr_candidate_search``)."""
     search = run_hpr_candidate_search if candidate_search is None else candidate_search
     hooks = {
@@ -270,7 +274,6 @@ def solve_hpr_placement(
         initial_points=x0_ls,
         bounds=bnds,
         args=args,
-        final_polish=final_polish,
         **hooks,
     )
     if not candidates:
@@ -321,7 +324,8 @@ def solve_hpr_placement(
 
     raise_hpr_targeting_error(
         args=args,
-        message=no_design_message(args, failures),
+        message=no_design_message(args, failures)
+        + _budget_note(args, search_exhausted(candidates)),
         failures=failures,
         evaluated_count=len(candidates),
         warm_start_evaluated=bool(normalise_initial_points(x0_ls)),
@@ -341,14 +345,21 @@ def reported_objective(
     ``obj`` reported both (review finding 75: a cold room's 3.51 was 0.47 of
     cost). The penalty itself stays in ``feasibility_penalty``.
     """
-    penalty = float(getattr(result, "feasibility_penalty", 0.0) or 0.0)
+    penalty = objective_penalty(result, args)
+    if penalty <= 0.0:
+        return result
+    return result.with_updates(obj=float(result.obj) - penalty)
+
+
+def objective_penalty(result: HPRBackendResult, args: HPRTargetInputs) -> float:
+    """``result``'s feasibility penalty in the units of its objective: what
+    the search ranked it on above the cost the target reports."""
+    penalty = max(float(getattr(result, "feasibility_penalty", 0.0) or 0.0), 0.0)
     if getattr(args, "objective", "auto") in ("total_annualised_cost", "payback"):
         # The objective and its penalty are in the same units ($/y, years).
-        return result.with_updates(obj=float(result.obj) - max(penalty, 0.0))
+        return penalty
     duty = float(getattr(args, "Q_hpr_target", 0.0) or 0.0)
-    if penalty <= 0.0 or duty <= 0.0:
-        return result
-    return result.with_updates(obj=float(result.obj) - penalty / duty)
+    return penalty / duty if duty > 0.0 else 0.0
 
 
 def reject_penalised_design(
@@ -655,6 +666,19 @@ def no_design_message(
     return message
 
 
+def _budget_note(args, exhausted: bool) -> str:
+    """Why a search that found no target may have missed one: it stopped at
+    its evaluation budget (review finding 17); ``""`` when it did not."""
+    if not exhausted:
+        return ""
+    budget = getattr(args, "search_budget", None) or HPRSearchBudget()
+    return (
+        f" The search stopped at its {budget.maximum_evaluations} evaluation "
+        "budget, so a design that pays may lie beyond it; a larger "
+        "maximum_evaluations searches further."
+    )
+
+
 def _served_heating(result: HPRBackendResult, args) -> float:
     """The targeted heating a design serves: the duty less the hot utility
     it leaves beyond the heating allowance (what the penalty charges)."""
@@ -774,12 +798,13 @@ def run_hpr_candidate_search(
     optimiser: OptimisationRunner = run_multistart_minimisation,
     revive: HPRRevival | Sequence[HPRRevival] | None = None,
     refine: Callable[..., tuple[tuple[float, ...], float]] | None = None,
-    final_polish: bool = False,
+    keep_start_order: bool = False,
 ) -> tuple[OptimisationCandidate, ...]:
     """Return ranked backend and warm-start candidates for an HPR objective.
 
-    ``final_polish`` descends a simulated (not Carnot) search's best point
-    with Nelder-Mead after its restarts; every point tried is ranked.
+    The runs take the warm starts best first, or in the order given with
+    ``keep_start_order`` (an installed machine's operation, whose starts
+    are ordered).
 
     ``revive(point, args, objective)``, for a Carnot search, gives a point to
     descend again from after the final sweep, several points (the best is
@@ -846,6 +871,16 @@ def run_hpr_candidate_search(
             )
             warm_start_viable = warm_start_viable or point in cached_scalar.viable
             cached_scalar.report("warm_starts", index, len(starts), "starts")
+        # The runs take the warm starts best first: a one-run search runs
+        # from one only (basic_pinch's Carnot heat pump fell onto the machine
+        # off from the first it was given, review finding 1).
+        if not keep_start_order:
+            starts = [
+                candidate.point
+                for candidate in sorted(
+                    warm_start_candidates, key=lambda candidate: candidate.objective
+                )
+            ]
         cached_scalar.run_count = run_count
         for run in range(run_count):
             cached_scalar.runs_done = run
@@ -881,7 +916,7 @@ def run_hpr_candidate_search(
         cached_scalar.runs_done = run_count
         cached_scalar.report("search", run_count, run_count, "runs")
         found = (*backend_candidates, *warm_start_candidates)
-        if found and run_count > 1 and "Carnot" in str(args.hpr_type):
+        if found and "Carnot" in str(args.hpr_type):
             # A Carnot objective costs milliseconds and has a kink at every
             # kink of the composite curves, with shallow basins between
             # them. The best point is swept one coordinate at a time and
@@ -889,9 +924,9 @@ def run_hpr_candidate_search(
             # once the others have moved with it, which the polish does, so
             # the two alternate until a sweep finds nothing. Every point
             # tried is ranked with the rest (``cached_scalar.viable``).
-            # A search of one run is a quick target by request and is not
-            # swept: a pass costs some 200 evaluations per variable, about
-            # as much as that search itself.
+            # A search of one run is swept too, within its budget: unswept,
+            # the heat pump guide's one-run call on basic_pinch stopped on
+            # the machine off (review finding 1).
             best = min(found)
             point, value = best.point, best.objective
             # One step of its own, not a run reported at every value tried.
@@ -951,59 +986,53 @@ def run_hpr_candidate_search(
                 cached_scalar, point, value, problem.bounds, budget
             )
             cached_scalar.report("sweep", 1, 1, "sweeps")
-        elif found and run_count > 1 and final_polish:
-            # A simulated cycle's evaluation costs some 10 ms, too much for a
-            # sweep (5,000 to 8,000 evaluations on basic_pinch); a
-            # Nelder-Mead descent of 1,000 settles how its working stages
-            # are sized, where the restarts leave them (``final_polish``).
-            # It starts from the best point evaluated: the restarts' SLSQP
-            # polish finds better points than the restarts return.
-            best = min((*found, *cached_scalar.viable.values()))
-            starts = [best]
-            # And from the best design running a stage: where the best point
-            # is the machine off, a plateau no descent leaves, the cheaper
-            # design lies in that design's basin (basic_pinch seed 2 found
-            # no heat pump).
-            working = [
-                candidate
-                for signature, candidate in cached_scalar.designs.items()
-                if signature
-            ]
-            if working and min(working).point != best.point:
-                starts.append(min(working))
-            cached_scalar.runs_done = None
-            cached_scalar.report("sweep", 0, 1, "sweeps")
-            for start in starts:
-                _nelder_mead_polish(
-                    cached_scalar,
-                    start.point,
-                    start.objective,
-                    problem.bounds,
-                    budget,
-                    sweep=False,
-                )
-            # With no design running a stage under the machine off, the call
-            # would find no heat pump: each other working design is polished,
-            # cheapest first, until one beats it (basic_pinch seed 2's design
-            # running stages 1 and 2 reached 202,689 against 207,500 $/y).
-            polished = {start.point for start in starts}
-            for candidate in sorted(working):
-                if _a_working_design_beats_the_machine_off(cached_scalar):
-                    break
-                if candidate.point in polished:
-                    continue
-                _nelder_mead_polish(
-                    cached_scalar,
-                    candidate.point,
-                    candidate.objective,
-                    problem.bounds,
-                    budget,
-                    sweep=False,
-                )
-            cached_scalar.report("sweep", 1, 1, "sweeps")
     except _HPRSearchBudgetExhausted:
         pass
+    return _ranked_search_candidates(
+        cached_scalar,
+        backend_candidates,
+        warm_start_candidates,
+        warm_start_viable=warm_start_viable,
+    )
 
+
+def collect_hpr_candidates(
+    search: Callable[[Callable[[Sequence[float]], float]], object],
+    *,
+    objective: HPRObjective,
+    args: HPRTargetInputs,
+    penalty_weight: float = 0.0,
+) -> tuple[OptimisationCandidate, ...]:
+    """Run ``search(cost)`` and rank every point it costs, as
+    ``run_hpr_candidate_search`` does its own.
+
+    ``cost(point)`` is a point's objective plus ``penalty_weight`` times its
+    feasibility penalty. The evaluation budget ends the search.
+    """
+    cached_scalar = _CachedHPRScalarObjective(
+        objective=objective,
+        args=args,
+        runs_done=0,
+        run_count=1,
+        penalty_weight=penalty_weight,
+    )
+    try:
+        search(cached_scalar)
+        cached_scalar.report("search", 1, 1, "runs")
+    except _HPRSearchBudgetExhausted:
+        pass
+    return _ranked_search_candidates(cached_scalar, (), ())
+
+
+def _ranked_search_candidates(
+    cached_scalar: _CachedHPRScalarObjective,
+    backend_candidates: Sequence[OptimisationCandidate],
+    warm_start_candidates: Sequence[OptimisationCandidate],
+    *,
+    warm_start_viable: bool = False,
+) -> _HPRSearchCandidates:
+    """A finished search's candidates, best first, and what it found out."""
+    args = cached_scalar.args
     counts = {}
     if cached_scalar.failure_count:
         counts[HPRFailureCategory.CANDIDATE_PHYSICAL_INFEASIBILITY] = (
@@ -1019,7 +1048,7 @@ def run_hpr_candidate_search(
         evaluated_count=len(cached_scalar.cache),
         category_counts=counts,
         representative_failures=tuple(cached_scalar.failures),
-        budget=budget,
+        budget=getattr(args, "search_budget", None) or HPRSearchBudget(),
         warm_start_evaluated=bool(warm_start_candidates),
         warm_start_viable=warm_start_viable,
     )
@@ -1093,21 +1122,6 @@ def _best_revival(
     )
 
 
-def _a_working_design_beats_the_machine_off(
-    cached_scalar: _CachedHPRScalarObjective,
-) -> bool:
-    """Whether a design running a stage is cheaper than the machine off (the
-    design that runs none), or no machine-off design was evaluated."""
-    off = cached_scalar.designs.get(())
-    if off is None:
-        return True
-    return any(
-        candidate.objective < off.objective
-        for signature, candidate in cached_scalar.designs.items()
-        if signature
-    )
-
-
 NELDER_MEAD_EVALUATIONS = 1_000
 
 
@@ -1117,12 +1131,9 @@ def _nelder_mead_polish(
     value: float,
     bounds,
     budget: HPRSearchBudget,
-    *,
-    sweep: bool = True,
 ) -> tuple[tuple[float, ...], float]:
-    """Descend ``point`` with Nelder-Mead and, if that is better and
-    ``sweep``, sweep and polish what it reaches; the result is kept only if
-    better."""
+    """Descend ``point`` with Nelder-Mead and, if that is better, sweep and
+    polish what it reaches; the result is kept only if better."""
     result = minimize(
         cached_scalar,
         np.asarray(point, dtype=float),
@@ -1141,8 +1152,6 @@ def _nelder_mead_polish(
     reached_value = float(cached_scalar(reached))
     if not reached_value < value:
         return point, value
-    if not sweep:
-        return reached, reached_value
     return _sweep_and_polish(cached_scalar, reached, reached_value, bounds, budget)
 
 
@@ -1900,6 +1909,7 @@ __all__ = [
     "aggregate_hpr_period_results",
     "build_hpr_accounting",
     "calc_hpr_obj",
+    "collect_hpr_candidates",
     "evaluate_hpr_candidate",
     "normalise_initial_points",
     "normalise_hpr_penalty_terms",

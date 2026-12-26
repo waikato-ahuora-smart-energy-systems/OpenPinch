@@ -1,0 +1,34 @@
+[
+ {
+  "id": "cell-04",
+  "source": "from OpenPinch import PinchProblem\n\nproblem = PinchProblem(\"pulp_mill.json\").with_periods(\n    {\"base\": 1.0, \"turndown\": 0.6},\n    weights={\"base\": 0.7, \"turndown\": 0.3},\n    project_name=\"Site\",\n)\nproblem.target.all_periods.all_heat_integration()\nperiod_cogeneration = problem.target.all_periods.cogeneration()\nweighted = problem.summary_frame(include_weighted_average=True)",
+  "outputs": []
+ },
+ {
+  "id": "cell-06",
+  "source": "import pandas as pd\n\nsun_smith = problem.target.all_periods.sun_smith_cogeneration()\nvarbanov_small = problem.target.all_periods.varbanov_small_turbine_cogeneration()\nvarbanov_large = problem.target.all_periods.varbanov_large_turbine_cogeneration()\nisentropic = problem.target.all_periods.isentropic_cogeneration(efficiency=0.8)\nperiod_cogeneration_methods = {\n    \"default\": period_cogeneration,\n    \"Sun-Smith\": sun_smith,\n    \"Varbanov small\": varbanov_small,\n    \"Varbanov large\": varbanov_large,\n    \"isentropic\": isentropic,\n}\n\n\ndef turbine_work(output):\n    return next(\n        round(row.work_target.value)\n        for row in output.targets\n        if row.work_target is not None\n    )\n\n\nwork_table = pd.DataFrame(\n    {\n        method: {period_id: turbine_work(output) for period_id, output in runs.items()}\n        for method, runs in period_cogeneration_methods.items()\n    }\n).T\nwork_table.columns.name = \"turbine work (kW)\"",
+  "outputs": []
+ },
+ {
+  "id": "cell-08",
+  "source": "from IPython.display import display\n\ndisplay(work_table)\ndisplay(weighted)",
+  "outputs": [
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "turbine work (kW)   base  turndown\ndefault            13984      7929\nSun-Smith          13167      7286\nVarbanov small     15559      9274\nVarbanov large     16048      9648\nisentropic         15234      9141",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th>turbine work (kW)</th>\n      <th>base</th>\n      <th>turndown</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>default</th>\n      <td>13984</td>\n      <td>7929</td>\n    </tr>\n    <tr>\n      <th>Sun-Smith</th>\n      <td>13167</td>\n      <td>7286</td>\n    </tr>\n    <tr>\n      <th>Varbanov small</th>\n      <td>15559</td>\n      <td>9274</td>\n    </tr>\n    <tr>\n      <th>Varbanov large</th>\n      <td>16048</td>\n      <td>9648</td>\n    </tr>\n    <tr>\n      <th>isentropic</th>\n      <td>15234</td>\n      <td>9141</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   },
+   {
+    "output_type": "display_data",
+    "metadata": {},
+    "data": {
+     "text/plain": "  Scope Zone Type Integration Type  Target Method         Period ID  \\\n0  Site      Site          Process  Heat Exchange  weighted_average   \n1  Site      Site          Utility  Heat Exchange  weighted_average   \n\n  Hot Utility Target Cold Utility Target Heat Recovery Hot Pinch Cold Pinch  \\\n0       136865.44 kW         51404.03 kW  102142.06 kW       n/a        n/a   \n1       158483.26 kW         73021.85 kW   80524.24 kW       n/a        n/a   \n\n                                       Hot Utilities  \\\n0  HPS: 133010.07 kW, LPS: 3855.37 kW, HTHW: 0.00 kW   \n1  HPS: 134499.99 kW, LPS: 14075.20 kW, HTHW: 990...   \n\n                                      Cold Utilities  \n0  LPS: 0.00 kW, HTHW: 28397.16 kW, CW: 23006.87 ...  \n1  LPS: 0.00 kW, HTHW: 0.00 kW, CW: 72510.57 kW, ...  ",
+     "text/html": "<div>\n<style scoped>\n    .dataframe tbody tr th:only-of-type {\n        vertical-align: middle;\n    }\n\n    .dataframe tbody tr th {\n        vertical-align: top;\n    }\n\n    .dataframe thead th {\n        text-align: right;\n    }\n</style>\n<table border=\"1\" class=\"dataframe\">\n  <thead>\n    <tr style=\"text-align: right;\">\n      <th></th>\n      <th>Scope</th>\n      <th>Zone Type</th>\n      <th>Integration Type</th>\n      <th>Target Method</th>\n      <th>Period ID</th>\n      <th>Hot Utility Target</th>\n      <th>Cold Utility Target</th>\n      <th>Heat Recovery</th>\n      <th>Hot Pinch</th>\n      <th>Cold Pinch</th>\n      <th>Hot Utilities</th>\n      <th>Cold Utilities</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <th>0</th>\n      <td>Site</td>\n      <td>Site</td>\n      <td>Process</td>\n      <td>Heat Exchange</td>\n      <td>weighted_average</td>\n      <td>136865.44 kW</td>\n      <td>51404.03 kW</td>\n      <td>102142.06 kW</td>\n      <td>n/a</td>\n      <td>n/a</td>\n      <td>HPS: 133010.07 kW, LPS: 3855.37 kW, HTHW: 0.00 kW</td>\n      <td>LPS: 0.00 kW, HTHW: 28397.16 kW, CW: 23006.87 ...</td>\n    </tr>\n    <tr>\n      <th>1</th>\n      <td>Site</td>\n      <td>Site</td>\n      <td>Utility</td>\n      <td>Heat Exchange</td>\n      <td>weighted_average</td>\n      <td>158483.26 kW</td>\n      <td>73021.85 kW</td>\n      <td>80524.24 kW</td>\n      <td>n/a</td>\n      <td>n/a</td>\n      <td>HPS: 134499.99 kW, LPS: 14075.20 kW, HTHW: 990...</td>\n      <td>LPS: 0.00 kW, HTHW: 0.00 kW, CW: 72510.57 kW, ...</td>\n    </tr>\n  </tbody>\n</table>\n</div>"
+    }
+   }
+  ]
+ }
+]

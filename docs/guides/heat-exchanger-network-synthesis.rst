@@ -13,7 +13,9 @@ brings Pyomo, HiGHS and Ipopt, which pinch design and network evolution need:
 
 The thermal derivative's default solver, Couenne, comes with the ``couenne``
 extra through the IDAES solver download; without it that step runs on
-MindtPy (HiGHS and Ipopt), with a warning:
+MindtPy (HiGHS and Ipopt), with a warning. MindtPy's outer approximation is
+exact only on convex models: on the non-convex thermal derivative it may stop
+at a worse network than Couenne, or find none. Install Couenne with:
 
 .. code-block:: bash
 
@@ -42,8 +44,8 @@ Ranked Synthesis
 The default call, ``problem.design.heat_exchanger_network()``, took 8 s on
 ``basic_pinch.json`` and 5 s on the four-stream case on an Apple M3 Max
 (14 cores, macOS, Python 3.14) on 2026-12-13; with ``heat_pump="carnot"`` on
-``basic_pinch.json`` it took 128 s, with the heat pump freed in evolution (see
-:doc:`heat-pump-workflows`).
+``basic_pinch.json`` it took 211 s on 2026-12-26, with the heat pump freed in
+evolution (see :doc:`heat-pump-workflows`).
 
 The design view also exposes ``selected_network``, total recovery, hot and cold
 utility duty, and ``utility(name)``. Serialize the complete result with
@@ -61,8 +63,8 @@ it in the ranking, so the selected network is the cheapest one verified.
 Networks as They Are Found
 --------------------------
 
-Pass a ``HeatExchangerNetworkRecord`` as ``record=`` to see the networks while
-synthesis runs. Each network enters the record as soon as it is verified and
+Pass ``problem.design.network_record()`` as ``record=`` to see the networks
+while synthesis runs. Each network enters the record as soon as it is verified and
 costed in its final form: on a multiperiod median or period basis it is first
 fitted to every period, and with an overdesign margin it is rated at the
 margin. The record is thread-safe; another thread polls it:
@@ -72,11 +74,7 @@ margin. The record is thread-safe; another thread polls it:
    import threading
    import time
 
-   from OpenPinch.analysis.heat_exchanger_networks.results.record import (
-       HeatExchangerNetworkRecord,
-   )
-
-   record = HeatExchangerNetworkRecord()
+   record = problem.design.network_record()
 
    def watch():
        version = 0
@@ -235,12 +233,11 @@ finished by the cheapest utility that reaches its target. In
   level at its target in those steps too, for a single process. On the
   four-stream Yee and Grossmann case with a second level added on each side,
   the pinch design holds 450 kW of HP steam at a total annual cost of
-  145,644; unheld, its evolved networks use 496 to 588 kW and the design
-  selected is still the pinch design; held, the evolved networks keep
-  450 kW and the best costs 138,442.
+  166,644; unheld, its evolved networks use 481 to 572 kW and one of them
+  is selected, at 154,436; held, the evolved networks keep 450 kW and the
+  best costs 159,442.
   The main MILP network then drops stages that carry a small share of its
-  recovery, which can move that recovery to utility (about 10% more utility
-  on the ten-stream Ahmad case).
+  recovery, which can move that recovery to utility.
 - The default ``HU`` and ``CU`` that input preparation adds as backups take
   part only when they are the only utility on their side.
 - ``HENS_FORBIDDEN_MATCHES`` rules matches out, for layout, safety or
@@ -419,22 +416,26 @@ The extra minimum-unit MILP networks are not part of the depth: set
 default) to add them at any depth that runs the MILP.
 
 With more than one hot or cold utility, ``HENS_UTILITY_PLACEMENT`` sets how
-synthesis shares duty between the levels. ``"temperature"`` places utility
-as targeting does, as a site design needs: the least valuable (lowest
-exergy) level serves first, and the pinch design holds each level at the
-duty targeting gives it. ``"price"`` lets the pinch design choose the levels
-by utility cost, as an isolated process would: a stream may still take one
-utility after another, cooling water and then chilled water for example, and
-price decides each duty. ``"auto"`` (the default) is
+synthesis shares duty between the levels. ``"temperature"`` holds each level
+at the duty targeting gives it by temperature: the least valuable (lowest
+exergy) level serves first whatever the prices, so a process uses the steam
+others on its site can raise. ``"price"`` lets the pinch design choose the
+levels by utility cost, as an isolated process would: a stream may still
+take one utility after another, cooling water and then chilled water for
+example, and price decides each duty. ``"auto"`` (the default) is
 ``"price"`` when the design covers one process zone, for example
-``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process,
-and ``"temperature"`` when it covers more than one. A utility whose temperature slides,
-such as hot water from 90 to 70 C, is then, by temperature, run through slices in series, so
-one utility flow heats (or cools) several process streams in turn and
-reaches streams a single heater on its whole range could not.
-``HENS_UTILITY_SLICES: false`` turns the slices off: each heater and cooler
-then runs its utility over the whole range, and a level it cannot hold is
-chosen by price instead, with a warning.
+``heat_exchanger_network(zone="Hospital[S]")`` or a problem of one process.
+A design that covers more than one holds each level at its target in the
+case's own order (``DIRECT_UTILITY_ORDER``). A total site design starts from
+a ``"price"`` and a ``"temperature"`` design of each process.
+
+A utility whose temperature slides, such as hot water from 90 to 70 C, is
+run through slices in series in either mode, so one utility flow heats (or
+cools) several process streams in turn and reaches streams a single heater
+on its whole range could not. ``HENS_UTILITY_SLICES: false`` turns the
+slices off: each heater and cooler then runs its utility over the whole
+range, and a level it cannot hold is chosen by price instead, with a
+warning.
 
 An option set explicitly overrides the level that would set it:
 ``HENS_DT_CONT_MULTIPLIERS`` (the ``dt_cont_multipliers`` argument) the width,
@@ -464,6 +465,35 @@ from an unconverged model cannot win on cost. Networks that fail
 feasible network remains, the design method raises ``WorkflowContractError``;
 if a solve stopped at a limit, the error names the solver options that raise
 it.
+
+Settings for long or stubborn runs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Change ``width`` and ``depth`` first. These options are for a run that is
+still too slow, or that finds no network:
+
+- ``HENS_EVM_BEAM_WIDTH`` (4) is how many topologies network evolution keeps
+  from one step to the next when it explores more than one branch. More finds
+  better networks on large cases and takes longer in proportion.
+- ``HENS_TDM_PARENT_LIMIT`` caps how many MILP networks, cheapest first, the
+  thermal derivative step refines. Unset, it refines them all, which is often
+  the longest part of a depth 2 run.
+- ``HENS_DERIVATIVE_THRESHOLDS`` (``[0.5]``) is the least heat a match must
+  gain per unit of area in that step. Each value is a run of its own, so
+  ``[0.3, 0.5]`` doubles its work.
+- ``HENS_PDM_STAGE_PAIR_LIMIT`` adds up to that many MILP pinch designs with
+  other stage counts above and below the pinch (none unless set, 12 at most).
+  Try it when pinch design finds no network.
+- ``HENS_STAGE_PACKING`` (``"auto"``, which means none) keeps active stages
+  together in the integer models of ``"pdm"``, ``"tdm"`` or ``"all"``. It
+  removes equal solutions from the search.
+- ``HENS_SOLVER_TDM`` (``"couenne"``) chooses the thermal derivative solver.
+  ``HENS_SOLVER_OPTIONS_PDM`` and ``HENS_SOLVER_OPTIONS_TDM`` pass tolerances
+  and limits to a step's solver, for example
+  ``{"HENS_SOLVER_OPTIONS_TDM": {"time_limit": 600}}`` for Couenne; a name no
+  supported solver has is refused.
+- ``HENS_RUN_ID`` (``"default"``) labels the tasks, results and exports of a
+  run, so several runs can be told apart afterwards.
 
 Serialized Network Input
 ------------------------

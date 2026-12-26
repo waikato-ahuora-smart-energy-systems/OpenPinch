@@ -107,7 +107,12 @@ are ignored:
 - ``heat_flow`` (``ΔH``, ``Duty``), ``heat_capacity_flowrate`` (``CP``,
   streams only, used for the heat flow when it is not given), ``dt_cont``
   (``ΔTcont``), ``htc`` and
-  ``price`` (utilities only).
+  ``price`` (utilities only). A utility given no price is priced at
+  ``COSTING_UTILITY_PRICE`` (100 $/MWh by default), with one warning that
+  names it and that price. A case given no utilities at all gets a default
+  hot utility ``HU`` and cold utility ``CU`` at that same price, and this
+  does not warn: give the utilities and their prices whenever the costs
+  matter.
 
 A column with an unrecognised header is ignored with a warning, and two
 columns for the same field are an error. A header row with no recognised name
@@ -115,6 +120,79 @@ falls back to the fixed order ``zone, name, t_supply, t_target, heat_flow,
 dt_cont, htc`` for streams and ``name, type, t_supply, t_target, dt_cont,
 price, htc, heat_flow`` for utilities, with a warning. Blank rows and rows of
 blank cells are skipped.
+
+Units for Bare Numbers
+----------------------
+
+A number given without a unit is read in OpenPinch's own unit. When a whole
+case is in other units, name them once in ``options`` instead of on every
+value:
+
+.. code-block:: python
+
+   case = {
+       "streams": [
+           {
+               "zone": "Process",
+               "name": "Hot feed",
+               "t_supply": 356.0,
+               "t_target": 176.0,
+               "heat_flow": 1000.0,
+           },
+       ],
+       "options": {
+           "INPUT_UNIT_TEMPERATURE": "degF",
+           "INPUT_UNIT_DELTA_T": "delta_degF",
+           "INPUT_UNIT_PRICE": "$/GJ",
+       },
+   }
+   in_fahrenheit = PinchProblem(case)
+   print(in_fahrenheit.hot_streams[0].supply_temperature)  # 180 degC
+
+.. list-table::
+   :header-rows: 1
+
+   * - Option
+     - Default
+     - Read for
+   * - ``INPUT_UNIT_TEMPERATURE``
+     - ``degC``
+     - supply and target temperatures
+   * - ``INPUT_UNIT_DELTA_T``
+     - ``delta_degC``
+     - ``dt_cont``
+   * - ``INPUT_UNIT_HEAT_FLOW``
+     - ``kW``
+     - duties
+   * - ``INPUT_UNIT_HTC``
+     - ``kW/m^2/delta_degC``
+     - film heat transfer coefficients
+   * - ``INPUT_UNIT_PRICE``
+     - ``$/MWh``
+     - utility prices
+   * - ``INPUT_UNIT_PRESSURE``, ``INPUT_UNIT_ENTHALPY``
+     - ``kPa``, ``kJ/kg``
+     - stream and utility states
+
+A unit written on a value, or in a table's units row, always wins. These
+options do not touch the values OpenPinch fills in or other options, which
+keep the units :doc:`../api/configuration-options` gives: a stream or utility
+with no ``dt_cont`` takes ``THERMAL_DT_CONT`` in K and one with no ``htc``
+takes ``THERMAL_HTC`` (1.0 kW/m²K), whatever ``INPUT_UNIT_HTC`` says.
+
+``REPORTING_DEBUG_ENABLED`` adds warnings on loading that are usually noise,
+such as streams renamed because two share a name. Turn it on when a loaded
+case does not look like your data.
+
+Naming the Site and its Periods
+-------------------------------
+
+``project_name`` names the top zone. ``PROBLEM_TOP_ZONE_NAME`` overrides it and
+``PROBLEM_TOP_ZONE_IDENTIFIER`` sets its type (``Site`` by default; a
+``Community`` or ``Region`` holds several sites, a ``Process Zone`` is a single
+process). In a case with several periods ``PROBLEM_PERIOD_IDS`` lists their
+names in the order of every ``values`` list and ``PROBLEM_PERIOD_WEIGHTS`` the
+share of the year of each. ``problem.with_periods()`` writes both for you.
 
 Canonical Input Fields
 ----------------------
@@ -130,6 +208,16 @@ An ordinary stream gives either ``heat_flow`` or ``heat_capacity_flowrate``
 CP x abs(``t_supply`` - ``t_target``), so it is positive for hot and cold
 streams alike. When both are given they must agree to within 0.01 percent,
 or validation reports an error on ``heat_capacity_flowrate``.
+
+A stream that changes phase at one temperature (``t_supply`` equal to
+``t_target``) gives ``heat_flow`` and the ``h_supply`` and ``h_target`` that
+say which way it runs: falling for a condenser (a hot stream), rising for a
+boiler (a cold one). It is widened by ``THERMAL_DT_PHASE_CHANGE`` that way,
+with the same duty. Without the enthalpies it is an error.
+
+A ``Hot`` utility cools from ``t_supply`` to ``t_target`` and a ``Cold``
+utility warms; one whose temperatures run the other way is an error. A
+``Both`` utility runs either way.
 
 Variable Heat-Capacity Streams
 ------------------------------
@@ -257,16 +345,24 @@ assumed utility sets the price for another cold utility; a lone cold utility
 below ambient keeps its own price, so the assumption changes no cost and is
 not warned (set ``ENV_TEMPERATURE`` if it is refrigeration). Air at 1 $/MWh beside
 cooling water at 5 sets the price at 1. When that utility has a
-``maximum_heat_flow``, heat beyond it leaves through the default ``CU``
-(or, with none, the cheapest uncapped utility that rejects to ambient),
-whose price is then the price at the margin. These keep their own price, and any other cold utility above
-ambient costs the same: raising steam is not a cost in itself, and steam no
+``maximum_heat_flow`` below the cooling the processes need in a period
+(each at its own heat recovery), heat beyond it leaves through the default
+``CU`` (or, with none, the cheapest uncapped utility that rejects to
+ambient), whose price is then the price at the margin. Both keep their own
+price. A limit the processes do not reach changes no price; the work a heat
+pump or refrigerator adds to the heat it rejects is not counted against it.
+Any other cold utility above ambient costs the price at the margin: raising
+steam is not a cost in itself, and steam no
 one uses is vented or condensed on cooling water. Steam that another
 process uses saves its import, which the site utility balance of a total
 site design accounts for. A negative price on steam raising is a credit
 for exporting it, a neighbour being taken to buy it: the steam raised
 beyond what the scope uses on that level earns it, in targets, process
-designs and site designs alike. A cold utility alone at its level exports
+designs and site designs alike. On a ``Both`` main with such a price, the
+steam a scope draws from the main costs the credit's size (a negative
+emission factor counted at its size), as the sale it gives up: the steam
+it uses beyond what it raises pays the credit, and steam used up to what
+it raises nets to nothing (the user, 2026-12-21). A cold utility alone at its level exports
 all it raises; the site balance credits only the steam a level dumps, never
 more than the processes raise there. A cold utility below ambient is refrigeration: it
 costs its own price for the work, plus the ambient price on the heat it
@@ -313,10 +409,11 @@ For every point::
 
    q_sink = q_source + motor_efficiency * electric_power
 
-``motor_efficiency`` is a map field set by the map request. At its default of
-1.0, ``electric_power`` is compressor shaft power. Below 1.0 it is electrical
-power, with the motor losses leaving the cycle; set it to the target's
-``HPR_ETA_MOTOR`` to map the target's electrical power.
+``motor_efficiency`` is a map field set by the map request. A request that
+leaves it out takes the target's (``HPR_ETA_MOTOR``, default 0.95, for a
+CoolProp vapour compression target), so ``electric_power`` is the target's
+electrical power, with the motor losses leaving the cycle. At 1.0
+``electric_power`` is compressor shaft power.
 
 The useful duty depends on the operating mode::
 

@@ -178,8 +178,29 @@ def test_without_staging_the_above_side_heats_by_price():
     assert duties["HPS"] == pytest.approx(40.0, rel=1e-6)
 
 
+def test_temperature_placement_targets_the_least_valuable_level_first():
+    # HENS_UTILITY_PLACEMENT "temperature" is documented to serve the least
+    # valuable level first. The targets it holds went by price since R4.6, so
+    # it put all 40 kW on HPS as "price" does (package review of 0.13.0,
+    # C-91).
+    problem = _problem(HEATING, {"HENS_UTILITY_PLACEMENT": "temperature"})
+
+    decomposition = decomposition_module.build_pinch_design_decomposition(
+        problem, D_TMIN, pinch_location="above"
+    )
+
+    (target,) = decomposition.period_targets
+    levels = dict(
+        zip(decomposition.hot_utility_identities, target.hot_utility_level_targets)
+    )
+    assert levels["Hot Utility.LPS"] == pytest.approx(40.0, rel=1e-6)
+
+
 def test_the_above_side_holds_each_hot_level_at_its_target():
-    problem = _problem(HEATING)
+    # Targeted by temperature, so LPS (dearer than HPS) holds a target that
+    # price alone would not give it: since R4.6 (the user's answer 3 of
+    # 2026-12-17) targeting orders by price, which would put all on HPS.
+    problem = _problem(HEATING, {"DIRECT_UTILITY_ORDER": "temperature"})
     targets = _targets(problem)
     assert targets["LPS"] == pytest.approx(40.0, rel=1e-6)
 

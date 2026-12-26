@@ -22,8 +22,9 @@ and a Jupyter front end (or open the notebooks in VS Code):
    python -m pip install openpinch
    python -m pip install "openpinch[notebook]" jupyterlab
 
-Notebooks 15 to 17 also need ``openpinch[synthesis]`` and notebook 18 needs
-``openpinch[dashboard]``; see :doc:`../examples/notebook-series`.
+Notebooks 15 to 17, 20 and 22 also need ``openpinch[synthesis]``, notebook 18
+needs ``openpinch[dashboard]`` and notebook 09's optional screen
+``openpinch[tespy]``; see :doc:`../examples/notebook-series`.
 
 Sample Asset
 ------------
@@ -50,8 +51,8 @@ Copy one notebook:
 
 Add ``--force`` to overwrite notebooks already in the output directory.
 
-The packaged notebook series has twenty-two notebooks, ``01_first_solve_and_core_curves.ipynb``
-through ``22_site_and_retrofit_network_design.ipynb``; see
+The packaged notebook series has twenty-five notebooks, ``01_first_solve_and_core_curves.ipynb``
+through ``25_heat_pumps_on_real_networks.ipynb``; see
 :doc:`../examples/notebook-series` for the full list.
 
 Expected Output

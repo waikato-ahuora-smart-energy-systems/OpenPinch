@@ -221,6 +221,21 @@ def test_grid_diagram_service_accepts_one_network() -> None:
     assert diagram.fig.__class__.__module__.startswith("plotly.")
 
 
+def test_a_notebook_draws_a_grid_diagram_instead_of_printing_it(monkeypatch) -> None:
+    # display(grid) printed 36,000 characters of the figure's source.
+    _require_plotly()
+    from IPython.core.formatters import IPythonDisplayFormatter
+
+    diagram = build_grid_diagram(_network("standalone"))
+    drawn = []
+    monkeypatch.setattr(
+        type(diagram.fig), "_ipython_display_", lambda figure: drawn.append(figure)
+    )
+
+    assert IPythonDisplayFormatter()(diagram) is True
+    assert drawn == [diagram.fig]
+
+
 def test_network_build_grid_diagram_uses_selected_network() -> None:
     _require_plotly()
     network = _network("selected")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 
 import numpy as np
@@ -32,27 +33,26 @@ from ..common.shared import (
     is_negligible_useful_duty,
     limit_parallel_pressure_ratios,
     post_solve_error,
+    stage_refrigerants,
     subcritical_stage_condensing_temperatures,
     validate_vapour_hp_refrigerant_ls,
     vapour_seed_evaporating_temperatures,
 )
 from ..common.streams import get_Q_vals_at_T_hpr_from_bckgrd_profile
 from ..common.topology import effective_topology
-from ..cycles.vapour_compression_mvr_cascade import VapourCompressionMvrCascade
-from ..optimisation_adapter import (
-    initialise_hpr_seed,
-    normalise_hpr_penalty_terms,
-    solve_hpr_placement,
+from ..cycles.cascade_vapour_compression_cycle import cascade_link_approaches
+from ..cycles.vapour_compression_mvr_cascade import (
+    MVR_FLUID,
+    VapourCompressionMvrCascade,
 )
+from ..kink_search.search import KinkSearch
+from ..optimisation_adapter import normalise_hpr_penalty_terms, solve_hpr_placement
 from ..performance_maps.coolprop_preflight import (
     preflight_coolprop_fluid_names,
     preflight_coolprop_hpr_targeting,
     representative_hpr_point,
 )
 from ..performance_maps.target_records import build_coolprop_target_simulation_record
-from .cascade_carnot import (
-    optimise_cascade_carnot_heat_pump_placement,
-)
 
 __all__ = [
     "optimise_vapour_compression_mvr_heat_pump_placement",
@@ -77,21 +77,19 @@ def optimise_vapour_compression_mvr_heat_pump_placement(
     n_vc = _num_vc_stages(args)
     use_mvr_cascade_fluids(args)
     preflight_coolprop_fluid_names(args, HPRTopologyIdentifier.VAPOUR_COMPRESSION_MVR)
-    init_res = initialise_hpr_seed(optimise_cascade_carnot_heat_pump_placement, args)
     args.refrigerant_ls = validate_vapour_hp_refrigerant_ls(n_vc, args)
-    x0_ls, bnds = _get_vc_mvr_opt_setup(init_res, args)
+    _, bnds = _get_vc_mvr_opt_setup(None, args)
     preflight_coolprop_hpr_targeting(
         args=args,
-        state=_parse_vc_mvr_state_variables(
-            representative_hpr_point(x0_ls, bnds), args
-        ),
+        state=_parse_vc_mvr_state_variables(representative_hpr_point(None, bnds), args),
         topology_id=HPRTopologyIdentifier.VAPOUR_COMPRESSION_MVR,
     )
     return solve_hpr_placement(
         f_obj=_compute_vc_mvr_system_obj,
-        x0_ls=x0_ls,
+        x0_ls=None,
         bnds=bnds,
         args=args,
+        candidate_search=VC_MVR_KINK_SEARCH,
     )
 
 
@@ -99,11 +97,13 @@ def use_mvr_cascade_fluids(args: HeatPumpTargetInputs) -> None:
     """Let ``mvr_fluid_ls``, when given, replace the VC stage refrigerants.
 
     The MVR stages always run on water; ``mvr_fluid_ls`` (``HPR_MVR_FLUIDS``)
-    names the fluids of the vapour compression stages below them.
+    names the fluids of the vapour compression stages below them, and the
+    only ones a stage may take by temperature (``stage_refrigerants``).
     """
     fluids = _normalise_fluid_list(getattr(args, "mvr_fluid_ls", []))
     if fluids:
         args.refrigerant_ls = fluids
+        args.refrigerant_candidates = list(fluids)
 
 
 def _num_vc_stages(args: HeatPumpTargetInputs) -> int:
@@ -173,12 +173,22 @@ def _get_vc_mvr_opt_setup(
         1.0,
     )
     x_evap = map_T_arr_to_x_arr(T_evap_seed, args.T_hot[-1], args.T_hot[0])
-    # The search penalises a pressure ratio over the limit: seed the closed
-    # stages within it so even a small search starts unpenalised.
-    T_cond_limited = subcritical_stage_condensing_temperatures(
-        map_x_arr_to_T_arr(x_cond, *condensing_temperature_search_range(args)),
+    T_cond_carnot = map_x_arr_to_T_arr(
+        x_cond, *condensing_temperature_search_range(args)
+    )
+    # The limits are those of the fluids the stages would run on at the
+    # Carnot levels (``stage_refrigerants``): held to the positional ones,
+    # the second stage of basic_pinch's 175.7 C seed was capped below
+    # ammonia's critical point (review finding 18).
+    seed_args = copy.copy(args)
+    seed_args.refrigerant_ls = stage_refrigerants(
+        map_x_arr_to_T_arr(x_evap, args.T_hot[-1], args.T_hot[0]),
+        T_cond_carnot,
         args,
     )
+    # The search penalises a pressure ratio over the limit: seed the closed
+    # stages within it so even a small search starts unpenalised.
+    T_cond_limited = subcritical_stage_condensing_temperatures(T_cond_carnot, seed_args)
     x_cond = np.clip(
         map_T_arr_to_x_arr(T_cond_limited, *condensing_temperature_search_range(args)),
         0.0,
@@ -187,9 +197,9 @@ def _get_vc_mvr_opt_setup(
     T_evap_limited = limit_parallel_pressure_ratios(
         T_cond_limited,
         floor_stage_evaporating_temperatures(
-            map_x_arr_to_T_arr(x_evap, args.T_hot[-1], args.T_hot[0]), args
+            map_x_arr_to_T_arr(x_evap, args.T_hot[-1], args.T_hot[0]), seed_args
         ),
-        args,
+        seed_args,
     )
     x_evap = map_T_arr_to_x_arr(T_evap_limited[::-1], args.T_hot[-1], args.T_hot[0])
     x_subcool = np.zeros(n_mvr + n_vc, dtype=float)
@@ -232,19 +242,13 @@ def _parse_vc_mvr_state_variables(
             args.T_hot[0],
         ),
         args,
+        # A stage may run on any listed fluid (``stage_refrigerants``).
+        any_listed=True,
     )
-    Q_heat_available = limit_available_duty(
-        get_Q_vals_at_T_hpr_from_bckgrd_profile(
-            T_cond_vc,
-            args.T_cold,
-            args.H_cold,
-            is_cond=True,
-        ),
-        args.Q_heat_max,
-    )
-    Q_heat_base = float(
-        decode_available_fractions(parts["x_heat_split"], Q_heat_available).sum()
-    )
+    # Each vapour compression stage runs the fluid that suits its levels, as
+    # a cascade's stages do; given by position, the default 3x2 machine ran
+    # ammonia above its critical point on basic_pinch (review finding 18).
+    fluids = stage_refrigerants(T_evap_vc, T_cond_vc, args)
     x_subcool_mvr = parts["x_subcool"][:n_mvr]
     x_subcool_vc = parts["x_subcool"][n_mvr:]
     dT_subcool_vc = map_x_arr_to_DT_arr(x_subcool_vc, T_cond_vc, T_evap_vc)
@@ -256,9 +260,19 @@ def _parse_vc_mvr_state_variables(
     T_evap_mvr, T_cond_mvr = _derive_provisional_mvr_temperatures(
         T_cond_vc=T_cond_vc,
         dT_lift_mvr=dT_lift_mvr,
-        dt_cascade_hx=args.dt_cascade_hx,
+        # No approach where the top stage runs water, one fluid with the
+        # MVR steam (user 2026-12-18).
+        dt_cascade_hx=float(
+            cascade_link_approaches([MVR_FLUID, fluids[0]], args.dt_cascade_hx)[0]
+        ),
     )
     dT_subcool_mvr = x_subcool_mvr * dT_lift_mvr
+    Q_heat_available = _available_duty(
+        T_cond_vc, float(T_cond_mvr[-1]), float(x_mvr_source_split), args
+    )
+    Q_heat_base = float(
+        decode_available_fractions(parts["x_heat_split"], Q_heat_available).sum()
+    )
     return HPRParsedState(
         T_cond=np.concatenate([T_cond_mvr, T_cond_vc]),
         dT_subcool=np.concatenate([dT_subcool_mvr, dT_subcool_vc]),
@@ -270,7 +284,109 @@ def _parse_vc_mvr_state_variables(
         Q_heat_available=Q_heat_available,
         x_mvr_source_split=float(x_mvr_source_split),
         x_mvr_process_split=x_mvr_process_split,
+        refrigerants=tuple(fluids),
     )
+
+
+def _available_duty(
+    T_cond_vc: np.ndarray,
+    T_mvr: float,
+    mvr_share: float,
+    args: HeatPumpTargetInputs,
+) -> np.ndarray:
+    """The most heat each vapour compression stage can give the sink (kW).
+
+    The top stage passes ``mvr_share`` of its heat to the MVR stages, which
+    deliver it at up to ``T_mvr``. Only the rest is held to what the sink takes
+    at the stage's own level; all of it is held to what it takes at ``T_mvr``.
+    """
+
+    def reach(T_top: float) -> np.ndarray:
+        return get_Q_vals_at_T_hpr_from_bckgrd_profile(
+            np.concatenate([[T_top], T_cond_vc[1:]]),
+            args.T_cold,
+            args.H_cold,
+            is_cond=True,
+        )
+
+    Q_available = reach(T_cond_vc[0])
+    if mvr_share > 0.0:
+        most = reach(max(T_mvr, T_cond_vc[0]))[0]
+        kept = 1.0 - mvr_share
+        Q_available[0] = min(most, Q_available[0] / kept) if kept > 0.0 else most
+    return limit_available_duty(Q_available, args.Q_heat_max)
+
+
+def _build_and_solve_vc_mvr_cascade(
+    state_vars: HPRParsedState, args: HeatPumpTargetInputs
+) -> VapourCompressionMvrCascade:
+    parsed = _unpack_vc_mvr_state(state_vars, args)
+    hp = VapourCompressionMvrCascade()
+    hp.solve(
+        T_evap_vc=parsed["T_evap_vc"],
+        T_cond_vc=parsed["T_cond_vc"],
+        dT_lift_mvr=parsed["dT_lift_mvr"],
+        duty_allocation=DutyAllocationRequest.from_state(state_vars),
+        mvr_source_split=parsed["mvr_source_split"],
+        mvr_process_split=parsed["mvr_process_split"],
+        dT_subcool_vc=parsed["dT_subcool_vc"],
+        dT_subcool_mvr=parsed["dT_subcool_mvr"],
+        dT_ihx_gas_side_vc=state_vars.dT_ihx_gas_side,
+        dt_ihx=args.dt_hp_ihx,
+        limits=cycle_limits(args),
+        eta_comp=args.eta_comp,
+        eta_mvr_comp=args.eta_mvr_comp,
+        eta_motor=args.eta_mvr_motor,
+        eta_vc_motor=args.eta_motor,
+        refrigerant=list(state_vars.refrigerants or args.refrigerant_ls),
+        dt_cascade_hx=args.dt_cascade_hx,
+        dtcont=args.dtcont_hp,
+    )
+    return hp
+
+
+def _vc_mvr_streams(x: np.ndarray, args: HeatPumpTargetInputs):
+    """The machine's streams at ``x`` as plain numbers, not costed; ``None``
+    where the cycle does not solve."""
+    try:
+        hp = _build_and_solve_vc_mvr_cascade(
+            _parse_vc_mvr_state_variables(x, args), args
+        )
+        if not hp.solved:
+            return None
+        return hp.build_stream_collection(
+            include_cond=True,
+            include_evap=True,
+            is_process_stream=False,
+            dtcont=args.dtcont_hp,
+            numeric=True,
+        )
+    except ValueError:
+        return None
+
+
+def _vc_mvr_stages(state_vars: HPRParsedState, args: HeatPumpTargetInputs):
+    """Each vapour compression unit's fluid, evaporating and condensing
+    temperature (degC) and subcooling (K), as the cycle runs them."""
+    first = _num_mvr_stages(args)
+    return list(
+        zip(
+            state_vars.refrigerants,
+            state_vars.T_evap[first:].tolist(),
+            state_vars.T_cond[first:].tolist(),
+            state_vars.dT_subcool[first:].tolist(),
+        )
+    )
+
+
+# The only search of a VC+MVR machine's design.
+VC_MVR_KINK_SEARCH = KinkSearch(
+    layout_of=_vc_mvr_layout,
+    parse=_parse_vc_mvr_state_variables,
+    streams_of=_vc_mvr_streams,
+    stages_of=_vc_mvr_stages,
+    feeds_mvr=True,
+)
 
 
 def _compute_vc_mvr_system_obj(
@@ -291,31 +407,10 @@ def _compute_vc_mvr_system_obj(
     state_vars = _parse_vc_mvr_state_variables(x, args)
     if not isinstance(state_vars, HPRParsedState):
         state_vars = HPRParsedState.model_validate(state_vars)
-    parsed = _unpack_vc_mvr_state(state_vars, args)
 
     cycle_evaluated = False
     try:
-        hp = VapourCompressionMvrCascade()
-        hp.solve(
-            T_evap_vc=parsed["T_evap_vc"],
-            T_cond_vc=parsed["T_cond_vc"],
-            dT_lift_mvr=parsed["dT_lift_mvr"],
-            duty_allocation=DutyAllocationRequest.from_state(state_vars),
-            mvr_source_split=parsed["mvr_source_split"],
-            mvr_process_split=parsed["mvr_process_split"],
-            dT_subcool_vc=parsed["dT_subcool_vc"],
-            dT_subcool_mvr=parsed["dT_subcool_mvr"],
-            dT_ihx_gas_side_vc=state_vars.dT_ihx_gas_side,
-            dt_ihx=args.dt_hp_ihx,
-            limits=cycle_limits(args),
-            eta_comp=args.eta_comp,
-            eta_mvr_comp=args.eta_mvr_comp,
-            eta_motor=args.eta_mvr_motor,
-            eta_vc_motor=args.eta_motor,
-            refrigerant=args.refrigerant_ls,
-            dt_cascade_hx=args.dt_cascade_hx,
-            dtcont=args.dtcont_hp,
-        )
+        hp = _build_and_solve_vc_mvr_cascade(state_vars, args)
         if not hp.solved:
             return _finite_failed_vc_mvr_result(
                 reason="VC+MVR cascade candidate is infeasible.",
@@ -331,6 +426,7 @@ def _compute_vc_mvr_system_obj(
             include_evap=True,
             is_process_stream=False,
             dtcont=args.dtcont_hp,
+            numeric=artifact_mode is HPREvaluationMode.SEARCH,
         )
         cycle_evaluated = True
         w_hpr = hp.work
@@ -388,7 +484,6 @@ def _compute_vc_mvr_system_obj(
         if debug:
             # Debug mode reports the failure but must not change the outcome.
             _LOGGER.debug("VC+MVR candidate failed: %s", exc)
-        parsed = _unpack_vc_mvr_state(state_vars, args)
         fallback_work = max(float(state_vars.Q_heat_base or 0.0), 1.0)
         return _finite_failed_vc_mvr_result(
             reason=str(exc),

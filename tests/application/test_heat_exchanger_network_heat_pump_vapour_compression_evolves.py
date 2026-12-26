@@ -52,7 +52,7 @@ def test_a_water_vapour_compression_heat_pump_network_is_evolved():
                 "cycle": "vapour_compression",
                 "load": {"fraction": 0.25},
                 "levels": {"condensers": 1, "evaporators": 1},
-                "search": {"restarts": 0, "evaluations": 1},
+                "search": {"evaluations": 50},
                 "cycle_options": {"refrigerants": ["water"]},
             },
             heat_pump_cost=200.0,

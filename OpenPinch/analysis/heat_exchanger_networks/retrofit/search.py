@@ -15,9 +15,10 @@ import sys
 import threading
 import warnings
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import numpy as np
 
@@ -33,6 +34,7 @@ from ...parallelism import supported_workers
 from ..context import ensure_target_results
 from ..duty_optimisation import (
     DEFAULT_FEASIBILITY_APPROACH,
+    WARM_START_IPOPT_OPTIONS,
     _structural_exchangers,
     build_duty_optimisation_request,
     build_solution_network,
@@ -64,6 +66,7 @@ from .moves import (
     new_utility_candidates,
     period_mean,
     screen_new_matches,
+    stage_count,
     utility_switch_candidates,
 )
 from .processes import stream_process_zones
@@ -107,8 +110,13 @@ class RetrofitSettings:
     both scaled by ``dt_cont_multiplier`` (1 by default; the multiplier, and
     for an evolved network the multiplier times the approach share, that a
     designed existing network records; left at 1 with an ``approach``).
+    With ``approach_is_guard`` the ``approach`` is only the guard of an
+    existing network that records no design rule: it holds the installed
+    units and new process matches, while a heat pump step's target and
+    matches stand off as with no approach (``_Evaluator.machine_approaches``).
     Each design's network records which it was solved at, in its
-    ``summary_metrics``: ``approach_temperature`` for an ``approach``, else
+    ``summary_metrics``: ``approach_temperature`` for an ``approach`` (with
+    ``approach_is_guard`` True when it was the guard), else
     ``dt_cont_multiplier`` with a ``min_exchanger_approach_share`` of 1.
     ``max_added_area_fraction`` caps the area added to an existing exchanger
     as a fraction of its installed area (None: no cap).
@@ -186,6 +194,10 @@ class RetrofitSettings:
     heat_recovery_loop_cost: float = 0.0
     utility_switch_cost: float | None = None
     dt_cont_multiplier: float = 1.0
+    # Whether ``approach`` is only the guard of a network that records no
+    # design rule (written by hand), not one given or recorded: the heat
+    # pump step's target then keeps the contributions and HPR_DT_CONT.
+    approach_is_guard: bool = False
     # The most exchangers one condenser or evaporator stream of a heat pump
     # step may have (HENS_HEAT_PUMP_STREAM_EXCHANGERS); None: no cap.
     heat_pump_stream_exchangers: int | None = None
@@ -369,6 +381,15 @@ def run_retrofit_search(
         # there (its streams can cross): the idle periods are held, for the
         # existing network and every design from it.
         base = evaluator.evaluate(root)
+    if (
+        base is None
+        and evaluator.solver == "ipopt-pyomo"
+        and "mu_init" not in evaluator.solver_options
+    ):
+        # Ipopt can fail on rounding alone, above all where a heat pump takes
+        # just the heat the coolers and heaters offer: tried once more with
+        # its barrier started small (user 2026-12-26).
+        base = evaluator.evaluate(root, solver_options=WARM_START_IPOPT_OPTIONS)
     if base is None and heat_pump is not None:
         raise ValueError(
             f"the existing network with the heat pump {heat_pump.record.machine!r} "
@@ -481,6 +502,9 @@ def _one_sided_result(problem, existing: HeatExchangerNetwork, settings):
             "the existing network does not meet its targets at its installed "
             "areas: " + "; ".join(failures) + "."
         )
+    if settings.approach_is_guard:
+        # Checked at a hand-written network's guard, which it records.
+        existing = _with_recorded_rule(existing, settings)
     # The period-weighted loads, as the network and an ordinary retrofit
     # report them.
     metrics = existing.summary_metrics
@@ -503,19 +527,22 @@ def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
     with the matches that serve the machine's streams, each a new match.
 
     The matches are placed from the base design's solved coolers and
-    heaters. A match stands off by the search's approach, or with none by
-    its process stream's own contribution and the heat pump's.
+    heaters. A match stands off by the search's approach, or with none (or
+    only a hand-written network's guard) by its process stream's own
+    contribution and the heat pump's.
     """
 
     config = evaluator.config
+    # A hand-written network's guard holds its installed units only: the
+    # machine's matches stand off as with no approach, as its target did.
+    own = evaluator.settings.approach is None or evaluator.settings.approach_is_guard
     approach = (
         float(config.thermal.dt_cont) + float(config.hpr.dt_cont)
-        if evaluator.settings.approach is None
+        if own
         else float(evaluator.settings.approach)
     )
     # Each process stream's own contribution and the heat pump's, each side
     # apart: a zone may name a hot and a cold stream alike.
-    own = evaluator.settings.approach is None
     hot_approaches, cold_approaches = (
         (
             {
@@ -530,7 +557,7 @@ def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
     # Air carries the ambient contribution, not a process stream's.
     ambient_approach = (
         float(config.hpr.dt_env_cont) + float(config.hpr.dt_cont)
-        if evaluator.settings.approach is None
+        if own
         else float(evaluator.settings.approach)
     )
     network, added = with_heat_pump_matches(
@@ -595,6 +622,56 @@ def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
         for placed in added
     )
     return _State(network, frozenset(), moves)
+
+
+def _without_matches(state: _State, idle: Sequence[_Move]) -> _State:
+    """``state`` without the new matches ``idle`` added.
+
+    Their stage stays, even if empty. Where one made its stage or split a
+    stream there, the next match left makes the stage and splits no stream
+    that nothing before it uses.
+    """
+
+    gone = {move.exchanger_id for move in idle}
+    stages = {e.exchanger_id: e.stage for e in state.network.exchangers}
+    made = {
+        stages[m.exchanger_id]
+        for m in idle
+        if m.match is not None and m.match.new_stage
+    }
+    network = state.network.model_copy(
+        update={
+            "exchangers": tuple(
+                e for e in state.network.exchangers if e.exchanger_id not in gone
+            ),
+            "stage_count": stage_count(state.network),
+        }
+    )
+    kept = [m for m in state.moves if m.exchanger_id not in gone]
+    placed_later = {m.exchanger_id for m in kept if m.match is not None}
+    moves = []
+    for move in kept:
+        if move.match is not None:
+            stage = stages[move.exchanger_id]
+            before = {
+                stream
+                for e in network.exchangers
+                if e.kind is HeatExchangerKind.RECOVERY
+                and e.stage == stage
+                and e.exchanger_id not in placed_later
+                for stream in (e.source_stream, e.sink_stream)
+            }
+            placed_later.discard(move.exchanger_id)
+            move = replace(
+                move,
+                match=replace(
+                    move.match,
+                    new_stage=move.match.new_stage or (stage in made and not before),
+                ),
+                splits=tuple(stream for stream in move.splits if stream in before),
+            )
+        moves.append(move)
+    return replace(state, network=network, moves=tuple(moves))
 
 
 def _children(parent: _Evaluated, settings: RetrofitSettings, evaluator):
@@ -1098,6 +1175,44 @@ class _Evaluator:
         with self._count_lock:
             self.failures += 1
 
+    def machine_approaches(self, network) -> dict[str, float] | None:
+        """Each heat pump match of ``network`` at its own approach (K), by
+        exchanger id, when the search's approach is a hand-written
+        network's guard (``approach_is_guard``); otherwise ``None``.
+
+        The guard holds the installed units, so their areas decide; the
+        machine's matches stand off as its as-piped target placed them:
+        a condenser or evaporator by its process stream's contribution plus
+        ``HPR_DT_CONT``, the air by ``HPR_DT_ENV_CONT`` plus ``HPR_DT_CONT``.
+        """
+
+        step = self.heat_pump
+        if step is None or not self.settings.approach_is_guard:
+            return None
+        hpr = self.config.hpr
+        lift = float(hpr.dt_cont)
+        reference = float(self.config.thermal.dt_cont)
+
+        def one_of(name: str, streams) -> bool:
+            return any(name == s.name or name.endswith("." + s.name) for s in streams)
+
+        held = {}
+        for exchanger in _structural_exchangers(network):
+            if exchanger.kind is not HeatExchangerKind.RECOVERY:
+                continue
+            hot, cold = str(exchanger.source_stream), str(exchanger.sink_stream)
+            if one_of(hot, step.ambient_sources):
+                held[exchanger.exchanger_id] = float(hpr.dt_env_cont) + lift
+            elif one_of(hot, step.condensers):
+                held[exchanger.exchanger_id] = (
+                    float(self.cold_contributions.get(cold, reference)) + lift
+                )
+            elif one_of(cold, step.evaporators):
+                held[exchanger.exchanger_id] = (
+                    float(self.hot_contributions.get(hot, reference)) + lift
+                )
+        return held
+
     def hold_idle_periods(self, state: _State) -> bool:
         """Hold each recovery exchanger idle in the periods ``state``'s
         network idles it in, in every solve from here on.
@@ -1115,14 +1230,18 @@ class _Evaluator:
             state.network,
             objective="cost",
             min_approach_temperature=self.settings.approach,
+            exchanger_approach_temperatures=self.machine_approaches(state.network),
             problem_approach=self.settings.approach is None,
         )
         held = fixed_network_structure(request, self.arrays.axis_maps, hold_idle=True)
         self.hold_idle = bool(held.spec.recovery_idle)
         return self.hold_idle
 
-    def evaluate(self, state: _State) -> _Evaluated | None:
-        """Solve ``state``; ``None`` if the solve fails."""
+    def evaluate(
+        self, state: _State, *, solver_options: Mapping[str, Any] | None = None
+    ) -> _Evaluated | None:
+        """Solve ``state``, with any ``solver_options`` over the search's own;
+        ``None`` if the solve fails."""
 
         from ..models.fixed_structure import FixedStructureModel
 
@@ -1135,6 +1254,7 @@ class _Evaluator:
             state.network,
             objective="cost",
             min_approach_temperature=settings.approach,
+            exchanger_approach_temperatures=self.machine_approaches(state.network),
             problem_approach=settings.approach is None,
         )
         structure = fixed_network_structure(
@@ -1151,14 +1271,15 @@ class _Evaluator:
             for kind in ("recovery", "utility")
         }
         factors = settings.enhancement_factors or {}
+        # Units the network already has inserts in keep them
+        # (``HeatExchanger.enhancement_factor``), with this search's own.
         enhanced = {
-            kind: {
-                index: float(factors[exchanger_id])
-                for (slot_kind, index), exchanger_id in zip(structure.slots, ids)
-                if slot_kind == kind and exchanger_id in state.enhanced
-            }
-            for kind in ("recovery", "utility")
+            "recovery": dict(structure.spec.enhanced_recovery),
+            "utility": dict(structure.spec.enhanced_utilities),
         }
+        for (slot_kind, index), exchanger_id in zip(structure.slots, ids):
+            if exchanger_id in state.enhanced:
+                enhanced[slot_kind][index] = float(factors[exchanger_id])
         structure = replace(
             structure,
             spec=replace(
@@ -1184,7 +1305,7 @@ class _Evaluator:
                 minimisation_goal="retrofit",
                 default_approach=settings.approach,
                 tol=self.tol,
-                solver_options=dict(self.solver_options),
+                solver_options={**self.solver_options, **(solver_options or {})},
             )
         except ValueError:
             if not state.moves:
@@ -1230,19 +1351,18 @@ class _Evaluator:
                 self._failed()
                 return None
             solved = _with_rating_allowances(solved, widened)
-            if settings.approach is None:
-                # What the model held, for a later rating or retrofit to
-                # read: every pair's contributions at the multiplier, whole
-                # (an approach share of 1).
-                solved = solved.model_copy(
-                    update={
-                        "summary_metrics": dict(solved.summary_metrics)
-                        | {
-                            "dt_cont_multiplier": float(settings.dt_cont_multiplier),
-                            "min_exchanger_approach_share": 1.0,
-                        }
-                    }
-                )
+            solved = _with_enhancements(
+                solved, state.enhanced, settings.enhancement_factors or {}
+            )
+            # The widening the existing units were rated with, for a later
+            # rating or retrofit to default to (review finding 27).
+            solved = solved.model_copy(
+                update={
+                    "summary_metrics": dict(solved.summary_metrics)
+                    | {"area_tolerance": float(settings.area_tolerance)}
+                }
+            )
+            solved = _with_recorded_rule(solved, settings)
             widen = 1.0 + float(settings.area_tolerance)
             values = getattr(model, "area_values", None)
             worth = (
@@ -1300,7 +1420,19 @@ class _Evaluator:
                 )
                 for move in state.moves
             )
-            if any(m is None for m in modifications):
+            idle = [
+                move
+                for move, priced in zip(state.moves, modifications, strict=True)
+                if priced is None
+            ]
+            if idle and all(move.machine for move in idle):
+                # A heat pump gets a match on every stream that could serve
+                # it: one that does nothing means the others cover it, so
+                # the design is solved again without it (user 2026-12-26).
+                return self.evaluate(
+                    _without_matches(state, idle), solver_options=solver_options
+                )
+            if idle:
                 return None
             if self.heat_pump is not None:
                 # The machine itself, ahead of the matches that serve it:
@@ -1400,6 +1532,7 @@ class _Evaluator:
             state.network,
             objective="cost",
             min_approach_temperature=self.settings.approach,
+            exchanger_approach_temperatures=self.machine_approaches(state.network),
         )
         structure = fixed_network_structure(
             request, self.arrays.axis_maps, hold_idle=self.hold_idle
@@ -1574,7 +1707,8 @@ class _Evaluator:
         (``allowances``: how much more area exact or slice sizing needs than
         the model's calibrated Chen cap), and an ``enhanced`` unit's area
         times its enhancement factor (verification sizes at the base
-        coefficient), as the model rates them."""
+        coefficient, but a unit's slices at its enhanced one), as the model
+        rates them."""
 
         tolerance = float(self.settings.area_tolerance)
         factors = self.settings.enhancement_factors or {}
@@ -1583,8 +1717,13 @@ class _Evaluator:
             area = (e.area + tolerance * self.installed[e.exchanger_id]) * (
                 (allowances or {}).get(e.exchanger_id, 1.0)
             )
-            if e.exchanger_id in enhanced:
-                area *= float(factors[e.exchanger_id])
+            # A unit's slices are sized at its enhanced coefficient already.
+            if not e.segment_area_contributions:
+                area *= float(
+                    factors[e.exchanger_id]
+                    if e.exchanger_id in enhanced
+                    else e.enhancement_factor
+                )
             return e.model_copy(update={"area": area})
 
         return network.model_copy(
@@ -1773,6 +1912,31 @@ def _with_owned_areas(
     )
 
 
+def _with_recorded_rule(
+    network: HeatExchangerNetwork, settings: RetrofitSettings
+) -> HeatExchangerNetwork:
+    """``network`` recording the rule its solve held, for a later rating or
+    retrofit to read. With no approach: every pair's contributions at the
+    multiplier, whole (an approach share of 1). With a hand-written
+    network's guard (``approach_is_guard``): the solved-at approach the
+    network records is marked as that guard (``approach_is_guard``), so a
+    retrofit of the design holds its units to the guard and keeps it off a
+    heat pump step, as for the network it came from."""
+
+    if settings.approach is None:
+        recorded = {
+            "dt_cont_multiplier": float(settings.dt_cont_multiplier),
+            "min_exchanger_approach_share": 1.0,
+        }
+    elif settings.approach_is_guard:
+        recorded = {"approach_is_guard": True}
+    else:
+        return network
+    return network.model_copy(
+        update={"summary_metrics": dict(network.summary_metrics) | recorded}
+    )
+
+
 def _with_rating_allowances(
     network: HeatExchangerNetwork, widened: HeatExchangerNetwork
 ) -> HeatExchangerNetwork:
@@ -1798,6 +1962,31 @@ def _with_rating_allowances(
             | {"rating_area_allowances": allowances},
             "summary_metrics": dict(network.summary_metrics)
             | {"rating_area_allowance": max(allowances.values())},
+        }
+    )
+
+
+def _with_enhancements(
+    network: HeatExchangerNetwork,
+    enhanced: frozenset[str],
+    factors: Mapping[str, float],
+) -> HeatExchangerNetwork:
+    """``network`` with each ``enhanced`` unit carrying its factor
+    (``HeatExchanger.enhancement_factor``), so its JSON and a later rating
+    or retrofit keep the inserts."""
+
+    if not enhanced:
+        return network
+    return network.model_copy(
+        update={
+            "exchangers": tuple(
+                e.model_copy(
+                    update={"enhancement_factor": float(factors[e.exchanger_id])}
+                )
+                if e.exchanger_id in enhanced
+                else e
+                for e in network.exchangers
+            )
         }
     )
 

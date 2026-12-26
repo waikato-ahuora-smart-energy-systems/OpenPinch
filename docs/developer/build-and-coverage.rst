@@ -48,11 +48,14 @@ fails it, so it cannot block a release. The solver tests run on every pull
 request. Pull requests into ``main`` and every push to ``main`` also run the
 Windows and macOS wheel smoke tests, the performance lane, the py312 and py313 unit lanes and the
 ``floors`` lane (runtime dependencies installed at the lowest versions
-``pyproject.toml`` allows). Branch coverage must stay at or above 95 percent.
+``pyproject.toml`` allows). Every optional extra's dependency has a floor too,
+the same in every extra (a packaging test holds this), but no lane installs
+the extras at their floors. Branch coverage must stay at or above 95 percent.
 A pull request into ``develop`` runs only the unit test files its changes can
 affect, chosen by ``scripts/select_tests.py`` from the test map the latest
 release run published; with no map, or a change the map cannot trace, it runs
-them all. The coverage floor applies whenever the whole unit suite runs, so a
+them all. A change to docs, scripts, examples or workflows also runs the
+packaging and architecture checks, which read those files. The coverage floor applies whenever the whole unit suite runs, so a
 selected subset skips it and the pull request into ``main`` enforces it.
 The unit lane runs on parallel test workers, and tests run optimisation tasks
 serially unless marked ``process_pools``. The main-only compat lanes (unit-py312,

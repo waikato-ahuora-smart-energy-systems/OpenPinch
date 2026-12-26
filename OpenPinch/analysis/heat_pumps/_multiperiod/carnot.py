@@ -1,12 +1,14 @@
 """Design a shared Carnot heat pump once and operate it in each period.
 
 A Carnot target has no components to size, so its machine is each level's
-duty and its work: installed at the peak any period's own design needs, and
-run in each period within those sizes, each level between
+duty and its work, run in each period within those sizes, each level between
 ``HPR_TURNDOWN_DUTY`` of its size and its size, or idle (review finding 34,
-decided 2026-12-08, row 10.5). It replaces the shared vector, which tied
-the periods to one design: 289.3 against 275.8 kW of weighted work on the
-crude preheat train (1x1).
+decided 2026-12-08, row 10.5). It is first sized twice, at the peak any
+period's own design needs and as the middle period's own (``medoid_machine``),
+and each is then improved period by period on the year's cost, the sizes
+following the operations (decided 2026-12-25). It replaces the shared vector,
+which tied the periods to one design: 289.3 against 275.8 kW of weighted work
+on the crude preheat train (1x1).
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import wraps
 
 import numpy as np
 
@@ -25,10 +28,16 @@ from ..common.bundles import (
 )
 from ..common.capital import MachineComponents, installed_capital, installed_machine
 from ..common.shared import hpr_penalty_cost_scale, no_heat_pump_operating_cost
-from ..optimisation_adapter import aggregate_hpr_period_results
+from ..optimisation_adapter import (
+    _peak_utility_capital,
+    aggregate_hpr_period_results,
+    evaluate_hpr_candidate,
+    reject_penalised_design,
+    run_hpr_candidate_search,
+)
 from .aggregation import _with_installed_capital, selected_period_case
 from .operation import operate_within
-from .size_search import search_sizes, trial_args
+from .size_search import DESCENT_EVALUATIONS, descend_periods, trial_args
 
 __all__ = [
     "CARNOT_DOES_NOT_FIT_REASON",
@@ -37,6 +46,7 @@ __all__ = [
     "cheaper_of",
     "installed_carnot_machine",
     "design_and_operate_carnot",
+    "medoid_machine",
     "operate_installed_carnot",
     "runs_a_machine",
 ]
@@ -80,6 +90,24 @@ def installed_carnot_machine(results: Sequence[HPRBackendResult]) -> CarnotMachi
     )
 
 
+def medoid_machine(
+    machines: Sequence[CarnotMachine], weights: Sequence[float]
+) -> CarnotMachine:
+    """The machine whose sizes, each in shares of its largest, lie nearest to
+    the others' at their ``weights`` (Euclidean; the first of equals)."""
+    sizes = np.array(
+        [
+            [*machine.condenser_duties, *machine.evaporator_duties, machine.work]
+            for machine in machines
+        ],
+        dtype=float,
+    )
+    largest = np.max(sizes, axis=0)
+    shares = sizes / np.where(largest > 0.0, largest, 1.0)
+    distances = np.linalg.norm(shares[:, None, :] - shares[None, :, :], axis=2)
+    return machines[int(np.argmin(distances @ np.asarray(weights, dtype=float)))]
+
+
 def cheaper_of(
     operated: HPRBackendResult,
     idle: HPRBackendResult,
@@ -107,6 +135,17 @@ def _running_cost(result: HPRBackendResult) -> float:
 
 # HPR_OBJECTIVE values that price a shared machine's installed capital.
 _PRICED_OBJECTIVES = frozenset({"total_annualised_cost", "payback"})
+
+# A descent ranks a year on its cost, plus this many times its scale (the
+# year with no heat pump) for each reason its machine cannot be run so,
+_UNWORKABLE = 1e3
+# and guides a period's search with this many times the scale per unit of the
+# gap (``carnot_shortfall``) its operation leaves, at most this when it fits.
+_GAP_PENALTY = 10.0
+_FIT_TOLERANCE = 1e-6
+# A payback this long (years), or none, is no payback; its descent's scale.
+_LONGEST_PAYBACK = 1e3
+_PAYBACK_SCALE = 1e2
 
 
 def runs_a_machine(result: HPRBackendResult) -> bool:
@@ -269,6 +308,117 @@ def _area_excess(result: HPRBackendResult, installed: CarnotMachine) -> float:
     return gap
 
 
+def _operating_args(args: HeatPumpTargetInputs) -> HeatPumpTargetInputs:
+    """A period's inputs to operate an installed machine on. Under payback
+    the capital is sunk in operation: a period runs on its costs, its load
+    still fixed, and the year is judged on its summed saving."""
+    if getattr(args, "objective", "auto") != "payback":
+        return args
+    return args.model_copy(
+        update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
+    )
+
+
+def _cheaper_operations(
+    operated: Sequence[HPRBackendResult],
+    *,
+    idle: Sequence[HPRBackendResult],
+    own_points: Sequence[np.ndarray],
+    objective: Callable,
+    bounds: Sequence[Sequence[float]],
+    period_args: Sequence[HeatPumpTargetInputs],
+    value: Callable[[Sequence[HPRBackendResult], CarnotMachine | None], float],
+    scale: float,
+    budget: int,
+) -> list[HPRBackendResult] | None:
+    """The periods' operations of a cheaper year, from ``operated``, or
+    ``None`` where no year found is workable.
+
+    The machine is always the one the running periods' operations need at
+    their peak (``installed_carnot_machine``), so a period that grows it pays
+    for that and size none uses is dropped. Each period in turn is searched
+    on the year (``value``), the others held (``descend_periods``); it may
+    also idle, but not under payback, which fixes its load. A year whose
+    machine leaves a level inside its turndown, goes over its capital budget
+    or has an operation that is no target is dearer than any workable one.
+    """
+    turndown = float(getattr(period_args[0], "turndown_duty", 0.0) or 0.0)
+    capital_budget = getattr(period_args[0], "capital_budget", None)
+    may_idle = getattr(period_args[0], "objective", "auto") != "payback"
+    search_args = [
+        trial_args(_operating_args(args), DESCENT_EVALUATIONS) for args in period_args
+    ]
+
+    def cost_and_gap(results: Sequence[HPRBackendResult]) -> tuple[float, float]:
+        used = [result for result, off in zip(results, idle) if result is not off]
+        if not used:
+            return value(results, None), 0.0
+        machine = installed_carnot_machine(used)
+        gap = sum(
+            carnot_shortfall(result, machine, turndown=turndown) for result in used
+        )
+        if capital_budget is not None and machine.components is not None:
+            over = installed_capital(machine.components) - float(capital_budget)
+            # The budget may be 0.
+            gap += max(over, 0.0) / max(float(capital_budget), 1.0)
+        return value(results, machine), gap
+
+    def is_target(index: int, result: HPRBackendResult) -> bool:
+        return (
+            result is idle[index]
+            or reject_penalised_design(result, search_args[index]).success
+        )
+
+    def year(results: Sequence[HPRBackendResult]) -> float:
+        cost, gap = cost_and_gap(results)
+        faults = sum(
+            not is_target(index, result) for index, result in enumerate(results)
+        )
+        return cost + _UNWORKABLE * scale * (faults + (gap > _FIT_TOLERANCE))
+
+    def options(index: int, results: Sequence[HPRBackendResult]):
+        def with_period(result: HPRBackendResult) -> list[HPRBackendResult]:
+            return [*results[:index], result, *results[index + 1 :]]
+
+        @wraps(objective)
+        def on_the_year(x, args, **kwargs) -> HPRBackendResult:
+            result = objective(x, args, **kwargs)
+            if not result.success or (
+                getattr(args, "objective", "auto") in _PRICED_OBJECTIVES
+                and not result.hpr_machine_components
+            ):
+                return result
+            cost, gap = cost_and_gap(with_period(result))
+            return result.with_updates(obj=cost + _GAP_PENALTY * scale * gap)
+
+        order = [index, *(other for other in range(len(results)) if other != index)]
+        starts = [
+            results[other].design_vector
+            for other in order
+            if results[other] is not idle[other]
+        ]
+        candidates = run_hpr_candidate_search(
+            objective=on_the_year,
+            initial_points=np.vstack([*starts, own_points[index]]),
+            bounds=bounds,
+            args=search_args[index],
+            keep_start_order=True,
+        )
+        found = [idle[index]] if may_idle else []
+        for candidate in sorted(candidates, key=lambda candidate: candidate.objective):
+            result = evaluate_hpr_candidate(
+                objective=objective, point=candidate.point, args=search_args[index]
+            )
+            if is_target(index, result) and (
+                cost_and_gap(with_period(result))[1] <= _FIT_TOLERANCE
+            ):
+                return [result, *found]
+        return found
+
+    results, cost = descend_periods(operated, year, options, budget=budget)
+    return results if cost < _UNWORKABLE * scale else None
+
+
 def operate_installed_carnot(
     installed: CarnotMachine,
     *,
@@ -288,12 +438,7 @@ def operate_installed_carnot(
     operating cost and $/y penalty, at the service's no-heat-pump cost.
     """
     turndown = float(getattr(args, "turndown_duty", 0.0) or 0.0)
-    if getattr(args, "objective", "auto") == "payback":
-        # The capital is sunk in operation: a period runs on its costs, its
-        # load still fixed, and the year is judged on its summed saving.
-        args = args.model_copy(
-            update={"objective": "total_annualised_cost", "enforce_heating_duty": True}
-        )
+    args = _operating_args(args)
     if getattr(args, "objective", "auto") in _PRICED_OBJECTIVES:
         cost, scale = _running_cost, hpr_penalty_cost_scale(args)
     else:
@@ -326,22 +471,29 @@ def design_and_operate_carnot(
     args: MultiPeriodHPRTargetInputs,
     idle_point: Callable | None = None,
     period_starts: dict | None = None,
+    same_duty_point: Callable | None = None,
 ) -> HPRBackendResult:
     """Return the selected period's result of the installed Carnot machine.
 
-    Each period is solved alone; the machine is installed at each level's
-    peak duty and the peak work of the periods whose own design runs one
-    (``installed_carnot_machine``); each period runs it at its cheapest
+    Each period is solved alone. Two machines are tried: each level's peak
+    duty and the peak work of the periods whose own design runs one
+    (``installed_carnot_machine``), and the middle one of those periods' own
+    machines (``medoid_machine``). Each period runs a machine at its cheapest
     operation within those sizes (``operate_installed_carnot``), or is
     idle where none fits or where running costs more than idling
-    (``cheaper_of``). ``period_outputs`` hold each period's operation,
-    ``weighted_output`` the year's, and ``design_vector`` the installed
-    sizes: each condenser level's duty, each evaporator level's, then the
-    work. A Carnot target has no capital, so the year is its operation; it
-    is no heat pump when no period runs one, or when the year costs no less
-    than with every period idle.
+    (``cheaper_of``). From each, ``_cheaper_operations`` then looks for a
+    cheaper year, searching at most ``size_search_evaluations`` periods (0
+    installs the peak machine); the cheapest year of them all is kept, so it
+    is never dearer than the peak machine's. ``period_outputs`` hold each
+    period's operation, ``weighted_output`` the year's, and ``design_vector``
+    the installed sizes: each condenser level's duty, each evaporator
+    level's, then the work. Unless its capital is priced, the year is its
+    operation; it is no heat pump when no period runs one, or when the year
+    costs no less than with every period idle.
     """
     from .design_and_operate import (
+        _annualising_ratio,
+        _carried,
         _idle,
         _off_point,
         _own_first,
@@ -369,6 +521,10 @@ def design_and_operate_carnot(
     capital_budget = getattr(cases[0].args, "capital_budget", None)
     peak = _within_budget(installed_carnot_machine(running), capital_budget)
     points = [point for point, _ in alone]
+    starts = [
+        _starts(index, points, x0_ls, _carried(index, points, cases, same_duty_point))
+        for index in range(len(cases))
+    ]
     off = [
         _off_point(point, bnds, case.args, idle_point)
         for point, case in zip(points, cases, strict=True)
@@ -390,23 +546,105 @@ def design_and_operate_carnot(
         if payback
     ]
     own = [result for _, result in alone]
+    # Annualised over installed capital, as ``_priced_on`` takes it.
+    ratio = _annualising_ratio(own, 0) if priced else 0.0
+    charges_utilities = getattr(cases[0].args, "utility_capital_recovery", True)
 
-    def year(machine: CarnotMachine, trial: bool = False):
-        """Every period run on ``machine``, each only where that costs less
-        than idling: the operations, the period outputs and the year."""
-        operated = [
+    budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)
+
+    @wraps(f_obj)
+    def pointed(x, period_args, **kwargs) -> HPRBackendResult:
+        """The period objective, its result keeping the point it is at."""
+        return f_obj(x, period_args, **kwargs).with_updates(
+            design_vector=np.asarray(x, dtype=float)
+        )
+
+    def operate(machine: CarnotMachine, evaluations: int | None = None):
+        """Every period's cheapest operation of ``machine``, searched within
+        ``evaluations`` where given."""
+        return [
             operate_installed_carnot(
                 machine,
-                objective=f_obj,
-                initial_points=_starts(index, points, x0_ls),
+                objective=pointed,
+                initial_points=starts[index],
                 bounds=bnds,
-                # A trial re-operates with a small search (row 10.6).
-                args=trial_args(case.args) if trial else case.args,
+                args=(
+                    case.args
+                    if evaluations is None
+                    else trial_args(case.args, evaluations)
+                ),
             )
             for index, case in enumerate(cases)
         ]
+
+    def cost_of(results, machine: CarnotMachine | None) -> float:
+        """The objective ``year`` gives ``results`` on ``machine``, in plain
+        floats: a descent asks for it at every point it tries."""
+        costs = np.asarray([period_cost(result) for result in results])
+        if not priced:
+            targeted = weights * np.asarray(duties)
+            return float(np.sum(costs * targeted) / np.sum(targeted))
+        year_weight = float(np.sum(weights)) + float(args.idle_period_weight)
+        capital = 0.0 if machine is None else installed_capital(machine.components)
+        if not payback:
+            # The default utilities' capacity, where it is charged.
+            utilities = (
+                _peak_utility_capital(list(results)) if charges_utilities else None
+            )
+            return (
+                float(np.sum(weights * costs)) / year_weight
+                + capital * ratio
+                + (0.0 if utilities is None else float(utilities.to("$/y").value))
+            )
+        saving = float(np.sum(weights * (np.asarray(baselines) - costs))) / year_weight
+        if saving <= 0.0:
+            return _LONGEST_PAYBACK * (1.0 - saving / max(sum(baselines), 1.0))
+        return min(capital / saving, _LONGEST_PAYBACK)
+
+    def descend(operated: Sequence[HPRBackendResult]):
+        """The machine and operations of a cheaper year, from ``operated``
+        (``_cheaper_operations``), or ``None``. A period that cannot run the
+        machine starts idle; under payback, which fixes its load, on its own
+        design."""
+        begun = [
+            (
+                operation
+                if operation.success
+                else evaluate_hpr_candidate(
+                    objective=pointed, point=point, args=_operating_args(case.args)
+                )
+            )
+            if payback
+            else cheaper_of(operation, off_result, period_cost)
+            for operation, off_result, point, case in zip(
+                operated, idle, points, cases, strict=True
+            )
+        ]
+        found = _cheaper_operations(
+            begun,
+            idle=idle,
+            own_points=points,
+            objective=pointed,
+            bounds=bnds,
+            period_args=[case.args for case in cases],
+            value=cost_of,
+            scale=_PAYBACK_SCALE if payback else max(cost_of(idle, None), 1.0),
+            budget=budget,
+        )
+        used = [
+            result
+            for result, off_result in zip(found or [], idle)
+            if result is not off_result
+        ]
+        return (installed_carnot_machine(used), found) if used else None
+
+    def year(machine: CarnotMachine, operated: Sequence[HPRBackendResult]):
+        """``operated`` on ``machine``, each period only where that costs less
+        than idling: the period outputs and the year."""
         outputs = {
-            str(case.period_id): cheaper_of(operation, idle[index], period_cost)
+            str(case.period_id): cheaper_of(
+                operation, idle[index], period_cost
+            ).with_updates(design_vector=None)
             for index, (case, operation) in enumerate(zip(cases, operated, strict=True))
         }
         weighted, objective = aggregate_hpr_period_results(
@@ -439,36 +677,37 @@ def design_and_operate_carnot(
                 else float("inf")
             )
             weighted = weighted.with_updates(obj=objective)
-        return operated, outputs, weighted, objective
+        return outputs, weighted, objective
 
-    operated, outputs, weighted, objective = year(peak)
-    if not any(operation.success for operation in operated):
-        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    # Resize from the peak machine; a machine is kept only for a cheaper year.
-    tried = {}
-
-    def resized_year(multipliers):
-        resized = _scaled(peak, multipliers)
-        if (
-            capital_budget is not None
-            and resized.components is not None
-            and installed_capital(resized.components)
-            > float(capital_budget) * (1.0 + 1e-6)
-        ):
-            # The search may grow sizes past the budget (Codex review of #764).
-            return float("inf")
-        tried[multipliers] = year(resized, trial=True)
-        return tried[multipliers][3]
-
-    budget = int(getattr(cases[0].args, "size_search_evaluations", 0) or 0)
-    machine = peak
+    # The peak machine keeps each period's whole search: with the descent's
+    # smaller one a dairy refrigerator started, and stayed, 6 % dearer.
+    operated = operate(peak)
+    begun = [(peak, operated)]
     if budget > 0:
-        multipliers, _ = search_sizes(
-            resized_year, _size_count(peak), start_cost=objective, budget=budget
+        medoid = _within_budget(
+            medoid_machine(
+                [installed_carnot_machine([result]) for result in running],
+                [
+                    weight
+                    for weight, result in zip(weights, own, strict=True)
+                    if runs_a_machine(result)
+                ],
+            ),
+            capital_budget,
         )
-        if multipliers in tried:
-            machine = _scaled(peak, multipliers)
-            operated, outputs, weighted, objective = tried[multipliers]
+        if medoid != peak:
+            begun.append((medoid, operate(medoid, DESCENT_EVALUATIONS)))
+        begun += [found for _, start in list(begun) if (found := descend(start))]
+    years = [
+        (machine, *year(machine, results))
+        for machine, results in begun
+        if any(result.success for result in results)
+    ]
+    if not years:
+        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+    machine, outputs, weighted, objective = min(
+        years, key=lambda found: float(found[3])
+    )
     _, without = aggregate_hpr_period_results(
         {str(case.period_id): idle[index] for index, case in enumerate(cases)},
         weights,
@@ -484,9 +723,14 @@ def design_and_operate_carnot(
     if objective >= without:
         # The year costs no less with the machine than without one.
         return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
-    selected = outputs[str(selected_period_case(args).period_id)]
     if machine.components is not None:
-        selected = _with_installed_capital(selected, weighted)
+        # One machine is installed for the year, so every period's row
+        # carries its capital (answer 5 of 2026-12-17).
+        outputs = {
+            period: _with_installed_capital(output, weighted)
+            for period, output in outputs.items()
+        }
+    selected = outputs[str(selected_period_case(args).period_id)]
     return selected.with_updates(
         obj=objective,
         period_outputs=outputs,
