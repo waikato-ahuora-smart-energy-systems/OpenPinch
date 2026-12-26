@@ -68,7 +68,8 @@ Unreleased
   for its cooling water: 1,000 kW that water at 2 $/MWh takes cost 25.00 $/h at
   5 degC outside, now 2.00, and 500 kW of chilled duty cost 12.50, now 13.75.
   Beside a cheaper air cooler, cooling water costs its own price and not the
-  air's.
+  air's. A site designed with placed levels keeps every such cooler of its
+  own; it kept the main where the water starts below ambient.
 
 0.13.0 (2026-12-26)
 -------------------
