@@ -16,6 +16,11 @@ Heat pumps in networks and sites
   without a word. ``heat_pump["options"]`` win over them, and a
   ``COSTING_*`` key there now prices the machine. The result's provenance
   names the settings under ``HEAT_PUMP_OPTIONS``.
+- A process that earns more from exported steam than it pays is designed.
+  Every network with a cost below zero was dropped, and the design raised
+  ``WorkflowContractError``. Steam given in segments may have a negative
+  price too, and the search for a heat pump's levels ends where costs are
+  negative.
 
 0.13.0 (2026-12-26)
 -------------------

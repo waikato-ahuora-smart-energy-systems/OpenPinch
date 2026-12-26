@@ -41,6 +41,9 @@ from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
     RecoveryMatch,
     UtilityMatch,
 )
+from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+    problem_to_solver_arrays,
+)
 from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     MissingSynthesisDependencyError,
     MissingSynthesisSolverError,
@@ -1949,6 +1952,19 @@ def _segmented(**kwargs) -> PinchProblem:
     )
 
     return _segmented_problem(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [("htc", "HTCs must be positive"), ("duty", "no targeted duty in period 0")],
+)
+def test_a_segmented_utility_that_cannot_be_read_says_why(field, message) -> None:
+    arrays = problem_to_solver_arrays(_segmented(segmented_cold_utility=True), 10.0)
+    arrays.arrays[f"cold_utility_segment_{field}_period"][0, 0] = 0.0
+    owner = SimpleNamespace(solver_arrays=arrays)
+
+    with pytest.raises(ValueError, match=message):
+        fs_preprocessing._utility_profile(owner, "cold", 0, 0)
 
 
 def _slice_approaches(exchanger: HeatExchanger) -> list[float]:

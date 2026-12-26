@@ -13,6 +13,9 @@ from OpenPinch.analysis.heat_exchanger_networks.extraction.service import (
 from OpenPinch.analysis.heat_exchanger_networks.models._base.approach import (
     _utility_outlet_temperature_contribution,
 )
+from OpenPinch.analysis.heat_exchanger_networks.models._base.piecewise import (
+    _utility_cost_expression,
+)
 from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.verification import (
     _check_area_costs,
 )
@@ -40,6 +43,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.piecewise import (
 from OpenPinch.analysis.heat_exchanger_networks.solver.pinch_design_decomposition import (
     build_pinch_design_decomposition,
 )
+from OpenPinch.analysis.heat_exchanger_networks.solver.pyomo_model import PyomoModel
 from OpenPinch.application.problem import PinchProblem
 from OpenPinch.domain.configuration import tol
 from OpenPinch.domain.enums import StreamType
@@ -345,8 +349,9 @@ def test_segmented_utility_dt_cont_mapping_is_built_into_stagewise_constraints()
 @given(
     st.floats(min_value=1.0, max_value=100.0, allow_nan=False),
     st.floats(min_value=1.0, max_value=100.0, allow_nan=False),
-    st.floats(min_value=0.0, max_value=500.0, allow_nan=False),
-    st.floats(min_value=0.0, max_value=500.0, allow_nan=False),
+    # A negative price is a credit for exported steam.
+    st.floats(min_value=-500.0, max_value=500.0, allow_nan=False),
+    st.floats(min_value=-500.0, max_value=500.0, allow_nan=False),
 )
 @settings(max_examples=30)
 def test_piecewise_utility_cost_conserves_full_segment_cost(
@@ -367,6 +372,25 @@ def test_piecewise_utility_cost_conserves_full_segment_cost(
 
     expected = first_price * first_duty + second_price * second_duty
     assert profile.cost_at_heat(profile.total_duty) == pytest.approx(expected)
+
+
+def test_a_segmented_credit_bounds_the_cost_by_its_least_and_largest():
+    # Steam raised at a credit of 30 then 90 $/kW/y over 50 and 100 kW: its
+    # cost runs from 0 down to -(50 x 30 + 100 x 90) = -10,500 $/y.
+    pytest.importorskip("pyomo.environ")
+    problem = _segmented_problem(segmented_cold_utility=True)
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    arrays.arrays["cold_utility_segment_price_period"][0, 0] = [-30.0, -90.0]
+    model = SimpleNamespace(
+        m=PyomoModel(),
+        solver="ipopt",
+        solver_arrays=arrays,
+        _piecewise_active_mappings=[],
+    )
+
+    cost = _utility_cost_expression(model, "cold", 0, 150.0, utility=0)
+
+    assert cost.bounds == pytest.approx((-10_500.0, 0.0))
 
 
 def test_multiperiod_segmented_utility_cost_profiles_keep_stable_identities():

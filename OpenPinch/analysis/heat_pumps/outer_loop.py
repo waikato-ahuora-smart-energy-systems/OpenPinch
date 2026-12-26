@@ -137,12 +137,13 @@ def run_outer_loop(
                 # it is ranked anyway.
                 dropped = True
                 break
-        elif trial is not None and trial.cost < best.cost * (
-            1.0 + settings.cost_tolerance
+        elif trial is not None and (
+            trial.cost < best.cost + settings.cost_tolerance * abs(best.cost)
         ):
             # Within the check's own scatter: no worse than the best by what
             # the check can tell, so the loop goes on from there at the same
-            # range, keeping the best network (W12b, crude x1.5).
+            # range, keeping the best network (W12b, crude x1.5). A share of
+            # the cost's size, since steam credits can make it negative.
             point = moved
         else:
             # The local model led the network astray: a smaller step from
