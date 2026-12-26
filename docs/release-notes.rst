@@ -28,6 +28,12 @@ Unreleased
   gave a network gap of $68,777/y where the process alone gives $32,937/y.
   For a network over several processes the ideal is now the sum of what each
   process still needs after its own heat recovery, not the pooled need.
+- ``design.retrofit`` honours ``HENS_FORBIDDEN_MATCHES``: no new match,
+  relocation, new or switched heater or cooler, or heat pump match lands on a
+  listed pair. With H1 to C2 forbidden on the Ciric and Floudas plant, the
+  first step was that very match, at a net $1,844,089/y; it is now H2 to C2,
+  at $1,362,602/y. A unit already installed on a listed pair stays, and one
+  warning names it, in ``design.optimise_duties`` too.
 
 0.13.0 (2026-12-26)
 -------------------

@@ -15,6 +15,7 @@ from ._design_common import (
     _default_area_tolerance,
     _held_to_the_guard,
     _refuse_site_network,
+    _warn_of_forbidden_units,
 )
 
 if TYPE_CHECKING:
@@ -538,14 +539,12 @@ class _RetrofitDesign:
         root = isolated._build_execution_master_zone()
         stored_configs = {zone.address: zone.config for zone in walk_zone_tree(root)}
         with temporary_zone_configuration(root, configuration):
-            if isolated.master_zone.config.hens.forbidden_matches:
-                warnings.warn(
-                    "HENS_FORBIDDEN_MATCHES is not applied by retrofit: a new "
-                    "match or a heat pump step may pair streams it names. "
-                    "Check the designs returned against it.",
-                    UserWarning,
-                    stacklevel=2,
-                )
+            _warn_of_forbidden_units(
+                isolated,
+                existing,
+                isolated.master_zone.config.hens.forbidden_matches,
+                "retrofit",
+            )
             unit_cost = (
                 isolated.master_zone.config.costing.hx_unit_cost
                 if new_unit_cost is None

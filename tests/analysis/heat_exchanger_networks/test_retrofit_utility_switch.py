@@ -41,6 +41,25 @@ def test_a_switched_heater_keeps_its_id_stream_and_area():
     assert (after.source_stream, after.sink_stream, after.area) == ("LPS", "C1", 5.0)
 
 
+def test_no_unit_switches_to_a_utility_its_stream_may_not_meet():
+    network = _network()
+    heater = next(
+        e.exchanger_id for e in network.exchangers if e.source_stream == "HPS"
+    )
+    cooler = next(e.exchanger_id for e in network.exchangers if e.sink_stream == "CW")
+
+    candidates = utility_switch_candidates(
+        network,
+        units={heater, cooler},
+        hot_utilities=("HPS", "MPS", "LPS"),
+        cold_utilities=("CW", "AIR", "BFW"),
+        # Hot side first: a heater's utility, a cooler's stream.
+        forbidden={("LPS", "C1"), ("H1", "AIR")},
+    )
+
+    assert candidates == ((heater, "MPS"), (cooler, "BFW"))
+
+
 def test_each_end_unit_may_switch_to_each_other_utility_of_its_kind():
     network = _network()
     heater = next(

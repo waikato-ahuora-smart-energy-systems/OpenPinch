@@ -6,9 +6,31 @@ imports none of them.
 
 from __future__ import annotations
 
+import warnings
+
 # Design bases synthesised on a derived case, whose networks are then fitted
 # to every period.
 _FITTED_BASES = ("median", "period")
+
+
+def _warn_of_forbidden_units(problem, network, pairs, tool: str) -> None:
+    """Warn once, naming them, when ``network`` has units on ``pairs`` of
+    ``HENS_FORBIDDEN_MATCHES``: the option keeps new units off a pair, and
+    leaves what is installed. For a method of the design accessor, whose
+    caller the warning points at."""
+    from ....analysis.heat_exchanger_networks.forbidden_units import forbidden_units
+
+    named = ", ".join(
+        f"{unit.exchanger_id} ({unit.source_stream} to {unit.sink_stream})"
+        for unit in forbidden_units(problem, network, pairs)
+    )
+    if named:
+        warnings.warn(
+            f"the network given to {tool} has units on pairs "
+            f"HENS_FORBIDDEN_MATCHES names, which stay in use: {named}.",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _with_released_levels(view, levels, *, held: bool):

@@ -87,7 +87,12 @@ solve:
    matches are screened by the utility they could cut at first order: the
    heat they could recover where they would sit, but no more than their hot
    stream's cooling or their cold stream's heating, ties going to the larger
-   heat potential.
+   heat potential. No step puts a unit on a pair ``HENS_FORBIDDEN_MATCHES``
+   names: not a new match or a relocation, a new or switched heater or
+   cooler, nor a heat pump's own match. A unit already installed on such a
+   pair stays, and one warning names it; ``optimise_duties`` gives the same
+   warning. A heat recovery loop may still carry heat between the two
+   streams, since they do not share an exchanger.
 3. The ``ceiling_candidates`` (default 12) screened changes are ranked by the
    utility cost their structure reaches with unlimited area (its network
    pinch), and the ``new_match_candidates`` (default 4) best are solved on

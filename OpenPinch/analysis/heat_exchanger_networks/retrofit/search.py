@@ -370,7 +370,9 @@ def run_retrofit_search(
     root = (
         _State(existing, frozenset(), ())
         if heat_pump is None
-        else _heat_pump_root(existing, heat_pump, evaluator)
+        else _heat_pump_root(
+            existing, heat_pump, evaluator, forbidden=evaluator.forbidden
+        )
     )
     if heat_pump is not None and settings.heat_pump_stream_exchangers is not None:
         _refuse_crowded_heat_pump_streams(
@@ -534,12 +536,15 @@ def _one_sided_result(problem, existing: HeatExchangerNetwork, settings):
     return HeatExchangerNetworkRetrofitResult(frontier=(design,), evaluated_designs=1)
 
 
-def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
+def _heat_pump_root(
+    existing: HeatExchangerNetwork, step, evaluator, *, forbidden=()
+) -> _State:
     """The state a search with a heat pump step starts from: ``existing``
     with the matches that serve the machine's streams, each a new match.
 
     The matches are placed from the base design's solved coolers and
-    heaters. A match stands off by the search's approach, or with none (or
+    heaters, none on a (hot, cold) pair of ``forbidden``. A match stands
+    off by the search's approach, or with none (or
     only a hand-written network's guard) by its process stream's own
     contribution and the heat pump's.
     """
@@ -587,6 +592,7 @@ def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
         cold_approaches=cold_approaches,
         # A shared design: each level against each period's network.
         in_periods=step.in_periods,
+        forbidden=forbidden,
     )
     matched = {
         name for placed in added for name in (placed.match.hot, placed.match.cold)
@@ -731,7 +737,9 @@ def _children(parent: _Evaluated, settings: RetrofitSettings, evaluator):
             "utility_switch",
         ):
             continue
-        for utility in new_utility_candidates(network, **evaluator.utility_axes):
+        for utility in new_utility_candidates(
+            network, **evaluator.utility_axes, forbidden=evaluator.forbidden
+        ):
             utility_id = _new_utility_id(network, utility)
             yield replace(
                 state,
@@ -792,6 +800,7 @@ def _structural_steps(parent: _Evaluated, settings: RetrofitSettings, evaluator)
         processes=evaluator.processes,
         weights=evaluator.weights,
         period_ends=evaluator.period_ends,
+        forbidden=evaluator.forbidden,
     )
     for match in matches:
         exchanger_id = _new_id(network, match)
@@ -814,6 +823,7 @@ def _structural_steps(parent: _Evaluated, settings: RetrofitSettings, evaluator)
         approach=evaluator.screen_approach,
         processes=evaluator.processes,
         weights=evaluator.weights,
+        forbidden=evaluator.forbidden,
     ):
         remaining = network.model_copy(
             update={
@@ -848,6 +858,7 @@ def _switch_steps(parent: _Evaluated, settings: RetrofitSettings, evaluator):
         units=evaluator.existing - switched,
         hot_utilities=evaluator.utility_axes["hot_utilities"],
         cold_utilities=evaluator.utility_axes["cold_utilities"],
+        forbidden=evaluator.forbidden,
     ):
         moved = apply_utility_switch(network, unit, utility)
         (after,) = (e for e in moved.exchangers if e.exchanger_id == unit)
@@ -932,8 +943,10 @@ def _relocations(
     approach,
     processes=None,
     weights=None,
+    forbidden=(),
 ):
-    """The relocations from ``parent``, most promising first.
+    """The relocations from ``parent``, most promising first, none to a pair
+    of ``forbidden``.
 
     Each existing recovery unit not yet moved may go to any screened match
     that shares one of its streams (its own pair elsewhere is a repiping).
@@ -975,6 +988,7 @@ def _relocations(
         limit=sys.maxsize,
         processes=processes,
         weights=weights,
+        forbidden=forbidden,
     )
     scored = []
     for match in pool:
@@ -1136,6 +1150,10 @@ class _Evaluator:
         # The period weights the screens average a solved network with.
         period_weights = np.asarray(self.arrays.arrays["period_weights"], dtype=float)
         self.weights = tuple(float(w) for w in period_weights / period_weights.sum())
+        # The pairs no step may put a unit on, a heat pump step's streams by
+        # the names its step gives them.
+        by_step = {k: p for p in pumped for k in self.names if k.endswith("." + p)}
+        self.forbidden = _forbidden_pairs(self.arrays, self.names | by_step)
         self.processes = _spanned_processes(problem, existing, self.names)
         axes = self.arrays.axis_maps
         self.utility_axes = {
@@ -1865,6 +1883,26 @@ def _spanned_processes(
         if name in processes
     }
     return processes if len(spanned) > 1 else None
+
+
+def _forbidden_pairs(arrays, names) -> frozenset[tuple[str, str]]:
+    """The (hot side, cold side) pairs the solver's arrays rule out
+    (``HENS_FORBIDDEN_MATCHES`` and the heat pump roles), by the names
+    ``names`` maps the streams and utilities to."""
+
+    hot, cold, hot_utilities, cold_utilities = (
+        [names[key] for key in arrays.axis_maps[axis]] for axis in _NAMED_AXES
+    )
+    none = np.zeros((0, 0), dtype=int)
+    matches, heaters, coolers = (
+        np.argwhere(arrays.arrays.get(mask, none))
+        for mask in ("forbidden_recovery", "forbidden_hu", "forbidden_cu")
+    )
+    return frozenset(
+        [(hot[i], cold[j]) for i, j in matches]
+        + [(hot_utilities[u], cold[j]) for u, j in heaters]
+        + [(hot[i], cold_utilities[u]) for u, i in coolers]
+    )
 
 
 def _side_contributions(arrays, names, axis: str, values: str) -> dict[str, float]:
