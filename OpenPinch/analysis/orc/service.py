@@ -514,6 +514,7 @@ def _residual_utility_summary(
         # In the case's own order (DIRECT_UTILITY_ORDER; Codex review of
         # #818).
         by_price=base_target.config.direct.utility_order == "price",
+        carbon_price=float(costing.carbon_price),
     )
     hot_pinch, cold_pinch = net_pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET)
     utility_cost = compute_utility_cost(

@@ -68,8 +68,9 @@ off before reading the curves.
 needs before assisted integration cuts into it; narrower pockets stay whole.
 
 ``DIRECT_UTILITY_ORDER`` decides which utility serves first where several
-could. ``"price"`` (the default) uses the cheapest first, and at one price the
-coldest hot utility and the hottest cold one. ``"temperature"`` always goes by
+could. ``"price"`` (the default) uses the cheapest first, its carbon at
+``COSTING_CARBON_PRICE`` included, and at one price the coldest hot utility and
+the hottest cold one. ``"temperature"`` always goes by
 temperature, whatever the prices. They differ when a hotter utility is the
 cheaper one: on ``pulp_mill.json`` with HPS priced at $1/MWh, ordering by price
 takes all 155,529 kW of heating from HPS, and ordering by temperature gives

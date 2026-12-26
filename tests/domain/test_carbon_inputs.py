@@ -149,3 +149,44 @@ def test_a_residual_case_keeps_its_utilities_emission_factors():
 
     (hot_utility,) = [u for u in residual.hot_utilities if u.name == "HU"]
     assert hot_utility.emission_factor == pytest.approx(0.2)
+
+
+def test_a_residual_case_ranks_its_utilities_with_their_carbon():
+    # Package review of 0.13.0 (V-09): the residual case ranked utilities on
+    # their price alone, though they are charged with their carbon, so it
+    # split what a heat pump leaves differently from the heat pump's target.
+    # HU costs 130 $/MWh (30, and 1 kg/kWh at 100 $/t), LPS 60.
+    from OpenPinch import PinchProblem
+
+    with open(_BASIC) as handle:
+        data = json.load(handle)
+    data["utilities"][0]["emission_factor"] = 1.0
+    data["utilities"].insert(
+        1,
+        data["utilities"][0]
+        | {
+            "name": "LPS",
+            "t_supply": {"value": 160, "unit": "degC"},
+            "t_target": {"value": 159.9, "unit": "degC"},
+            "price": {"value": 60, "unit": "$/MWh"},
+            "emission_factor": 0.0,
+        },
+    )
+    data["options"] = {"COSTING_CARBON_PRICE": 100.0, "HPR_MAX_CARNOT_LIFT": None}
+    problem = PinchProblem(data)
+    heat_pump = problem.target.carnot_heat_pump(
+        load_fraction=0.05,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=1,
+    )
+
+    residual = problem.residual_utility(base_target=heat_pump)
+    target = residual.target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    expected = {u.name: float(u.heat_flow[0]) for u in heat_pump.hot_utilities}
+    assert duties["LPS"] > 0.0
+    # The residual case may add a default utility, which serves nothing.
+    assert {name: duties[name] for name in expected} == pytest.approx(expected)

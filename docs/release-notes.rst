@@ -53,9 +53,9 @@ Changed defaults
   were 0.025, 0, 2.5 $/MWh and 0. Set, they still override the case.
   A shared multiperiod ORC prices each period's cooling at that period's
   price.
-- Utility targeting uses the cheapest utility first and, at one price, the
-  coldest hot and hottest cold utility first, as network design does. It
-  went by temperature alone, whatever the price. The new
+- Utility targeting uses the cheapest utility first, its carbon included,
+  and, at one price, the coldest hot and hottest cold utility first, as
+  network design does. It went by temperature alone, whatever the price. The new
   ``DIRECT_UTILITY_ORDER`` set to ``"temperature"`` gives the old order, which
   utility placement keeps. No packaged sample case's targets change.
 - Stages of one fluid in a vapour compression cascade have no temperature

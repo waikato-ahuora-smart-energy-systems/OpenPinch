@@ -357,6 +357,7 @@ def _uncapped_direct_utilities(
     direct = direct_target.config.direct
     # In the order the child's own target used (DIRECT_UTILITY_ORDER).
     by_price = direct.utility_order == "price"
+    carbon_price = direct_target.config.costing.carbon_price
     hot, cold = target_utilities_for_load_profiles(
         hot_utilities=hot,
         cold_utilities=cold,
@@ -367,6 +368,7 @@ def _uncapped_direct_utilities(
         is_real_temperatures=False,
         idx=idx,
         by_price=by_price,
+        carbon_price=carbon_price,
     )
     if direct.assisted_ht_enabled:
         # Netted as the child's own target is (R4.7; Codex review of #818).
@@ -384,6 +386,7 @@ def _uncapped_direct_utilities(
             cold,
             idx=idx,
             by_price=by_price,
+            carbon_price=carbon_price,
         )
     return hot, cold
 

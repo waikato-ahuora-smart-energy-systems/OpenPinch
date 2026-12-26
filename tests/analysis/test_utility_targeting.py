@@ -1051,6 +1051,76 @@ def test_utility_targeting_uses_the_cheaper_hot_utility_first():
     assert duties["HU"] == pytest.approx(750.0, abs=1e-3)
 
 
+def test_utility_targeting_ranks_by_the_price_with_its_carbon():
+    # Package review of 0.13.0 (V-09): utilities were ranked on their price
+    # alone and charged with their carbon. HU at 30 $/MWh and 1 kg/kWh costs
+    # 130 with carbon at 100 $/t, LPS at 60 and none costs 60, so LPS serves
+    # the 140 kW it can reach.
+    source = _basic_pinch_with_lps(60.0).to_problem_json()
+    for utility in source["utilities"]:
+        if utility["name"] == "HU":
+            utility["emission_factor"] = 1.0
+    source["options"] = {"COSTING_CARBON_PRICE": 100.0}
+
+    target = PinchProblem(source).target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert duties["LPS"] == pytest.approx(140.0, abs=1e-6)
+
+
+def test_assisted_heat_transfer_is_netted_in_the_order_it_was_assigned_in():
+    # Package review of 0.13.0 (V-09): HPS costs 130 $/MWh with its carbon
+    # and LPS 60, so LPS serves the 1,300 kW it can reach, with assisted heat
+    # transfer as without. Netted against duties ranked without carbon, the
+    # pocket's heat came off LPS alone: 1,920 kW of HPS and 380 of LPS.
+    def quantity(value, unit):
+        return {"value": value, "unit": unit}
+
+    streams = [
+        {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "heat_flow": quantity(duty, "kW"),
+            "dt_cont": quantity(5.0, "delta_degC"),
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+        for name, supply, target, duty in (
+            ("H0", 260, 180, 1600),
+            ("C0", 100, 160, 1200),
+            ("C1", 250, 300, 1000),
+            ("C2", 30, 110, 1700),
+        )
+    ]
+    utilities = [
+        {
+            "name": name,
+            "type": kind,
+            "t_supply": quantity(supply, "degC"),
+            "t_target": quantity(target, "degC"),
+            "dt_cont": quantity(1.0, "delta_degC"),
+            "price": quantity(price, "$/MWh"),
+            "emission_factor": factor,
+            "htc": quantity(1.0, "kW/m^2/delta_degC"),
+        }
+        for name, kind, supply, target, price, factor in (
+            ("HPS", "Hot", 350, 349, 30.0, 1.0),
+            ("LPS", "Hot", 120, 119, 60.0, 0.0),
+            ("LPgen", "Cold", 150, 151, 0.0, 0.0),
+            ("CW", "Cold", 15, 20, 5.0, 0.0),
+        )
+    ]
+    options = {"COSTING_CARBON_PRICE": 100.0, "DIRECT_ASSISTED_HT_ENABLED": True}
+
+    target = PinchProblem(
+        {"streams": streams, "utilities": utilities, "options": options}
+    ).target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert duties["LPS"] == pytest.approx(1300.0)
+
+
 def test_a_case_can_target_its_utilities_by_temperature():
     # The user's answer of 2026-12-21 (R4.6): a case utility placement
     # writes keeps the temperature cascade its levels were placed by, so

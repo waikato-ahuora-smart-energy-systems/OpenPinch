@@ -66,6 +66,7 @@ def _get_hpr_residual_utility_summary(
         # case targets (Codex review of #818). A target with no
         # configuration orders by price, the default.
         by_price=_by_price(base_target),
+        carbon_price=_carbon_price(base_target),
     )
     hot_utility_target = float(
         hot_utilities.sum_stream_attribute("heat_flow", idx=period_idx)
