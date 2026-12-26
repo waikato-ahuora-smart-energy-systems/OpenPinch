@@ -24,6 +24,9 @@ class OrcTargetInputs:
     load_fraction: float = 1.0
     ele_price: float = 100.0
     cooling_price: float = 2.5
+    # What the process cooling the ORC takes over costs, where it is not the
+    # price its own heat is rejected at (a case with mains only).
+    relieved_price: float | None = None
     annual_hours: float = 8300.0
     equipment_cost: float = 2.3e6
     installation_factor: float = 1.3
@@ -83,3 +86,10 @@ class OrcTargetInputs:
     def cooling_value(self) -> float:
         """Cost of 1 kW of cooling for a year, in $/y."""
         return self.cooling_price * self.annual_hours / 1000.0
+
+    @property
+    def relieved_value(self) -> float:
+        """Cost of 1 kW of the process cooling relieved for a year, in $/y."""
+        if self.relieved_price is None:
+            return self.cooling_value
+        return self.relieved_price * self.annual_hours / 1000.0

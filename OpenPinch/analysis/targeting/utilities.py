@@ -7,7 +7,7 @@ from typing import Tuple
 
 import numpy as np
 
-from ...domain.configuration import tol
+from ...domain.configuration import Configuration, tol
 
 # Kept here too: the input preparation and the heat pump prices read it.
 from ...domain.emission_accounting import (
@@ -16,6 +16,7 @@ from ...domain.emission_accounting import (
 from ...domain.emission_accounting import accounted_emission_factor
 from ...domain.enums import ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
+from ...domain.stream import Stream
 from ...domain.stream_collection import StreamCollection
 from ...domain.value import Value
 from .cascade import get_utility_heat_cascade
@@ -859,6 +860,40 @@ def ambient_sink(cold_utilities, period_idx: int):
         if period_idx in (getattr(utility, AMBIENT_SINK, None) or {}):
             return utility
     return None
+
+
+def with_ambient_sink(cold_utilities, config: Configuration, period_idx: int):
+    """``cold_utilities`` as they are where one is the ``ambient_sink``; else,
+    in a case that gives only steam or hot water mains, a copy with a default
+    ``CU`` from ``ENV_TEMPERATURE`` at ``COSTING_UTILITY_PRICE`` that is.
+    Utilities that rejection pricing never saw stay as they are too."""
+    if ambient_sink(cold_utilities, period_idx) is not None or not all(
+        hasattr(utility, AMBIENT_SINK) for utility in cold_utilities
+    ):
+        return cold_utilities
+    names = {utility.name for utility in cold_utilities}
+    start = float(config.environment.temperature)
+    price = float(config.costing.utility_price)
+    cooler = Stream(
+        name=next(
+            name
+            for name in ("CU", *(f"CU_{n}" for n in range(1, len(names) + 1)))
+            if name not in names
+        ),
+        supply_temperature=Value(start, "degC"),
+        target_temperature=Value(start + float(config.thermal.dt_phase_change), "degC"),
+        heat_flow=Value(0.0, "kW"),
+        delta_t_contribution=Value(float(config.thermal.dt_cont), "delta_degC"),
+        heat_transfer_coefficient=Value(float(config.thermal.htc), "kW/m^2/delta_degC"),
+        price=Value(price, "$/MW/h"),
+        is_process_stream=False,
+        emission_factor=float(config.costing.utility_emission_factor),
+    )
+    mark_default_utility(cooler)
+    setattr(cooler, AMBIENT_SINK, {period_idx: price})
+    completed = cold_utilities.copy(deep=True)
+    completed.add(cooler)
+    return completed
 
 
 def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | None:

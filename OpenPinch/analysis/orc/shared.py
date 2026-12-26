@@ -45,12 +45,15 @@ __all__ = [
 @dataclass(frozen=True)
 class SharedOrcPeriod:
     """One period's surplus below its pinch, its share of the year and its
-    cooling's cost of 1 kW for a year ($/y); ``None`` takes the inputs'."""
+    cooling's cost of 1 kW for a year ($/y); ``None`` takes the inputs'.
+    ``relieved_value`` is that of the process cooling the ORC takes over,
+    ``None`` where it costs the same."""
 
     period_id: str
     share: float
     source: OrcHeatSource
     cooling_value: float | None = None
+    relieved_value: float | None = None
 
 
 @dataclass(frozen=True)

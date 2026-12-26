@@ -29,6 +29,54 @@ def test_orc_cooling_cost_change_is_its_utility_cost_change_over_the_year():
     )
 
 
+def test_a_case_with_only_a_main_cools_its_orc_at_the_default_price():
+    # J4 (review of the joined 0.13.1): the main at 140 degC takes all the
+    # process heat, so the case has no cooler for the 858.2 kW the ORC
+    # rejects at 30 degC. They were in no bill: 0 kW, 0 $/h and a cooling
+    # cost change of 0 although the bill fell from 10 $/h.
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": supply,
+            "t_target": target,
+            "price": price,
+            "dt_cont": 5.0,
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "P",
+                    "name": "H",
+                    "t_supply": 200.0,
+                    "t_target": 160.0,
+                    "heat_flow": 1000.0,
+                    "dt_cont": 5.0,
+                }
+            ],
+            "utilities": [
+                utility("HPS", "Hot", 250.0, 249.0, 40.0),
+                utility("LPS", "Both", 140.0, 139.0, 10.0),
+            ],
+            "options": {"COSTING_UTILITY_PRICE": 12.0},
+        },
+        project_name="P",
+    )
+    base = problem.target.direct_heat_integration()
+    with pytest.warns(UserWarning, match="COSTING_UTILITY_PRICE"):
+        orc = problem.target.carnot_orc()
+    hours = problem.master_zone.config.costing.annual_op_time
+
+    reject = float(orc.orc_condenser_duty)
+    assert float(orc.cold_utility_target) == pytest.approx(reject, rel=1e-6)
+    assert float(orc.utility_cost) == pytest.approx(reject * 0.012, rel=1e-6)
+    assert float(orc.orc_cooling_cost_change) == pytest.approx(
+        (float(orc.utility_cost) - float(base.utility_cost)) * hours, rel=1e-6
+    )
+
+
 def test_a_shared_orc_prices_each_periods_cooling_at_that_periods_price():
     # Codex review of #821: a shared multiperiod ORC priced the whole year's
     # cooling at the requested period's price, so the year's cost depended
