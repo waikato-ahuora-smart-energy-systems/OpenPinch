@@ -8,6 +8,13 @@ Unreleased
   whose supply temperatures or ``dt_cont`` are given by period. Each period's
   heaters and coolers take that period's contribution; the call stopped with a
   ``TypeError``, or took the first period's.
+- A network that ``design.retrofit`` returned rates at the cost it was returned
+  with when it is given back. The solve of the existing network stopped at a
+  dearer point: the retrofit guide's third step, returned at $4,260,347/y,
+  started its next retrofit at $5,022,655/y, so the savings of that one read
+  too high. A rating, an overdesign's rating or a retrofit's starting solve
+  that still ends more than 1 % dearer than the network's own duties cost is
+  now solved again from Ipopt's other start, and the cheaper is kept.
 
 0.13.0 (2026-12-26)
 -------------------

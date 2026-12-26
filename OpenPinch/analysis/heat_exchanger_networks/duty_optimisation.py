@@ -107,6 +107,16 @@ _IPOPT_RETRIES: tuple[dict[str, Any], ...] = (
 """Ipopt options for each further try of a solve that failed, in order: Ipopt
 can fail on rounding alone, which differs between processors."""
 
+# A solve of an existing network ends dearer than the duties the network
+# records from this share on; its streams' duties agree to within the other.
+_DEARER_SHARE = 0.01
+_RECORDED_BALANCE = 1e-3
+# Each side's utility exchangers and the solver array of their prices.
+_UTILITY_SIDES = {
+    "hot": (HeatExchangerKind.HOT_UTILITY, "hu_cost_period"),
+    "cold": (HeatExchangerKind.COLD_UTILITY, "cu_cost_period"),
+}
+
 _METHOD = HeatExchangerNetworkDesignMethod.NetworkEvolution
 
 
@@ -645,7 +655,12 @@ class FixedStructureDutyExecutor:
         self,
         task: HeatExchangerNetworkSynthesisTask,
         problem,
+        *,
+        default_start: bool = False,
     ) -> HeatExchangerNetworkSynthesisTaskOutcome:
+        """Solve ``task``; with ``default_start`` a rating starts where the
+        other objectives do, not at the network's own duties."""
+
         from .models.fixed_structure import FixedStructureModel
         from .solver.arrays import (
             nominal_approach_temperature,
@@ -657,7 +672,13 @@ class FixedStructureDutyExecutor:
         factory = self.model_factory or FixedStructureModel
         solver = configured_stage_solver(hens, "HENS_SOLVER_EVM")
         solver_options = stage_solver_options(hens, "evm", solver)
-        if solver == "ipopt-pyomo" and request.objective == "rating":
+        warm_started = (
+            solver == "ipopt-pyomo"
+            and request.objective == "rating"
+            and "mu_init" not in solver_options
+            and not default_start
+        )
+        if warm_started:
             # A rating starts at the network's own duties, the point it
             # checks. Ipopt's default barrier start (mu_init 0.1) leaves
             # them: a rating of the retrofit guide's third step ended with a
@@ -820,6 +841,16 @@ class FixedStructureDutyExecutor:
             return _failed_task_outcome(task, error).model_copy(
                 update={"diagnostics": diagnostics}
             )
+        if warm_started and dearer_than_recorded(
+            network.utility_cost, request.network, arrays
+        ):
+            # A dearer local optimum than the network ran at: solved again
+            # from Ipopt's default start, and the cheaper of the two is kept.
+            again = self._solve(task, problem, default_start=True)
+            if again.status == "success" and (
+                again.network.utility_cost < network.utility_cost
+            ):
+                return again
         if task.task_id is not None:
             self.models_by_task_id[task.task_id] = model
         return HeatExchangerNetworkSynthesisTaskOutcome(
@@ -1097,6 +1128,57 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
             )
         points[int(index)] = point
     return points
+
+
+def dearer_than_recorded(cost: float, network: HeatExchangerNetwork, arrays) -> bool:
+    """Whether a solve of ``network`` at its installed areas that ended at the
+    utility cost ``cost`` ($/y) ended more than 1 % dearer than the duties the
+    network records cost at the prices of ``arrays``.
+
+    The network ran at those duties, so such a solve ended at a poorer local
+    optimum. ``False`` when they are no point of the case: a network written
+    by hand records none, and those of another case do not bring its streams
+    to their targets.
+    """
+
+    data, axes = arrays.arrays, arrays.axis_maps
+    weights = [float(weight) for weight in data["period_weights"]]
+    # What is left of each stream's duty, by side, period and stream.
+    left = {
+        side: data[f"{side}_segment_duty_period"].sum(axis=2) for side in _UTILITY_SIDES
+    }
+    recorded = 0.0
+    for exchanger in _structural_exchangers(network):
+        for side, (kind, prices) in _UTILITY_SIDES.items():
+            name = exchanger.source_stream if side == "hot" else exchanger.sink_stream
+            utility = exchanger.kind is kind
+            axis = axes[f"{side}_utilities" if utility else f"{side}_process_streams"]
+            # A sliced utility is priced on the slice its id names.
+            sliced = slice_label(exchanger) if utility else None
+            index = _resolve_stream(
+                sliced if sliced in axis else name,
+                axis,
+                f"{side} {'utility' if utility else 'process'}",
+                _label(exchanger),
+            )
+            for state in exchanger.period_states:
+                period = axes["periods"].get(str(state.period_id))
+                if period is None:
+                    return False
+                if utility:
+                    price = float(data[prices][period][index])
+                    recorded += weights[period] * price * state.duty
+                else:
+                    left[side][period][index] -= state.duty
+    if any(
+        abs(duty) > _RECORDED_BALANCE * total
+        for side, duties in left.items()
+        for duty, total in zip(
+            duties.flat, data[f"{side}_segment_duty_period"].sum(axis=2).flat
+        )
+    ):
+        return False
+    return cost > (1.0 + _DEARER_SHARE) * recorded / (sum(weights) or 1.0)
 
 
 def _idle_periods(exchanger: HeatExchanger, periods) -> frozenset[int]:
