@@ -454,6 +454,96 @@ def test_the_subzone_aggregate_shares_a_cap():
     assert hot["MPS"] == pytest.approx(500.0)
 
 
+def test_the_subzone_aggregate_holds_a_cap_on_its_cheapest_cooling():
+    # Package review of 0.13.0 (V-70, the aggregate's half). Cheapest first,
+    # each process puts 100 kW on the river, 200 kW under a site-wide cap of
+    # 100. The river is the coldest utility, so nothing could take what is
+    # beyond the cap, and the aggregate reported all 200 kW at 1.20 $/h. By
+    # temperature the tower serves both processes, which holds the cap.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("A", "H1", 120, 60, 200),
+                _stream("B", "H2", 130, 65, 200),
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 200, 199.9, 30.0),
+                _utility(
+                    "River",
+                    "Cold",
+                    15,
+                    20,
+                    1.0,
+                    maximum_heat_flow=_value(100.0, "kW"),
+                ),
+                _utility("Tower", "Cold", 25, 30, 5.0),
+            ],
+        },
+        project_name="Site",
+    )
+    with pytest.warns(UserWarning, match=r"200 kW of River.*maximum_heat_flow of 100"):
+        problem.target.all_heat_integration()
+    aggregate = problem.master_zone.targets["Subzone Aggregate"]
+
+    assert _duties(aggregate.cold_utilities)["River"] <= 100.0 + 1e-6
+    assert float(aggregate.utility_cost) == pytest.approx(2.0)
+
+
+def test_the_subzone_aggregate_of_sites_keeps_what_each_site_uses():
+    # Package review of 0.13.0 (V-70, the aggregate's half). Sites S and T put
+    # 200 kW on an HPS capped at 100. By temperature, T would heat C2 with
+    # 50 kW of the LPS that H1 raises, which its own cheaper result does not
+    # do: the community reported 550 kW of hot utility beside duties that add
+    # up to 500. Only S can move off the HPS without using less in total.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("Town/S/Sa", "C1", 130, 160, 300),
+                _stream("Town/T/Ta", "C2", 110, 160, 250),
+                _stream("Town/T/Tb", "H1", 180, 140, 1000),
+            ],
+            "utilities": [
+                _utility(
+                    "HPS",
+                    "Hot",
+                    250,
+                    249.9,
+                    10.0,
+                    maximum_heat_flow=_value(100.0, "kW"),
+                ),
+                _utility("MPS", "Hot", 180, 179.9, 30.0),
+                _utility("LPS", "Both", 130, 129.9, 50.0),
+                _utility("Tower", "Cold", 15, 20, 1.0),
+            ],
+            "zone_tree": {
+                "name": "Town",
+                "type": "Community",
+                "children": [
+                    {
+                        "name": "S",
+                        "type": "Site",
+                        "children": [{"name": "Sa", "type": "Process Zone"}],
+                    },
+                    {
+                        "name": "T",
+                        "type": "Site",
+                        "children": [
+                            {"name": "Ta", "type": "Process Zone"},
+                            {"name": "Tb", "type": "Process Zone"},
+                        ],
+                    },
+                ],
+            },
+        },
+    )
+    problem.target.all_heat_integration()
+    aggregate = problem.master_zone.targets["Subzone Aggregate"]
+
+    hot = _duties(aggregate.hot_utilities)
+    assert sum(hot.values()) == pytest.approx(float(aggregate.hot_utility_target))
+    assert hot["HPS"] == pytest.approx(100.0)
+
+
 def test_a_cap_that_never_binds_leaves_an_assisted_site_as_it_is():
     # Codex review of #818: the site pooled each child's uncapped utilities,
     # rebuilt from the assisted curve without the assisted netting, so a
