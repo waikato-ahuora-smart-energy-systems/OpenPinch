@@ -177,7 +177,13 @@ def summary_results(
     ]
     outputs = [problem._period_results[period_id] for period_id in period_ids]
     weights = period_weights_for_summary(problem, period_ids)
-    return output_for_period_mode(outputs, weights, periods=periods)
+    root = problem._require_prepared_root_zone()
+    return output_for_period_mode(
+        outputs,
+        weights,
+        periods=periods,
+        annual_op_time=float(root.config.costing.annual_op_time),
+    )
 
 
 def _deep_copy(value: Any) -> Any:
@@ -204,11 +210,16 @@ def combine_period_outputs(outputs: Sequence[TargetOutput]) -> TargetOutput:
 def weighted_average_output(
     outputs: Sequence[TargetOutput],
     weights: Sequence[float],
+    annual_op_time: float = 0.0,
 ) -> TargetOutput:
-    """Return weighted-average target rows for aligned period outputs."""
+    """Return weighted-average target rows for aligned period outputs.
+
+    ``annual_op_time`` is the operating hours a year, over which a period
+    without a heat pump load pays for its utilities.
+    """
     ordered_outputs = list(outputs)
     resolved_weights = _normalise_weights(weights, expected_len=len(ordered_outputs))
-    grouped_targets = _aligned_target_groups(ordered_outputs)
+    grouped_targets = _aligned_target_groups(ordered_outputs, annual_op_time)
     targets = [
         _weighted_average_target(targets, resolved_weights)
         for targets in grouped_targets
@@ -225,11 +236,12 @@ def output_for_period_mode(
     weights: Sequence[float],
     *,
     periods: str,
+    annual_op_time: float,
 ) -> TargetOutput:
     """Build a report output for one multi-period summary mode."""
     if periods == "all":
         return combine_period_outputs(outputs)
-    weighted = weighted_average_output(outputs, weights)
+    weighted = weighted_average_output(outputs, weights, annual_op_time)
     if periods == "weighted_average":
         return weighted
     if periods == "all_with_weighted_average":
@@ -263,14 +275,15 @@ _HPR_ZERO_NONE_FIELDS = (
 
 
 def _fill_zero_load_hpr_rows(
-    outputs: Sequence[TargetOutput],
+    outputs: Sequence[TargetOutput], annual_op_time: float
 ) -> list[TargetOutput]:
     """Add a no-heat-pump row for each period whose HPR load was zero.
 
     A period whose HPR load is below the tolerance produces no HPR row, which
     would break every weighted summary. Its row is the period's own base
     (heat-exchange) row relabelled as the HPR row, with zero HPR duty, work
-    and cost, so the period counts as running no heat pump.
+    and capital, so the period counts as running no heat pump. Its operating
+    cost is the utilities the process still buys, as in the other periods.
     """
     templates: dict[tuple, TargetResults] = {}
     for output in outputs:
@@ -299,7 +312,7 @@ def _fill_zero_load_hpr_rows(
                 None,
             )
             if base is not None:
-                additions.append(_zero_load_hpr_row(base, template))
+                additions.append(_zero_load_hpr_row(base, template, annual_op_time))
         if additions:
             output = output.model_copy(
                 update={"targets": [*output.targets, *additions]}
@@ -308,7 +321,9 @@ def _fill_zero_load_hpr_rows(
     return filled
 
 
-def _zero_load_hpr_row(base: TargetResults, template: TargetResults) -> TargetResults:
+def _zero_load_hpr_row(
+    base: TargetResults, template: TargetResults, annual_op_time: float
+) -> TargetResults:
     data = base.model_dump(mode="python")
     for field in (
         "integration_type",
@@ -345,6 +360,18 @@ def _zero_load_hpr_row(base: TargetResults, template: TargetResults) -> TargetRe
             data[field] = 0.0
         else:
             data[field] = None
+    if isinstance(base.utility_cost, Value):
+        hourly = float(base.utility_cost.to("$/h").value)
+        utilities = Value(hourly * annual_op_time, "$/y")
+        for field in ("hpr_operating_cost", "hpr_total_annualized_cost"):
+            if isinstance(data[field], Value):
+                data[field] = _in_unit_of(utilities, data[field])
+    if isinstance(base.utility_emissions, Value) and isinstance(
+        data["hpr_emissions"], Value
+    ):
+        data["hpr_emissions"] = _in_unit_of(
+            base.utility_emissions, data["hpr_emissions"]
+        )
     return type(template).model_validate(data)
 
 
@@ -512,11 +539,11 @@ def _is_number(value) -> bool:
 
 
 def _aligned_target_groups(
-    outputs: Sequence[TargetOutput],
+    outputs: Sequence[TargetOutput], annual_op_time: float
 ) -> list[list[TargetResults]]:
     if not outputs:
         raise ValueError("At least one period output is required.")
-    outputs = _fill_shutdown_rows(_fill_zero_load_hpr_rows(outputs))
+    outputs = _fill_shutdown_rows(_fill_zero_load_hpr_rows(outputs, annual_op_time))
 
     first_targets = list(outputs[0].targets)
     first_keys = [_target_key(target) for target in first_targets]

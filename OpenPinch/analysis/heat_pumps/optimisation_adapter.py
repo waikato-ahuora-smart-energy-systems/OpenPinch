@@ -1392,8 +1392,8 @@ def aggregate_hpr_period_results(
     ``idle_weight`` is the schedule share of periods with no HPR load, which
     have no result: no machine runs there, so they add no operation (duties,
     work, operating cost, emissions, penalty) but dilute the loaded periods'
-    share of it. The utilities such a period draws are the zone's, in its
-    targets' ``utility_emissions``.
+    share of it. What such a period pays and emits for its utilities is the
+    zone's, added once the machine is chosen (``with_idle_period_utilities``).
     Ratios such as the COP and the peak capital do not change.
 
     ``duties`` are the periods' targeted duties. A per-kW objective (one

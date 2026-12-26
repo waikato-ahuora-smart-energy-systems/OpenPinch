@@ -35,10 +35,12 @@ from ..targeting.cascade import (
     get_utility_heat_cascade,
 )
 from ._multiperiod import preparation as _preparation
+from ._multiperiod.aggregation import with_idle_period_utilities
 from ._multiperiod.execution import get_multiperiod_hpr_targets
 from ._multiperiod.preparation import (
     build_multiperiod_hpr_cases,
     hpr_search_budget,
+    idle_period_utilities,
     idle_period_weight,
     period_case_by_id,
     period_id_for_index,
@@ -430,6 +432,15 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         (args or {}).get("_free_level_counts", ()),
         only_if_none=True,
     )
+    # Added after the machine is chosen: no machine changes what a period
+    # without a load buys, so no choice depends on it.
+    if idle_period_weight(zone, cases) > 0.0:
+        operating_cost, emissions = idle_period_utilities(
+            zone, cases, is_direct=is_direct, args=args
+        )
+        res = with_idle_period_utilities(
+            res, operating_cost=operating_cost, emissions=emissions
+        )
     pt = _calc_hpr_cascade(
         pt=deepcopy(selected_case.base_target.pt),
         res=res,

@@ -19,6 +19,12 @@ Unreleased
   does. It ran wherever an operation fitted, so the year was too dear, or the
   target found no heat pump. With steam at 60 and 5 $/MWh in two equal periods
   the year of a 1 MW case falls from 287,890 to 254,145 $/y.
+- The year of a heat pump or refrigeration target counts the utilities and
+  emissions of a period without a heat pump load, as it does those of every
+  other period. They were left out, so the yearly operating cost, total cost
+  and emissions were too low and the saving too large: a 1 MW case idle half
+  the year now reads 482,395 $/y, where it read 191,895. No choice of machine
+  changes. ORC and cogeneration rows, which hold changes, stay as they were.
 
 0.13.0 (2026-12-26)
 -------------------

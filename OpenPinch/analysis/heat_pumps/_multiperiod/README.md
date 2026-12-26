@@ -9,6 +9,7 @@ Imported by `service.py`:
 - `aligned_direct_profiles(zone)` (`preparation.py`): each period's direct-integration cascade of `zone` by period id, as `(T, H_net_hot, H_net_cold)` arrays on one temperature grid, the zone's targets kept; a retrofit's ideal heat pump over several periods is targeted on it.
 - `build_multiperiod_hpr_cases` (`preparation.py`): compute base targets and aligned problem tables per period and return `_PreparedHPRPeriodCase` records (periods with no HPR load are dropped). For a utility heat pump, each period rebuilds every Direct target below the zone and then, innermost first, the Total Site target of every Site, Community or Region below it, which its parent takes part through [preparation.py:_refresh_site_targets_for_subtree].
 - `idle_period_weight` (`preparation.py`): total weight of the zone's periods that have no prepared case.
+- `idle_period_utilities` (`preparation.py`), `with_idle_period_utilities` (`aggregation.py`): what those periods pay ($/y) and emit (t/y) for their utilities, from their base targets at their share of the schedule, and the year of a shared design (`weighted_output`'s operating and total annualised cost and emissions; its objective under "total_annualised_cost" alone) with them added.
 - `period_case_by_id`, `period_id_for_index` (`preparation.py`): look up a prepared case by id, or a period id from an index.
 
 Internal to the directory:
@@ -28,7 +29,7 @@ Internal to the directory:
 
 ## Invariants
 - Periods are processed in the order of `zone.period_ids` (default `{"0": 0}`), and the aggregated `period_outputs` keep that order [aggregation.py:evaluate_multiperiod_candidate, preparation.py:_canonical_period_items].
-- A period whose target load is below `tol` is excluded from the shared design; its weight is carried separately as the idle weight [preparation.py:build_multiperiod_hpr_cases, preparation.py:idle_period_weight].
+- A period whose target load is below `tol` is excluded from the shared design; its weight is carried separately as the idle weight, and its utilities' cost and emissions are added to a zone's year once the machine is chosen, so no choice depends on them (review finding V-16); a shared profile target (`compute_shared_profile_heat_pump_target`) has no zone to read them from and leaves them out [preparation.py:build_multiperiod_hpr_cases, preparation.py:idle_period_weight, aggregation.py:with_idle_period_utilities].
 - Period problem tables are merged onto one shared temperature grid by inserting missing intervals in place; preparation raises `ValueError` if the merged grids differ in length or by more than `tol`, or, in `build_multiperiod_hpr_cases`, if a period has no base target [preparation.py:_align_hpr_problem_tables] [preparation.py:build_multiperiod_hpr_cases].
 - A shared design vector's per-kW objective is the year's cost over its targeted duty, from each period's `Q_hpr_target`; idle periods, which target nothing, do not dilute it [aggregation.py:evaluate_multiperiod_candidate].
 - A shared design is "no heat pump" only if every period returns `ZERO_USEFUL_DUTY_REASON`; otherwise idle periods are re-evaluated in search mode and priced as an idle machine [aggregation.py:evaluate_multiperiod_candidate, aggregation.py:_as_idle_period].

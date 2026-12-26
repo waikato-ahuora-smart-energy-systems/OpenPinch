@@ -1076,8 +1076,10 @@ def _weighted_cost_args(*, idle_period_weight: float) -> MultiPeriodHPRTargetInp
 
 def test_an_idle_periods_weight_counts_in_the_weighted_operation():
     # Two loaded periods (weights 1 and 3) and idle periods weighing 4 more:
-    # the idle share runs no machine, so it adds no operating cost but still
-    # dilutes the loaded periods' share of the schedule. Capital is the peak.
+    # the idle share runs no machine, so it adds no operating cost here but
+    # still dilutes the loaded periods' share of the schedule. Its utilities
+    # are the zone's bill, added to the year once the machine is chosen
+    # (V-16, test_shared_design_idle_period_utilities.py). Capital is the peak.
     def objective(x, args, debug=False):
         operating = {0: 100.0, 1: 300.0}[args.period_idx]
         capital = {0: 500.0, 1: 50.0}[args.period_idx]

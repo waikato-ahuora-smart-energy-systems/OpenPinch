@@ -8,8 +8,10 @@ import numpy as np
 
 from ....contracts.hpr import HPREvaluationMode
 from ....domain.stream_collection import StreamCollection
+from ....domain.value import Value
 from ..common.bundles import (
     ZERO_USEFUL_DUTY_REASON,
+    HeatPumpTargetOutputs,
     HPRBackendResult,
     HPRPeriodCase,
     HPRThermoArtifacts,
@@ -141,6 +143,25 @@ def _with_installed_capital(
             total = total + utility_capital
         updates["hpr_total_annualized_cost"] = total
     return period.with_updates(**updates)
+
+
+def with_idle_period_utilities(
+    output: HeatPumpTargetOutputs, *, operating_cost: float, emissions: float
+) -> HeatPumpTargetOutputs:
+    """``output``'s year with what the periods without a load, which take no
+    part in the shared design, pay for their utilities (``operating_cost``,
+    $/y) and emit with them (``emissions``, t/y), at their share of the
+    schedule."""
+    weighted = dict(output.weighted_output)
+    if weighted.get("hpr_emissions") is not None:
+        weighted["hpr_emissions"] = weighted["hpr_emissions"] + Value(emissions, "t/y")
+    for field in ("hpr_operating_cost", "hpr_total_annualized_cost"):
+        if weighted.get(field) is not None:
+            weighted[field] = weighted[field] + Value(operating_cost, "$/y")
+    updates = {"weighted_output": weighted}
+    if output.objective == "total_annualised_cost":
+        updates["obj"] = weighted["obj"] = float(output.obj) + operating_cost
+    return output.model_copy(update=updates)
 
 
 def _as_idle_period(result: HPRBackendResult) -> HPRBackendResult:
