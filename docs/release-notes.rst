@@ -10,6 +10,9 @@ Unreleased
   0.3 % on most multiperiod designs and by 27 to 48 % with a segmented stream
   and two steam levels. The areas of a network are read from its solved
   temperatures; where area is free they were up to twice too large.
+- With ``COSTING_HX_AREA_EXP`` = 0 (a fixed price for each exchanger) a
+  network design pays only for the exchangers it has. Before, every empty
+  place of the model paid the price too.
 
 0.13.0 (2026-12-26)
 -------------------

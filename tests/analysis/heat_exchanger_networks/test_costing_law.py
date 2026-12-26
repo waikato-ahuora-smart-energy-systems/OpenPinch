@@ -17,6 +17,7 @@ import pytest
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.context import prepare_service_context
 from OpenPinch.analysis.heat_exchanger_networks.costing import (
+    area_cost,
     network_costs,
     priced_network,
 )
@@ -52,6 +53,14 @@ from tests.analysis.heat_exchanger_networks.test_segmented_streams import (
 FOUR_STREAM = Path(
     "OpenPinch/tutorials/sample_cases/Four-stream-Yee-and-Grossmann-1990-1.json"
 )
+
+
+def test_a_fixed_price_is_paid_only_for_units_with_area() -> None:
+    # An empty place of a model has area 0, and 0.0**0.0 is 1: with an area
+    # exponent of 0 every empty place paid the whole coefficient.
+    cost = area_cost(50_000.0, 0.0, [0.0, 12.0])
+
+    assert cost == pytest.approx(50_000.0, rel=1e-12)
 
 
 def _four_stream_at(hours: float) -> PinchProblem:
