@@ -749,6 +749,44 @@ def test_a_vapour_candidate_of_infinite_capital_is_rejected_under_a_budget(
     assert not result.success
 
 
+def test_a_vapour_candidate_of_infinite_capital_is_rejected_without_a_budget(
+    monkeypatch,
+):
+    # An objective that leaves capital out ranked such a design best, and its
+    # report then raised a ValidationError about the infinite cost (C-05).
+    from OpenPinch.analysis.heat_pumps.common.capital import MachineComponents
+
+    monkeypatch.setattr(
+        hp_shared, "machine_components", lambda *_a, **_k: (MachineComponents(),)
+    )
+    monkeypatch.setattr(hp_shared, "installed_capital", lambda _m: float("inf"))
+    args = _base_args(
+        T_hot=np.array([100.0, 50.0]),
+        H_hot=np.array([0.0, 0.0]),
+        T_cold=np.array([95.0, 45.0]),
+        H_cold=np.array([0.0, 0.0]),
+        z_amb_hot=np.zeros(2),
+        z_amb_cold=np.zeros(2),
+        Q_heat_max=100.0,
+        Q_cool_max=100.0,
+        objective="operating_cost",
+    )
+
+    result = hp_shared.evaluate_vapour_hpr_result(
+        args=args,
+        state=HPRParsedState(Q_amb_hot=0.0, Q_amb_cold=0.0),
+        work=40.0,
+        work_arr=np.array([40.0]),
+        Q_heat=np.array([]),
+        Q_cool=np.array([]),
+        cop_h=1.0,
+        hpr_streams=StreamCollection(),
+    )
+
+    assert not result.success
+    assert "infinite installed capital" in result.failure_reason
+
+
 def test_the_no_heat_pump_baseline_prices_the_process_utilities_alone():
     # Payback's saving is measured against the operating cost with no heat
     # pump: here 100 kW of hot utility and 100 kW to cooling water.
@@ -1156,6 +1194,36 @@ def test_a_carnot_candidate_of_infinite_capital_is_rejected_under_a_budget(
     args = _base_args(
         hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
         capital_budget=1.0,
+    )
+
+    result = hp_shared.evaluate_carnot_hpr_result(
+        args=args,
+        state=HPRParsedState(
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            T_cond=np.array([100.0]),
+            T_evap=np.array([60.0]),
+        ),
+        w_net=10.0,
+        w_hpr=np.array([10.0]),
+        Q_cond_total=np.array([40.0]),
+        Q_evap_total=np.array([30.0]),
+    )
+
+    assert not result.success
+
+
+def test_a_carnot_candidate_of_infinite_capital_is_rejected_without_a_budget(
+    monkeypatch,
+):
+    # As for a vapour compression candidate (C-05): a machine priced under
+    # total annualised cost that cannot be built is refused with its reason.
+    from OpenPinch.domain.enums import HeatPumpAndRefrigerationCycle
+
+    monkeypatch.setattr(hp_shared, "installed_capital", lambda _m: float("inf"))
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeCarnot.value,
+        objective="total_annualised_cost",
     )
 
     result = hp_shared.evaluate_carnot_hpr_result(

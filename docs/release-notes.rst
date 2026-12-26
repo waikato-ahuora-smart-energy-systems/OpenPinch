@@ -25,6 +25,13 @@ Unreleased
   and emissions were too low and the saving too large: a 1 MW case idle half
   the year now reads 482,395 $/y, where it read 191,895. No choice of machine
   changes. ORC and cogeneration rows, which hold changes, stay as they were.
+- The air cooler and the air heater of a heat pump or refrigerator that also
+  exchanges with the process are sized over the part of its curve that the
+  cascade lets the air reach, not down to the air temperature itself. The
+  exchangers were too large, or infinite: a refrigeration target ranked on
+  operating cost or work raised an error on a warm day, and one ranked on
+  annual cost chose a machine up to 7 % too dear. A machine that would need
+  an infinite exchanger is refused under every objective.
 
 0.13.0 (2026-12-26)
 -------------------
