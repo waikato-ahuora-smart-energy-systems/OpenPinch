@@ -149,7 +149,11 @@ def fake_solver(monkeypatch) -> _Backend:
             )
             out.append(
                 ExchangerResult(
-                    periods=[period], area=area, capital_cost=0.0, added_area=added
+                    periods=[period],
+                    area=area,
+                    capital_cost=0.0,
+                    added_area=added,
+                    limit_share=1.0,
                 )
             )
         return out

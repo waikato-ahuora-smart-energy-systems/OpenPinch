@@ -221,6 +221,15 @@ def _installed_areas(owner) -> None:
     )
 
 
+def existing_unit_limit(owner, installed: float, added, enhancement: float):
+    """The area an existing unit's caps hold in a retrofit: ``installed`` m2
+    widened by the rating's slack and ``spec.area_tolerance``, with what the
+    retrofit ``added``, times the unit's ``enhancement`` factor."""
+
+    widen = (1.0 + _RATING_SLACK) * (1.0 + float(owner.spec.area_tolerance))
+    return (installed * widen + added) * enhancement
+
+
 def _retrofit_areas(owner) -> None:
     """Existing units keep their installed areas; new units are sized.
 
@@ -256,9 +265,10 @@ def _retrofit_areas(owner) -> None:
                 else owner.spec.enhanced_utilities
             ).get(index, 1.0)
         )
+        limit = existing_unit_limit(owner, installed, added, enhancement)
         caps = _cap_installed(
             owner,
-            (installed * widen + added) * enhancement,
+            limit,
             points.get(index, {}),
             *terms,
             slices=[

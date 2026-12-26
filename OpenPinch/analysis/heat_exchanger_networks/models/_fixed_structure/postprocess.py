@@ -12,6 +12,7 @@ from ...solver.piecewise import (
     utility_thermal_profile,
 )
 from ..thermal_profiles import ThermalProfile
+from .areas import existing_unit_limit
 from .common import (
     _numeric,
     _utility_name,
@@ -244,6 +245,11 @@ def post_process_fixed_structure(owner) -> None:
     if owner.minimisation_goal == "retrofit":
         owner.area_values = _area_values(owner)
         owner.rating_allowances = _rating_allowances(owner)
+        for side, index in owner.rating_terms:
+            result = (
+                owner.recovery_results if side == "recovery" else owner.utility_results
+            )[index]
+            result.limit_share = _limit_share(owner, side, index, result)
         owner.retrofit_capital_value = float(
             sum(
                 _added_area_costs(
@@ -325,21 +331,54 @@ def _rating_allowances(owner) -> dict[tuple[str, int], float]:
         sliced = any(p.slices for p in results[index].periods)
         enhancement = _enhancement(owner, side, index) if rating and not sliced else 1.0
         worst = 1.0
-        for (factor, thetas, mean), period in zip(
-            terms, results[index].periods, strict=True
-        ):
+        for term, period in zip(terms, results[index].periods, strict=True):
             if not period.active or period.duty <= 0.0:
                 continue
-            if thetas is None:
-                capped = float(factor) * _chen_slice_area(period.slices)
-                if capped > 0.0:
-                    worst = max(worst, period.required_area / capped)
-                continue
-            theta_1, theta_2 = (max(float(t), 1e-6) for t in period.approach)
-            capped = period.duty / (float(factor) * mean(theta_1, theta_2))
-            worst = max(worst, period.required_area / capped)
+            capped = _capped_area(term, period)
+            if capped > 0.0:
+                worst = max(worst, period.required_area / capped)
         allowances[(side, index)] = worst * widen * enhancement
     return allowances
+
+
+def _capped_area(term, period) -> float:
+    """The area a cap (``term``, from ``rating_terms``) needs for the
+    period's duty: the duty over its factor and mean, or, for a cap on
+    slices, their area at Chen's LMTD times its factor."""
+
+    factor, thetas, mean = term
+    if thetas is None:
+        return float(factor) * _chen_slice_area(period.slices)
+    theta_1, theta_2 = (max(float(t), 1e-6) for t in period.approach)
+    return period.duty / (float(factor) * mean(theta_1, theta_2))
+
+
+def _limit_share(owner, side: str, index: int, result: ExchangerResult) -> float:
+    """The largest share of an existing unit's area limit that one of its
+    periods uses (``ExchangerResult.limit_share``). The limit is the solve's
+    own: installed area widened, any added area, and the unit's enhancement
+    factor, which its slices carry already (``_enhanced``)."""
+
+    installed, added = (
+        (owner.spec.recovery_areas, owner.added_area_r)
+        if side == "recovery"
+        else (owner.spec.utility_areas, owner.added_area_u)
+    )
+    sliced = any(period.slices for period in result.periods)
+    limit = existing_unit_limit(
+        owner,
+        float(installed[index]),
+        _numeric(added[index]),
+        1.0 if sliced else _enhancement(owner, side, index),
+    )
+    used = (
+        _capped_area(term, period)
+        for term, period in zip(
+            owner.rating_terms[(side, index)], result.periods, strict=True
+        )
+        if period.active and period.duty > 0.0
+    )
+    return max(used, default=0.0) / limit if limit > 0.0 else 0.0
 
 
 def _chen_slice_area(slices) -> float:

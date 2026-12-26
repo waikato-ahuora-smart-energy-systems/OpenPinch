@@ -251,7 +251,9 @@ Heat transfer enhancement
    added area in ``enhancement_area_cost`` if they matter. Each enhanced
    exchanger of a returned network records its factor
    (``enhancement_factor`` on the exchanger, in its JSON too), so a rating
-   or a second retrofit of the network rates it with its inserts.
+   or a second retrofit of the network rates it with its inserts. A factor
+   below 1 describes a fouled exchanger: at 0.7, 30 m2 works as 21 m2 of
+   clean area, and so does the area a retrofit adds to it.
    The stepwise search tries enhancing each exchanger at its area limit as
    a step; the default search, after sizing a structure, sizes it again
    with the exchangers it would enlarge enhanced where they have a factor,

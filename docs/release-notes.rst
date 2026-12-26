@@ -48,6 +48,11 @@ Unreleased
   area sets in a rating or a retrofit follows the exact mean more closely too,
   so other steps can win: that design's net benefit goes from $641,110/y to
   $692,373/y.
+- The stepwise retrofit offers added area and tube inserts to an exchanger
+  whose ``enhancement_factor`` is below 1, as for a fouled one. It compared
+  the duty's area with the bare installed area and never took such a unit to
+  be at its limit: 30 m2 at a factor of 0.7 was left as it was, where added
+  area nets $82,458/y.
 
 0.13.0 (2026-12-26)
 -------------------

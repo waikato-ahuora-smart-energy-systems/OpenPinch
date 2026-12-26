@@ -74,7 +74,7 @@ from .processes import stream_process_zones
 
 # Added area below this (m2) is no modification.
 _MIN_ADDED_AREA = 1e-3
-# An existing unit needing this share of its widened area is at its cap.
+# An existing unit using this share of its area limit is at its cap.
 _BINDING_SHARE = 0.99
 # The structure strategy keeps a unit's added area only from this share of
 # its installed area, and at least this many m2.
@@ -1408,7 +1408,6 @@ class _Evaluator:
                 }
             )
             solved = _with_recorded_rule(solved, settings)
-            widen = 1.0 + float(settings.area_tolerance)
             values = getattr(model, "area_values", None)
             worth = (
                 None
@@ -1428,8 +1427,7 @@ class _Evaluator:
                         if exchanger_id in self.existing
                         and exchanger_id not in state.enlarged
                         and results[exchanger_id].active
-                        and max(p.required_area for p in results[exchanger_id].periods)
-                        >= _BINDING_SHARE * widen * results[exchanger_id].area
+                        and results[exchanger_id].limit_share >= _BINDING_SHARE
                         and (worth is None or worth[exchanger_id] > _MIN_AREA_VALUE)
                     ),
                     key=lambda exchanger_id: (

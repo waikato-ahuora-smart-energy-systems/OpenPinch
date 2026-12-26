@@ -2838,6 +2838,21 @@ def test_the_retrofit_goal_reports_how_far_its_rating_outruns_verification() -> 
         )
 
 
+def test_a_retrofit_solve_reports_each_units_share_of_its_area_limit() -> None:
+    # A fouled unit (factor 0.7) of 2 m2 is at its limit with 1.4 m2 of clean
+    # area. The retrofit search compared what it needs with the bare 2 m2 and
+    # offered it neither area nor an insert (review finding D-09).
+    model = _retrofit_small_model(
+        2.0, scipy_fixed_structure_model(), enhancement={0: 0.7}
+    )
+    model.optimise()
+    assert model.mSuccess == 1
+
+    assert model.recovery_results[0].limit_share == pytest.approx(1.0, abs=1e-3)
+    # The heater and the cooler are installed far larger than they need.
+    assert all(result.limit_share < 0.01 for result in model.utility_results)
+
+
 def _sliced_payload() -> dict:
     """Two sliding cold utilities and two hot ones: the pinch design slices
     cooling water (285 to 315 K) at the streams it must reach."""
