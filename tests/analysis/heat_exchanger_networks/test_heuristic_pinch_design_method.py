@@ -683,3 +683,98 @@ def test_the_workflows_run_time_covers_closing_the_session(monkeypatch):
     )
 
     assert result.total_run_time == pytest.approx(5.0)
+
+
+def _fahrenheit_problem(streams, *, decimals: int | None = None) -> PinchProblem:
+    """A case with its temperatures in whole degF, given in degC at full
+    precision or rounded to ``decimals``."""
+
+    def degc(fahrenheit: float) -> float:
+        value = (fahrenheit - 32.0) * 5.0 / 9.0
+        return value if decimals is None else round(value, decimals)
+
+    common = {"dt_cont": 5.0, "htc": 1.0}
+    records = [
+        common
+        | {
+            "zone": "P",
+            "name": name,
+            "segments": [
+                {"t_supply": degc(supply), "t_target": degc(target), "heat_flow": heat}
+                for supply, target, heat in segments
+            ],
+        }
+        for name, segments in streams.items()
+    ]
+    utilities = [
+        common
+        | {
+            "name": name,
+            "type": kind,
+            "t_supply": degc(supply),
+            "t_target": degc(target),
+            "price": {"value": price, "unit": "$/MWh"},
+        }
+        for name, kind, supply, target, price in (
+            ("ST", "Hot", 520.0, 519.0, 40.0),
+            ("CW", "Cold", 50.0, 51.0, 5.0),
+        )
+    ]
+    return PinchProblem(
+        {"streams": records, "utilities": utilities, "options": {}},
+        project_name="Site",
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _highs_available()", reason="needs HiGHS")
+def test_a_case_in_whole_degrees_fahrenheit_is_designed():
+    # The targets rest on a temperature grid rounded to 1e-6 K. Held as a hard
+    # lower bound, a target a few 1e-6 kW above a side's own heat balance made
+    # every proposal infeasible.
+    streams = {
+        "H1": [(432.0, 329.0, 20.0 * 103.0 / 1.8)],
+        "H2": [(411.0, 149.0, 20.0 * 262.0 / 1.8)],
+        "C1": [(96.0, 375.0, 12.0 * 279.0 / 1.8)],
+        "C2": [(199.0, 406.0, 5.0 * 207.0 / 1.8)],
+    }
+
+    exact = _fahrenheit_problem(streams).design.pinch_design()
+    rounded = _fahrenheit_problem(streams, decimals=6).design.pinch_design()
+
+    assert exact.selected_network.total_annual_cost == pytest.approx(
+        rounded.selected_network.total_annual_cost, rel=1e-6
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _highs_available()", reason="needs HiGHS")
+def test_a_stream_with_a_corner_at_the_pinch_is_designed():
+    # The hot stream turns from 10 to 60 kW/K at the pinch. The pinch read from
+    # the rounded grid fell just past that corner, and the sliver between them
+    # was refused as a segment without a direction.
+    streams = {
+        "H1": [(176.0, 120.0, 10.0 * 56.0 / 1.8), (120.0, 95.0, 60.0 * 25.0 / 1.8)],
+        "C1": [(59.0, 212.0, 30.0 * 153.0 / 1.8)],
+    }
+
+    exact = _fahrenheit_problem(streams).design.pinch_design()
+    rounded = _fahrenheit_problem(streams, decimals=6).design.pinch_design()
+
+    assert exact.selected_network.total_annual_cost == pytest.approx(
+        rounded.selected_network.total_annual_cost, rel=1e-6
+    )
+
+
+@pytest.mark.solver
+@pytest.mark.skipif("not _highs_available()", reason="needs HiGHS")
+def test_an_approach_multiplier_with_many_decimals_is_designed():
+    # A multiplier of 4/3 puts the shifted temperatures off the rounded grid.
+    problem = PinchProblem(FOUR_STREAM_JSON)
+
+    exact = problem.design.pinch_design(dt_cont_multipliers=[4.0 / 3.0])
+    rounded = problem.design.pinch_design(dt_cont_multipliers=[1.3333333])
+
+    assert exact.selected_network.total_annual_cost == pytest.approx(
+        rounded.selected_network.total_annual_cost, rel=1e-6
+    )

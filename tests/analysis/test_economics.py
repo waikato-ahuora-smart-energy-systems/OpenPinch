@@ -130,6 +130,15 @@ def test_compute_annual_energy_cost_clamps_negative_inputs():
     assert result.value == pytest.approx(0.0)
 
 
+def test_compute_annual_energy_cost_of_a_credit_is_negative():
+    # 100 kW cooled into steam sold for 26 $/MWh earns 20,800 $ in 8,000 h;
+    # the price was held at 0 or more, so a credit counted as nothing and
+    # heat taken from the steam cost nothing (R-PAY-2).
+    result = compute_annual_energy_cost(100.0, -26.0, 8000.0)
+
+    assert result.value == pytest.approx(-20_800.0)
+
+
 def test_a_utilitys_effective_price_adds_its_carbon_cost():
     # Decided 2026-12-14: price + carbon price x emission factor. A factor in
     # kg/kWh is t/MWh, so 50 $/t x 0.2 kg/kWh adds 10 $/MWh. A zero factor or

@@ -929,3 +929,23 @@ def test_a_rating_of_a_retrofit_network_holds_its_own_duties():
     assert selected.summary_metrics["removed_exchangers"] == ""
     # A rating widens every area by 2 %, so it does a little better.
     assert selected.utility_cost == pytest.approx(network["utility_cost"], rel=0.01)
+
+
+@pytest.mark.synthesis
+@pytest.mark.solver
+@_needs_live_solver
+def test_a_returned_network_given_back_is_no_dearer_than_it_was_returned():
+    # The same network given to another retrofit: its duties fit its areas,
+    # so the existing network starts at their cost or less. Solved from
+    # Ipopt's default barrier start it started 18 % dearer.
+    network = json.loads(
+        (
+            REPOSITORY_ROOT
+            / "tests/fixtures/retrofit/Five-stream-Ciric-and-Floudas-retrofit-step-3.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    result = _case_problem().design.retrofit(network, max_modifications=0)
+
+    (base,) = result.frontier
+    assert base.utility_cost <= network["utility_cost"] * (1.0 + 1e-6)

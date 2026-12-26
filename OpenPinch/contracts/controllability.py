@@ -145,6 +145,8 @@ class HeatExchangerNetworkControllabilityResult(BaseModel):
     score: float
     rating: Literal["strong", "moderate", "weak", "poor"]
     components: HeatExchangerNetworkControllabilityComponents
+    # The process-stream outlets the score is taken over.
+    outlet_count: int = 0
     outputs: tuple[HeatExchangerNetworkControllabilityEndpoint, ...] = Field(
         default_factory=tuple,
     )

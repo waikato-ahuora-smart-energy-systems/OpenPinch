@@ -393,6 +393,9 @@ class ProblemTable:
         """
         if not isinstance(other, ProblemTable):
             raise TypeError("`other` must be a ProblemTable instance.")
+        if not len(self[ProblemTableLabel.T]) or not len(other[ProblemTableLabel.T]):
+            # No streams on one side: no intervals to share.
+            return 0, 0
 
         inserted_self = self.insert_temperature_interval(
             other[ProblemTableLabel.T].tolist()

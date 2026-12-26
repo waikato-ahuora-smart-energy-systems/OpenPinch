@@ -6,9 +6,31 @@ imports none of them.
 
 from __future__ import annotations
 
+import warnings
+
 # Design bases synthesised on a derived case, whose networks are then fitted
 # to every period.
 _FITTED_BASES = ("median", "period")
+
+
+def _warn_of_forbidden_units(problem, network, pairs, tool: str) -> None:
+    """Warn once, naming them, when ``network`` has units on ``pairs`` of
+    ``HENS_FORBIDDEN_MATCHES``: the option keeps new units off a pair, and
+    leaves what is installed. For a method of the design accessor, whose
+    caller the warning points at."""
+    from ....analysis.heat_exchanger_networks.forbidden_units import forbidden_units
+
+    named = ", ".join(
+        f"{unit.exchanger_id} ({unit.source_stream} to {unit.sink_stream})"
+        for unit in forbidden_units(problem, network, pairs)
+    )
+    if named:
+        warnings.warn(
+            f"the network given to {tool} has units on pairs "
+            f"HENS_FORBIDDEN_MATCHES names, which stay in use: {named}.",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _with_released_levels(view, levels, *, held: bool):
@@ -21,6 +43,65 @@ def _with_released_levels(view, levels, *, held: bool):
             name: list(duties) for name, duties in levels.items()
         }
     return view
+
+
+def component_electricity(problem, costing, *, period_id=None) -> dict[str, float]:
+    """The process components' ``work`` (kW) in ``period_id``, or with none
+    the mean over the periods by their weights, and its ``electricity_cost``
+    ($/y) at ``costing``, as a heat pump's machine is priced."""
+    from ....analysis.economics import effective_electricity_price
+    from ..targeting.execution import (
+        process_component_work_for_zone,
+        warn_compressor_capital_not_priced,
+    )
+
+    zone = problem._master_zone
+    periods = dict(problem.period_ids)
+    if period_id is not None:
+        periods = {period_id: periods[period_id]}
+    weights = [float(zone.weights[index]) for index in periods.values()]
+    works = [
+        process_component_work_for_zone(
+            problem, zone, period_id=period, period_idx=index
+        )
+        for period, index in periods.items()
+    ]
+    work = sum(w * kw for w, kw in zip(weights, works, strict=True)) / sum(weights)
+    if work > 0.0:
+        warn_compressor_capital_not_priced(problem)
+    price = effective_electricity_price(costing)
+    hours = float(costing.annual_op_time)
+    return {"work": work, "electricity_cost": work * price * hours / 1000.0}
+
+
+def with_component_electricity(result, *, work: float, electricity_cost: float):
+    """``result`` with the process components' work and electricity on every
+    network it holds (``network_with_component_electricity``). It is the same
+    for each, so their ranking stands."""
+    from ....analysis.heat_exchanger_networks.heat_pump_cost import (
+        network_with_component_electricity,
+    )
+
+    def charged(network):
+        return network_with_component_electricity(
+            network, work=work, electricity_cost=electricity_cost
+        )
+
+    outcomes = []
+    for outcome in result.ranked_networks:
+        if outcome.network is not None:
+            network = charged(outcome.network)
+            update = {"network": network}
+            if outcome.objective_value == outcome.network.total_annual_cost:
+                update["objective_value"] = network.total_annual_cost
+            outcome = outcome.model_copy(update=update)
+        outcomes.append(outcome)
+    result.ranked_networks = tuple(outcomes)
+    result.network = charged(result.network)
+    for name in ("utility_cost", "total_annual_cost"):
+        if name in result.objective_values:
+            result.objective_values[name] = getattr(result.network, name)
+    return result
 
 
 def _refuse_site_network(network, tool: str) -> None:
@@ -40,7 +121,8 @@ def _refuse_site_network(network, tool: str) -> None:
         raise ValueError(
             f"{tool} does not take a site network: the fixed-structure model "
             "neither holds each process's utility levels nor keeps the site "
-            "utility balance. Use each process's own network."
+            "utility balance. Use each process's own network, which "
+            "design.retrofit and design.retrofit_heat_pumps take with zone=."
         )
 
 

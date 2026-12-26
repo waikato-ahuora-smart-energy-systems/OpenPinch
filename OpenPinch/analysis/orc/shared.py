@@ -120,10 +120,7 @@ def shared_carnot_orc(
         raise ValueError(f"A {n}-unit ORC needs {2 * n} decision variables.")
 
     dt_pc = float(inputs.dt_phase_change)
-    load_caps = [
-        float(inputs.load_fraction) * period.source.capacity(T_lo - dt_pc)
-        for period in periods
-    ]
+    load_caps = [float(inputs.load_fraction) * p.source.surplus for p in periods]
     T_s, duties = [], [[] for _ in periods]
     T_prev = T_hi
     taken = [0.0] * len(periods)

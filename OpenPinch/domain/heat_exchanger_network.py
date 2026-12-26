@@ -119,6 +119,8 @@ class FreeHeatPumpRecord(BaseModel):
     passes: int
     converged: bool
     dropped: bool = False
+    # Why the loop stopped at a point it could not move on from.
+    reason: str | None = None
 
 
 class NetworkHeatPump(BaseModel):
@@ -200,6 +202,11 @@ class HeatExchangerNetwork(BaseModel):
     # The heat pumps whose streams the network serves (``heat_exchanger_
     # network(heat_pump=...)``); none in a design without one.
     heat_pumps: tuple[NetworkHeatPump, ...] = ()
+    # The compressor work (kW, the mean over the periods by their weights) of
+    # the process components whose streams the network serves, and its
+    # electricity ($/y), which the utility cost and the total hold.
+    process_component_work: float = 0.0
+    process_component_electricity_cost: float = 0.0
     solver_axis_metadata: dict[str, Any] = Field(
         default_factory=dict,
         exclude=True,

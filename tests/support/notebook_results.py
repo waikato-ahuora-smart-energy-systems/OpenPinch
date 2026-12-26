@@ -271,7 +271,7 @@ def empty_results(name: str, namespace: Mapping[str, Any]) -> list[str]:
 # them; any other warning is one a reader has no help with.
 EXPECTED_WARNINGS: dict[str, tuple[str, ...]] = {
     "08_carnot_heat_pump_and_refrigeration.ipynb": (
-        "No cold utility is at or above ENV_TEMPERATURE",
+        "No cooling water or air is at or above ENV_TEMPERATURE",
         "to the process's limit",
     ),
     "12_cogeneration.ipynb": ("is outside its range",),

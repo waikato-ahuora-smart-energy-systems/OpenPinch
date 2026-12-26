@@ -137,6 +137,25 @@ def test_a_new_utility_goes_on_a_stream_end_without_one():
     assert len(added.exchangers) == len(network.exchangers) + 1
 
 
+def test_no_new_utility_goes_on_a_forbidden_pair():
+    candidates = new_utility_candidates(
+        _network(),
+        hot_streams=("H1", "H2"),
+        cold_streams=("C1", "C2"),
+        hot_utilities=("HU", "LP"),
+        cold_utilities=("CU", "AIR"),
+        # Hot side first: a heater's utility, a cooler's stream.
+        forbidden={("HU", "C2"), ("H2", "CU")},
+    )
+
+    assert candidates == (
+        NewUtility("C1", "HU", heater=True),
+        NewUtility("C1", "LP", heater=True),
+        NewUtility("C2", "LP", heater=True),
+        NewUtility("H2", "AIR", heater=False),
+    )
+
+
 # Stream supply, target (C) and heat capacity flowrate (kW/K).
 ENDS = {
     "H1": (200.0, 100.0, 10.0),
@@ -231,6 +250,22 @@ def test_screen_ranks_new_matches_by_utility_relief_then_potential():
     assert all(
         match_potential(network, ENDS, move, approach=10.0) > 0.0 for move in everything
     )
+
+
+def test_the_screen_offers_the_next_allowed_pair_for_a_forbidden_one():
+    """The pair is dropped before the list is cut to its length: a retrofit
+    of a plant with H1 to C2 forbidden spent both of its steps on it
+    (review finding C-83)."""
+    network = _solved_network()
+
+    (first,) = screen_new_matches(network, ENDS, approach=10.0, limit=1)
+    (allowed,) = screen_new_matches(
+        network, ENDS, approach=10.0, limit=1, forbidden={("H1", "C2")}
+    )
+
+    assert (first.hot, first.cold) == ("H1", "C2")
+    # The next best by relief: H1 to C1 below stage 1, 220 kW.
+    assert (allowed.hot, allowed.cold) == ("H1", "C1")
 
 
 def test_the_screen_keeps_each_match_within_one_process_when_given_processes():

@@ -636,10 +636,10 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
         "Total site time limit", "s",
         (
             "Wall-clock budget (s) for a total site design. Once it runs out, "
-            "no further level count, level move or given-levels design is "
-            "started, each network evolution keeps the best network it has "
-            "found, and the best design so far is returned. At least one "
-            "level count is always designed. None sets no limit."
+            "no further level count or level move is started, each network "
+            "evolution keeps the best network it has found, and the best "
+            "design so far is returned. The case's own levels are designed "
+            "first, and at least one level count always is. None sets no limit."
         ),
     ),
     "HENS_SITE_LETDOWN_PRICE": FieldText(
@@ -1267,7 +1267,8 @@ CONFIGURATION_FIELD_TEXT: dict[str, FieldText] = {
     ),
     "ORC_LOAD_FRACTION": FieldText(
         "ORC share of heat surplus", None,
-        "Largest fraction of the below-pinch heat surplus the ORC may take.",
+        "Largest fraction the ORC may take of the whole heat surplus below the pinch,"
+        " hot enough for it or not.",
     ),
     "ORC_MAX_MULTISTART": FieldText(
         "ORC optimiser restarts", None,

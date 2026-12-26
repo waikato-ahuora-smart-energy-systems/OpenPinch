@@ -7,6 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from numbers import Real
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from ...analysis.heat_pumps.common.load_kinks import (
     HprLoadKinkProfile,
     find_hpr_load_kinks,
@@ -95,7 +97,32 @@ def calculate_hpr_load_kinks(
     is_refrigeration=False,
     steepening=2.0,
 ) -> HprLoadKinksResult:
-    """Classify the net load profile vertices without changing the problem."""
+    """Classify the net load profile vertices without changing the problem.
+
+    A period without the duty (heating for a heat pump, cooling for a
+    refrigerator) has no profile and raises ``ValueError``.
+    """
+    return _period_load_kinks(
+        problem,
+        zone=zone,
+        period_id=period_id,
+        is_refrigeration=is_refrigeration,
+        steepening=steepening,
+        allow_empty=False,
+    )
+
+
+def _period_load_kinks(
+    problem: "PinchProblem",
+    *,
+    zone,
+    period_id,
+    is_refrigeration,
+    steepening,
+    allow_empty: bool,
+) -> HprLoadKinksResult:
+    """``calculate_hpr_load_kinks``; with ``allow_empty`` a period without
+    the duty gives a result with none, no vertices and no loads."""
     if not isinstance(is_refrigeration, bool):
         raise TypeError("is_refrigeration must be True or False.")
     if (
@@ -114,18 +141,25 @@ def calculate_hpr_load_kinks(
     direct = snapshot_problem(problem).target.direct_heat_integration(
         zone=selected.address, period_id=canonical_id
     )
-    try:
-        profile = find_hpr_load_kinks(
-            direct.pt[ProblemTableLabel.T],
-            direct.pt[ProblemTableLabel.H_NET_COLD],
-            direct.pt[ProblemTableLabel.H_NET_HOT],
-            is_refrigeration=is_refrigeration,
-            steepening=steepening,
+    sink = direct.pt[ProblemTableLabel.H_NET_COLD]
+    source = direct.pt[ProblemTableLabel.H_NET_HOT]
+    if allow_empty and not np.any(source if is_refrigeration else sink):
+        profile = HprLoadKinkProfile(
+            maximum_duty=0.0, vertices=(), logical_load_fractions=()
         )
-    except ValueError as exc:
-        raise ValueError(
-            f"{exc} Scope {selected.address!r}, period {canonical_id!r}."
-        ) from exc
+    else:
+        try:
+            profile = find_hpr_load_kinks(
+                direct.pt[ProblemTableLabel.T],
+                sink,
+                source,
+                is_refrigeration=is_refrigeration,
+                steepening=steepening,
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"{exc} Scope {selected.address!r}, period {canonical_id!r}."
+            ) from exc
 
     result = _result_contract(
         profile,
@@ -159,24 +193,40 @@ def calculate_all_period_hpr_load_kinks(
     steepening=2.0,
     workers=1,
 ) -> dict[str, HprLoadKinksResult]:
-    """Classify the net load profile vertices of every canonical period."""
+    """Classify the net load profile vertices of every canonical period.
+
+    A period without the duty has an empty result: no duty, no vertices and
+    no loads.
+    """
     if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
         raise ValueError("workers must be a positive integer.")
     period_ids = tuple(problem.period_ids)
 
     def solve(period_id: str) -> HprLoadKinksResult:
-        return calculate_hpr_load_kinks(
+        return _period_load_kinks(
             problem,
             zone=zone,
             period_id=period_id,
             is_refrigeration=is_refrigeration,
             steepening=steepening,
+            allow_empty=True,
         )
 
     if supported_workers(workers) == 1:
-        return {period_id: solve(period_id) for period_id in period_ids}
-    with ThreadPoolExecutor(max_workers=workers) as executor:
-        return dict(zip(period_ids, executor.map(solve, period_ids), strict=True))
+        results = {period_id: solve(period_id) for period_id in period_ids}
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            results = dict(
+                zip(period_ids, executor.map(solve, period_ids), strict=True)
+            )
+    if not any(result.logical_load_fractions for result in results.values()):
+        profile = "refrigeration source" if is_refrigeration else "heat pump sink"
+        scope = next(iter(results.values())).scope
+        raise ValueError(
+            f"The net load profile has no {profile} duty in any period, so it "
+            f"gives no machine size to try (load= sets one). Scope {scope!r}."
+        )
+    return results
 
 
 __all__ = ["calculate_all_period_hpr_load_kinks", "calculate_hpr_load_kinks"]

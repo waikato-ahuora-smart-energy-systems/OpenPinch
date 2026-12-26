@@ -21,6 +21,7 @@ from ..performance_maps.coolprop_preflight import (
 )
 from ..targeting import cascade_vapour_compression, vapour_compression_mvr
 from ..targeting.cascade_carnot import (
+    CASCADE_CARNOT_STEPS,
     _cascade_carnot_layout,
     _compute_cascade_carnot_cycle_obj,
     _get_cascade_carnot_hp_opt_setup,
@@ -36,6 +37,7 @@ from ..targeting.cascade_vapour_compression import (
     _parse_cascade_hp_state_variables,
 )
 from ..targeting.parallel_carnot import (
+    PARALLEL_CARNOT_STEPS,
     _compute_parallel_carnot_hp_opt_obj,
     _get_parallel_carnot_hp_opt_setup,
     _parallel_carnot_layout,
@@ -96,6 +98,10 @@ def period_design_search(hpr_type: str) -> Callable:
         return vapour_compression_mvr.VC_MVR_KINK_SEARCH
     if hpr_type == HeatPumpAndRefrigerationCycle.CascadeVapourComp.value:
         return cascade_vapour_compression.CASCADE_KINK_SEARCH
+    if hpr_type == HeatPumpAndRefrigerationCycle.CascadeCarnot.value:
+        return partial(run_hpr_candidate_search, **CASCADE_CARNOT_STEPS)
+    if hpr_type == HeatPumpAndRefrigerationCycle.ParallelCarnot.value:
+        return partial(run_hpr_candidate_search, **PARALLEL_CARNOT_STEPS)
     return run_hpr_candidate_search
 
 

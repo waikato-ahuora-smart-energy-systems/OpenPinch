@@ -73,8 +73,8 @@ Streams whose supply and target temperatures differ by less than
 ``THERMAL_DT_PHASE_CHANGE`` are widened to that span, with the same duty, so
 they are never lost between temperature intervals.
 
-Streams that share a name within a zone are renamed with a numeric suffix
-(``_1``, ``_2``). This is reported as a validation warning only when
+Streams that share a name within a zone, hot or cold, are renamed with a
+numeric suffix (``_1``, ``_2``). This is reported as a validation warning only when
 ``REPORTING_DEBUG_ENABLED`` is true; it is off by default because published
 data often gives one stream as several same-named segments.
 
@@ -245,8 +245,8 @@ and the normalized ``grid_model`` used to draw the topology.
 For clients that draw the network themselves, the design view's
 ``view(rank=, period_id=)`` returns a
 :class:`~OpenPinch.contracts.synthesis.view.HeatExchangerNetworkView`: the
-duplicate-free ranking table, one ranked network's duty totals and utility
-duties, and its grid layout
+duplicate-free ranking table, one ranked network's duty totals, utility
+duties and heat pumps, and its grid layout
 (:class:`~OpenPinch.contracts.synthesis.view.HeatExchangerNetworkGridLayout`,
 also from ``grid_layout(rank=, period_id=)``) as plain data: stream rows,
 stages, matches with their duty, temperatures and area, branch counts, and

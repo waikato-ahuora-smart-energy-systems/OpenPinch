@@ -145,9 +145,12 @@ def _solve_and_post_process(model, print_output: bool) -> None:
         logger.log(failure_level, "[Failed] [model: %s] [path: %s]", model.name, path)
     elif status == 1:
         objective = model.solver_run.objective_value
-        # A site model costs its net utility balance, which steam credits
-        # can make negative; no other model's objective can be.
-        signed = getattr(model, "site_utilities", None) is not None
+        # Steam credits can make a cost negative: in a site model's net
+        # utility balance, or where a utility's own price is negative. No
+        # other model's objective can be.
+        signed = getattr(
+            model, "site_utilities", None
+        ) is not None or _piecewise._a_utility_pays(model)
         if objective is None or (not signed and objective + model.tol < 0):
             model.mSuccess = 0
             model.solver_run = backend.SolverRun(

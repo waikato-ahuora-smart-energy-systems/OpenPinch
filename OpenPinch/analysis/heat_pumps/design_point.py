@@ -252,7 +252,11 @@ def evaluate_design_point(
         short = np.divide(held, drawn, out=np.zeros_like(held), where=drawn > 0.0)
         if short.max(initial=0.0) > 1.0:
             cycle = _carnot(point, args, T_cond, T_evap, scale=float(short.max()))
-    if cycle.lift_excess > 0.0:
+    # The excess is a duty times its lift past the limit over the limit; up
+    # to 1e-6 K past, a machine is at the limit to rounding.
+    limit = args.max_carnot_lift or 0.0
+    allowed = 1e-6 * float(np.sum(cycle.Q_cond))
+    if within_limits and cycle.lift_excess * limit > allowed:
         # Targeting refuses such a design (``reject_penalised_design``).
         raise ValueError(
             "The Carnot machine lifts past HPR_MAX_CARNOT_LIFT at this design point."

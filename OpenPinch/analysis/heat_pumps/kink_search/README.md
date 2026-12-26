@@ -30,7 +30,7 @@ restarts and no random numbers, so a case always gives the same design.
 - With a small `maximum_evaluations` the starts are costed in an order that spreads over the kinks, until one runs and a third (one unit) or half (two units) of the evaluations are spent; the rest go to improving them. At the default budget every start is costed [starts.py:CascadeStarts._costed].
 - A feasibility penalty counts a hundredfold in the search, so its best design lies inside its limits; candidates are ranked by their own objective [search.py:KinkSearch].
 - `maximum_iterations` has no effect. `maximum_restarts`, `HPR_SEARCH_SEED` and `HPR_BB_MINIMISER` given in a call to one of these targets raise `ValueError` [../../../application/_problem/accessors/target.py:_refuse_restart_settings]; set in a case's own options they are not read, since they may be there for its Carnot targets.
-- A shared multiperiod machine's own-period designs use this search; operating the installed machine, parallel vapour compression, Carnot and TESPy targets use `run_hpr_candidate_search` [../_multiperiod/setup.py:period_design_search].
+- A shared multiperiod machine's own-period designs use this search; operating the installed machine, parallel vapour compression, Carnot (with its cycle's steps, C-12) and TESPy targets use `run_hpr_candidate_search` [../_multiperiod/setup.py:period_design_search].
 
 ## Side Effects
 - None: evaluations go through `collect_hpr_candidates`, which holds the budget and the ranked candidates [../optimisation_adapter.py:collect_hpr_candidates].

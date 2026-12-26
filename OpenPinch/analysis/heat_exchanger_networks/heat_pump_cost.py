@@ -42,6 +42,36 @@ def network_with_heat_pumps(
     )
 
 
+def network_with_component_electricity(
+    network: HeatExchangerNetwork, *, work: float, electricity_cost: float
+) -> HeatExchangerNetwork:
+    """``network`` with its process components' ``work`` (kW) recorded and
+    their ``electricity_cost`` ($/y) in its utility cost and total.
+
+    It replaces what the network records already, so a call with 0 and 0
+    takes the electricity out. The compressor's own capital is in no cost,
+    and the objective a model solved for stays as it was.
+    """
+    added = electricity_cost - network.process_component_electricity_cost
+    metrics = dict(network.summary_metrics)
+    site = metrics.get("site_total_annual_cost")
+    if site is not None:
+        metrics["site_total_annual_cost"] = float(site) + added
+    costs = {
+        name: value + added
+        for name in ("utility_cost", "total_annual_cost")
+        if (value := getattr(network, name)) is not None
+    }
+    return network.model_copy(
+        update={
+            **costs,
+            "summary_metrics": metrics,
+            "process_component_work": work,
+            "process_component_electricity_cost": electricity_cost,
+        }
+    )
+
+
 def heat_pump_record(
     target, *, machine: str, costing, cost_per_kw: float, period_weights=None
 ) -> NetworkHeatPump:

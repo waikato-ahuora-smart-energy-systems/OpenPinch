@@ -54,6 +54,94 @@ def test_the_heat_pump_is_targeted_at_the_drawn_utilities_prices(monkeypatch):
     )
 
 
+def _raising_and_using_site():
+    """A raises 1,000 kW of LP, which can heat B by 200 kW: the site buys the
+    other 800 kW as MP. Pooled, A heats B itself and nothing is bought."""
+    from OpenPinch import PinchProblem
+
+    def stream(zone, name, supply, target, duty):
+        return {
+            "zone": zone,
+            "name": f"{zone}{name}",
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": duty,
+            "dt_cont": 2.0,
+            "htc": 1.0,
+        }
+
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": supply,
+            "t_target": target,
+            "dt_cont": 2.0,
+            "price": price,
+            "htc": 1.0,
+        }
+
+    return PinchProblem(
+        {
+            "streams": [
+                stream("A", "1", 165, 150, 1000),
+                stream("B", "1", 130, 160, 1000),
+                *(stream(zone, "warm", 120, 60, 300) for zone in "AB"),
+                *(stream(zone, "cool", 40, 100, 300) for zone in "AB"),
+            ],
+            "utilities": [
+                utility("MP", "Both", 175, 174.9, 40),
+                utility("LP", "Both", 140, 139.9, 10),
+                utility("CW", "Cold", 20, 25, 5),
+            ],
+            "options": {},
+        },
+        project_name="Site",
+    )
+
+
+def test_a_sites_utility_heat_pump_is_targeted_at_the_steam_the_site_buys(
+    monkeypatch,
+):
+    from OpenPinch.contracts.hpr import HPRTargetingError
+
+    # A target that finds no machine, which the design case then refuses.
+    asked = {}
+    monkeypatch.setattr(
+        target_accessor.TargetAccessor,
+        "heat_pump_and_refrigeration",
+        lambda self, *args, options=None, **kwargs: asked.update(options or {}),
+    )
+
+    with pytest.raises(HPRTargetingError):
+        heat_pump_design_case(_raising_and_using_site(), 1.0, placement="utility")
+
+    # MP at 40 $/MWh against electricity at 100, as the Total Site target
+    # draws it; the pooled target draws nothing, and gave LP's 0.1.
+    assert asked["COSTING_HPR_PRICE_RATIO_HEAT_TO_ELE"] == pytest.approx(0.4)
+    assert asked["COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE"] == pytest.approx(0.05)
+
+
+def test_a_sites_utility_heat_pump_is_the_one_its_target_offers():
+    # The machine lifts A's LP to the 800 kW of MP that B buys.
+    levels = {
+        "condensers": 1,
+        "evaporators": 1,
+        "minimum_approach_temperature": 5.0,
+    }
+    site = _raising_and_using_site()
+    offered = site.target.heat_pump_and_refrigeration(
+        "carnot", placement="utility", levels=levels
+    )
+
+    case = heat_pump_design_case(
+        site, 1.0, placement="utility", load={"fraction": 1.0}, levels=levels
+    )
+
+    assert case.target.hpr_load.cycle_heating == pytest.approx(800.0, rel=1e-3)
+    assert case.target.hpr_cop == pytest.approx(offered.hpr_cop, rel=1e-3)
+
+
 def test_the_designs_own_electricity_price_is_the_denominator(monkeypatch):
     # A design called with options prices its networks with that call's
     # costing group, which the case is given; the problem's stored one has

@@ -60,6 +60,24 @@ Whether a network holds its utility levels at the targeted duties is
 reported with it (``holds_utility_levels`` in the record) but does not move
 it in the ranking, so the selected network is the cheapest one verified.
 
+``design.ranking()`` lists them as a table. A row's ``utility_cost`` (with the
+electricity of its heat pumps), ``capital_cost`` (the exchangers) and
+``machine_capital_cost`` (all its heat pumps and refrigerators, annualised) add
+up to its ``total_annual_cost``, and ``units`` counts the exchangers with duty
+in at least one period. ``design.view(rank=, period_id=)`` gives one network
+as plain data with the same rows and totals. On a site network
+``total_hot_utility`` and ``total_cold_utility`` are its net import and dump,
+and the heaters' and coolers' own duties are ``gross_hot_utility`` and
+``gross_cold_utility``. The view also lists the network's machines
+(``heat_pumps``) and splits its recovery into ``process_heat_recovery`` and
+``machine_heat_recovery``, the part on the machines' own streams. Streams
+written into a case with ``with_heat_pump_streams`` count as process streams,
+since the network then holds no record of a machine.
+
+The controllability score (see :doc:`/api/service-layer`) checks a network for
+outlets that nothing can hold. It counts process outlets only and does not rank
+designs.
+
 Networks as They Are Found
 --------------------------
 
@@ -257,8 +275,9 @@ finished by the cheapest utility that reaches its target. In
   the levels its utility targets give, so nothing can be traded: when that
   network needs a forbidden pair the run raises ``ValueError`` naming it,
   and the way round is to change what the targets may use (a utility's
-  maximum heat flow, say). Retrofit does not read the list, and warns
-  when it is set: check the designs it returns against it.
+  maximum heat flow, say). Retrofit proposes no new unit on a listed
+  pair, and a unit already installed on one stays, with a warning that
+  names it.
 
 Named Advanced Methods
 ----------------------
@@ -281,6 +300,12 @@ topologies, up to ``HENS_BEST_SOLUTIONS_TO_SAVE`` networks in all. So
 ``problem.design.pinch_design()`` followed by
 ``problem.design.network_evolution()`` evolves the pinch design networks:
 only the selected one at the default ``HENS_BEST_SOLUTIONS_TO_SAVE`` of 1.
+
+Both steps rank the networks they were given beside the ones they find, each
+priced at the call's own costing, so neither returns a dearer network than it
+started from. The ranking's ``method`` column shows which step made the
+selected network. A total site network keeps the site cost it was designed at,
+with a warning.
 
 Successful synthesis stores the serializable result on
 ``problem.results.design`` (the ``TargetOutput.design`` field). The design view
@@ -483,7 +508,10 @@ still too slow, or that finds no network:
   ``[0.3, 0.5]`` doubles its work.
 - ``HENS_PDM_STAGE_PAIR_LIMIT`` adds up to that many MILP pinch designs with
   other stage counts above and below the pinch (none unless set, 12 at most).
-  Try it when pinch design finds no network.
+  It is read only when the MILP runs at every multiplier: at depth 2 and
+  above, or with ``HENS_PDM_MILP``. Try it there when pinch design finds too
+  few networks. The MILP that steps in when the heuristic finds none does not
+  read it.
 - ``HENS_STAGE_PACKING`` (``"auto"``, which means none) keeps active stages
   together in the integer models of ``"pdm"``, ``"tdm"`` or ``"all"``. It
   removes equal solutions from the search.

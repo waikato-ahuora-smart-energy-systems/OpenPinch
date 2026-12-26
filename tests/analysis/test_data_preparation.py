@@ -1969,18 +1969,15 @@ def test_rewrite_stream_zones_handles_empty_labels_and_root_name_collisions():
     collision_tree = ZoneTreeSchema(
         name="Site",
         type="Zone",
-        children=[ZoneTreeSchema(name="TestStream", type=ZoneType.P.value)],
+        children=[ZoneTreeSchema(name="Site", type=ZoneType.UO.value)],
     )
     site_stream = make_stream(zone="Site")
-    site_stream.name = "TestStream"
 
     _rewrite_stream_zones_from_tree(collision_tree, [site_stream])
 
-    assert site_stream.zone == "Site/TestStream_2"
-    assert {child.name for child in collision_tree.children} == {
-        "TestStream",
-        "TestStream_2",
-    }
+    # A unit operation cannot take the site's own streams in.
+    assert site_stream.zone == "Site/Site_2/O1"
+    assert {child.name for child in collision_tree.children} == {"Site", "Site_2"}
 
 
 def test_generated_zone_tree_handles_non_string_root_and_empty_zone_path():
@@ -1996,7 +1993,9 @@ def test_generated_zone_tree_handles_non_string_root_and_empty_zone_path():
     assert stream.zone == f"{ZoneType.S.value}/O1"
 
 
-def test_site_level_streams_get_individual_process_zones():
+def test_streams_on_the_top_zone_are_one_process_with_a_unit_operation_each():
+    # Each was a process of its own, so a zone tree that says nothing new
+    # changed the Total Site target (V-55 and C-71 of the 2026-12-25 review).
     zone_tree = ZoneTreeSchema(name="SiteRoot", type="Zone", children=[])
     streams = [
         StreamSchema.model_validate(
@@ -2024,16 +2023,15 @@ def test_site_level_streams_get_individual_process_zones():
     ]
 
     normalised = _validate_zone_tree_structure(zone_tree, streams)
-    child_names = {child.name for child in normalised.children}
-    assert {"HotStream", "ColdStream"} <= child_names
+    (process,) = normalised.children
+    assert (process.name, process.type) == ("SiteRoot", ZoneType.P.value)
+    assert [(child.name, child.type) for child in process.children] == [
+        ("O1", ZoneType.UO.value),
+        ("O2", ZoneType.UO.value),
+    ]
 
-    for child in normalised.children:
-        if child.name in {"HotStream", "ColdStream"}:
-            assert child.type == ZoneType.P.value
-            assert child.children is None
-
-    assert streams[0].zone == "SiteRoot/HotStream"
-    assert streams[1].zone == "SiteRoot/ColdStream"
+    assert streams[0].zone == "SiteRoot/SiteRoot/O2"
+    assert streams[1].zone == "SiteRoot/SiteRoot/O1"
 
 
 def test_multiple_streams_shared_prefix():
@@ -2042,8 +2040,9 @@ def test_multiple_streams_shared_prefix():
         make_stream(zone="Site/Area1/Line2"),
         make_stream(zone="Site/Area2"),
     ]
-    tree = _validate_zone_tree_structure(None, streams)
-    site_node = tree.children[0]
+    # All the labels start with the top zone's own name, so it is the top zone
+    # and not a process of it (V-55 of the 2026-12-25 review).
+    site_node = _validate_zone_tree_structure(None, streams)
     assert site_node.name == "Site"
     assert {c.name for c in site_node.children} == {"Area1", "Area2"}
     area1 = next(c for c in site_node.children if c.name == "Area1")

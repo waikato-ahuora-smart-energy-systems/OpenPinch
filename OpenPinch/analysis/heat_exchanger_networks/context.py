@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...contracts.output import TargetOutput
+from ..targeting.context import RUNTIME_OPTION_KEYS
 from .execution.settings import (
     SynthesisWorkflowSettings,
     workflow_settings_from_problem,
@@ -83,6 +84,12 @@ def ensure_target_results(
         and (period_id is None or cached.period_id == period_id)
     ):
         return cached
+    zone = problem.master_zone
+    if period_id is None and zone is not None and "period_idx" not in runtime_options:
+        # Named, as a design is for every period and starts from the first.
+        periods = zone.period_ids
+        first = min(periods, key=periods.get)
+        runtime_options = {**runtime_options, "period_id": first}
     problem.target.direct_heat_integration(options=runtime_options)
     return TargetOutput.model_validate(problem.results)
 
@@ -99,12 +106,12 @@ def normalise_runtime_options(options: dict[str, Any] | None) -> dict[str, Any]:
             "TargetInput.options before the PinchProblem is loaded."
         )
 
-    hens_overrides = sorted(str(key) for key in options if str(key).startswith("HENS_"))
-    if hens_overrides:
+    others = sorted(str(key) for key in options if key not in RUNTIME_OPTION_KEYS)
+    if others:
         raise ValueError(
-            "heat exchanger network synthesis configuration must be loaded through "
-            "TargetInput.options / prepared Configuration, not passed as "
-            "separate design options: " + ", ".join(hens_overrides)
+            "heat exchanger network services take settings of the run only; pass "
+            "these in the options of a problem.design method, or store them in the "
+            "problem: " + ", ".join(others)
         )
     return dict(options)
 

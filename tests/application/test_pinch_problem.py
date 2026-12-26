@@ -41,7 +41,6 @@ from OpenPinch.domain.zone import Zone
 from OpenPinch.presentation.graphs.problem import (
     PlotAccessor,
     _gallery_index_html,
-    _graph_set_matches_zone_selector,
     _slugify,
 )
 from OpenPinch.resources import copy_sample_case, read_sample_case
@@ -644,15 +643,16 @@ def test_target_accessor_supports_named_workflow(monkeypatch):
         plant.subzones[name] = Zone(name, parent_zone=plant)
     for current in obj._walk_zone_tree(obj._master_zone):
         current.set_period_context({"base": 0, "peak": 1}, [1.0, 1.0], 2)
-    out = obj.target.direct_heat_integration(
-        zone="Plant/DI",
-        options={"dt_min": 15},
-    )
+    with pytest.warns(UserWarning, match="period 'base', 1 of 2"):
+        out = obj.target.direct_heat_integration(
+            zone="Plant/DI",
+            options={"maximum_evaluations": 15},
+        )
 
     assert out == {"target": "di"}
     assert called["target_id"] == "Direct Integration"
     assert called["application_zone"] == "Plant/DI"
-    assert called["options"] == {"dt_min": 15}
+    assert called["options"] == {"maximum_evaluations": 15}
     assert called["include_subzones"] is False
 
 
@@ -691,14 +691,14 @@ def test_target_accessor_supports_named_workflow_with_period_id(monkeypatch):
         current.set_period_context({"base": 0, "peak": 1}, [1.0, 1.0], 2)
     out = obj.target.direct_heat_integration(
         zone="Plant/DI",
-        options={"dt_min": 15},
+        options={"maximum_evaluations": 15},
         period_id="peak",
     )
 
     assert out == {"target": "di"}
     assert called["target_id"] == "Direct Integration"
     assert called["application_zone"] == "Plant/DI"
-    assert called["options"] == {"dt_min": 15, "period_id": "peak"}
+    assert called["options"] == {"maximum_evaluations": 15, "period_id": "peak"}
 
 
 def test_target_accessor_cogeneration_uses_dedicated_execution_path(monkeypatch):
@@ -833,6 +833,7 @@ def test_target_accessor_include_subzones_uses_run_targeting(monkeypatch):
     out = obj.target.direct_heat_integration(
         zone="Plant/DI",
         include_subzones=True,
+        period_id="base",
     )
 
     assert out == {"target": "di"}
@@ -1692,21 +1693,16 @@ def test_plot_accessor_utility_helpers_handle_edge_cases():
     }
 
     assert descriptor is PinchProblem.plot
-    assert _graph_set_matches_zone_selector(
-        selector="Area/Direct Integration",
-        graph_key="Site/Area/Direct Integration",
-        graph_set=graph_set,
-    )
-    assert _graph_set_matches_zone_selector(
-        selector="Area/Direct Integration",
-        graph_key="graph-key",
-        graph_set={**graph_set, "name": "Site/Direct Integration"},
-    )
-    assert not _graph_set_matches_zone_selector(
-        selector="Other",
-        graph_key="Site/Area/Direct Integration",
-        graph_set=graph_set,
-    )
+    accessor = PlotAccessor(SimpleNamespace())
+    for graph_sets in (
+        {"Site/Area/Direct Integration": graph_set},
+        {"graph-key": {**graph_set, "name": "Site/Direct Integration"}},
+    ):
+        assert (
+            accessor._matching_graph_sets(graph_sets, "Area/Direct Integration")
+            == graph_sets
+        )
+        assert accessor._matching_graph_sets(graph_sets, "Other") == {}
     assert _slugify("  Heat++Pump / GCC  ") == "heat_pump_gcc"
     assert _slugify("!!!") == "graph"
     assert "No graphs matched" in _gallery_index_html([])
@@ -3075,7 +3071,12 @@ def test_process_component_work_and_target_attachment_paths():
     child = Zone("Area", parent_zone=zone)
     zone.subzones["Area"] = child
     target = SimpleNamespace(
-        process_component_work_target=None, work_target=None, period_idx=0
+        process_component_work_target=None,
+        work_target=None,
+        period_idx=0,
+        config=child.config,
+        utility_cost=1.0,
+        machine_electricity_cost=0.0,
     )
     child.targets["Direct Integration"] = target
     component = SimpleNamespace(
@@ -3095,7 +3096,9 @@ def test_process_component_work_and_target_attachment_paths():
     )
 
     assert target.process_component_work_target == pytest.approx(5.0)
-    assert target.work_target == pytest.approx(5.0)
+    # Its electricity, 5 kW at 100 $/MWh, is in the cost; it is no turbine's.
+    assert target.utility_cost == pytest.approx(1.5)
+    assert target.work_target is None
 
 
 def test_validation_summary_metrics_and_update_guards(sample_problem):

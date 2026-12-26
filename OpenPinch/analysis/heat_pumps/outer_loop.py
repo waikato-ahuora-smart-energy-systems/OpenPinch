@@ -64,6 +64,8 @@ class OuterLoopOutcome:
     converged: bool
     passes: int
     dropped: bool = False
+    # Why the loop stopped at a point it could not move on from.
+    reason: str | None = None
 
 
 def run_outer_loop(
@@ -91,6 +93,7 @@ def run_outer_loop(
     best_point = point
     temperature_range, size_range = settings.temperature_range, settings.size_range
     converged, passes, dropped, failed_free = False, 0, False, False
+    reason = None
     starting_size = _size(point)
     while passes < settings.passes:
         passes += 1
@@ -100,9 +103,10 @@ def run_outer_loop(
             model = _each(
                 lambda one: local_levels_model(one, model_evaluate or evaluate), point
             )
-        except ValueError:
+        except ValueError as error:
             # The cycle does not solve where the model's differences reach:
             # no step can be taken from here.
+            reason = str(error)
             break
         moved = solve_free(point, performance, model, temperature_range, size_range)
         if moved is None:
@@ -137,12 +141,13 @@ def run_outer_loop(
                 # it is ranked anyway.
                 dropped = True
                 break
-        elif trial is not None and trial.cost < best.cost * (
-            1.0 + settings.cost_tolerance
+        elif trial is not None and (
+            trial.cost < best.cost + settings.cost_tolerance * abs(best.cost)
         ):
             # Within the check's own scatter: no worse than the best by what
             # the check can tell, so the loop goes on from there at the same
-            # range, keeping the best network (W12b, crude x1.5).
+            # range, keeping the best network (W12b, crude x1.5). A share of
+            # the cost's size, since steam credits can make it negative.
             point = moved
         else:
             # The local model led the network astray: a smaller step from
@@ -155,6 +160,7 @@ def run_outer_loop(
         converged=converged,
         passes=passes,
         dropped=dropped,
+        reason=reason,
     )
 
 

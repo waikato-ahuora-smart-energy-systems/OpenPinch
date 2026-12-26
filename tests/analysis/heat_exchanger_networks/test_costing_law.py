@@ -10,6 +10,7 @@ network costing lives in one place, which the models and the ranking share.
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 
 import pytest
@@ -17,8 +18,12 @@ import pytest
 from OpenPinch import PinchProblem
 from OpenPinch.analysis.heat_exchanger_networks.context import prepare_service_context
 from OpenPinch.analysis.heat_exchanger_networks.costing import (
+    area_cost,
     network_costs,
     priced_network,
+)
+from OpenPinch.analysis.heat_exchanger_networks.heat_pump_cost import (
+    network_with_component_electricity,
 )
 from OpenPinch.analysis.heat_exchanger_networks.reporting.verification import (
     _check_cost_consistency,
@@ -52,6 +57,14 @@ from tests.analysis.heat_exchanger_networks.test_segmented_streams import (
 FOUR_STREAM = Path(
     "OpenPinch/tutorials/sample_cases/Four-stream-Yee-and-Grossmann-1990-1.json"
 )
+
+
+def test_a_fixed_price_is_paid_only_for_units_with_area() -> None:
+    # An empty place of a model has area 0, and 0.0**0.0 is 1: with an area
+    # exponent of 0 every empty place paid the whole coefficient.
+    cost = area_cost(50_000.0, 0.0, [0.0, 12.0])
+
+    assert cost == pytest.approx(50_000.0, rel=1e-12)
 
 
 def _four_stream_at(hours: float) -> PinchProblem:
@@ -187,6 +200,29 @@ def test_a_repriced_heat_pump_records_its_new_costs():
     assert _check_cost_consistency(priced) == []
 
 
+def test_a_repriced_network_keeps_its_process_components_electricity():
+    # The network records 25 kW of a process component's compressor; priced
+    # again it kept the record and lost the cost (review of 0.13.0, V-18).
+    problem = _four_stream_at(4000.0)
+    network = _NETWORK.model_copy(
+        update={
+            "process_component_work": 25.0,
+            "process_component_electricity_cost": 2_500.0,
+        }
+    )
+
+    priced = priced_network(
+        network,
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    # 25 kW at 100 $/MWh over 4,000 h/y, beside 270,000 $/y of utilities.
+    assert priced.process_component_electricity_cost == pytest.approx(10_000.0)
+    assert priced.utility_cost == pytest.approx(280_000.0, rel=1e-12)
+    assert priced.total_annual_cost == pytest.approx(319_000.0, rel=1e-12)
+
+
 def test_a_utility_the_problem_does_not_have_cannot_be_priced():
     problem = _four_stream_at(4000.0)
     heater = _NETWORK.exchangers[1].model_copy(
@@ -309,6 +345,35 @@ def test_a_thermal_derivative_ranks_its_seed_at_the_calls_costing(monkeypatch):
     assert outcome.network.utility_cost == pytest.approx(
         expected.utility_cost, rel=1e-12
     )
+
+
+@pytest.mark.parametrize("site_cost", [None, 1_200.0])
+def test_a_seed_is_ranked_without_its_process_components_electricity(
+    monkeypatch, site_cost
+):
+    # The networks a synthesis makes get the electricity when it is done, so
+    # a seed that brings its own would lose to a dearer rival (V-18).
+    _use_fake_default_executor(monkeypatch)
+    problem = _small_problem()
+    seed = problem.design.pinch_design().selected_network
+    if site_cost is not None:
+        metrics = {**seed.summary_metrics, "site_total_annual_cost": site_cost}
+        seed = seed.model_copy(update={"summary_metrics": metrics})
+    charged = network_with_component_electricity(
+        seed, work=25.0, electricity_cost=2_500.0
+    )
+    _, settings = prepare_service_context(problem, options=None, workspace_variant=None)
+    tasks = build_seeded_thermal_derivative_method_tasks(settings, (seed,))
+
+    with warnings.catch_warnings():
+        # A site seed says that it is not priced again.
+        warnings.simplefilter("ignore", UserWarning)
+        (plain,) = _seed_outcomes(tasks, (seed,), problem)
+        (outcome,) = _seed_outcomes(tasks, (charged,), problem)
+
+    assert outcome.network.process_component_work == 0.0
+    assert outcome.objective_value == pytest.approx(plain.objective_value)
+    assert outcome.network.summary_metrics == plain.network.summary_metrics
 
 
 def test_a_site_seed_keeps_its_site_cost_and_says_so(monkeypatch):

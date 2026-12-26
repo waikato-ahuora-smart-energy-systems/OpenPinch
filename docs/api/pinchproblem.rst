@@ -376,6 +376,9 @@ default``. Named keywords and ``options`` apply only to that call. Use
 engineering value. Target and design method selectors are not user-settable
 options; the ``target`` or ``design`` method you call selects the method.
 
+In a design with ``heat_pump=``, the mapping's own ``options`` come before the
+call's: ``heat_pump["options"] > options > stored config > default``.
+
 Process MVR Component Results
 -----------------------------
 
@@ -416,6 +419,11 @@ retaining the frozen HPR residual. ``problem.with_utilities_from(other_problem,
 project_name=None)`` creates an unsolved receiver-based study with the donor's
 canonical utilities. Matching period sets are required and arrays follow period
 identity; runtime components and receiver thermal inputs are preserved.
+
+``problem.single_period_case(period_id, project_name=None)`` creates an
+unsolved case of one period's data alone, with a weight of one. Use it to run
+on one period what a multiperiod problem runs over all of them, such as
+``design.pinch_design``. A problem with process components is refused.
 
 ``problem.with_heat_pump_streams(target, zone=None, machine="HP",
 project_name=None)`` creates an unsolved case that holds the problem's

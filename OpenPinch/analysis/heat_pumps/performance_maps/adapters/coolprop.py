@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from importlib.metadata import PackageNotFoundError, version
 
+from .....domain.fluids import same_fluid
 from ...cycles.vapour_compression_cycle import VapourCompressionCycle
 from ..errors import HprSimulatorFailure
 from ..models import (
@@ -117,7 +118,10 @@ class CoolPropHprPointSimulator:
             raise HprSimulatorFailure(
                 "cycle_limit",
                 "The operating point is outside a cycle limit the target was "
-                "held to: " + ", ".join(cycle.limit_breaches),
+                "held to: "
+                + ", ".join(
+                    _with_limit(breach, context) for breach in cycle.limit_breaches
+                ),
                 session_fatal=False,
                 details={"breaches": list(cycle.limit_breaches)},
             )
@@ -138,6 +142,31 @@ class CoolPropHprPointSimulator:
             )
         self._context = None
         self._state = "closed"
+
+
+# The limit a breach name stands for: its field, its scale and its unit.
+_LIMIT_OF_BREACH = {
+    "pressure ratio": ("max_pressure_ratio", 1.0, ""),
+    "discharge pressure": ("max_discharge_pressure", 1e5, " bar"),
+    "suction pressure": ("min_suction_pressure", 1e5, " bar"),
+    "lift": ("min_lift", 1.0, " K"),
+}
+
+
+def _with_limit(breach: str, context: HprMapGenerationContext) -> str:
+    """A broken limit with its value; a wet discharge has none."""
+    if breach not in _LIMIT_OF_BREACH:
+        return breach
+    field, scale, unit = _LIMIT_OF_BREACH[breach]
+    limit = getattr(context.basis.cycle_limits, field)
+    if breach == "discharge pressure":
+        # The cycle holds CO2 to its own discharge limit, where there is one.
+        co2_limit = context.basis.cycle_limits.max_discharge_pressure_co2
+        if co2_limit is not None and same_fluid(
+            context.working_fluid.source_spec, "CarbonDioxide"
+        ):
+            limit = co2_limit
+    return f"{breach} (limit {limit / scale:g}{unit})"
 
 
 __all__ = ["CoolPropHprPointSimulator"]

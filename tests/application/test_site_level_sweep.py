@@ -194,6 +194,33 @@ def test_a_placed_case_keeps_the_utility_that_rejects_to_ambient(monkeypatch):
     assert water in case.to_problem_json()["utilities"]
 
 
+@pytest.mark.parametrize(
+    ("coolers", "kept"),
+    [
+        # Water below the 15 C ambient, beside a main of 100 C.
+        ({"CW": (14.0, 5.0)}, ["CW"]),
+        # Air is cheaper, but only the water cools the site's cold end.
+        ({"CW": (20.0, 5.0), "Air": (30.0, 1.0)}, ["Air", "CW"]),
+    ],
+)
+def test_a_placed_case_keeps_its_own_coolers_and_no_steam_main(coolers, kept):
+    """The coldest utility above ambient was kept: a steam main, where the
+    cooling water starts below ambient, and never a warmer, cheaper air
+    cooler. What sets the cooling price in a target is what is kept."""
+    from tests.application.test_site_heat_exchanger_network import _utility
+
+    source = _site().to_problem_json()
+    source["utilities"] = [
+        *(u for u in source["utilities"] if u["name"] != "CW"),
+        _utility("LPS", "Cold", 100.0, 100.1, 30.0),
+        *(_utility(name, "Cold", t, t + 5.0, p) for name, (t, p) in coolers.items()),
+    ]
+
+    sinks = site_levels._ambient_sinks(PinchProblem(source))
+
+    assert [utility["name"] for utility in sinks] == kept
+
+
 def test_a_placed_case_keeps_each_periods_ambient_sink(monkeypatch):
     """Cooling water is at 20 C in the first period and 10 C (below the
     15 C ambient) in the second, where river water at 25 C rejects to
@@ -608,6 +635,22 @@ def test_a_count_whose_design_fails_is_recorded():
     assert "no successful task outcomes" in runs[0].message
 
 
+def test_a_count_whose_placement_raises_is_recorded_and_the_others_designed():
+    message = "Final utility allocation differs from the winning placement."
+
+    def place(problem, count, *, placement=None):
+        if count == 3:
+            raise ValueError(message)
+        return SimpleNamespace(count=count)
+
+    runs = site_levels.run_level_counts(
+        _site(), (2, 3, 4), design=lambda case: _designed(100.0), place=place
+    )
+
+    assert [run.status for run in runs] == ["designed", "failed", "designed"]
+    assert runs[1].message == message
+
+
 def test_the_cheapest_count_is_selected():
     costs = {2: 120.0, 3: 100.0, 4: 110.0}
     runs = site_levels.run_level_counts(
@@ -782,6 +825,57 @@ def test_placed_levels_are_compared_with_the_cases_given_levels(monkeypatch):
     assert selected.total_annual_cost == 20_649.0
 
 
+def test_the_given_levels_are_designed_when_the_counts_use_up_the_time(monkeypatch):
+    """The baseline was designed last, so a sweep that ran into its limit had
+    nothing to compare its counts with. The designs and the clock are
+    stubbed: the counts take 10 s of a 5 s limit."""
+    from OpenPinch.application._problem.accessors import _design_site, design
+    from OpenPinch.application.workflows import site_level_moves
+
+    clock = [0.0]
+    monkeypatch.setattr(
+        _design_site,
+        "time",
+        SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0]),
+    )
+    placed = site_levels.LevelCountRun(
+        count=2,
+        isothermal=2,
+        sensible=0,
+        status="designed",
+        view=_designed(21_348.0),
+        total_annual_cost=21_348.0,
+    )
+
+    def counts(*args, **kwargs):
+        clock[0] += 10.0
+        return (placed,)
+
+    monkeypatch.setattr(site_levels, "run_level_counts", counts)
+    monkeypatch.setattr(
+        site_level_moves, "refine_selected", lambda runs, **_: (runs, [])
+    )
+    monkeypatch.setattr(
+        design.DesignAccessor, "_site_design", lambda self, **_: _designed(20_649.0)
+    )
+    rows = {}
+    monkeypatch.setattr(
+        site_levels,
+        "level_sweep_view",
+        lambda problem, runs, *, settings: rows.update(runs=runs),
+    )
+
+    _site().design.total_site_heat_exchanger_network(
+        levels="placed", options={"HENS_SITE_TIME_LIMIT": 5.0}
+    )
+
+    # Its row stays last in the table.
+    assert [(run.given, run.status) for run in rows["runs"]] == [
+        (False, "designed"),
+        (True, "designed"),
+    ]
+
+
 def test_the_given_levels_design_when_no_placed_count_designs(monkeypatch):
     """With every placed count failed, the call raised before trying the
     case's own levels (review finding 77, G-SITE-13). The designs are
@@ -857,6 +951,12 @@ def test_a_winning_given_design_is_cached_without_the_sweeps_networks(monkeypatc
 
 
 def test_placed_levels_sweep_the_configured_counts(monkeypatch):
+    from OpenPinch.application._problem.accessors import design
+
+    # The given levels, designed before the counts.
+    monkeypatch.setattr(
+        design.DesignAccessor, "_site_design", lambda self, **_: _designed(20_649.0)
+    )
     seen = {}
 
     def run(problem, counts, *, design, early_stop=False, placement=None, expired=None):

@@ -124,3 +124,133 @@ def test_a_base_edited_by_the_caller_is_not_what_a_call_builds_on():
     second = problem.target.cogeneration(base_target=base).work_target
 
     assert float(second) == pytest.approx(float(first))
+
+
+def _two_processes():
+    """A site of two processes that each heat and cool."""
+    problem = PinchProblem(
+        {
+            "streams": [
+                {**_stream(f"{kind} {zone}", *temperatures), "zone": zone}
+                for zone in ("P1", "P2")
+                for kind, temperatures in (
+                    ("Cold", (40, 70, 6000)),
+                    ("Hot", (35, 30, 100)),
+                )
+            ],
+            "utilities": [_level("LP", "Hot", 90.0), _level("CU", "Cold", 10.1)],
+        }
+    )
+    return problem, [zone.address for zone in problem.master_zone.subzones.values()]
+
+
+def test_a_process_keeps_its_own_site_after_a_call_on_a_named_base():
+    # Review of 0.13.0 (C-26): the stored base held a copy of the whole site,
+    # so the second process's target had a copy as its parent, and the zones
+    # held doubled with each process.
+    problem, processes = _two_processes()
+
+    for address in processes:
+        base = problem.target.direct_heat_integration(zone=address)
+        problem.target.exergy(zone=address, base_target=base)
+
+    site = problem.master_zone
+    for process in site.subzones.values():
+        for target in process.targets.values():
+            assert target.parent_zone is site
+
+
+def test_cogeneration_keeps_the_hours_its_named_base_was_made_with():
+    # Review of 0.13.0 (C-26): a base made over 4,000 h was solved again over
+    # the case's 8,300 h in silence, and the work valued over those.
+    problem, year = _base()
+    whole = problem.target.cogeneration(base_target=year)
+    base = problem.target.total_site_heat_integration(
+        options={"COSTING_ANNUAL_OP_TIME": 4000.0}
+    )
+
+    target = problem.target.cogeneration(base_target=base)
+
+    assert target.work_target == pytest.approx(whole.work_target)
+    assert target.power_value_change.value == pytest.approx(
+        whole.power_value_change.value * 4000 / 8300
+    )
+
+
+def test_exergy_takes_a_base_made_with_options_of_its_own_call():
+    # Review of 0.13.0 (C-26): refused as if no target had been run.
+    problem, year = _base()
+    whole = problem.target.exergy(base_target=year)
+    base = problem.target.total_site_heat_integration(
+        options={"COSTING_ANNUAL_OP_TIME": 4000.0}
+    )
+
+    target = problem.target.exergy(base_target=base)
+
+    assert target.ETE == pytest.approx(whole.ETE)
+    assert target.config.costing.annual_op_time == 4000
+
+
+def test_an_earlier_base_serves_after_a_later_one_of_its_type():
+    # Review of 0.13.0 (C-26): the case had not changed, but the earlier base
+    # was refused as not current.
+    problem, earlier = _base()
+    first = problem.target.cogeneration(base_target=earlier)
+    problem.target.total_site_heat_integration(
+        options={"COSTING_ANNUAL_OP_TIME": 4000.0}
+    )
+
+    again = problem.target.cogeneration(base_target=earlier)
+
+    assert again.power_value_change.value == pytest.approx(
+        first.power_value_change.value
+    )
+
+
+def test_a_cost_option_of_the_call_values_the_turbine_on_a_named_base():
+    # An option of the follow-up call is for its own step: the base's duties
+    # stand, and the turbine runs over the call's hours.
+    problem, base = _base()
+    whole = problem.target.cogeneration(base_target=base)
+
+    target = problem.target.cogeneration(
+        base_target=base, options={"COSTING_ANNUAL_OP_TIME": 2000.0}
+    )
+
+    assert target.power_value_change.value == pytest.approx(
+        whole.power_value_change.value * 2000 / 8300
+    )
+
+
+@pytest.mark.parametrize("follow_up", ["cogeneration", "exergy", "energy_transfer"])
+def test_an_option_that_a_named_base_was_not_made_with_is_refused(follow_up):
+    # A DIRECT_ option shapes the base itself, which is used as it was made.
+    problem, base = _base()
+    call = getattr(problem.target, follow_up)
+
+    with pytest.raises(ValueError, match="DIRECT_UTILITY_ORDER.*make the base"):
+        call(base_target=base, options={"DIRECT_UTILITY_ORDER": "temperature"})
+
+    call(base_target=base, options={"DIRECT_UTILITY_ORDER": "price"})
+
+
+@pytest.mark.parametrize(
+    "method", ["direct_heat_integration", "total_site_heat_integration"]
+)
+def test_energy_transfer_stands_on_the_base_it_is_given(method):
+    # Review of 0.13.0 (C-26): it solved a base of its own with the case's
+    # settings.
+    def base_of(problem, **options):
+        return getattr(problem.target, method)(options=options)
+
+    assisted = {"DIRECT_ASSISTED_HT_ENABLED": True}
+    alone = PinchProblem("zonal_site.json")
+    only = alone.target.energy_transfer(base_target=base_of(alone, **assisted))
+    problem = PinchProblem("zonal_site.json")
+    base = base_of(problem, **assisted)
+    base_of(problem)
+
+    named = problem.target.energy_transfer(base_target=base)
+
+    assert named.config.direct.assisted_ht_enabled
+    assert named.energy_transfer_diagram == only.energy_transfer_diagram

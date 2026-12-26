@@ -185,10 +185,10 @@ def _cooling_problem() -> PinchProblem:
 
     H1 can heat C2 (160 to 190 C) from 200 to 170 C and C1 (50 to 120 C)
     from 130 to 60 C. Between them H1 gives 40 kW from 170 to 130 C, which
-    raises LP steam (120 C); at H1's cold end only cooling water can take it.
-    Only net cooling is charged, so LP steam is the cheaper only where cooling
-    water is refrigeration: ambient is 30 C here, so the 20 C water costs its
-    own price plus rejection, and LPG (1 $/MWh) rejects to ambient.
+    the low-grade loop LPG (tempered water at 55 C) can take; at H1's cold end
+    only cooling water can. Ambient is 30 C, so LPG (1 $/MWh) rejects to
+    ambient, and the 20 C water is refrigeration, which costs its own price
+    plus rejection.
     """
     return PinchProblem(
         source={
@@ -199,7 +199,7 @@ def _cooling_problem() -> PinchProblem:
             ],
             "utilities": [
                 _utility("HPS", "Hot", 250.0, 249.9, 40.0),
-                _utility("LPG", "Cold", 120.0, 120.1, 1.0),
+                _utility("LPG", "Cold", 55.0, 60.0, 1.0),
                 _utility("CW", "Cold", 20.0, 25.0, 5.0),
             ],
             "zone_tree": {

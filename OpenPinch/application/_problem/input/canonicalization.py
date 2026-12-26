@@ -259,7 +259,7 @@ def _rewrite_stream_zones_from_tree(
     root_name = zone_tree.name
     if zone_tree.children is None:
         zone_tree.children = []
-    root_child_names = {child.name for child in zone_tree.children}
+    on_the_top_zone: List[StreamSchema] = []
 
     for stream in streams:
         zone_label = getattr(stream, "zone", None)
@@ -272,26 +272,8 @@ def _rewrite_stream_zones_from_tree(
         label_joined = "/".join(components)
         components_tuple = tuple(components)
 
-        if len(components_tuple) == 1 and components_tuple[0] == root_name:
-            base_name = stream.name or f"{root_name}_Process"
-            process_name = base_name
-            counter = 1
-            while process_name in root_child_names or process_name == root_name:
-                counter += 1
-                process_name = f"{base_name}_{counter}"
-
-            new_node = ZoneTreeSchema(
-                name=process_name, type=ZoneType.P.value, children=None
-            )
-            zone_tree.children.append(new_node)
-            root_child_names.add(process_name)
-
-            new_path = (root_name, process_name)
-            path_to_node[new_path] = new_node
-            all_paths.append(list(new_path))
-            canonical_paths.add("/".join(new_path))
-
-            stream.zone = "/".join(new_path)
+        if label_joined == root_name:
+            on_the_top_zone.append(stream)
             continue
 
         if label_joined in canonical_paths:
@@ -307,6 +289,47 @@ def _rewrite_stream_zones_from_tree(
 
         if len(candidate_paths) == 1:
             stream.zone = "/".join(candidate_paths[0])
+
+    if on_the_top_zone:
+        _gather_in_one_process(zone_tree, on_the_top_zone)
+
+
+def _gather_in_one_process(
+    zone_tree: ZoneTreeSchema, streams: List[StreamSchema]
+) -> None:
+    """Read streams on the top zone as a case without a zone tree does: as one
+    process with the top zone's name, and a unit operation for each stream.
+
+    A process that has that name already takes them in.
+    """
+    root_name = zone_tree.name
+    taken = {child.name: child for child in zone_tree.children}
+    process = taken.get(root_name)
+    if process is None or process.type != ZoneType.P.value:
+        name, number = root_name, 1
+        while name in taken:
+            number += 1
+            name = f"{root_name}_{number}"
+        process = ZoneTreeSchema(name=name, type=ZoneType.P.value, children=None)
+        zone_tree.children.append(process)
+    for stream in sorted(streams, key=lambda item: item.name):
+        _give_own_operation(process, [root_name, process.name], stream)
+
+
+def _give_own_operation(
+    zone: ZoneTreeSchema, path: List[str], stream: StreamSchema
+) -> None:
+    """Give a stream a unit operation of its own (O1, O2, ...) in ``zone``."""
+    if zone.children is None:
+        zone.children = []
+    taken = {child.name for child in zone.children}
+    number = 1
+    while f"O{number}" in taken:
+        number += 1
+    zone.children.append(
+        ZoneTreeSchema(name=f"O{number}", type=ZoneType.UO.value, children=None)
+    )
+    stream.zone = "/".join([*path, f"O{number}"])
 
 
 def _validate_zone_tree_structure(
@@ -357,6 +380,31 @@ def _validate_zone_tree_structure(
             return [z.strip() for z in name.split("/") if z.strip()]
         return [name]
 
+    # Where every label starts with the top zone's name and names a zone after
+    # it, "Site/A" is the process A of the site Site, as it is beside a zone
+    # tree. Else a process may share the site's name ("Mill/Digester" beside
+    # "Paper" in the project Mill), and the labels are read as written.
+    top_path = [part.replace(".", "-") for part in _split_zone_name(top_zone_name)]
+    paths = {stream.zone: _split_zone_name(stream.zone) for stream in stream_iter}
+    below = {
+        label: path[len(top_path) :]
+        for label, path in paths.items()
+        if len(path) > len(top_path)
+        and [part.replace(".", "-") for part in path[: len(top_path)]] == top_path
+    }
+    if len(below) == len(paths):
+        paths = below
+    elif below:
+        named = ", ".join(repr(label) for label in paths if label in below)
+        others = ", ".join(repr(label) for label in paths if label not in below)
+        warnings.warn(
+            f"Zone labels {named} start with the site's own name and {others} "
+            f"do not, so {top_zone_name!r} is read as a process of the site. "
+            "Start every label with the site's name, or none.",
+            UserWarning,
+            stacklevel=2,
+        )
+
     zone_counters = defaultdict(int)
 
     def _build_full_path(path_components: List[str], operation_zone_name: str) -> str:
@@ -366,7 +414,7 @@ def _validate_zone_tree_structure(
 
     originals: dict[tuple, str] = {}
     for stream in sorted(stream_iter, key=lambda item: (item.zone, item.name)):
-        z_path = _split_zone_name(stream.zone)
+        z_path = paths[stream.zone]
         current = root
         path_components: List[str] = []
         for raw_name in z_path:

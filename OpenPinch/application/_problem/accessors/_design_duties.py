@@ -18,6 +18,7 @@ from ._design_common import (
     _default_area_tolerance,
     _held_to_the_guard,
     _refuse_site_network,
+    _warn_of_forbidden_units,
     _with_released_levels,
 )
 
@@ -152,8 +153,9 @@ class _DutyDesign:
         A heat pump network (one a design with ``heat_pump=`` or a retrofit
         with ``heat_pump_cycle`` returned, or its JSON) is solved on the
         case it was designed on, built again from this problem and the
-        streams its machine carries; the networks returned keep the machine
-        and its annual cost, and this problem's stored design is unchanged.
+        streams its machine carries; the networks returned keep the machine,
+        its work and capital priced at this call's settings, not at those it
+        was designed at, and this problem's stored design is unchanged.
 
         On a multiperiod case the duties are optimised over every period;
         ``period_id`` (as an argument or in ``options``) raises
@@ -162,6 +164,7 @@ class _DutyDesign:
         Requires the optional synthesis dependencies (Pyomo and the configured
         ``HENS_SOLVER_EVM`` solver).
         """
+        from ....analysis.heat_exchanger_networks.costing import priced_heat_pumps
         from ...workflows.heat_pump_design import (
             heat_pump_network_case,
             with_heat_pumps,
@@ -189,6 +192,12 @@ class _DutyDesign:
                 solve_tolerance=solve_tolerance,
                 area_tolerance=area_tolerance,
             )
+        _warn_of_forbidden_units(
+            self._problem,
+            network,
+            self._effective_hens(options).forbidden_matches,
+            "optimise_duties",
+        )
         # Rating holds the approach the network was designed to, as
         # overdesign does: evolution designs down to 0.1 K.
         design = (
@@ -222,9 +231,16 @@ class _DutyDesign:
         ):
             # Rated at the guard alone: the approach it records says so.
             view = _with_guard_marked(view)
+        if not network.heat_pumps:
+            return view
         # The solve returns networks of exchangers alone: a heat pump
-        # network's keep its machines and their annual cost.
-        return with_heat_pumps(view, network.heat_pumps) if network.heat_pumps else view
+        # network's keep its machines, at the annual cost they have at the
+        # call's settings, as its exchangers and utilities have.
+        _runtime, configuration = split_runtime_and_configuration_options(options)
+        root = self._problem._require_prepared_root_zone()
+        with temporary_zone_configuration(root, configuration):
+            machines = priced_heat_pumps(network.heat_pumps, root.config.costing)
+        return with_heat_pumps(view, machines)
 
     def _optimise_duties(
         self,
@@ -371,18 +387,26 @@ class _DutyDesign:
                     )
                 )
             raise
-        return _with_released_levels(view, levels, held=False)
+        # A network that was not held to its targets keeps its record of them.
+        recorded = (network.source_metadata or {}).get("utility_level_targets")
+        return _with_released_levels(view, levels or recorded, held=False)
 
     def _period_level_targets(
         self, network, options=None
     ) -> dict[str, list[float]] | None:
         """Each utility level's targeted duty in every period of the case.
 
-        Only for a network that holds its levels (``utility_level_targets``):
-        the network's own when they cover every period, else the case
-        targeted at the network's dt_cont multiplier with the design call's
-        ``options``, as the pinch design targets the levels it holds.
+        Only for a network that holds its levels: one that meets the
+        ``utility_level_targets`` it records (``holds_utility_levels``). An
+        evolved network records its seed's, which evolution need not meet
+        unless ``HENS_EVOLUTION_LEVEL_HOLDS`` is ``"fixed"``.
+        They are the network's own when they cover every period, else the
+        case targeted at the network's dt_cont multiplier with the design
+        call's ``options``, as the pinch design targets the levels it holds.
         """
+        from ....analysis.heat_exchanger_networks.reporting.ranking import (
+            holds_utility_levels,
+        )
         from ....analysis.heat_exchanger_networks.site.levels import (
             COLD_PREFIX,
             HOT_PREFIX,
@@ -396,6 +420,11 @@ class _DutyDesign:
 
         held = (network.source_metadata or {}).get("utility_level_targets")
         if not held:
+            return None
+        if (
+            not holds_utility_levels(network)
+            and self._effective_hens(options).evolution_level_holds != "fixed"
+        ):
             return None
         periods = len(self._problem.period_ids)
         if all(len(duties) == periods for duties in held.values()):

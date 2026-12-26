@@ -6,8 +6,8 @@ from ...indexing import build_index_grid
 from .._base import approach as _approach
 from .._base import area as _area
 from .._base.costing import set_period_totals_and_costs
+from .._base.values import _value as _scalar_value
 from .._stagewise import staged_utilities as _staged
-from .._stagewise.verification import _value as _scalar_value
 from .preprocessing import (
     _active_period_flag,
     _area_from_heat_load,

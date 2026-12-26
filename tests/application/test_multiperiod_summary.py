@@ -270,6 +270,43 @@ def test_a_period_without_an_orc_row_keeps_its_process_duties():
     assert weighted_orc.orc_fluid == "Pentane"
 
 
+def test_a_period_without_an_orc_or_turbine_row_adds_no_cost_to_the_year():
+    """An ORC's and a turbine's yearly money is a change against running
+    none, not a bill, so an idle period adds nothing to it, whatever its
+    utilities cost (V-16 changed heat pump rows alone)."""
+    base = _target(period_id="run")
+    orc = base.model_copy(
+        update={
+            "target_method": "Organic Rankine Cycle",
+            "orc_annualized_capital_cost": Value(300.0, "$/y"),
+            "orc_power_value": Value(1000.0, "$/y"),
+            "orc_cooling_cost_change": Value(200.0, "$/y"),
+        }
+    )
+    turbine = base.model_copy(
+        update={
+            "target_method": "Cogeneration",
+            "power_value_change": Value(1000.0, "$/y"),
+        }
+    )
+    idle = _target(period_id="idle", qh=40.0)
+
+    output = weighted_average_output(
+        [
+            TargetOutput(name="Site", period_id="run", targets=[base, orc, turbine]),
+            TargetOutput(name="Site", period_id="idle", targets=[idle]),
+        ],
+        [1.0, 1.0],
+        annual_op_time=8300.0,
+    )
+    rows = {target.target_method: target for target in output.targets}
+
+    # Half of 1000 $/y of power, half of 200 of cooling, all of the capital.
+    change = rows["Organic Rankine Cycle"].orc_total_annualized_cost_change
+    assert change.value == pytest.approx(300.0 - 500.0 + 100.0)
+    assert rows["Cogeneration"].power_value_change.value == pytest.approx(500.0)
+
+
 def test_total_site_targets_a_period_in_which_the_whole_site_is_shut_down():
     """Every stream at 0 kW in one period: that period has no Total Site row,
     and the year weights the running period alone (review finding 8)."""
@@ -407,6 +444,64 @@ def test_weighted_average_output_uses_peak_hpr_capital_and_weighted_operation():
     assert target.hpr_utility_annualized_capital_cost.value == pytest.approx(30.0)
     assert target.hpr_total_annualized_cost.value == pytest.approx(980.0)
     assert target.Qh.value == pytest.approx(15.0)
+
+
+def _year_with_a_period_without_load(on_updates, off_updates):
+    """The year row of a heat pump that has no load, and so no row, in "off":
+    two periods of equal weight, 8,300 operating hours."""
+    base = _target(period_id="on").model_copy(
+        update={"utility_emissions": Value(0.0, "t/y")}
+    )
+    heat_pump = base.model_copy(
+        update={
+            "target_method": "Heat Pump",
+            "hpr_shared_design": False,
+            "hpr_objective_name": "total_annualised_cost",
+            "hpr_utility_annualized_capital_cost": Value(0.0, "$/y"),
+            **on_updates,
+        }
+    )
+    off = _target(period_id="off").model_copy(
+        update={"utility_emissions": Value(0.0, "t/y"), **off_updates}
+    )
+    zone = SimpleNamespace(
+        period_ids={"on": 0, "off": 1},
+        weights=[0.5, 0.5],
+        config=SimpleNamespace(costing=SimpleNamespace(annual_op_time=8300.0)),
+    )
+    problem = SimpleNamespace(
+        _period_results={
+            "on": TargetOutput(name="Site", period_id="on", targets=[base, heat_pump]),
+            "off": TargetOutput(name="Site", period_id="off", targets=[off]),
+        },
+        _require_prepared_root_zone=lambda: zone,
+    )
+    year = aggregation.summary_results(problem, periods="weighted_average")
+    return next(t for t in year.targets if t.target_method == "Heat Pump")
+
+
+def test_a_period_without_a_heat_pump_load_still_pays_for_its_utilities():
+    # Review finding V-16: "on" costs 191,989 $/y with the heat pump; "off"
+    # buys steam and cooling water at 70 $/h, 581,000 $/y. Half of each is
+    # 386,495 $/y; the year counted half of "on" alone (95,995).
+    row = _year_with_a_period_without_load(
+        {"hpr_operating_cost": Value(191_989.0, "$/y")},
+        {"utility_cost": Value(70.0, "$/h")},
+    )
+
+    assert row.hpr_operating_cost.value == pytest.approx(386_494.5)
+
+
+def test_a_period_without_a_heat_pump_load_still_emits_its_utilities_co2():
+    # Review finding V-16: 175.4 t/y with the heat pump in "on" and the
+    # steam's 1,660 t/y in "off", half the year each, is 917.7 t/y; the year
+    # read 87.7.
+    row = _year_with_a_period_without_load(
+        {"hpr_emissions": Value(175.4, "t/y")},
+        {"utility_emissions": Value(1660.0, "t/y")},
+    )
+
+    assert row.hpr_emissions.value == pytest.approx(917.7)
 
 
 def test_weighted_average_output_weights_heat_pump_emissions_over_the_year():
@@ -1057,7 +1152,7 @@ def test_a_single_period_run_keeps_the_all_period_analysis_for_reports():
     problem = PinchProblem(source="crude_preheat_train_multiperiod.json")
     problem.target.all_periods.direct_heat_integration()
 
-    problem.target.direct_heat_integration()
+    problem.target.direct_heat_integration(period_id="turndown")
     report = problem.report(include_periods=True)
 
     assert {row.period_id for row in report.targets} == set(problem.period_ids)

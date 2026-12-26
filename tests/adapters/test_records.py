@@ -42,9 +42,11 @@ def test_validate_stream_data_list_normalises_defaults_and_inherits():
     assert [s["name"] for s in out] == ["S1", "S2", "S3", "Stream-1", "S4"]
 
 
-def test_validate_stream_data_list_skips_non_dict_and_all_empty_rows():
+def test_validate_stream_data_list_skips_all_empty_rows():
+    # A row that is no record stops the load (tests/adapters/
+    # test_mixed_records.py); an empty one is skipped.
     streams = [
-        "not-a-dict",
+        None,
         {},
         {"zone": None, "name": None},
         {"zone": "Zone A", "name": "H1"},
@@ -146,10 +148,10 @@ def test_validate_utility_data_empty_dataframe_returns_dataframe():
     assert out.empty
 
 
-def test_validate_utility_data_list_skips_non_dict_records():
+def test_validate_utility_data_list_skips_empty_rows():
     out = validate_utility_data(
         [
-            "not-a-dict",
+            None,
             {"name": None, "type": "Hot"},
             {"name": "HP Steam", "type": "Hot"},
         ]

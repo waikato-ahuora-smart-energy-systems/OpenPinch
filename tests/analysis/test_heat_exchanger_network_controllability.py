@@ -149,6 +149,127 @@ def test_controllability_service_builds_interaction_matrix_and_pairings() -> Non
     }
 
 
+def test_a_heat_pumps_streams_are_no_outlets_to_control() -> None:
+    # Review D-40: a basic_pinch design with a heat pump scored 0.7296 over
+    # nine outlets, two of them the condenser's and the evaporator's; over
+    # the process outlets alone it is 0.7186 over seven.
+    from OpenPinch.domain.heat_exchanger_network import NetworkHeatPump
+
+    plain = _screening_network().exchangers
+    served = (
+        _recovery_exchanger("r-H1-HP", "Plant.H1", "Plant.HP_C1", duty=20.0),
+        _recovery_exchanger("r-HP-C1", "Plant.HP_H1", "Plant.C1", duty=30.0),
+    )
+    machine = NetworkHeatPump(
+        machine="HP",
+        cycle="Cascade Carnot cycles",
+        condenser_duty=30.0,
+        evaporator_duty=20.0,
+        work=10.0,
+        cop=3.0,
+        electricity_cost=8_000.0,
+        capital_cost=50_000.0,
+        annual_capital_cost=5_000.0,
+        streams=(
+            {"zone": "Site/Plant", "name": "HP_H1"},
+            {"zone": "Site/Plant", "name": "HP_C1"},
+        ),
+    )
+
+    result = quantify_heat_exchanger_network_controllability(
+        HeatExchangerNetwork(exchangers=(*plain, *served), heat_pumps=(machine,))
+    )
+
+    assert [output.output_id for output in result.outputs] == [
+        "source:H1",
+        "sink:C1",
+        "sink:C2",
+        "source:H2",
+        "source:Plant.H1",
+        "sink:Plant.C1",
+    ]
+    # The machine's exchangers still act on the process streams they serve.
+    assert [actuator.actuator_id for actuator in result.actuators][-2:] == [
+        "r-H1-HP",
+        "r-HP-C1",
+    ]
+    assert len(result.interaction_matrix) == 6
+
+
+def test_a_match_without_a_handle_of_its_own_is_not_moderate() -> None:
+    # Review R-NUM-1: H1 and C1 exchange 1,800 kW and no utility holds
+    # either outlet, so one handle moves both. The zero singular value was
+    # dropped, conditioning was 1.0 and the score 0.625, "moderate".
+    exchanger = _recovery_exchanger("r-H1-C1", "H1", "C1", duty=1_800.0, approach=30.0)
+
+    result = quantify_heat_exchanger_network_controllability(
+        HeatExchangerNetwork(exchangers=(exchanger,))
+    )
+
+    assert result.matrix_rank == 1
+    assert result.components.conditioning == 0.0
+    assert result.rating in {"weak", "poor"}
+    assert result.diagnostics[-2:] == (
+        "interaction matrix is rank deficient for full outlet-temperature control",
+        "2 outlet temperature(s) have no spare actuator",
+    )
+
+
+def test_a_second_shell_is_no_spare_handle_for_outlets_nothing_holds() -> None:
+    # Review R-NUM-1: the same 1,800 kW in two shells scored higher, each
+    # shell counted as the other's spare, though neither outlet can be moved
+    # without the other.
+    def score(*duties):
+        return quantify_heat_exchanger_network_controllability(
+            HeatExchangerNetwork(
+                exchangers=tuple(
+                    _recovery_exchanger(
+                        f"r{n}", "H1", "C1", duty=duty, approach=30.0, stage=n
+                    )
+                    for n, duty in enumerate(duties, start=1)
+                )
+            )
+        )
+
+    two_shells = score(900.0, 900.0)
+
+    assert two_shells.outlet_count == 2
+    assert "2 outlet temperature(s) have no spare actuator" in two_shells.diagnostics
+    assert two_shells.components.redundancy == 0.0
+    assert two_shells.score <= score(1_800.0).score
+
+
+def test_a_site_heat_pumps_streams_are_no_outlets_either() -> None:
+    # A heat pump on the utility system records no streams; the case puts
+    # them in zones of their own, "<machine> condenser" and "... evaporator".
+    from OpenPinch.domain.heat_exchanger_network import NetworkHeatPump
+
+    machine = NetworkHeatPump(
+        machine="HP",
+        cycle="Cascade Carnot cycles",
+        condenser_duty=30.0,
+        evaporator_duty=20.0,
+        work=10.0,
+        cop=3.0,
+        electricity_cost=8_000.0,
+        capital_cost=50_000.0,
+        annual_capital_cost=5_000.0,
+    )
+    on_utilities = (
+        _hot_utility_exchanger("hu-HP", "HP evaporator.HP_C1"),
+        _cold_utility_exchanger("cu-HP", "HP condenser.HP_H1"),
+    )
+
+    result = quantify_heat_exchanger_network_controllability(
+        HeatExchangerNetwork(
+            exchangers=(*_screening_network().exchangers, *on_utilities),
+            heat_pumps=(machine,),
+        )
+    )
+
+    assert [output.stream_id for output in result.outputs] == ["H1", "C1", "C2", "H2"]
+
+
 def test_controllability_service_can_exclude_utility_actuators() -> None:
     with_utilities = quantify_heat_exchanger_network_controllability(
         _screening_network(),

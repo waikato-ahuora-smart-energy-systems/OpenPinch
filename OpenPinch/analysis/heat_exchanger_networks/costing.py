@@ -30,6 +30,7 @@ __all__ = [
     "NetworkCosts",
     "area_cost",
     "network_costs",
+    "priced_heat_pumps",
     "priced_network",
     "traversal_cost",
     "utility_cost",
@@ -64,11 +65,18 @@ def area_cost(coefficient: float, exponent: float, *area_groups: Iterable[Any]):
     """``coefficient`` times the sum of each area to ``exponent``.
 
     The areas may come in several groups (a model's stream-end and staged
-    heaters); each group is summed, then the groups.
+    heaters); each group is summed, then the groups. An empty place, whose
+    area is the number 0, is no unit and costs nothing whatever the exponent
+    (0 to the power 0 is 1); a model's expression is priced as it stands.
     """
     return coefficient * sum(
-        sum(area**exponent for area in group) for group in area_groups
+        sum(area**exponent for area in group if not _is_empty(area))
+        for group in area_groups
     )
+
+
+def _is_empty(area: Any) -> bool:
+    return isinstance(area, int | float) and area == 0
 
 
 def utility_cost(
@@ -215,22 +223,57 @@ def network_costs(
                 )
     utility = weighted_mean(values["period_weights"], per_period)
     machines = [_machine_costs(machine, costing) for machine in network.heat_pumps]
+    electricity = sum(cost for cost, _ in machines)
+    electricity += _electricity_cost(network.process_component_work, costing)
     return NetworkCosts(
-        utility_cost=utility + sum(electricity for electricity, _ in machines),
+        utility_cost=utility + electricity,
         capital_cost=capital,
         heat_pump_capital_cost=sum(annual_capital for _, annual_capital in machines),
     )
 
 
+def _electricity_cost(work: float, costing: Any) -> float:
+    """What a machine's ``work`` (kW) costs a year at ``costing`` ($/y): at
+    ``COSTING_HPR_ELE_PRICE``, its carbon priced in, over the annual
+    operating time."""
+    # Multiplied in the order ``heat_pump_record`` multiplies: a machine read
+    # at its design's settings equals its record to the last digit.
+    return (
+        work
+        * effective_electricity_price(costing)
+        * float(costing.annual_op_time)
+        / 1e3
+    )
+
+
 def _machine_costs(machine: NetworkHeatPump, costing: Any) -> tuple[float, float]:
     """A heat pump's electricity and annualised capital ($/y) at ``costing``:
-    its work at ``COSTING_HPR_ELE_PRICE``, its carbon priced in, over the
-    annual operating time, and its capital at the capital recovery factor."""
-    price_scale, capital_scale = annual_cost_scales(costing)
+    its work's electricity, and its capital at the capital recovery factor."""
+    _, capital_scale = annual_cost_scales(costing)
     return (
-        machine.work * effective_electricity_price(costing) * price_scale,
+        _electricity_cost(machine.work, costing),
         machine.capital_cost * capital_scale,
     )
+
+
+def priced_heat_pumps(
+    heat_pumps: Iterable[NetworkHeatPump], costing: Any
+) -> tuple[NetworkHeatPump, ...]:
+    """``heat_pumps`` with their electricity and annual capital restated at
+    ``costing``: a stored machine keeps its work and its installed capital,
+    and costs what they cost at the settings of the call that reads it."""
+    machines = []
+    for machine in heat_pumps:
+        electricity, annual_capital = _machine_costs(machine, costing)
+        machines.append(
+            machine.model_copy(
+                update={
+                    "electricity_cost": electricity,
+                    "annual_capital_cost": annual_capital,
+                }
+            )
+        )
+    return tuple(machines)
 
 
 def priced_network(
@@ -263,21 +306,13 @@ def priced_network(
                 }
             )
         exchangers.append(exchanger)
-    machines = []
-    for machine in network.heat_pumps:
-        electricity, annual_capital = _machine_costs(machine, costing)
-        machines.append(
-            machine.model_copy(
-                update={
-                    "electricity_cost": electricity,
-                    "annual_capital_cost": annual_capital,
-                }
-            )
-        )
     return network.model_copy(
         update={
             "exchangers": tuple(exchangers),
-            "heat_pumps": tuple(machines),
+            "heat_pumps": priced_heat_pumps(network.heat_pumps, costing),
+            "process_component_electricity_cost": _electricity_cost(
+                network.process_component_work, costing
+            ),
             "utility_cost": costs.utility_cost,
             "capital_cost": costs.capital_cost,
             "total_annual_cost": costs.total_annual_cost,

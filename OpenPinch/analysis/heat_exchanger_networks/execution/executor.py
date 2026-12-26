@@ -46,11 +46,25 @@ _HEURISTIC_NETWORKS = 50
 
 
 def _process_pool(max_workers: int) -> ProcessPoolExecutor:
-    """Create solver workers with the interpreter's default process context."""
-    if reason := _main_module_blocks_workers():
+    """Create solver workers, never by fork.
+
+    A forked worker inherits HiGHS's thread pool without its threads, and
+    waits for them for ever once this process has solved a MILP. Where the
+    interpreter forks by default (Python 3.12 and 3.13 on Linux) the workers
+    start from a fork server, or are spawned where there is none.
+    """
+    method = default = multiprocessing.get_start_method()
+    if default == "fork":
+        offered = multiprocessing.get_all_start_methods()
+        method = "forkserver" if "forkserver" in offered else "spawn"
+    if reason := _main_module_blocks_workers(method):
         logger.warning("Solving HEN tasks serially: %s", reason)
         raise NotImplementedError(reason)
-    return ProcessPoolExecutor(max_workers=max_workers)
+    if method == default:
+        return ProcessPoolExecutor(max_workers=max_workers)
+    return ProcessPoolExecutor(
+        max_workers=max_workers, mp_context=multiprocessing.get_context(method)
+    )
 
 
 class SynthesisExecutor(Protocol):

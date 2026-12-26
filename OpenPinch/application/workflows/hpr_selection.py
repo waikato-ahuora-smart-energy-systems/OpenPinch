@@ -104,27 +104,51 @@ def validate_hpr_target(problem, target):
     return target
 
 
-def select_hpr_graphs(problem, *, target, mode, zone_name=None):
+def select_hpr_graphs(problem, *, target, mode, zone_name=None, period_id=None):
 
     if target is None and problem._master_zone is None:
         raise ValueError("No solved HPR target is available.")
-    if target is None:
-        candidates = [
+
+    def candidates(root, period=None):
+        """The HPR targets asked for on one zone tree; ``period`` is the period
+        that an all-periods run solved it for."""
+        return [
             t
-            for z in problem._walk_zone_tree(problem._master_zone)
+            for z in problem._walk_zone_tree(root)
             for t in z.targets.values()
             if isinstance(t, HeatPumpTargetBase)
             and (
                 (t.type in (TargetType.DHP.value, TargetType.IHP.value))
                 == (mode == "heat_pump")
             )
-            and (zone_name is None or zone_name in (t.scope, t.zone_name, t.name))
-        ]
-        if len(candidates) != 1:
-            raise ValueError(
-                "Select target= explicitly; no unique matching HPR target is available."
+            and period_id in (None, t.period_id)
+            and (
+                zone_name in (None, t.scope, t.zone_name, t.name, period)
+                or zone_name in (f"{t.scope} [{period}]", f"{t.name} [{period}]")
             )
-        target = candidates[0]
+        ]
+
+    if target is None:
+        found = candidates(problem._master_zone)
+        period_found = [
+            t
+            for period, state in problem._period_result_states.items()
+            for t in candidates(state.root, period)
+        ]
+        if not found and len(period_found) == 1:
+            return [
+                {**graph, "name": f"{graph['name']} [{period_found[0].period_id}]"}
+                for graph in _create_graph_set(period_found[0])["graphs"]
+            ]
+        if len(found) != 1:
+            names = [t.name for t in found] or [
+                f"{t.name} [{t.period_id}]" for t in period_found
+            ]
+            raise ValueError(
+                "Select target=, zone_name= or period_id=; no unique matching HPR "
+                f"target is available. Matching: {', '.join(names) or 'none'}."
+            )
+        target = found[0]
     validate_hpr_target(problem, target)
     heating = target.type in (TargetType.DHP.value, TargetType.IHP.value)
     if heating != (mode == "heat_pump") or (
@@ -132,4 +156,9 @@ def select_hpr_graphs(problem, *, target, mode, zone_name=None):
         and zone_name not in (target.scope, target.zone_name, target.name)
     ):
         raise ValueError("HPR target does not match the requested mode or zone.")
-    return _create_graph_set(target)["graphs"]
+    graphs = _create_graph_set(target)["graphs"]
+    if len(problem._master_zone.period_ids) < 2:
+        return graphs
+    return [
+        {**graph, "name": f"{graph['name']} [{target.period_id}]"} for graph in graphs
+    ]

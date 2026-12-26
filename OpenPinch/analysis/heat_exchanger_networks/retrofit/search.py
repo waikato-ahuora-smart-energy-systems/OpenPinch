@@ -38,6 +38,7 @@ from ..duty_optimisation import (
     _structural_exchangers,
     build_duty_optimisation_request,
     build_solution_network,
+    dearer_than_recorded,
     fixed_network_structure,
     verify_solution,
 )
@@ -73,7 +74,7 @@ from .processes import stream_process_zones
 
 # Added area below this (m2) is no modification.
 _MIN_ADDED_AREA = 1e-3
-# An existing unit needing this share of its widened area is at its cap.
+# An existing unit using this share of its area limit is at its cap.
 _BINDING_SHARE = 0.99
 # The structure strategy keeps a unit's added area only from this share of
 # its installed area, and at least this many m2.
@@ -369,7 +370,9 @@ def run_retrofit_search(
     root = (
         _State(existing, frozenset(), ())
         if heat_pump is None
-        else _heat_pump_root(existing, heat_pump, evaluator)
+        else _heat_pump_root(
+            existing, heat_pump, evaluator, forbidden=evaluator.forbidden
+        )
     )
     if heat_pump is not None and settings.heat_pump_stream_exchangers is not None:
         _refuse_crowded_heat_pump_streams(
@@ -381,15 +384,26 @@ def run_retrofit_search(
         # there (its streams can cross): the idle periods are held, for the
         # existing network and every design from it.
         base = evaluator.evaluate(root)
-    if (
-        base is None
-        and evaluator.solver == "ipopt-pyomo"
-        and "mu_init" not in evaluator.solver_options
-    ):
+    # Another start is there to try: Ipopt, with no barrier of the user's.
+    other = evaluator.start(root, other=True)
+    retried = other != evaluator.start(root)
+    if base is None and retried:
         # Ipopt can fail on rounding alone, above all where a heat pump takes
-        # just the heat the coolers and heaters offer: tried once more with
-        # its barrier started small (user 2026-12-26).
-        base = evaluator.evaluate(root, solver_options=WARM_START_IPOPT_OPTIONS)
+        # just the heat the coolers and heaters offer: tried once more from
+        # the other start (user 2026-12-26).
+        base = evaluator.evaluate(root, solver_options=other)
+    elif (
+        retried
+        and heat_pump is None
+        and dearer_than_recorded(base.design.utility_cost, existing, evaluator.arrays)
+    ):
+        # A dearer local optimum than the network ran at: the cheaper of the
+        # two starts is what savings are measured against.
+        evaluator.base_utility_cost = None
+        again = evaluator.evaluate(root, solver_options=other)
+        if again is not None and again.design.utility_cost < base.design.utility_cost:
+            base = again
+        evaluator.base_utility_cost = base.design.utility_cost
     if base is None and heat_pump is not None:
         raise ValueError(
             f"the existing network with the heat pump {heat_pump.record.machine!r} "
@@ -522,12 +536,15 @@ def _one_sided_result(problem, existing: HeatExchangerNetwork, settings):
     return HeatExchangerNetworkRetrofitResult(frontier=(design,), evaluated_designs=1)
 
 
-def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
+def _heat_pump_root(
+    existing: HeatExchangerNetwork, step, evaluator, *, forbidden=()
+) -> _State:
     """The state a search with a heat pump step starts from: ``existing``
     with the matches that serve the machine's streams, each a new match.
 
     The matches are placed from the base design's solved coolers and
-    heaters. A match stands off by the search's approach, or with none (or
+    heaters, none on a (hot, cold) pair of ``forbidden``. A match stands
+    off by the search's approach, or with none (or
     only a hand-written network's guard) by its process stream's own
     contribution and the heat pump's.
     """
@@ -575,6 +592,7 @@ def _heat_pump_root(existing: HeatExchangerNetwork, step, evaluator) -> _State:
         cold_approaches=cold_approaches,
         # A shared design: each level against each period's network.
         in_periods=step.in_periods,
+        forbidden=forbidden,
     )
     matched = {
         name for placed in added for name in (placed.match.hot, placed.match.cold)
@@ -719,7 +737,9 @@ def _children(parent: _Evaluated, settings: RetrofitSettings, evaluator):
             "utility_switch",
         ):
             continue
-        for utility in new_utility_candidates(network, **evaluator.utility_axes):
+        for utility in new_utility_candidates(
+            network, **evaluator.utility_axes, forbidden=evaluator.forbidden
+        ):
             utility_id = _new_utility_id(network, utility)
             yield replace(
                 state,
@@ -780,6 +800,7 @@ def _structural_steps(parent: _Evaluated, settings: RetrofitSettings, evaluator)
         processes=evaluator.processes,
         weights=evaluator.weights,
         period_ends=evaluator.period_ends,
+        forbidden=evaluator.forbidden,
     )
     for match in matches:
         exchanger_id = _new_id(network, match)
@@ -802,6 +823,7 @@ def _structural_steps(parent: _Evaluated, settings: RetrofitSettings, evaluator)
         approach=evaluator.screen_approach,
         processes=evaluator.processes,
         weights=evaluator.weights,
+        forbidden=evaluator.forbidden,
     ):
         remaining = network.model_copy(
             update={
@@ -836,6 +858,7 @@ def _switch_steps(parent: _Evaluated, settings: RetrofitSettings, evaluator):
         units=evaluator.existing - switched,
         hot_utilities=evaluator.utility_axes["hot_utilities"],
         cold_utilities=evaluator.utility_axes["cold_utilities"],
+        forbidden=evaluator.forbidden,
     ):
         moved = apply_utility_switch(network, unit, utility)
         (after,) = (e for e in moved.exchangers if e.exchanger_id == unit)
@@ -920,8 +943,10 @@ def _relocations(
     approach,
     processes=None,
     weights=None,
+    forbidden=(),
 ):
-    """The relocations from ``parent``, most promising first.
+    """The relocations from ``parent``, most promising first, none to a pair
+    of ``forbidden``.
 
     Each existing recovery unit not yet moved may go to any screened match
     that shares one of its streams (its own pair elsewhere is a repiping).
@@ -963,6 +988,7 @@ def _relocations(
         limit=sys.maxsize,
         processes=processes,
         weights=weights,
+        forbidden=forbidden,
     )
     scored = []
     for match in pool:
@@ -1124,6 +1150,10 @@ class _Evaluator:
         # The period weights the screens average a solved network with.
         period_weights = np.asarray(self.arrays.arrays["period_weights"], dtype=float)
         self.weights = tuple(float(w) for w in period_weights / period_weights.sum())
+        # The pairs no step may put a unit on, a heat pump step's streams by
+        # the names its step gives them.
+        by_step = {k: p for p in pumped for k in self.names if k.endswith("." + p)}
+        self.forbidden = _forbidden_pairs(self.arrays, self.names | by_step)
         self.processes = _spanned_processes(problem, existing, self.names)
         axes = self.arrays.axis_maps
         self.utility_axes = {
@@ -1237,11 +1267,23 @@ class _Evaluator:
         self.hold_idle = bool(held.spec.recovery_idle)
         return self.hold_idle
 
+    def start(self, state: _State, *, other: bool = False) -> Mapping[str, Any]:
+        """The Ipopt options ``state`` is first solved from, or with ``other``
+        those of its second try. The existing network without changes starts
+        at its own duties, as a rating does: Ipopt's default barrier start can
+        leave them for a dearer point. New matches carry no duties yet, so a
+        changed network takes the default start. None over a user's own."""
+
+        if self.solver != "ipopt-pyomo" or "mu_init" in self.solver_options:
+            return {}
+        return {} if bool(state.moves) != other else WARM_START_IPOPT_OPTIONS
+
     def evaluate(
         self, state: _State, *, solver_options: Mapping[str, Any] | None = None
     ) -> _Evaluated | None:
-        """Solve ``state``, with any ``solver_options`` over the search's own;
-        ``None`` if the solve fails."""
+        """Solve ``state`` from its first start (``start``) or with
+        ``solver_options`` over the search's own; ``None`` if the solve
+        fails."""
 
         from ..models.fixed_structure import FixedStructureModel
 
@@ -1305,7 +1347,10 @@ class _Evaluator:
                 minimisation_goal="retrofit",
                 default_approach=settings.approach,
                 tol=self.tol,
-                solver_options={**self.solver_options, **(solver_options or {})},
+                solver_options={
+                    **self.solver_options,
+                    **(self.start(state) if solver_options is None else solver_options),
+                },
             )
         except ValueError:
             if not state.moves:
@@ -1363,7 +1408,6 @@ class _Evaluator:
                 }
             )
             solved = _with_recorded_rule(solved, settings)
-            widen = 1.0 + float(settings.area_tolerance)
             values = getattr(model, "area_values", None)
             worth = (
                 None
@@ -1383,8 +1427,7 @@ class _Evaluator:
                         if exchanger_id in self.existing
                         and exchanger_id not in state.enlarged
                         and results[exchanger_id].active
-                        and max(p.required_area for p in results[exchanger_id].periods)
-                        >= _BINDING_SHARE * widen * results[exchanger_id].area
+                        and results[exchanger_id].limit_share >= _BINDING_SHARE
                         and (worth is None or worth[exchanger_id] > _MIN_AREA_VALUE)
                     ),
                     key=lambda exchanger_id: (
@@ -1705,7 +1748,7 @@ class _Evaluator:
         """``network`` with each existing unit's installed area widened by
         ``area_tolerance`` and by the model's rating allowance for it
         (``allowances``: how much more area exact or slice sizing needs than
-        the model's calibrated Chen cap), and an ``enhanced`` unit's area
+        the model's cap), and an ``enhanced`` unit's area
         times its enhancement factor (verification sizes at the base
         coefficient, but a unit's slices at its enhanced one), as the model
         rates them."""
@@ -1840,6 +1883,26 @@ def _spanned_processes(
     return processes if len(spanned) > 1 else None
 
 
+def _forbidden_pairs(arrays, names) -> frozenset[tuple[str, str]]:
+    """The (hot side, cold side) pairs the solver's arrays rule out
+    (``HENS_FORBIDDEN_MATCHES`` and the heat pump roles), by the names
+    ``names`` maps the streams and utilities to."""
+
+    hot, cold, hot_utilities, cold_utilities = (
+        [names[key] for key in arrays.axis_maps[axis]] for axis in _NAMED_AXES
+    )
+    none = np.zeros((0, 0), dtype=int)
+    matches, heaters, coolers = (
+        np.argwhere(arrays.arrays.get(mask, none))
+        for mask in ("forbidden_recovery", "forbidden_hu", "forbidden_cu")
+    )
+    return frozenset(
+        [(hot[i], cold[j]) for i, j in matches]
+        + [(hot_utilities[u], cold[j]) for u, j in heaters]
+        + [(hot[i], cold_utilities[u]) for u, i in coolers]
+    )
+
+
 def _side_contributions(arrays, names, axis: str, values: str) -> dict[str, float]:
     """Each process stream of one side's contribution (K, first period, with
     the zone's dt_cont multiplier), by the name ``names`` maps it to."""
@@ -1942,7 +2005,7 @@ def _with_rating_allowances(
 ) -> HeatExchangerNetwork:
     """``network`` recording, per existing unit, how much its reported area
     was widened to rate it (``widened``'s area over its own: the area
-    tolerance, the Chen cap's rating allowance and any enhancement), as
+    tolerance, the cap's rating allowance and any enhancement), as
     ``rating_area_allowances``, so verification judges it as it was rated;
     the largest is ``summary_metrics["rating_area_allowance"]``."""
 

@@ -14,7 +14,7 @@ from ...domain.emission_accounting import (
     ACCOUNTED_EMISSION_FACTOR as ACCOUNTED_EMISSION_FACTOR,
 )
 from ...domain.emission_accounting import accounted_emission_factor
-from ...domain.enums import ProblemTableLabel
+from ...domain.enums import ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
 from ...domain.stream_collection import StreamCollection
 from ...domain.value import Value
@@ -192,6 +192,58 @@ def is_default_utility(stream) -> bool:
     return bool(getattr(stream, _DEFAULT_UTILITY_FLAG, False))
 
 
+_INTEGRATION_TARGETS = frozenset(
+    {TargetType.DI.value, TargetType.SA.value, TargetType.II.value}
+)
+
+
+def warn_on_default_utility_duty(targets, *, outside_air: bool = False) -> None:
+    """Warn once for each heat integration target of ``targets`` and side
+    whose default utility carries duty beside a given utility of that side:
+    it is a backup at ``COSTING_UTILITY_PRICE`` the user did not ask for. For
+    finished targets, not for the trials of a search.
+
+    With ``outside_air`` a hot stream of the case is the air a heat pump draws
+    on. The cold side then gets no warning: its default utility takes what the
+    machine leaves of that air, which nothing has to cool."""
+    for target in targets:
+        if getattr(target, "type", None) not in _INTEGRATION_TARGETS:
+            continue
+        idx = target.period_idx or 0
+        several = len(target.config.problem.period_ids) > 1
+        where = f"{target.scope}, {target.type}" + (
+            f", period {target.period_id}" if several else ""
+        )
+        for side in ("hot",) if outside_air else ("hot", "cold"):
+            utilities = list(getattr(target, f"{side}_utilities"))
+            given = [u for u in utilities if not is_default_utility(u)]
+            carrying = [
+                u
+                for u in utilities
+                if is_default_utility(u) and _duty(u, idx) > _UNMET_DEMAND_ABS_TOL
+            ]
+            if not given or not carrying:
+                continue
+            reasons = "; ".join(_why_not_more(u, idx) for u in given)
+            for utility in carrying:
+                warnings.warn(
+                    f"{where}: the default {side} utility {utility.name} carries "
+                    f"{_duty(utility, idx):.6g} kW at {_price_at(utility, idx):g} "
+                    f"$/MWh that no given {side} utility serves ({reasons}).",
+                    UserWarning,
+                    stacklevel=3,
+                )
+
+
+def _why_not_more(utility, idx: int) -> str:
+    """Why a given utility serves no more than it does."""
+    if utility.maximum_heat_flow is not None:
+        cap = float(StreamCollection._value_at_idx(utility._maximum_heat_flow, idx))
+        if np.isfinite(cap) and _duty(utility, idx) >= cap - _UNMET_DEMAND_ABS_TOL:
+            return f"{utility.name} is at its maximum_heat_flow, {cap:.6g} kW"
+    return f"{utility.name}'s temperatures do not fit the rest of the demand"
+
+
 def _process_duty_scale(pt: ProblemTable) -> float:
     """Largest hot or cold composite duty of the table, in kW (0 if absent)."""
     scale = 0.0
@@ -212,8 +264,9 @@ def _warn_on_unmet_utility_demand(
     idx: int | None,
     scale: float = 0.0,
 ) -> None:
-    """Warn when the assigned utility duty falls short of the target.
+    """Warn when the assigned utility duty misses the target, either way.
 
+    Duties above the target would be a fault of the assignment.
     A shortfall means the utilities given cannot meet the demand, for example
     because of ``maximum_heat_flow`` caps or a fixed segmented profile. The
     reported utility totals and costs then understate the target. ``scale``
@@ -231,9 +284,16 @@ def _warn_on_unmet_utility_demand(
         shortfall = required - assigned
         # Ignore numerical residue: below 1 W, or a millionth of the target or
         # of the problem's duty.
-        if shortfall > max(
-            tol, _UNMET_DEMAND_ABS_TOL, 1e-6 * max(required, float(scale))
-        ):
+        residue = max(tol, _UNMET_DEMAND_ABS_TOL, 1e-6 * max(required, float(scale)))
+        if shortfall < -residue:
+            warnings.warn(
+                f"The {label} utilities carry {assigned:.6g} against a {label} "
+                f"utility target of {required:.6g}, {-shortfall:.6g} above it, so "
+                "the utility cost is overstated. Please report the case.",
+                UserWarning,
+                stacklevel=2,
+            )
+        if shortfall > residue:
             warnings.warn(
                 f"The {label} utilities meet {assigned:.6g} of the {required:.6g} "
                 f"{label} utility target; {shortfall:.6g} is unmet. Add a "
@@ -424,13 +484,10 @@ def _calculate_assigned_utility_duties(
     )
     for utility_index in indices:
         u = utilities[utility_index]
-        Ts, Tt = levels[utility_index]
-
         Q_ut_max = _maximise_utility_duty(
             T_segment,
             H_residual,
-            Ts,
-            Tt,
+            pieces[utility_index],
             is_hot_ut,
             0.0,
         )
@@ -680,62 +737,69 @@ def _price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
 def _maximise_utility_duty(
     T_segment: np.ndarray,
     H_segment: np.ndarray,
-    Ts: float,
-    Tt: float,
+    pieces,
     is_hot_ut: bool,
     Q_assigned: float,
 ) -> float:
-    """Determine remaining heat duty within temperature and assignment limits."""
+    """Determine remaining heat duty within temperature and assignment limits.
+
+    ``pieces`` are the utility's (end, end, share) pieces (``_pieces``), a
+    plain utility being one piece. At each temperature the utility can give
+    (take up) on the pinch side no more than the demand there, so its duty is
+    at most that demand over the share of its heat it gives there.
+    """
     if T_segment.size < 2:
         return 0.0
 
+    ends = [end for piece in pieces for end in piece[:2]]
     if is_hot_ut:
+        Ts, Tt = max(ends), min(ends)
         current_T = T_segment[1:]
         previous_T = T_segment[:-1]
         current_H = H_segment[1:]
         adjacent_H = H_segment[:-1]
-        Q_pot = adjacent_H - Q_assigned
         dt_tar = Tt - current_T
         dt_sup = Ts - previous_T
     else:
+        Ts, Tt = min(ends), max(ends)
         current_T = T_segment[:-1]
         next_T = T_segment[1:]
         current_H = H_segment[:-1]
         adjacent_H = H_segment[1:]
-        Q_pot = adjacent_H - Q_assigned
         dt_tar = current_T - Tt
         dt_sup = next_T - Ts
+    Q_pot = adjacent_H - Q_assigned
 
     valid_mask = (adjacent_H != current_H) & (dt_sup >= -tol) & (Q_pot > tol)
     if not np.any(valid_mask):
         return 0.0
 
-    dt_tar_valid = dt_tar[valid_mask]
     # Within tol, as dt_sup is: a level a rounding past its step serves it.
-    if dt_tar_valid.max() < -tol:
+    if dt_tar[valid_mask].max() < -tol:
         return 0.0
 
-    def _candidate_limit(q_pot_values: np.ndarray) -> tuple[float, float, float]:
-        q_pot_valid = q_pot_values[valid_mask]
-        q_ts_max = q_pot_valid.max()
-        q_tt = np.full_like(q_pot_valid, np.inf, dtype=float)
-        slope_mask = (-dt_tar_valid) > tol
-        if np.any(slope_mask):
-            q_tt[slope_mask] = (
-                q_pot_valid[slope_mask] / (-dt_tar_valid[slope_mask]) * abs(Tt - Ts)
-            )
-        q_tt_max = q_tt.min() if q_tt.size > 0 else np.inf
-        return min(q_ts_max, q_tt_max), q_ts_max, q_tt_max
+    span = abs(Tt - Ts)
+    given = _given_on_the_pinch_side(current_T, pieces, is_hot_ut, span)
+    limited = valid_mask & (given > tol)
+    limits = (current_H - Q_assigned)[limited] / given[limited] * span
+    return min(Q_pot[valid_mask].max(), limits.min(initial=np.inf))
 
-    q_adj, _, _ = _candidate_limit(Q_pot)
-    _, _, q_tt_cur = _candidate_limit(current_H - Q_assigned)
-    # When the utility target lies inside the GCC range, both ends of every
-    # piecewise-linear interval constrain its profile. The former condition
-    # inspected the adjacent-end limit and could discard a tighter current-end
-    # limit, allowing the sensible utility profile to cross the GCC.
-    if np.isfinite(q_tt_cur):
-        return min(q_adj, q_tt_cur)
-    return q_adj
+
+def _given_on_the_pinch_side(
+    temperatures: np.ndarray, pieces, is_hot_ut: bool, span: float
+) -> np.ndarray:
+    """The share of a utility's heat its ``pieces`` give on the pinch side of
+    each temperature, times ``span``: for one piece over ``span``, the
+    temperature difference to its pinch end."""
+    given = np.zeros(len(temperatures))
+    for first, second, share in pieces:
+        low, high = min(first, second), max(first, second)
+        reach = temperatures - low if is_hot_ut else high - temperatures
+        if high - low > tol:
+            given += np.clip(reach, 0.0, high - low) * (share * (span / (high - low)))
+        else:
+            given += np.where(reach > tol, share * span, 0.0)
+    return given
 
 
 def compute_utility_cost(
@@ -787,19 +851,41 @@ def _duty(utility, period_idx: int) -> float:
 AMBIENT_SINK = "_ambient_sink"
 
 
+def ambient_sink(cold_utilities, period_idx: int):
+    """The utility of ``cold_utilities`` that rejection pricing took as
+    rejecting heat to ambient in period ``period_idx``; ``None`` when none is
+    marked. The one place that says which utility the ambient cooler is."""
+    for utility in cold_utilities or ():
+        if period_idx in (getattr(utility, AMBIENT_SINK, None) or {}):
+            return utility
+    return None
+
+
 def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | None:
     """The price ($/MWh, before carbon) and emission factor (kg/kWh) of the
     heat ``cold_utilities`` reject to ambient in period ``period_idx``: those
-    of the utility rejection pricing took as the ambient sink; ``None``
-    when none is marked."""
-    for utility in cold_utilities or ():
-        prices = getattr(utility, AMBIENT_SINK, None) or {}
-        if period_idx in prices:
-            return (
-                float(prices[period_idx]),
-                accounted_emission_factor(utility, period_idx),
-            )
-    return None
+    of the ``ambient_sink``; ``None`` when none is marked."""
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None:
+        return None
+    return (
+        float(getattr(sink, AMBIENT_SINK)[period_idx]),
+        accounted_emission_factor(sink, period_idx),
+    )
+
+
+def book_on_ambient_sink(cold_utilities, duty: float, *, period_idx: int) -> None:
+    """Add ``duty`` (kW) of rejected heat to the ``ambient_sink``, whatever
+    its temperatures, so its price and its emission factor count it."""
+    sink = ambient_sink(cold_utilities, period_idx)
+    _apply_utility_duties(
+        cold_utilities,
+        tuple(
+            _duty(utility, period_idx) + (float(duty) if utility is sink else 0.0)
+            for utility in cold_utilities
+        ),
+        idx=period_idx,
+    )
 
 
 def _carbon_cost(utility, period_idx: int, carbon_price: float) -> float:
@@ -834,7 +920,7 @@ def retarget_residual_utilities(
     pinch_idx = ProblemTable(
         {ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: residual_net}
     ).pinch_idx(ProblemTableLabel.H_NET)
-    return target_utilities_for_load_profiles(
+    hot_utilities, cold_utilities = target_utilities_for_load_profiles(
         hot_utilities=hot_utilities,
         cold_utilities=cold_utilities,
         T_vals=T_vals,
@@ -845,4 +931,33 @@ def retarget_residual_utilities(
         idx=period_idx,
         by_price=by_price,
         carbon_price=carbon_price,
+    )
+    # The utilities must take all that the residual leaves (V-06).
+    cooling = abs(float(cold_profile[-1]))
+    _book_unserved_cooling(cold_utilities, cooling, period_idx=period_idx)
+    _warn_on_unmet_utility_demand(
+        hot_required=abs(float(hot_profile[0])),
+        cold_required=cooling,
+        hot_utilities=hot_utilities,
+        cold_utilities=cold_utilities,
+        idx=period_idx,
+    )
+    return hot_utilities, cold_utilities
+
+
+def _book_unserved_cooling(cold_utilities, required: float, *, period_idx: int) -> None:
+    """Book the part of ``required`` (kW) that no cold utility took on the
+    ``ambient_sink``, with a warning; without a sink it stays unmet."""
+    unserved = required - sum(_duty(u, period_idx) for u in cold_utilities)
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None or unserved <= max(_UNMET_DEMAND_ABS_TOL, 1e-6 * required):
+        return
+    book_on_ambient_sink(cold_utilities, unserved, period_idx=period_idx)
+    warnings.warn(
+        f"{unserved:.6g} kW of the {required:.6g} kW of cooling left is out of "
+        "reach of the cold utilities (by temperature or maximum_heat_flow); it "
+        f"is charged to {sink.name}, which rejects heat to ambient. Give a "
+        "colder cold utility, or one with a smaller temperature rise.",
+        UserWarning,
+        stacklevel=2,
     )

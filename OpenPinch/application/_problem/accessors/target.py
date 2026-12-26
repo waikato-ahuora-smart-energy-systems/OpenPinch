@@ -28,6 +28,7 @@ from ....analysis.heat_pumps.performance_maps.targeting import (
     normalize_hpr_simulation_backend,
 )
 from ....analysis.parallelism import supported_workers
+from ....analysis.targeting.utilities import warn_on_default_utility_duty
 from ....contracts.hpr import (
     BraytonCycleOptions,
     CarnotCycleOptions,
@@ -46,6 +47,7 @@ from ....contracts.hpr_performance_map import (
     HprPerformanceMapRequest,
 )
 from ....contracts.output import TargetOutput
+from ....contracts.units import standardise_input_value
 from ....domain.configuration_fields import (
     CONFIG_FIELD_SPECS,
     USER_CONFIG_FIELD_SPECS,
@@ -81,6 +83,7 @@ from ..arguments import (
     temporary_zone_configuration,
 )
 from ..targeting.catalog import install_catalog_forwarders, require_available
+from ..targeting.execution import one_period_warning
 from ..targeting.provenance import (
     canonical_json,
     resolve_hpr_residual_case,
@@ -167,7 +170,8 @@ def _one_call():
     for them all is warned of once. Threads share its counter."""
     token = _CALL_TARGETS.set(_CALL_TARGETS.get() or count())
     try:
-        yield
+        with one_period_warning():
+            yield
     finally:
         _CALL_TARGETS.reset(token)
 
@@ -488,6 +492,7 @@ class AllPeriodsTargetAccessor:
         problem._period_results = outputs
         problem._period_states = states
         problem._period_result_states = dict(states)
+        problem._last_run_all_periods = True
         return detached
 
     def heat_recovery_dt_min(
@@ -622,6 +627,13 @@ class TargetAccessor:
             )
         return result
 
+    def _has_outside_air(self) -> bool:
+        """Whether a stream of the case is the air a heat pump draws on."""
+        return any(
+            stream.heat_pump is not None and stream.heat_pump.role == "ambient_source"
+            for stream in self._problem._validated_data.streams
+        )
+
     def _runtime(
         self,
         *,
@@ -649,7 +661,9 @@ class TargetAccessor:
         direct_service=None,
         indirect_service=None,
         record_options: Mapping[str, Any] | None = None,
+        base_target: BaseTargetModel | None = None,
     ) -> BaseTargetModel:
+        """Run one target. The transaction puts a ``base_target`` back."""
         from ...workflows.residual_utility import (
             residual_basis,
             residual_utility_service,
@@ -683,6 +697,7 @@ class TargetAccessor:
                 direct_service_func=direct_service,
                 indirect_service_func=indirect_service,
             )
+        warn_on_default_utility_duty([result], outside_air=self._has_outside_air())
         # Options the method selects itself (HPR_TYPE, ORC_MODEL and
         # _free_level_counts) cannot be passed back to it, so a replay leaves
         # them to the method.
@@ -713,9 +728,10 @@ class TargetAccessor:
         and, with ``include_subzones``, of each zone below it: the minimum hot and
         cold utility, heat recovery, pinch and problem tables of its streams
         exchanging heat directly. ``period_id`` picks one period of a multiperiod
-        problem (default: its first); ``options`` override configuration for this
-        call. With ``base_target`` (a heat pump target), it targets the residual
-        case that target leaves.
+        problem; without it the target is the first period's, and a warning says
+        so. ``all_periods`` gives every period and the year. ``options`` override
+        configuration for this call. With ``base_target`` (a heat pump target), it
+        targets the residual case that target leaves.
         """
         if base_target is not None:
             residual = resolve_hpr_residual_case(
@@ -917,6 +933,10 @@ class TargetAccessor:
                     indirect_service_func=indirect_heat_integration_service,
                 )
                 result = self._problem._results
+        # Its aggregate target sums the zones below, so they need no word.
+        warn_on_default_utility_duty(
+            selected.targets.values(), outside_air=self._has_outside_air()
+        )
         self._problem._record_target_run(
             "all_heat_integration",
             options={**config_overrides, **runtime},
@@ -961,11 +981,23 @@ class TargetAccessor:
             _refuse_restart_settings(maximum_restarts, options)
             _warn_of_restart_settings(self._problem.to_problem_json().get("options"))
         configuration = {"HPR_TYPE": family}
+
+        # A duty typed in a call is in the case's heat flow unit, as its
+        # streams' are; HPR_LOAD_DUTY is in kW. Every public call comes here
+        # once with the duty as it was typed.
+        def in_kilowatts(duty):
+            config = self._problem._require_prepared_root_zone().config
+            return float(
+                standardise_input_value(duty, field_name="heat_flow", config=config)
+            )
+
         configuration.update(
             _load_options(
                 load_fraction=load_fraction,
-                load_duty=load_duty,
-                period_loads=period_loads,
+                load_duty=None if load_duty is None else in_kilowatts(load_duty),
+                period_loads=None
+                if period_loads is None
+                else {key: in_kilowatts(duty) for key, duty in period_loads.items()},
             )
         )
         for key, value in (
@@ -1124,6 +1156,7 @@ class TargetAccessor:
             start if best is None else states.get(id(best.target), start)
         )
         commit_problem(self._problem, snapshot)
+        self._problem._last_run_all_periods = snapshot._last_run_all_periods
         self._problem._period_states = period_states
         return result
 
@@ -1374,7 +1407,8 @@ class TargetAccessor:
         on the process, or on the utility system with ``is_utility_heat_pump``; a
         cascade of cycles, or parallel ones with ``is_cascade_cycle=False``. It
         serves ``load_fraction`` (``HPR_LOAD_FRACTION``, default 1.0) of the
-        available heating, or ``load_duty`` kW, or ``period_loads``, with
+        available heating, or ``load_duty``, or ``period_loads`` (each in
+        ``INPUT_UNIT_HEAT_FLOW`` unless it carries a unit), with
         ``condensers`` and ``evaporators`` levels. Counts that neither the call
         nor the case (``HPR_N_COND``, ``HPR_N_EVAP``) gives are at most 3 and 2:
         fewer are searched as well and the cheapest machine is kept.
@@ -1989,7 +2023,6 @@ class TargetAccessor:
         include_subzones=False,
         period_id=None,
         options=None,
-        utility_price=None,
         annual_operating_hours=None,
         exchanger_fixed_cost=None,
         area_cost_coefficient=None,
@@ -2000,12 +2033,15 @@ class TargetAccessor:
         """Target the heat exchanger area and capital cost of direct integration.
 
         The keyword arguments override ``COSTING_*`` options for this call: the
-        utility price, annual operating hours, an exchanger's fixed and area cost
-        (coefficient and exponent), the discount rate and the service life.
+        annual operating hours, an exchanger's fixed and area cost (coefficient
+        and exponent), the discount rate and the service life.
+
+        On a site the target pools the streams of every zone as if they could
+        all exchange heat directly. For zones that do not, target each zone and
+        add their areas up instead.
         """
         configuration = {}
         for key, value in (
-            ("COSTING_UTILITY_PRICE", utility_price),
             ("COSTING_ANNUAL_OP_TIME", annual_operating_hours),
             ("COSTING_HX_UNIT_COST", exchanger_fixed_cost),
             ("COSTING_HX_AREA_COEFF", area_cost_coefficient),
@@ -2056,6 +2092,17 @@ class TargetAccessor:
             options=runtime, period_id=period_id, configuration=configuration
         )
         with temporary_zone_configuration(root, option_config):
+            if base_target is not None:
+                # The base stands as it was made; the call's own cost options
+                # value the turbine on it.
+                selected, _period = resolve_target_selection(self._problem, base_target)
+                selected.targets[base_target.type].config.update_values(
+                    **{
+                        key: value
+                        for key, value in option_config.items()
+                        if key.startswith("COSTING_")
+                    }
+                )
             result = self._problem._execute_cogeneration_targeting(
                 application_zone=zone,
                 options=runtime,
@@ -2074,6 +2121,10 @@ class TargetAccessor:
         """Target cogeneration from the utility system's steam levels with the
         Medina-Flores et al. (2010) turbine model. Keywords: ``zone``,
         ``include_subzones``, ``period_id``, ``options`` and ``base_target``.
+        With no ``base_target`` the turbine stands on the zone's own heat
+        target, solved when missing: Total Site for a site, community or
+        region of several zones, Direct for a process or a unit operation. A
+        heat pump's or refrigerator's target counts only when it is named.
         """
         return self._cogeneration("cogeneration", TurbineModel.MEDINA_FLORES, **kwargs)
 
@@ -2118,6 +2169,7 @@ class TargetAccessor:
             **kwargs,
         )
 
+    @_one_call()
     def cogeneration_models(
         self, *, efficiency: float = 0.8, **kwargs
     ) -> dict[str, BaseTargetModel]:
@@ -2148,7 +2200,8 @@ class TargetAccessor:
         """Target the exergy of ``zone``'s streams and utilities, relative to
         ``ENV_TEMPERATURE``: the exergy each side supplies and takes, and the
         destruction of its heat recovery. With ``base_target``, on the case that
-        target leaves.
+        target leaves; without, on the zone's own heat target, as
+        ``cogeneration``.
         """
         runtime = dict(options or {})
         if base_target is not None:
@@ -2216,6 +2269,7 @@ class TargetAccessor:
             include_subzones=include_subzones,
             period_id=period_id,
             direct_service=energy_transfer_analysis_service,
+            base_target=base_target,
         )
 
     def utility_placement(

@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .common import FiniteQuantity
 from .hpr_performance_map import JsonValue
 
 
@@ -327,13 +328,24 @@ class _RequestModel(BaseModel):
 class HprLoad(_RequestModel):
     """The heat pump or refrigeration load: exactly one form.
 
-    ``fraction`` of the target load, a ``duty`` in kW, or ``period_loads`` in kW
-    by period id.
+    ``fraction`` of the target load, a ``duty``, or ``period_loads`` by period
+    id. A bare duty is in the case's ``INPUT_UNIT_HEAT_FLOW`` (kW by default);
+    ``{"value": 0.4, "unit": "MW"}`` carries its own unit.
     """
 
     fraction: float | None = None
-    duty: float | None = None
-    period_loads: dict[str, float] | None = None
+    duty: float | FiniteQuantity | None = None
+    period_loads: dict[str, float | FiniteQuantity] | None = None
+
+    @field_validator("duty", "period_loads", mode="before")
+    @classmethod
+    def _keep_the_unit(cls, given: Any) -> Any:
+        """A ``Value`` with its unit, which reading it as a float drops."""
+        if hasattr(given, "items"):
+            return {key: cls._keep_the_unit(item) for key, item in given.items()}
+        if hasattr(given, "value") and hasattr(given, "unit"):
+            return {"value": given.value, "unit": given.unit}
+        return given
 
     @model_validator(mode="after")
     def _exactly_one(self) -> Self:

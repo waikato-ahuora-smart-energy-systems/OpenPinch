@@ -97,10 +97,9 @@ Workbook and CSV Tables
 A ``Stream Data`` or ``Utility Data`` table (a worksheet or a CSV file) has a
 header row, a units row and then one row per stream or utility. Columns are
 matched by their header, so they can come in any order. Each field accepts its
-own name and common spellings; case, spaces, underscores and a bracketed unit
-are ignored:
+own name and common spellings; case, spaces and underscores are ignored:
 
-- ``zone`` (``Process Zone``), ``name`` (``Stream``, or ``Utility`` in a
+- ``zone`` (``Process Zone``, ``Subsystem``), ``name`` (``Stream``, or ``Utility`` in a
   utility table), and ``type`` (utilities only);
 - ``t_supply`` (``TS``, ``Supply temperature``) and ``t_target`` (``TT``,
   ``Target temperature``);
@@ -113,6 +112,12 @@ are ignored:
   hot utility ``HU`` and cold utility ``CU`` at that same price, and this
   does not warn: give the utilities and their prices whenever the costs
   matter.
+
+A column's unit comes from the units row or, where that is blank, from brackets
+in its header: ``Duty (MW)``. When both are given they must agree. Text in
+brackets that is no unit, as in ``Duty (design)``, is ignored. CSV cells are
+split by commas; a file split by semicolons or tabs is an error. A blank zone
+cell repeats the zone of the row above.
 
 A column with an unrecognised header is ignored with a warning, and two
 columns for the same field are an error. A header row with no recognised name
@@ -163,7 +168,7 @@ value:
      - ``dt_cont``
    * - ``INPUT_UNIT_HEAT_FLOW``
      - ``kW``
-     - duties
+     - duties, also a heat pump's ``load_duty`` and ``period_loads`` in a call
    * - ``INPUT_UNIT_HTC``
      - ``kW/m^2/delta_degC``
      - film heat transfer coefficients
@@ -173,6 +178,9 @@ value:
    * - ``INPUT_UNIT_PRESSURE``, ``INPUT_UNIT_ENTHALPY``
      - ``kPa``, ``kJ/kg``
      - stream and utility states
+
+A bare ``heat_capacity_flowrate`` is in the duty unit over the ``dt_cont`` unit:
+``MW/delta_degC`` in a case with duties in MW.
 
 A unit written on a value, or in a table's units row, always wins. These
 options do not touch the values OpenPinch fills in or other options, which
@@ -193,6 +201,15 @@ Naming the Site and its Periods
 process). In a case with several periods ``PROBLEM_PERIOD_IDS`` lists their
 names in the order of every ``values`` list and ``PROBLEM_PERIOD_WEIGHTS`` the
 share of the year of each. ``problem.with_periods()`` writes both for you.
+
+A stream's ``zone`` names its process, and ``/`` leads into it: ``A/Digester``
+is the zone Digester of the process A. The site's own name may come first,
+with or without a ``zone_tree``: in the site Site, ``Site/A`` is the process A.
+Without a tree, write it on every label or on none. If only some labels have
+it, it is read as a process with the site's name, with a warning.
+
+Streams on the top zone itself (``"zone": "Site"``) are together one process
+of that name, so they exchange heat with each other.
 
 Canonical Input Fields
 ----------------------
@@ -336,15 +353,16 @@ How utility prices are charged
 Only net heating and cooling are charged, as in Total Site targeting. A hot
 utility costs its own price. Every heat a cold utility takes ends at
 ambient, so it is charged at the price of the cheapest utility that
-rejects to ambient: of the cold utilities whose supply is not below
-``ENV_TEMPERATURE`` (15 degC by default) and within 10 K of the coldest
-one's target (cooling water and air, not steam levels), the cheapest whose
-price is not a credit; with none above ambient, the warmest cold utility
-(cooling water colder than the ambient given). A warning says so when that
+rejects to ambient: of the cold utilities that start between
+``ENV_TEMPERATURE`` (15 degC by default) and 30 K above it, or 45 degC in
+weather colder than 15 (cooling water and air, not steam or hot water mains),
+the cheapest whose price is not a credit; with none, the warmest cold utility
+that starts below ambient (cooling water colder than the ambient given); with
+none either, the default ``CU``. A warning says so when that
 assumed utility sets the price for another cold utility; a lone cold utility
 below ambient keeps its own price, so the assumption changes no cost and is
 not warned (set ``ENV_TEMPERATURE`` if it is refrigeration). Air at 1 $/MWh beside
-cooling water at 5 sets the price at 1. When that utility has a
+cooling water at 5 sets the price at 1; heat the water takes costs 5. When that utility has a
 ``maximum_heat_flow`` below the cooling the processes need in a period
 (each at its own heat recovery), heat beyond it leaves through the default
 ``CU`` (or, with none, the cheapest uncapped utility that rejects to
@@ -364,7 +382,9 @@ emission factor counted at its size), as the sale it gives up: the steam
 it uses beyond what it raises pays the credit, and steam used up to what
 it raises nets to nothing (the user, 2026-12-21). A cold utility alone at its level exports
 all it raises; the site balance credits only the steam a level dumps, never
-more than the processes raise there. A cold utility below ambient is refrigeration: it
+more than the processes raise there. A cold utility below ambient is
+refrigeration, and in weather colder than 15 degC so is one that starts below
+15 degC and is colder and dearer than the cooling water or air: it
 costs its own price for the work, plus the ambient price on the heat it
 takes and that work, the work per unit of heat being its price over
 ``COSTING_HPR_ELE_PRICE``. The prices are applied per period, and the input

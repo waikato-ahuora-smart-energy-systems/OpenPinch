@@ -10,7 +10,7 @@ Readers and writers that turn external problem sources (JSON, Excel workbooks, C
 - `load_packaged_sample_case` (`problem_sources.py`): parses a packaged sample case by name.
 - `get_problem_from_excel`, `get_results_from_excel` (`workbook.py`): read the "Stream Data" and "Utility Data" sheets and the optional "Options" sheet (names in column A, values in column B; a missing sheet gives `{}`), or the "Summary" sheet in the legacy workbook layout (units on row 2, data from row 4); a Summary sheet not in that layout, such as the report `export_excel` writes, raises `ValueError` saying so.
 - `get_problem_from_csv`, `get_results_from_csv` (`csv.py`): CSV equivalents; accept a path or file object.
-- `validate_stream_data`, `validate_utility_data` (`records.py`): normalise stream names and zones, drop unnamed utility rows.
+- `validate_stream_data`, `validate_utility_data` (`records.py`): normalise stream names and zones, drop unnamed utility rows. A list may mix dicts and `StreamSchema` or `UtilitySchema` records (read as the fields they were given); `None` and empty rows are skipped, and any other row raises `ValueError` naming the list and the row.
 - `get_column_names_and_units`, `problem_frame_from_sheet`, `summary_frame_from_sheet`, `problem_records_from_frame`, `target_records_from_frame` (`tabular.py`): shared table-to-record conversion.
 - The utility sheet's header aliases include `emission_factor` ("Emission factor", "CO2 factor", "Carbon intensity"); the workbook template's utility sheet has that column in kg/kWh. [tabular.py:_HEADER_ALIASES]
 - `parse_json`, `read_json`, `write_json` (`json.py`): UTF-8 JSON primitives; `read_json` takes a file with or without a byte-order mark (review finding 57).
@@ -23,6 +23,9 @@ Readers and writers that turn external problem sources (JSON, Excel workbooks, C
 - Columns absent from a stream or utility table stay absent, so the input contract applies its defaults. [csv.py:_parse_csv_with_units] [workbook.py:_parse_sheet_with_units]
 - Columns are matched by header text through aliases; with no recognised header, the fixed column order is used and a `UserWarning` is issued. Two columns for one field raise `ValueError`. [tabular.py:_map_header_row] [tabular.py:problem_frame_from_sheet]
 - Degrees signs in units are replaced with `deg`. [tabular.py:get_column_names_and_units]
+- A numeric column's unit is the units row's or, where that is blank or `-`, the one in brackets in its header (`Duty (MW)`). Two that differ raise `ValueError` naming the column and both units; a bracketed text with no readable part is a remark and is ignored, and one that is a unit the field cannot have is passed on for input validation to refuse. `_split_header` is the one parser of a header's name and brackets. [tabular.py:_column_unit] [tabular.py:_reads_as_unit]
+- An ignored stream column with no zone column beside it says in its warning that all streams go into one zone. [tabular.py:_map_header_row]
+- A CSV file whose header is split by semicolons or tabs raises `ValueError` naming the delimiter. [csv.py:_refuse_other_delimiter]
 - Table layout defaults: names row 0, units row 1, data from row 2 for problem tables; units row 2, data from row 4 for summaries. [csv.py:get_problem_from_csv] [csv.py:get_results_from_csv]
 - A problem table's units row that holds a number under a recognised column is a data row: the load raises `ValueError` ("the table has no units row") rather than drop the first stream or utility (review finding 54). [tabular.py:_refuse_data_as_units]
 - `zone`, `name` and `type` columns stay text in CSV input, so leading zeros survive, and whatever the units row holds under them is ignored, as in a workbook (review finding 59). [csv.py:_parse_csv_with_units]

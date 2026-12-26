@@ -561,8 +561,9 @@ def _composite(
         return sum(cp * max(0.0, min(high, t) - low) for (low, high), cp in spans)
 
     below = np.array([heat_below(t) for t in temperatures])
-    # Heaters fill from the cold end, coolers from the hot end.
-    heat = below if side.heating else below[0] - below
+    # Heaters fill from the cold end, coolers from the hot end; a period in
+    # which nothing runs has no heat at all.
+    heat = below if side.heating or not below.size else below[0] - below
     return temperatures, heat
 
 

@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
+import warnings
+from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
+from itertools import count
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+from ....analysis.economics import effective_electricity_price
 from ....analysis.numerics import get_period_index
 from ....contracts.output import TargetOutput
 from ....domain.enums import TargetType
-from ....domain.targets import BaseTargetModel
+from ....domain.targets import BaseTargetModel, base_settings
+from ....domain.value import Value
 from ....domain.zone import Zone
 from ..output.result_extraction import extract_results
 from .dispatch import run_targeting_for_zone_and_subzones
@@ -107,6 +114,8 @@ def attach_process_component_work_targets(
         return
     period_id = (runtime_options or {}).get("period_id")
     period_idx = (runtime_options or {}).get("period_idx")
+    # Whether a total cost is charged here: it leaves the compressors out.
+    total_cost_charged = False
     for current_zone in walk_zone_tree(zone):
         component_work = process_component_work_for_zone(
             problem,
@@ -121,13 +130,53 @@ def attach_process_component_work_targets(
             ):
                 continue
             if hasattr(target, "process_component_work_target"):
-                target.process_component_work_target = component_work
-            if (
-                component_work > 0.0
-                and hasattr(target, "work_target")
-                and getattr(target, "work_target", None) is None
-            ):
-                target.work_target = component_work
+                if getattr(target, "total_cost", None) is not None:
+                    recorded = target.process_component_work_target or 0.0
+                    total_cost_charged |= component_work > recorded
+                charge_process_component_work(target, component_work)
+    if total_cost_charged:
+        warn_compressor_capital_not_priced(problem)
+
+
+def warn_compressor_capital_not_priced(problem: "PinchProblem") -> None:
+    """Say that a total cost holds the active process components' electricity
+    and not their compressors, whose capital is not priced yet."""
+    names = [
+        repr(name)
+        for name, component in problem._process_components.items()
+        if getattr(component, "active", True)
+    ]
+    if names:
+        warnings.warn(
+            f"the total cost holds the electricity of process component "
+            f"{', '.join(names)}; its compressor's capital is not priced.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+
+def charge_process_component_work(target, work: float) -> None:
+    """Record ``work`` (kW) on ``target`` with its electricity in the costs.
+
+    The electricity is priced as a heat pump target's machine is
+    (``effective_electricity_price``), and its CO2 is counted in the
+    emissions; an area target's total cost holds it over the year. The work
+    a target already records is in them, so only the difference is added: a
+    second call charges nothing, nor does a sum over subzones that hold it.
+    ``work_target`` stays the work a turbine makes.
+    """
+    costing = target.config.costing
+    added = work - float(target.process_component_work_target or 0.0)
+    target.process_component_work_target = work
+    electricity = added * effective_electricity_price(costing) / 1000.0
+    target.utility_cost += electricity
+    target.machine_electricity_cost += electricity
+    hours = float(costing.annual_op_time)
+    if getattr(target, "utility_emissions", None) is not None:
+        co2 = added * float(costing.ele_emission_factor) * hours / 1000.0
+        target.utility_emissions += Value(co2, "t/y")
+    if getattr(target, "total_cost", None) is not None:
+        target.total_cost += electricity * hours
 
 
 def build_execution_master_zone(problem: "PinchProblem") -> Zone:
@@ -155,6 +204,47 @@ def resolve_runtime_period_options(
     if sid is not None:
         runtime_options["period_id"] = sid
     return runtime_options, sid
+
+
+# The package's own files, which a warning to its caller skips.
+_PACKAGE = __file__.rpartition("application")[0]
+
+
+# Counts the period warnings of the running call; None outside such a call.
+_PERIOD_WARNINGS: ContextVar[Iterator[int] | None] = ContextVar(
+    "period_warnings", default=None
+)
+
+
+@contextmanager
+def one_period_warning():
+    """A call that solves several targets, which warns once of their period."""
+    token = _PERIOD_WARNINGS.set(_PERIOD_WARNINGS.get() or count())
+    try:
+        yield
+    finally:
+        _PERIOD_WARNINGS.reset(token)
+
+
+def warn_of_unnamed_period(options: dict[str, Any], *, zone: Zone) -> None:
+    """Say which period a call that names none answers for, when there are more."""
+    periods = zone.period_ids or {}
+    if len(periods) < 2 or any(
+        options.get(key) is not None for key in ("period_id", "period_idx")
+    ):
+        return
+    if next(_PERIOD_WARNINGS.get() or count()) > 0:
+        return
+    _, sid = resolve_runtime_period_options(options, zone=zone)
+    share = float(zone.weights[periods[sid]]) / float(sum(zone.weights))
+    warnings.warn(
+        f"This target is for period {sid!r}, 1 of {len(periods)} and "
+        f"{100 * share:.3g} % of the year. Name period_id= to choose the period, "
+        "or use target.all_periods for each period and the year.",
+        UserWarning,
+        # contextlib wraps the methods decorated with a context manager.
+        skip_file_prefixes=(_PACKAGE, contextlib.__file__),
+    )
 
 
 def run_problem_targeting(
@@ -203,8 +293,15 @@ def execute_targeting(
     if target_id != "Energy Transfer Analysis":
         parent = zone.parent_zone
         while isinstance(parent, Zone):
-            parent.targets.clear()
-            parent.graphs.clear()
+            # What a zone above has stays when this run repeats its settings.
+            base = parent.targets.get(TargetType.DI.value)
+            if (
+                base is None
+                or base.period_idx != runtime_options["period_idx"]
+                or base_settings(base.config) != base_settings(zone.config)
+            ):
+                parent.targets.clear()
+                parent.graphs.clear()
             parent = parent.parent_zone
     if include_subzones:
         run_problem_targeting(
@@ -287,6 +384,12 @@ def execute_cogeneration_targeting(
             direct_service_func=service_func,
             options=runtime_options,
             sid=sid,
+            # Every zone type has a turbine target, a region or community too.
+            dispatch_func=lambda *, zone, direct_service_func, args, **_: (
+                run_exergy_targeting_for_zone_and_subzones(
+                    zone=zone, service_func=direct_service_func, options=args
+                )
+            ),
             extract_func=extract_func,
         )
     else:

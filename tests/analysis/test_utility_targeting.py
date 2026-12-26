@@ -573,8 +573,7 @@ def test_maximise_utility_duty_returns_zero_for_single_point_segment():
         _maximise_utility_duty(
             T_segment=np.array([200.0]),
             H_segment=np.array([0.0]),
-            Ts=210.0,
-            Tt=190.0,
+            pieces=((210.0, 190.0, 1.0),),
             is_hot_ut=True,
             Q_assigned=0.0,
         )
@@ -591,8 +590,7 @@ def test_a_level_a_rounding_below_its_demand_step_still_serves_it():
         H_segment=np.array(
             [15998.923664, 15998.923664, 15998.923664, 4.381202, 4.381202]
         ),
-        Ts=138.525357946545,
-        Tt=138.425357946545,
+        pieces=((138.525357946545, 138.425357946545, 1.0),),
         is_hot_ut=True,
         Q_assigned=4.381202,
     )
@@ -610,8 +608,7 @@ def test_sensible_hot_utility_duty_is_limited_by_interior_gcc_breakpoint():
     duty = _maximise_utility_duty(
         T_segment=temperatures,
         H_segment=process_gcc,
-        Ts=supply,
-        Tt=target,
+        pieces=((supply, target, 1.0),),
         is_hot_ut=True,
         Q_assigned=0.0,
     )
@@ -1068,6 +1065,53 @@ def test_utility_targeting_ranks_by_the_price_with_its_carbon():
     assert duties["LPS"] == pytest.approx(140.0, abs=1e-6)
 
 
+def test_cooling_no_utility_reaches_is_booked_on_the_ambient_cooler():
+    # Review of 0.13.0 (V-06): 500 kW left between 26 and 25 degC, below the
+    # return of water at 20 to 30 degC with its 5 K contribution, was in no
+    # utility after a machine's target, without a word.
+    from OpenPinch.analysis.targeting.utilities import retarget_residual_utilities
+
+    source = {
+        "streams": [
+            {
+                "zone": "P",
+                "name": "Waste heat",
+                "t_supply": 150.0,
+                "t_target": 60.0,
+                "heat_flow": 1000.0,
+            }
+        ],
+        "utilities": [
+            {
+                "name": "Water",
+                "type": "Cold",
+                "t_supply": 20.0,
+                "t_target": 30.0,
+                "dt_cont": 5.0,
+                "price": 5.0,
+            }
+        ],
+    }
+    problem = PinchProblem(source, project_name="P")
+    problem.target.direct_heat_integration()
+    zone = problem.master_zone
+
+    with pytest.warns(UserWarning, match="500 kW .*Water"):
+        _hot, cold = retarget_residual_utilities(
+            T_vals=np.array([60.0, 26.0, 25.0]),
+            residual_net=np.array([0.0, 0.0, 500.0]),
+            hot_profile=np.zeros(3),
+            cold_profile=np.array([0.0, 0.0, -500.0]),
+            hot_utilities=zone.hot_utilities.copy(deep=True),
+            cold_utilities=zone.cold_utilities.copy(deep=True),
+            is_real_temperatures=False,
+            period_idx=0,
+        )
+
+    duties = {u.name: float(u.heat_flow[0]) for u in cold}
+    assert duties["Water"] == pytest.approx(500.0, abs=1e-6)
+
+
 def test_assisted_heat_transfer_is_netted_in_the_order_it_was_assigned_in():
     # Package review of 0.13.0 (V-09): HPS costs 130 $/MWh with its carbon
     # and LPS 60, so LPS serves the 1,300 kW it can reach, with assisted heat
@@ -1119,6 +1163,214 @@ def test_assisted_heat_transfer_is_netted_in_the_order_it_was_assigned_in():
 
     duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
     assert duties["LPS"] == pytest.approx(1300.0)
+
+
+def _on_a_segmented_utility(stream, utilities):
+    """Duties, cost and target of one process stream on given utilities."""
+    case = {
+        "streams": [{"zone": "P", "dt_cont": 0.0, "htc": 1.0, **stream}],
+        "utilities": [{"dt_cont": 0.0, "htc": 1.0, **each} for each in utilities],
+    }
+    target = PinchProblem(case, project_name="Site").target.direct_heat_integration()
+    duties = {
+        u.name: float(u.heat_flow[0])
+        for u in (*target.hot_utilities, *target.cold_utilities)
+    }
+    return duties, target
+
+
+def _pieces_given(*pieces):
+    return [
+        {"t_supply": supply, "t_target": target, "heat_flow": duty}
+        for supply, target, duty in pieces
+    ]
+
+
+def test_a_segmented_hot_utility_gets_only_what_fits_under_its_own_profile():
+    # Package review of 2026-12-25 (V-37): the duty was limited by the
+    # straight line from 300 to 100 degC, so the steam got all 1,000 kW
+    # (20.00 $/h). Up to 150 degC the stream takes 500 kW and the steam gives
+    # 0.9 of its heat there, so it can give at most 500 / 0.9 = 555.56 kW.
+    duties, target = _on_a_segmented_utility(
+        {"name": "C", "t_supply": 100.0, "t_target": 200.0, "heat_flow": 1000.0},
+        [
+            {
+                "name": "Steam",
+                "type": "Hot",
+                "price": 20.0,
+                "segments": _pieces_given(
+                    (300.0, 150.0, 100.0), (150.0, 149.9, 800.0), (149.9, 100.0, 100.0)
+                ),
+            },
+            {
+                "name": "Oil",
+                "type": "Hot",
+                "t_supply": 320.0,
+                "t_target": 319.0,
+                "price": 60.0,
+            },
+        ],
+    )
+
+    assert duties["Steam"] == pytest.approx(500.0 / 0.9, abs=1e-6)
+    assert duties["Oil"] == pytest.approx(1000.0 - 500.0 / 0.9, abs=1e-6)
+    assert float(target.utility_cost) == pytest.approx(37.778, abs=1e-3)
+
+
+def test_steam_raised_from_feedwater_takes_only_what_fits_under_its_profile():
+    # The cooling side of V-37. Steam raised at 105, 180 and 250 degC (15, 78
+    # and 7 % of its heat) got 1,950 kW and cooling water 507.5, together
+    # 2,457.5 kW of a target of 2,000. The product gives 1,200 kW above
+    # 180 degC, where the steam takes 0.85 of its heat: 1,200 / 0.85.
+    duties, _target = _on_a_segmented_utility(
+        {"name": "H", "t_supply": 300.0, "t_target": 100.0, "heat_flow": 2000.0},
+        [
+            {
+                "name": "Raised",
+                "type": "Cold",
+                "price": 0.0,
+                "segments": _pieces_given(
+                    (105.0, 180.0, 15.0), (180.0, 180.1, 78.0), (180.1, 250.0, 7.0)
+                ),
+            },
+            {
+                "name": "CW",
+                "type": "Cold",
+                "t_supply": 15.0,
+                "t_target": 20.0,
+                "price": 5.0,
+            },
+        ],
+    )
+
+    assert duties["Raised"] == pytest.approx(1200.0 / 0.85, abs=1e-6)
+    assert duties["CW"] == pytest.approx(2000.0 - 1200.0 / 0.85, abs=1e-6)
+
+
+def test_utility_duties_above_their_target_warn():
+    # V-37 went unseen: 2,457.5 kW of cooling on a target of 2,000 kW gave no
+    # warning, since only duties below the target did.
+    from OpenPinch.analysis.targeting.utilities import _warn_on_unmet_utility_demand
+
+    cooling = StreamCollection(
+        [Stream("CW", 15.0, 20.0, heat_flow=2457.5, is_process_stream=False)]
+    )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _warn_on_unmet_utility_demand(
+            hot_required=0.0,
+            cold_required=2000.0,
+            hot_utilities=StreamCollection(),
+            cold_utilities=cooling,
+            idx=None,
+            scale=2000.0,
+        )
+
+    assert ["457.5 above" in str(each.message) for each in caught] == [True]
+
+
+def _default_duty_warnings(run):
+    """The messages about duty on a default utility that ``run`` gives."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        run()
+    return [str(w.message) for w in caught if "default" in str(w.message)]
+
+
+def test_a_target_says_when_a_default_utility_carries_the_duty():
+    # Package review of 2026-12-25 (M7-new-1): oil from 260 to 100 degC can
+    # serve nothing of a reboiler at 180 to 185 degC, so the default HU
+    # carried 1,000 kW at 100 $/MWh (102.00 $/h) and nothing said so.
+    data = {
+        "streams": [
+            {
+                "zone": "P",
+                "name": name,
+                "t_supply": supply,
+                "t_target": target,
+                "heat_flow": 1000.0,
+                "dt_cont": 5.0,
+            }
+            for name, supply, target in (("Reb", 180.0, 185.0), ("Cond", 60.0, 55.0))
+        ],
+        "utilities": [
+            {
+                "name": name,
+                "type": kind,
+                "t_supply": supply,
+                "t_target": target,
+                "price": price,
+                "dt_cont": 5.0,
+            }
+            for name, kind, supply, target, price in (
+                ("Oil", "Hot", 260.0, 100.0, 25.0),
+                ("CW", "Cold", 20.0, 25.0, 2.0),
+            )
+        ],
+    }
+    problem = PinchProblem(data, project_name="Site")
+
+    said = _default_duty_warnings(problem.target.direct_heat_integration)
+
+    assert len(said) == 1
+    for part in ("HU", "1000 kW", "100 $/MWh", "Oil"):
+        assert part in said[0]
+
+
+def test_every_target_of_a_site_run_says_when_a_default_carries_duty():
+    # E-REV-22: steam limited to 300 kW on a demand of 1,000 leaves 700 kW
+    # to the default HU, with 79.00 $/h and no word of it.
+    data = {
+        "streams": [
+            {
+                "zone": "P",
+                "name": "C",
+                "t_supply": 100.0,
+                "t_target": 110.0,
+                "heat_flow": 1000.0,
+                "dt_cont": 5.0,
+            }
+        ],
+        "utilities": [
+            {
+                "name": "LPS",
+                "type": "Hot",
+                "t_supply": 150.0,
+                "t_target": 149.0,
+                "price": 30.0,
+                "dt_cont": 5.0,
+                "maximum_heat_flow": 300.0,
+            }
+        ],
+    }
+    problem = PinchProblem(data, project_name="Site")
+
+    said = _default_duty_warnings(problem.target.all_heat_integration)
+
+    # Once for each target of the site: its Direct Integration, its zones
+    # added up (so a zone below needs no message of its own), its Total Site.
+    assert len(said) == 3 and len(set(said)) == 3
+    for each in said:
+        assert "HU carries 700 kW" in each
+        assert "LPS is at its maximum_heat_flow, 300 kW" in each
+
+
+def test_a_utility_priced_by_segment_is_not_called_unpriced():
+    # U-COST-20: oil at 60 and 20 $/MWh on its two segments was said to have
+    # no price, though its segments' prices are the ones charged.
+    oil = _pieces_given((260.0, 200.0, 50.0), (200.0, 150.0, 50.0))
+    oil[0]["price"], oil[1]["price"] = 60.0, 20.0
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _duties, target = _on_a_segmented_utility(
+            {"name": "C", "t_supply": 60.0, "t_target": 100.0, "heat_flow": 1000.0},
+            [{"name": "Oil", "type": "Hot", "segments": oil}],
+        )
+
+    assert float(target.utility_cost) == pytest.approx(40.0)
+    assert not [w for w in caught if "Oil has no price" in str(w.message)]
 
 
 def test_a_case_can_target_its_utilities_by_temperature():

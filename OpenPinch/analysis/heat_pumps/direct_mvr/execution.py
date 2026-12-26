@@ -56,6 +56,7 @@ from .thermodynamics import source_target_is_condensed as _source_target_is_cond
 from .thermodynamics import (
     state_property_at_temperature_pressure as _state_property_at_temperature_pressure,
 )
+from .thermodynamics import vapour_supply_pressure_kpa as _vapour_supply_pressure_kpa
 from .units import convert_value as _convert_value
 from .units import profile_to_output_units as _profile_to_output_units
 from .units import source_output_units as _source_output_units
@@ -116,6 +117,9 @@ def solve_direct_gas_mvr_stream(
             f"MVR source stream {stream.name!r} must cool from supply to target."
         )
 
+    if _is_vapour(stream):
+        p_supply = _vapour_supply_pressure_kpa(fluid, t_supply, t_target, p_supply)
+
     try:
         h_supply, h_target = _source_enthalpies(
             stream,
@@ -168,12 +172,11 @@ def solve_direct_gas_mvr_stream(
             "t_target": t_target,
         }
         try:
-            if stage_idx > 0:
-                _reject_stage_below_saturation(
-                    reason_code=PHASE_LIQUID_STAGE_INLET,
-                    pressure=p_in,
-                    **phase_check,
-                )
+            _reject_stage_below_saturation(
+                reason_code=PHASE_LIQUID_STAGE_INLET,
+                pressure=p_in,
+                **{**phase_check, "t_target": t_in},
+            )
             stage = _solve_compression_stage(
                 fluid=fluid,
                 source_stream=stream.name,
@@ -296,7 +299,8 @@ def _reject_stage_below_saturation(
     above_critical_pressure = t_saturation is None
     if above_critical_pressure:
         t_saturation = _critical_limit_temperature_c(fluid, pressure)
-    if t_saturation is not None and t_target < t_saturation:
+    # A state on the saturation line differs from it by rounding only.
+    if t_saturation is not None and t_target < t_saturation - 1e-6:
         raise _DirectGasMVRPhaseError(
             reason_code=reason_code,
             source_stream=source_stream,

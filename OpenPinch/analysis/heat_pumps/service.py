@@ -35,10 +35,12 @@ from ..targeting.cascade import (
     get_utility_heat_cascade,
 )
 from ._multiperiod import preparation as _preparation
+from ._multiperiod.aggregation import with_idle_period_utilities
 from ._multiperiod.execution import get_multiperiod_hpr_targets
 from ._multiperiod.preparation import (
     build_multiperiod_hpr_cases,
     hpr_search_budget,
+    idle_period_utilities,
     idle_period_weight,
     period_case_by_id,
     period_id_for_index,
@@ -430,6 +432,15 @@ def _compute_multiperiod_heat_pump_or_refrigeration_target(
         (args or {}).get("_free_level_counts", ()),
         only_if_none=True,
     )
+    # Added after the machine is chosen: no machine changes what a period
+    # without a load buys, so no choice depends on it.
+    if idle_period_weight(zone, cases) > 0.0:
+        operating_cost, emissions = idle_period_utilities(
+            zone, cases, is_direct=is_direct, args=args
+        )
+        res = with_idle_period_utilities(
+            res, operating_cost=operating_cost, emissions=emissions
+        )
     pt = _calc_hpr_cascade(
         pt=deepcopy(selected_case.base_target.pt),
         res=res,
@@ -502,9 +513,11 @@ def _with_machine_electricity(util_results: dict, hpr_results: dict, *, config):
     """
     work = max(float(hpr_results.get("hpr_work") or 0.0), 0.0)
     price = effective_electricity_price(config.costing)
+    electricity = work * price / 1000.0
     results = {
         **util_results,
-        "utility_cost": float(util_results["utility_cost"]) + work * price / 1000.0,
+        "utility_cost": float(util_results["utility_cost"]) + electricity,
+        "machine_electricity_cost": electricity,
     }
     if util_results.get("utility_emissions") is not None:
         # Its emissions (t/y) count that electricity too, over the year.
@@ -838,8 +851,13 @@ def _hpr_numerical_records(
                             duty=q,
                         )
                     )
-    qh = float(res.hpr_hot_streams.sum_stream_attribute("heat_flow", idx=period_idx))
-    qc = float(res.hpr_cold_streams.sum_stream_attribute("heat_flow", idx=period_idx))
+    # A machine that is off in this period has no streams: 0 kW.
+    qh, qc = (
+        float(streams.sum_stream_attribute("heat_flow", idx=period_idx))
+        if len(streams)
+        else 0.0
+        for streams in (res.hpr_hot_streams, res.hpr_cold_streams)
+    )
     return {
         "hpr_load": HPRLoadSummary(
             mode="heat_pump" if is_heat_pumping else "refrigeration",
