@@ -311,6 +311,8 @@ def test_compute_subzone_aggregate_target_sums_static_fixture_targets():
             cold_utility_target=target_spec["cold_utility_target"],
             heat_recovery_target=target_spec["heat_recovery_target"],
             utility_cost=target_spec["utility_cost"],
+            machine_electricity_cost=0.25,
+            process_component_work_target=2.5,
             hot_utilities=hot_utilities,
             cold_utilities=cold_utilities,
         )
@@ -323,6 +325,9 @@ def test_compute_subzone_aggregate_target_sums_static_fixture_targets():
     assert target.heat_recovery_target == pytest.approx(35.0)
     assert target.degree_of_int == pytest.approx(0.35)
     assert target.utility_cost == pytest.approx(3.0)
+    # The electricity the two costs hold, and the component work it is for.
+    assert target.machine_electricity_cost == pytest.approx(0.5)
+    assert target.process_component_work_target == pytest.approx(5.0)
     assert float(target.hot_utilities[0].heat_flow[0]) == pytest.approx(20.0)
     assert float(target.cold_utilities[0].heat_flow[0]) == pytest.approx(10.0)
 

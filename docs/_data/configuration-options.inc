@@ -264,7 +264,7 @@ Organic Rankine Cycle
    "``ORC_DT_CONT``","number","``5.0``","delta_degC",">= 0","dt_cont of the ORC working fluid against the process heat source."
    "``ORC_T_COND``","number","``30.0``","degC","","Condensing temperature of the ORC."
    "``ORC_MIN_LIFT``","number","``10.0``","delta_degC",">= 0","Smallest difference between the ORC evaporating and condensing temperatures."
-   "``ORC_LOAD_FRACTION``","number","``1.0``","","0 to 1","Largest fraction of the below-pinch heat surplus the ORC may take."
+   "``ORC_LOAD_FRACTION``","number","``1.0``","","0 to 1","Largest fraction the ORC may take of the whole heat surplus below the pinch, hot enough for it or not."
    "``ORC_MAX_MULTISTART``","number","``5``","",">= 1","Number of ORC optimiser runs from different starting points."
    "``ORC_BB_MINIMISER``","enum","``dual_annealing``","","dual_annealing, cmaes, bo, rbf_surrogate","Black-box optimiser for ORC targeting: dual_annealing, cmaes, bo or rbf_surrogate."
    "``ORC_FLUIDS``","string_list","``[""R1233zd(E)"", ""R1234ze(E)"", ""Isopentane"", ""n-Pentane"", ""Toluene""]``","","","Candidate working fluids for the simulated ORC."

@@ -470,3 +470,266 @@ def test_round_trip_keeps_an_inactive_component_inactive():
     assert not any(stream.is_active for stream in component.replacement_streams)
     _assert_same_targets(copied, original)
     assert _direct_targets(copied)[2] == pytest.approx(0.0, abs=1e-12)
+
+
+def _utilities_alone(target) -> float:
+    """What a target's utilities cost ($/h), without any machine."""
+    return sum(
+        float(utility.utility_cost.to("$/h").value)
+        for utility in target.utility_streams
+    )
+
+
+def test_a_target_charges_the_components_electricity_once():
+    # Review of 0.13.0 (V-18): 52.2 kW of compressor work were in no cost, so
+    # the target read 3.018 $/h where 8.239 $/h is right at 100 $/MWh. Work
+    # that a component takes is not work_target, the work a turbine makes.
+    problem = PinchProblem(SAMPLE_CASE)
+    component = problem.components.add_process_mvr(
+        SOURCE,
+        liquid_injection=False,
+        compressor_efficiency=0.72,
+        motor_efficiency=0.96,
+    )
+
+    for _call in range(2):
+        target = problem.target.direct_heat_integration()
+
+        work = component.work_for_zone(problem.master_zone)
+        assert work == pytest.approx(52.214, abs=1e-3)
+        assert target.process_component_work_target == pytest.approx(work)
+        assert target.work_target is None
+        assert target.utility_cost == pytest.approx(8.239, abs=1e-3)
+        assert target.utility_cost == pytest.approx(
+            _utilities_alone(target) + work * 100.0 / 1000.0
+        )
+
+
+def test_a_site_sum_holds_a_trains_electricity_once():
+    # The trains' costs are summed after a call that charged Train A's own:
+    # its electricity was then in the sum and charged on it again.
+    problem = PinchProblem(_two_train_payload(), project_name="Site")
+    problem.components.add_process_mvr(
+        SOURCE, mvr_stage_t_lift=20.0, liquid_injection=False
+    )
+    problem.target.direct_heat_integration(zone="Train A")
+
+    problem.target.total_site_heat_integration()
+
+    total = problem.master_zone.targets["Subzone Aggregate"]
+    work = total.process_component_work_target
+    assert work == pytest.approx(84.424, abs=1e-3)
+    assert total.utility_cost == pytest.approx(
+        _utilities_alone(total) + work * 100.0 / 1000.0
+    )
+
+
+def test_an_area_target_and_its_co2_count_the_components_electricity():
+    # The area target's running part left the electricity out as its hourly
+    # cost did, and no emissions held its CO2 (V-18).
+    problem = PinchProblem(SAMPLE_CASE)
+    problem.update_options(
+        {"COSTING_ELE_EMISSION_FACTOR": 0.5, "COSTING_CARBON_PRICE": 40.0}
+    )
+    problem.components.add_process_mvr(SOURCE, liquid_injection=False)
+
+    target = problem.target.heat_exchanger_area_and_cost()
+
+    work = target.process_component_work_target
+    hours = target.config.costing.annual_op_time
+    # 100 $/MWh and 40 $/t on 0.5 kg/kWh: 120 $/MWh.
+    assert target.utility_cost == pytest.approx(
+        _utilities_alone(target) + work * 120.0 / 1000.0
+    )
+    assert target.utility_emissions.to("t/y").value == pytest.approx(
+        work * 0.5 * hours / 1000.0
+    )
+    assert target.total_cost == pytest.approx(
+        target.annualized_capital_cost + target.utility_cost * hours
+    )
+
+
+@pytest.mark.parametrize("machine", ["component", "heat pump"])
+def test_calc_utility_cost_keeps_the_machines_electricity(machine):
+    # The call wrote back the utilities' cost alone, so a heat pump target's
+    # cost lost its electricity on being asked for (V-18).
+    if machine == "component":
+        target = _with_mvr().target.direct_heat_integration()
+    else:
+        target = PinchProblem("basic_pinch.json").target.carnot_heat_pump(
+            load_fraction=1.0, maximum_restarts=0, maximum_evaluations=200
+        )
+    reported = target.utility_cost
+    assert reported > _utilities_alone(target) + 1.0
+
+    assert target.calc_utility_cost() == pytest.approx(reported)
+    assert target.utility_cost == pytest.approx(reported)
+
+
+@pytest.mark.parametrize("kind", ["Subzone Aggregate", "Energy Transfer Analysis"])
+def test_a_target_made_of_others_keeps_their_machine_electricity(kind):
+    # Both take over costs that hold the electricity already, so they take
+    # over the record of it too: the cost asked for again is the same.
+    problem = PinchProblem(_two_train_payload(), project_name="Site")
+    problem.components.add_process_mvr(
+        SOURCE, mvr_stage_t_lift=20.0, liquid_injection=False
+    )
+    problem.target.direct_heat_integration(zone="Train A")
+    if kind == "Subzone Aggregate":
+        problem.target.total_site_heat_integration()
+        target = problem.master_zone.targets[kind]
+    else:
+        target = problem.target.energy_transfer(zone="Train A")
+    reported = target.utility_cost
+    assert reported == pytest.approx(
+        _utilities_alone(target) + target.process_component_work_target * 0.1
+    )
+
+    assert target.calc_utility_cost() == pytest.approx(reported)
+
+
+def _two_period_case_without_recovery() -> PinchProblem:
+    """1,000 kW and 500 kW of vapour, a quarter and three quarters of the
+    year, and a heater far above what 10 K of lift gives: the network is
+    utilities alone, which needs no solver."""
+    level = {"dt_cont": 1.0, "htc": 1.0}
+    return PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Plant",
+                    "name": "Vapour",
+                    "t_supply": 100.0,
+                    "t_target": 99.9,
+                    "heat_flow": {"values": [1000.0, 500.0], "unit": "kW"},
+                    "fluid_name": "Water",
+                    "fluid_phase": "vapour",
+                    **level,
+                },
+                {
+                    "zone": "Plant",
+                    "name": "Heater",
+                    "t_supply": 200.0,
+                    "t_target": 201.0,
+                    "heat_flow": 1000.0,
+                    **level,
+                },
+            ],
+            "utilities": [
+                {
+                    "name": "Steam",
+                    "type": "Hot",
+                    "t_supply": 250.0,
+                    "t_target": 249.0,
+                    "price": 10.0,
+                    **level,
+                },
+                {
+                    "name": "CW",
+                    "type": "Cold",
+                    "t_supply": 20.0,
+                    "t_target": 25.0,
+                    "price": 2.0,
+                    **level,
+                },
+            ],
+            "options": {
+                "COSTING_ELE_EMISSION_FACTOR": 0.5,
+                "COSTING_ANNUAL_OP_TIME": 8000.0,
+                "PROBLEM_PERIOD_IDS": ["a", "b"],
+                "PROBLEM_PERIOD_WEIGHTS": [1.0, 3.0],
+            },
+        },
+        project_name="Site",
+    )
+
+
+def test_a_designed_network_costs_the_components_electricity():
+    # A network took no notice of the component's compressor: at 40 K of lift
+    # its total read 21,453 $/y where 160,704 $/y is right (V-18).
+    problem = _two_period_case_without_recovery()
+    component = problem.components.add_process_mvr(
+        "Vapour", mvr_stage_t_lift=10.0, liquid_injection=False
+    )
+    zone = problem.master_zone
+    work = 0.25 * component.work_for_zone(
+        zone, period_id="a", period_idx=0
+    ) + 0.75 * component.work_for_zone(zone, period_id="b", period_idx=1)
+
+    view = problem.design.pinch_design()
+
+    network = view.selected_network
+    duty = {"hot_utility": 0.0, "cold_utility": 0.0}
+    for exchanger in network.exchangers:
+        for state, share in zip(exchanger.period_states, (0.25, 0.75), strict=True):
+            duty[exchanger.kind.value] += share * state.duty
+    # 10 $/MWh of steam, 2 of cooling water and 100 of electricity.
+    utilities = (duty["hot_utility"] * 10.0 + duty["cold_utility"] * 2.0) * 8.0
+    assert network.utility_cost == pytest.approx(utilities + work * 100.0 * 8.0)
+    assert network.process_component_work == pytest.approx(work)
+    assert network.total_annual_cost == pytest.approx(
+        network.utility_cost + network.capital_cost
+    )
+    assert view.result.objective_values["total_annual_cost"] == pytest.approx(
+        network.total_annual_cost
+    )
+    assert view.utility_emissions().value == pytest.approx(work * 0.5 * 8.0)
+
+
+def test_a_retrofits_designs_cost_the_components_electricity(monkeypatch):
+    # The network as built was rated at its utilities alone, so it read
+    # cheaper than the design it came from (V-18). The search is stubbed: it
+    # gives back the network it is given, which holds no electricity, as the
+    # networks it solves hold none.
+    from OpenPinch.analysis.heat_exchanger_networks.retrofit import search
+    from OpenPinch.contracts.synthesis.retrofit import (
+        HeatExchangerNetworkRetrofitDesign,
+        HeatExchangerNetworkRetrofitResult,
+    )
+
+    def as_built(problem, existing, settings):
+        assert existing.process_component_work == 0.0
+        design = HeatExchangerNetworkRetrofitDesign(
+            network=existing,
+            hot_utility=0.0,
+            cold_utility=0.0,
+            utility_cost=existing.utility_cost,
+            annual_savings=0.0,
+            capital_cost=0.0,
+            annualised_capital_cost=0.0,
+            net_annual_benefit=0.0,
+        )
+        return HeatExchangerNetworkRetrofitResult(
+            frontier=(design,), evaluated_designs=1
+        )
+
+    monkeypatch.setattr(search, "run_retrofit_search", as_built)
+    problem = _two_period_case_without_recovery()
+    problem.components.add_process_mvr(
+        "Vapour", mvr_stage_t_lift=10.0, liquid_injection=False
+    )
+    view = problem.design.pinch_design()
+    designed = view.selected_network
+
+    (design,) = problem.design.retrofit(designed).frontier
+
+    assert design.utility_cost == pytest.approx(designed.utility_cost)
+    assert design.network.total_annual_cost == pytest.approx(designed.total_annual_cost)
+    assert design.network.process_component_work == designed.process_component_work
+    assert design.utility_emissions == pytest.approx(view.utility_emissions().value)
+
+
+@pytest.mark.parametrize("result", ["area target", "network"])
+def test_a_total_cost_says_that_the_compressors_capital_is_not_in_it(result):
+    # The electricity is priced, the compressor itself is not yet: a total
+    # that left it out in silence would read as complete.
+    problem = _two_period_case_without_recovery()
+    problem.components.add_process_mvr(
+        "Vapour", mvr_id="Recompression", mvr_stage_t_lift=10.0, liquid_injection=False
+    )
+
+    with pytest.warns(UserWarning, match="'Recompression'.*capital is not priced"):
+        if result == "area target":
+            problem.target.heat_exchanger_area_and_cost()
+        else:
+            problem.design.pinch_design()

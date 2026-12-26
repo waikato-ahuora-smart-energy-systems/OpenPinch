@@ -3075,7 +3075,12 @@ def test_process_component_work_and_target_attachment_paths():
     child = Zone("Area", parent_zone=zone)
     zone.subzones["Area"] = child
     target = SimpleNamespace(
-        process_component_work_target=None, work_target=None, period_idx=0
+        process_component_work_target=None,
+        work_target=None,
+        period_idx=0,
+        config=child.config,
+        utility_cost=1.0,
+        machine_electricity_cost=0.0,
     )
     child.targets["Direct Integration"] = target
     component = SimpleNamespace(
@@ -3095,7 +3100,9 @@ def test_process_component_work_and_target_attachment_paths():
     )
 
     assert target.process_component_work_target == pytest.approx(5.0)
-    assert target.work_target == pytest.approx(5.0)
+    # Its electricity, 5 kW at 100 $/MWh, is in the cost; it is no turbine's.
+    assert target.utility_cost == pytest.approx(1.5)
+    assert target.work_target is None
 
 
 def test_validation_summary_metrics_and_update_guards(sample_problem):

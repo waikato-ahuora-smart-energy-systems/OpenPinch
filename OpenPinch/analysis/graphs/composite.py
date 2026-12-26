@@ -49,11 +49,18 @@ def clean_composite_curve_ends(
     return y_vals[start : end + 1], x_vals[start : end + 1]
 
 
+def _turns(before: float, at: float, after: float) -> bool:
+    """Whether a curve's coordinate goes back at ``at``, by more than rounding."""
+    there, back = at - before, after - at
+    return there * back < 0 and min(abs(there), abs(back)) > tol
+
+
 def clean_composite_curve(
     y_array: np.ndarray | list,
     x_array: np.ndarray | list,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Remove collinear and repeated points from one composite curve."""
+    """Remove collinear and repeated points from one composite curve. A point
+    where the curve turns back stays, though its neighbours are on one line."""
     y_vals, x_vals = clean_composite_curve_ends(y_array, x_array)
     if len(x_vals) > 1:
         duplicate = (x_vals[1:] == x_vals[:-1]) & (y_vals[1:] == y_vals[:-1])
@@ -68,7 +75,7 @@ def clean_composite_curve(
         x1, x2, x3 = x_vals[index - 1 : index + 2]
         y1, y2, y3 = y_vals[index - 1 : index + 2]
         if x1 == x3:
-            if x1 != x2:
+            if x1 != x2 or _turns(y1, y2, y3):
                 x_clean.append(x2)
                 y_clean.append(y2)
         else:
@@ -80,7 +87,7 @@ def clean_composite_curve(
                 # flow residual does not.
                 interpolated_x = x1 + (x3 - x1) * (y2 - y1) / (y3 - y1)
                 off_line = min(off_line, abs(x2 - interpolated_x))
-            if off_line > tol:
+            if off_line > tol or _turns(x1, x2, x3) or _turns(y1, y2, y3):
                 x_clean.append(x2)
                 y_clean.append(y2)
     x_clean.append(x_vals[-1])

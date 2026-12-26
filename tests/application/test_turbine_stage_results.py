@@ -200,3 +200,143 @@ def test_rerun_with_no_viable_stage_matches_a_run_from_the_thermal_base(method, 
     assert base.work_target == base_work
     assert _turbine_rows(problem.results.targets) == []
     assert all(row.work_target is None for row in problem.results.targets)
+
+
+def _steam_main(*parts):
+    """100 MW to a reboiler at 80 degC from one main, given as ``parts`` of
+    (supply, target, share of its duty)."""
+
+    def level(t_supply, t_target):
+        return {
+            "t_supply": {"value": t_supply, "unit": "degC"},
+            "t_target": {"value": t_target, "unit": "degC"},
+            "dt_cont": {"value": 5, "unit": "degC"},
+            "htc": {"value": 1, "unit": "kW/m^2/degC"},
+        }
+
+    main = {
+        "name": "MP",
+        "type": "Hot",
+        "price": {"value": 20, "unit": "$/MWh"},
+        **level(parts[0][0], parts[-1][1]),
+    }
+    if len(parts) > 1:
+        main["segments"] = [
+            {**level(high, low), "heat_flow": {"value": share * 1e5, "unit": "kW"}}
+            for high, low, share in parts
+        ]
+    return PinchProblem(
+        {
+            "streams": [
+                _stream("Reboiler", 80, 81, {"value": 1e5, "unit": "kW"}),
+                _stream("Effluent", 60, 40, {"value": 100, "unit": "kW"}),
+            ],
+            "utilities": [main, _level("CU", "Cold", 25.0)],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        ((230, 181, 0.1), (181, 180, 0.9)),
+        ((230, 181, 0.1), (181, 180, 0.75), (180, 100, 0.15)),
+        ((400, 181, 0.2), (181, 180, 0.8)),
+    ],
+    ids=["superheat", "superheat and subcooling", "superheat past critical"],
+)
+@pytest.mark.parametrize(
+    ("method", "kwargs"),
+    [
+        ("cogeneration", {}),
+        ("sun_smith_cogeneration", {}),
+        ("varbanov_small_turbine_cogeneration", {}),
+        ("varbanov_large_turbine_cogeneration", {}),
+        ("isentropic_cogeneration", {"efficiency": 0.75}),
+    ],
+)
+@pytest.mark.filterwarnings("ignore:.*is outside its range:UserWarning")
+def test_a_steam_main_given_with_its_superheat_exhausts_at_its_own_pressure(
+    method, kwargs, parts
+):
+    # Review of 0.13.0 (critic-4): the superheat made the main a hot water
+    # loop, with a stage 10 K above it at 240 degC: 9,957 kW of isentropic
+    # work where the plain main gives 18,726.
+    plain = getattr(_steam_main((181, 180, 1.0)).target, method)(**kwargs)
+
+    target = getattr(_steam_main(*parts).target, method)(**kwargs)
+
+    (stage,) = target.turbine_result.stages
+    assert stage.temperature == pytest.approx(180.0)
+    assert stage.pressure_out == pytest.approx(psat_T(180.0))
+    assert target.work_target == pytest.approx(plain.work_target, rel=1e-3)
+
+
+@pytest.mark.parametrize("option", ["POWER_ETA_MECH", "POWER_LOAD_FRACTION"])
+def test_a_percentage_given_for_a_turbine_fraction_warns(option):
+    # The service cut the value to 1 before the check that warns of it
+    # (review of 0.13.0, G-APP-22); POWER_MIN_EFF did warn.
+    problem = _problem(cold_duty={"value": 6000, "unit": "kW"}, options={option: 95.0})
+
+    with pytest.warns(UserWarning, match=option):
+        problem.target.cogeneration()
+
+
+@pytest.mark.parametrize(
+    ("parts", "stage"),
+    [
+        (((182, 180, 1.0),), 192),
+        (((230, 181, 0.6), (181, 180, 0.4)), 240),
+    ],
+    ids=["2 K wide", "mostly sensible"],
+)
+def test_a_hot_utility_taken_for_a_hot_water_loop_says_so(parts, stage):
+    # A narrow hot water loop looks the same as a wide steam main, so the
+    # stage stands 10 K above the hot end as before, and the user is told.
+    problem = _steam_main(*parts)
+
+    with pytest.warns(
+        UserWarning, match=f"'MP'.*hot water loop.*condenses at {stage} degC"
+    ):
+        target = problem.target.isentropic_cogeneration(efficiency=0.75)
+
+    assert target.turbine_result.stages[0].temperature == pytest.approx(stage)
+
+
+@pytest.mark.filterwarnings("error::UserWarning")
+def test_a_plain_hot_water_loop_draws_no_warning():
+    # Nobody takes a loop that cools by 30 K for a steam main.
+    loop = _steam_main((200, 170, 1.0))
+
+    target = loop.target.isentropic_cogeneration(efficiency=0.75)
+
+    assert target.turbine_result.stages[0].temperature == pytest.approx(210)
+
+
+def test_a_hot_utility_the_turbine_cannot_feed_is_named():
+    # Review of 0.13.0 (G-UTIL-21): 20 bar steam cannot feed a main that
+    # condenses at 250 degC; the work came from the other main alone, and
+    # nothing said so.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("High", 235, 240, {"value": 1400, "unit": "kW"}),
+                _stream("Low", 100, 130, {"value": 1000, "unit": "kW"}),
+                _stream("Hot", 35, 30, {"value": 100, "unit": "kW"}),
+            ],
+            "utilities": [
+                _level("HPS", "Hot", 250.0),
+                _level("LPS", "Hot", 150.0),
+                _level("CU", "Cold", 10.1),
+            ],
+        }
+    )
+
+    with pytest.warns(UserWarning, match=r"leaves out 'HPS' \(1400 kW\).*20 bar"):
+        target = problem.target.isentropic_cogeneration(
+            efficiency=0.8,
+            options={"POWER_TURB_P_IN": 20.0, "POWER_TURB_T_IN": 300.0},
+        )
+
+    (stage,) = target.turbine_result.stages
+    assert stage.temperature == pytest.approx(149.5)

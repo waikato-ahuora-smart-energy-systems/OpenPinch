@@ -611,6 +611,17 @@ Process MVR
 Adding, activating, or deactivating a component invalidates target results.
 Run the desired target method again before reading summaries or plots.
 
+While the component is active its compressor's electricity, at
+``COSTING_HPR_ELE_PRICE`` with the carbon price on its CO2, is in the
+``utility_cost`` of every target of the zones it serves, and its CO2 in their
+``utility_emissions``. The target above costs 8.24 $/h: 3.02 for its utilities
+and 5.22 for 52.2 kW. ``process_component_work_target`` is that work;
+``work_target`` is only what a turbine makes. A network designed, rated or
+retrofitted on the problem holds the electricity in its utility cost and total,
+and records it as ``process_component_work`` and
+``process_component_electricity_cost``. The compressor's capital is not priced:
+an area target or a network warns that its total leaves it out.
+
 See notebooks 08 through 11 in :doc:`../examples/notebook-series`.
 
 The corresponding packaged files are

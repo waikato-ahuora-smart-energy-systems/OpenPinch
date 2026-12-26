@@ -70,6 +70,67 @@ Unreleased
   Beside a cheaper air cooler, cooling water costs its own price and not the
   air's. A site designed with placed levels keeps every such cooler of its
   own; it kept the main where the water starts below ambient.
+- The heat an ORC rejects is always in its target's cooling bill. Cooling
+  water that returns above ``ORC_T_COND`` less both approaches, as 20 to 30
+  degC water does at the defaults, left it in no utility: 341.7 kW of cooling
+  where 952.8 is right, on a stream with 1,000 kW of waste heat. It is charged
+  to the utility that rejects heat to ambient, with its emissions, and a
+  warning names the condenser temperature that water needs. Power is unchanged.
+- A heat pump, refrigeration, ORC or residual target whose cooling no cold
+  utility can reach by temperature charges it to the ambient cooler and says
+  how many kW, where it lost them.
+- A Carnot ORC beside a stream that condenses below the pinch no longer takes
+  heat that is not there. Its target could report too much hot and cold
+  utility: 1,073 kW and 46.08 $/h where 900 kW and 38.32 $/h are right. A
+  ``load_fraction`` below 1 is a share of the whole surplus below the pinch in
+  the Carnot ORC too, as in the simulated one; it was a share of the heat hot
+  enough for the ORC, so such a target can now take more.
+- Process vapour recompression of steam at its boiling point gives the same
+  work for a typed pressure as for none. A pressure rounded up, 101.42 kPa at
+  100 degC, was read as liquid: 72.4 kW and 474 kg/s where 82.4 kW and 0.443
+  kg/s are right. A stream marked ``gas`` that is liquid at its supply state
+  is refused, where it gave 84,095 kW for 1,000 kW of water.
+- The electricity of a process vapour recompression is in every cost and CO2
+  total of its process: targets, area targets, networks and a retrofit's
+  designs, for one period and for the year. ``process_mvr.json`` with its
+  component read 3.02 $/h where 8.24 $/h is right. It is priced as a heat
+  pump's, carbon price included. A target keeps the work in
+  ``process_component_work_target`` and no longer in ``work_target``, the
+  work a turbine makes; a network has ``process_component_work`` and
+  ``process_component_electricity_cost``. The compressor's capital is not
+  priced yet, and an area target or a network says so.
+- ``calc_utility_cost`` on a heat pump or refrigeration target keeps the
+  machine's electricity. It overwrote the cost with the utilities' alone.
+- A steam main given with its superheat or subcooling as segments drives the
+  same turbine as the plain main. It was taken for a hot water loop: 100 MW at
+  180 degC with 10 % superheat gave 9,957 kW of work where 18,726 is right.
+  A main of 1 to 5 K without segments is still read as a loop, and a warning
+  gives the stage temperature used.
+- A cogeneration target names each hot utility with a duty that its turbine
+  leaves out, and warns when ``POWER_ETA_MECH`` or ``POWER_LOAD_FRACTION`` is
+  above 1.
+- A ``base_target`` is used as it was made by cogeneration, exergy and energy
+  transfer. One made with options of its own call was solved again with the
+  case's settings, or refused by exergy: a base over 4,000 h was valued over
+  8,300 h. An earlier target of the same type is a base too until the case
+  changes. A ``DIRECT_`` option that the base was not made with is refused.
+- ``cogeneration`` and ``exergy`` without a ``base_target`` stand on the zone's
+  own heat target, whatever was run before: Direct for a process or a unit
+  operation, Total Site for a site, community or region. A turbine on one
+  process stood on a heat pump nobody asked for (283.7 kW where 389.3 is
+  right) or, with unit operations, on their summed use without heat recovery:
+  the 16 processes of ``pulp_mill`` sum to 21,087 kW instead of 31,390. Exergy
+  of ``basic_pinch`` was 0.77 or 0.45 by the call before, and an error on a
+  fresh problem; it is 0.45. Name a heat pump's or refrigerator's target to
+  stand on it. Both now also take ``include_subzones=True`` on any site or
+  region, where they could raise.
+- The exergetic figures show their turning point at ambient temperature. The
+  point was dropped where it lay on one line with its neighbours. No number
+  moves.
+- Follow-up calls on the processes of a site no longer hold a further copy of
+  the site each. The time per process about doubled with each one (0.2, 0.4,
+  0.9 and 1.8 s over four); it is now 0.1 to 0.2 s for all 13 of
+  ``chocolate_factory``.
 
 0.13.0 (2026-12-26)
 -------------------

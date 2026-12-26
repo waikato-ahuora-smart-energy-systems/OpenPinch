@@ -215,20 +215,29 @@ def network_costs(
                 )
     utility = weighted_mean(values["period_weights"], per_period)
     machines = [_machine_costs(machine, costing) for machine in network.heat_pumps]
+    electricity = sum(cost for cost, _ in machines)
+    electricity += _electricity_cost(network.process_component_work, costing)
     return NetworkCosts(
-        utility_cost=utility + sum(electricity for electricity, _ in machines),
+        utility_cost=utility + electricity,
         capital_cost=capital,
         heat_pump_capital_cost=sum(annual_capital for _, annual_capital in machines),
     )
 
 
+def _electricity_cost(work: float, costing: Any) -> float:
+    """What a machine's ``work`` (kW) costs a year at ``costing`` ($/y): at
+    ``COSTING_HPR_ELE_PRICE``, its carbon priced in, over the annual
+    operating time."""
+    price_scale, _ = annual_cost_scales(costing)
+    return work * effective_electricity_price(costing) * price_scale
+
+
 def _machine_costs(machine: NetworkHeatPump, costing: Any) -> tuple[float, float]:
     """A heat pump's electricity and annualised capital ($/y) at ``costing``:
-    its work at ``COSTING_HPR_ELE_PRICE``, its carbon priced in, over the
-    annual operating time, and its capital at the capital recovery factor."""
-    price_scale, capital_scale = annual_cost_scales(costing)
+    its work's electricity, and its capital at the capital recovery factor."""
+    _, capital_scale = annual_cost_scales(costing)
     return (
-        machine.work * effective_electricity_price(costing) * price_scale,
+        _electricity_cost(machine.work, costing),
         machine.capital_cost * capital_scale,
     )
 
@@ -278,6 +287,9 @@ def priced_network(
         update={
             "exchangers": tuple(exchangers),
             "heat_pumps": tuple(machines),
+            "process_component_electricity_cost": _electricity_cost(
+                network.process_component_work, costing
+            ),
             "utility_cost": costs.utility_cost,
             "capital_cost": costs.capital_cost,
             "total_annual_cost": costs.total_annual_cost,

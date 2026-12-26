@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from ...domain.enums import TargetType, ZoneType
 from ...domain.zone import Zone
 from ..numerics import get_period_index
 
@@ -117,6 +118,18 @@ def normalize_base_target_type(
             f"{normalized!r}. Supported types: {supported_text}."
         )
     return normalized
+
+
+def default_base_target_type(zone: Zone) -> str:
+    """The target a follow-up call on ``zone`` stands on when it names none:
+    the Total Site target of a site, community or region of several zones, and
+    the Direct target of a process, a unit operation or a zone without zones
+    of its own. It does not depend on what was run before, and it is never a
+    machine's target."""
+    whole_sites = (ZoneType.S.value, ZoneType.C.value, ZoneType.R.value)
+    if zone.subzones and zone.type in whole_sites:
+        return TargetType.II.value
+    return TargetType.DI.value
 
 
 def prepare_enrichment_run(

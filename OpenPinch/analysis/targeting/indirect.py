@@ -66,6 +66,9 @@ def compute_subzone_aggregate_target(
     hot_utility_target = cold_utility_target = heat_recovery_target = 0.0
     utility_cost = 0.0
     utility_emissions = 0.0
+    # The machine electricity the summed costs hold already, and the process
+    # components' work in it: the caller charges only the rest.
+    machine_electricity = component_work = 0.0
 
     for subzone in zone.subzones.values():
         # A child Site takes part through its Total Site result (review
@@ -75,6 +78,8 @@ def compute_subzone_aggregate_target(
         cold_utility_target += t.cold_utility_target
         heat_recovery_target += t.heat_recovery_target
         utility_cost += t.utility_cost
+        machine_electricity += t.machine_electricity_cost
+        component_work += t.process_component_work_target or 0.0
         emitted = getattr(t, "utility_emissions", None)
         if emitted is not None:
             utility_emissions += float(emitted.to("t/y").value)
@@ -122,6 +127,8 @@ def compute_subzone_aggregate_target(
         ),
         "utility_cost": utility_cost,
         "utility_emissions": Value(utility_emissions, "t/y"),
+        "machine_electricity_cost": machine_electricity,
+        "process_component_work_target": component_work,
         "period_id": sid,
         "period_idx": idx,
     }

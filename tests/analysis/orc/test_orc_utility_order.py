@@ -13,16 +13,19 @@ def test_an_orc_target_retargets_its_utilities_in_the_cases_order(monkeypatch):
     # DIRECT_UTILITY_ORDER said, so an ORC that takes only below-pinch
     # surplus could move the heating split of a case targeted by
     # temperature.
+    from OpenPinch.analysis.targeting.utilities import (
+        retarget_residual_utilities as original,
+    )
     from tests.application.test_carnot_orc_target import _problem
 
     seen = []
-    original = orc_service.target_utilities_for_load_profiles
 
     def spy(**kwargs):
         seen.append(kwargs.get("by_price", True))
         return original(**kwargs)
 
-    monkeypatch.setattr(orc_service, "target_utilities_for_load_profiles", spy)
+    # The settlement heat pump targets use too, which closes the balance.
+    monkeypatch.setattr(orc_service, "retarget_residual_utilities", spy, raising=False)
     source = _problem().to_problem_json()
     source["options"] = {"DIRECT_UTILITY_ORDER": "temperature"}
 

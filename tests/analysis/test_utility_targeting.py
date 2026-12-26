@@ -1065,6 +1065,53 @@ def test_utility_targeting_ranks_by_the_price_with_its_carbon():
     assert duties["LPS"] == pytest.approx(140.0, abs=1e-6)
 
 
+def test_cooling_no_utility_reaches_is_booked_on_the_ambient_cooler():
+    # Review of 0.13.0 (V-06): 500 kW left between 26 and 25 degC, below the
+    # return of water at 20 to 30 degC with its 5 K contribution, was in no
+    # utility after a machine's target, without a word.
+    from OpenPinch.analysis.targeting.utilities import retarget_residual_utilities
+
+    source = {
+        "streams": [
+            {
+                "zone": "P",
+                "name": "Waste heat",
+                "t_supply": 150.0,
+                "t_target": 60.0,
+                "heat_flow": 1000.0,
+            }
+        ],
+        "utilities": [
+            {
+                "name": "Water",
+                "type": "Cold",
+                "t_supply": 20.0,
+                "t_target": 30.0,
+                "dt_cont": 5.0,
+                "price": 5.0,
+            }
+        ],
+    }
+    problem = PinchProblem(source, project_name="P")
+    problem.target.direct_heat_integration()
+    zone = problem.master_zone
+
+    with pytest.warns(UserWarning, match="500 kW .*Water"):
+        _hot, cold = retarget_residual_utilities(
+            T_vals=np.array([60.0, 26.0, 25.0]),
+            residual_net=np.array([0.0, 0.0, 500.0]),
+            hot_profile=np.zeros(3),
+            cold_profile=np.array([0.0, 0.0, -500.0]),
+            hot_utilities=zone.hot_utilities.copy(deep=True),
+            cold_utilities=zone.cold_utilities.copy(deep=True),
+            is_real_temperatures=False,
+            period_idx=0,
+        )
+
+    duties = {u.name: float(u.heat_flow[0]) for u in cold}
+    assert duties["Water"] == pytest.approx(500.0, abs=1e-6)
+
+
 def test_assisted_heat_transfer_is_netted_in_the_order_it_was_assigned_in():
     # Package review of 0.13.0 (V-09): HPS costs 130 $/MWh with its carbon
     # and LPS 60, so LPS serves the 1,300 kW it can reach, with assisted heat

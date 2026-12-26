@@ -21,6 +21,7 @@ from ..execution.task_builders import (
     is_utility_only_outcome,
     required_topology_restrictions_from_outcome,
 )
+from ..heat_pump_cost import network_with_component_electricity
 from ..reporting.ranking import SITE_TOTAL_ANNUAL_COST
 from ..results.assembly import SynthesisWorkflowResult
 from ..solver.arrays import nominal_approach_temperature, problem_to_solver_arrays
@@ -115,6 +116,12 @@ def _seed_outcomes(
     for index, network in enumerate(seed_networks):
         if network.total_annual_cost is None:
             continue
+        # Its rivals get the process components' electricity after they are
+        # ranked (the design accessor adds it to every network), so the seed
+        # is ranked without the electricity it records.
+        network = network_with_component_electricity(
+            network, work=0.0, electricity_cost=0.0
+        )
         if SITE_TOTAL_ANNUAL_COST in network.summary_metrics:
             warnings.warn(
                 "a site network seeds this thermal derivative at the site cost "

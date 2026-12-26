@@ -502,9 +502,11 @@ def _with_machine_electricity(util_results: dict, hpr_results: dict, *, config):
     """
     work = max(float(hpr_results.get("hpr_work") or 0.0), 0.0)
     price = effective_electricity_price(config.costing)
+    electricity = work * price / 1000.0
     results = {
         **util_results,
-        "utility_cost": float(util_results["utility_cost"]) + work * price / 1000.0,
+        "utility_cost": float(util_results["utility_cost"]) + electricity,
+        "machine_electricity_cost": electricity,
     }
     if util_results.get("utility_emissions") is not None:
         # Its emissions (t/y) count that electricity too, over the year.

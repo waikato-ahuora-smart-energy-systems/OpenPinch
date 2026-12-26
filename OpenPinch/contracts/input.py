@@ -574,6 +574,9 @@ class HeatExchangerNetworkSchema(BaseModel):
     overdesign: NetworkOverdesign | None = None
     # The heat pumps whose streams the network serves, as it records them.
     heat_pumps: tuple[NetworkHeatPump, ...] = ()
+    # Its process components' compressor work (kW) and electricity ($/y).
+    process_component_work: float = 0.0
+    process_component_electricity_cost: float = 0.0
     # A site network's site entries (utility balance, utility level targets,
     # process duties), as the network's JSON records them.
     site: dict[str, Any] | None = None

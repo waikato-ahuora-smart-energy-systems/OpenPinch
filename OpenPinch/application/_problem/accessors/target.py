@@ -650,7 +650,9 @@ class TargetAccessor:
         direct_service=None,
         indirect_service=None,
         record_options: Mapping[str, Any] | None = None,
+        base_target: BaseTargetModel | None = None,
     ) -> BaseTargetModel:
+        """Run one target. The transaction puts a ``base_target`` back."""
         from ...workflows.residual_utility import (
             residual_basis,
             residual_utility_service,
@@ -2062,6 +2064,17 @@ class TargetAccessor:
             options=runtime, period_id=period_id, configuration=configuration
         )
         with temporary_zone_configuration(root, option_config):
+            if base_target is not None:
+                # The base stands as it was made; the call's own cost options
+                # value the turbine on it.
+                selected, _period = resolve_target_selection(self._problem, base_target)
+                selected.targets[base_target.type].config.update_values(
+                    **{
+                        key: value
+                        for key, value in option_config.items()
+                        if key.startswith("COSTING_")
+                    }
+                )
             result = self._problem._execute_cogeneration_targeting(
                 application_zone=zone,
                 options=runtime,
@@ -2080,6 +2093,10 @@ class TargetAccessor:
         """Target cogeneration from the utility system's steam levels with the
         Medina-Flores et al. (2010) turbine model. Keywords: ``zone``,
         ``include_subzones``, ``period_id``, ``options`` and ``base_target``.
+        With no ``base_target`` the turbine stands on the zone's own heat
+        target, solved when missing: Total Site for a site, community or
+        region of several zones, Direct for a process or a unit operation. A
+        heat pump's or refrigerator's target counts only when it is named.
         """
         return self._cogeneration("cogeneration", TurbineModel.MEDINA_FLORES, **kwargs)
 
@@ -2154,7 +2171,8 @@ class TargetAccessor:
         """Target the exergy of ``zone``'s streams and utilities, relative to
         ``ENV_TEMPERATURE``: the exergy each side supplies and takes, and the
         destruction of its heat recovery. With ``base_target``, on the case that
-        target leaves.
+        target leaves; without, on the zone's own heat target, as
+        ``cogeneration``.
         """
         runtime = dict(options or {})
         if base_target is not None:
@@ -2222,6 +2240,7 @@ class TargetAccessor:
             include_subzones=include_subzones,
             period_id=period_id,
             direct_service=energy_transfer_analysis_service,
+            base_target=base_target,
         )
 
     def utility_placement(

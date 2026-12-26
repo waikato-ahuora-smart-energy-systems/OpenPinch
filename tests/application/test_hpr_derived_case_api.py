@@ -235,15 +235,16 @@ def test_exergy_enriches_a_solved_heat_pump_target():
         load_fraction=0.25, condensers=1, evaporators=1, maximum_restarts=1
     )
 
-    explicit = problem.target.exergy(base_target=hp)
-    implicit = problem.target.exergy()
+    observed = problem.target.exergy(base_target=hp)
 
-    for observed in (explicit, implicit):
-        assert observed.type == hp.type
-        assert observed.exergy_sources > 0.0
+    assert observed.type == hp.type
+    assert observed.exergy_sources > 0.0
 
     # Enrichment supersedes the handle, and the enriched target stays selectable.
-    problem.target.direct_heat_integration(base_target=implicit)
+    problem.target.direct_heat_integration(base_target=observed)
+
+    # A call that does not name the heat pump leaves it out.
+    assert problem.target.exergy().type == "Indirect"
 
 
 @settings(max_examples=12, deadline=None)

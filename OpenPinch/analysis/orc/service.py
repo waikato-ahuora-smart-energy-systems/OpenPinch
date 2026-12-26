@@ -20,7 +20,6 @@ from ...domain.problem_table import ProblemTable
 from ...domain.stream_value_state import resolve_period_weights
 from ...domain.targets import DirectOrcTarget
 from ...domain.value import Value
-from ...domain.value_resolution import get_period_value
 from ...domain.zone import Zone
 from ..economics import compute_capital_recovery_factor, effective_price
 from ..numerics import get_period_index
@@ -30,11 +29,12 @@ from ..targeting.grand_composite import (
     get_seperated_gcc_heat_load_profiles,
 )
 from ..targeting.utilities import (
-    _apply_utility_duties,
     ambient_cooling,
+    ambient_sink,
+    book_on_ambient_sink,
     compute_utility_cost,
     compute_utility_emissions,
-    target_utilities_for_load_profiles,
+    retarget_residual_utilities,
 )
 from .carnot import OrcDesign
 from .inputs import OrcTargetInputs
@@ -146,9 +146,7 @@ def compute_direct_orc_target(
     # Its cooling leaves as the case's does (review finding 22).
     cooling = ambient_cooling(zone.cold_utilities, idx)
     inputs = orc_target_inputs(zone.config, args, cooling=cooling)
-    _warn_condenser_below_cold_utilities(
-        base_target.cold_utilities, inputs.T_cond, period_idx=idx
-    )
+    _warn_condenser_below_cooler(base_target.cold_utilities, inputs, period_idx=idx)
     model = str(zone.config.orc.model)
     if shared_over_periods:
         periods = _shared_periods(zone, args)
@@ -283,22 +281,28 @@ def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...
     return tuple(periods)
 
 
-def _warn_condenser_below_cold_utilities(
-    cold_utilities, T_cond: float, *, period_idx: int
-) -> None:
-    """Warn when no cold utility starts below the ORC's condensing
-    temperature: nothing on the site could take its condenser's heat, yet the
-    target was the same as with cooling water (review finding 74)."""
-    # Each supply in the period targeted: a utility may vary by period.
-    supplies = [
-        get_period_value(utility.supply_temperature, period_idx=period_idx)
-        for utility in cold_utilities
-    ]
-    if supplies and min(supplies) >= T_cond:
+def _condenser_needed(cooler, dt_cont: float, *, period_idx: int) -> float:
+    """The lowest temperature (degC) at which a condenser gives all its heat
+    to ``cooler``: the cooler's return plus both approaches (its shifted
+    maximum temperature is its return plus its own)."""
+    return float(cooler.shifted_maximum_temperature[period_idx]) + float(dt_cont)
+
+
+def _warn_condenser_below_cooler(cold_utilities, inputs, *, period_idx: int) -> None:
+    """Warn when the ambient cooler returns too warm for the ORC's condenser
+    (review finding 74; V-06): its heat is then booked by duty and the power
+    is that of a colder condenser than the cooler allows."""
+    cooler = ambient_sink(cold_utilities, period_idx)
+    if cooler is None:
+        return
+    needed = _condenser_needed(cooler, inputs.dt_cont, period_idx=period_idx)
+    if inputs.T_cond < needed - tol:
         warnings.warn(
-            f"The ORC condenses at {T_cond:g} degC (ORC_T_COND) but every cold "
-            f"utility starts at or above {min(supplies):g} degC, so none can "
-            "take its heat; raise ORC_T_COND or give a colder cold utility.",
+            f"The ORC condenses at {inputs.T_cond:g} degC (ORC_T_COND) but "
+            f"{cooler.name}, which rejects heat to ambient, needs a condenser "
+            f"at {needed:g} degC: its return plus both approaches. The heat is "
+            f"charged to {cooler.name} all the same; raise ORC_T_COND for the "
+            "power it allows, or give a colder cold utility.",
             UserWarning,
             stacklevel=4,
         )
@@ -481,10 +485,26 @@ def _residual_utility_summary(
         design,
         dt_phase_change,
     )
-    T_vals, residual = _with_condenser(
-        T_vals, residual, design, dt_cont=dt_cont, dt_phase_change=dt_phase_change
+    # A cooler too warm for the condenser takes its heat by duty (V-06).
+    cooler = ambient_sink(base_target.cold_utilities, period_idx)
+    by_duty = cooler is not None and (
+        _condenser_needed(cooler, dt_cont, period_idx=period_idx)
+        > float(design.T_cond) - dt_phase_change + tol
     )
-    residual = residual - min(float(residual.min()), 0.0)
+    if not by_duty:
+        T_vals, residual = _with_condenser(
+            T_vals, residual, design, dt_cont=dt_cont, dt_phase_change=dt_phase_change
+        )
+    # Heat taken that is not there has to come from hot utility (V-08).
+    excess = max(-float(residual.min()), 0.0)
+    if excess > max(1e-3, 1e-6 * design.Q_in_total):
+        warnings.warn(
+            f"The ORC takes {excess:.6g} kW more heat than the process has at "
+            "its temperatures, so both the hot and the cold utility rise by it.",
+            UserWarning,
+            stacklevel=2,
+        )
+    residual = residual + excess
     residual[np.abs(residual) <= tol] = 0.0
     residual_pt = ProblemTable(
         {ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: residual}
@@ -497,25 +517,23 @@ def _residual_utility_summary(
         H_net=net,
         is_process_stream=True,
     )["updates"]
-    hot_utilities = base_target.hot_utilities.copy(deep=True)
-    cold_utilities = base_target.cold_utilities.copy(deep=True)
-    _apply_utility_duties(hot_utilities, (0.0,) * len(hot_utilities), idx=period_idx)
-    _apply_utility_duties(cold_utilities, (0.0,) * len(cold_utilities), idx=period_idx)
     net_pt = ProblemTable({ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: net})
-    hot_utilities, cold_utilities = target_utilities_for_load_profiles(
-        hot_utilities=hot_utilities,
-        cold_utilities=cold_utilities,
+    hot_utilities, cold_utilities = retarget_residual_utilities(
         T_vals=T_vals,
-        H_net_cold=np.asarray(updates[ProblemTableLabel.H_NET_COLD], dtype=float),
-        H_net_hot=np.asarray(updates[ProblemTableLabel.H_NET_HOT], dtype=float),
-        pinch_idx=net_pt.pinch_idx(ProblemTableLabel.H_NET),
+        residual_net=net,
+        hot_profile=np.asarray(updates[ProblemTableLabel.H_NET_COLD], dtype=float),
+        cold_profile=np.asarray(updates[ProblemTableLabel.H_NET_HOT], dtype=float),
+        hot_utilities=base_target.hot_utilities.copy(deep=True),
+        cold_utilities=base_target.cold_utilities.copy(deep=True),
         is_real_temperatures=False,
-        idx=period_idx,
+        period_idx=period_idx,
         # In the case's own order (DIRECT_UTILITY_ORDER; Codex review of
         # #818).
         by_price=base_target.config.direct.utility_order == "price",
         carbon_price=float(costing.carbon_price),
     )
+    if by_duty:
+        book_on_ambient_sink(cold_utilities, design.Q_out_total, period_idx=period_idx)
     hot_pinch, cold_pinch = net_pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET)
     utility_cost = compute_utility_cost(
         hot_utilities,

@@ -146,13 +146,18 @@ def test_child_targets_are_not_reported_when_traversal_is_disabled():
     assert list(problem.master_zone.get_subzone("AreaA").targets) == list(child)
 
 
-def test_incompatible_thermal_settings_require_new_exergy_prerequisite():
+def test_exergy_does_not_stand_on_a_target_of_other_thermal_settings():
+    fresh = PinchProblem(_two_period_payload(), project_name="Site")
+    expected = fresh.target.exergy(zone="AreaA")
     problem = PinchProblem(_two_period_payload(), project_name="Site")
-    problem.target.direct_heat_integration(options={"DIRECT_ASSISTED_HT_ENABLED": True})
-    before = problem.results.model_dump(mode="json")
-    with pytest.raises(RuntimeError, match="existing|compatible"):
-        problem.target.exergy()
-    assert problem.results.model_dump(mode="json") == before
+    problem.target.direct_heat_integration(
+        zone="AreaA", options={"DIRECT_ASSISTED_HT_ENABLED": True}
+    )
+
+    observed = problem.target.exergy(zone="AreaA")
+
+    assert observed.type == "Direct Integration"
+    assert observed.exergy_sources == expected.exergy_sources
 
 
 @pytest.mark.parametrize(
