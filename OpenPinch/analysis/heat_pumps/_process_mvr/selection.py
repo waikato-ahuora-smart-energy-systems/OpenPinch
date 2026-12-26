@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import numpy as np
 from CoolProp.CoolProp import PropsSI
 
 from ....domain.configuration import tol
 from ....domain.enums import StreamType
 from ....domain.stream import Stream
 from ....domain.zone import Zone
+from ..direct_mvr.thermodynamics import is_near_saturation_pressure
 from .membership import walk_zones
 from .values import (
     period_values_or_scalar,
@@ -209,7 +209,7 @@ def validate_vapour_state(
     )
     if p_supply is None:
         return float(saturation_pressure)
-    if not np.isclose(p_supply, saturation_pressure, rtol=1e-2, atol=0.5):
+    if not is_near_saturation_pressure(p_supply, saturation_pressure):
         raise ValueError(
             f"MVR vapour source stream {selector!r} requires p_supply close to "
             "saturation pressure at t_supply "

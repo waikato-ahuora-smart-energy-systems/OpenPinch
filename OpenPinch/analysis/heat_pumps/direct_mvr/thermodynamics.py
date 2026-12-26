@@ -107,6 +107,31 @@ def critical_limit_temperature_c(fluid: str, pressure_pascal: float) -> float | 
     return to_degrees_celsius(temperature) if np.isfinite(temperature) else None
 
 
+def is_near_saturation_pressure(pressure_kpa: float, saturation_kpa: float) -> bool:
+    """Whether a typed pressure stands for the boiling pressure, but rounded."""
+    return bool(np.isclose(pressure_kpa, saturation_kpa, rtol=1e-2, atol=0.5))
+
+
+def vapour_supply_pressure_kpa(
+    fluid: str, t_supply_c: float, t_target_c: float, pressure_kpa: float
+) -> float:
+    """The pressure a vapour source is compressed from.
+
+    A vapour that cools by less than 1 K condenses at its boiling point, so a
+    typed pressure that stands for the boiling pressure is that pressure: a
+    rounding above it would be liquid at the same temperature. Any other
+    vapour keeps its own pressure.
+    """
+    if t_supply_c - t_target_c >= 1.0:
+        return pressure_kpa
+    try:
+        boiling = PropsSI("P", "T", to_kelvin(t_supply_c), "Q", 1.0, fluid) / 1e3
+    except ValueError:
+        return pressure_kpa
+    stands_for_boiling = is_near_saturation_pressure(pressure_kpa, boiling)
+    return boiling if stands_for_boiling else pressure_kpa
+
+
 def source_target_is_condensed(
     fluid: str, pressure_pascal: float, target_enthalpy: float
 ) -> bool:
