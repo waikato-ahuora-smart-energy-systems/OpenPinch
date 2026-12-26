@@ -148,7 +148,10 @@ Prices, utilities and Total Site
 - A utility's ``maximum_heat_flow`` is a limit for the whole site. The Total
   Site target applies it after the processes exchange heat, and the Subzone
   Aggregate holds it. A warning names each utility the zones together use
-  beyond it.
+  beyond it. Network designs do not all hold it yet. A total site design can
+  exceed a cold utility's limit. A design over several periods at its default
+  basis, a design with an overdesign margin, a rating, ``optimise_duties`` and
+  a retrofit read no limit.
 - A ``maximum_heat_flow`` on cooling water sets the price of rejected heat
   only in periods where the processes need more cooling than it allows. Any
   limit, however large, charged raised steam and the heat a heat pump,
@@ -189,7 +192,8 @@ Inputs
   ``degF`` a default hot utility meant for 170 degC was placed at 77 degC.
 - A process stream with no ``htc`` takes ``THERMAL_HTC``, as documented. It
   took 1.0 kW/m2K whatever the option said, so areas and costs change for a
-  case that sets the option.
+  case that sets the option. A case saved by an earlier version holds 1.0 on
+  each of those streams, so the option does not reach them.
 - A utility with no price warns and names the price it takes
   (``COSTING_UTILITY_PRICE``).
 - A stream that changes phase at one temperature is accepted when its
@@ -221,7 +225,7 @@ Heat exchanger network design
 - A design with a refrigerator that rejects heat to outside air is found,
   where it failed with "Pinch Decomposition failed". A small dairy costs
   $328,800/y with one; the design used to come back without it at
-  $547,000/y.
+  $547,000/y. Single approach multipliers can still fail this way.
 - A heat pump network design sizes its machine at the emission factor its
   target charges for cooling.
 - ``total_site_heat_exchanger_network`` also designs a Unit Operation directly
@@ -245,9 +249,10 @@ Network retrofit
   approaches and ``HPR_DT_CONT``. It took the network's 0.1 K guard, which led
   to very large exchangers. The savings and machines of such retrofits
   change.
-- A rating starts at the network's own duties, so it no longer ends at a
-  much dearer point. A rating or retrofit on a segmented stream no longer
-  fails when a utility exchanger runs at zero duty.
+- ``design.optimise_duties`` with ``objective="rating"`` starts at the
+  network's own duties, so it no longer ends at a much dearer point. The base
+  case of a retrofit still can. A rating or retrofit on a segmented stream no
+  longer fails when a utility exchanger runs at zero duty.
 
 New features
 ~~~~~~~~~~~~

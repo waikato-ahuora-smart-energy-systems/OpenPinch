@@ -66,8 +66,6 @@ def compute_subzone_aggregate_target(
     utility_cost = 0.0
     utility_emissions = 0.0
 
-    hot_totals = [0.0] * len(zone.hot_utilities)
-    cold_totals = [0.0] * len(zone.cold_utilities)
     for subzone in zone.subzones.values():
         # A child Site takes part through its Total Site result (review
         # finding 19); any other child through its Direct Integration.
@@ -79,59 +77,28 @@ def compute_subzone_aggregate_target(
         emitted = getattr(t, "utility_emissions", None)
         if emitted is not None:
             utility_emissions += float(emitted.to("t/y").value)
-        for j in range(len(hot_totals)):
-            hot_totals[j] += float(t.hot_utilities[j].heat_flow[idx])
-        for j in range(len(cold_totals)):
-            cold_totals[j] += float(t.cold_utilities[j].heat_flow[idx])
-    # Assigning totals through the targeting helper keeps segmented utilities'
-    # profiles, whose parent heat flow cannot be set directly.
-    hot_utilities = _apply_utility_duties(
-        deepcopy(zone.hot_utilities), tuple(hot_totals), idx=idx
-    )
-    cold_utilities = _apply_utility_duties(
-        deepcopy(zone.cold_utilities), tuple(cold_totals), idx=idx
-    )
     # A cap is site-wide (the user's answer 4 of 2026-12-17): the children
-    # together hold it, use beyond it passing on as the site's does. The
-    # cost moves with the duty moved.
-    capped_hot = _pass_over_caps(hot_utilities, hot_totals, idx, hotter_first=False)
-    capped_cold = _pass_over_caps(cold_utilities, cold_totals, idx, hotter_first=True)
-    if capped_hot != hot_totals or capped_cold != cold_totals:
-        _warn_of_shared_caps(
-            (*hot_utilities, *cold_utilities), (*hot_totals, *cold_totals), idx
-        )
-        carbon_price = zone.config.costing.carbon_price
-        before = compute_utility_cost(
-            hot_utilities, cold_utilities, period_idx=idx, carbon_price=carbon_price
-        )
-        before_emissions = compute_utility_emissions(
-            hot_utilities,
-            cold_utilities,
-            period_idx=idx,
-            annual_op_time=zone.config.costing.annual_op_time,
-        )
-        hot_utilities = _apply_utility_duties(hot_utilities, tuple(capped_hot), idx=idx)
-        cold_utilities = _apply_utility_duties(
-            cold_utilities, tuple(capped_cold), idx=idx
-        )
-        utility_cost += (
+    # together hold it. The cost moves with the duty moved.
+    own = _pooled_utilities(zone, idx, _Duties.OWN)
+    hot_utilities, cold_utilities = own
+    if any(_over_cap(u, idx) > 0.0 for u in (*hot_utilities, *cold_utilities)):
+        _warn_of_shared_caps((*hot_utilities, *cold_utilities), idx)
+        hot_utilities, cold_utilities = _aggregate_within_caps(zone, idx)
+        costing = zone.config.costing
+        held, unheld = (
             compute_utility_cost(
-                hot_utilities,
-                cold_utilities,
-                period_idx=idx,
-                carbon_price=carbon_price,
+                *utilities, period_idx=idx, carbon_price=costing.carbon_price
             )
-            - before
+            for utilities in ((hot_utilities, cold_utilities), own)
         )
-        utility_emissions += float(
+        utility_cost += held - unheld
+        held, unheld = (
             compute_utility_emissions(
-                hot_utilities,
-                cold_utilities,
-                period_idx=idx,
-                annual_op_time=zone.config.costing.annual_op_time,
+                *utilities, period_idx=idx, annual_op_time=costing.annual_op_time
             ).value
-            - before_emissions.value
+            for utilities in ((hot_utilities, cold_utilities), own)
         )
+        utility_emissions += float(held - unheld)
 
     heat_recovery_limit = zone.targets[TargetType.DI.value].heat_recovery_limit
     output = {
@@ -334,12 +301,43 @@ def _reconstruct_subzone_direct_profiles(
     return net_hot_streams, net_cold_streams
 
 
-def _warn_of_shared_caps(utilities, totals, idx: int | None) -> None:
+def _aggregate_within_caps(
+    zone: Zone, idx: int | None
+) -> tuple[StreamCollection, StreamCollection]:
+    """The children's duties added up, each cap held by all of them together.
+
+    What their own targets put above a cap passes on as the site's does
+    (``_pass_over_caps``). Nothing can take it where the capped level is the
+    cheapest and lies beyond the others, so the children are also taken by
+    temperature, and the better of the two is kept (``_over_caps_then_cost``).
+    A child site that would recover more heat by temperature than its own
+    result does keeps its own, so the duties add up to the children's targets.
+    """
+    own = _children_utilities(zone, idx, _Duties.OWN)
+    by_temperature = [
+        moved if _same_totals(moved, kept, idx) else kept
+        for moved, kept in zip(
+            _children_utilities(zone, idx, _Duties.BY_TEMPERATURE), own, strict=True
+        )
+    ]
+    balances = []
+    for children in (own, by_temperature):
+        hot_utilities, cold_utilities = _added_up(zone, children, idx)
+        for utilities, is_cold in ((hot_utilities, False), (cold_utilities, True)):
+            totals = [float(utility.heat_flow[idx]) for utility in utilities]
+            passed_on = _pass_over_caps(utilities, totals, idx, hotter_first=is_cold)
+            _apply_utility_duties(utilities, tuple(passed_on), idx=idx)
+        balances.append((hot_utilities, cold_utilities))
+    return min(balances, key=lambda balance: _over_caps_then_cost(balance, zone, idx))
+
+
+def _warn_of_shared_caps(utilities, idx: int | None) -> None:
     """Warn of each utility the zones together use beyond its cap: each
     zone's Direct target holds the cap as if alone, and the cap is a
     site-wide limit (the user's answer 4 of 2026-12-17)."""
-    for utility, total in zip(utilities, totals, strict=True):
+    for utility in utilities:
         cap = _cap(utility, idx)
+        total = float(utility.heat_flow[idx])
         if cap is None or total <= cap + 1e-9 * max(cap, 1.0):
             continue
         warnings.warn(
@@ -444,27 +442,29 @@ def _cheapest_duties(zone: Zone, idx: int | None) -> _Duties:
     """
     if zone.config.direct.utility_order == "temperature":
         return _Duties.BY_TEMPERATURE
-    carbon_price = zone.config.costing.carbon_price
 
-    def over_caps_then_cost(duties: _Duties) -> tuple[float, float]:
-        hot_utilities, cold_utilities = _target_site_utilities(
-            *_pooled_utilities(zone, idx, duties), idx
-        )
-        over_caps = sum(
-            _over_cap(utility, idx) for utility in (*hot_utilities, *cold_utilities)
-        )
-        cost = compute_utility_cost(
-            hot_utilities,
-            cold_utilities,
-            period_idx=idx,
-            carbon_price=carbon_price,
-        )
-        return round(over_caps, 6), round(cost, 6)
+    def rank(duties: _Duties) -> tuple[float, float]:
+        balance = _target_site_utilities(*_pooled_utilities(zone, idx, duties), idx)
+        return _over_caps_then_cost(balance, zone, idx)
 
     ways = list(_Duties)
     if all(_cap(u, idx) is None for u in (*zone.hot_utilities, *zone.cold_utilities)):
         ways.remove(_Duties.UNCAPPED)
-    return min(ways, key=over_caps_then_cost)
+    return min(ways, key=rank)
+
+
+def _over_caps_then_cost(balance, zone: Zone, idx: int | None) -> tuple[float, float]:
+    """What a balance of the site's (hot, cold) utilities is kept for: the
+    least heat above their caps (kW), then the lowest cost ($/h)."""
+    hot_utilities, cold_utilities = balance
+    over_caps = sum(_over_cap(u, idx) for u in (*hot_utilities, *cold_utilities))
+    cost = compute_utility_cost(
+        hot_utilities,
+        cold_utilities,
+        period_idx=idx,
+        carbon_price=zone.config.costing.carbon_price,
+    )
+    return round(over_caps, 6), round(cost, 6)
 
 
 def _pooled_utilities(
@@ -472,10 +472,36 @@ def _pooled_utilities(
 ) -> tuple[StreamCollection, StreamCollection]:
     """The site's utilities carrying the sum of its children's duties
     (``_child_utilities``)."""
+    return _added_up(zone, _children_utilities(zone, idx, duties), idx)
+
+
+def _children_utilities(zone: Zone, idx: int | None, duties: _Duties) -> list[tuple]:
+    """The (hot, cold) utilities of each of the zone's children
+    (``_child_utilities``)."""
+    return [_child_utilities(child, idx, duties) for child in zone.subzones.values()]
+
+
+def _same_totals(one: tuple, other: tuple, idx: int | None) -> bool:
+    """Whether two (hot, cold) sets of utilities carry the same duty on each
+    side, to a millionth of a kW."""
+    return all(
+        abs(
+            sum(float(u.heat_flow[idx]) for u in a)
+            - sum(float(u.heat_flow[idx]) for u in b)
+        )
+        < 1e-6
+        for a, b in zip(one, other, strict=True)
+    )
+
+
+def _added_up(
+    zone: Zone, children: list[tuple], idx: int | None
+) -> tuple[StreamCollection, StreamCollection]:
+    """The site's utilities carrying the sum of ``children``, each the (hot,
+    cold) utilities of one child."""
     hot_totals = [0.0] * len(zone.hot_utilities)
     cold_totals = [0.0] * len(zone.cold_utilities)
-    for subzone in zone.subzones.values():
-        hot, cold = _child_utilities(subzone, idx, duties)
+    for hot, cold in children:
         for j in range(len(hot_totals)):
             hot_totals[j] += float(hot[j].heat_flow[idx])
         for j in range(len(cold_totals)):
