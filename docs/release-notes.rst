@@ -58,6 +58,9 @@ Unreleased
   fresh problem; it is 0.45. Name a heat pump's or refrigerator's target to
   stand on it. Both now also take ``include_subzones=True`` on any site or
   region, where they could raise.
+- The exergetic figures show their turning point at ambient temperature. The
+  point was dropped where it lay on one line with its neighbours. No number
+  moves.
 - Follow-up calls on the processes of a site no longer hold a further copy of
   the site each. The time per process about doubled with each one (0.2, 0.4,
   0.9 and 1.8 s over four); it is now 0.1 to 0.2 s for all 13 of
