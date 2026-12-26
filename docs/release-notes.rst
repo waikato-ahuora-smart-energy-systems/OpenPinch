@@ -18,6 +18,12 @@ Unreleased
   a utility placement tries. A placement's period results report what the
   placed levels leave to the default utilities (``fallback_hot_duty`` and
   ``fallback_cold_duty``).
+- The minimum number of units counts every region between two pinches. A
+  stretch where the curves lie at the minimum approach was left out, and so
+  was a gliding utility with duty on both sides of a pinch. The capital and
+  total cost targets of such cases go up: a pasteuriser from 2 to 3 units and
+  980,487 to 1,153,130 $, two zones of the ``chocolate_factory`` sample from
+  7 to 10 and from 1 to 2 units.
 
 0.13.0 (2026-12-26)
 -------------------
