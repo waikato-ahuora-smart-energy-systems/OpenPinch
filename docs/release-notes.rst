@@ -28,6 +28,15 @@ Unreleased
   network whose outlets cannot all be held gets a conditioning of 0 and no
   spare handles, so one exchanger without utilities scores 0.475 ("weak") where
   it scored 0.625. Other networks keep their score.
+- An ORC, heat pump or refrigeration row stays in the summary, the report and
+  the workbook when a later call, such as the area target, works out the same
+  base again. It went, unless the calls were made in the other order. When the
+  base comes out different, in values or prices, the row goes as before and a
+  warning names it. ``target.cogeneration()`` after such a call takes the
+  machine that is still there, as it does in the other order.
+- ``objective_value`` of a designed network is its ``total_annual_cost``. It
+  held the solver's own figure until the network was rated (210,256 beside
+  208,923 $/y on the four-stream case).
 
 0.13.0 (2026-12-26)
 -------------------

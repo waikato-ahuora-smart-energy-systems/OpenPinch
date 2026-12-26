@@ -5,7 +5,7 @@ Converts a solved equation model (and the solver arrays it was built from) into 
 
 ## Interface
 - `extract_heat_exchanger_network` (`service.py`): builds the network (recovery, hot-utility and cold-utility exchangers, costs, summary metrics, solver axis metadata and source metadata); a `dt_cont_multiplier` argument is recorded as `dt_cont_multiplier` in the summary metrics and source metadata.
-- `extract_network_synthesis_result` (`service.py`): wraps the network in a `HeatExchangerNetworkSynthesisResult` with objective values.
+- `extract_network_synthesis_result` (`service.py`): wraps the network in a `HeatExchangerNetworkSynthesisResult` with objective values: `total_annual_cost`, and the solver's own figure as `model_objective_value`.
 - Private helper modules, imported only within this package:
   - `metadata.py`: period ids, costs, summary metrics, scalar coercion, axis identities.
   - `recovery.py`: process-to-process exchangers.
@@ -14,6 +14,7 @@ Converts a solved equation model (and the solver arrays it was built from) into 
   - `segment_area.py`: segment-resolved area contributions.
 
 ## Invariants
+- A network's `objective_value` is its `total_annual_cost` unless the caller gives one [service.py:extract_heat_exchanger_network].
 - Exchanger ids are `recovery:<hot>-><cold>:S<stage>`, `hot-utility:<utility>-><cold>` and `cold-utility:<hot>-><utility>`; recovery stages are one-based [recovery.py:_recovery_exchangers, utility.py:_hot_utility_exchangers].
 - A utility slice (`../solver/utility_slices.py`) is reported under its parent utility (`source_stream` of a heater, `sink_stream` of a cooler), its exchanger id keeping the slice name, so two slices on one stream stay distinct; `solver_axis_metadata["utility_parents"]` maps each slice to its parent [service.py:extract_heat_exchanger_network] [utility.py:_hot_utility_exchangers].
 - A model with staged utilities (`z_hs_allowed`, `z_cs_allowed`) also gives `hot-utility:<utility>-><cold>:S<stage>` and `cold-utility:<hot>-><utility>:S<stage>`, with `stage` the one-based stage the stream has just left, as duty optimisation reads a utility exchanger's stage: a heater at boundary `k` has stage `k + 1` and a cooler stage `k`. The stream runs from the mid temperature (`T_c_mid`, `T_h_mid`) to the boundary temperature, and the area is `area_hs` or `area_cs` [utility.py:_staged_hot_utility_exchangers, _staged_cold_utility_exchangers] [period_state.py:_staged_hot_utility_period_state, _staged_cold_utility_period_state].

@@ -146,6 +146,20 @@ def test_child_targets_are_not_reported_when_traversal_is_disabled():
     assert list(problem.master_zone.get_subzone("AreaA").targets) == list(child)
 
 
+def test_parent_targets_stay_when_a_child_is_solved_with_the_same_settings():
+    # The way up of the test above (review G-PRES-7): a child's target
+    # cleared every zone above it, also when nothing had changed.
+    problem = PinchProblem(_two_period_payload(), project_name="Site")
+    problem.target.all_heat_integration(include_subzones=True)
+    parent = list(problem.master_zone.targets)
+    assert parent
+
+    problem.target.direct_heat_integration(zone="AreaA")
+
+    assert all(row.scope == "Site/AreaA" for row in problem.results.targets)
+    assert list(problem.master_zone.targets) == parent
+
+
 def test_incompatible_thermal_settings_require_new_exergy_prerequisite():
     problem = PinchProblem(_two_period_payload(), project_name="Site")
     problem.target.direct_heat_integration(options={"DIRECT_ASSISTED_HT_ENABLED": True})
