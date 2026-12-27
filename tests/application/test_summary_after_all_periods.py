@@ -124,6 +124,18 @@ def test_a_design_leaves_the_all_periods_run_in_the_summary(single_run_first):
     assert set(problem.plot.catalog()["Period ID"]) == {"low", "high"}
 
 
+def test_a_design_on_every_period_leaves_the_single_run_in_the_summary():
+    # Such a design targets every period for itself, and that run took the
+    # place of the one the user had made (review finding K10).
+    problem = _two_periods()
+    problem.target.direct_heat_integration(period_id="high")
+
+    problem.design.heat_exchanger_network(design_basis="all", width=1, depth=1)
+
+    assert list(problem.summary_frame()["Period ID"]) == ["high"]
+    assert set(problem.plot.catalog()["Period ID"]) == {"high"}
+
+
 def test_a_design_after_a_changed_option_does_not_look_for_the_old_periods():
     # The change discards the all-periods run, so the design's own start is
     # what the plots can draw; they found no graph.
