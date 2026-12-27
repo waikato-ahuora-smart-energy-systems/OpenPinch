@@ -16,6 +16,12 @@ import pytest
 import OpenPinch.analysis.heat_exchanger_networks.targeting.network_evolution_method as evm
 import OpenPinch.analysis.heat_exchanger_networks.targeting.thermal_derivative_method as tdm
 from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
+    problem_to_solver_arrays,
+)
+from OpenPinch.analysis.heat_exchanger_networks.targeting._seed_data import (
+    other_stream_data,
+)
 from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 from OpenPinch.domain.heat_exchanger_period_state import HeatExchangerPeriodState
 from tests.analysis.heat_exchanger_networks.test_full_sequence import (
@@ -349,6 +355,167 @@ def _with(record: str, **changes: float):
         return PinchProblem(source=payload, project_name="changed")
 
     return problem
+
+
+def _on_steam_with_two_segments(end: float = 670.0) -> PinchProblem:
+    """The four-stream case on steam that gives 2,000 kW from 700 to 690 K
+    and 4,000 kW from there to ``end``."""
+    payload = _small_payload()
+    rows = ((700.0, 690.0, 2000.0), (690.0, end, 4000.0))
+    payload["utilities"][0] = {
+        "name": "HPS",
+        "type": "Hot",
+        "segments": [
+            {
+                "t_supply": {"value": start, "unit": "K"},
+                "t_target": {"value": stop, "unit": "K"},
+                "heat_flow": {"value": duty, "unit": "kW"},
+                "htc": {"value": 5.0, "unit": "kW/m^2/K"},
+                "price": {"value": 80.0, "unit": "$/MWh"},
+            }
+            for start, stop, duty in rows
+        ],
+    }
+    return PinchProblem(source=payload, project_name="steam")
+
+
+def _seed_on_steam_with_two_segments() -> HeatExchangerNetwork:
+    # Its heater ends 1,600 kW down the second segment, at 682 K.
+    hot, cold = "Hot Utility.HPS", "Process A.Milk Concentrate.S1"
+    slices = [
+        {
+            "period": "0",
+            "hot_segment_identity": f"{hot}.{segment}",
+            "cold_segment_identity": cold,
+            "duty": duty,
+            "hot_inlet_temperature": hot_in,
+            "hot_outlet_temperature": hot_out,
+            "cold_inlet_temperature": 650.0 - (heated + duty) / 15.0,
+            "cold_outlet_temperature": 650.0 - heated / 15.0,
+            "hot_htc": 5.0,
+            "cold_htc": 1.0,
+            "overall_htc": 1.0 / 1.2,
+            "lmtd": 50.0,
+            "area": duty * 1.2 / 50.0,
+        }
+        for segment, duty, hot_in, hot_out, heated in (
+            ("S1", 2000.0, 700.0, 690.0, 0.0),
+            ("S2", 1600.0, 690.0, 682.0, 2000.0),
+        )
+    ]
+    seed = _seed()
+    exchangers = []
+    for exchanger in seed.exchangers:
+        if exchanger.kind.value == "hot_utility":
+            (state,) = exchanger.period_states
+            ends = {"source_inlet_temperature": 700.0, "source_outlet_temperature": 682}
+            fields = {
+                **exchanger.model_dump(),
+                "area": 3600.0 * 1.2 / 50.0,
+                "segment_area_contributions": slices,
+                "period_states": [{**state.model_dump(), **ends}],
+            }
+            exchanger = type(exchanger).model_validate(fields)
+        exchangers.append(exchanger)
+    return seed.model_copy(update={"exchangers": tuple(exchangers)})
+
+
+@pytest.mark.parametrize(
+    ("end", "expected"), [(670.0, ""), (640.0, "Hot Utility.HPS.S2")]
+)
+def test_a_heater_leaves_a_segmented_utility_where_its_duty_ends(end, expected):
+    # A design of the case itself was left out, for not reaching 670 K.
+    # Compared without a step, which would cut the steam to its target duty.
+    problem = _on_steam_with_two_segments(end)
+    arrays = problem_to_solver_arrays(problem, 10.0)
+    seed = _seed_on_steam_with_two_segments()
+
+    reason = other_stream_data(seed, arrays, problem.master_zone) or ""
+
+    assert expected in reason
+    assert bool(reason) == bool(expected)
+
+
+def _sliced_on_plain_steam() -> HeatExchangerNetwork:
+    # As a heater of a segmented stream is on steam without segments: its
+    # slice bears the utility's own name.
+    seed = _seed()
+    exchangers = []
+    for exchanger in seed.exchangers:
+        if exchanger.kind.value == "hot_utility":
+            piece = {
+                "period": "0",
+                "hot_segment_identity": "Hot Utility.HPS",
+                "cold_segment_identity": "Process A.Milk Concentrate.S1",
+                "duty": 3600.0,
+                "hot_inlet_temperature": 680.0,
+                "hot_outlet_temperature": 680.0,
+                "cold_inlet_temperature": 410.0,
+                "cold_outlet_temperature": 650.0,
+                "hot_htc": 5.0,
+                "cold_htc": 1.0,
+                "overall_htc": 1.0 / 1.2,
+                "lmtd": 3600.0 * 1.2 / exchanger.area,
+                "area": exchanger.area,
+            }
+            exchanger = type(exchanger).model_validate(
+                {**exchanger.model_dump(), "segment_area_contributions": [piece]}
+            )
+        exchangers.append(exchanger)
+    return seed.model_copy(update={"exchangers": tuple(exchangers)})
+
+
+@pytest.mark.parametrize(
+    ("problem", "expected"),
+    [
+        (_small_problem, ""),
+        (_with("HPS", htc=0.5), "film coefficient of Hot Utility.HPS is 5, not 0.5"),
+    ],
+)
+def test_a_slice_on_a_plain_utility_has_the_utilitys_film_coefficient(
+    monkeypatch, problem, expected
+):
+    view, reason = _step(monkeypatch, problem(), _sliced_on_plain_steam())
+
+    assert expected in reason
+    assert (view.selected_network.total_annual_cost < 1e9) == (reason == "")
+    assert bool(reason) == bool(expected)
+
+
+def _seed_on_plain_steam_to_670() -> HeatExchangerNetwork:
+    seed = _seed()
+    ends = {"source_inlet_temperature": 700.0, "source_outlet_temperature": 670.0}
+    exchangers = []
+    for exchanger in seed.exchangers:
+        if exchanger.kind.value == "hot_utility":
+            (state,) = exchanger.period_states
+            states = (state.model_copy(update=ends),)
+            exchanger = exchanger.model_copy(update={"period_states": states})
+        exchangers.append(exchanger)
+    return seed.model_copy(update={"exchangers": tuple(exchangers)})
+
+
+@pytest.mark.parametrize(
+    ("problem", "seed", "expected"),
+    [
+        (
+            _with("HPS", t_supply=700.0, t_target=682.0),
+            _seed_on_steam_with_two_segments,
+            "Hot Utility.HPS.S2 is not a segment of this problem",
+        ),
+        (
+            _on_steam_with_two_segments,
+            _seed_on_plain_steam_to_670,
+            "its Hot Utility.HPS has no segments",
+        ),
+    ],
+)
+def test_a_utility_with_segments_is_not_the_one_without(problem, seed, expected):
+    # Between the same ends, nothing else tells the two apart.
+    case = problem()
+    arrays = problem_to_solver_arrays(case, 10.0)
+
+    assert expected in (other_stream_data(seed(), arrays, case.master_zone) or "")
 
 
 @pytest.mark.parametrize("method", ["pinch_design_method", "thermal_derivative_method"])

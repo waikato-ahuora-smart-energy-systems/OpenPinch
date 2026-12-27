@@ -25,7 +25,12 @@ from ..reporting.verification import (
     _period_stream_value_map,
 )
 from ..site.levels import COLD_PREFIX, HOT_PREFIX
-from ..solver.utility_slices import slice_label, slice_labels, with_named_slices
+from ..solver.utility_slices import (
+    slice_label,
+    slice_labels,
+    slice_parent,
+    with_named_slices,
+)
 
 _TEMPERATURE_K = 0.01
 # Each side's letter in the solver arrays, its end of an exchanger, and which
@@ -101,9 +106,17 @@ def _segment_differences(network, arrays, moving) -> Iterator[str]:
                 continue
             on_utility = exchanger.kind is HeatExchangerKind[f"{side.upper()}_UTILITY"]
             prefix = f"{side}_utility_segment" if on_utility else f"{side}_segment"
+            drawn: dict[str, float] = {}
             for piece in exchanger.segment_area_contributions:
                 identity = getattr(piece, f"{side}_segment_identity")
                 found = np.argwhere(data[f"{prefix}_identities"] == identity)
+                if on_utility and not len(found):
+                    # A utility without segments, or a slice of it, by name.
+                    names = arrays.axis_maps[f"{side}_utilities"]
+                    parent = slice_parent(identity, names)
+                    found = [(names[parent], 0)] if parent in names else []
+                    if not found:
+                        yield f"{identity} is not a segment of this problem"
                 if not len(found):
                     continue
                 at = (arrays.axis_maps["periods"][piece.period], *found[0])
@@ -116,16 +129,19 @@ def _segment_differences(network, arrays, moving) -> Iterator[str]:
                     own = getattr(piece, f"{side}_{name}_temperature")
                     nearest = min(max(own, min(ends)), max(ends))
                     yield from _unlike("temperature", identity, own, nearest)
-                if on_utility:
-                    continue
                 share = getattr(exchanger.state(piece.period), f"{end}_split_fraction")
                 heat = data[f"{prefix}_cp_period"][at] * abs(
                     getattr(piece, f"{side}_inlet_temperature")
                     - getattr(piece, f"{side}_outlet_temperature")
                 )
+                own = piece.duty
+                if on_utility:
+                    if not heat:  # not a segmented utility
+                        continue
+                    # Drawn at one share of its flow, on every segment.
+                    share = drawn.setdefault(piece.period, own / heat)
                 heat *= 1.0 if share is None else share
                 load = data[f"{prefix}_duty_period"][at[:2]].sum()
-                own = piece.duty
                 if not _close(heat, own, abs_tol=_duty_tolerance(load)):
                     yield f"its heat on {identity} is {own:.6g}, not {heat:.6g} kW"
 
@@ -170,10 +186,15 @@ def _temperature_differences(network, arrays, moving) -> Iterator[str]:
                 if index is None:
                     yield f"{stream!r} is not a {side} utility of this problem"
                     continue
+                segmented = data[f"{side}_utility_parent_segmented"][index]
+                if segmented and not exchanger.segment_area_contributions:
+                    yield f"its {stream} has no segments, and this problem's has"
                 for what, own, name in (
                     ("supply temperature", inlet, "in"),
                     ("target temperature", outlet, "out"),
                 ):
+                    if segmented and name == "out":
+                        continue  # It leaves where its duty ends.
                     case = data[f"T_{letter}u_{name}_period"][n][index]
                     yield from _unlike(what, stream, own, case)
         axis = axes[f"{side}_process_streams"]
