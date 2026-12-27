@@ -1,77 +1,74 @@
-"""Tiny NLP backend on SciPy SLSQP for solver-free HEN model tests.
+"""Tiny NLP backend on SciPy for solver-free HEN model tests.
 
 It supports exactly what the fixed-structure HEN model uses: ``Var``,
 ``Param``, ``Equation`` (``==`` and ``>=``), ``Intermediate``, ``Minimize``
 and arithmetic with ``+ - * / **``. Solved values are written back to
 ``var.value`` as one-element lists.
+
+A model's expressions are kept as a tree. For a solve they are compiled into
+one Python function for their values and one for their exact Jacobian
+(:class:`CompiledExpressions`), so the optimiser neither walks the tree nor
+estimates slopes by finite differences.
 """
 
 from __future__ import annotations
 
-import operator
-from collections.abc import Callable
+from math import copysign
 
 import numpy as np
 from scipy.optimize import minimize
 
+_FEASIBILITY_TOLERANCE = 1e-4
+
 
 class Expr:
+    """A node of an expression tree; its operators build larger trees."""
+
     __hash__ = object.__hash__
 
-    def __init__(self, function: Callable[[np.ndarray], float]) -> None:
-        self._function = function
-
-    def __call__(self, x: np.ndarray) -> float:
-        return self._function(x)
-
-    def _binary(self, other, op, reverse=False):
-        left, right = (_wrap(other), self) if reverse else (self, _wrap(other))
-        return Expr(lambda x: op(left(x), right(x)))
-
     def __add__(self, other):
-        return self._binary(other, operator.add)
+        return Operation("+", self, other)
 
     def __radd__(self, other):
-        return self._binary(other, operator.add, True)
+        return Operation("+", other, self)
 
     def __sub__(self, other):
-        return self._binary(other, operator.sub)
+        return Operation("-", self, other)
 
     def __rsub__(self, other):
-        return self._binary(other, operator.sub, True)
+        return Operation("-", other, self)
 
     def __mul__(self, other):
-        return self._binary(other, operator.mul)
+        return Operation("*", self, other)
 
     def __rmul__(self, other):
-        return self._binary(other, operator.mul, True)
+        return Operation("*", other, self)
 
     def __truediv__(self, other):
-        return self._binary(other, operator.truediv)
+        return Operation("/", self, other)
 
     def __rtruediv__(self, other):
-        return self._binary(other, operator.truediv, True)
+        return Operation("/", other, self)
 
     def __pow__(self, other):
-        return self._binary(other, lambda a, b: np.sign(a) * abs(a) ** b)
+        return Operation("**", self, other)
 
     def __neg__(self):
-        return Expr(lambda x: -self(x))
+        return Operation("-", 0.0, self)
 
     def __eq__(self, other):
-        return Constraint("eq", self - _wrap(other))
+        return Constraint("eq", self - other)
 
     def __ge__(self, other):
-        return Constraint("ineq", self - _wrap(other))
+        return Constraint("ineq", self - other)
 
     def __le__(self, other):
-        return Constraint("ineq", _wrap(other) - self)
+        return Constraint("ineq", other - self)
 
 
 class Constant(Expr):
     def __init__(self, value: float) -> None:
         self.value = [float(value)]
-        super().__init__(lambda _x: self.value[0])
 
 
 class Variable(Expr):
@@ -80,7 +77,21 @@ class Variable(Expr):
         self.value = [float(value)]
         self.lower = lb
         self.upper = ub
-        super().__init__(lambda x: x[self.index])
+
+
+class Intermediate(Expr):
+    """A named expression, whose value is read back after a solve."""
+
+    def __init__(self, expression) -> None:
+        self.expression = _wrap(expression)
+        self.value = [0.0]
+
+
+class Operation(Expr):
+    def __init__(self, operator: str, left, right) -> None:
+        self.operator = operator
+        self.left = _wrap(left)
+        self.right = _wrap(right)
 
 
 class Constraint:
@@ -88,8 +99,11 @@ class Constraint:
         self.kind = kind
         self.residual = residual
 
+    def __bool__(self) -> bool:
+        raise TypeError("a comparison of expressions is a constraint, not a truth")
 
-def _wrap(value):
+
+def _wrap(value) -> Expr:
     if isinstance(value, Expr):
         return value
     if isinstance(value, Constraint):
@@ -97,14 +111,111 @@ def _wrap(value):
     return Constant(float(value))
 
 
+# Per operator: the code of its value, and of its slopes by its left and right
+# operand. A power keeps the sign of its base, sign(a) |a|**b, and its slope is
+# taken no closer to a base of zero than 1e-12, where it can be infinite.
+_OPERATORS = {
+    "+": ("{left} + {right}", "1.0", "1.0"),
+    "-": ("{left} - {right}", "1.0", "-1.0"),
+    "*": ("{left} * {right}", "{right}", "{left}"),
+    "/": ("{left} / {right}", "1.0 / {right}", "-{value} / {right}"),
+    "**": (
+        "copysign(abs({left}) ** {right}, {left})",
+        "{right} * max(abs({left}), 1e-12) ** ({right} - 1.0)",
+        None,
+    ),
+}
+
+
+class CompiledExpressions:
+    """The values and the exact Jacobian of ``expressions`` at a point.
+
+    The tree is differentiated forwards: beside the code of its value, each
+    node has the code of its slope by every variable it depends on. A node
+    used more than once is computed once. A constant is read when compiling.
+    """
+
+    def __init__(self, expressions, n_variables: int) -> None:
+        self._shape = (len(expressions), n_variables)
+        self._value_lines: list[str] = []
+        self._slope_lines: list[str] = []
+        # By id, as ``==`` between expressions makes a constraint.
+        self._nodes: dict[int, tuple[str, dict[int, str]]] = {}
+        rows = [self._node(expression) for expression in expressions]
+        values = ", ".join(value for value, _ in rows)
+        slopes = ", ".join(
+            f"({row}, {index}, {slope})"
+            for row, (_, by_variable) in enumerate(rows)
+            for index, slope in by_variable.items()
+        )
+        self._values = _function(self._value_lines, values)
+        self._slopes = _function(self._value_lines + self._slope_lines, slopes)
+
+    def values(self, x: np.ndarray) -> np.ndarray:
+        return np.array(self._values(x.tolist()))
+
+    def jacobian(self, x: np.ndarray) -> np.ndarray:
+        jacobian = np.zeros(self._shape)
+        for row, column, slope in self._slopes(x.tolist()):
+            jacobian[row, column] = slope
+        return jacobian
+
+    def _node(self, expression: Expr) -> tuple[str, dict[int, str]]:
+        """The code of a node's value and of its slope by variable index."""
+        if id(expression) not in self._nodes:
+            self._nodes[id(expression)] = self._write(expression)
+        return self._nodes[id(expression)]
+
+    def _write(self, expression: Expr) -> tuple[str, dict[int, str]]:
+        if isinstance(expression, Constant):
+            return f"({expression.value[0]!r})", {}
+        if isinstance(expression, Variable):
+            return f"x[{expression.index}]", {expression.index: "1.0"}
+        if isinstance(expression, Intermediate):
+            return self._node(expression.expression)
+        left, left_slopes = self._node(expression.left)
+        right, right_slopes = self._node(expression.right)
+        code, by_left, by_right = _OPERATORS[expression.operator]
+        if right_slopes and by_right is None:
+            raise TypeError("an exponent that depends on a variable is not supported")
+        value = self._assign(self._value_lines, code.format(left=left, right=right))
+        # The chain rule, over the operands that depend on a variable.
+        terms: dict[int, list[str]] = {}
+        for by_operand, slopes in ((by_left, left_slopes), (by_right, right_slopes)):
+            if slopes:
+                factor = self._assign(
+                    self._slope_lines,
+                    by_operand.format(left=left, right=right, value=value),
+                )
+                for index, slope in slopes.items():
+                    terms.setdefault(index, []).append(f"{factor} * {slope}")
+        return value, {
+            index: self._assign(self._slope_lines, " + ".join(products))
+            for index, products in terms.items()
+        }
+
+    def _assign(self, lines: list[str], code: str) -> str:
+        name = f"t{len(self._value_lines) + len(self._slope_lines)}"
+        lines.append(f"{name} = {code}")
+        return name
+
+
+def _function(lines: list[str], results: str):
+    """A function of the variables' values ``x`` that returns a list."""
+    body = "".join(f"    {line}\n" for line in [*lines, f"return [{results}]"])
+    namespace = {"copysign": copysign}
+    exec(f"def function(x):\n{body}", namespace)
+    return namespace["function"]
+
+
 class ScipyModel:
-    """Collects a model through the ``PyomoModel`` calls and solves it with SLSQP."""
+    """Collects a model through the ``PyomoModel`` calls and solves it with SciPy."""
 
     def __init__(self) -> None:
         self.variables: list[Variable] = []
         self.constraints: list[Constraint] = []
         self.objective: Expr | None = None
-        self.intermediates: list[Expr] = []
+        self.intermediates: list[Intermediate] = []
         self.success = False
         self.message = ""
 
@@ -117,8 +228,7 @@ class ScipyModel:
         return Constant(value)
 
     def Intermediate(self, expression):
-        intermediate = Expr(_wrap(expression))
-        intermediate.value = [0.0]
+        intermediate = Intermediate(expression)
         self.intermediates.append(intermediate)
         return intermediate
 
@@ -133,7 +243,7 @@ class ScipyModel:
     def Minimize(self, expression):
         self.objective = _wrap(expression)
 
-    def solve(self, *, maxiter: int = 1000, polish: bool = False) -> bool:
+    def solve(self, *, maxiter: int = 1000) -> bool:
         x0 = np.array([v.value[0] for v in self.variables], dtype=float)
         lower = np.array(
             [-np.inf if v.lower is None else v.lower for v in self.variables], float
@@ -146,106 +256,110 @@ class ScipyModel:
         span = np.where(np.isfinite(upper - lower), upper - lower, 0.0)
         scale = np.maximum.reduce([np.abs(x0), span, np.ones_like(x0)])
 
-        def unscaled(z):
-            return z * scale
+        objective = self._compiled([self.objective])
+        residuals = {
+            kind: self._compiled(
+                [c.residual for c in self.constraints if c.kind == kind]
+            )
+            for kind in sorted({c.kind for c in self.constraints})
+        }
 
+        def cost(x) -> float:
+            return float(objective.values(x)[0])
+
+        def violation(x) -> float:
+            """The largest constraint violation at ``x``; NaN if one is NaN."""
+            largest = [0.0]
+            for kind, compiled in residuals.items():
+                values = compiled.values(x)
+                largest.append(
+                    np.max(np.abs(values) if kind == "eq" else np.maximum(-values, 0.0))
+                )
+            return float(np.max(largest))
+
+        objective_scale = max(1.0, abs(cost(x0)))
+        # The objective and the constraints with their slopes, over z.
+        scaled_cost = {
+            "fun": lambda z: cost(z * scale) / objective_scale,
+            "jac": lambda z: objective.jacobian(z * scale)[0] * scale / objective_scale,
+        }
         constraints = [
-            {"type": c.kind, "fun": (lambda z, c=c: c.residual(unscaled(z)))}
-            for c in self.constraints
+            {
+                "type": kind,
+                "fun": lambda z, compiled=compiled: compiled.values(z * scale),
+                "jac": lambda z, compiled=compiled: (
+                    compiled.jacobian(z * scale) * scale
+                ),
+            }
+            for kind, compiled in residuals.items()
         ]
-        objective_scale = max(1.0, abs(self.objective(x0)))
+
+        def feasible(found) -> bool:
+            return violation(found.x * scale) <= _FEASIBILITY_TOLERANCE
+
         result = minimize(
-            lambda z: self.objective(unscaled(z)) / objective_scale,
-            x0 / scale,
+            **scaled_cost,
+            x0=x0 / scale,
             method="SLSQP",
             bounds=list(zip(lower / scale, upper / scale)),
             constraints=constraints,
             options={"maxiter": maxiter, "ftol": 1e-12},
         )
-        # SLSQP can stall on the rounded segment kinks; polish with
-        # trust-constr from its point and keep the better feasible answer.
-        start = result.x if np.all(np.isfinite(result.x)) else x0 / scale
-        if not polish and _feasible(self.constraints, unscaled(result.x)):
-            return self._finish(result, unscaled)
+        # SLSQP can stop short of the optimum, on a linear model too, and where
+        # it stops turns on rounding. So trust-constr goes on from its point,
+        # and the better feasible answer is kept.
         polished = _trust_constr(
-            lambda z: self.objective(unscaled(z)) / objective_scale,
-            start,
+            scaled_cost,
+            result.x if np.all(np.isfinite(result.x)) else x0 / scale,
             lower / scale,
             upper / scale,
-            self.constraints,
-            unscaled,
+            constraints,
             maxiter // 2,
         )
-        if _feasible(self.constraints, unscaled(polished.x)) and (
-            not _feasible(self.constraints, unscaled(result.x))
-            or self.objective(unscaled(polished.x))
-            < self.objective(unscaled(result.x)) - 1e-9
+        if feasible(polished) and (
+            not feasible(result)
+            or cost(polished.x * scale) < cost(result.x * scale) - 1e-9
         ):
             result = polished
-        return self._finish(result, unscaled)
+        x = result.x * scale
 
-    def _finish(self, result, unscaled) -> bool:
-        x = unscaled(result.x)
         for variable, value in zip(self.variables, x):
             variable.value = [float(value)]
-        for intermediate in self.intermediates:
-            intermediate.value = [float(intermediate(x))]
-        violation = max(
-            [
-                abs(c.residual(x)) if c.kind == "eq" else max(0.0, -c.residual(x))
-                for c in self.constraints
-            ]
-            or [0.0]
-        )
-        self.success = violation < 1e-4
-        self.message = f"{result.message} (max violation {violation:.2e})"
-        self.objective_value = float(self.objective(x))
+        found = self._compiled(self.intermediates).values(x)
+        for intermediate, value in zip(self.intermediates, found):
+            intermediate.value = [float(value)]
+        remaining = violation(x)
+        self.success = remaining < _FEASIBILITY_TOLERANCE
+        self.message = f"{result.message} (max violation {remaining:.2e})"
+        self.objective_value = cost(x)
         return self.success
 
-
-def _feasible(constraints, x, tol: float = 1e-4) -> bool:
-    for constraint in constraints:
-        value = constraint.residual(x)
-        if constraint.kind == "eq" and abs(value) > tol:
-            return False
-        if constraint.kind == "ineq" and value < -tol:
-            return False
-    return True
+    def _compiled(self, expressions) -> CompiledExpressions:
+        return CompiledExpressions(expressions, len(self.variables))
 
 
-def _trust_constr(objective, z0, lower, upper, constraints, unscaled, maxiter):
+def _trust_constr(cost, z0, lower, upper, constraints, maxiter):
     import warnings
 
     from scipy.optimize import Bounds, NonlinearConstraint
 
-    equalities = [c for c in constraints if c.kind == "eq"]
-    inequalities = [c for c in constraints if c.kind == "ineq"]
-    nonlinear = []
-    if equalities:
-        nonlinear.append(
-            NonlinearConstraint(
-                lambda z: np.array([c.residual(unscaled(z)) for c in equalities]),
-                0.0,
-                0.0,
-            )
-        )
-    if inequalities:
-        nonlinear.append(
-            NonlinearConstraint(
-                lambda z: np.array([c.residual(unscaled(z)) for c in inequalities]),
-                0.0,
-                np.inf,
-            )
-        )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return minimize(
-            objective,
-            np.clip(z0, lower, upper),
+            **cost,
+            x0=np.clip(z0, lower, upper),
             method="trust-constr",
             bounds=Bounds(lower, upper),
-            constraints=nonlinear,
-            options={"maxiter": maxiter, "xtol": 1e-9, "gtol": 1e-7},
+            constraints=[
+                NonlinearConstraint(
+                    constraint["fun"],
+                    0.0,
+                    0.0 if constraint["type"] == "eq" else np.inf,
+                    jac=constraint["jac"],
+                )
+                for constraint in constraints
+            ],
+            options={"maxiter": maxiter, "xtol": 1e-9, "gtol": 1e-10},
         )
 
 
@@ -263,19 +377,7 @@ def scipy_fixed_structure_model():
             self.solver_run = None
 
         def optimise(self, print_output: bool = False) -> None:
-            kinked = any(
-                profile is not None and profile.segmented
-                for rows in (
-                    self.hot_profiles,
-                    self.cold_profiles,
-                    self.hot_utility_profiles,
-                    self.cold_utility_profiles,
-                )
-                for row in rows
-                for profile in row
-            )
-            polish = kinked or self.N_periods > 1
-            self.mSuccess = 1 if self.m.solve(polish=polish) else 0
+            self.mSuccess = 1 if self.m.solve() else 0
             if self.mSuccess:
                 self.get_post_process()
 
