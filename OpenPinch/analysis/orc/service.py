@@ -262,7 +262,9 @@ def compute_direct_orc_target(
             "period_idx": idx,
             **utilities,
             **_orc_summary(result, model=model),
-            "orc_emissions_change": _orc_emissions_change(result, zone.config, cooling),
+            "orc_emissions_change": _orc_emissions_change(
+                result, zone.config, cooling, relieved
+            ),
         }
     )
 
@@ -271,17 +273,22 @@ def _orc_emissions_change(
     result: OrcSearchResult,
     config: Configuration,
     cooling: tuple[float, float] | None = None,
+    relieved: tuple[float, float] | None = None,
 ) -> Value:
     """The CO2 change (t/y) of an ORC against no ORC, as its costs count it:
     its condenser's cooling less the process cooling it relieves, at the
     cooling factor (``orc_cooling_basis``), less the grid electricity its
-    net power displaces, at ``COSTING_ELE_EMISSION_FACTOR``."""
+    net power displaces, at ``COSTING_ELE_EMISSION_FACTOR``. The process cooling
+    counts at ``relieved``'s factor where that is given."""
     design, costing = result.design, config.costing
     factor = orc_cooling_basis(costing, cooling)[1]
     duty = float(design.Q_out_total) - float(design.Q_in_total)
     kg_per_hour = duty * factor - float(design.W_net_total) * float(
         costing.ele_emission_factor
     )
+    relieved = _relieved_basis(costing, relieved)
+    if relieved is not None:
+        kg_per_hour += float(design.Q_in_total) * (factor - relieved[1])
     return Value(kg_per_hour * float(costing.annual_op_time) / 1000.0, "t/y")
 
 
