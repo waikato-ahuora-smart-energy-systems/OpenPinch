@@ -593,6 +593,7 @@ def _weighted_average_target(
     targets: Sequence[TargetResults],
     weights: np.ndarray,
 ) -> TargetResults:
+    targets = _with_idle_turbines(targets)
     first = targets[0]
     data = first.model_dump(mode="python")
     data["period_id"] = WEIGHTED_AVERAGE_PERIOD_ID
@@ -704,6 +705,40 @@ def _weighted_average_target(
     data["hot_utilities"] = _weighted_utilities(targets, "hot_utilities", weights)
     data["cold_utilities"] = _weighted_utilities(targets, "cold_utilities", weights)
     return type(first).model_validate(data)
+
+
+# What a turbine adds up to over a year, and what says that one was solved.
+_TURBINE_TOTALS = ("work_target", "power_value_change", "power_emissions_change")
+_TURBINE_SOLVE = ("turbine_converged", "turbine_efficiency_target")
+
+
+def _with_idle_turbines(targets: Sequence[TargetResults]) -> list[TargetResults]:
+    """``targets`` with zero turbine totals in each period without turbine work.
+
+    A cogeneration call leaves every turbine figure empty in a period whose
+    steam drives no turbine (a shutdown, or cooling alone). Where another
+    period has work, that one makes 0 kW. A row that holds some of the figures
+    lacks the rest for another reason, and is left as it is.
+    """
+    units = {}
+    for field in _TURBINE_TOTALS:
+        values, unit, _missing = _collect_report_values(targets, field)
+        if values:
+            units[field] = unit
+    return [
+        target.model_copy(
+            update={
+                field: 0.0 if unit is None else Value(0.0, unit)
+                for field, unit in units.items()
+            }
+        )
+        if all(
+            getattr(target, field) is None
+            for field in (*_TURBINE_TOTALS, *_TURBINE_SOLVE)
+        )
+        else target
+        for target in targets
+    ]
 
 
 def _collect_report_values(

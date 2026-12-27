@@ -77,3 +77,23 @@ def test_cogeneration_of_a_site_has_no_work_in_the_period_it_is_shut_in():
 
     assert night.type == TargetType.II.value
     assert night.work_target is None
+
+
+def test_the_year_of_a_turbine_counts_a_period_without_work_as_zero(tmp_path):
+    # The periods ran and their year did not: "Cannot aggregate partially
+    # missing field 'work_target'" (repairs review K1).
+    problem = _site_shut_at_night()
+    periods = problem.target.all_periods.isentropic_cogeneration(efficiency=0.8)
+    (day,) = (row for row in periods["day"].targets if row.work_target is not None)
+
+    year = problem.summary_frame(include_weighted_average=True, detailed=True)
+    problem.export_excel(tmp_path)
+
+    (site,) = year[year["Integration Type"] == "Utility"].to_dict("records")
+    assert site["Work Target (value)"] == pytest.approx(day.work_target.value / 2)
+    assert site["Turbine Eff Target (value)"] == pytest.approx(
+        day.turbine_efficiency_target.value
+    )
+    assert site["Power Value Change (value)"] == pytest.approx(
+        day.power_value_change.value / 2
+    )

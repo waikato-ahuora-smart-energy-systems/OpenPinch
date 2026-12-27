@@ -140,6 +140,8 @@ Turbines, ORC, vapour recompression and exergy
   fresh problem; it is 0.45. Name a heat pump's or refrigerator's target to
   stand on it. Both now also take ``include_subzones=True`` on any site or
   region, where they could raise.
+- The year of an all-periods cogeneration run counts a period without turbine
+  work as 0 kW. The yearly summary and the Excel export raised an error.
 - The exergetic figures show their turning point at ambient temperature. The
   point was dropped where it lay on one line with its neighbours. No number
   moves.
