@@ -40,7 +40,12 @@ from ..targeting.utilities import (
 from .carnot import OrcDesign
 from .inputs import OrcTargetInputs
 from .profile import orc_heat_source_from_gcc, share_at
-from .search import OrcSearchResult, OrcTargetingError, optimise_carnot_orc
+from .search import (
+    OrcSearchResult,
+    OrcTargetingError,
+    optimise_carnot_orc,
+    require_beneficial,
+)
 from .shared import (
     SharedOrcPeriod,
     optimise_shared_carnot_orc,
@@ -210,7 +215,7 @@ def compute_direct_orc_target(
     _warn_condenser_below_cooler(cold_utilities, inputs, period_idx=idx)
     model = str(zone.config.orc.model)
     if shared_over_periods:
-        periods = _shared_periods(zone, args)
+        periods, period_targets = _shared_periods(zone, args)
         if not periods:
             return None
         if model == "carnot":
@@ -248,6 +253,28 @@ def compute_direct_orc_target(
         period_idx=idx,
         costing=zone.config.costing,
     )
+    emitted = None
+    if cooling is not None:
+        emitted = float(utilities["utility_emissions"].to("t/y").value) - float(
+            base_target.utility_emissions.to("t/y").value
+        )
+    if cooling is not None and _priced_by_the_bill(zone.config.costing):
+        if shared_over_periods:
+            change = _shared_bill_change(
+                shared, periods, period_targets, inputs, zone.config.costing
+            )
+        else:
+            change = utilities["utility_cost"] - float(base_target.utility_cost)
+            change *= inputs.annual_hours
+        result = _settled(result, change)
+        try:
+            require_beneficial(result, inputs)
+        except OrcTargetingError as error:
+            raise OrcTargetingError(
+                "No beneficial ORC: the best design found costs more than it saves "
+                "once the utility bill prices its cooling. An ORC of another size "
+                "may still pay: try other values of ORC_LOAD_FRACTION."
+            ) from error
     return DirectOrcTarget.model_validate(
         {
             "zone_name": zone.name,
@@ -263,7 +290,7 @@ def compute_direct_orc_target(
             **utilities,
             **_orc_summary(result, model=model),
             "orc_emissions_change": _orc_emissions_change(
-                result, zone.config, cooling, relieved
+                result, zone.config, cooling, emitted
             ),
         }
     )
@@ -273,23 +300,68 @@ def _orc_emissions_change(
     result: OrcSearchResult,
     config: Configuration,
     cooling: tuple[float, float] | None = None,
-    relieved: tuple[float, float] | None = None,
+    utilities_change: float | None = None,
 ) -> Value:
-    """The CO2 change (t/y) of an ORC against no ORC, as its costs count it:
-    its condenser's cooling less the process cooling it relieves, at the
-    cooling factor (``orc_cooling_basis``), less the grid electricity its
-    net power displaces, at ``COSTING_ELE_EMISSION_FACTOR``. The process cooling
-    counts at ``relieved``'s factor where that is given."""
+    """The CO2 change (t/y) of an ORC against no ORC: ``utilities_change``
+    (t/y), that of the case's utilities, less the grid electricity its net
+    power displaces, at ``COSTING_ELE_EMISSION_FACTOR``. Where the case's
+    utilities do not say it, or ``COSTING_ORC_COOLING_EMISSION_FACTOR`` is
+    set, the first is its condenser's cooling less the process cooling it
+    relieves, at the cooling factor (``orc_cooling_basis``)."""
     design, costing = result.design, config.costing
-    factor = orc_cooling_basis(costing, cooling)[1]
-    duty = float(design.Q_out_total) - float(design.Q_in_total)
-    kg_per_hour = duty * factor - float(design.W_net_total) * float(
-        costing.ele_emission_factor
+    tonnes_per_kw = float(costing.annual_op_time) / 1000.0
+    if utilities_change is None or costing.orc_cooling_emission_factor is not None:
+        duty = float(design.Q_out_total) - float(design.Q_in_total)
+        utilities_change = duty * orc_cooling_basis(costing, cooling)[1] * tonnes_per_kw
+    displaced = float(design.W_net_total) * float(costing.ele_emission_factor)
+    return Value(utilities_change - displaced * tonnes_per_kw, "t/y")
+
+
+def _priced_by_the_bill(costing) -> bool:
+    """Whether an ORC's cooling costs what the case's utilities do: not where
+    ``COSTING_ORC_COOLING_PRICE`` or its emission factor is set."""
+    return (
+        costing.orc_cooling_price is None
+        and costing.orc_cooling_emission_factor is None
     )
-    relieved = _relieved_basis(costing, relieved)
-    if relieved is not None:
-        kg_per_hour += float(design.Q_in_total) * (factor - relieved[1])
-    return Value(kg_per_hour * float(costing.annual_op_time) / 1000.0, "t/y")
+
+
+def _settled(result: OrcSearchResult, change: float) -> OrcSearchResult:
+    """``result`` with ``change``, the change of the utility bill ($/y), as
+    its cooling cost change. The search prices all cooling an ORC takes over
+    alike; the bill knows which utilities it relieves (K3)."""
+    costs = result.costs
+    total = costs.annualized_capital_cost - costs.power_value + change
+    return replace(
+        result,
+        costs=replace(
+            costs, cooling_cost_change=change, total_annualized_cost_change=total
+        ),
+    )
+
+
+def _shared_bill_change(shared, periods, targets, inputs, costing) -> float:
+    """The change of the year's utility bill ($/y) with a shared ORC: each
+    period's, by its share, against its target in ``targets``."""
+    change = 0.0
+    with warnings.catch_warnings():
+        # The period targeted gives its own warnings.
+        warnings.simplefilter("ignore")
+        for period in periods:
+            idx, target = targets[period.period_id]
+            with_orc = _residual_utility_summary(
+                pt=target.pt,
+                base_target=target,
+                design=shared.operation[period.period_id],
+                dt_phase_change=inputs.dt_phase_change,
+                dt_cont=inputs.dt_cont,
+                period_idx=idx,
+                costing=costing,
+            )
+            change += period.share * (
+                with_orc["utility_cost"] - float(target.utility_cost)
+            )
+    return change * inputs.annual_hours
 
 
 def _idle(installed: OrcDesign) -> OrcDesign:
@@ -309,8 +381,11 @@ def _period_id_at(zone: Zone, idx: int) -> str:
     return next(str(pid) for pid, at in zone.period_ids.items() if int(at) == idx)
 
 
-def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...]:
-    """Each period's surplus below its own pinch and its share of the year.
+def _shared_periods(
+    zone: Zone, args: dict | None
+) -> tuple[tuple[SharedOrcPeriod, ...], dict[str, tuple]]:
+    """Each period's surplus below its own pinch and its share of the year,
+    and its index and direct integration target by period id.
 
     Every period's direct integration target is computed for the purpose and
     the zone keeps the targets it had. A period with no surplus takes no part
@@ -321,6 +396,7 @@ def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...
     total = float(np.sum(weights))
     saved = dict(zone.targets)
     periods = []
+    targets = {}
     try:
         for pid, at in items:
             period_args = {**(args or {}), "period_id": pid, "period_idx": at}
@@ -332,6 +408,7 @@ def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...
                 tol=tol,
             )
             if source is not None:
+                targets[pid] = (at, target)
                 # Each period's cooling at its own price (Codex review of #821).
                 _, cooling, relieved = _cooling_with_an_orc(target, zone.config, at)
                 inputs = orc_target_inputs(
@@ -349,7 +426,7 @@ def _shared_periods(zone: Zone, args: dict | None) -> tuple[SharedOrcPeriod, ...
     finally:
         zone.targets.clear()
         zone.targets.update(saved)
-    return tuple(periods)
+    return tuple(periods), targets
 
 
 def _condenser_needed(cooler, dt_cont: float, *, period_idx: int) -> float:
