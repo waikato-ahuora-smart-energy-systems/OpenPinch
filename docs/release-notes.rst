@@ -387,12 +387,13 @@ Inputs, tables and periods
 - A unit in a table's column header counts: ``Duty (MW)`` over a blank units
   row was read as kW. A header unit that differs from the units row is an
   error, and so is one that the column cannot have (``Cp (kJ/kg.K)``) over a
-  blank units row. A remark or a symbol, as in ``Duty (design)`` or
-  ``Supply temperature (Ts)``, is ignored. ``kW/m2K``, ``MMBtu/h``,
-  ``kW/m2 deg. C``, ``kW m-2 K-1`` and the like are read, in the units row too.
-  A header unit that cannot be read (``EUR/MWh``) gives a warning, and the
-  units row's unit or the default is taken. A units row with an angle or a ratio
-  (``kW*deg/K``) scaled the numbers in silence and is an error.
+  blank units row. A text in brackets is a unit only when all of it is made of
+  known unit words (``kW/m2K``, ``MMBtu/h``, ``kW/m2 deg. C``, ``kW m-2 K-1``;
+  these are read in the units row too), piece by piece at a comma. Anything else
+  (``MW design``, ``1000 kW``, ``EUR/MWh``) leaves the units row's unit or the
+  default, with a warning that names the text; a symbol such as ``Ts`` is ignored.
+  A units row with an angle or a ratio (``kW*deg/K``) scaled the numbers in
+  silence and is an error.
 - ``Subsystem``, the zone column of the Excel edition's workbooks, gives the
   zones. It was ignored, so every process went into one zone and the Total Site
   was the pooled target: ``pulp_mill.xlsb`` gives 180,095 and 82,979 kW, as its

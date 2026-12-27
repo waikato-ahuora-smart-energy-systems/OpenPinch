@@ -114,16 +114,16 @@ own name and common spellings; case, spaces and underscores are ignored:
   matter.
 
 A column's unit comes from the units row or, where that is blank, from brackets
-in its header: ``Duty (MW)``. When both are given they must agree. Text in
-brackets that is no unit of the column, as in ``Duty (design)`` or
-``Supply temperature (Ts)``, is ignored. Usual spellings such as ``kW/m2K``,
-``kW/m2 deg. C``, ``kW K-1`` and ``MMBtu/h`` are read. A header unit that cannot
-be read, as ``EUR/MWh`` or ``1000 kW``, gives a warning that names the unit taken
-instead: the units row's
-or the default. An angle or a ratio in a unit, as in ``kW*deg/K``, is an error in
-the units row. CSV cells are
-split by commas; a file split by semicolons or tabs is an error. A blank zone
-cell repeats the zone of the row above.
+in its header: ``Duty (MW)``. When both are given they must agree. A text in
+brackets counts as a unit only when all of it is made of known unit words, as in
+``kW/m2K``, ``kW/m2 deg. C``, ``kW K-1`` and ``MMBtu/h``; at a comma or a
+semicolon the pieces are read one by one (``Q, MW``). Anything else, as in
+``MW design``, ``1000 kW`` or ``EUR/MWh``, is no unit: the units row's or the
+default unit is taken, and a warning names the text and that unit. A symbol such
+as ``Ts``, and over a given units row a text without a unit word, is ignored. An
+angle or a ratio in a unit, as in ``kW*deg/K``, is an error in the units row.
+CSV cells are split by commas; a file split by semicolons or tabs is an error. A
+blank zone cell repeats the zone of the row above.
 
 A column with an unrecognised header is ignored with a warning, and two
 columns for the same field are an error. A header row with no recognised name

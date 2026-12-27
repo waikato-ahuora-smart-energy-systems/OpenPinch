@@ -110,11 +110,13 @@ def _header_key(text: str) -> str:
 
 
 # The words of a unit in a table and what Pint calls them. "MMBtu" is a million
-# Btu.
+# Btu; "Mw" may be mega or milli, and no column takes it.
 _ANY_CASE = {
     **{"kw": "kW", "kwh": "kWh", "gw": "GW", "gwh": "GWh", "kj": "kJ", "gj": "GJ"},
-    **{"kcal": "kcal", "btu": "Btu", "mmbtu": "MBtu", "kg": "kg", "lb": "lb"},
-    **{"lbs": "lb", "hr": "h", "hour": "h", "usd": "USD"},
+    **{"kcal": "kcal", "btu": "Btu", "kbtu": "kBtu", "mmbtu": "MBtu", "kg": "kg"},
+    **{"watt": "W", "watts": "W", "kilowatt": "kW", "kilowatts": "kW"},
+    **{"megawatt": "MW", "megawatts": "MW"},
+    **{"lb": "lb", "lbs": "lb", "hr": "h", "hour": "h", "usd": "USD"},
     **{"degc": "degC", "celsius": "degC", "degcelsius": "degC"},
     **{"degf": "degF", "fahrenheit": "degF", "degfahrenheit": "degF"},
     **{"degk": "K", "kelvin": "K", "degkelvin": "K"},
@@ -123,9 +125,14 @@ _ANY_CASE = {
 _AS_WRITTEN = {
     **{word: word for word in ("W", "Wh", "J", "MW", "MWh", "MJ", "MBtu", "$")},
     **{word: word for word in ("Mcal", "Gcal", "g", "t", "h", "s", "m", "ft", "K")},
-    **{"C": "degC", "F": "degF"},
+    **{"C": "degC", "F": "degF", "MWH": "MWh", "Mw": "Mw", "mw": "mw"},
 }
-_FACTOR = re.compile(r"([A-Za-z]+|\$)(?:(?:\^|\*\*)?\(?(-?\d)\)?)?")
+# A word and its power. Only a length has a power above one, so that the tags
+# "F1" and "C2" are no units, and no letter stands before a dollar ("R$").
+_FACTOR = re.compile(
+    r"([A-Za-z]+|(?<![A-Za-z])\$)(?:(?:\^|\*\*)?\(?(-?[123])\)?)?(?!\d)"
+)
+_POWERS = {"m": ("", "2", "3", "-1", "-2", "-3"), "ft": ("", "2", "-2")}
 _BETWEEN_FACTORS = " ()[].*·⋅•∙-"
 _SCALE = r"([CFKR]|celsius|fahrenheit|kelvin|rankine)(?![A-Za-z])"
 # Spellings brought to the words above, in this order.
@@ -135,14 +142,16 @@ _REWRITTEN = [
         (r"°|\bo ?(?=[CF]\b)|(?<=[a-z\d])(?=(?i:deg))", " deg"),
         (r"\bdeg(?=(?i:deg))", ""),
         (rf"(?i:\bdeg(?:rees?|s)?[\s._-]*{_SCALE})", r"deg\1"),
-        (r"^\s*in\s+", ""),
+        (r"(?:^|(?<=[,;]))\s*in\s+", ""),
         (r"(Wh?)[ _]?\(?(?:th|t|el|e)\)?(?![A-Za-z])", r"\1"),
+        (r"(?:\bdelta|Δ)[ _]?(?=deg|[CFK]\b)", ""),
+        (r"(?i:\b(?:metric\s+tons?|(?:metric\s+)?tonnes?)\b)", "t"),
         (r"(?<=[gtb])[\s-]*CO2(?:[\s_-]?eq?)?(?![A-Za-z])", ""),
         (r"(?<![A-Za-z])(kg|h)(?=[CK]\b)", r"\1 "),
-        (r"\bUS\$", "$"),
+        (r"\bUSD?\$", "$"),
         (r"\bper\b", "/"),
         (r"\bsq\.? ?(m|ft)\b", r"\g<1>2"),
-        (r"(?<=[^\s/*·])\s+\(", ", ("),
+        (r"^([^/]*[^\s/*·])\s+\(", r"\1, ("),
         (r"\s*/\s*", "/"),
     )
 ]
@@ -156,125 +165,104 @@ def _plain(text: str) -> str:
     return text.strip()
 
 
+def _unit_word(word: str) -> Optional[str]:
+    return _AS_WRITTEN.get(word) or _ANY_CASE.get(word.lower())
+
+
 def _spelled_unit(text: str) -> Optional[str]:
     """Return the unit that ``text`` spells in known words only, or None.
 
     All that follows the slash is a denominator, as in "W/m²·K", "W/m2K" and
-    "Btu/(h ft2 F)", and a degree there is a difference.
+    "Btu/(h ft2 F)", and a degree there is a difference. Above it a degree
+    stands alone.
     """
     above, *below = text.split("/")
     units: tuple[list[str], list[str]] = ([], [])
     for part, under in [(above, False), *((part, True) for part in below)]:
-        if _FACTOR.sub("", part).strip(_BETWEEN_FACTORS + "," * under):
+        if _FACTOR.sub("", part).strip(_BETWEEN_FACTORS):
             return None
         for word, power in _FACTOR.findall(part):
-            unit = _AS_WRITTEN.get(word) or _ANY_CASE.get(word.lower())
+            unit = _unit_word(word)
             if unit is None and (under or len(text) == 1):
                 unit = _AS_WRITTEN.get(word.upper())
-            if unit is None:
+            if power not in _POWERS.get(unit, ("", "-1") if unit else ()):
                 return None
             inverse = under or power.startswith("-")
             unit = "K" if inverse and unit == "degC" else unit
             power = power.lstrip("-")
             units[inverse].append(f"{unit}^{power}" if power else unit)
-    if not units[0]:
+    scales = {"degC", "degF", "degR", "K"}.intersection(units[0])
+    if not units[0] or (scales and len(units[0] + units[1]) > 1):
         return None
     return "/".join(["*".join(units[0]), *units[1]])
 
 
-# What makes a bracketed text a unit and no symbol or remark: Pint also reads
-# "Tin" as terainch and "pinch" as picoinch. In any case, so that "Mw" is
-# refused and not read as kW.
-_UNIT_WORD = re.compile(
-    r"(?<![A-Za-z])(?:[WJ]|Wh|TR|MBH|(?i:[kMG](?:Wh?|J|cal)|M{0,2}Btuh?|kg|lbs?"
-    r"|(?:kilo|mega)?(?:watt|joule)s?|tons?|deg(?:[CFKR]|rees?)?|kelvins?|rankine"
-    r"|celsius|fahrenheit|USD|EUR|GBP|NZD|AUD|cents?))(?![a-z])"
-    r"|\s[FK]$|^[FK]\s|[$€£¢]"
+# What a header may say beside its unit without a warning: the symbol of the
+# column ("Ts", "Q", "ΔT", "m·cp") and its side.
+_SYMBOL = re.compile(
+    r"[dDΔ]?[TQHhU][ _]?(?i:in|out|[stchio]{0,2})|t(?:s|t|in|out)|k|alpha"
+    r"|(?:[mMFf][·.]?)?[cC][pP]|(?:in|out)(?:let)?"
 )
-# How many of a unit ("1000 kW", "10^6 Btu/h", "MM Btu/h"): no remark beside it.
-_MANY = re.compile(
-    r"\b1(?:[ ,.]?0{2,})+\b|\b10(?:\^|\*\*)?-?\d\b|\b1[eE]\d|[x×]\s*\d"
-    r"|\b(?:[kMG]{1,2}\s|(?i:thousand|million)\b)"
-)
-
-
-_SMALL_W = re.compile(r"\b[Mm]w\b")
-# A comma, or a space beside a word, parts a unit from a remark ("Q, kW",
-# "kW design"); the space of "kW h" and "kJ/kg K" is part of the unit.
-_BESIDE_A_REMARK = re.compile(
-    r"\s*[,;]\s*|\s+(?:at|in)\s+|\s+(?=[A-Za-z]{3})|(?<=[A-Za-z]{3})\s+"
-)
-_PER_TIME = re.compile(r"\b(?:per|hours?|days?|years?)\b", re.I)
-
-
-def _with_pieces(text: str) -> list[str]:
-    """Return a bracketed text and the pieces of it that may be its unit."""
-    if _PER_TIME.search(text) or _MANY.search(text):
-        return [text]
-    return [text, *_BESIDE_A_REMARK.split(text)]
-
-
-def _unit_of(field: str, text: str) -> Optional[str]:
-    """Return ``text`` as a unit that ``field`` can have, or None."""
-    spelled = _spelled_unit(text)
-    return next((u for u in (spelled, text) if u and _fits(field, u)), None)
-
-
-def _header_unit(field: str, label: Any) -> tuple[Optional[str], Optional[str]]:
-    """Return the unit a header names in brackets, or None and the text there
-    that has a unit's word but is no unit that the column can have."""
-    if not isinstance(label, str):
-        return None, None
-    texts = _with_pieces(_plain(", ".join(_split_header(label)[1])))
-    texts = [text for text in texts if re.search("[A-Za-z]", text)]
-    unit = next(filter(None, (_unit_of(field, text) for text in texts)), None)
-    unread = next(filter(_UNIT_WORD.search, texts), None)
-    return unit, unread if unit is None else None
-
-
-def _is_another_unit(text: str) -> bool:
-    """Whether ``text`` is a unit in known words, or a "Mw" that may be mega or
-    milli. "Price ($)" is short for the default and no other unit."""
-    spelled = _spelled_unit(text)
-    return spelled not in (None, "$", "USD", "kg") or bool(_SMALL_W.search(text))
+# Units that say too little to be another unit: "Price ($)" means the default.
+_SHORT = ("$", "USD", "kg")
 
 
 def _column_unit(
     field: str, given: Optional[str], label: Any, sheet_name: str
 ) -> Optional[str]:
     """Return a column's unit: the units row's, or where that is blank the
-    one its header names. Two that differ are refused; a header text that
-    cannot be read leaves the units row's, or the default, with a warning."""
+    one its header names in brackets.
+
+    A header text is a unit only where known words cover all of it; at a comma
+    or a semicolon its pieces are read one by one. Two units that differ are
+    refused, and what cannot be read is named in a warning.
+    """
     if field not in INPUT_UNIT_RULES:
         return given
-    named, unread = _header_unit(field, label)
     blank = given is None or given.strip() in ("", "-")
-    if blank and (named or (unread and _is_another_unit(unread))):
-        return named or unread  # The input checks refuse another unit by name.
     if not blank and not _fits(field, given):
-        spelled = _unit_of(field, _plain(given))
-        if spelled is None and _drops_a_word(given):
+        spelled = _spelled_unit(_plain(given))
+        if spelled and _fits(field, spelled):
+            given = spelled
+        elif _drops_a_word(given):
             raise ValueError(
                 f"{sheet_name}'s column {label!r} has the unit {given!r}, which "
                 "holds an angle or a ratio."
             )
-        given = spelled or given
-    if unread and unread != given:
-        default = INPUT_UNIT_RULES[field].canonical_unit
-        taken = f"default unit {default!r}" if blank else f"units row's {given!r}"
+    text = _plain(", ".join(_split_header(label)[1])) if isinstance(label, str) else ""
+    pieces = [piece.strip() for piece in re.split("[,;]", text) if piece.strip()]
+    read = {piece: _spelled_unit(piece) for piece in pieces}
+    named = next((u for u in read.values() if u and _fits(field, u)), None)
+    unread = [p for p, u in read.items() if not u or u != named]
+    unread = [piece for piece in unread if not _SYMBOL.fullmatch(piece)]
+    if blank and not named:
+        for piece in unread:
+            if read[piece] and len(piece) > 1 and read[piece] not in _SHORT:
+                return read[piece]  # The input checks refuse it by name.
+    if blank:
+        taken = f"default unit {INPUT_UNIT_RULES[field].canonical_unit!r}"
+        taken = f"header's {named!r}" if named else taken
+        warned = unread and re.search("[A-Za-z]", text)
+    elif named and _same_unit(field, given, named):
+        return given
+    elif named and not unread:
+        raise ValueError(
+            f"{sheet_name}'s column {label!r} names the unit {named!r} in its "
+            f"header and {given!r} in the units row; keep the right one."
+        )
+    else:
+        words = re.findall(r"[A-Za-z]+|\$", " ".join(unread))
+        warned = text != _plain(given) and (named or any(map(_unit_word, words)))
+        unread, taken = [text], f"units row's {given!r}"
+    if warned:
         warnings.warn(
-            f"{sheet_name}'s column {label!r} names {unread!r} in its header, "
-            "which cannot be read as a unit of that column; its values are "
-            f"taken in the {taken}.",
+            f"{sheet_name}'s column {label!r} names {', '.join(unread)!r} in its "
+            "header, which cannot be read as a unit of that column; its values "
+            f"are taken in the {taken}.",
             UserWarning,
             stacklevel=4,
         )
-    if blank or named is None or _same_unit(field, given, named):
-        return given
-    raise ValueError(
-        f"{sheet_name}'s column {label!r} names the unit {named!r} in its "
-        f"header and {given!r} in the units row; keep the right one."
-    )
+    return named if blank and named else given
 
 
 def _canonical(field: str, number: float, unit: str) -> float:
