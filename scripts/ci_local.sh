@@ -40,7 +40,7 @@ if [ "${1:-}" = "--linux" ]; then
     -v openpinch-ci-idaes:/root/.idaes \
     -e UV_PROJECT_ENVIRONMENT=/opt/venv -e SMOKE_ENV=/opt/venv-smoke \
     -e UV_LINK_MODE=copy -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
-    ghcr.io/astral-sh/uv:0.11.29-bookworm-slim \
+    ghcr.io/astral-sh/uv:0.11.29-trixie-slim \
     bash scripts/ci_local.sh ${1+"$@"}
 fi
 SMOKE_ENV=${SMOKE_ENV:-.venv-smoke}
