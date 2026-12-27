@@ -629,9 +629,11 @@ class TargetAccessor:
 
     def _has_outside_air(self) -> bool:
         """Whether a stream of the case is the air a heat pump draws on."""
-        return any(
+        # None where a case is given as prepared zones, without input data.
+        data = self._problem._validated_data
+        return data is not None and any(
             stream.heat_pump is not None and stream.heat_pump.role == "ambient_source"
-            for stream in self._problem._validated_data.streams
+            for stream in data.streams
         )
 
     def _runtime(
