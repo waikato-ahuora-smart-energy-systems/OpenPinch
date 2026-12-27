@@ -118,8 +118,15 @@ def test_main_bound_unit_runs_publish_the_test_map():
     assert run["env"]["FULL"] == (
         "${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}"
     )
-    assert "--cov-context=test" in run["run"]
-    assert "select_tests.py build --output reports/test-map.json" in run["run"]
+    script = " ".join(run["run"].split())
+    assert (
+        '[ "$FULL" = true ] && recorder=(-p scripts.record_test_map '
+        '--test-map-records="$records")'
+    ) in script
+    assert '--cov=OpenPinch --cov-branch "${recorder[@]}"' in script
+    assert (
+        'select_tests.py build --records "$records" --output reports/test-map.json'
+    ) in script
     (upload,) = [
         s for s in tests["steps"] if s.get("with", {}).get("name") == "test-map"
     ]
@@ -132,16 +139,14 @@ def test_main_bound_unit_runs_publish_the_test_map():
     assert upload["with"]["retention-days"] == "30"
 
 
-def test_the_test_map_run_uses_a_coverage_core_that_records_every_test():
-    # On Python 3.12+ coverage defaults to sys.monitoring, which records a
-    # line under the first test to run it only (warning no-sysmon-context),
-    # so the map would miss tests. The map run must ask for the C tracer.
+def test_the_test_map_run_measures_coverage_on_the_default_core():
+    # The C tracer costs three quarters more CPU time than coverage's default
+    # core, which per-test contexts would switch off. The recorder needs
+    # neither.
     tests = workflow("ci.yml")["jobs"]["tests"]
     (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
-    assert (
-        '[ "$FULL" = true ] && contexts=(--cov-context=test) && export COVERAGE_CORE=ctrace'
-        in run["run"]
-    )
+    assert "COVERAGE_CORE" not in run["run"]
+    assert "--cov-context" not in run["run"]
 
 
 def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():

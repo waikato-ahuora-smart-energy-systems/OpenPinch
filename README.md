@@ -158,12 +158,13 @@ CI does this on pull requests into `develop`, with the map from the latest relea
 run. To run only the unit tests a branch can affect locally, build a map of which
 test files run which source files once, then select from it. Rebuild the map after large changes; a
 change the map cannot trace (dependencies, conftests, test helpers, package data, a new
-source file) selects the whole suite. Build the map with `COVERAGE_CORE=ctrace`: coverage's
-default core on this Python records a line under the first test to run it only.
+source file) selects the whole suite. The first command records which test files run which
+source files with a pytest plugin, `scripts/record_test_map.py`; it takes no longer than the
+tests alone.
 
 ```bash
-COVERAGE_CORE=ctrace uv run --no-sync pytest -n auto --cov=OpenPinch --cov-context=test --cov-report= -m "not solver and not tespy and not performance and not docs" --hypothesis-seed=20260715
-uv run --no-sync python scripts/select_tests.py build --output reports/test-map.json
+uv run --no-sync pytest -n auto -p scripts.record_test_map --test-map-records=reports/test-map-records -m "not solver and not tespy and not performance and not docs" --hypothesis-seed=20260715
+uv run --no-sync python scripts/select_tests.py build --records reports/test-map-records --output reports/test-map.json
 uv run --no-sync pytest $(uv run --no-sync python scripts/select_tests.py select --map reports/test-map.json) -m "not solver and not tespy and not performance and not docs" --hypothesis-seed=20260715
 ```
 
