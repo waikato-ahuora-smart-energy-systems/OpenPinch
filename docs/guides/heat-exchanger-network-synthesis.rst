@@ -303,9 +303,10 @@ only the selected one at the default ``HENS_BEST_SOLUTIONS_TO_SAVE`` of 1.
 
 Both steps rank the networks they were given beside the ones they find, each
 priced at the call's own costing, so neither returns a dearer network than it
-started from. The ranking's ``method`` column shows which step made the
-selected network. A total site network keeps the site cost it was designed at,
-with a warning.
+started from. A network designed for another case (other loads, or one period
+of several) gives only its matches: it is not ranked, and a warning names it.
+The ranking's ``method`` column shows which step made the selected network. A
+total site network keeps the site cost it was designed at, with a warning.
 
 Successful synthesis stores the serializable result on
 ``problem.results.design`` (the ``TargetOutput.design`` field). The design view

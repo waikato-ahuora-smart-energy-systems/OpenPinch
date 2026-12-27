@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import warnings
 from typing import Sequence
 
@@ -12,6 +13,7 @@ from ....contracts.synthesis.task import (
 from ....domain.enums import HeatExchangerNetworkDesignMethod
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ..costing import priced_network
+from ..duty_optimisation import dearer_than_recorded
 from ..execution.executor import LocalSynthesisExecutor, SynthesisExecutor
 from ..execution.settings import SynthesisWorkflowSettings
 from ..execution.task_builders import (
@@ -106,7 +108,9 @@ def _seed_outcomes(
     accounting, keeps its recorded cost with a warning. A seed whose task
     was dropped as a duplicate of an earlier seed's takes the first task
     run. The seed takes its task's run and task ids, as a result's networks
-    do; its method stays its own.
+    do; its method stays its own. A seed designed for another case is not
+    ranked, with a warning: its cost is that case's, and its matches have
+    their task.
     """
     if not tasks:
         return ()
@@ -115,6 +119,22 @@ def _seed_outcomes(
     outcomes = []
     for index, network in enumerate(seed_networks):
         if network.total_annual_cost is None:
+            continue
+        config = problem.master_zone.config
+        if arrays is None:
+            arrays = problem_to_solver_arrays(
+                problem, nominal_approach_temperature(config, 1.0)
+            )
+        foreign = _of_another_case(network, arrays)
+        if foreign is not None:
+            step = tasks[0].method.removesuffix("_method").replace("_", " ")
+            warnings.warn(
+                f"seed network {index + 1} ({network.task_id or 'no task id'}) is "
+                f"not a design of this problem: {foreign}. This {step} starts "
+                "from its matches alone and does not rank it.",
+                UserWarning,
+                stacklevel=2,
+            )
             continue
         # Its rivals get the process components' electricity after they are
         # ranked (the design accessor adds it to every network), so the seed
@@ -132,11 +152,6 @@ def _seed_outcomes(
                 stacklevel=2,
             )
         else:
-            config = problem.master_zone.config
-            if arrays is None:
-                arrays = problem_to_solver_arrays(
-                    problem, nominal_approach_temperature(config, 1.0)
-                )
             network = priced_network(network, arrays, config.costing)
         cost = network.total_annual_cost
         task = run_for.get(index, tasks[0])
@@ -152,6 +167,22 @@ def _seed_outcomes(
             )
         )
     return tuple(outcomes)
+
+
+def _of_another_case(network: HeatExchangerNetwork, arrays) -> str | None:
+    """Why ``network`` is no design of the case of ``arrays``; else ``None``.
+
+    Its duties bring every stream of the case to its target in every period
+    unless it was designed at other loads or for one period, and it names
+    only the case's streams and utilities.
+    """
+    try:
+        # Any duties of the case cost less than infinity.
+        if dearer_than_recorded(math.inf, network, arrays):
+            return None
+    except ValueError as exc:
+        return str(exc).rstrip(".")
+    return "its duties do not bring every stream to its target in every period"
 
 
 def build_thermal_derivative_method_tasks(
