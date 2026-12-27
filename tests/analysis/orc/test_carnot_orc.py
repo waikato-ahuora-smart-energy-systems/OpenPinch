@@ -325,6 +325,24 @@ def test_a_shared_design_prices_each_periods_cooling_at_its_own_rate():
     assert costs.cooling_cost_change == pytest.approx(expected, rel=1e-12)
 
 
+def test_a_shared_design_values_the_cooling_it_relieves_at_its_own_rate():
+    # J4 (review of the joined 0.13.1): a main that takes the process heat at
+    # 10 $/kW/y, while the ORC's heat goes to a cooler at 40 $/kW/y.
+    from OpenPinch.analysis.orc.shared import SharedOrcPeriod, shared_carnot_orc
+
+    source = orc_heat_source_from_gcc(T_GCC, H_GCC)
+    periods = (
+        SharedOrcPeriod("a", 1.0, source, cooling_value=40.0, relieved_value=10.0),
+    )
+
+    _installed, operation, costs = shared_carnot_orc(
+        np.array([0.5, 0.5, 1.0, 1.0]), periods, _inputs(n_stages=2)
+    )
+
+    expected = operation["a"].Q_out_total * 40.0 - operation["a"].Q_in_total * 10.0
+    assert costs.cooling_cost_change == pytest.approx(expected, rel=1e-12)
+
+
 def test_the_shared_search_finds_a_paying_machine_for_the_year():
     from OpenPinch.analysis.orc.search import initial_points
     from OpenPinch.analysis.orc.shared import (

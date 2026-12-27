@@ -45,12 +45,15 @@ __all__ = [
 @dataclass(frozen=True)
 class SharedOrcPeriod:
     """One period's surplus below its pinch, its share of the year and its
-    cooling's cost of 1 kW for a year ($/y); ``None`` takes the inputs'."""
+    cooling's cost of 1 kW for a year ($/y); ``None`` takes the inputs'.
+    ``relieved_value`` is that of the process cooling the ORC takes over,
+    ``None`` where it costs the same."""
 
     period_id: str
     share: float
     source: OrcHeatSource
     cooling_value: float | None = None
+    relieved_value: float | None = None
 
 
 @dataclass(frozen=True)
@@ -314,6 +317,13 @@ def _year_costs(
             else float(period.cooling_value)
         )
         for period in periods
+    )
+    cooling_change += sum(
+        period.share
+        * operation[period.period_id].Q_in_total
+        * (float(period.cooling_value) - float(period.relieved_value))
+        for period in periods
+        if period.cooling_value is not None and period.relieved_value is not None
     )
     power_value = power * inputs.power_value
     return OrcCosts(

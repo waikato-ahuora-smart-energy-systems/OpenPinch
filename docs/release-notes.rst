@@ -83,6 +83,11 @@ Turbines, ORC, vapour recompression and exergy
   where 952.8 is right, on a stream with 1,000 kW of waste heat. It is charged
   to the utility that rejects heat to ambient, with its emissions, and a
   warning names the condenser temperature that water needs. Power is unchanged.
+  A case with steam or hot water mains only cools its ORC with the default
+  ``CU`` at ``COSTING_UTILITY_PRICE``, and a warning says so. That heat was in
+  no bill, so such an ORC was compared with free cooling: one on 1,000 kW that
+  a main at 10 $/MWh takes no longer pays at the default 100 $/MWh.
+  Beside a cheaper cooler with a limit, the heat fills that one first.
 - A heat pump, refrigeration, ORC or residual target whose cooling no cold
   utility can reach by temperature charges it to the ambient cooler and says
   how many kW, where it lost them.

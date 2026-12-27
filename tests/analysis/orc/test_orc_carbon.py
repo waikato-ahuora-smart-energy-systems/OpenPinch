@@ -72,6 +72,47 @@ def test_an_orc_target_reports_its_emissions_change():
 
 
 @pytest.mark.process_pools
+def test_an_orcs_emissions_change_counts_the_default_coolers_co2():
+    # J4 (review of the joined 0.13.1): the case has only a main, with no
+    # emissions, so the ORC's heat goes to the default CU at 0.05 kg/kWh.
+    from OpenPinch import PinchProblem
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "P",
+                    "name": "H",
+                    "t_supply": 200.0,
+                    "t_target": 160.0,
+                    "heat_flow": 1000.0,
+                }
+            ],
+            "utilities": [
+                {
+                    "name": "LPS",
+                    "type": "Cold",
+                    "t_supply": 139.0,
+                    "t_target": 140.0,
+                    "price": 10.0,
+                    "emission_factor": 0.0,
+                }
+            ],
+            "options": {
+                "COSTING_UTILITY_PRICE": 12.0,
+                "COSTING_UTILITY_EMISSION_FACTOR": 0.05,
+                "COSTING_ELE_EMISSION_FACTOR": 0.0,
+            },
+        },
+        project_name="P",
+    )
+    target = problem.target.carnot_orc()
+
+    assert float(target.orc_emissions_change.value) == pytest.approx(
+        float(target.utility_emissions.value), rel=1e-6
+    )
+
+
 def test_an_orc_targets_utility_cost_prices_its_residual_utilities_carbon():
     # Every utility at 0.1 kg/kWh: at 100 $/t each MWh of residual utility
     # costs 10 $ more, as a direct integration target's does.

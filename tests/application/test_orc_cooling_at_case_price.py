@@ -29,6 +29,147 @@ def test_orc_cooling_cost_change_is_its_utility_cost_change_over_the_year():
     )
 
 
+def test_a_case_with_only_a_main_cools_its_orc_at_the_default_price():
+    # J4 (review of the joined 0.13.1): the main at 140 degC takes all the
+    # process heat, so the case has no cooler for the 858.2 kW the ORC
+    # rejects at 30 degC. They were in no bill: 0 kW, 0 $/h and a cooling
+    # cost change of 0 although the bill fell from 10 $/h.
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": supply,
+            "t_target": target,
+            "price": price,
+            "dt_cont": 5.0,
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "P",
+                    "name": "H",
+                    "t_supply": 200.0,
+                    "t_target": 160.0,
+                    "heat_flow": 1000.0,
+                    "dt_cont": 5.0,
+                }
+            ],
+            "utilities": [
+                utility("HPS", "Hot", 250.0, 249.0, 40.0),
+                utility("LPS", "Both", 140.0, 139.0, 10.0),
+            ],
+            "options": {"COSTING_UTILITY_PRICE": 12.0},
+        },
+        project_name="P",
+    )
+    base = problem.target.direct_heat_integration()
+    with pytest.warns(UserWarning, match="COSTING_UTILITY_PRICE"):
+        orc = problem.target.carnot_orc()
+    hours = problem.master_zone.config.costing.annual_op_time
+
+    reject = float(orc.orc_condenser_duty)
+    assert float(orc.cold_utility_target) == pytest.approx(reject, rel=1e-6)
+    assert float(orc.utility_cost) == pytest.approx(reject * 0.012, rel=1e-6)
+    assert float(orc.orc_cooling_cost_change) == pytest.approx(
+        (float(orc.utility_cost) - float(base.utility_cost)) * hours, rel=1e-6
+    )
+
+
+def test_an_orc_fills_the_cheaper_cooler_before_the_dearer_one():
+    # J5 (review of the joined 0.13.1): the ORC frees 144 of the 400 kW the
+    # cheap air may take, but its whole reject was booked on the water. The
+    # bill rose by 605 $/y while the cooling cost change was -588 $/y.
+    def cooler(name, price, **limit):
+        return {
+            "name": name,
+            "type": "Cold",
+            "t_supply": 20.0,
+            "t_target": 30.0,
+            "price": price,
+            "dt_cont": 5.0,
+            **limit,
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "P",
+                    "name": "H",
+                    "t_supply": 150.0,
+                    "t_target": 60.0,
+                    "heat_flow": 750.0,
+                    "dt_cont": 5.0,
+                }
+            ],
+            "utilities": [
+                cooler("Air", 1.0, maximum_heat_flow=400.0),
+                cooler("CW", 2.0),
+            ],
+        },
+        project_name="P",
+    )
+    base = problem.target.direct_heat_integration()
+    orc = problem.target.carnot_orc()
+    hours = problem.master_zone.config.costing.annual_op_time
+
+    duties = {u.name: float(u.heat_flow.value) for u in orc.cold_utilities}
+    assert duties["Air"] == pytest.approx(400.0, rel=1e-6)
+    assert float(orc.orc_cooling_cost_change) == pytest.approx(
+        (float(orc.utility_cost) - float(base.utility_cost)) * hours, rel=1e-6
+    )
+
+
+def test_a_shared_orc_with_only_a_main_counts_the_years_bill():
+    # J4: one machine for both periods was still searched with free cooling:
+    # its periods took no price from the default cooler, here 12 $/MWh,
+    # against a main at 10 and 6 $/MWh.
+    def quantity(values, unit):
+        return {"values": values, "unit": unit}
+
+    source = {
+        "streams": [
+            {
+                "zone": "P",
+                "name": "H",
+                "t_supply": 200.0,
+                "t_target": 160.0,
+                "heat_flow": quantity([1000.0, 600.0], "kW"),
+                "dt_cont": 5.0,
+            }
+        ],
+        "utilities": [
+            {
+                "name": "LPS",
+                "type": "Cold",
+                "t_supply": 139.0,
+                "t_target": 140.0,
+                "price": quantity([10.0, 6.0], "$/MWh"),
+                "dt_cont": 5.0,
+            },
+        ],
+        "options": {
+            "PROBLEM_PERIOD_IDS": ["a", "b"],
+            "ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+            "COSTING_UTILITY_PRICE": 12.0,
+        },
+    }
+    changes = []
+    for period in ("a", "b"):
+        problem = PinchProblem(source, project_name="P")
+        base = problem.target.direct_heat_integration(period_id=period)
+        with pytest.warns(UserWarning, match="COSTING_UTILITY_PRICE"):
+            orc = problem.target.carnot_orc(period_id=period)
+        hours = problem.master_zone.config.costing.annual_op_time
+        changes.append((float(orc.utility_cost) - float(base.utility_cost)) * hours)
+
+    assert float(orc.orc_cooling_cost_change) == pytest.approx(
+        sum(changes) / 2.0, rel=1e-6
+    )
+
+
 def test_a_shared_orc_prices_each_periods_cooling_at_that_periods_price():
     # Codex review of #821: a shared multiperiod ORC priced the whole year's
     # cooling at the requested period's price, so the year's cost depended
