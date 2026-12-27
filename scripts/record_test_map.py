@@ -2,7 +2,8 @@
 
 Load it with ``-p scripts.record_test_map --test-map-records=DIR``. Each process
 that runs tests writes one JSON file into DIR: for each source file under
-``OpenPinch/``, the test files that started at least one of its functions.
+``OpenPinch/``, the test files that started at least one of its functions. The
+file stays empty when the process dies first.
 ``scripts/select_tests.py build`` joins the files into the test map.
 
 A ``sys.monitoring`` tool reports the first start of each function and then
@@ -60,9 +61,6 @@ class Recorder:
     def pytest_sessionfinish(self) -> None:
         # Package code can still run while Python shuts down.
         sys.monitoring.set_events(TOOL_ID, 0)
-        if self.test_file is None:
-            # The xdist controller runs no tests itself.
-            return
         tests_by_source = {
             source: sorted(tests)
             for source, tests in sorted(self.tests_by_source.items())
@@ -87,6 +85,9 @@ def pytest_configure(config: pytest.Config) -> None:
         # The xdist controller gets here before it starts its workers.
         for stale in directory.glob("record-*.json"):
             stale.unlink()
+        if config.getoption("dist", "no") != "no":
+            # The controller runs no tests itself.
+            return
     worker = getattr(config, "workerinput", {}).get("workerid", "main")
     recorder = Recorder(config.rootpath, directory / f"record-{worker}.json")
     if taken_by := sys.monitoring.get_tool(TOOL_ID):
@@ -95,6 +96,8 @@ def pytest_configure(config: pytest.Config) -> None:
             "no test map can be recorded"
         )
     sys.monitoring.use_tool_id(TOOL_ID, "record_test_map")
+    # Empty until the tests end, so the record of a process that died shows.
+    recorder.record.touch()
     for event in EVENTS:
         sys.monitoring.register_callback(TOOL_ID, event, recorder.started)
     config.pluginmanager.register(recorder, "test-map-recorder")

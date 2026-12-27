@@ -110,8 +110,8 @@ jobs:
         include:
           - lane: unit
             runner: ubuntu-latest
-            # The full run on the way to main records coverage per test: it
-            # takes 25 minutes, and 30 ran out on a slower runner (0.13.0).
+            # The full run on the way to main took up to 38 minutes with
+            # coverage's C tracer (0.13.1); it uses the faster core now.
             timeout: 45
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs

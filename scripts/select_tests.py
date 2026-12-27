@@ -179,6 +179,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "build":
+        # A process that died left its record empty: tests it ran are missing.
+        if lost := [
+            p for p in args.records.glob("record-*.json") if not p.stat().st_size
+        ]:
+            names = ", ".join(sorted(path.name for path in lost))
+            print(f"No map written: unfinished records {names}", file=sys.stderr)
+            return 1
         test_map = build_map(args.records)
         if not test_map:
             print(f"No map written: no test records in {args.records}", file=sys.stderr)

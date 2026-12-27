@@ -207,6 +207,23 @@ def test_coverage_measures_the_same_beside_the_plugin(tmp_path):
     assert measured["executed_branches"] == [[2, 3], [2, 4], [4, 5]]
 
 
+def test_a_worker_that_dies_leaves_its_record_empty(tmp_path):
+    root = project(
+        tmp_path,
+        {
+            "OpenPinch/value.py": VALUE,
+            "tests/test_a.py": "import os\n\ndef test_it():\n    os._exit(1)\n",
+            "tests/test_b.py": CALLS_DOUBLE,
+        },
+    )
+
+    run = record(root, "-n", "2")
+
+    assert run.returncode != 0
+    texts = [path.read_text() for path in (root / "records").iterdir()]
+    assert texts.count("") == 1
+
+
 def test_a_records_folder_that_cannot_be_made_stops_the_run(tmp_path):
     # An error that a worker raises after its last test leaves the exit code
     # at 0, so the folder is made before the first.

@@ -875,7 +875,8 @@ def test_cogeneration_after_a_heat_pump_and_a_plain_target_leaves_the_pump_out()
         condensers=1,
         evaporators=1,
         maximum_restarts=0,
-        maximum_evaluations=50,
+        # At 50 the last digits of the objective decide whether it finds one.
+        maximum_evaluations=200,
     )
     problem.target.direct_heat_integration(zone="P1")
 

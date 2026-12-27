@@ -426,10 +426,8 @@ def test_a_split_streams_slice_area_is_rebuilt_without_recorded_splits():
     # H1 splits between C1 and C2 in one stage. A record need not carry the
     # split fractions; taken as 1 the rebuilt areas were 30 % off the
     # solver's. Each side's flow fraction follows from its recorded inlet
-    # and outlet and the duty, as the solve's heat balance holds it. On
-    # Ipopt: the SciPy stand-in stops at its evaluation limit within a
-    # whisker of its 1e-4 feasibility test here, and failed it on CI's Linux
-    # (and locally under PYTHONHASHSEED=7) once the kink's rounding narrowed.
+    # and outlet and the duty, as the solve's heat balance holds it. Solved
+    # with Ipopt, so the areas compared are the production solver's.
     from pyomo.environ import value
 
     from OpenPinch.analysis.heat_exchanger_networks.models import fixed_structure

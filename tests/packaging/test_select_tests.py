@@ -295,6 +295,20 @@ def test_build_without_records_fails_and_writes_no_map(tmp_path, capsys, files):
     assert not output.exists()
 
 
+def test_build_refuses_a_record_that_was_begun_and_never_filled(tmp_path, capsys):
+    # A process that died leaves its record empty. A map without it would let
+    # a later change skip tests that only that process had seen run.
+    (tmp_path / "record-gw0.json").write_text("")
+    (tmp_path / "record-gw1.json").write_text('{"OpenPinch/a.py": ["tests/test_a.py"]}')
+    output = tmp_path / "test-map.json"
+
+    code = main(["build", "--records", str(tmp_path), "--output", str(output)])
+
+    assert code == 1
+    assert "record-gw0.json" in capsys.readouterr().err
+    assert not output.exists()
+
+
 def test_a_test_file_the_branch_deleted_is_not_selected_from_the_map():
     # The map still names test_hen.py, which this branch removed.
     remaining = [path for path in TEST_FILES if path != "tests/analysis/test_hen.py"]

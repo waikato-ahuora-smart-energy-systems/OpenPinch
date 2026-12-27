@@ -107,8 +107,8 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   any file under `tests/` other than a `test_*.py`, package data under `OpenPinch/`, or a source
   file missing from the map (new, renamed, or only run at import)
   [select_tests.py:select_tests, _untraceable]. A stale map can miss a test; the full suite stays the
-  backstop. `build` exits 1 and writes no map when the folder holds no records or only empty ones
-  [select_tests.py:main].
+  backstop. `build` exits 1 and writes no map when the folder holds no records, only records without
+  entries, or a record that its process began and never filled [select_tests.py:main].
 - `record_test_map.py` records every thread of the process, but not its child processes, and not code
   run while pytest collects. It uses `sys.monitoring` tool id 4 (coverage uses 1) and stops the run when
   another tool holds it. It switches each function off after its first start and all on again
