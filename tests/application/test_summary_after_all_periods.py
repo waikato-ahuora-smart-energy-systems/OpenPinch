@@ -148,6 +148,25 @@ def test_a_design_after_a_changed_option_does_not_look_for_the_old_periods():
     assert set(problem.plot.catalog()["Period ID"]) == {"low"}
 
 
+def test_a_load_that_fails_leaves_the_all_periods_run_in_the_summary():
+    # The state was put back without the record of which run came last, so
+    # the older single run was shown (review finding K12).
+    broken = PinchProblem("process_mvr.json")
+    broken.components.add_process_mvr("Evaporator vapour")
+    case = broken.to_problem_json()
+    for stream in case["streams"]:
+        if stream["name"] == "Evaporator vapour":
+            stream["name"] = "Renamed"
+    problem = _two_periods()
+    problem.target.direct_heat_integration(period_id="high")
+    problem.target.all_periods.direct_heat_integration()
+
+    with pytest.raises(ValueError, match="cannot be rebuilt"):
+        problem.load(case)
+
+    assert list(problem.summary_frame()["Period ID"]) == ["low", "high"]
+
+
 def test_the_plots_show_an_all_periods_run_that_came_after_a_single_one():
     # The catalogue held the 6 graphs of the single run, all of the base period.
     problem = PinchProblem("crude_preheat_train_multiperiod.json")

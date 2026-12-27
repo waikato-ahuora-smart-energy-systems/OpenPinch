@@ -36,6 +36,7 @@ _PROBLEM_STATE_FIELDS = (
     "_period_results",
     "_period_states",
     "_period_result_states",
+    "_last_run_all_periods",
     "_utility_placement_result",
     "_retained_hpr_targets",
     "_retained_base_targets",
