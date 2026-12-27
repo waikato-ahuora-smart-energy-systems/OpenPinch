@@ -362,7 +362,10 @@ def _zero_load_hpr_row(
             data[field] = None
     if isinstance(base.utility_cost, Value):
         hourly = float(base.utility_cost.to("$/h").value)
-        utilities = Value(hourly * annual_op_time, "$/y")
+        # The hours the machine's row was solved at: a call may set its own.
+        made_with = getattr(template.provenance, "effective_settings", {})
+        hours = float(made_with.get("COSTING_ANNUAL_OP_TIME", annual_op_time))
+        utilities = Value(hourly * hours, "$/y")
         for field in ("hpr_operating_cost", "hpr_total_annualized_cost"):
             if isinstance(data[field], Value):
                 data[field] = _in_unit_of(utilities, data[field])
