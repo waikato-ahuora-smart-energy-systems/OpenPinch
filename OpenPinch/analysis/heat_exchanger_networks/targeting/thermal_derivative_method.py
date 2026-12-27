@@ -27,6 +27,7 @@ from ..heat_pump_cost import network_with_component_electricity
 from ..reporting.ranking import SITE_TOTAL_ANNUAL_COST
 from ..results.assembly import SynthesisWorkflowResult
 from ..solver.arrays import nominal_approach_temperature, problem_to_solver_arrays
+from ._seed_data import other_stream_data
 from ._stage import build_seeded_quality_tasks, run_single_method_workflow, run_stage
 
 
@@ -126,7 +127,7 @@ def _seed_outcomes(
                 problem, nominal_approach_temperature(config, 1.0)
             )
         network = _under_the_cases_period(network, arrays)
-        foreign = _of_another_case(network, arrays)
+        foreign = _of_another_case(network, arrays, problem.master_zone)
         if foreign is not None:
             step = tasks[0].method.removesuffix("_method").replace("_", " ")
             warnings.warn(
@@ -195,8 +196,9 @@ def _under_the_cases_period(network: HeatExchangerNetwork, arrays):
     return network.model_copy(update={"exchangers": exchangers})
 
 
-def _of_another_case(network: HeatExchangerNetwork, arrays) -> str | None:
-    """Why ``network`` is no design of the case of ``arrays``; else ``None``.
+def _of_another_case(network: HeatExchangerNetwork, arrays, zone) -> str | None:
+    """Why ``network`` is no design of ``zone``, whose solver arrays are
+    ``arrays``; else ``None``.
 
     Its duties bring every stream of the case to its target in every period
     unless it was designed at other loads or for one period, and it names
@@ -211,7 +213,7 @@ def _of_another_case(network: HeatExchangerNetwork, arrays) -> str | None:
     try:
         # Any duties of the case cost less than infinity.
         if dearer_than_recorded(math.inf, network, arrays):
-            return None
+            return other_stream_data(network, arrays, zone)
     except ValueError as exc:
         return str(exc).rstrip(".")
     return "its duties do not bring every stream to its target in every period"
