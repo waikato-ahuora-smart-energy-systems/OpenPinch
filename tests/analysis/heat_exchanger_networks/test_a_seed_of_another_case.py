@@ -132,6 +132,18 @@ def _on_two_slices_of_the_water() -> HeatExchangerNetwork:
     )
 
 
+def _on_a_slice_and_the_whole_of_the_water() -> HeatExchangerNetwork:
+    # As in a joined site network: each process cuts the water for itself.
+    return _changed_seed(
+        {
+            "cold-utility:Process A.Raw Milk->Cold Utility.CW@26.85-36.85": {
+                "sink_outlet_temperature": 310.0
+            }
+        },
+        area=60.0,
+    )
+
+
 def _rated() -> HeatExchangerNetwork:
     # A rating's areas may fall short of exact sizing by its allowance.
     seed = _seed()
@@ -147,7 +159,10 @@ def _rated() -> HeatExchangerNetwork:
     )
 
 
-@pytest.mark.parametrize("seed", [_on_two_slices_of_the_water, _rated])
+@pytest.mark.parametrize(
+    "seed",
+    [_on_two_slices_of_the_water, _on_a_slice_and_the_whole_of_the_water, _rated],
+)
 def test_a_seed_of_this_case_is_ranked(monkeypatch, seed):
     view, reason = _step(monkeypatch, _small_problem(), seed())
 
@@ -460,6 +475,29 @@ def test_a_heater_leaves_a_segmented_utility_where_its_duty_ends(end, expected):
     problem = _on_steam_with_two_segments(end)
     arrays = problem_to_solver_arrays(problem, 10.0)
     seed = _seed_on_steam_with_two_segments()
+
+    reason = other_stream_data(seed, arrays, problem.master_zone) or ""
+
+    assert expected in reason
+    assert bool(reason) == bool(expected)
+
+
+@pytest.mark.parametrize(
+    ("segment", "expected"),
+    [(2, ""), (1, "film coefficient of Hot Utility.HPS.S2 is 5, not 0.5")],
+)
+def test_a_utility_segment_the_seed_does_not_reach_is_not_compared(segment, expected):
+    # The utility's mean over all its segments told the seed apart in memory.
+    payload = copy.deepcopy(_on_steam_with_two_segments().problem_data)
+    segments = payload["utilities"][0]["segments"]
+    segments.append(copy.deepcopy(segments[1]))
+    segments[2]["t_supply"]["value"], segments[2]["t_target"]["value"] = 670.0, 660.0
+    segments[segment]["htc"]["value"] = 0.5
+    problem = PinchProblem(source=payload, project_name="steam")
+    seed = _seed_on_steam_with_two_segments()
+    seed.source_metadata["hot_utility_heat_transfer_coefficients_by_period"] = [[5.0]]
+    seed.solver_axis_metadata["axis_maps"] = {"hot_utilities": {"Hot Utility.HPS": 0}}
+    arrays = problem_to_solver_arrays(problem, 10.0)
 
     reason = other_stream_data(seed, arrays, problem.master_zone) or ""
 

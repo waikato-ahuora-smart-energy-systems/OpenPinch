@@ -80,7 +80,8 @@ def _differences(network: HeatExchangerNetwork, arrays, zone) -> Iterator[str]:
 def _coefficient_differences(network, arrays) -> Iterator[str]:
     """The film coefficients ``network`` records of the streams and
     utilities it uses that are not the case's; a network read from JSON
-    records none."""
+    records none. What it records of a utility with segments is the mean
+    over all of them, also those it does not reach."""
     used = {
         (stream, state.period_id)
         for exchanger in network.exchangers
@@ -89,6 +90,7 @@ def _coefficient_differences(network, arrays) -> Iterator[str]:
         for stream in (exchanger.source_stream, exchanger.sink_stream)
     }
     for side, letter, *_ in _SIDES:
+        segmented = arrays.arrays[f"{side}_utility_parent_segmented"]
         for axis, item, name in (
             (f"{side}_process_streams", "stream", f"htc_{letter}_period"),
             (f"{side}_utilities", "utility", f"htc_{letter}u_period"),
@@ -105,6 +107,8 @@ def _coefficient_differences(network, arrays) -> Iterator[str]:
                 row = arrays.arrays[name][arrays.axis_maps["periods"][period_id]]
                 for stream, own in recorded.items():
                     index = arrays.axis_maps[axis].get(stream)
+                    if item == "utility" and index is not None and segmented[index]:
+                        continue  # Compared slice by slice.
                     if index is not None and (stream, period_id) in used:
                         yield from _unlike_coefficient(stream, own, row[index])
 
@@ -191,9 +195,7 @@ def _default_utilities(zone) -> set[str]:
 
 
 def _temperature_differences(network, arrays, moving) -> Iterator[str]:
-    # A heater or cooler may lie on a slice of its utility.
-    sliced = with_named_slices(arrays, slice_labels(network.exchangers))
-    data, axes = sliced.arrays, sliced.axis_maps
+    data, axes = arrays.arrays, arrays.axis_maps
     for side, letter, end, supply_end in _SIDES:
         utility_kind = HeatExchangerKind[f"{side.upper()}_UTILITY"]
         supplies: dict[tuple[str, int], float] = {}
@@ -201,13 +203,19 @@ def _temperature_differences(network, arrays, moving) -> Iterator[str]:
             stream = getattr(exchanger, f"{end}_stream")
             if stream in moving:
                 continue
+            on_utility = exchanger.kind is utility_kind
+            if on_utility:
+                # It may lie on a slice of its utility. Each is cut for itself: the
+                # processes of a joined site network cut one utility differently.
+                sliced = with_named_slices(arrays, slice_labels([exchanger]))
+                data, axes = sliced.arrays, sliced.axis_maps
             for state in exchanger.period_states:
                 inlet = getattr(state, f"{end}_inlet_temperature")
                 outlet = getattr(state, f"{end}_outlet_temperature")
                 if not state.active or inlet is None or outlet is None:
                     continue
                 n = axes["periods"][state.period_id]
-                if exchanger.kind is not utility_kind:
+                if not on_utility:
                     known = supplies.get((stream, n), inlet)
                     supplies[stream, n] = supply_end(inlet, known)
                     continue
