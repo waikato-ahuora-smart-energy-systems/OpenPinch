@@ -116,8 +116,9 @@ own name and common spellings; case, spaces and underscores are ignored:
 A column's unit comes from the units row or, where that is blank, from brackets
 in its header: ``Duty (MW)``. When both are given they must agree. Text in
 brackets that is no unit of the column, as in ``Duty (design)`` or
-``Supply temperature (Ts)``, is ignored. Usual spellings such as ``kW/m2K``
-and ``deg C`` are read. CSV cells are
+``Supply temperature (Ts)``, is ignored. Usual spellings such as ``kW/m2K``,
+``MMBtu/h`` and ``deg C`` are read. A header unit that cannot be compared with
+the units row, as ``EUR/MWh``, gives a warning. CSV cells are
 split by commas; a file split by semicolons or tabs is an error. A blank zone
 cell repeats the zone of the row above.
 

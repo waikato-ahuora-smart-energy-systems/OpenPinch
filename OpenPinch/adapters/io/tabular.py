@@ -107,23 +107,47 @@ def _header_key(text: str) -> str:
     return _split_header(text)[0]
 
 
-# "W/m2K", "W/m²·K", "W/(m2 K)": per area and kelvin, not per area times kelvin.
-_PER_AREA_AND_KELVIN = re.compile(
-    r"/\s*\(?\s*m(?:2|²|\^2|\*\*2)\s*[-.,/*·⋅•∙]?\s*(?:deg)?[KC]\s*\)?$"
+_DEGREES = re.compile(
+    r"(?:deg(?:rees?)?[\s_]*)?(?:([CFK])|(c)elsius|(f)ahrenheit|(k)elvin|(r)ankine)",
+    re.I,
+)
+_SQUARED = re.compile(r"(?<![A-Za-z])(m|ft)(?:2|²|\^2|\*\*2)")
+# Spellings that Pint reads otherwise or not at all: "MMBtu" is a million Btu.
+_SPELLINGS = (
+    (re.compile(r"^in\s+"), ""),
+    (re.compile(r"\bkw\b", re.I), "kW"),
+    (re.compile(r"(?<=W)[ _]?\(?(?:th|t|el|e)\)?(?![A-Za-z])"), ""),
+    (re.compile(r"\bmmbtu\b", re.I), "MBtu"),
+    (re.compile(r"\bbtu\b", re.I), "Btu"),
+    (re.compile(r"\bUS\$"), "$"),
+    (re.compile(r"(?<=[gtb])\s*CO[2₂](?:[\s_-]?eq?)?(?![A-Za-z])"), ""),
 )
 
 
-_DEGREES = re.compile(r"(?:deg(?:rees?)?\s*)?(?:([CF])|(c)elsius|(f)ahrenheit)", re.I)
+def _degrees(text: str) -> Optional[str]:
+    """Return the unit of a temperature's usual name, or None for another text."""
+    found = _DEGREES.fullmatch(text)
+    if found is None:
+        return None
+    letter = found[found.lastindex].upper()
+    return "K" if letter == "K" else f"deg{letter}"
 
 
 def _usual_spelling(text: str) -> str:
-    """Return a unit as Pint reads it, where a table's usual spelling differs."""
-    text = re.sub(r"^in\s+", "", text.replace("°", "deg"))
-    text = re.sub(r"\b[kK][wW]\b", "kW", text)
-    degrees = _DEGREES.fullmatch(text)
-    if degrees:
-        return f"deg{degrees[degrees.lastindex].upper()}"
-    return re.sub(r"/\s*C$", "/K", _PER_AREA_AND_KELVIN.sub("/m^2/K", text))
+    """Return a unit as Pint reads it, where a table's usual spelling differs.
+
+    All that follows the slash is a denominator, as in "W/m²·K", "W/m2K" and
+    "Btu/(h ft2 F)", and a degree there is a difference.
+    """
+    text = text.replace("°", "deg")
+    for spelling, unit in _SPELLINGS:
+        text = spelling.sub(unit, text)
+    above, slash, below = text.partition("/")
+    if not slash:
+        return _degrees(text) or text
+    parts = re.split(r"[\s()/·⋅•∙*.,-]+", _SQUARED.sub(r"\1^2/", below))
+    units = [(_degrees(part) or part).replace("degC", "K") for part in parts if part]
+    return "/".join([above, *units])
 
 
 # What makes a bracketed text a unit and no symbol or remark: Pint also reads
@@ -180,7 +204,17 @@ def _column_unit(
         given = _usual_spelling(given)
     if named is None:
         return given
-    if _fits(field, named) and not _same_unit(field, given, named):
+    if not _fits(field, named):
+        if named != given:
+            warnings.warn(
+                f"{sheet_name}'s column {label!r} names {named!r} in its header, "
+                "which cannot be read as a unit of that column; its values are "
+                f"taken in the units row's {given!r}.",
+                UserWarning,
+                stacklevel=4,
+            )
+        return given
+    if not _same_unit(field, given, named):
         raise ValueError(
             f"{sheet_name}'s column {label!r} names the unit {named!r} in its "
             f"header and {given!r} in the units row; keep the right one."

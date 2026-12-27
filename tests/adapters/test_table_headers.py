@@ -218,6 +218,74 @@ def test_a_usual_header_of_a_heat_capacity_flowrate_is_read(tmp_path, text):
     assert _heating(source) == pytest.approx(500.0, abs=1e-6)
 
 
+@pytest.mark.parametrize(
+    ("ts", "duty", "htc"),
+    [
+        ("Kelvin", "kW", "kW/m2K"),
+        ("Rankine", "kW", "kW/m2K"),
+        ("°C", "MMBtu/h", "kW/m2K"),
+        ("°C", "mmbtu/hr", "kW/m2K"),
+        ("°C", "MWth", "kW/m2K"),
+        ("°C", "kW", "Btu/h/ft2/F"),
+        ("°C", "kW", "Btu/(h ft2 F)"),
+        ("°C", "kW", "BTU/hr-ft2-°F"),
+        ("°C", "kW", "Btu/hr·ft²·°F"),
+        ("°C", "kW", "kcal/(h m2 K)"),
+    ],
+)
+def test_a_unit_that_differs_from_the_units_row_is_refused_in_any_spelling(
+    tmp_path, ts, duty, htc
+):
+    # Pint does not read "MMBtu/h", "ft2/F" or "Kelvin", and the units row won
+    # without a word: 1 MMBtu/h was taken as 1 kW (review finding K11).
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts ({ts}),tt,duty ({duty}),HTC ({htc})",
+        ",,degC,degC,kW,kW/m^2/K",
+        "P,H,200,100,1000,1",
+        "P,C,50,150,1500,1",
+    )
+    with pytest.raises(ValueError, match="names the unit .* in the units row"):
+        PinchProblem(source)
+
+
+@pytest.mark.parametrize("unit", ["MWh", "Mw", "1000 kW", "kJ/kg", "EUR/h"])
+def test_a_header_unit_that_cannot_be_compared_gives_a_warning(tmp_path, unit):
+    # The units row won without a word (review finding K11).
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts,tt,duty ({unit})",
+        ",,degC,degC,kW",
+        "P,H,200,100,1000",
+        "P,C,50,150,1500",
+    )
+    with pytest.warns(UserWarning, match=rf"'duty \({unit}\)'.*units row's 'kW'"):
+        problem = PinchProblem(source)
+    target = problem.target.direct_heat_integration()
+    assert float(target.hot_utility_target) == pytest.approx(500.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("co2", ["kg CO2/kWh", "kgCO2e/kWh", "kg CO₂-eq/kWh"])
+def test_a_right_price_and_emission_header_gives_no_warning(tmp_path, co2, recwarn):
+    # A currency or CO2 that Pint does not know is no contradiction.
+    source = _csv_case(
+        tmp_path,
+        "zone,name,ts (Tin),tt (Tout),duty (Qh)",
+        ",,degC,degC,kW",
+        "P,H,200,100,1000",
+        "P,C,50,150,1500",
+    )
+    (tmp_path / "utilities.csv").write_text(
+        f"name,type,ts,tt,price (US$/MWh),emission factor ({co2})\n"
+        ",,degC,degC,$/MWh,kg/kWh\n"
+        "HPS,Hot,280,279,40,0.2\n"
+        "CW,Cold,15,20,2,0\n",
+        encoding="utf-8",
+    )
+    PinchProblem(source)
+    assert not [str(w.message) for w in recwarn if "in its header" in str(w.message)]
+
+
 @pytest.mark.parametrize("unit", ["kJ/kg.K", "kJ/kgK", "Mw/K"])
 def test_a_header_unit_the_column_cannot_have_is_refused(tmp_path, unit):
     # A specific heat was read as a heat capacity flowrate in kW/K.
