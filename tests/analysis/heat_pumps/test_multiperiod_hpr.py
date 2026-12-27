@@ -1022,12 +1022,12 @@ def _utility_heat_pump_rows(problem: PinchProblem) -> list[tuple]:
         is_utility_heat_pump=True,
         include_subzones=True,
         period_id="summer",
-        # Ten restarts, as when the default was ten: at five, these short
-        # searches find no heat pump worth having in the shared design, and
-        # the rows compared are the targets', not the search's.
-        maximum_restarts=10,
-        maximum_iterations=5,
-        maximum_evaluations=200,
+        # The rows compared are the targets', not the search's: these few
+        # evaluations find a heat pump in the shared design, and it need not
+        # be the best one.
+        maximum_restarts=0,
+        maximum_evaluations=20,
+        options={"HPR_SIZE_SEARCH_EVALUATIONS": 0},
     )
     return sorted(
         (target.scope, target.target_method, target.integration_type)

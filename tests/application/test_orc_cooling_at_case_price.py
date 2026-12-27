@@ -322,7 +322,9 @@ def test_an_orcs_changes_are_the_same_after_an_earlier_target(zone, shared):
     # the zone's process compressor, 32.6 kW, and the ORC's bill did not yet:
     # the ORC was credited with all of it, 27,216 $/y and 27.1 t/y.
     def changes(problem):
-        periods = problem.target.all_periods.carnot_orc(zone=zone)
+        periods = problem.target.all_periods.carnot_orc(
+            zone=zone, maximum_restarts=1, maximum_iterations=20
+        )
         return [
             float(value.value)
             for period in periods.values()

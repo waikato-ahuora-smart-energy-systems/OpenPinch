@@ -129,13 +129,20 @@ def test_a_sites_utility_heat_pump_is_the_one_its_target_offers():
         "evaporators": 1,
         "minimum_approach_temperature": 5.0,
     }
+    # One start of the default search finds it; the restarts find it again.
+    search = {"restarts": 0}
     site = _raising_and_using_site()
     offered = site.target.heat_pump_and_refrigeration(
-        "carnot", placement="utility", levels=levels
+        "carnot", placement="utility", levels=levels, search=search
     )
 
     case = heat_pump_design_case(
-        site, 1.0, placement="utility", load={"fraction": 1.0}, levels=levels
+        site,
+        1.0,
+        placement="utility",
+        load={"fraction": 1.0},
+        levels=levels,
+        search=search,
     )
 
     assert case.target.hpr_load.cycle_heating == pytest.approx(800.0, rel=1e-3)
