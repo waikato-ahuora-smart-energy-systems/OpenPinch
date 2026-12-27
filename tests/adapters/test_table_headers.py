@@ -127,6 +127,57 @@ def test_a_symbol_in_a_header_is_no_unit_over_a_blank_units_row(
     assert _heating(source) == pytest.approx(500.0, abs=1e-6)
 
 
+@pytest.mark.parametrize(
+    ("ts", "tt", "duty"),
+    [
+        ("Tin", "Tout", "Qh"),
+        ("Th", "Tc", "Qc"),
+        ("Thi", "Tho", "QH"),
+        ("Tci", "Tco", "data"),
+        ("in/out", "n/a", "w/o losses"),
+        ("pinch", "hot", "average/day"),
+    ],
+)
+@pytest.mark.parametrize("htc", ["hf", "hc", "hin"])
+def test_no_symbol_or_word_is_a_unit_over_a_blank_units_row(
+    tmp_path, ts, tt, duty, htc
+):
+    # "Tin" was read as terainch, "Qh" as quettahour and "pinch" as picoinch,
+    # and the load stopped where 0.13.0 loaded the table (review finding K13).
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts ({ts}),tt ({tt}),duty ({duty}),HTC ({htc})",
+        ",,,,,",
+        "P,H,200,100,1000,1",
+        "P,C,50,150,1500,1",
+    )
+    assert _heating(source) == pytest.approx(500.0, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("ts", "duty", "hot", "cold"),
+    [
+        ("T, °C", "Q, kW", 1000, 1500),
+        ("°C at inlet", "kW design", 1000, 1500),
+        ("inlet, °C", "kW thermal", 1000, 1500),
+        ("°C max", "KW", 1000, 1500),
+        ("supply °C", "design, MW", 1, 1.5),
+        ("°C", "avg MW", 1, 1.5),
+    ],
+)
+def test_a_unit_beside_a_remark_is_read_over_a_blank_units_row(
+    tmp_path, ts, duty, hot, cold
+):
+    source = _csv_case(
+        tmp_path,
+        f'zone,name,"ts ({ts})",tt,"duty ({duty})"',
+        ",,,,",
+        f"P,H,200,100,{hot}",
+        f"P,C,50,150,{cold}",
+    )
+    assert _heating(source) == pytest.approx(500.0, abs=1e-6)
+
+
 @pytest.mark.parametrize("celsius", ["deg C", "Celsius", "degrees C", "in °C"])
 def test_a_usual_wording_of_a_unit_is_read_over_a_blank_units_row(tmp_path, celsius):
     # It stopped the load as a unit the column cannot have.

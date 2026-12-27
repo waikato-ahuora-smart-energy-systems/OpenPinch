@@ -13,7 +13,6 @@ from pint.errors import PintError
 
 from ...contracts.units import INPUT_UNIT_RULES, standardise_input_value
 from ...domain.enums import IntegrationType, TargetMethod, ZoneType
-from ...domain.value import ureg
 
 
 def get_column_names_and_units(df_full, sheet_name, row_units=1):
@@ -120,30 +119,49 @@ _DEGREES = re.compile(r"(?:deg(?:rees?)?\s*)?(?:([CF])|(c)elsius|(f)ahrenheit)",
 def _usual_spelling(text: str) -> str:
     """Return a unit as Pint reads it, where a table's usual spelling differs."""
     text = re.sub(r"^in\s+", "", text.replace("°", "deg"))
+    text = re.sub(r"\b[kK][wW]\b", "kW", text)
     degrees = _DEGREES.fullmatch(text)
     if degrees:
         return f"deg{degrees[degrees.lastindex].upper()}"
     return re.sub(r"/\s*C$", "/K", _PER_AREA_AND_KELVIN.sub("/m^2/K", text))
 
 
-# Names of a quantity that Pint reads as a unit ("Ts" as terasecond, "H" as
-# henry, "min" as minutes). No column is in one of these.
-_SYMBOLS = frozenset("alpha cp dh dt h in k m·cp mcp min t ts tt u".split())
+# What makes a bracketed text a unit and no symbol or remark: Pint also reads
+# "Tin" as terainch and "pinch" as picoinch. In any case, so that "Mw" is
+# refused and not read as kW.
+_UNIT_WORD = re.compile(
+    r"(?<![A-Za-z])(?:[WJ]|Wh|(?i:[kMG](?:Wh?|J|cal)|M{0,2}Btu|kg|lbs?|deg[CFKR]?"
+    r"|kelvin|rankine|USD|EUR|GBP|NZD|AUD|cents?))(?![a-z])|[$€£¢]"
+)
+
+
+# A comma, or a space beside a word, parts a unit from a remark ("Q, kW",
+# "kW design"); the space of "kW h" and "kJ/kg K" is part of the unit.
+_BESIDE_A_REMARK = re.compile(
+    r"\s*[,;]\s*|\s+(?:at|in)\s+|\s+(?=[A-Za-z]{3})|(?<=[A-Za-z]{3})\s+"
+)
+_PER_TIME = re.compile(r"\b(?:per|hours?|days?|years?)\b", re.I)
+
+
+def _with_pieces(text: str) -> list[str]:
+    """Return a bracketed text and the pieces of it that may be its unit."""
+    if _PER_TIME.search(text):
+        return [text]
+    return [text, *_BESIDE_A_REMARK.split(text)]
 
 
 def _header_unit(field: str, label: Any) -> Optional[str]:
     """Return the unit a header names in brackets, if any: one the column can
-    have, or else one that is not a symbol of the quantity."""
+    have, or else one it cannot, for the input checks to refuse by name."""
     if not isinstance(label, str):
         return None
     texts = [
-        _usual_spelling(text)
+        _usual_spelling(piece)
         for text in _split_header(label)[1]
-        if re.search("[A-Za-z]", text)
+        for piece in _with_pieces(text)
+        if re.search("[A-Za-z]", piece)
     ]
-    others = (
-        text for text in texts if text.lower() not in _SYMBOLS and _reads_as_unit(text)
-    )
+    others = filter(_UNIT_WORD.search, texts)
     return next((text for text in texts if _fits(field, text)), next(others, None))
 
 
@@ -194,22 +212,6 @@ def _same_unit(field: str, first: str, second: str) -> bool:
         )
         for number in (0.0, 1.0)
     )
-
-
-def _reads_as_unit(text: str) -> bool:
-    """Whether a bracketed text is a unit, not a remark ("design").
-
-    One with a readable part ("kJ/kgK", "EUR/MWh") is a unit too, and the
-    input checks refuse it by name.
-    """
-    for part in filter(None, (text, *text.split("/"))):
-        try:
-            # In any case, so that "Mw" is refused and not read as kW.
-            ureg.parse_units(part, case_sensitive=False)
-        except (PintError, ValueError):
-            continue
-        return True
-    return False
 
 
 def _map_header_row(header: list, sheet_name: str) -> Optional[list]:
