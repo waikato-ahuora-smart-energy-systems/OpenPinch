@@ -82,7 +82,7 @@ class OrcHeatSource:
         grids = [self.T, T_profile, *(np.asarray(t[0], dtype=float) for t in taken)]
         grid = np.unique(np.concatenate(grids))
         grid = grid[grid <= self.T_pinch]
-        available = np.array([self.heat_at(t) for t in grid])
+        available = np.interp(grid, self.T[::-1], self.H[::-1])
         for T_j, share_j, duty_j in taken:
             available -= duty_j * share_at(grid, T_j, share_j)
         unit = share_at(grid, T_profile, share)

@@ -117,6 +117,9 @@ Turbines, ORC, vapour recompression and exergy
   ``load_fraction`` below 1 is a share of the whole surplus below the pinch in
   the Carnot ORC too, as in the simulated one; it was a share of the heat hot
   enough for the ORC, so such a target can now take more.
+- ``organic_rankine_cycle`` and shared ORC targets take about half the time or
+  less on a large case, with the same results: 7 s for 13 s with two units on
+  the ``pulp_mill`` sample case.
 - Process vapour recompression of steam at its boiling point gives the same
   work for a typed pressure as for none. A pressure rounded up, 101.42 kPa at
   100 degC, was read as liquid: 72.4 kW and 474 kg/s where 82.4 kW and 0.443
