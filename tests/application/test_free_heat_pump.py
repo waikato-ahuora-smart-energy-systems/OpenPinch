@@ -1504,6 +1504,42 @@ def test_a_shared_machine_running_in_every_period_can_be_freed():
     assert freeable(_shared_run())
 
 
+def test_a_moved_machine_keeps_the_token_duty_of_a_period_a_stream_is_off_in():
+    # A segmented stream holds 0.1 kW in a period it is off in, the least the
+    # solvers' tolerances allow: a machine of half the size halved it (K8).
+    from dataclasses import replace
+
+    from OpenPinch.analysis.heat_pumps.design_point import period_points
+
+    run = _shared_run()
+    source = run.case.to_problem_json()
+    (condenser,) = (
+        record
+        for record in source["streams"]
+        if (record["heat_pump"] or {}).get("role") == "condenser"
+    )
+    turndown, _base, peak = condenser["heat_flow"]["values"]
+    condenser["heat_flow"]["values"] = [turndown, 0.1, peak]
+    run = replace(run, case=PinchProblem(source=source, project_name="periods"))
+    start = period_points(run.target)
+    point = tuple(
+        one.model_copy(
+            update={
+                "condensers": tuple(
+                    level.model_copy(update={"duty": 0.5 * level.duty})
+                    for level in one.condensers
+                )
+            }
+        )
+        for one in start
+    )
+
+    moved = run_at_point(run, start, point, tuple(map(evaluate_design_point, point)))
+
+    heat = _marked(moved.case)["condenser"]["heat_flow"]["values"]
+    assert heat == pytest.approx([0.5 * turndown, 0.1, 0.5 * peak], rel=1e-6)
+
+
 def test_a_refrigerator_can_be_freed():
     # W12's refrigerator rows: the evaluator holds a refrigerator's
     # evaporators at their duties, its condensers following, so the loop
