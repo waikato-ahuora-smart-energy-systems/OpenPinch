@@ -34,6 +34,9 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.arrays import (
 from OpenPinch.analysis.heat_exchanger_networks.solver.piecewise import (
     profile_from_solver_arrays,
 )
+from OpenPinch.analysis.heat_exchanger_networks.targeting import (
+    thermal_derivative_method as tdm,
+)
 from OpenPinch.analysis.heat_exchanger_networks.targeting.thermal_derivative_method import (
     _seed_outcomes,
     build_seeded_thermal_derivative_method_tasks,
@@ -65,6 +68,12 @@ def test_a_fixed_price_is_paid_only_for_units_with_area() -> None:
     cost = area_cost(50_000.0, 0.0, [0.0, 12.0])
 
     assert cost == pytest.approx(50_000.0, rel=1e-12)
+
+
+def _fake_seeds_are_of_the_case(monkeypatch) -> None:
+    """The fake executor's duties do not bring the streams to their targets,
+    and a seed of another case is not ranked; these tests are on its price."""
+    monkeypatch.setattr(tdm, "dearer_than_recorded", lambda *_: True)
 
 
 def _four_stream_at(hours: float) -> PinchProblem:
@@ -321,6 +330,7 @@ def test_a_fixed_structure_heater_pays_for_the_utility_range_it_traverses():
 
 
 def test_a_thermal_derivative_ranks_its_seed_at_the_calls_costing(monkeypatch):
+    _fake_seeds_are_of_the_case(monkeypatch)
     _use_fake_default_executor(monkeypatch)
     seed = _small_problem().design.pinch_design().selected_network
     at_call = _small_problem_with_options({"COSTING_ANNUAL_OP_TIME": 4000.0})
@@ -353,6 +363,7 @@ def test_a_seed_is_ranked_without_its_process_components_electricity(
 ):
     # The networks a synthesis makes get the electricity when it is done, so
     # a seed that brings its own would lose to a dearer rival (V-18).
+    _fake_seeds_are_of_the_case(monkeypatch)
     _use_fake_default_executor(monkeypatch)
     problem = _small_problem()
     seed = problem.design.pinch_design().selected_network
@@ -379,6 +390,7 @@ def test_a_seed_is_ranked_without_its_process_components_electricity(
 def test_a_site_seed_keeps_its_site_cost_and_says_so(monkeypatch):
     # A site network ranks by its site utility accounting, which the law
     # does not hold; it is not priced again, and the call says so.
+    _fake_seeds_are_of_the_case(monkeypatch)
     _use_fake_default_executor(monkeypatch)
     seed = _small_problem().design.pinch_design().selected_network
     site_seed = seed.model_copy(

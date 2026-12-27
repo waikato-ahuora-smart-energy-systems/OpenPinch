@@ -170,8 +170,13 @@ Heat exchanger network design
   ``HENS_EVOLUTION_LEVEL_HOLDS: "fixed"`` still holds the levels.
 - ``design.network_evolution(...)`` ranks the networks it is given beside
   those it finds, so it no longer returns a dearer one: a design of 115,063
-  $/y came back at 210,044 $/y. A network designed for other loads or for
-  one period gives its matches only, as before.
+  $/y came back at 210,044 $/y.
+- ``design.thermal_derivative(...)`` and ``design.network_evolution(...)``
+  no longer return a network designed for another case. Given one designed
+  for other loads or for one period, they start from its matches, do not
+  rank it, and warn with its name and the reason. ``thermal_derivative``
+  returned a 526 kW steam design at 154,436 $/y for a case with three times
+  the loads, and raised ``KeyError`` for a case with other periods.
 - Of several networks with the same heat pump score (``HPR_OBJECTIVE``
   ``"least_work"``, ``"operating_cost"`` or ``"payback"``) the cheapest is
   selected, where the task's number decided before: 401,477 instead of
