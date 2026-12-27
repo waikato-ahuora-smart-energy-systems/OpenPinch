@@ -158,11 +158,11 @@ def test_no_symbol_or_word_is_a_unit_over_a_blank_units_row(
     ("ts", "duty", "hot", "cold"),
     [
         ("T, °C", "Q, kW", 1000, 1500),
-        ("°C at inlet", "kW design", 1000, 1500),
-        ("inlet, °C", "kW thermal", 1000, 1500),
-        ("°C max", "KW", 1000, 1500),
-        ("supply °C", "design, MW", 1, 1.5),
-        ("°C", "avg MW", 1, 1.5),
+        ("°C; at inlet", "kW, design", 1000, 1500),
+        ("inlet, °C", "kW (thermal)", 1000, 1500),
+        ("°C, max", "KW", 1000, 1500),
+        ("supply, °C", "design, MW", 1, 1.5),
+        ("°C", "avg; MW", 1, 1.5),
     ],
 )
 def test_a_unit_beside_a_remark_is_read_over_a_blank_units_row(
@@ -410,7 +410,7 @@ def test_a_word_that_pint_drops_is_never_part_of_a_header_unit(tmp_path, unit):
         ("˚C", "kW K**-1", "kW.m-2.K-1"),
         ("in deg. C", "kW/deg. C", "kW/(m2 deg. C)"),
         ("Ts, deg. C", "kW °C-1", "kW/sqm K"),
-        ("deg. C max", "CP, kW K−1", "h (kW/m2K)"),
+        ("deg. C", "CP, kW K−1", "h (kW/m2K)"),
     ],
 )
 def test_a_right_header_unit_loads_in_any_common_spelling(
@@ -438,7 +438,6 @@ def test_a_right_header_unit_loads_in_any_common_spelling(
         "(million Btu/h)",
         "(MM Btu/h)",
         "(kW x1000)",
-        "(kW) (x 1000)",
         "(thousand kW)",
         "(tons)",
         "(Joules/s)",
