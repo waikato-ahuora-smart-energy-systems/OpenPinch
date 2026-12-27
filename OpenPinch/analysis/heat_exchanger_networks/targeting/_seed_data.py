@@ -20,6 +20,8 @@ from ..reporting.verification import (
     _check_area_consistency,
     _check_exchanger_duty_balances,
     _check_stream_continuity,
+    _close,
+    _duty_tolerance,
     _period_stream_value_map,
 )
 from ..site.levels import COLD_PREFIX, HOT_PREFIX
@@ -95,7 +97,8 @@ def _coefficient_differences(network, arrays) -> Iterator[str]:
 
 def _segment_differences(network, arrays, moving) -> Iterator[str]:
     """The slices of segmented streams that do not lie on the case's
-    segments, or have other film coefficients."""
+    segments, have other film coefficients, or carry other heat than the
+    case's stream gives over their temperatures."""
     data = arrays.arrays
     for exchanger in network.exchangers:
         for side, _letter, end, _supply_end in _SIDES:
@@ -118,6 +121,18 @@ def _segment_differences(network, arrays, moving) -> Iterator[str]:
                     own = getattr(piece, f"{side}_{name}_temperature")
                     nearest = min(max(own, min(ends)), max(ends))
                     yield from _unlike("temperature", identity, own, nearest)
+                if on_utility:
+                    continue
+                share = getattr(exchanger.state(piece.period), f"{end}_split_fraction")
+                heat = data[f"{prefix}_cp_period"][at] * abs(
+                    getattr(piece, f"{side}_inlet_temperature")
+                    - getattr(piece, f"{side}_outlet_temperature")
+                )
+                heat *= 1.0 if share is None else share
+                load = data[f"{prefix}_duty_period"][at[:2]].sum()
+                own = piece.duty
+                if not _close(heat, own, abs_tol=_duty_tolerance(load)):
+                    yield f"its heat on {identity} is {own:.6g}, not {heat:.6g} kW"
 
 
 def _default_utilities(zone) -> set[str]:

@@ -8,6 +8,7 @@ the step returns the seed exactly when it ranks it.
 
 from __future__ import annotations
 
+import copy
 import warnings
 
 import pytest
@@ -291,6 +292,39 @@ def test_a_seed_of_a_segmented_stream_is_ranked_on_its_own_segments(
     seed = _segmented_seed(**first_slice)
 
     view, reason = _step(monkeypatch, _segmented_problem(), seed)
+
+    assert expected in reason
+    assert (view.selected_network.total_annual_cost < 1e9) == (reason == "")
+    assert bool(reason) == bool(expected)
+
+
+def _segmented_case(*hot: tuple[float, float, float]) -> PinchProblem:
+    """``_segmented_problem`` with its hot stream's segments, each from and
+    to (degC) at a duty (kW), changed to ``hot``."""
+    payload = copy.deepcopy(_segmented_problem().problem_data)
+    for stream in payload["streams"]:
+        stream["zone"] = "Site"
+    rows = payload["streams"][0]["segments"]
+    for row, (start, end, duty) in zip(rows, hot, strict=True):
+        row |= {"t_supply": start, "t_target": end, "heat_flow": duty}
+    return PinchProblem(payload, project_name="Site")
+
+
+@pytest.mark.parametrize(
+    ("hot", "expected"),
+    [
+        (((200.0, 150.0, 50.0), (150.0, 100.0, 100.0)), ""),
+        # Its slices lie on the longer segment, but carry other heat there.
+        (((200.0, 150.0, 50.0), (150.0, 80.0, 100.0)), "Site.Hot parent.S2"),
+        (((200.0, 150.0, 60.0), (150.0, 100.0, 90.0)), "Site.Hot parent.S1"),
+    ],
+)
+@pytest.mark.parametrize("step", ["network_evolution", "thermal_derivative"])
+def test_a_seed_carries_the_heat_of_the_cases_own_segments(
+    monkeypatch, hot, expected, step
+):
+    # L1: at an unchanged duty the seed left the stream at the old target.
+    view, reason = _step(monkeypatch, _segmented_case(*hot), _segmented_seed(), step)
 
     assert expected in reason
     assert (view.selected_network.total_annual_cost < 1e9) == (reason == "")
