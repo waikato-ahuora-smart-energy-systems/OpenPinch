@@ -110,7 +110,10 @@ Turbines, ORC, vapour recompression and exergy
   ``process_component_work_target`` and no longer in ``work_target``, the
   work a turbine makes; a network has ``process_component_work`` and
   ``process_component_electricity_cost``. The compressor's capital is not
-  priced yet, and an area target or a network says so.
+  priced yet, and an area target or a network says so. A heat pump or
+  refrigeration target has it in ``hpr_operating_cost``,
+  ``hpr_total_annualized_cost`` and ``hpr_emissions`` too, in every period and
+  in a shared design's year; the objective stays the machine's own.
 - ``calc_utility_cost`` on a heat pump or refrigeration target keeps the
   machine's electricity. It overwrote the cost with the utilities' alone.
 - A steam main given with its superheat or subcooling as segments drives the

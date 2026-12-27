@@ -693,6 +693,12 @@ def _at_duty(stream, duty: float):
     )
 
 
+_OFF_SEGMENTED_DUTY = 0.1
+"""The duty (kW) of a segmented heat pump stream in a period it is off in: an
+input segment needs a duty, and under about 0.1 kW a stream, whatever the
+machine's size, the network solvers' tolerances leave the case no network."""
+
+
 def _aligned_segments(streams) -> list[dict]:
     """A segmented stream's segments in every period, cut alike.
 
@@ -703,9 +709,10 @@ def _aligned_segments(streams) -> list[dict]:
     union of their cumulative duty fractions
     (``align_temperature_heat_profiles``), so every period has the same
     number of segments and each period's chain end to end. A period the
-    stream is off in (``None``, or no duty) has no duty there, at the
-    temperatures of the first period it runs in. A segment's film
-    coefficient is that of the first running period's segment it lies in.
+    stream is off in (``None``, or no duty) has ``_OFF_SEGMENTED_DUTY`` there,
+    shared equally by its segments, at the temperatures of the first period
+    it runs in. A segment's film coefficient is that of the first running
+    period's segment it lies in.
     """
 
     def carrying(stream) -> list:
@@ -759,7 +766,7 @@ def _aligned_segments(streams) -> list[dict]:
                     "values": [
                         float(aligned[n][k, 0] - aligned[n][k - 1, 0])
                         if n in aligned
-                        else 0.0
+                        else _OFF_SEGMENTED_DUTY / (len(fractions) - 1)
                         for n in range(len(streams))
                     ],
                     "unit": q_unit,
@@ -775,7 +782,8 @@ def _period_thermal_record(streams) -> dict:
 
     Where the stream is off in a period (``None``) it has no duty there,
     at the temperatures of the first period it runs in: a stream needs a
-    value in every period, and one with no heat flow takes no part.
+    value in every period, and one with no heat flow takes no part. A
+    segmented one has a token duty instead (``_aligned_segments``).
     """
     running = next(stream for stream in streams if stream is not None)
     if running.has_segments:
