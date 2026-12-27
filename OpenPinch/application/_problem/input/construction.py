@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from ....analysis.targeting.cascade import net_heat_cascade
+from ....analysis.targeting.utilities import mark_outside_air
 from ....contracts.input import StreamSchema, UtilitySchema, ZoneTreeSchema
 from ....contracts.units import (
     filled_input_value,
@@ -152,6 +153,9 @@ def _build_process_stream_collection(
             stream=stream_schema,
             zone=zone,
         )
+        machine = stream_schema.heat_pump
+        if machine is not None and machine.role == "ambient_source":
+            mark_outside_air(stream_obj)
         stream_key = _build_process_stream_key(
             zone_path=zone.address,
             stream_obj=stream_obj,
