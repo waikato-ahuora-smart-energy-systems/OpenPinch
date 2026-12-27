@@ -196,6 +196,72 @@ def test_an_orcs_co2_change_is_that_of_the_utilities():
     )
 
 
+def _main_and_coolers(*coolers, **options):
+    """1,000 kW at 200 to 160 degC on a main, beside ``coolers`` at 20 to
+    30 degC, each a (name, price, maximum_heat_flow)."""
+
+    def utility(name, supply, target, price, **limit):
+        return {
+            "name": name,
+            "type": "Cold",
+            "t_supply": supply,
+            "t_target": target,
+            "price": price,
+            "dt_cont": 5.0,
+            **limit,
+        }
+
+    return PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "P",
+                    "name": "H",
+                    "t_supply": 200.0,
+                    "t_target": 160.0,
+                    "heat_flow": 1000.0,
+                    "dt_cont": 5.0,
+                }
+            ],
+            "utilities": [
+                utility("LPS", 139.0, 140.0, 10.0),
+                *(
+                    utility(name, 20.0, 30.0, price, maximum_heat_flow=limit)
+                    for name, price, limit in coolers
+                ),
+            ],
+            "options": options,
+        },
+        project_name="P",
+    )
+
+
+def test_an_orc_leaves_what_a_limited_cooler_cannot_take_to_the_default_one():
+    # K4 (second review of 0.13.1): the main takes the process heat, so the
+    # case has no default cooler, and all 858.2 kW of the ORC's heat went on
+    # cooling water limited to 100 kW.
+    problem = _main_and_coolers(("CW", 2.0, 100.0), COSTING_UTILITY_PRICE=8.0)
+
+    with pytest.warns(UserWarning, match="maximum_heat_flow.*COSTING_UTILITY_PRICE"):
+        orc = problem.target.carnot_orc()
+
+    duties = {u.name: float(u.heat_flow.value) for u in orc.cold_utilities}
+    assert duties["CW"] == pytest.approx(100.0, rel=1e-6)
+    assert duties["CU"] == pytest.approx(float(orc.orc_condenser_duty) - 100.0)
+
+
+def test_an_orc_fills_every_limited_cooler_before_the_default_one():
+    # K4: with two limited coolers all 858.2 kW went on the air, which may
+    # take 50 kW, and none on the cooling water.
+    problem = _main_and_coolers(
+        ("Air", 1.0, 50.0), ("CW", 2.0, 100.0), COSTING_UTILITY_PRICE=8.0
+    )
+    orc = problem.target.carnot_orc()
+
+    duties = {u.name: float(u.heat_flow.value) for u in orc.cold_utilities}
+    assert (duties["Air"], duties["CW"]) == pytest.approx((50.0, 100.0), rel=1e-6)
+
+
 def test_a_shared_orc_with_only_a_main_counts_the_years_bill():
     # J4: one machine for both periods was still searched with free cooling:
     # its periods took no price from the default cooler, here 12 $/MWh,

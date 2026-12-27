@@ -851,8 +851,9 @@ def _duty(utility, period_idx: int) -> float:
 # rejecting heat to ambient.
 AMBIENT_SINK = "_ambient_sink"
 
-# An ambient cooler with a limit that is cheaper than the sink holds its place
-# in price order by period index here: heat goes there first, up to the limit.
+# An ambient cooler with a limit that is cheaper than the sink, or any where the
+# sink has a limit too, holds its place in price order by period index here:
+# heat goes there first, up to the limit.
 AMBIENT_ORDER = "_ambient_order"
 
 
@@ -875,6 +876,37 @@ def with_ambient_sink(cold_utilities, config: Configuration, period_idx: int):
         hasattr(utility, AMBIENT_SINK) for utility in cold_utilities
     ):
         return cold_utilities
+    return _with_default_cooler(cold_utilities, config, period_idx)
+
+
+def move_overflow_to_default_cooler(
+    cold_utilities, config: Configuration, period_idx: int
+):
+    """``cold_utilities`` with what the ``ambient_sink`` carries above its
+    ``maximum_heat_flow`` on a default ``CU`` at ``COSTING_UTILITY_PRICE``,
+    and that duty (kW); as they are, and 0, where it keeps to its limit."""
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None or sink.maximum_heat_flow is None:
+        return cold_utilities, 0.0
+    limit = StreamCollection._value_at_idx(sink._maximum_heat_flow, period_idx)
+    over = _duty(sink, period_idx) - float(limit)
+    if over <= max(_UNMET_DEMAND_ABS_TOL, 1e-6 * float(limit)):
+        return cold_utilities, 0.0
+    duties = {utility.name: _duty(utility, period_idx) for utility in cold_utilities}
+    duties[sink.name] = float(limit)
+    completed = _with_default_cooler(cold_utilities, config, period_idx)
+    _apply_utility_duties(
+        completed,
+        # The one name that is new is the default cooler's.
+        tuple(duties.get(utility.name, over) for utility in completed),
+        idx=period_idx,
+    )
+    return completed, over
+
+
+def _with_default_cooler(cold_utilities, config: Configuration, period_idx: int):
+    """A copy of ``cold_utilities`` with a default ``CU`` from
+    ``ENV_TEMPERATURE`` at ``COSTING_UTILITY_PRICE``."""
     names = {utility.name for utility in cold_utilities}
     start = float(config.environment.temperature)
     price = float(config.costing.utility_price)

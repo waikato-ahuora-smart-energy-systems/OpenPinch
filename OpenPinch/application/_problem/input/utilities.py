@@ -283,7 +283,10 @@ def _price_rejection_at_ambient(
         carbon = float(config.costing.carbon_price)
         for place, u in enumerate(coolers):
             cost = own[id(u)] + carbon * float(u.emission_factor)
-            if _capped(u, n) and cost < ambient + carbon * ambient_factor:
+            # Beside a limited sink none is dearer than what is beyond them all.
+            if _capped(u, n) and (
+                _capped(marginal, n) or cost < ambient + carbon * ambient_factor
+            ):
                 getattr(u, AMBIENT_ORDER).update({n: place})
         if rejector is not None and marginal is not rejector:
             notes.append(

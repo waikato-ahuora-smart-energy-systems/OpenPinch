@@ -88,7 +88,8 @@ Turbines, ORC, vapour recompression and exergy
   ``CU`` at ``COSTING_UTILITY_PRICE``, and a warning says so. That heat was in
   no bill, so such an ORC was compared with free cooling: one on 1,000 kW that
   a main at 10 $/MWh takes no longer pays at the default 100 $/MWh.
-  Beside a cheaper cooler with a limit, the heat fills that one first.
+  Beside a cheaper cooler with a limit, the heat fills that one first, and
+  what no cooler may take goes to the default ``CU``, with a warning.
   The cost and CO2 change of an ORC's cooling are those of the utility bill,
   so an ORC that takes over cheap or sold steam no longer counts it as
   cooling water: where it loses money on the bill, the target refuses it.
