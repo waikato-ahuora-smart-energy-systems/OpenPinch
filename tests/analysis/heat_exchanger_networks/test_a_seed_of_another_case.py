@@ -351,6 +351,30 @@ def _with(record: str, **changes: float):
     return problem
 
 
+@pytest.mark.parametrize("method", ["pinch_design_method", "thermal_derivative_method"])
+@pytest.mark.parametrize(
+    ("problem", "expected"),
+    [
+        (_small_problem, ""),
+        # One exchanger heats this stream, to the target of the seed's case.
+        (_with("CIP Water", t_target=520.0), "Process A.CIP Water"),
+        (_with("Raw Milk", htc=0.2), "Process A.Raw Milk"),
+        (_with("CW", htc=0.1), "Cold Utility.CW"),
+    ],
+)
+def test_a_pinch_design_or_derivative_is_checked_match_by_match(
+    monkeypatch, problem, expected, method
+):
+    # L2: their matches were left unchecked, as if they recorded no outlets.
+    seed = _seed().model_copy(update={"method": method})
+
+    view, reason = _step(monkeypatch, problem(), seed)
+
+    assert expected in reason
+    assert (view.selected_network.total_annual_cost < 1e9) == (reason == "")
+    assert bool(reason) == bool(expected)
+
+
 @pytest.mark.parametrize(
     ("problem", "expected"),
     [

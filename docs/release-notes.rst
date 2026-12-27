@@ -192,7 +192,9 @@ Heat exchanger network design
   at the same loads, they start from its matches, do not rank it, and warn
   with its name and the reason. ``thermal_derivative`` returned a 526 kW
   steam design at 154,436 $/y for a case with three times the loads, and
-  raised ``KeyError`` for a case with other periods.
+  raised ``KeyError`` for a case with other periods. A network read from JSON
+  that was designed at lower film coefficients is still ranked: it runs, with
+  area to spare.
 - Of several networks with the same heat pump score (``HPR_OBJECTIVE``
   ``"least_work"``, ``"operating_cost"`` or ``"payback"``) the cheapest is
   selected, where the task's number decided before: 401,477 instead of

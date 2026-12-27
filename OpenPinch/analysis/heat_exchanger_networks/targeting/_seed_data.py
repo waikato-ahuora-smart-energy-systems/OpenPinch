@@ -13,7 +13,7 @@ from collections.abc import Iterator
 
 import numpy as np
 
-from ....domain.enums import HeatExchangerKind, HeatExchangerNetworkDesignMethod
+from ....domain.enums import HeatExchangerKind
 from ....domain.heat_exchanger_network import HeatExchangerNetwork
 from ...targeting.utilities import is_default_utility
 from ..reporting.verification import (
@@ -39,12 +39,6 @@ _RECORDS = {
     "stream_heat_transfer_coefficients": "htc_{}_period",
     "utility_heat_transfer_coefficients": "htc_{}u_period",
 }
-# These designs record the temperatures between stages, not each match's
-# outlet, so their matches are not checked one by one.
-_STAGED_METHODS = {
-    HeatExchangerNetworkDesignMethod.PinchDesign.value: "PDM",
-    HeatExchangerNetworkDesignMethod.ThermalDerivative.value: "TDM",
-}
 
 
 def other_stream_data(network: HeatExchangerNetwork, arrays, zone) -> str | None:
@@ -56,9 +50,10 @@ def other_stream_data(network: HeatExchangerNetwork, arrays, zone) -> str | None
     default utility's of ``zone``: these move with the dt_cont multiplier a
     network is designed at, and the film coefficients it records. The
     exchangers are then checked on the case's stream data, as a design's are
-    on its own. That finds what a network read from JSON does not record,
-    but for higher film coefficients (its areas are then ample) and, on a
-    MILP design (``_STAGED_METHODS``), any film coefficient.
+    on its own; match by match for a pinch design or thermal derivative too,
+    whose matches mix isothermally: each leaves at its stage's temperature.
+    That finds what a network read from JSON does not record, but for higher
+    film coefficients: its areas are then ample.
     """
     return next(_differences(network, arrays, zone), None)
 
@@ -210,15 +205,12 @@ def _failures_on_the_case(network, arrays) -> Iterator[str]:
         for side, letter, *_ in _SIDES
         for record, name in _RECORDS.items()
     }
-    framework = _STAGED_METHODS.get(network.method or "")
     # A rating's areas may fall this much short of exact sizing.
     allowance = network.summary_metrics.get("rating_area_allowance") or 1.0
     on_the_case = network.model_copy(
         update={
             "source_metadata": {
                 **records,
-                "solver_framework": framework,
-                "solver_non_isothermal_model": framework is None,
                 "rating_area_allowances": {
                     exchanger.exchanger_id: allowance
                     for exchanger in network.exchangers

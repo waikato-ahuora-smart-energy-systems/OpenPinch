@@ -305,7 +305,10 @@ Both steps rank the networks they were given beside the ones they find, each
 priced at the call's own costing, so neither returns a dearer network than it
 started from. A network designed for another case (other loads, temperatures
 or film coefficients, or one period of several) gives only its matches: it is
-not ranked, and a warning names it and the difference.
+not ranked, and a warning names it and the difference. One difference is not
+seen: a network read from JSON does not record its streams' film coefficients.
+If they were lower than this case's, its exchangers are larger than they need
+be, so it is ranked, at the cost of those areas.
 The ranking's ``method`` column shows which step made the selected network. A
 total site network keeps the site cost it was designed at, with a warning.
 
