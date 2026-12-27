@@ -216,6 +216,10 @@ NOTEBOOK_RESULTS: dict[str, tuple[str, ...]] = {
         "site_level_table",
         "level_count",
         "site_comparison",
+        # The network read from the ranking is the design on the given levels.
+        "[round(design['total_annual_cost'], 2) for design in level_sweep"
+        " if design['levels'] == 'given']"
+        " == [round(given_network.total_annual_cost, 2)]",
         "retrofit_frontier",
         "upgraded_frontier",
         "heat_pump_targets",
@@ -475,7 +479,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
     ),
     "22_site_and_retrofit_network_design.ipynb": (
         ("172.7 kW", "placed.total_cold_utility", 0.01),
-        ("$50,567/y", "placed.selected_network.total_annual_cost", 0.03),
+        ("$50,568/y", "placed.selected_network.total_annual_cost", 0.03),
         ("12,805 kW", "retrofit_frontier['hot_utility_kW'][1]", 0.01),
         ("$1.28 million/y", "retrofit_frontier['net_annual_benefit'][1] / 1e6", 0.02),
         ("$1.98 million/y", "retrofit_frontier['net_annual_benefit'][3] / 1e6", 0.02),
