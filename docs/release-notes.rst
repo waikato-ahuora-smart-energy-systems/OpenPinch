@@ -266,10 +266,10 @@ Heat pumps in networks and sites
   ``WorkflowContractError``. Steam given in segments may have a negative
   price too, and the search for a heat pump's levels ends where costs are
   negative.
-- ``HENS_FORBIDDEN_MATCHES`` works for a site design and for
-  ``heat_exchanger_network(zone=...)``: each process takes the pairs that are
-  its own. The whole list went to every process, which refused the others'
-  names. A short name that two processes share is refused by a site design;
+- ``HENS_FORBIDDEN_MATCHES`` works for a site design and with ``zone=`` in
+  ``heat_exchanger_network``, ``retrofit`` and ``retrofit_heat_pumps``: each
+  process takes the pairs that are its own. The whole list went to every
+  process, which refused the others' names. A short name that two processes share is refused by a site design;
   give the full key.
 - A process that is shut in one period (every duty 0 kW) can be designed,
   alone and in a site, also when it has only heating or only cooling. A zone
