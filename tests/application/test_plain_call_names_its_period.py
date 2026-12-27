@@ -55,7 +55,11 @@ def test_a_machine_shared_by_the_periods_does_not_warn(crude, recwarn):
         evaporators=1,
         maximum_restarts=0,
         maximum_iterations=1,
-        options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
+        maximum_evaluations=50,
+        options={
+            "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+            "HPR_SIZE_SEARCH_EVALUATIONS": 0,
+        },
     )
 
     assert not [w for w in recwarn if "period 'turndown'" in str(w.message)]

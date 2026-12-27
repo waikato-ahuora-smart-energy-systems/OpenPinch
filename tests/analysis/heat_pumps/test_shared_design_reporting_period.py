@@ -120,7 +120,11 @@ def test_a_shared_design_preflights_each_period_once(monkeypatch):
 
     problem.target.vapour_compression_heat_pump(
         period_id="base",
-        options={"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True},
+        options={
+            "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+            # Resizing the machine runs no setup again.
+            "HPR_SIZE_SEARCH_EVALUATIONS": 0,
+        },
         refrigerants=["water"],
         load_fraction=0.25,
         condensers=1,

@@ -1,7 +1,7 @@
-"""Choose the tests a change can affect, from a per-test coverage map.
+"""Choose the tests a change can affect, from a map of what each test file runs.
 
-The map comes from a unit run with ``--cov-context=test``: for each source file
-under ``OpenPinch/``, the test files that executed at least one of its lines.
+The map comes from a unit run with the pytest plugin ``record_test_map.py``: for
+each source file under ``OpenPinch/``, the test files that ran one of its functions.
 """
 
 from __future__ import annotations
@@ -17,10 +17,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from coverage import CoverageData
-
 EVERYTHING = ("tests",)
-# Files every test depends on without the coverage map seeing it.
+# Files every test depends on without the map seeing it.
 GLOBAL_FILES = {"pyproject.toml", "uv.lock", ".python-version", "pytest.ini"}
 # Test files that check the repository's own files (docs, scripts, examples,
 # workflows, READMEs) as well as package code.
@@ -153,19 +151,12 @@ def changed_files(base: str, root: Path) -> list[str]:
     return sorted(set(changed) | set(untracked))
 
 
-def build_map(coverage_file: Path, root: Path) -> dict[str, list[str]]:
-    """Map each measured source file to the test files that ran it."""
-    data = CoverageData(basename=str(coverage_file))
-    data.read()
-    root = root.resolve()
+def build_map(records: Path) -> dict[str, list[str]]:
+    """Join the records each test process wrote: source file to test files."""
     tests_by_source: dict[str, set[str]] = defaultdict(set)
-    for measured in data.measured_files():
-        source = Path(measured).resolve().relative_to(root).as_posix()
-        for contexts in (data.contexts_by_lineno(measured) or {}).values():
-            for context in contexts:
-                # "" is code run outside any test (imports at collection).
-                if context:
-                    tests_by_source[source].add(context.split("::", 1)[0])
+    for record in records.glob("record-*.json"):
+        for source, tests in json.loads(record.read_text()).items():
+            tests_by_source[source].update(tests)
     return {source: sorted(tests) for source, tests in sorted(tests_by_source.items())}
 
 
@@ -182,15 +173,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     select.add_argument("--map", type=Path, required=True)
     select.add_argument("--base", default="origin/develop")
     select.add_argument("--root", type=Path, default=Path("."))
-    build = commands.add_parser("build", help="write the map from a coverage file")
-    build.add_argument("--coverage-file", type=Path, default=Path(".coverage"))
+    build = commands.add_parser("build", help="join a test run's records into the map")
+    build.add_argument("--records", type=Path, required=True)
     build.add_argument("--output", type=Path, required=True)
-    build.add_argument("--root", type=Path, default=Path("."))
     args = parser.parse_args(argv)
 
-    root = args.root.resolve()
     if args.command == "build":
-        test_map = build_map(args.coverage_file, root)
+        # A process that died left its record empty: tests it ran are missing.
+        if lost := [
+            p for p in args.records.glob("record-*.json") if not p.stat().st_size
+        ]:
+            names = ", ".join(sorted(path.name for path in lost))
+            print(f"No map written: unfinished records {names}", file=sys.stderr)
+            return 1
+        test_map = build_map(args.records)
+        if not test_map:
+            print(f"No map written: no test records in {args.records}", file=sys.stderr)
+            return 1
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(test_map, indent=1, sort_keys=True) + "\n")
         return 0
@@ -198,6 +197,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Running every test: no test map at {args.map}", file=sys.stderr)
         print("\n".join(EVERYTHING))
         return 0
+    root = args.root.resolve()
     test_map = json.loads(args.map.read_text())
     changed = changed_files(args.base, root)
     test_files = _test_files(root)

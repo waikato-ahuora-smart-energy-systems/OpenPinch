@@ -17,13 +17,14 @@ def test_the_pulp_mill_workbook_agrees_with_its_own_summary_sheet():
     problem = PinchProblem(str(WORKBOOKS / "pulp_mill.xlsb"))
     problem.target.all_heat_integration()
 
+    # Each read of ``master_zone`` copies the zone tree.
+    zone = problem.master_zone
     (site,) = (
         target
         for target in problem.results.targets
-        if target.scope == problem.master_zone.name
-        and target.integration_type == "Utility"
+        if target.scope == zone.name and target.integration_type == "Utility"
     )
-    assert len(problem.master_zone.subzones) == 16
+    assert len(zone.subzones) == 16
     # Total Site Targets of the workbook's Summary sheet.
     assert float(site.Qh) == pytest.approx(180_094.6, abs=0.1)
     assert float(site.Qc) == pytest.approx(82_979.4, abs=0.1)

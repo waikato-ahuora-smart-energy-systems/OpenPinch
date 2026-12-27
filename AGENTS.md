@@ -46,7 +46,7 @@ Python package published to PyPI; documentation on Read the Docs.
 - Focused tests: `uv run --no-sync pytest tests/<area>`
 - Tests a branch can affect: `scripts/select_tests.py select --map <map.json>`
   prints the test files to pass to pytest; `README.md` ("Testing") shows how to
-  build the map from a coverage run.
+  build the map from a unit run with `scripts/record_test_map.py`.
 - Lint: `uv run --no-sync ruff check . && uv run --no-sync ruff format --check .`
 - CI lanes locally: `scripts/ci_local.sh` (`quick`, `all`, or lane names).
   It does not run `floors`, the py312/py313 unit lanes, the non-core and

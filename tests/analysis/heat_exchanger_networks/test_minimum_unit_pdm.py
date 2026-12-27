@@ -532,14 +532,21 @@ def test_stage_reduction_minimises_utility_cost_with_a_utility_choice(monkeypatc
     assert goals and set(goals) == {"utility costs"}
 
 
-@pytest.mark.skipif("not _highs_available()", reason="needs highspy")
-def test_the_one_more_unit_quota_is_filled_after_the_minimum_one():
-    # With enough minimum-unit alternatives on each side, every variant had
-    # the fewest units and HENS_PDM_EXTRA_UNIT_NETWORKS did nothing.
+@pytest.fixture(scope="module")
+def ten_stream_variants():
+    """Ten-stream Ahmad solved for up to three networks a unit tier."""
     source = REPOSITORY_ROOT / "tests/fixtures/openhens/Ten-stream-Ahmad-1985-1.json"
     problem = _problem(10.0, (3, 3), source=source)
 
     problem.get_solution(print_output=False)
+    return problem
+
+
+@pytest.mark.skipif("not _highs_available()", reason="needs highspy")
+def test_the_one_more_unit_quota_is_filled_after_the_minimum_one(ten_stream_variants):
+    # With enough minimum-unit alternatives on each side, every variant had
+    # the fewest units and HENS_PDM_EXTRA_UNIT_NETWORKS did nothing.
+    problem = ten_stream_variants
 
     # Unit tiers are counted on the pinch sides.
     units = sorted(
@@ -575,14 +582,11 @@ def test_the_primary_pinch_design_solve_is_time_limited(monkeypatch):
 
 
 @pytest.mark.skipif("not _highs_available()", reason="needs highspy")
-def test_a_side_with_fewer_units_than_the_primary_is_kept():
+def test_a_side_with_fewer_units_than_the_primary_is_kept(ten_stream_variants):
     # The fewest-units re-solve only searches the primary's own matches, so
     # the primary can have more units than the true minimum (13 against 9
     # above the pinch on Ten-stream Ahmad); such a side was discarded.
-    source = REPOSITORY_ROOT / "tests/fixtures/openhens/Ten-stream-Ahmad-1985-1.json"
-    problem = _problem(10.0, (3, 3), source=source)
-
-    problem.get_solution(print_output=False)
+    problem = ten_stream_variants
 
     # Unit tiers are counted on the pinch sides: amalgamation and stage
     # reduction change the network's own count.

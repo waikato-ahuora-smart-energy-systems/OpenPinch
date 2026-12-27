@@ -44,12 +44,16 @@ Developer tooling
 - `format_repo.py` (`format_repo.py`): runs `uv run --group dev ruff format .`.
 - `select_tests.py` (`select_tests.py`): `build_map`, `select_tests`, `changed_files`, `find_test_importers`,
   `Selection`.
-  `build --output <map.json> [--coverage-file .coverage]` turns a unit run with
-  `--cov-context=test` (under `COVERAGE_CORE=ctrace`, which `ci.yml` sets) into a JSON map from each `OpenPinch/` source file to the test files that
+  `build --records <dir> --output <map.json>` joins the records of a unit run with
+  `record_test_map.py` into a JSON map from each `OpenPinch/` source file to the test files that
   ran it; `select --map <map.json> [--base origin/develop]` prints the test files a branch's
   changes can affect, one per line, or `tests` for the whole suite. Used by the unit lane of
   `ci.yml`: main-bound runs build the map and publish it as the `test-map` artifact, and pull
   requests into `develop` select from the latest release run's map.
+- `record_test_map.py` (`record_test_map.py`): `Recorder`; a pytest plugin, loaded with
+  `-p scripts.record_test_map --test-map-records=<dir>`. Each process that runs tests writes
+  `<dir>/record-<worker>.json` (`record-main.json` without `pytest-xdist`): for each `OpenPinch/` source
+  file, the test files that started one of its functions. Used by the main-bound runs of the unit lane of `ci.yml`.
 
 Generators
 - `generate_analysis_catalog.py` (`generate_analysis_catalog.py`): `render_catalog`, `DESTINATION`;
@@ -103,7 +107,13 @@ OpenHENS migration and benchmarks (manual, not run in CI)
   any file under `tests/` other than a `test_*.py`, package data under `OpenPinch/`, or a source
   file missing from the map (new, renamed, or only run at import)
   [select_tests.py:select_tests, _untraceable]. A stale map can miss a test; the full suite stays the
-  backstop.
+  backstop. `build` exits 1 and writes no map when the folder holds no records, only records without
+  entries, or a record that its process began and never filled [select_tests.py:main].
+- `record_test_map.py` records every thread of the process, but not its child processes, and not code
+  run while pytest collects. It uses `sys.monitoring` tool id 4 (coverage uses 1) and stops the run when
+  another tool holds it. It switches each function off after its first start and all on again
+  when the test file changes, which also restarts the events of coverage's `sys.monitoring` core; what
+  coverage measures stays the same [record_test_map.py:Recorder, pytest_configure].
 - A release is skipped only when its GitHub release has both the wheel and sdist attached; when the version is not already released, a lower
   version than any existing tag, a tag on another commit, or a version on PyPI (`--on-pypi`,
   which `release.yml` passes when PyPI holds it) with no tag or release, is an error (exit 1)
@@ -157,6 +167,8 @@ OpenHENS migration and benchmarks (manual, not run in CI)
 - `release_plan.py` reads the tag and release files named on its command line.
 - `select_tests.py select` runs `git merge-base`, `git diff` and `git ls-files`; `build` writes the
   map file named by `--output`, creating its folder.
+- `record_test_map.py` creates the folder named by `--test-map-records` and first deletes the
+  `record-*.json` files of an earlier run there.
 
 ## Verification
 - Run: `uv run --no-sync pytest tests/packaging` (covers the build, release, entrypoint and workflow

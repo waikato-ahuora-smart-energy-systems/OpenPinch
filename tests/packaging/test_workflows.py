@@ -87,15 +87,27 @@ def test_main_only_lanes():
 
 def test_solver_tests_run_on_every_pull_request_and_notebooks_only_for_main():
     """Solver-backed changes are tested before they merge into develop; the
-    packaged notebook runs, most of the lane's time, wait for main."""
+    packaged notebook runs, longer than all the other solver tests, wait for
+    main, where they take a job of their own beside them."""
     solver = workflow("ci.yml")["jobs"]["solver"]
     assert "if" not in solver
+    assert solver["strategy"]["matrix"]["lane"] == (
+        "${{ fromJSON((github.base_ref == 'main' || github.ref == 'refs/heads/main') "
+        """&& '["solver", "notebooks-solver"]' || '["solver"]') }}"""
+    )
+    # One lane's failure must not cancel the other's report.
+    assert solver["strategy"]["fail-fast"] == "false"
     (step,) = [s for s in solver["steps"] if s.get("name") == "Solver tests"]
+    # Together the two selections are every solver test.
     assert step["env"]["MARKERS"] == (
-        "${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main') "
-        "&& 'solver' || 'solver and not tutorial_profile' }}"
+        "${{ matrix.lane == 'solver' && 'solver and not tutorial_profile' "
+        "|| 'solver and tutorial_profile' }}"
     )
     assert '-m "$MARKERS"' in step["run"]
+    # The solver tests share the runner's cores. A notebook's long solves count
+    # processor time against their limits, so the notebooks run one by one.
+    assert step["env"]["WORKERS"] == "${{ matrix.lane == 'solver' && 'auto' || '0' }}"
+    assert '-n "$WORKERS"' in step["run"]
 
 
 def test_main_bound_unit_runs_publish_the_test_map():
@@ -106,8 +118,15 @@ def test_main_bound_unit_runs_publish_the_test_map():
     assert run["env"]["FULL"] == (
         "${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}"
     )
-    assert "--cov-context=test" in run["run"]
-    assert "select_tests.py build --output reports/test-map.json" in run["run"]
+    script = " ".join(run["run"].split())
+    assert (
+        '[ "$FULL" = true ] && recorder=(-p scripts.record_test_map '
+        '--test-map-records="$records")'
+    ) in script
+    assert '--cov=OpenPinch --cov-branch "${recorder[@]}"' in script
+    assert (
+        'select_tests.py build --records "$records" --output reports/test-map.json'
+    ) in script
     (upload,) = [
         s for s in tests["steps"] if s.get("with", {}).get("name") == "test-map"
     ]
@@ -120,16 +139,14 @@ def test_main_bound_unit_runs_publish_the_test_map():
     assert upload["with"]["retention-days"] == "30"
 
 
-def test_the_test_map_run_uses_a_coverage_core_that_records_every_test():
-    # On Python 3.12+ coverage defaults to sys.monitoring, which records a
-    # line under the first test to run it only (warning no-sysmon-context),
-    # so the map would miss tests. The map run must ask for the C tracer.
+def test_the_test_map_run_measures_coverage_on_the_default_core():
+    # The C tracer costs three quarters more CPU time than coverage's default
+    # core, which per-test contexts would switch off. The recorder needs
+    # neither.
     tests = workflow("ci.yml")["jobs"]["tests"]
     (run,) = [s for s in tests["steps"] if s.get("name") == "Run pytest"]
-    assert (
-        '[ "$FULL" = true ] && contexts=(--cov-context=test) && export COVERAGE_CORE=ctrace'
-        in run["run"]
-    )
+    assert "COVERAGE_CORE" not in run["run"]
+    assert "--cov-context" not in run["run"]
 
 
 def test_unit_lane_on_a_pull_request_into_develop_runs_the_selected_tests():
@@ -248,8 +265,17 @@ def test_every_ci_lane_is_present():
     assert compat_markers["floors"] == markers["unit"]
     # The release lanes keep the worker processes the other lanes skip.
     assert jobs["compat"]["env"]["OPENPINCH_TEST_REAL_POOLS"] == "1"
-    # The unit lane shares the runner's cores between test workers.
+    # The unit lane shares the runner's cores between test workers, and so do
+    # its release lanes. A benchmark is timed on a core of its own.
     assert "-n auto" in runs(jobs["tests"])
+    workers = {row["lane"]: row["workers"] for row in compat}
+    assert workers == {
+        "unit-py312": "auto",
+        "unit-py313": "auto",
+        "floors": "auto",
+        "performance": "0",
+    }
+    assert '-n "$WORKERS"' in runs(jobs["compat"])
     # HPR tutorial notebooks run once, in their own lane.
     assert markers["tespy"] == "tespy and not tutorial_profile"
     assert markers["notebooks-hpr"] == "tespy and tutorial_profile"

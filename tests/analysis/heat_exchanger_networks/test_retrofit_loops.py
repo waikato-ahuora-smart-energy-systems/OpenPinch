@@ -227,8 +227,7 @@ def test_a_loop_delivers_the_heat_it_collects():
     """H1 (process A) and C1 (process B) share no recovery match. Unlinked,
     the two free loop utilities would each take what they can (160 kW from
     H1, 100 kW to C1); linked, the loop heater delivers exactly what the loop
-    cooler collects. (The SciPy stand-in stalls short of the 100 kW optimum
-    that Ipopt reaches; the last test checks that one.)"""
+    cooler collects, and the loop takes C1's whole heating off the steam."""
     from dataclasses import replace
 
     from OpenPinch.analysis.heat_exchanger_networks.context import (
@@ -292,7 +291,7 @@ def test_a_loop_delivers_the_heat_it_collects():
     collected = model.utility_results[cooler].periods[0].duty
     delivered = model.utility_results[heater].periods[0].duty
     steam_duty = model.utility_results[steam].periods[0].duty
-    assert delivered > 50.0
+    assert delivered == pytest.approx(100.0, rel=1e-3)
     assert delivered == pytest.approx(collected, rel=1e-6)
     assert steam_duty + delivered == pytest.approx(100.0, rel=1e-6)
 

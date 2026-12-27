@@ -133,7 +133,7 @@ def _periods_alone_total(args: MultiPeriodHPRTargetInputs, x0, bounds) -> float:
 
 
 def test_a_designed_and_operated_machine_is_never_dearer_than_periods_alone():
-    args = _inputs(evaluations=6)
+    args = _inputs(evaluations=6, HPR_SIZE_SEARCH_EVALUATIONS=2)
     x0, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
 
     result = design_and_operate(
@@ -366,7 +366,10 @@ def test_a_period_the_installed_machine_cannot_serve_runs_without_it():
     # there and the period is priced on its utilities. It raised for want of
     # a cost breakdown, as the reviewer's three-period case did.
     args = _inputs(
-        evaluations=6, scales={"base": 1.0, "light": 0.05}, HPR_TURNDOWN_DUTY=0.9
+        evaluations=6,
+        scales={"base": 1.0, "light": 0.05},
+        HPR_TURNDOWN_DUTY=0.9,
+        HPR_SIZE_SEARCH_EVALUATIONS=0,
     )
     _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
 
@@ -397,7 +400,7 @@ def _no_heat_pump_at_peak(
 def test_a_period_whose_own_best_is_no_heat_pump_does_not_size_the_machine():
     # It raised sizing the machine from a result with no components (Codex
     # review on #568); the machine is sized from the periods that run one.
-    args = _inputs(evaluations=6)
+    args = _inputs(evaluations=6, HPR_SIZE_SEARCH_EVALUATIONS=2)
     _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
 
     result = design_and_operate(
@@ -438,19 +441,24 @@ def test_the_year_pays_for_the_machine_installed(monkeypatch):
     assert result.weighted_output.hpr_capital_cost.value == pytest.approx(installed)
 
 
-def test_every_period_row_reports_the_installed_machines_capital():
-    # One machine is installed for the year (answer 5 of 2026-12-17), so each
-    # period's row carries its capital, not that period's own design's
-    # (review 2026-12-16 finding 21: base 378,949 against 623,108 $).
-    args = _inputs(evaluations=6)
+@pytest.fixture(scope="module")
+def shared_year():
+    """One machine designed and operated over the year, its sizes searched."""
+    args = _inputs(evaluations=6, HPR_SIZE_SEARCH_EVALUATIONS=2)
     _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
-
-    result = design_and_operate(
+    return design_and_operate(
         f_obj=hp_cascade._compute_cascade_hp_system_obj,
         x0_ls=None,
         bnds=bounds,
         args=args,
     )
+
+
+def test_every_period_row_reports_the_installed_machines_capital(shared_year):
+    # One machine is installed for the year (answer 5 of 2026-12-17), so each
+    # period's row carries its capital, not that period's own design's
+    # (review 2026-12-16 finding 21: base 378,949 against 623,108 $).
+    result = shared_year
 
     installed = float(result.weighted_output.hpr_capital_cost.value)
     assert {
@@ -459,20 +467,12 @@ def test_every_period_row_reports_the_installed_machines_capital():
     } == {period: pytest.approx(installed, rel=1e-12) for period in _SCALES}
 
 
-def test_every_period_row_carries_the_installed_machines_internal_capital():
+def test_every_period_row_carries_the_installed_machines_internal_capital(shared_year):
     # A network prices the machine without its process exchangers from
     # hpr_machine_internal_capital_costs; the largest period's is less than
     # the installed machine's when its peak volume flow and peak power fall
     # in different periods (Codex review of #804, review finding 21).
-    args = _inputs(evaluations=6)
-    _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
-
-    result = design_and_operate(
-        f_obj=hp_cascade._compute_cascade_hp_system_obj,
-        x0_ls=None,
-        bnds=bounds,
-        args=args,
-    )
+    result = shared_year
 
     (machine,) = result.weighted_output.hpr_machine_components
     # The last four areas are the condenser, air cooler, evaporator and air
@@ -511,19 +511,11 @@ def test_a_machine_that_costs_the_year_more_than_none_is_no_heat_pump():
     assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
 
 
-def test_the_design_vector_is_the_installed_sizes():
+def test_the_design_vector_is_the_installed_sizes(shared_year):
     # A shared target reports its design vector (notebook 10 checks it); a
     # designed and operated machine's design is its installed sizes, per
     # compressor its volume flow and shaft power, then its exchanger areas.
-    args = _inputs(evaluations=6)
-    _, bounds = hp_cascade._get_cascade_hp_opt_setup(None, args.period_cases[0].args)
-
-    result = design_and_operate(
-        f_obj=hp_cascade._compute_cascade_hp_system_obj,
-        x0_ls=None,
-        bnds=bounds,
-        args=args,
-    )
+    result = shared_year
 
     (machine,) = result.weighted_output.hpr_machine_components
     (compressor,) = machine.compressors

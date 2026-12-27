@@ -118,7 +118,8 @@ def test_residual_detachment_preserves_period_capacity_and_fluid_metadata(
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
         options={"COSTING_HPR_PRICE_RATIO_COOLING_WATER_TO_ELE": 0.1},
     )
     residual = problem.residual_utility(base_target=hp)
