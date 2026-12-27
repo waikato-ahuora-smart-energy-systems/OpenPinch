@@ -159,8 +159,8 @@ run. To run only the unit tests a branch can affect locally, build a map of whic
 test files run which source files once, then select from it. Rebuild the map after large changes; a
 change the map cannot trace (dependencies, conftests, test helpers, package data, a new
 source file) selects the whole suite. The first command records which test files run which
-source files with a pytest plugin, `scripts/record_test_map.py`; it takes no longer than the
-tests alone.
+source files with a pytest plugin, `scripts/record_test_map.py`, which adds a few percent
+to the run's time.
 
 ```bash
 uv run --no-sync pytest -n auto -p scripts.record_test_map --test-map-records=reports/test-map-records -m "not solver and not tespy and not performance and not docs" --hypothesis-seed=20260715
