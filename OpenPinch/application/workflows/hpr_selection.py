@@ -135,6 +135,9 @@ def select_hpr_graphs(problem, *, target, mode, zone_name=None, period_id=None):
             for period, state in problem._period_result_states.items()
             for t in candidates(state.root, period)
         ]
+        # As the summary and the other plots do, the last run goes first.
+        if period_found and problem._last_run_all_periods:
+            found = []
         if not found and len(period_found) == 1:
             return [
                 {**graph, "name": f"{graph['name']} [{period_found[0].period_id}]"}
@@ -149,7 +152,10 @@ def select_hpr_graphs(problem, *, target, mode, zone_name=None, period_id=None):
                 f"target is available. Matching: {', '.join(names) or 'none'}."
             )
         target = found[0]
-    validate_hpr_target(problem, target)
+    else:
+        # One handed in may be of another case or an older input; the case's
+        # own targets go when its input changes.
+        validate_hpr_target(problem, target)
     heating = target.type in (TargetType.DHP.value, TargetType.IHP.value)
     if heating != (mode == "heat_pump") or (
         zone_name is not None

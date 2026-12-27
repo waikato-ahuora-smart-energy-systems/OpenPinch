@@ -203,6 +203,62 @@ def test_a_heat_pump_plot_opens_after_an_all_periods_run(
     )
 
 
+def test_a_heat_pump_plot_shows_the_all_periods_run_that_was_made_last(
+    heat_pumps_of_three_periods,
+):
+    """It drew the machine of the single run before it, while the summary and
+    the other plots showed the all-periods run (joined 0.13.1 review, J17)."""
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    search = {
+        "condensers": 1,
+        "evaporators": 1,
+        "maximum_restarts": 0,
+        "maximum_evaluations": 1,
+        "options": {"HPR_MAX_CARNOT_LIFT": None},
+    }
+    problem.target.carnot_heat_pump(period_id="peak", load_fraction=1.0, **search)
+    problem.target.all_periods.carnot_heat_pump(load_fraction=0.5, **search)
+
+    def largest_loads(case):
+        graph = case.plot.grand_composite_curve_with_heat_pump(
+            period_id="peak", return_graph_data=True
+        )
+        return [
+            max(point["x"] for point in segment["data_points"])
+            for segment in graph["segments"]
+        ]
+
+    assert largest_loads(problem) == pytest.approx(
+        largest_loads(heat_pumps_of_three_periods), abs=1e-3
+    )
+
+
+def test_a_heat_pump_kept_from_an_all_periods_run_can_be_plotted():
+    """A later run of one period keeps the machine in the summary, and its plot
+    refused it as "foreign, stale or modified" (joined 0.13.1 review, J18)."""
+    problem = PinchProblem("crude_preheat_train_multiperiod.json")
+    problem.target.all_periods.carnot_heat_pump(
+        load_fraction=0.5,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=1,
+        options={"HPR_MAX_CARNOT_LIFT": None},
+    )
+    problem.target.direct_heat_integration(period_id="peak")
+
+    try:
+        name = problem.plot.grand_composite_curve_with_heat_pump(
+            return_graph_data=True
+        )["name"]
+    except ValueError as exc:
+        name = str(exc)
+
+    assert name == (
+        "Grand Composite Curve with Heat Pump: Site/Direct Heat Pump [peak]"
+    )
+
+
 def test_a_heat_pump_plot_of_a_run_of_one_period_names_that_period():
     problem = PinchProblem("crude_preheat_train_multiperiod.json")
     problem.target.carnot_heat_pump(
@@ -297,6 +353,24 @@ def test_a_period_is_found_beside_a_later_run_of_another_period():
         title = str(exc)
 
     assert title == "Composite Curve: Site/Direct Integration [peak]"
+
+
+def test_a_period_is_found_beside_a_later_run_of_another_zone():
+    """The single run of the period held one zone, and hid the others that the
+    all-periods run had solved for it (joined 0.13.1 review, J21)."""
+    problem = PinchProblem("zonal_site_multiperiod.json")
+    problem.target.all_periods.all_heat_integration()
+    problem.target.direct_heat_integration(zone="Hospital[S]", period_id="summer")
+    try:
+        title = problem.plot.grand_composite_curve(
+            zone_name="Food Plant[S]", period_id="summer"
+        ).layout.title.text
+    except KeyError as exc:
+        title = str(exc)
+
+    assert title == (
+        "Grand Composite Curve: Site/Food Plant[S]/Direct Integration [summer]"
+    )
 
 
 def test_a_run_of_one_period_names_that_period_too():
