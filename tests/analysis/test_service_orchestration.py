@@ -870,7 +870,12 @@ def test_cogeneration_after_a_heat_pump_and_a_plain_target_leaves_the_pump_out()
     # is solved again. The turbine took it: 283.7 kW.
     problem = _two_process_site()
     problem.target.carnot_heat_pump(
-        zone="P1", load_fraction=0.3, condensers=1, evaporators=1, maximum_restarts=1
+        zone="P1",
+        load_fraction=0.3,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
     )
     problem.target.direct_heat_integration(zone="P1")
 

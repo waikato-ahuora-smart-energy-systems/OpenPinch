@@ -30,6 +30,7 @@ from OpenPinch.application.problem import PinchProblem
 from OpenPinch.contracts.hpr import (
     HPREvaluationMode,
     HPRFailureCategory,
+    HPRSearchBudget,
     HPRTargetingError,
 )
 from OpenPinch.domain.configuration import Configuration
@@ -1237,6 +1238,8 @@ def _vc_mvr_period_cases(**overrides) -> list[HPRPeriodCase]:
                 n_cond=2,
                 n_evap=2,
                 period_idx=idx,
+                # The setup is tested, not how good its Carnot seed is.
+                search_budget=HPRSearchBudget(maximum_evaluations=1),
                 **overrides,
             ),
         )
@@ -1277,6 +1280,8 @@ def test_a_shared_cascades_periods_choose_fluids_for_their_own_designs(monkeypat
                 period_idx=idx,
                 refrigerant_ls=["WATER", "AMMONIA"],
                 do_refrigerant_sort=True,
+                # The setup is tested, not how good its Carnot seed is.
+                search_budget=HPRSearchBudget(maximum_evaluations=1),
             ),
         )
         for idx in range(2)

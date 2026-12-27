@@ -57,5 +57,9 @@ def _threshold_problem() -> PinchProblem:
 def test_a_carnot_heat_pump_with_nothing_to_draw_on_is_not_a_target():
     with pytest.raises(HPRTargetingError, match="improves on the baseline"):
         _threshold_problem().target.carnot_heat_pump(
-            load_fraction=1.0, condensers=1, evaporators=1, maximum_restarts=1
+            load_fraction=1.0,
+            condensers=1,
+            evaporators=1,
+            maximum_restarts=0,
+            maximum_evaluations=50,
         )

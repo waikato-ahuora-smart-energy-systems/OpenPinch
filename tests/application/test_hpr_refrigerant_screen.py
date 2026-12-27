@@ -126,7 +126,11 @@ def test_screen_has_provenance_and_leaves_the_problem_unchanged():
 def carnot_heat_pump():
     problem = PinchProblem("basic_pinch.json", project_name="Site")
     target = problem.target.carnot_heat_pump(
-        load_fraction=0.25, condensers=1, evaporators=1, maximum_restarts=1
+        load_fraction=0.25,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
     )
     return problem, target
 
@@ -164,15 +168,13 @@ def test_only_distinct_levels_that_carry_duty_are_screened():
         is_cascade_cycle=False,
         condensers=2,
         evaporators=2,
-        maximum_restarts=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
     )
     details = target.hpr_details
-    # Changed in review row R1.1: this asserted ``0.0 in details.Q_cond``,
-    # a condenser the one-run search left without duty. Since the search is
-    # swept and starts from its best warm start, CI's Linux runs both
-    # condensers (95.8 and 91.7 kW) while macOS still leaves one idle; a
-    # test must not turn on where a budget-limited search stops. The
-    # screened levels are those that carry duty either way (``placed``).
+    # Whether a condenser is left without duty turns on where the search
+    # stops, which differs between platforms. The screened levels are those
+    # that carry duty either way (``placed``).
 
     result = problem.target.hpr_refrigerant_screen(
         target=target, refrigerants=["Water"]
@@ -195,7 +197,11 @@ def test_only_distinct_levels_that_carry_duty_are_screened():
 def test_a_carnot_refrigeration_target_screens_refrigeration_layouts():
     problem = PinchProblem("basic_pinch.json", project_name="Site")
     target = problem.target.carnot_refrigeration(
-        load_fraction=0.25, condensers=1, evaporators=1, maximum_restarts=1
+        load_fraction=0.25,
+        condensers=1,
+        evaporators=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
     )
 
     result = problem.target.hpr_refrigerant_screen(
@@ -288,7 +294,9 @@ def test_foreign_stale_or_superseded_targets_are_rejected(carnot_heat_pump):
         other.target.hpr_refrigerant_screen(target=target)
 
     problem = PinchProblem("basic_pinch.json", project_name="Site")
-    kwargs = dict(condensers=1, evaporators=1, maximum_restarts=1)
+    kwargs = dict(
+        condensers=1, evaporators=1, maximum_restarts=0, maximum_evaluations=50
+    )
     first = problem.target.carnot_heat_pump(load_fraction=0.25, **kwargs)
     problem.target.carnot_heat_pump(load_fraction=0.5, **kwargs)
     with pytest.raises(ValueError, match=message):

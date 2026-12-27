@@ -329,7 +329,8 @@ def test_a_recorded_named_run_replays_its_own_topology(monkeypatch):
         load_fraction=0.25,
         condensers=1,
         evaporators=1,
-        maximum_restarts=1,
+        maximum_restarts=0,
+        maximum_evaluations=50,
     )
     spec = problem._last_target_run_spec
     seen = []
