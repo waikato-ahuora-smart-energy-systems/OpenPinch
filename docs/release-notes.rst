@@ -4,11 +4,6 @@ Pre-Release Notes
 Unreleased
 ----------
 
-- Tutorial 22 designs its site in one call, on the site's own utility levels
-  and on placed ones, and reads the best network on the site's own levels from
-  the ranking. It made that design twice before, so it takes about two thirds
-  of the time.
-
 0.13.1 (2026-12-28)
 -------------------
 
@@ -494,6 +489,10 @@ Plots, reports and the summary
 - ``PinchProblem.compare`` shows an area target's units, area, annualised
   capital and total beside a design's, and a design's area and heat recovery
   beside a target's.
+- Tutorial 22 designs its site in one call, on the site's own utility levels
+  and on placed ones, and reads the best network on the site's own levels from
+  the ranking. It made that design twice before, so it takes about two thirds
+  of the time.
 
 0.13.0 (2026-12-26)
 -------------------
