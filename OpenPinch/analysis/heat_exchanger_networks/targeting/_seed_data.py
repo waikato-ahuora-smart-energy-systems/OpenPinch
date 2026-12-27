@@ -23,6 +23,8 @@ from ..reporting.verification import (
     _close,
     _duty_tolerance,
     _period_stream_value_map,
+    _terminal_approaches,
+    _terminal_lmtd,
 )
 from ..site.levels import COLD_PREFIX, HOT_PREFIX
 from ..solver.utility_slices import (
@@ -51,14 +53,18 @@ def other_stream_data(network: HeatExchangerNetwork, arrays, zone) -> str | None
     words; ``None`` when they agree.
 
     ``network`` has the case's periods, streams and duties. Compared are the
-    temperatures its exchangers take the streams and utilities at, except a
-    default utility's of ``zone``: these move with the dt_cont multiplier a
-    network is designed at, and the film coefficients it records. The
-    exchangers are then checked on the case's stream data, as a design's are
-    on its own; match by match for a pinch design or thermal derivative too,
-    whose matches mix isothermally: each leaves at its stage's temperature.
-    That finds what a network read from JSON does not record, but for higher
-    film coefficients: its areas are then ample.
+    temperatures its exchangers take the streams and utilities at, and the
+    film coefficients it records of those it uses. The exchangers are then
+    checked on the case's stream data, as a design's are on its own; match by
+    match for a pinch design or thermal derivative too, whose matches mix
+    isothermally: each leaves at its stage's temperature. That finds what a
+    network read from JSON does not record.
+
+    Not found are the temperatures of a default utility of ``zone``, which
+    move with the dt_cont multiplier a network is designed at; those of an
+    exchanger written by hand without any; and, for a network read from JSON,
+    film coefficients of streams without segments at which its areas are
+    ample: higher ones, or a little lower where a unit has area to spare.
     """
     return next(_differences(network, arrays, zone), None)
 
@@ -72,8 +78,16 @@ def _differences(network: HeatExchangerNetwork, arrays, zone) -> Iterator[str]:
 
 
 def _coefficient_differences(network, arrays) -> Iterator[str]:
-    """The film coefficients ``network`` records that are not the case's; a
-    network read from JSON records none."""
+    """The film coefficients ``network`` records of the streams and
+    utilities it uses that are not the case's; a network read from JSON
+    records none."""
+    used = {
+        (stream, state.period_id)
+        for exchanger in network.exchangers
+        for state in exchanger.period_states
+        if state.active
+        for stream in (exchanger.source_stream, exchanger.sink_stream)
+    }
     for side, letter, *_ in _SIDES:
         for axis, item, name in (
             (f"{side}_process_streams", "stream", f"htc_{letter}_period"),
@@ -91,7 +105,7 @@ def _coefficient_differences(network, arrays) -> Iterator[str]:
                 row = arrays.arrays[name][arrays.axis_maps["periods"][period_id]]
                 for stream, own in recorded.items():
                     index = arrays.axis_maps[axis].get(stream)
-                    if index is not None:
+                    if index is not None and (stream, period_id) in used:
                         yield from _unlike_coefficient(stream, own, row[index])
 
 
@@ -102,28 +116,33 @@ def _segment_differences(network, arrays, moving) -> Iterator[str]:
     data = arrays.arrays
     for exchanger in network.exchangers:
         for side, _letter, end, _supply_end in _SIDES:
-            if getattr(exchanger, f"{end}_stream") in moving:
-                continue
             on_utility = exchanger.kind is HeatExchangerKind[f"{side.upper()}_UTILITY"]
             prefix = f"{side}_utility_segment" if on_utility else f"{side}_segment"
             drawn: dict[str, float] = {}
             for piece in exchanger.segment_area_contributions:
                 identity = getattr(piece, f"{side}_segment_identity")
                 found = np.argwhere(data[f"{prefix}_identities"] == identity)
-                if on_utility and not len(found):
-                    # A utility without segments, or a slice of it, by name.
-                    names = arrays.axis_maps[f"{side}_utilities"]
-                    parent = slice_parent(identity, names)
-                    found = [(names[parent], 0)] if parent in names else []
-                    if not found:
-                        yield f"{identity} is not a segment of this problem"
                 if not len(found):
-                    continue
+                    # Not a segment's name, but that of a utility without
+                    # segments, or of a slice of it, or of the stream itself.
+                    kind = "utilities" if on_utility else "process_streams"
+                    names = arrays.axis_maps[f"{side}_{kind}"]
+                    parent = getattr(exchanger, f"{end}_stream")
+                    if on_utility:
+                        parent = slice_parent(identity, names)
+                    if parent not in names:
+                        yield f"{identity} is not a segment of this problem"
+                        continue
+                    row = (arrays.axis_maps["periods"][piece.period], names[parent])
+                    lies_on = _segment_at(piece, side, data, prefix, row)
+                    found = [(names[parent], lies_on)]
                 at = (arrays.axis_maps["periods"][piece.period], *found[0])
                 own = getattr(piece, f"{side}_htc")
                 yield from _unlike_coefficient(
                     identity, own, data[f"{prefix}_htc_period"][at]
                 )
+                if getattr(exchanger, f"{end}_stream") in moving:
+                    continue
                 ends = [data[f"{prefix}_t_{way}_period"][at] for way in ("in", "out")]
                 for name in ("inlet", "outlet"):
                     own = getattr(piece, f"{side}_{name}_temperature")
@@ -144,6 +163,18 @@ def _segment_differences(network, arrays, moving) -> Iterator[str]:
                 load = data[f"{prefix}_duty_period"][at[:2]].sum()
                 if not _close(heat, own, abs_tol=_duty_tolerance(load)):
                     yield f"its heat on {identity} is {own:.6g}, not {heat:.6g} kW"
+
+
+def _segment_at(piece, side: str, data, prefix: str, row: tuple[int, int]) -> int:
+    """Which segment of the stream at ``row`` (period, stream) the middle of
+    a slice lies on, or is nearest to."""
+    ends = [data[f"{prefix}_t_{way}_period"][row] for way in ("in", "out")]
+    low, high = np.sort(ends, axis=0)
+    middle = 0.5 * (
+        getattr(piece, f"{side}_inlet_temperature")
+        + getattr(piece, f"{side}_outlet_temperature")
+    )
+    return int(np.maximum(low - middle, middle - high).argmin())
 
 
 def _default_utilities(zone) -> set[str]:
@@ -226,16 +257,11 @@ def _failures_on_the_case(network, arrays) -> Iterator[str]:
         for side, letter, *_ in _SIDES
         for record, name in _RECORDS.items()
     }
-    # A rating's areas may fall this much short of exact sizing.
-    allowance = network.summary_metrics.get("rating_area_allowance") or 1.0
     on_the_case = network.model_copy(
         update={
             "source_metadata": {
                 **records,
-                "rating_area_allowances": {
-                    exchanger.exchanger_id: allowance
-                    for exchanger in network.exchangers
-                },
+                "rating_area_allowances": _area_allowances(network),
             },
             "solver_axis_metadata": {"axis_maps": arrays.axis_maps},
         }
@@ -248,3 +274,31 @@ def _failures_on_the_case(network, arrays) -> Iterator[str]:
         ):
             for failure in check(on_the_case, period_id):
                 yield f"with this problem's stream data, {failure}"
+
+
+def _area_allowances(network) -> dict[str | None, float]:
+    """How far short of exact sizing each exchanger's area may fall, as a
+    factor on it.
+
+    A network keeps its largest allowance only. With inserts in a unit that
+    holds their factor, so each unit is then allowed no more than its rating
+    can have given it: its own factor, the area tolerance, and Underwood's
+    cube-root mean, which a rating's cap uses, over the exact one.
+    """
+    metrics = network.summary_metrics
+    largest = metrics.get("rating_area_allowance") or 1.0
+    enhanced = any(e.enhancement_factor != 1.0 for e in network.exchangers)
+    allowances = {}
+    for exchanger in network.exchangers:
+        own = largest
+        if enhanced:
+            means = [1.0]
+            for state in exchanger.period_states:
+                exact = _terminal_lmtd(state) if state.active else None
+                if exact:
+                    roots = [end ** (1 / 3) for end in _terminal_approaches(state)]
+                    means.append((sum(roots) / 2) ** 3 / exact)
+            tolerance = 1.0 + (metrics.get("area_tolerance") or 0.0)
+            own = exchanger.enhancement_factor * tolerance * max(means)
+        allowances[exchanger.exchanger_id] = min(largest, own)
+    return allowances

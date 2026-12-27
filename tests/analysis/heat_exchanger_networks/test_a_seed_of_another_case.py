@@ -310,9 +310,12 @@ def _segmented_case(*hot: tuple[float, float, float]) -> PinchProblem:
     payload = copy.deepcopy(_segmented_problem().problem_data)
     for stream in payload["streams"]:
         stream["zone"] = "Site"
-    rows = payload["streams"][0]["segments"]
-    for row, (start, end, duty) in zip(rows, hot, strict=True):
-        row |= {"t_supply": start, "t_target": end, "heat_flow": duty}
+    first, *others = payload["streams"][0]["segments"]
+    rows = (first, *others, *others)[: len(hot)]
+    payload["streams"][0]["segments"] = [
+        row | {"t_supply": start, "t_target": end, "heat_flow": duty}
+        for row, (start, end, duty) in zip(rows, hot, strict=True)
+    ]
     return PinchProblem(payload, project_name="Site")
 
 
@@ -331,6 +334,34 @@ def test_a_seed_carries_the_heat_of_the_cases_own_segments(
 ):
     # L1: at an unchanged duty the seed left the stream at the old target.
     view, reason = _step(monkeypatch, _segmented_case(*hot), _segmented_seed(), step)
+
+    assert expected in reason
+    assert (view.selected_network.total_annual_cost < 1e9) == (reason == "")
+    assert bool(reason) == bool(expected)
+
+
+@pytest.mark.parametrize(
+    ("end", "expected"), [(100.0, ""), (90.0, "Site.Hot parent.S2.tail")]
+)
+def test_a_slice_past_the_streams_segments_lies_where_its_temperatures_do(
+    monkeypatch, end, expected
+):
+    # A free heat pump's condensate, cooled on past its given outlet: on the
+    # case that holds the solved machine it is a segment of its own.
+    seed = _segmented_seed()
+    (exchanger,) = seed.exchangers
+    *pieces, last = exchanger.segment_area_contributions
+    last = last.model_copy(update={"hot_segment_identity": "Site.Hot parent.S2.tail"})
+    exchanger = exchanger.model_copy(
+        update={"segment_area_contributions": (*pieces, last)}
+    )
+    problem = _segmented_case(
+        (200.0, 150.0, 50.0), (150.0, 125.0, 50.0), (125.0, end, 50.0)
+    )
+
+    view, reason = _step(
+        monkeypatch, problem, seed.model_copy(update={"exchangers": (exchanger,)})
+    )
 
     assert expected in reason
     assert (view.selected_network.total_annual_cost < 1e9) == (reason == "")
@@ -436,7 +467,9 @@ def test_a_heater_leaves_a_segmented_utility_where_its_duty_ends(end, expected):
     assert bool(reason) == bool(expected)
 
 
-def _sliced_on_plain_steam() -> HeatExchangerNetwork:
+def _sliced_on_plain_steam(
+    cold: str = "Process A.Milk Concentrate.S1",
+) -> HeatExchangerNetwork:
     # As a heater of a segmented stream is on steam without segments: its
     # slice bears the utility's own name.
     seed = _seed()
@@ -446,7 +479,7 @@ def _sliced_on_plain_steam() -> HeatExchangerNetwork:
             piece = {
                 "period": "0",
                 "hot_segment_identity": "Hot Utility.HPS",
-                "cold_segment_identity": "Process A.Milk Concentrate.S1",
+                "cold_segment_identity": cold,
                 "duty": 3600.0,
                 "hot_inlet_temperature": 680.0,
                 "hot_outlet_temperature": 680.0,
@@ -479,6 +512,60 @@ def test_a_slice_on_a_plain_utility_has_the_utilitys_film_coefficient(
 
     assert expected in reason
     assert (view.selected_network.total_annual_cost < 1e9) == (reason == "")
+    assert bool(reason) == bool(expected)
+
+
+@pytest.mark.parametrize(
+    ("problem", "expected"),
+    [
+        (_small_problem, ""),
+        (_with("Milk Concentrate", t_target=660.0), "its heat on"),
+        (_with("Milk Concentrate", htc=0.3), "film coefficient of"),
+    ],
+)
+def test_a_slice_on_a_plain_stream_is_compared_by_the_streams_name(
+    monkeypatch, problem, expected
+):
+    # M1: duty optimisation, retrofit and a fit to every period name it so.
+    stream = "Process A.Milk Concentrate"
+
+    view, reason = _step(monkeypatch, problem(), _sliced_on_plain_steam(stream))
+
+    assert (f"{expected} {stream}" if expected else "") in reason
+    assert (view.selected_network.total_annual_cost < 1e9) == (reason == "")
+    assert bool(reason) == bool(expected)
+
+
+@pytest.mark.parametrize(
+    ("htc", "expected"),
+    [(5.0, ""), (0.5, "film coefficient of Hot Utility.HU is 5, not 0.5")],
+)
+def test_a_slice_on_a_default_utility_has_its_film_coefficient(htc, expected):
+    # Its temperatures move with the dt_cont multiplier, and are not compared.
+    payload = _small_payload()
+    payload["utilities"] = []
+    payload["options"]["THERMAL_HTC"] = htc
+    problem = PinchProblem(source=payload, project_name="default")
+    names = {"Hot Utility.HPS": "Hot Utility.HU", "Cold Utility.CW": "Cold Utility.CU"}
+    exchangers = []
+    for exchanger in _sliced_on_plain_steam().exchangers:
+        update = {
+            field: names.get(getattr(exchanger, field), getattr(exchanger, field))
+            for field in ("source_stream", "sink_stream")
+        }
+        update["segment_area_contributions"] = tuple(
+            piece.model_copy(update={"hot_segment_identity": "Hot Utility.HU"})
+            for piece in exchanger.segment_area_contributions
+        )
+        # Ample on the default cooling, nearer the streams than the water is.
+        update["area"] = 1000.0
+        exchangers.append(exchanger.model_copy(update=update))
+    seed = _seed().model_copy(update={"exchangers": tuple(exchangers)})
+    arrays = problem_to_solver_arrays(problem, 10.0)
+
+    reason = other_stream_data(seed, arrays, problem.master_zone) or ""
+
+    assert expected in reason
     assert bool(reason) == bool(expected)
 
 
@@ -516,6 +603,68 @@ def test_a_utility_with_segments_is_not_the_one_without(problem, seed, expected)
     arrays = problem_to_solver_arrays(case, 10.0)
 
     assert expected in (other_stream_data(seed(), arrays, case.master_zone) or "")
+
+
+@pytest.mark.parametrize(
+    ("problem", "expected"),
+    [
+        (_small_problem, ""),
+        (_with("CW", htc=0.5), "Cold Utility.CW area"),
+        (_with("HPS", htc=0.5), "Process A.Milk Concentrate area"),
+    ],
+)
+def test_a_unit_without_inserts_is_not_allowed_the_enhanced_ones_factor(
+    monkeypatch, problem, expected
+):
+    # M2: a JSON network records only its largest allowance, here that of the
+    # heater, whose inserts let it do with half the area. Every unit is rated
+    # 2 % over its area, and on a mean a little over the exact one: by 0.08 %
+    # on the cooler of the raw milk.
+    shortfalls = {"Hot Utility.HPS": 2.04, "Process A.Raw Milk": 1.0205}
+    seed = _seed()
+    exchangers = tuple(
+        exchanger.model_copy(
+            update={
+                "area": exchanger.area / shortfalls.get(exchanger.source_stream, 1.0),
+                "enhancement_factor": (
+                    2.0 if exchanger.kind.value == "hot_utility" else 1.0
+                ),
+            }
+        )
+        for exchanger in seed.exchangers
+    )
+    metrics = {"rating_area_allowance": 2.04, "area_tolerance": 0.02}
+    seed = seed.model_copy(
+        update={"exchangers": exchangers, "summary_metrics": metrics}
+    )
+
+    view, reason = _step(monkeypatch, problem(), seed)
+
+    assert expected in reason
+    assert (view.selected_network.total_annual_cost < 1e9) == (reason == "")
+    assert bool(reason) == bool(expected)
+
+
+def test_a_utility_the_seed_does_not_use_is_not_compared(monkeypatch):
+    # M3: another film coefficient there changes nothing of the network.
+    payload = _small_payload()
+    unused = copy.deepcopy(payload["utilities"][0]) | {"name": "Hot oil"}
+    unused["htc"]["value"] = 0.5
+    payload["utilities"].append(unused)
+    seed = _seed()
+    seed.source_metadata["hot_utility_heat_transfer_coefficients_by_period"] = [
+        [5.0, 1.0]
+    ]
+    seed.solver_axis_metadata["axis_maps"] = {
+        "hot_utilities": {"Hot Utility.HPS": 0, "Hot Utility.Hot oil": 1}
+    }
+
+    view, reason = _step(
+        monkeypatch, PinchProblem(source=payload, project_name="oil"), seed
+    )
+
+    assert reason == ""
+    assert view.selected_network.total_annual_cost < 1e9
 
 
 @pytest.mark.parametrize("method", ["pinch_design_method", "thermal_derivative_method"])
