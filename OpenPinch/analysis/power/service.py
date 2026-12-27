@@ -14,6 +14,7 @@ from ...domain.value import Value
 from ..economics import effective_price
 from ..numerics import get_period_index
 from ..targeting.context import (
+    add_total_site_target_without_heat,
     clone_target_with_zone_settings,
     default_base_target_type,
     format_selected_period_suffix,
@@ -206,6 +207,10 @@ def _ensure_cogeneration_target(
         return None
 
     refresh_service(zone, refresh_args)
+    if target_type == TargetType.II.value and (
+        target_type not in zone.targets and TargetType.DI.value in zone.targets
+    ):
+        add_total_site_target_without_heat(zone)
     refreshed_target = zone.targets.get(target_type)
     if target_matches_requested_period(
         refreshed_target,

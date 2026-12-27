@@ -1,0 +1,79 @@
+"""Calls on a whole site that is shut in one of its periods (join review J3)."""
+
+from __future__ import annotations
+
+import pytest
+
+from OpenPinch import PinchProblem
+from OpenPinch.domain.enums import TargetType
+
+
+def _site_shut_at_night() -> PinchProblem:
+    """Two processes that use and make steam by day, and nothing by night."""
+
+    def level(t_supply, t_target):
+        return {
+            "t_supply": {"value": t_supply, "unit": "degC"},
+            "t_target": {"value": t_target, "unit": "degC"},
+            "dt_cont": {"value": 10, "unit": "delta_degC"},
+            "htc": {"value": 1, "unit": "kW/m^2/degC"},
+        }
+
+    return PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": zone,
+                    "name": name,
+                    "heat_flow": {"values": [heat_flow, 0.0], "unit": "kW"},
+                    **level(t_supply, t_target),
+                }
+                for zone, name, t_supply, t_target, heat_flow in (
+                    ("P1", "C1", 60, 200, 2800.0),
+                    ("P1", "H1", 120, 50, 700.0),
+                    ("P2", "C2", 40, 130, 900.0),
+                    ("P2", "H2", 180, 60, 2400.0),
+                )
+            ],
+            "utilities": [
+                {"name": "HPS", "type": "Hot", **level(250, 249)},
+                {"name": "CW", "type": "Cold", **level(20, 30)},
+            ],
+            "zone_tree": {
+                "name": "Site",
+                "type": "Site",
+                "children": [
+                    {"name": name, "type": "Process Zone"} for name in ("P1", "P2")
+                ],
+            },
+            "options": {"PROBLEM_PERIOD_IDS": ["day", "night"]},
+        },
+        project_name="Site",
+    )
+
+
+def test_exergy_of_a_site_covers_the_period_it_is_shut_in():
+    # No heat means no Total Site target: a bare KeyError 'Indirect'.
+    problem = _site_shut_at_night()
+
+    night = problem.target.exergy(period_id="night")
+    problem.target.all_periods.exergy()
+    year = problem.summary_frame(include_weighted_average=True)
+
+    assert night.type == TargetType.II.value
+    assert night.exergy_sinks == pytest.approx(0.0, abs=1e-9)
+    assert night.exergy_sources == pytest.approx(0.0, abs=1e-9)
+    assert list(year["Integration Type"]) == ["Process", "Utility"]
+
+
+def test_cogeneration_of_a_site_has_no_work_in_the_period_it_is_shut_in():
+    # RuntimeError "Cogeneration could not produce target 'Indirect'".
+    problem = _site_shut_at_night()
+
+    with pytest.warns(UserWarning, match="has no turbine work"):
+        night = problem.target.isentropic_cogeneration(
+            efficiency=0.8, period_id="night"
+        )
+
+    assert night.type == TargetType.II.value
+    assert night.work_target is None

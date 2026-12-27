@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from ...domain.enums import TargetType, ZoneType
+from ...domain.targets import IndirectIntegrationTarget, UtilitySummaryTarget
 from ...domain.zone import Zone
 from ..numerics import get_period_index
 
@@ -130,6 +131,24 @@ def default_base_target_type(zone: Zone) -> str:
     if zone.subzones and zone.type in whole_sites:
         return TargetType.II.value
     return TargetType.DI.value
+
+
+def add_total_site_target_without_heat(zone: Zone) -> None:
+    """Give ``zone`` the Total Site target of a period in which its subzones
+    exchange nothing through utilities, a shutdown for example: Total Site
+    targeting makes none. It holds the figures of the zone's Direct target, as
+    the reports take them for a missing Total Site row."""
+    base = zone.targets[TargetType.DI.value]
+    figures = {
+        name: getattr(base, name)
+        for name in UtilitySummaryTarget.model_fields
+        if name not in ("name", "provenance", "integration_type", "target_method")
+    }
+    zone.add_target(
+        IndirectIntegrationTarget.model_validate(
+            {**figures, "type": TargetType.II.value, "pt": base.pt}
+        )
+    )
 
 
 def prepare_enrichment_run(

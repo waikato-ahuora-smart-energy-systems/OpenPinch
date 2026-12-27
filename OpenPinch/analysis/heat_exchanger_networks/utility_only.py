@@ -240,6 +240,10 @@ def checked_given_network(
             "utility_cost": utility,
             "total_annual_cost": utility + capital,
             "objective_value": utility + capital,
+            # That cost holds no process component's electricity: a design
+            # call adds it to its result.
+            "process_component_work": 0.0,
+            "process_component_electricity_cost": 0.0,
             # The period-weighted loads the problem gives.
             "summary_metrics": {
                 # A given minimum replaces the recorded one and any mark that

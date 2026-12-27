@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import warnings
+from contextlib import nullcontext
 from copy import deepcopy
+from functools import partial
 from typing import TYPE_CHECKING, Any, Mapping, overload
 
 from ..arguments import (
@@ -15,6 +17,7 @@ from ._design_basis import _BasisDesign
 from ._design_common import (
     _FITTED_BASES,
     component_electricity,
+    outcome_with_component_electricity,
     with_component_electricity,
 )
 from ._design_duties import _DutyDesign
@@ -119,6 +122,7 @@ class DesignAccessor(
     def _run(
         self, service, *, surface, runtime, configuration, **service_kwargs
     ) -> HeatExchangerNetworkDesignView:
+        from ....analysis.heat_exchanger_networks.results.record import running
         from ....domain.enums import StreamLoc
         from ..targeting.execution import walk_zone_tree
         from ..targeting.provenance import make_provenance
@@ -128,16 +132,29 @@ class DesignAccessor(
         root = isolated._build_execution_master_zone()
         stored_configs = {zone.address: zone.config for zone in walk_zone_tree(root)}
         with temporary_zone_configuration(root, configuration):
-            result = service(isolated, options=runtime, **service_kwargs)
             # The call's own costing, which its emissions are reported at.
             costing = root.config.costing
+            filling = nullcontext()
+            electricity = None
             if isolated._process_components:
-                with_component_electricity(
-                    result,
-                    **component_electricity(
-                        isolated, costing, period_id=runtime.get("period_id")
-                    ),
+                electricity = component_electricity(
+                    isolated, costing, period_id=runtime.get("period_id")
                 )
+                record = service_kwargs.get("record")
+                if record is not None:
+                    # The service ranks networks without that electricity in a
+                    # record of its own; the caller's takes each one with it.
+                    service_kwargs["record"] = None
+                    filling = running(
+                        record,
+                        finalise=partial(
+                            outcome_with_component_electricity, **electricity
+                        ),
+                    )
+            with filling:
+                result = service(isolated, options=runtime, **service_kwargs)
+            if electricity is not None:
+                with_component_electricity(result, **electricity)
         # A specialized service may prepare thermal targets transactionally and
         # replace the tree. Restore stored configuration on the committed tree too.
         for zone in walk_zone_tree(isolated._master_zone):

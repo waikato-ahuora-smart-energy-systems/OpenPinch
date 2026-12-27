@@ -15,6 +15,7 @@ from .enums import IntegrationType, TargetMethod, TargetType, ZoneType
 from .hpr import HPRLoadSummary, HPRResidualData
 from .problem_table import ProblemTable
 from .stream_collection import StreamCollection
+from .value import Value
 
 
 def _period_value(values, idx: int) -> float:
@@ -56,8 +57,6 @@ _BASE_VALUES = (
     "hot_utility_target",
     "cold_utility_target",
     "heat_recovery_target",
-    "utility_cost",
-    "utility_emissions",
     "hot_pinch",
     "cold_pinch",
 )
@@ -127,7 +126,9 @@ class BaseTargetModel(BaseModel):
 
         What the results on a base read for themselves is left out: a
         machine's own settings, and the area, work and exergy figures that a
-        later call adds to the base.
+        later call adds to the base. So is the process components' electricity,
+        which a run charges once its targets are on their zones: a new target
+        is compared before that, with a stored one that holds it.
         """
         return (
             (self.type, self.period_idx) == (other.type, other.period_idx)
@@ -137,6 +138,29 @@ class BaseTargetModel(BaseModel):
                 np.array_equal(getattr(self, name, None), getattr(other, name, None))
                 for name in _BASE_VALUES
             )
+            and np.allclose(
+                self._cost_and_emissions_without_components(),
+                other._cost_and_emissions_without_components(),
+                rtol=1e-9,
+                atol=1e-9,
+            )
+        )
+
+    def _cost_and_emissions_without_components(self) -> tuple[float, float]:
+        """The utility cost ($/h) and emissions (t/y) without the electricity
+        of ``process_component_work_target``, priced as it was charged."""
+        costing = self.config.costing
+        work = float(getattr(self, "process_component_work_target", None) or 0.0)
+        co2 = work * float(costing.ele_emission_factor) / 1000.0
+        electricity = work * float(costing.hpr_ele_price) / 1000.0
+        cost = float(getattr(self, "utility_cost", None) or 0.0)
+        emitted = getattr(self, "utility_emissions", None)
+        return (
+            cost - electricity - co2 * float(costing.carbon_price),
+            0.0
+            if emitted is None
+            else float(Value(emitted).to("t/y").value)
+            - co2 * float(costing.annual_op_time),
         )
 
     def model_dump(self, *, mode: str = "python", **kwargs) -> dict[str, Any]:

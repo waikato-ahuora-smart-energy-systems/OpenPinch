@@ -82,26 +82,36 @@ def with_component_electricity(result, *, work: float, electricity_cost: float):
         network_with_component_electricity,
     )
 
-    def charged(network):
-        return network_with_component_electricity(
-            network, work=work, electricity_cost=electricity_cost
-        )
-
-    outcomes = []
-    for outcome in result.ranked_networks:
-        if outcome.network is not None:
-            network = charged(outcome.network)
-            update = {"network": network}
-            if outcome.objective_value == outcome.network.total_annual_cost:
-                update["objective_value"] = network.total_annual_cost
-            outcome = outcome.model_copy(update=update)
-        outcomes.append(outcome)
-    result.ranked_networks = tuple(outcomes)
-    result.network = charged(result.network)
+    electricity = {"work": work, "electricity_cost": electricity_cost}
+    result.ranked_networks = tuple(
+        outcome_with_component_electricity(outcome, **electricity)
+        for outcome in result.ranked_networks
+    )
+    result.network = network_with_component_electricity(result.network, **electricity)
     for name in ("utility_cost", "total_annual_cost"):
         if name in result.objective_values:
             result.objective_values[name] = getattr(result.network, name)
     return result
+
+
+def outcome_with_component_electricity(
+    outcome, *, work: float, electricity_cost: float
+):
+    """``outcome`` with the process components' work and electricity on its
+    network, and in its objective where that is the network's total."""
+    from ....analysis.heat_exchanger_networks.heat_pump_cost import (
+        network_with_component_electricity,
+    )
+
+    if outcome.network is None:
+        return outcome
+    network = network_with_component_electricity(
+        outcome.network, work=work, electricity_cost=electricity_cost
+    )
+    update = {"network": network}
+    if outcome.objective_value == outcome.network.total_annual_cost:
+        update["objective_value"] = network.total_annual_cost
+    return outcome.model_copy(update=update)
 
 
 def _refuse_site_network(network, tool: str) -> None:
