@@ -676,6 +676,20 @@ def test_a_designed_network_costs_the_components_electricity():
     assert view.utility_emissions().value == pytest.approx(work * 0.5 * 8.0)
 
 
+def test_a_designed_networks_objective_holds_the_components_electricity():
+    # The total took the electricity and the objective, which is that total,
+    # did not (join review J19).
+    problem = _two_period_case_without_recovery()
+    problem.components.add_process_mvr(
+        "Vapour", mvr_stage_t_lift=10.0, liquid_injection=False
+    )
+
+    network = problem.design.pinch_design().selected_network
+
+    assert network.process_component_electricity_cost > 0.0
+    assert network.objective_value == pytest.approx(network.total_annual_cost)
+
+
 def test_the_live_record_costs_the_components_electricity_as_the_result_does():
     # The electricity went on the finished result alone, so a reader of the
     # record saw each network cheaper than the design call returned it (join
