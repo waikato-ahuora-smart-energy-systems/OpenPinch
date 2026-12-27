@@ -108,28 +108,61 @@ def _header_key(text: str) -> str:
     return _split_header(text)[0]
 
 
-def _header_unit(label: Any) -> Optional[str]:
-    """Return the unit a header names in brackets, if any."""
+# "W/m2K", "W/m²·K", "W/(m2 K)": per area and kelvin, not per area times kelvin.
+_PER_AREA_AND_KELVIN = re.compile(
+    r"/\s*\(?\s*m(?:2|²|\^2|\*\*2)\s*[-.,/*·⋅•∙]?\s*(?:deg)?[KC]\s*\)?$"
+)
+
+
+_DEGREES = re.compile(r"(?:deg(?:rees?)?\s*)?(?:([CF])|(c)elsius|(f)ahrenheit)", re.I)
+
+
+def _usual_spelling(text: str) -> str:
+    """Return a unit as Pint reads it, where a table's usual spelling differs."""
+    text = re.sub(r"^in\s+", "", text.replace("°", "deg"))
+    degrees = _DEGREES.fullmatch(text)
+    if degrees:
+        return f"deg{degrees[degrees.lastindex].upper()}"
+    return re.sub(r"/\s*C$", "/K", _PER_AREA_AND_KELVIN.sub("/m^2/K", text))
+
+
+# Names of a quantity that Pint reads as a unit ("Ts" as terasecond, "H" as
+# henry, "min" as minutes). No column is in one of these.
+_SYMBOLS = frozenset("alpha cp dh dt h in k m·cp mcp min t ts tt u".split())
+
+
+def _header_unit(field: str, label: Any) -> Optional[str]:
+    """Return the unit a header names in brackets, if any: one the column can
+    have, or else one that is not a symbol of the quantity."""
     if not isinstance(label, str):
         return None
-    for text in _split_header(label)[1]:
-        text = text.replace("°", "deg")
-        if _reads_as_unit(text):
-            return text
-    return None
+    texts = [
+        _usual_spelling(text)
+        for text in _split_header(label)[1]
+        if re.search("[A-Za-z]", text)
+    ]
+    others = (
+        text for text in texts if text.lower() not in _SYMBOLS and _reads_as_unit(text)
+    )
+    return next((text for text in texts if _fits(field, text)), next(others, None))
 
 
 def _column_unit(
     field: str, given: Optional[str], label: Any, sheet_name: str
 ) -> Optional[str]:
     """Return a column's unit: the units row's, or where that is blank the
-    one its header names. Two that differ are refused."""
-    named = _header_unit(label) if field in INPUT_UNIT_RULES else None
+    one its header names. Two that differ are refused; a header text that is
+    no unit of the column, as its symbol, leaves the units row's."""
+    if field not in INPUT_UNIT_RULES:
+        return given
+    named = _header_unit(field, label)
+    if given is None or given.strip() in ("", "-"):
+        return given if named is None else named
+    if not _fits(field, given):
+        given = _usual_spelling(given)
     if named is None:
         return given
-    if given is None or given.strip() in ("", "-"):
-        return named
-    if not _same_unit(field, given, named):
+    if _fits(field, named) and not _same_unit(field, given, named):
         raise ValueError(
             f"{sheet_name}'s column {label!r} names the unit {named!r} in its "
             f"header and {given!r} in the units row; keep the right one."
@@ -137,33 +170,38 @@ def _column_unit(
     return given
 
 
-def _same_unit(field: str, first: str, second: str) -> bool:
-    """Whether 0 and 1 of ``field`` mean the same in both units."""
+def _canonical(field: str, number: float, unit: str) -> float:
+    value = {"value": number, "unit": unit}
+    return float(standardise_input_value(value, field_name=field))
 
-    def canonical(number: float, unit: str) -> float:
-        value = {"value": number, "unit": unit}
-        return float(standardise_input_value(value, field_name=field))
 
+def _fits(field: str, unit: str) -> bool:
+    """Whether ``unit`` is a unit that ``field`` can have."""
     try:
-        return all(
-            math.isclose(
-                canonical(number, first), canonical(number, second), abs_tol=1e-12
-            )
-            for number in (0.0, 1.0)
-        )
+        _canonical(field, 1.0, unit)
     except (PintError, ValueError):
         return False
+    return True
+
+
+def _same_unit(field: str, first: str, second: str) -> bool:
+    """Whether 0 and 1 of ``field`` mean the same in both units."""
+    return all(_fits(field, unit) for unit in (first, second)) and all(
+        math.isclose(
+            _canonical(field, number, first),
+            _canonical(field, number, second),
+            abs_tol=1e-12,
+        )
+        for number in (0.0, 1.0)
+    )
 
 
 def _reads_as_unit(text: str) -> bool:
     """Whether a bracketed text is a unit, not a remark ("design").
 
     One with a readable part ("kJ/kgK", "EUR/MWh") is a unit too, and the
-    input checks refuse it by name. "min" stands for minimum: no column is in
-    minutes.
+    input checks refuse it by name.
     """
-    if text.lower() == "min":
-        return False
     for part in filter(None, (text, *text.split("/"))):
         try:
             # In any case, so that "Mw" is refused and not read as kW.

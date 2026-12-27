@@ -3,6 +3,7 @@
 import pytest
 
 from OpenPinch import PinchProblem
+from OpenPinch.domain.value import Value
 
 
 def _csv_case(folder, header, units, *rows):
@@ -48,6 +49,122 @@ def test_a_header_unit_that_differs_from_the_units_row_is_refused(tmp_path):
     )
     with pytest.raises(ValueError, match=r"'duty \(kW\)'.*'kW'.*'MW'"):
         PinchProblem(source)
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        "Supply temperature (Ts),Target temperature (Tt),Duty (H),HTC (h)",
+        "Ts (in),Tt (out),Duty (dH),HTC (U)",
+        "Ts (deg C),Tt (Celsius),Duty (in kW),HTC (kW/m2K)",
+        "Ts (T),Tt (C),Duty (KW),HTC (kW/m²·K)",
+        "Ts (°C),Tt [degC],Duty (w/o losses),HTC (kW/(m2.K))",
+    ],
+)
+def test_a_right_units_row_stands_beside_a_symbol_or_a_usual_spelling(
+    tmp_path, columns
+):
+    # "Ts" was read as terasecond, and "kW/m2K" as another unit than kW/m^2/K,
+    # so that the load stopped (review finding J15).
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,{columns}",
+        ",,degC,degC,kW,kW/m^2/K",
+        "P,H,200,100,1000,1",
+        "P,C,50,150,1500,1",
+    )
+    assert _heating(source) == pytest.approx(500.0, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "W/m2K",
+        "W/m²K",
+        "W/m²·K",
+        "W/m2 K",
+        "W/m^2K",
+        "W/m2-K",
+        "W/(m2.K)",
+        "W/(m2 K)",
+        "W/m2°C",
+        "W/m²C",
+    ],
+)
+def test_a_usual_spelling_of_w_per_m2_k_is_read_as_that_unit(tmp_path, unit):
+    # Over a blank units row it stopped the load as a unit htc cannot have.
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts,tt,duty,HTC ({unit})",
+        ",,degC,degC,kW,",
+        "P,H,200,100,1000,500",
+        "P,C,50,150,1500,500",
+    )
+    htc = PinchProblem(source).to_problem_json()["streams"][0]["htc"]
+    assert float(Value(htc).to("kW/m^2/K")) == pytest.approx(0.5, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("columns", "hot", "cold"),
+    [
+        ("Supply temperature (Ts),Target temperature (Tt),Duty (H)", 1000, 1500),
+        ("Ts (in),Tt (out),Duty (dH)", 1000, 1500),
+        ("Ts (T),Tt (T),Heat capacity flowrate (CP)", 10, 15),
+    ],
+)
+@pytest.mark.parametrize("htc", ["h", "U", "k", "alpha"])
+def test_a_symbol_in_a_header_is_no_unit_over_a_blank_units_row(
+    tmp_path, columns, hot, cold, htc
+):
+    # "Ts" was read as terasecond and "H" as henry, and the load stopped.
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,{columns},HTC ({htc})",
+        ",,,,,",
+        f"P,H,200,100,{hot},1",
+        f"P,C,50,150,{cold},1",
+    )
+    assert _heating(source) == pytest.approx(500.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("celsius", ["deg C", "Celsius", "degrees C", "in °C"])
+def test_a_usual_wording_of_a_unit_is_read_over_a_blank_units_row(tmp_path, celsius):
+    # It stopped the load as a unit the column cannot have.
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts ({celsius}),tt ({celsius}),duty (in MW)",
+        ",,,,",
+        "P,H,200,100,1",
+        "P,C,50,150,1.5",
+    )
+    assert _heating(source) == pytest.approx(500.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("header", ["HTC", "HTC (kW/m2K)", "HTC (kW/m²K)"])
+@pytest.mark.parametrize("unit", ["kW/m2K", "kW/m²K", "kW/m²·K"])
+def test_a_units_row_may_hold_the_same_usual_spelling(tmp_path, header, unit):
+    # "kW/m2K" in the units row stopped the load as a unit htc cannot have.
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts,tt,duty,{header}",
+        f",,degC,degC,kW,{unit}",
+        "P,H,200,100,1000,1",
+        "P,C,50,150,1500,1",
+    )
+    assert _heating(source) == pytest.approx(500.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("text", ["kW/C", "mcp", "m·cp"])
+def test_a_usual_header_of_a_heat_capacity_flowrate_is_read(tmp_path, text):
+    # "C" was read as coulomb and "mcp" as a unit, and the load stopped.
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts,tt,Cp ({text})",
+        ",,degC,degC,",
+        "P,H,200,100,10",
+        "P,C,50,150,15",
+    )
+    assert _heating(source) == pytest.approx(500.0, abs=1e-6)
 
 
 @pytest.mark.parametrize("unit", ["kJ/kg.K", "kJ/kgK", "Mw/K"])

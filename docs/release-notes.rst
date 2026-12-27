@@ -361,9 +361,11 @@ Inputs, tables and periods
   still skipped. A blank (NaN) cell of a utility counts as not given, as a
   stream's does.
 - A unit in a table's column header counts: ``Duty (MW)`` over a blank units
-  row was read as kW. A header unit that differs from the units row, or that
-  the column cannot have (``Cp (kJ/kg.K)``), is an error; a remark such as
-  ``Duty (design)`` is ignored.
+  row was read as kW. A header unit that differs from the units row is an
+  error, and so is one that the column cannot have (``Cp (kJ/kg.K)``) over a
+  blank units row. A remark or a symbol, as in ``Duty (design)`` or
+  ``Supply temperature (Ts)``, is ignored. ``kW/m2K``, ``kW/m²·K`` and
+  ``deg C`` are read, in the units row too.
 - ``Subsystem``, the zone column of the Excel edition's workbooks, gives the
   zones. It was ignored, so every process went into one zone and the Total Site
   was the pooled target: ``pulp_mill.xlsb`` gives 180,095 and 82,979 kW, as its
@@ -377,9 +379,9 @@ Inputs, tables and periods
   without a tree; each stood alone, so no heat passed between them. Their zone
   addresses change from ``Site/<stream>`` to ``Site/Site/O1``, and so on.
   Labels of which only some start with the site's name give a warning.
-- The summary, metrics, report, workbook, plots and dashboard show the run that
-  was made last. An ``all_periods`` run after a single one was hidden behind it
-  without a word. ``problem.results`` and ``compare_to()`` keep the single run.
+- The summary, metrics, report, workbook, plots and dashboard show the target
+  run that was made last. An ``all_periods`` run after a single one was hidden
+  behind it without a word, and a design does not hide it either. ``problem.results`` and ``compare_to()`` keep the single run.
   ``report().graph_catalog`` lists every graph that ``problem.plot`` can draw;
   after an ``all_periods`` run it was empty.
 - A target of a case with several periods that names no ``period_id`` still

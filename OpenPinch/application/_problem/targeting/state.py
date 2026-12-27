@@ -122,7 +122,6 @@ def commit_problem(problem, isolated) -> None:
     problem._master_zone = isolated._master_zone
     problem._process_components = components
     problem._results = isolated._results
-    problem._last_run_all_periods = False
     problem._last_target_run_spec = isolated._last_target_run_spec
 
 
@@ -139,6 +138,7 @@ def invalidate_analysis(problem) -> None:
     problem._period_results = {}
     problem._period_states = {}
     problem._period_result_states = {}
+    problem._last_run_all_periods = False
     problem._last_target_run_spec = None
     problem._utility_placement_result = None
     problem._retained_hpr_targets = {}
@@ -284,6 +284,8 @@ def target_transaction(method):
         detached = deepcopy(result)
         retained = prepared_period_state(snapshot_problem(isolated))
         commit_problem(problem, isolated)
+        # Not in commit_problem: a design commits too and is no target run.
+        problem._last_run_all_periods = False
         if context.period_id is not None:
             problem._period_states[context.period_id] = retained
         # The last all-periods results stay published beside this run; only an
