@@ -388,7 +388,9 @@ Inputs, tables and periods
   blank units row. A remark or a symbol, as in ``Duty (design)`` or
   ``Supply temperature (Ts)``, is ignored. ``kW/m2K``, ``MMBtu/h``,
   ``Btu/(h ft2 F)``, ``Kelvin`` and the like are read, in the units row too.
-  A header unit that cannot be compared (``EUR/MWh``) gives a warning.
+  A header unit that cannot be read (``EUR/MWh``) gives a warning, and the
+  units row's unit or the default is taken. A units row with an angle or a ratio
+  (``kW*deg/K``) scaled the numbers in silence and is an error.
 - ``Subsystem``, the zone column of the Excel edition's workbooks, gives the
   zones. It was ignored, so every process went into one zone and the Total Site
   was the pooled target: ``pulp_mill.xlsb`` gives 180,095 and 82,979 kW, as its

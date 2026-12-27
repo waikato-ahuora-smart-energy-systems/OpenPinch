@@ -313,6 +313,92 @@ def test_a_header_unit_in_the_wrong_case_is_refused_not_ignored(tmp_path):
         PinchProblem(source)
 
 
+_BTU_PER_H = 1055.05585262 / 3600 / 1000  # kW
+
+
+@pytest.mark.parametrize("place", ["header", "units row", "both", "over the default"])
+@pytest.mark.parametrize(
+    ("column", "unit", "factor"),
+    [
+        ("CP", "kW/deg C", 1.0),
+        ("CP", "kW/° C", 1.0),
+        ("CP", "kW/degree C", 1.0),
+        ("CP", "kW / degrees Celsius", 1.0),
+        ("CP", "kW per deg C", 1.0),
+        ("CP", "kW/deg K", 1.0),
+        ("CP", "MW/(deg C)", 1000.0),
+        ("CP", "Btu/h deg F", _BTU_PER_H * 1.8),
+        ("HTC", "kW/m2 deg C", 1.0),
+        ("HTC", "kW/(m2 deg C)", 1.0),
+        ("HTC", "kW/m^2.deg C", 1.0),
+        ("HTC", "kW/m²deg C", 1.0),
+        ("HTC", "W/m2 deg C", 0.001),
+        ("HTC", "kcal/h m2 deg C", 4.184 / 3600),
+        ("HTC", "Btu/h ft2 deg F", _BTU_PER_H * 1.8 / 0.3048**2),
+    ],
+)
+def test_a_degree_in_a_compound_unit_is_a_degree_of_temperature(
+    tmp_path, column, unit, factor, place
+):
+    # "deg C" was read as an angle and a degree: 57.3 times too much, or a
+    # units row that seemed to differ (review finding L4).
+    default = {"CP": "kW/K", "HTC": "kW/m^2/K"}[column]
+    header = column if place == "units row" else f"{column} ({unit})"
+    row = {"header": "", "over the default": default}.get(place, unit)
+    cells = {"CP": "10,1", "HTC": "1,10"}[column]
+    other = {"CP": "HTC", "HTC": "CP"}[column]
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts,tt,{header},{other}",
+        f",,degC,degC,{row},",
+        f"P,H,200,100,{cells}",
+        f"P,C,50,150,{cells}",
+    )
+    if place == "over the default" and factor != 1.0:
+        with pytest.raises(ValueError, match="names the unit"):
+            PinchProblem(source)
+        return
+    field = {"CP": "heat_capacity_flowrate", "HTC": "htc"}[column]
+    value = Value(PinchProblem(source).to_problem_json()["streams"][0][field])
+    given = float(cells.split(",")[0])
+    assert float(value.to(default)) == pytest.approx(given * factor, rel=1e-4)
+
+
+_DROPPED = ["kW*deg/K", "kW deg/K", "kW/K/rad", "kW/K/ppm", "kW/K/turn", "kW/K %"]
+
+
+@pytest.mark.parametrize("unit", _DROPPED)
+def test_a_word_that_pint_drops_is_refused_in_the_units_row(tmp_path, unit):
+    # Pint takes "deg" for pi/180 and "ppm" for 1e-6, and the numbers were
+    # scaled by it without a word (review finding L4).
+    source = _csv_case(
+        tmp_path,
+        "zone,name,ts,tt,CP",
+        f",,degC,degC,{unit}",
+        "P,H,200,100,10",
+        "P,C,50,150,15",
+    )
+    with pytest.raises(ValueError, match="'CP'.*angle or a ratio"):
+        PinchProblem(source)
+
+
+@pytest.mark.parametrize("unit", [*_DROPPED, "kW/deg", "kW/°"])
+def test_a_word_that_pint_drops_is_never_part_of_a_header_unit(tmp_path, unit):
+    # The default unit is taken instead, as in 0.13.0, and a warning says so
+    # (review finding L4).
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts,tt,CP ({unit})",
+        ",,degC,degC,",
+        "P,H,200,100,10",
+        "P,C,50,150,15",
+    )
+    with pytest.warns(UserWarning, match=r"'CP \(.*in its header.*default"):
+        problem = PinchProblem(source)
+    target = problem.target.direct_heat_integration()
+    assert float(target.hot_utility_target) == pytest.approx(500.0, abs=1e-6)
+
+
 def test_a_subsystem_column_gives_the_zones(tmp_path):
     # The Excel edition's header for the process. It was ignored, and every
     # stream went into one process.
