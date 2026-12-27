@@ -16,7 +16,8 @@ Utilities and heat integration targets
   than its target.
 - A heat integration target warns when a default utility carries duty beside a
   given one of its side, with the duty, the price and the reason: the given
-  utility is at its limit, or its temperatures do not fit. A utility whose
+  utility is at its limit, or its temperatures do not fit. The outside air
+  that a heat pump draws on counts as no cooling here. A utility whose
   segments all have prices is no longer said to have none, nor are the levels
   a utility placement tries. A placement's period results report what the
   placed levels leave to the default utilities (``fallback_hot_duty`` and
