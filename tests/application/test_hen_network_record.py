@@ -206,6 +206,23 @@ def test_networks_holding_levels_at_different_multipliers_do_not_share_a_fit():
     assert _fit_key(holding_levels(0.75)) != _fit_key(holding_levels(1.5))
 
 
+def test_a_network_that_misses_its_levels_does_not_share_the_fit_of_one_on_them():
+    """The fit holds the recorded levels only for a network that meets them:
+    on one structure it came to 161,116 $/y held to them and 111,928 without,
+    and whichever network came first set the result for both."""
+    from OpenPinch.application._problem.accessors._design_finalise import _fit_key
+    from tests.analysis.heat_exchanger_networks.test_retrofit_loops import _network
+
+    def with_steam(duty):
+        duties = {"H1->CU": 90.0, "H2->CU": 10.0, "HU->C1": duty, "HU->C2": 0.0}
+        return _network(duties).model_copy(
+            update={"source_metadata": {"utility_level_targets": {"HU": [230.0]}}}
+        )
+
+    assert _fit_key(with_steam(230.0)) != _fit_key(with_steam(180.0))
+    assert _fit_key(with_steam(150.0)) == _fit_key(with_steam(180.0))
+
+
 @pytest.mark.solver
 @pytest.mark.skipif(
     not _SOLVERS,
