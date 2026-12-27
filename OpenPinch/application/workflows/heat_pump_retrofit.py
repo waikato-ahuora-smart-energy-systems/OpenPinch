@@ -63,7 +63,7 @@ def heat_pump_machine(
     def duty(streams) -> float:
         return sum(float(stream.heat_flow.value) for _key, stream in streams.items())
 
-    price_scale, capital_scale = annual_cost_scales(costing)
+    _, capital_scale = annual_cost_scales(costing)
     capacity = duty(solved.hpr_hot_streams)
     evaporator = duty(solved.hpr_cold_streams)
     work = float(solved.w_net)
@@ -112,7 +112,14 @@ def heat_pump_machine(
         evaporator_duty=evaporator,
         work=work,
         cop=cop,
-        electricity_cost=work * effective_electricity_price(costing) * price_scale,
+        # Multiplied in the order ``priced_heat_pumps`` multiplies: a machine
+        # read again at these settings keeps its cost to the last digit.
+        electricity_cost=(
+            work
+            * effective_electricity_price(costing)
+            * float(costing.annual_op_time)
+            / 1e3
+        ),
         capital_cost=capital,
         annual_capital_cost=capital * capital_scale,
     )
