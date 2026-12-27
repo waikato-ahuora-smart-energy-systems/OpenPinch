@@ -176,6 +176,8 @@ def _spelled_unit(text: str) -> Optional[str]:
     "Btu/(h ft2 F)", and a degree there is a difference. Above it a degree
     stands alone.
     """
+    if text.count("(") != text.count(")"):
+        return None  # A comma within a denominator cut the text there.
     above, *below = text.split("/")
     units: tuple[list[str], list[str]] = ([], [])
     for part, under in [(above, False), *((part, True) for part in below)]:
@@ -235,9 +237,9 @@ def _column_unit(
     named = next((u for u in read.values() if u and _fits(field, u)), None)
     unread = [p for p, u in read.items() if not u or u != named]
     unread = [piece for piece in unread if not _SYMBOL.fullmatch(piece)]
-    if blank and not named:
+    if blank and not named and all(read[piece] for piece in unread):
         for piece in unread:
-            if read[piece] and len(piece) > 1 and read[piece] not in _SHORT:
+            if len(piece) > 1 and read[piece] not in _SHORT:
                 return read[piece]  # The input checks refuse it by name.
     if blank:
         taken = f"default unit {INPUT_UNIT_RULES[field].canonical_unit!r}"

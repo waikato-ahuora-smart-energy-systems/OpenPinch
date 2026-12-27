@@ -34,6 +34,8 @@ def _unit_read(header, row=None):
         *("duty (mw design)", "HTC (kW/m^2_K)", "HTC (w/m2K)", "CP (kW/K1)"),
         *("price (R$/MWh)", "price (C$/MWh)", "price (EUR/MWh)", "price (m$/MWh)"),
         *("emission factor (long tons/MWh)", "emission factor (mt CO2/MWh)"),
+        *("HTC (kW (m² K)⁻¹)", "HTC [kW (m2 K)^-1]", "HTC [kW (clean)/m2 K]"),
+        *("HTC (kW/(m2, K))", "CP [kW (K)-1]", "CP (kW, per K)"),
     ],
 )
 def test_a_header_text_that_is_not_wholly_a_unit_leaves_the_default(header):
