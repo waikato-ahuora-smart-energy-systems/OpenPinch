@@ -73,7 +73,7 @@ def test_a_fixed_price_is_paid_only_for_units_with_area() -> None:
 def _fake_seeds_are_of_the_case(monkeypatch) -> None:
     """The fake executor's duties do not bring the streams to their targets,
     and a seed of another case is not ranked; these tests are on its price."""
-    monkeypatch.setattr(tdm, "dearer_than_recorded", lambda *_: True)
+    monkeypatch.setattr(tdm, "_of_another_case", lambda *_: None)
 
 
 def _four_stream_at(hours: float) -> PinchProblem:
