@@ -136,7 +136,7 @@ def attach_process_component_work_targets(
                     total_cost_charged |= component_work > recorded
                 charge_process_component_work(target, component_work)
             if getattr(getattr(target, "hpr_details", None), "weighted_output", None):
-                _charge_shared_year(target, _year_component_work(problem, current_zone))
+                _charge_shared_design(problem, current_zone, target)
     if total_cost_charged:
         warn_compressor_capital_not_priced(problem)
 
@@ -185,6 +185,11 @@ def charge_process_component_work(target, work: float) -> None:
     costs = {field: getattr(target, field, None) for field in _HPR_YEARLY_BILL}
     for field, value in _with_component_electricity(costs, added, costing).items():
         setattr(target, field, value)
+    details = getattr(target, "hpr_details", None)
+    costs = {field: getattr(details, field, None) for field in _HPR_YEARLY_BILL}
+    charged = _with_component_electricity(costs, added, costing)
+    if charged:
+        target.hpr_details = details.model_copy(update=charged)
 
 
 _HPR_YEARLY_BILL = {
@@ -209,27 +214,42 @@ def _with_component_electricity(costs, work: float, costing) -> dict[str, Value]
     }
 
 
-def _charge_shared_year(target, work: float) -> None:
-    """Charge ``work`` (kW, the year's mean) in the year of a shared heat
-    pump (``hpr_details.weighted_output``), which records it: as for a
-    period's costs, a second call adds only the difference."""
-    year = dict(target.hpr_details.weighted_output)
-    added = work - float(year.get("process_component_work_target") or 0.0)
-    year |= _with_component_electricity(year, added, target.config.costing)
-    year["process_component_work_target"] = work
-    target.hpr_details = target.hpr_details.model_copy(update={"weighted_output": year})
+def _charge_shared_design(problem: "PinchProblem", zone: Zone, target) -> None:
+    """Charge the zone's component work in a shared heat pump's periods and
+    year (``hpr_details.period_outputs`` and ``weighted_output``): each
+    period's own, and in the year each at its weight, a period without a
+    load too. Each records the work it holds: as for the target's own
+    costs, a second call adds only the difference."""
 
+    def charged(output, work: float) -> dict[str, Any]:
+        added = work - float(output.get("process_component_work_target") or 0.0)
+        return {
+            **output,
+            **_with_component_electricity(output, added, target.config.costing),
+            "process_component_work_target": work,
+        }
 
-def _year_component_work(problem: "PinchProblem", zone: Zone) -> float:
-    """The zone's component work (kW), each period at its weight."""
-    weights = resolve_period_weights(zone.period_ids, getattr(zone, "weights", None))
-    return sum(
-        float(weights[idx])
-        * process_component_work_for_zone(
+    works = {
+        str(period_id): process_component_work_for_zone(
             problem, zone, period_id=period_id, period_idx=idx
         )
         for period_id, idx in zone.period_ids.items()
+    }
+    weights = resolve_period_weights(zone.period_ids, getattr(zone, "weights", None))
+    year = sum(
+        float(weights[idx]) * works[str(period_id)]
+        for period_id, idx in zone.period_ids.items()
     ) / float(sum(weights))
+    details = target.hpr_details
+    target.hpr_details = details.model_copy(
+        update={
+            "period_outputs": {
+                period_id: charged(output, works[period_id])
+                for period_id, output in (details.period_outputs or {}).items()
+            },
+            "weighted_output": charged(details.weighted_output, year),
+        }
+    )
 
 
 def build_execution_master_zone(problem: "PinchProblem") -> Zone:

@@ -101,6 +101,27 @@ def test_a_shared_machines_own_year_is_the_summarys():
         )
 
 
+def test_a_shared_machines_periods_add_up_to_its_year():
+    # The year held the component's electricity and its periods did not (K2).
+    problem = _with_component(HPR_MULTIPERIOD_OPTIMIZATION_ENABLED=True)
+    target = problem.target.carnot_heat_pump(
+        period_id="on",
+        load={"period_loads": {"on": 1000.0, "off": 800.0}},
+        **QUICK,
+    )
+    # A later call on the same zone charges its targets again.
+    problem.target.direct_heat_integration(period_id="on")
+
+    machine = target.hpr_details
+    for field in ("hpr_operating_cost", "hpr_total_annualized_cost", "hpr_emissions"):
+        periods = [float(one[field].value) for one in machine.period_outputs.values()]
+        year = float(machine.weighted_output[field].value)
+        assert sum(periods) / 2 == pytest.approx(year)
+        # The reported period's own figures are the target's.
+        assert periods[0] == pytest.approx(getattr(target, field).value)
+        assert getattr(machine, field).value == pytest.approx(periods[0])
+
+
 def test_a_year_of_separate_machines_has_the_machines_own_objective():
     # The search never saw the component's electricity, so its objective holds
     # none, as a shared machine's holds none.
