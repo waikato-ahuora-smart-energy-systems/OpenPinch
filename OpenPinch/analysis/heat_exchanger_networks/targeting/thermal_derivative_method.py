@@ -125,6 +125,7 @@ def _seed_outcomes(
             arrays = problem_to_solver_arrays(
                 problem, nominal_approach_temperature(config, 1.0)
             )
+        network = _under_the_cases_period(network, arrays)
         foreign = _of_another_case(network, arrays)
         if foreign is not None:
             step = tasks[0].method.removesuffix("_method").replace("_", " ")
@@ -169,6 +170,31 @@ def _seed_outcomes(
     return tuple(outcomes)
 
 
+def _under_the_cases_period(network: HeatExchangerNetwork, arrays):
+    """``network`` of one period under the id a case of one period gives its
+    own ("0", or a name): between the two the id says nothing."""
+    ids = tuple(arrays.axis_maps["periods"])
+    if len(ids) != 1 or len(network.period_ids) != 1 or network.period_ids == ids:
+        return network
+    (period_id,) = ids
+    exchangers = tuple(
+        exchanger.model_copy(
+            update={
+                "period_states": tuple(
+                    state.model_copy(update={"period_id": period_id})
+                    for state in exchanger.period_states
+                ),
+                "segment_area_contributions": tuple(
+                    piece.model_copy(update={"period": period_id})
+                    for piece in exchanger.segment_area_contributions
+                ),
+            }
+        )
+        for exchanger in network.exchangers
+    )
+    return network.model_copy(update={"exchangers": exchangers})
+
+
 def _of_another_case(network: HeatExchangerNetwork, arrays) -> str | None:
     """Why ``network`` is no design of the case of ``arrays``; else ``None``.
 
@@ -176,6 +202,12 @@ def _of_another_case(network: HeatExchangerNetwork, arrays) -> str | None:
     unless it was designed at other loads or for one period, and it names
     only the case's streams and utilities.
     """
+    periods = tuple(arrays.axis_maps["periods"])
+    if set(network.period_ids) != set(periods):
+        own, theirs = (
+            ", ".join(map(repr, ids)) for ids in (network.period_ids, periods)
+        )
+        return f"it was designed for period {own}, and this problem has {theirs}"
     try:
         # Any duties of the case cost less than infinity.
         if dearer_than_recorded(math.inf, network, arrays):
