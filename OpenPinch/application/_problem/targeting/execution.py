@@ -315,8 +315,9 @@ def warn_of_unnamed_period(options: dict[str, Any], *, zone: Zone) -> None:
         f"{100 * share:.3g} % of the year. Name period_id= to choose the period, "
         "or use target.all_periods for each period and the year.",
         UserWarning,
-        # contextlib wraps the methods decorated with a context manager.
-        skip_file_prefixes=(_PACKAGE, contextlib.__file__),
+        # contextlib wraps the methods decorated with a context manager. Python
+        # 3.12 and 3.13 never match a prefix that is the whole file name.
+        skip_file_prefixes=(_PACKAGE, contextlib.__file__.removesuffix(".py")),
     )
 
 
