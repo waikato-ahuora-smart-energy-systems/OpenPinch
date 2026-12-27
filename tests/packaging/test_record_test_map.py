@@ -32,10 +32,12 @@ def record(root, *args):
     be loaded twice into the pytest that runs these tests.
     """
     command = [sys.executable, "-m", "pytest", "-p", "scripts.record_test_map"]
+    # With its COVERAGE_FILE, the inner run would replace the outer one's data.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COVERAGE_")}
     return subprocess.run(
         [*command, "--test-map-records=records", *args],
         cwd=root,
-        env={**os.environ, "PYTHONPATH": str(REPO_ROOT)},
+        env={**env, "PYTHONPATH": str(REPO_ROOT)},
         capture_output=True,
         text=True,
     )
