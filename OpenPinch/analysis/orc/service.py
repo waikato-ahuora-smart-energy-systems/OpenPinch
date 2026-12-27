@@ -372,8 +372,8 @@ def _warn_condenser_below_cooler(cold_utilities, inputs, *, period_idx: int) -> 
             f"The ORC condenses at {inputs.T_cond:g} degC (ORC_T_COND) but "
             f"{cooler.name}, which rejects heat to ambient, needs a condenser "
             f"at {needed:g} degC: its return plus both approaches. The heat is "
-            f"charged to {cooler.name} all the same; raise ORC_T_COND for the "
-            "power it allows, or give a colder cold utility.",
+            "charged to the case's ambient coolers all the same; raise ORC_T_COND "
+            "for the power that allows, or give a colder cold utility.",
             UserWarning,
             stacklevel=4,
         )

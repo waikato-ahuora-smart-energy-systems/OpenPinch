@@ -11,6 +11,7 @@ import numpy as np
 
 from ....analysis.targeting.utilities import (
     ACCOUNTED_EMISSION_FACTOR,
+    AMBIENT_ORDER,
     AMBIENT_SINK,
     is_default_utility,
     mark_default_utility,
@@ -216,6 +217,7 @@ def _price_rejection_at_ambient(
     notes: list[str] = []
     for u in utilities:
         setattr(u, _AMBIENT_SINK, {})
+        setattr(u, AMBIENT_ORDER, {})
     for n in range(periods):
         supply = {id(u): at(u.supply_temperature, "degC", n) for u in utilities}
         own = {id(u): at(u.price, "$/MW/h", n) for u in utilities}
@@ -278,6 +280,11 @@ def _price_rejection_at_ambient(
         cooler = marginal if rejector is None else rejector
         chilled = min(supply[id(cooler)], _COOLING_WATER_START)
         getattr(marginal, _AMBIENT_SINK).update({n: ambient})
+        carbon = float(config.costing.carbon_price)
+        for place, u in enumerate(coolers):
+            cost = own[id(u)] + carbon * float(u.emission_factor)
+            if _capped(u, n) and cost < ambient + carbon * ambient_factor:
+                getattr(u, AMBIENT_ORDER).update({n: place})
         if rejector is not None and marginal is not rejector:
             notes.append(
                 f"{rejector.name} rejects heat to ambient but is capped, so heat "

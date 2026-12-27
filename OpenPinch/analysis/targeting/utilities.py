@@ -851,6 +851,10 @@ def _duty(utility, period_idx: int) -> float:
 # rejecting heat to ambient.
 AMBIENT_SINK = "_ambient_sink"
 
+# An ambient cooler with a limit that is cheaper than the sink holds its place
+# in price order by period index here: heat goes there first, up to the limit.
+AMBIENT_ORDER = "_ambient_order"
+
 
 def ambient_sink(cold_utilities, period_idx: int):
     """The utility of ``cold_utilities`` that rejection pricing took as
@@ -910,17 +914,24 @@ def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | No
 
 
 def book_on_ambient_sink(cold_utilities, duty: float, *, period_idx: int) -> None:
-    """Add ``duty`` (kW) of rejected heat to the ``ambient_sink``, whatever
-    its temperatures, so its price and its emission factor count it."""
-    sink = ambient_sink(cold_utilities, period_idx)
-    _apply_utility_duties(
-        cold_utilities,
-        tuple(
-            _duty(utility, period_idx) + (float(duty) if utility is sink else 0.0)
-            for utility in cold_utilities
-        ),
-        idx=period_idx,
-    )
+    """Add ``duty`` (kW) of rejected heat to the ambient coolers, whatever
+    their temperatures, so their prices and emission factors count it: to
+    those with a limit and cheaper than the ``ambient_sink`` as far as they
+    have room, in price order, and the rest to the sink."""
+    booked = {id(utility): _duty(utility, period_idx) for utility in cold_utilities}
+    left = float(duty)
+    limited = {
+        order[period_idx]: utility
+        for utility in cold_utilities
+        if period_idx in (order := getattr(utility, AMBIENT_ORDER, None) or {})
+    }
+    for _, utility in sorted(limited.items()):
+        limit = StreamCollection._value_at_idx(utility._maximum_heat_flow, period_idx)
+        room = max(float(limit) - booked[id(utility)], 0.0)
+        booked[id(utility)] += min(room, left)
+        left -= min(room, left)
+    booked[id(ambient_sink(cold_utilities, period_idx))] += left
+    _apply_utility_duties(cold_utilities, tuple(booked.values()), idx=period_idx)
 
 
 def _carbon_cost(utility, period_idx: int, carbon_price: float) -> float:
@@ -991,7 +1002,8 @@ def _book_unserved_cooling(cold_utilities, required: float, *, period_idx: int) 
     warnings.warn(
         f"{unserved:.6g} kW of the {required:.6g} kW of cooling left is out of "
         "reach of the cold utilities (by temperature or maximum_heat_flow); it "
-        f"is charged to {sink.name}, which rejects heat to ambient. Give a "
+        f"is charged to {sink.name}, which rejects heat to ambient, or first to a "
+        "cheaper cooler with room under its limit. Give a "
         "colder cold utility, or one with a smaller temperature rise.",
         UserWarning,
         stacklevel=2,
