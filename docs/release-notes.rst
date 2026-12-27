@@ -4,6 +4,21 @@ Pre-Release Notes
 Unreleased
 ----------
 
+0.13.1 (2026-12-28)
+-------------------
+
+A patch of 67 repairs from a review of the whole package, by area below. Many
+figures change; most of all these:
+
+- Heat leaves at the case's own cooling water or air, not at the price of a
+  steam main beside it, and the year of a heat pump target counts the utilities
+  of a period without a load.
+- Cogeneration, ORC, vapour recompression and exergy stand on the zone's own
+  heat target, whatever ran before, and count the electricity they use.
+- Network designs of cases with several periods can come out cheaper.
+- Unknown option names and refrigerants, and table units that contradict each
+  other, are refused; they were ignored or guessed.
+
 Utilities and heat integration targets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
