@@ -676,6 +676,27 @@ def test_a_designed_network_costs_the_components_electricity():
     assert view.utility_emissions().value == pytest.approx(work * 0.5 * 8.0)
 
 
+def test_the_live_record_costs_the_components_electricity_as_the_result_does():
+    # The electricity went on the finished result alone, so a reader of the
+    # record saw each network cheaper than the design call returned it (join
+    # review J11).
+    problem = _two_period_case_without_recovery()
+    problem.components.add_process_mvr(
+        "Vapour", mvr_stage_t_lift=10.0, liquid_injection=False
+    )
+    record = problem.design.network_record()
+
+    view = problem.design.heat_exchanger_network(
+        design_basis="all", width=0, depth=0, record=record
+    )
+
+    recorded = [outcome.network.total_annual_cost for outcome in record.outcomes()]
+    ranked = [o.network.total_annual_cost for o in view.result.ranked_networks]
+    assert record.status == "complete"
+    assert recorded == pytest.approx(ranked)
+    assert view.selected_network.process_component_electricity_cost > 0.0
+
+
 def test_a_retrofits_designs_cost_the_components_electricity(monkeypatch):
     # The network as built was rated at its utilities alone, so it read
     # cheaper than the design it came from (V-18). The search is stubbed: it
