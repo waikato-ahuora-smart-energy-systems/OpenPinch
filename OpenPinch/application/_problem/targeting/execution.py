@@ -15,6 +15,7 @@ from ....analysis.economics import effective_electricity_price
 from ....analysis.numerics import get_period_index
 from ....contracts.output import TargetOutput
 from ....domain.enums import TargetType
+from ....domain.stream_value_state import resolve_period_weights
 from ....domain.targets import BaseTargetModel, base_settings
 from ....domain.value import Value
 from ....domain.zone import Zone
@@ -134,6 +135,8 @@ def attach_process_component_work_targets(
                     recorded = target.process_component_work_target or 0.0
                     total_cost_charged |= component_work > recorded
                 charge_process_component_work(target, component_work)
+            if getattr(getattr(target, "hpr_details", None), "weighted_output", None):
+                _charge_shared_year(target, _year_component_work(problem, current_zone))
     if total_cost_charged:
         warn_compressor_capital_not_priced(problem)
 
@@ -177,6 +180,56 @@ def charge_process_component_work(target, work: float) -> None:
         target.utility_emissions += Value(co2, "t/y")
     if getattr(target, "total_cost", None) is not None:
         target.total_cost += electricity * hours
+    # A heat pump's yearly bill is the process's, as utility_cost is; its
+    # objective, work and capital stay the machine's own.
+    costs = {field: getattr(target, field, None) for field in _HPR_YEARLY_BILL}
+    for field, value in _with_component_electricity(costs, added, costing).items():
+        setattr(target, field, value)
+
+
+_HPR_YEARLY_BILL = {
+    "hpr_operating_cost": "$/y",
+    "hpr_total_annualized_cost": "$/y",
+    "hpr_emissions": "t/y",
+}
+
+
+def _with_component_electricity(costs, work: float, costing) -> dict[str, Value]:
+    """The heat pump's yearly bill in ``costs`` (``_HPR_YEARLY_BILL``, those
+    given) with the electricity and CO2 of ``work`` kW over the year."""
+    mwh = work * float(costing.annual_op_time) / 1000.0
+    added = {
+        "$/y": mwh * effective_electricity_price(costing),
+        "t/y": mwh * float(costing.ele_emission_factor),
+    }
+    return {
+        field: costs[field] + Value(added[unit], unit)
+        for field, unit in _HPR_YEARLY_BILL.items()
+        if costs.get(field) is not None
+    }
+
+
+def _charge_shared_year(target, work: float) -> None:
+    """Charge ``work`` (kW, the year's mean) in the year of a shared heat
+    pump (``hpr_details.weighted_output``), which records it: as for a
+    period's costs, a second call adds only the difference."""
+    year = dict(target.hpr_details.weighted_output)
+    added = work - float(year.get("process_component_work_target") or 0.0)
+    year |= _with_component_electricity(year, added, target.config.costing)
+    year["process_component_work_target"] = work
+    target.hpr_details = target.hpr_details.model_copy(update={"weighted_output": year})
+
+
+def _year_component_work(problem: "PinchProblem", zone: Zone) -> float:
+    """The zone's component work (kW), each period at its weight."""
+    weights = resolve_period_weights(zone.period_ids, getattr(zone, "weights", None))
+    return sum(
+        float(weights[idx])
+        * process_component_work_for_zone(
+            problem, zone, period_id=period_id, period_idx=idx
+        )
+        for period_id, idx in zone.period_ids.items()
+    ) / float(sum(weights))
 
 
 def build_execution_master_zone(problem: "PinchProblem") -> Zone:

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from ....analysis.economics import effective_price
 from ....contracts.output import TargetOutput
 from ....contracts.report_metrics import AggregationPolicy, metric_specifications
 from ....contracts.report_units import split_report_value
@@ -993,7 +994,9 @@ def _per_period_year_objective(
         return None
     objective = data.get("hpr_objective_name")
     if objective == "total_annualised_cost":
-        return _dollars_per_year(data.get("hpr_total_annualized_cost"))
+        total = _dollars_per_year(data.get("hpr_total_annualized_cost"))
+        # The search never saw the process components' electricity.
+        return None if total is None else total - _component_bill(targets, data)
     if objective == "payback":
         shares = np.asarray(weights, dtype=float) / float(np.sum(weights))
         saving = sum(
@@ -1017,6 +1020,24 @@ def _per_period_year_objective(
             obj += float(weight) * kw * float(ratio)
         return obj / duty if duty > 0.0 else None
     return None
+
+
+def _component_bill(targets: Sequence[TargetResults], data: Mapping[str, Any]) -> float:
+    """The process components' electricity ($/y) in the year's heat pump
+    costs, at the prices and hours the rows were solved at."""
+    work = data.get("process_component_work_target")
+    made_with = next(
+        (t.provenance.effective_settings for t in targets if t.provenance), None
+    )
+    if work is None or made_with is None:
+        return 0.0
+    price = effective_price(
+        made_with["COSTING_HPR_ELE_PRICE"],
+        made_with["COSTING_ELE_EMISSION_FACTOR"],
+        made_with["COSTING_CARBON_PRICE"],
+    )
+    kw = float(work.to("kW").value) if isinstance(work, Value) else float(work)
+    return kw * price * float(made_with["COSTING_ANNUAL_OP_TIME"]) / 1000.0
 
 
 def _saving(target: TargetResults) -> float:
