@@ -399,6 +399,67 @@ def test_a_word_that_pint_drops_is_never_part_of_a_header_unit(tmp_path, unit):
     assert float(target.hot_utility_target) == pytest.approx(500.0, abs=1e-6)
 
 
+@pytest.mark.parametrize("row", [",,,,,", ",,degC,degC,kW/K,kW/m^2/K"])
+@pytest.mark.parametrize(
+    ("ts", "cp", "htc"),
+    [
+        ("deg. C", "kW K-1", "kW m-2 K-1"),
+        ("deg.C", "kW·K-1", "kW·m-2·K-1"),
+        ("ºC", "kW K⁻¹", "kW m⁻² K⁻¹"),
+        ("oC", "kW K^-1", "kW m^-2 K^-1"),
+        ("˚C", "kW K**-1", "kW.m-2.K-1"),
+        ("in deg. C", "kW/deg. C", "kW/(m2 deg. C)"),
+        ("Ts, deg. C", "kW °C-1", "kW/sqm K"),
+        ("deg. C max", "CP, kW K−1", "h (kW/m2K)"),
+    ],
+)
+def test_a_right_header_unit_loads_in_any_common_spelling(
+    tmp_path, ts, cp, htc, row, recwarn
+):
+    # Over a blank units row the load stopped where 0.13.0 worked, and beside a
+    # right one a warning called the unit unreadable (review finding L5).
+    source = _csv_case(
+        tmp_path,
+        f'zone,name,"ts ({ts})","tt ({ts})","CP ({cp})","HTC ({htc})"',
+        row,
+        "P,H,200,100,10,1",
+        "P,C,50,150,15,1",
+    )
+    assert _heating(source) == pytest.approx(500.0, abs=1e-6)
+    assert not [str(w.message) for w in recwarn if "in its header" in str(w.message)]
+
+
+@pytest.mark.parametrize(
+    "duty",
+    [
+        "(1000 BTU/h)",
+        "(10^6 kcal/h)",
+        "(10⁶ kcal/h)",
+        "(million Btu/h)",
+        "(MM Btu/h)",
+        "(kW x1000)",
+        "(kW) (x 1000)",
+        "(thousand kW)",
+        "(tons)",
+        "(Joules/s)",
+    ],
+)
+def test_how_many_of_a_unit_is_not_dropped_in_silence(tmp_path, duty):
+    # The unit was read without its thousand or million, as if the number were
+    # a remark beside it (review finding L5, its neighbours).
+    source = _csv_case(
+        tmp_path,
+        f"zone,name,ts,tt,duty {duty}",
+        ",,degC,degC,",
+        "P,H,200,100,1000",
+        "P,C,50,150,1500",
+    )
+    with pytest.warns(UserWarning, match="in its header.*default unit 'kW'"):
+        problem = PinchProblem(source)
+    target = problem.target.direct_heat_integration()
+    assert float(target.hot_utility_target) == pytest.approx(500.0, abs=1e-6)
+
+
 def test_a_subsystem_column_gives_the_zones(tmp_path):
     # The Excel edition's header for the process. It was ignored, and every
     # stream went into one process.

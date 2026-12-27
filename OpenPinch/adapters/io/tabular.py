@@ -125,22 +125,24 @@ _AS_WRITTEN = {
     **{word: word for word in ("Mcal", "Gcal", "g", "t", "h", "s", "m", "ft", "K")},
     **{"C": "degC", "F": "degF"},
 }
-_FACTOR = re.compile(r"([A-Za-z]+|\$)(?:(?:\^|\*\*)?(\d))?")
+_FACTOR = re.compile(r"([A-Za-z]+|\$)(?:(?:\^|\*\*)?\(?(-?\d)\)?)?")
 _BETWEEN_FACTORS = " ()[].*·⋅•∙-"
 _SCALE = r"([CFKR]|celsius|fahrenheit|kelvin|rankine)(?![A-Za-z])"
 # Spellings brought to the words above, in this order.
 _REWRITTEN = [
     (re.compile(pattern), plain)
     for pattern, plain in (
-        (r"°|(?<=[a-z\d])(?=(?i:deg))", " deg"),
+        (r"°|\bo ?(?=[CF]\b)|(?<=[a-z\d])(?=(?i:deg))", " deg"),
         (r"\bdeg(?=(?i:deg))", ""),
-        (rf"(?i:\bdeg(?:rees?|s)?[\s_]*{_SCALE})", r"deg\1"),
+        (rf"(?i:\bdeg(?:rees?|s)?[\s._-]*{_SCALE})", r"deg\1"),
         (r"^\s*in\s+", ""),
         (r"(Wh?)[ _]?\(?(?:th|t|el|e)\)?(?![A-Za-z])", r"\1"),
         (r"(?<=[gtb])[\s-]*CO2(?:[\s_-]?eq?)?(?![A-Za-z])", ""),
         (r"(?<![A-Za-z])(kg|h)(?=[CK]\b)", r"\1 "),
         (r"\bUS\$", "$"),
         (r"\bper\b", "/"),
+        (r"\bsq\.? ?(m|ft)\b", r"\g<1>2"),
+        (r"(?<=[^\s/*·])\s+\(", ", ("),
         (r"\s*/\s*", "/"),
     )
 ]
@@ -148,7 +150,7 @@ _REWRITTEN = [
 
 def _plain(text: str) -> str:
     """Return a unit's text in plain letters, a degree joined to its scale."""
-    text = unicodedata.normalize("NFKC", text)
+    text = unicodedata.normalize("NFKC", re.sub("[º˚]", "°", text)).replace("−", "-")
     for pattern, plain in _REWRITTEN:
         text = pattern.sub(plain, text)
     return text.strip()
@@ -171,8 +173,10 @@ def _spelled_unit(text: str) -> Optional[str]:
                 unit = _AS_WRITTEN.get(word.upper())
             if unit is None:
                 return None
-            unit = "K" if under and unit == "degC" else unit
-            units[under].append(f"{unit}^{power}" if power else unit)
+            inverse = under or power.startswith("-")
+            unit = "K" if inverse and unit == "degC" else unit
+            power = power.lstrip("-")
+            units[inverse].append(f"{unit}^{power}" if power else unit)
     if not units[0]:
         return None
     return "/".join(["*".join(units[0]), *units[1]])
@@ -182,8 +186,15 @@ def _spelled_unit(text: str) -> Optional[str]:
 # "Tin" as terainch and "pinch" as picoinch. In any case, so that "Mw" is
 # refused and not read as kW.
 _UNIT_WORD = re.compile(
-    r"(?<![A-Za-z])(?:[WJ]|Wh|(?i:[kMG](?:Wh?|J|cal)|M{0,2}Btu|kg|lbs?|deg[CFKR]?"
-    r"|kelvin|rankine|USD|EUR|GBP|NZD|AUD|cents?))(?![a-z])|[$€£¢]"
+    r"(?<![A-Za-z])(?:[WJ]|Wh|TR|MBH|(?i:[kMG](?:Wh?|J|cal)|M{0,2}Btuh?|kg|lbs?"
+    r"|(?:kilo|mega)?(?:watt|joule)s?|tons?|deg(?:[CFKR]|rees?)?|kelvins?|rankine"
+    r"|celsius|fahrenheit|USD|EUR|GBP|NZD|AUD|cents?))(?![a-z])"
+    r"|\s[FK]$|^[FK]\s|[$€£¢]"
+)
+# How many of a unit ("1000 kW", "10^6 Btu/h", "MM Btu/h"): no remark beside it.
+_MANY = re.compile(
+    r"\b1(?:[ ,.]?0{2,})+\b|\b10(?:\^|\*\*)?-?\d\b|\b1[eE]\d|[x×]\s*\d"
+    r"|\b(?:[kMG]{1,2}\s|(?i:thousand|million)\b)"
 )
 
 
@@ -198,7 +209,7 @@ _PER_TIME = re.compile(r"\b(?:per|hours?|days?|years?)\b", re.I)
 
 def _with_pieces(text: str) -> list[str]:
     """Return a bracketed text and the pieces of it that may be its unit."""
-    if _PER_TIME.search(text):
+    if _PER_TIME.search(text) or _MANY.search(text):
         return [text]
     return [text, *_BESIDE_A_REMARK.split(text)]
 
@@ -214,12 +225,8 @@ def _header_unit(field: str, label: Any) -> tuple[Optional[str], Optional[str]]:
     that has a unit's word but is no unit that the column can have."""
     if not isinstance(label, str):
         return None, None
-    texts = [
-        piece
-        for text in _split_header(label)[1]
-        for piece in _with_pieces(_plain(text))
-        if re.search("[A-Za-z]", piece)
-    ]
+    texts = _with_pieces(_plain(", ".join(_split_header(label)[1])))
+    texts = [text for text in texts if re.search("[A-Za-z]", text)]
     unit = next(filter(None, (_unit_of(field, text) for text in texts)), None)
     unread = next(filter(_UNIT_WORD.search, texts), None)
     return unit, unread if unit is None else None

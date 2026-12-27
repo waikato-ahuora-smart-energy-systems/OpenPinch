@@ -387,7 +387,7 @@ Inputs, tables and periods
   error, and so is one that the column cannot have (``Cp (kJ/kg.K)``) over a
   blank units row. A remark or a symbol, as in ``Duty (design)`` or
   ``Supply temperature (Ts)``, is ignored. ``kW/m2K``, ``MMBtu/h``,
-  ``Btu/(h ft2 F)``, ``Kelvin`` and the like are read, in the units row too.
+  ``kW/m2 deg. C``, ``kW m-2 K-1`` and the like are read, in the units row too.
   A header unit that cannot be read (``EUR/MWh``) gives a warning, and the
   units row's unit or the default is taken. A units row with an angle or a ratio
   (``kW*deg/K``) scaled the numbers in silence and is an error.
