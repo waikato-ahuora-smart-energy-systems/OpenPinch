@@ -379,9 +379,9 @@ Inputs, tables and periods
   without a tree; each stood alone, so no heat passed between them. Their zone
   addresses change from ``Site/<stream>`` to ``Site/Site/O1``, and so on.
   Labels of which only some start with the site's name give a warning.
-- The summary, metrics, report, workbook, plots and dashboard show the run that
-  was made last. An ``all_periods`` run after a single one was hidden behind it
-  without a word. ``problem.results`` and ``compare_to()`` keep the single run.
+- The summary, metrics, report, workbook, plots and dashboard show the target
+  run that was made last. An ``all_periods`` run after a single one was hidden
+  behind it without a word, and a design does not hide it either. ``problem.results`` and ``compare_to()`` keep the single run.
   ``report().graph_catalog`` lists every graph that ``problem.plot`` can draw;
   after an ``all_periods`` run it was empty.
 - A target of a case with several periods that names no ``period_id`` still

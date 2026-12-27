@@ -9,6 +9,7 @@ worked (review finding 61, G-DOCS/s21_followups.py).
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from OpenPinch import PinchProblem
 
@@ -106,6 +107,33 @@ def test_a_single_run_after_an_all_periods_one_is_the_run_that_is_shown():
     assert list(zip(summary["Period ID"], summary["Hot Utility Target"])) == [
         ("peak", "1336.98 kW")
     ]
+
+
+@pytest.mark.parametrize("single_run_first", [True, False])
+def test_a_design_leaves_the_all_periods_run_in_the_summary(single_run_first):
+    # The design is no target run, yet the summary went back to the one row of
+    # the period before it, or of the design's own start (review finding J20).
+    problem = _two_periods()
+    if single_run_first:
+        problem.target.direct_heat_integration(period_id="high")
+    problem.target.all_periods.direct_heat_integration()
+
+    problem.design.pinch_design()
+
+    assert list(problem.summary_frame()["Period ID"]) == ["low", "high"]
+    assert set(problem.plot.catalog()["Period ID"]) == {"low", "high"}
+
+
+def test_a_design_after_a_changed_option_does_not_look_for_the_old_periods():
+    # The change discards the all-periods run, so the design's own start is
+    # what the plots can draw; they found no graph.
+    problem = _two_periods()
+    problem.target.all_periods.direct_heat_integration()
+    problem.update_options({"COSTING_UTILITY_PRICE": 50})
+
+    problem.design.pinch_design()
+
+    assert set(problem.plot.catalog()["Period ID"]) == {"low"}
 
 
 def test_the_plots_show_an_all_periods_run_that_came_after_a_single_one():
