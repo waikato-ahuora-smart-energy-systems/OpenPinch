@@ -511,6 +511,31 @@ def test_no_default_cu_warning_beside_cooling_water_that_takes_all_the_cooling()
     assert not [w for w in caught if "default cold utility" in str(w.message)]
 
 
+@pytest.mark.parametrize("zone", ["Process", "Other"])
+def test_outside_air_hides_no_process_heat_on_the_default_cooler(zone):
+    """K5 (second review of 0.13.1): cooling water limited to 200 kW leaves 450
+    kW of process heat to the default CU. 50 kW of a heat pump's outside air,
+    in any zone, silenced the warning of it."""
+    air = {"machine": "HP", "duty": "heat_pump", "role": "ambient_source"}
+    problem = PinchProblem(
+        {
+            "streams": [
+                {**_stream("H", 150.0, 60.0, 750.0), "zone": "Process"},
+                {**_stream("C", 80.0, 120.0, 100.0), "zone": "Process"},
+                {**_stream("Air", 15.0, 10.0, 50.0), "zone": zone, "heat_pump": air},
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 250.0, 249.0, 40.0),
+                _utility("CW", "Cold", 20.0, 30.0, 2.0) | {"maximum_heat_flow": 200.0},
+            ],
+        },
+        project_name="Works",
+    )
+
+    with pytest.warns(UserWarning, match="utility CU carries 450 kW"):
+        problem.target.direct_heat_integration(zone="Process")
+
+
 def test_outside_air_that_a_heat_pump_leaves_is_no_cooling_to_warn_of():
     """The outside air a machine draws on is a hot stream of its case. What the
     machine leaves of it, at the contributions of a target, is no heat to

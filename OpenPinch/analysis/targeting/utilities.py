@@ -193,20 +193,38 @@ def is_default_utility(stream) -> bool:
     return bool(getattr(stream, _DEFAULT_UTILITY_FLAG, False))
 
 
+_OUTSIDE_AIR_FLAG = "_is_outside_air"
+
+
+def mark_outside_air(stream) -> None:
+    """Flag the hot ``stream`` as the outside air a heat pump draws on."""
+    setattr(stream, _OUTSIDE_AIR_FLAG, True)
+
+
+def _outside_air_duty(zone, idx: int) -> float:
+    """The outside air (kW) among the hot streams of ``zone`` in a period."""
+    return sum(
+        _duty(stream, idx)
+        for stream in (zone.hot_streams if zone is not None else ())
+        if stream.is_active and getattr(stream, _OUTSIDE_AIR_FLAG, False)
+    )
+
+
 _INTEGRATION_TARGETS = frozenset(
     {TargetType.DI.value, TargetType.SA.value, TargetType.II.value}
 )
 
 
-def warn_on_default_utility_duty(targets, *, outside_air: bool = False) -> None:
+def warn_on_default_utility_duty(targets, *, zones=None) -> None:
     """Warn once for each heat integration target of ``targets`` and side
     whose default utility carries duty beside a given utility of that side:
     it is a backup at ``COSTING_UTILITY_PRICE`` the user did not ask for. For
     finished targets, not for the trials of a search.
 
-    With ``outside_air`` a hot stream of the case is the air a heat pump draws
-    on. The cold side then gets no warning: its default utility takes what the
-    machine leaves of that air, which nothing has to cool."""
+    ``zones`` holds the targets' zones by address. The outside air a heat pump
+    draws on is a hot stream of its zone, and what the machine leaves of it
+    lands on the default cold utility though nothing has to cool it: only the
+    duty above that zone's air in that period counts."""
     for target in targets:
         if getattr(target, "type", None) not in _INTEGRATION_TARGETS:
             continue
@@ -215,7 +233,8 @@ def warn_on_default_utility_duty(targets, *, outside_air: bool = False) -> None:
         where = f"{target.scope}, {target.type}" + (
             f", period {target.period_id}" if several else ""
         )
-        for side in ("hot",) if outside_air else ("hot", "cold"):
+        air = _outside_air_duty((zones or {}).get(target.scope), idx)
+        for side in ("hot", "cold"):
             utilities = list(getattr(target, f"{side}_utilities"))
             given = [u for u in utilities if not is_default_utility(u)]
             carrying = [
@@ -227,9 +246,15 @@ def warn_on_default_utility_duty(targets, *, outside_air: bool = False) -> None:
                 continue
             reasons = "; ".join(_why_not_more(u, idx) for u in given)
             for utility in carrying:
+                duty = _duty(utility, idx)
+                if side == "cold":
+                    duty, air = max(duty - air, 0.0), max(air - duty, 0.0)
+                if duty <= _UNMET_DEMAND_ABS_TOL:
+                    continue
+                besides = " besides outside air" if duty < _duty(utility, idx) else ""
                 warnings.warn(
                     f"{where}: the default {side} utility {utility.name} carries "
-                    f"{_duty(utility, idx):.6g} kW at {_price_at(utility, idx):g} "
+                    f"{duty:.6g} kW{besides} at {_price_at(utility, idx):g} "
                     f"$/MWh that no given {side} utility serves ({reasons}).",
                     UserWarning,
                     stacklevel=3,
@@ -851,8 +876,9 @@ def _duty(utility, period_idx: int) -> float:
 # rejecting heat to ambient.
 AMBIENT_SINK = "_ambient_sink"
 
-# An ambient cooler with a limit that is cheaper than the sink holds its place
-# in price order by period index here: heat goes there first, up to the limit.
+# An ambient cooler with a limit that is cheaper than the sink, or any where the
+# sink has a limit too, holds its place in price order by period index here:
+# heat goes there first, up to the limit.
 AMBIENT_ORDER = "_ambient_order"
 
 
@@ -875,6 +901,37 @@ def with_ambient_sink(cold_utilities, config: Configuration, period_idx: int):
         hasattr(utility, AMBIENT_SINK) for utility in cold_utilities
     ):
         return cold_utilities
+    return _with_default_cooler(cold_utilities, config, period_idx)
+
+
+def move_overflow_to_default_cooler(
+    cold_utilities, config: Configuration, period_idx: int
+):
+    """``cold_utilities`` with what the ``ambient_sink`` carries above its
+    ``maximum_heat_flow`` on a default ``CU`` at ``COSTING_UTILITY_PRICE``,
+    and that duty (kW); as they are, and 0, where it keeps to its limit."""
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None or sink.maximum_heat_flow is None:
+        return cold_utilities, 0.0
+    limit = StreamCollection._value_at_idx(sink._maximum_heat_flow, period_idx)
+    over = _duty(sink, period_idx) - float(limit)
+    if over <= max(_UNMET_DEMAND_ABS_TOL, 1e-6 * float(limit)):
+        return cold_utilities, 0.0
+    duties = {utility.name: _duty(utility, period_idx) for utility in cold_utilities}
+    duties[sink.name] = float(limit)
+    completed = _with_default_cooler(cold_utilities, config, period_idx)
+    _apply_utility_duties(
+        completed,
+        # The one name that is new is the default cooler's.
+        tuple(duties.get(utility.name, over) for utility in completed),
+        idx=period_idx,
+    )
+    return completed, over
+
+
+def _with_default_cooler(cold_utilities, config: Configuration, period_idx: int):
+    """A copy of ``cold_utilities`` with a default ``CU`` from
+    ``ENV_TEMPERATURE`` at ``COSTING_UTILITY_PRICE``."""
     names = {utility.name for utility in cold_utilities}
     start = float(config.environment.temperature)
     price = float(config.costing.utility_price)
