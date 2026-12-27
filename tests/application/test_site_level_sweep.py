@@ -9,6 +9,7 @@ selects the cheapest design over the counts.
 from __future__ import annotations
 
 import json
+import warnings
 from types import SimpleNamespace
 
 import pytest
@@ -163,6 +164,38 @@ def test_a_count_cools_on_the_cases_own_utility_where_placement_fell_back():
     (water,) = (u for u in problem.to_problem_json()["utilities"] if u["name"] == "CW")
     assert water in utilities
     assert min(u["t_supply"]["value"] for u in utilities) == 20.0
+
+
+def test_a_placed_case_does_not_warn_of_a_cooler_it_does_not_keep(monkeypatch):
+    """Tutorial 22: placement leaves 0.22 kW on its own fallback ``CU``. The
+    placed case takes the site's cooling water instead, but it still warned
+    that ``CU`` carries heat and rejects it to ambient."""
+    from OpenPinch.application._problem.accessors import target
+    from tests.application.test_site_heat_exchanger_network import _utility
+
+    problem = _site()
+    source = problem.to_problem_json()
+    source["utilities"] = [
+        _utility("hot_iso_1", "Hot", 250.0, 249.99, 60.0),
+        _utility("cold_iso_1", "Cold", 120.0, 120.01, 60.0),
+        _utility("CU", "Cold", -35.0, -34.99, 60.0),
+    ]
+
+    def place(self, **_):
+        warnings.warn("The placed levels leave 0.2246 kW of cooling to CU")
+        return PinchProblem(source)
+
+    monkeypatch.setattr(target.TargetAccessor, "utility_placement", place)
+    monkeypatch.setattr(
+        site_levels, "_fallback_utilities", lambda _: {("CU", "Cold"): ((None, -35.0),)}
+    )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        case = site_levels.placed_case(problem, 2)
+
+    assert "CU" not in [u["name"] for u in case.to_problem_json()["utilities"]]
+    assert [str(w.message) for w in caught if "CU" in str(w.message)] == []
 
 
 def test_a_placed_case_keeps_the_utility_that_rejects_to_ambient(monkeypatch):

@@ -9,6 +9,7 @@ placement is infeasible, or whose design fails, is recorded and skipped.
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -145,13 +146,17 @@ def placed_case(
     from .case_derivation import with_utilities_from
 
     isothermal, sensible = level_split(problem, count)
-    placed = problem.target.utility_placement(
-        isothermal=isothermal,
-        sensible=sensible,
-        period_ids=tuple(problem.period_ids),
-        options=placement,
-    )
-    source = with_utilities_from(problem, placed).to_problem_json()
+    with warnings.catch_warnings():
+        # Placement's own ``CU`` and ``HU`` give way to the case's utilities.
+        for untrue in ("The placed levels leave", "No cooling water or air is"):
+            warnings.filterwarnings("ignore", message=untrue)
+        placed = problem.target.utility_placement(
+            isothermal=isothermal,
+            sensible=sensible,
+            period_ids=tuple(problem.period_ids),
+            options=placement,
+        )
+        source = with_utilities_from(problem, placed).to_problem_json()
     fallbacks = _fallback_utilities(placed)
     utilities = [
         utility
