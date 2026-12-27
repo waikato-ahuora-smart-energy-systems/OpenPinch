@@ -1128,19 +1128,20 @@ def test_a_design_over_its_capital_budget_says_by_how_much():
 
 def test_a_least_work_heat_pump_short_of_its_duty_says_what_it_serves():
     # "least_work" fixes the load itself, so a design short of it fails as
-    # an enforced one does, with HPR_ENFORCE_HEATING_DUTY off.
+    # an enforced one does, with HPR_ENFORCE_HEATING_DUTY off. Four figures
+    # gave this one as "serves 1.801e+05 of the 1.801e+05 kW" (D-22).
     args = _base_args(
         hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
         objective="least_work",
         enforce_heating_duty=False,
-        Q_hpr_target=200.0,
+        Q_hpr_target=180_100.5,
     )
-    # 50 kW of the duty is left to hot utility (no allowance here).
-    design = _result(1.0).with_updates(feasibility_penalty=1.0, Q_ext_heat=50.0)
+    # 20.5 kW of the duty is left to hot utility (no allowance here).
+    design = _result(1.0).with_updates(feasibility_penalty=1.0, Q_ext_heat=20.5)
 
     failure = adapter.reject_penalised_design(design, args)
 
-    assert "serves 150 of the 200 kW heating duty it must meet" in (
+    assert "serves 180080 of the 180100.5 kW heating duty it must meet" in (
         failure.failure_reason
     )
 
@@ -1202,6 +1203,67 @@ def test_a_least_work_search_short_of_its_duty_names_least_work():
     ) in str(raised.value)
 
 
+def test_a_payback_search_short_of_its_duty_says_by_how_much():
+    # Payback fixes the load, but the message named HPR_ENFORCE_HEATING_DUTY
+    # and gave "1.79e+05 of 1.801e+05 kW" (D-22).
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        objective="payback",
+        enforce_heating_duty=False,
+        Q_hpr_target=180_100.5,
+    )
+
+    with pytest.raises(HPRTargetingError) as raised:
+        adapter.solve_hpr_placement(
+            f_obj=lambda point, _args, debug=False: _result(1.0).with_updates(
+                feasibility_penalty=1.0, Q_ext_heat=1100.5
+            ),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=args,
+            candidate_search=lambda **_kwargs: (
+                OptimisationCandidate(objective=1.0, point=(0.5,)),
+            ),
+        )
+
+    assert (
+        "No design serves the whole heating duty HPR_OBJECTIVE 'payback' "
+        "requires: the most served is 179000 of 180100.5 kW, 1100.5 kW short."
+    ) in str(raised.value)
+
+
+def test_a_fixed_load_over_the_fluids_limit_is_refused_with_that_limit():
+    # Designs of ammonia at 101 C serve the whole load over the 60 bar limit.
+    # The refusal says only that they "carry another feasibility penalty,
+    # such as a stage outside its limits", not which fluid or limit (C-07).
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        enforce_heating_duty=True,
+        Q_hpr_target=500.0,
+        n_cond=1,
+        n_evap=1,
+        T_cold=np.array([101.1, 101.0]),
+        H_cold=np.array([500.0, 0.0]),
+        T_hot=np.array([69.0, 68.9]),
+        H_hot=np.array([0.0, -800.0]),
+        refrigerant_ls=["AMMONIA"],
+        max_discharge_pressure=60e5,
+    )
+
+    with pytest.raises(HPRTargetingError, match="AMMONIA would condense at 63.8 bar"):
+        adapter.solve_hpr_placement(
+            f_obj=lambda point, _args, debug=False: _result(100.0).with_updates(
+                feasibility_penalty=1.0, Q_ext_heat=0.0
+            ),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=args,
+            candidate_search=lambda **_kwargs: (
+                OptimisationCandidate(objective=1.0, point=(0.5,)),
+            ),
+        )
+
+
 def test_a_design_meeting_its_enforced_duty_is_not_called_short_of_it():
     # Pulp mill: designs that left no hot utility were rejected for another
     # penalty, and the message read "the most served is 1.555e+05 of
@@ -1260,6 +1322,68 @@ def test_a_search_whose_fluid_cannot_work_says_so():
     assert "WATER" in message
     assert "2 candidates" in message
     assert "failed to solve" in message
+
+
+def test_a_search_whose_fluid_breaks_a_limit_names_the_limit():
+    # 500 kW boiling at 100 C beside 800 kW condensing at 70 C: ammonia
+    # condenses at 63.8 bar at 101 C, over its 60 bar limit, and the target
+    # said that no heat pump improves on the baseline; at 100 bar one saves
+    # half the bill (C-07).
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+
+    args = _base_args(
+        hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+        n_cond=1,
+        n_evap=1,
+        T_cold=np.array([101.1, 101.0]),
+        H_cold=np.array([500.0, 0.0]),
+        T_hot=np.array([69.0, 68.9]),
+        H_hot=np.array([0.0, -800.0]),
+        refrigerant_ls=["AMMONIA"],
+        max_discharge_pressure=60e5,
+    )
+    idle = HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+
+    message = adapter.no_design_message(args, [(0, idle)])
+
+    assert "improves on the baseline" not in message
+    assert (
+        "AMMONIA would condense at 63.8 bar at 101 degC, above "
+        "HPR_MAX_DISCHARGE_PRESSURE (60 bar)"
+    ) in message
+
+
+def test_a_shared_machine_blames_the_fluid_only_where_no_period_can_run_it():
+    # Ammonia is over its 60 bar limit on the base period's 101 C and far
+    # below it on the summer's 60 C: the year has a machine to price, so it
+    # is the price that turned it down. The message read the first period.
+    from types import SimpleNamespace
+
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+
+    base, summer = (
+        _base_args(
+            hpr_type=HeatPumpAndRefrigerationCycle.CascadeVapourComp.value,
+            n_cond=1,
+            n_evap=1,
+            T_cold=np.array([T_sink + 0.1, T_sink]),
+            H_cold=np.array([500.0, 0.0]),
+            T_hot=np.array([40.0, 39.9]),
+            H_hot=np.array([0.0, -800.0]),
+            refrigerant_ls=["AMMONIA"],
+            max_discharge_pressure=60e5,
+        )
+        for T_sink in (101.0, 60.0)
+    )
+    year = SimpleNamespace(
+        hpr_type=base.hpr_type,
+        period_cases=[SimpleNamespace(args=base), SimpleNamespace(args=summer)],
+    )
+    idle = HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+
+    message = adapter.no_design_message(year, [(0, idle)], multiperiod=True)
+
+    assert "improves on the baseline" in message
 
 
 def test_the_years_cop_is_heat_delivered_over_electricity_consumed():

@@ -88,8 +88,11 @@ def _is_main_guard(node: ast.stmt) -> bool:
     )
 
 
-def _main_module_blocks_workers() -> str | None:
+def _main_module_blocks_workers(start_method: str | None = None) -> str | None:
     """Return why spawned workers cannot run the main module, or ``None``.
+
+    ``start_method`` is the one the workers start by, by default the
+    interpreter's.
 
     Under the spawn and forkserver start methods each worker runs the main
     module again from its ``__file__``. A script with no main guard then
@@ -100,7 +103,7 @@ def _main_module_blocks_workers() -> str | None:
     that name, so its path need not be a file: a ``__main__`` name is not
     rerun, and any other is rerun from the source its loader gives.
     """
-    if multiprocessing.get_start_method() == "fork":
+    if (start_method or multiprocessing.get_start_method()) == "fork":
         return None
     main = sys.modules.get("__main__")
     path = getattr(main, "__file__", None)

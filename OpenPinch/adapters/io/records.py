@@ -3,6 +3,7 @@
 import warnings
 
 import pandas as pd
+from pydantic import BaseModel
 
 __all__ = ["validate_stream_data", "validate_utility_data"]
 
@@ -36,6 +37,9 @@ def validate_stream_data(sd: pd.DataFrame):
         return text
 
     def _is_missing(value) -> bool:
+        # pd.isna answers a list or a dict element by element.
+        if isinstance(value, (list, tuple, dict)):
+            return False
         return (
             value is None
             or pd.isna(value)
@@ -57,8 +61,9 @@ def validate_stream_data(sd: pd.DataFrame):
         original_zones: dict[str, str] = {}
         next_default_name_idx = 1
 
-        for record in records:
-            if not isinstance(record, dict):
+        for row, record in enumerate(records, start=1):
+            record = _given_fields(record, "streams", row)
+            if record is None:
                 continue
             record = record.copy()
             if not _has_content(record):
@@ -151,7 +156,8 @@ def validate_utility_data(ud: pd.DataFrame):
     cleaned = []
     append = cleaned.append
     for row, record in enumerate(ud, start=1):
-        if not isinstance(record, dict):
+        record = _given_fields(record, "utilities", row)
+        if record is None:
             continue
         name = record.get("name")
         if (
@@ -164,6 +170,24 @@ def validate_utility_data(ud: pd.DataFrame):
         record = {**record, "name": _label_text(name)}
         append(record)
     return cleaned
+
+
+def _given_fields(record, name: str, row: int) -> dict | None:
+    """Return one record of the list ``name`` as a dict of what it was given.
+
+    ``None`` is an empty row; anything else that holds no named fields stops
+    the load.
+    """
+    if record is None or isinstance(record, dict):
+        return record
+    if isinstance(record, BaseModel):
+        # Only what was given: a default of the model would count as given
+        # and keep THERMAL_HTC and THERMAL_DT_CONT out.
+        return record.model_dump(exclude_unset=True)
+    raise ValueError(
+        f"{name}, row {row}: {record!r} is not a record; give a mapping of "
+        "field names to values."
+    )
 
 
 def _warn_unnamed_utility(row: int, record: dict) -> None:

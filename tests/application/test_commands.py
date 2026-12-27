@@ -252,6 +252,28 @@ def test_all_periods_command_returns_each_period_output():
     assert response["value"]["base"]["targets"]
 
 
+def test_the_turbine_models_command_returns_each_models_work():
+    # Every model came back as None.
+    response = run_command(
+        {
+            "command": "target.cogeneration_models",
+            "problem": {"sample_case": "pulp_mill.json"},
+        }
+    )
+
+    work = {
+        model: target["work_target"]["value"]
+        for model, target in response["value"].items()
+    }
+    assert work == {
+        "Medina-Flores": pytest.approx(13_983.8, abs=0.05),
+        "Sun-Smith": pytest.approx(13_167.0, abs=0.05),
+        "Varbanov small": pytest.approx(15_558.6, abs=0.05),
+        "Varbanov large": pytest.approx(16_048.4, abs=0.05),
+        "isentropic": pytest.approx(15_234.4, abs=0.05),
+    }
+
+
 def test_the_removed_multiperiod_design_command_is_unknown():
     session = run_command(
         {

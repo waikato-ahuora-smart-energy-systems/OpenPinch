@@ -94,6 +94,32 @@ def test_a_water_machines_model_holds_over_the_default_range():
     assert max(errors) < 0.005
 
 
+def test_a_machine_at_the_lift_limit_has_a_local_model():
+    # Half a kelvin further apart is past HPR_MAX_CARNOT_LIFT, where the
+    # model's differences reach: solved without the limit, as the loop's are.
+    from OpenPinch.analysis.heat_pumps.design_point import evaluate_design_point
+    from OpenPinch.analysis.heat_pumps.local_model import local_levels_model
+    from OpenPinch.contracts.hpr_design_point import (
+        HeatPumpDesignLevel,
+        HeatPumpDesignPoint,
+    )
+
+    point = HeatPumpDesignPoint(
+        cycle="Cascade Carnot cycles",
+        condensers=(HeatPumpDesignLevel(temperature=190.0, duty=100.0),),
+        evaporators=(HeatPumpDesignLevel(temperature=50.0, duty=100.0),),
+        options={"HPR_MAX_CARNOT_LIFT": 140.0},
+    )
+
+    model = local_levels_model(
+        point, lambda one: evaluate_design_point(one, within_limits=False)
+    )
+
+    assert model.work((190.0,), (50.0,), (100.0,)) == pytest.approx(
+        evaluate_design_point(point).work
+    )
+
+
 def _cascade_three_by_two():
     from OpenPinch.contracts.hpr_design_point import (
         HeatPumpDesignLevel,

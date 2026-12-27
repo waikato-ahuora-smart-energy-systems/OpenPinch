@@ -21,7 +21,6 @@ from functools import wraps
 import numpy as np
 
 from ..common.bundles import (
-    ZERO_USEFUL_DUTY_REASON,
     HeatPumpTargetInputs,
     HPRBackendResult,
     MultiPeriodHPRTargetInputs,
@@ -495,6 +494,7 @@ def design_and_operate_carnot(
         _annualising_ratio,
         _carried,
         _idle,
+        _no_machine,
         _off_point,
         _own_first,
         _payback_year,
@@ -517,7 +517,7 @@ def design_and_operate_carnot(
     ]
     running = [result for _, result in alone if runs_a_machine(result)]
     if not running:
-        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        return _no_machine(result for _, result in alone)
     capital_budget = getattr(cases[0].args, "capital_budget", None)
     peak = _within_budget(installed_carnot_machine(running), capital_budget)
     points = [point for point, _ in alone]
@@ -704,7 +704,7 @@ def design_and_operate_carnot(
         if any(result.success for result in results)
     ]
     if not years:
-        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        return _no_machine(result for _, result in alone)
     machine, outputs, weighted, objective = min(
         years, key=lambda found: float(found[3])
     )
@@ -722,7 +722,7 @@ def design_and_operate_carnot(
         without = _per_kw_year(idle, weights, duties)
     if objective >= without:
         # The year costs no less with the machine than without one.
-        return HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON)
+        return _no_machine([*(result for _, result in alone), *operated])
     if machine.components is not None:
         # One machine is installed for the year, so every period's row
         # carries its capital (answer 5 of 2026-12-17).

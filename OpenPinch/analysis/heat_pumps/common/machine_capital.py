@@ -10,9 +10,10 @@ against the closest part of the source above them, with the working fluid's
 and the process streams' approaches added. Heat a machine rejects to, or draws
 from, ambient air goes through an air cooler or heater, sized against the air
 temperature with the air side's coefficient in series: the coldest part of the
-condensing curve above the air and the warmest part of the evaporating curve
-below it. Heat the cascade
-puts on the wrong side of the process (penalised) has no exchanger.
+condensing curve and the warmest part of the evaporating curve that the
+cascade lets air reach (``air.py``: its standoff above and below the air).
+Heat the cascade puts on the wrong side of the process (penalised) has no
+exchanger.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from ....domain.configuration import tol
 from ....domain.stream_collection import StreamCollection
 from ...targeting.temperature_driving_force import get_temperature_driving_forces
 from ..cycles.linear_segments import LinearSegments
+from .air import ambient_sink_temperature, ambient_source_temperature
 from .bundles import HeatPumpTargetInputs
 from .capital import CompressorDuty, MachineComponents, matched_area
 
@@ -96,8 +98,10 @@ def process_side_areas(
         T_air = float(args.T_env)
         air_from = Q_wrong
         # Where the machine also warms a process colder than the air, the air
-        # takes the coldest condensing heat above it.
-        to_air = float(np.interp(T_air, T_hp[::-1], H_hp[::-1]))
+        # takes the coldest condensing heat that the cascade lets it take,
+        # its standoff above it (C-05); it is sized against the air itself.
+        T_to_air = ambient_sink_temperature(args)
+        to_air = float(np.interp(T_to_air, T_hp[::-1], H_hp[::-1]))
         if Q_air > tol and Q_wrong < to_air <= total - Q_air + tol:
             air_from = min(to_air, total - Q_air)
         if is_process_duty(total - Q_wrong - Q_air, total):
@@ -130,8 +134,10 @@ def process_side_areas(
         T_air = float(args.T_env)
         air_from, air_to = total - Q_wrong - Q_air, total - Q_wrong
         # Where the process also feeds evaporators warmer than the air, the
-        # air heats the warmest of those below it.
-        below_air = float(np.interp(T_air, T_hp[::-1], H_hp[::-1]))
+        # air heats the warmest of those the cascade lets it heat, its
+        # standoff below it (C-05).
+        T_from_air = ambient_source_temperature(args)
+        below_air = float(np.interp(T_from_air, T_hp[::-1], H_hp[::-1]))
         if Q_air > tol and Q_air - tol <= below_air < air_to:
             air_to = max(below_air, Q_air)
             air_from = air_to - Q_air

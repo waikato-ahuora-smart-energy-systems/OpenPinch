@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from ....contracts.synthesis.retrofit import HeatExchangerNetworkRetrofitDesign
@@ -62,9 +62,11 @@ def with_heat_pump_matches(
     hot_approaches: Mapping[str, float] | None = None,
     cold_approaches: Mapping[str, float] | None = None,
     in_periods: Mapping[str, Sequence] | None = None,
+    forbidden: Collection[tuple[str, str]] = (),
 ) -> tuple[HeatExchangerNetwork, tuple[PlacedMatch, ...]]:
     """``network`` with the matches that serve a heat pump's streams, and
-    the ids of the exchangers added.
+    the ids of the exchangers added; none on a (hot, cold) pair of
+    ``forbidden``.
 
     ``network`` is solved, or ``solved`` is the same network solved: its
     coolers and heaters carry their process
@@ -136,7 +138,8 @@ def with_heat_pump_matches(
         served = sorted(
             cold
             for cold in candidates(heaters)
-            if holds(
+            if (condenser.name, cold) not in forbidden
+            and holds(
                 condenser,
                 cold,
                 heaters,
@@ -151,7 +154,8 @@ def with_heat_pump_matches(
         served = sorted(
             hot
             for hot in candidates(coolers)
-            if holds(
+            if (hot, evaporator.name) not in forbidden
+            and holds(
                 evaporator,
                 hot,
                 coolers,
@@ -186,7 +190,9 @@ def with_heat_pump_matches(
 
     for air in ambient_sources:
         below = sorted(
-            evaporator.name for evaporator in evaporators if under(air, evaporator)
+            evaporator.name
+            for evaporator in evaporators
+            if (air.name, evaporator.name) not in forbidden and under(air, evaporator)
         )
         stage = stage_count(network) + 1
         for position, cold in enumerate(below):

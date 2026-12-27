@@ -94,7 +94,9 @@ def calculate_hpr_refrigerant_screen(
         if not target.hpr_success:
             raise ValueError("Refrigerant screening needs a successful Carnot target.")
         try:
-            validate_base_target(problem, target, zone=None, period_id=None)
+            validate_base_target(
+                problem, target, zone=None, period_id=None, current_only=True
+            )
         except ValueError as exc:
             raise ValueError(
                 "Refrigerant screening needs the current Carnot target of this "

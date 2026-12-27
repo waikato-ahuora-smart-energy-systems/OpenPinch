@@ -11,9 +11,11 @@ Pinch screening only.
 Prerequisites
 -------------
 
-Solve the base thermal case first. Cogeneration is an advanced
-post-processing workflow; it should be interpreted after the utility structure
-is understood.
+None. Cogeneration is an advanced post-processing workflow, to be read after
+the utility structure is understood. A call that names no ``base_target``
+stands on the zone's own heat target and solves it when it is missing: the
+Total Site target of a site, community or region, the Direct target of a
+process or a unit operation. The returned target's ``type`` says which.
 
 Sample Case
 -----------
@@ -41,6 +43,22 @@ The cogeneration target adds turbine work and efficiency fields. Read them on
 the returned target or in ``problem.results.targets``; ``summary_frame()`` has
 no work or efficiency column. The cogeneration target does not replace the base
 thermal answer.
+
+A ``base_target`` is used as it was made: its duties, prices and operating
+hours, also where its own call was given options. It stays usable after later
+targets, until the case changes. Options of the cogeneration call are for the
+turbine alone: ``POWER_`` options and the costs that value its work. A
+``DIRECT_`` option that the base was not made with is refused; make the base
+with it instead. ``exergy`` and ``energy_transfer`` take a base in the same way.
+
+A heat pump or refrigerator that was targeted before is left out unless it is
+named. To put the turbine on the steam that a site with a heat pump still
+needs, name that target:
+
+.. code-block:: python
+
+   heat_pump = problem.target.carnot_heat_pump(load_fraction=0.5)
+   problem.target.cogeneration(base_target=heat_pump)
 
 Where no hot utility can drive a turbine, ``work_target`` is ``None`` and a
 ``UserWarning`` gives the reason, with the target and the period: no hot

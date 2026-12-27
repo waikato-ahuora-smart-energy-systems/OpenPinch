@@ -286,7 +286,8 @@ def render_streamlit_dashboard(
                         f"<div class='op-card-title'>{title}</div>",
                         unsafe_allow_html=True,
                     )
-                    figure = build_plotly_figure(graph)
+                    # The card heading above names the graph.
+                    figure = build_plotly_figure({**graph, "name": None})
                     st.plotly_chart(
                         figure,
                         width="stretch",

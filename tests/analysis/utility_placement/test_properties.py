@@ -177,7 +177,7 @@ def test_envelope_intersection_is_commutative_under_period_permutation(order) ->
         max_size=6,
     )
 )
-def test_envelope_intersection_matches_explicit_max_min_oracle(period_limits) -> None:
+def test_envelope_spans_the_bounds_of_every_period(period_limits) -> None:
     request, blueprints = _explicit_request_and_blueprints()
     base_by_name = {
         "hot_iso_1": 300.0,
@@ -216,8 +216,8 @@ def test_envelope_intersection_matches_explicit_max_min_oracle(period_limits) ->
 
     effective = derive_effective_templates(request, blueprints, envelope)
 
-    expected_lower_offset = max(lower for lower, _ in period_limits)
-    expected_upper_offset = min(lower + width for lower, width in period_limits)
+    expected_lower_offset = min(lower for lower, _ in period_limits)
+    expected_upper_offset = max(lower + width for lower, width in period_limits)
     for template in effective.all:
         base = base_by_name[template.key.name]
         assert (

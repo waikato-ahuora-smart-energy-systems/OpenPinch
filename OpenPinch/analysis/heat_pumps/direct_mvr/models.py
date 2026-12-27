@@ -148,13 +148,23 @@ class DirectGasMVRPhaseError(DirectGasMVRStageError):
         self.pressure_kpa = pressure_kpa
         self.above_critical_pressure = above_critical_pressure
         limit = "critical" if above_critical_pressure else "saturation"
+        # The first stage starts from the source's supply, each later one
+        # from its target.
+        from_supply = reason_code == PHASE_LIQUID_STAGE_INLET and stage_index == 1
         context = (
             f"Direct MVR stream {_bounded_context(source_stream)!r} "
             f"({_bounded_context(fluid)}), period {period_index}, stage {stage_index}: "
-            f"target {t_target:.2f} degC is below the {limit} temperature "
-            f"{t_saturation:.2f} degC at {pressure_kpa:.2f} kPa"
+            f"{'supply' if from_supply else 'target'} {t_target:.2f} degC is below "
+            f"the {limit} temperature {t_saturation:.2f} degC at "
+            f"{pressure_kpa:.2f} kPa"
         )
-        if reason_code == PHASE_LIQUID_STAGE_INLET:
+        if from_supply:
+            detail = (
+                "so the stream is supplied as liquid, which a compressor cannot "
+                "take. Lower p_supply or raise t_supply, or give fluid_phase="
+                "'vapour' if it is at its boiling point."
+            )
+        elif reason_code == PHASE_LIQUID_STAGE_INLET:
             detail = (
                 "so the previous stage leaves liquid and this stage would start from "
                 "liquid. Multi-stage MVR of a condensing stream is not modelled; use "

@@ -18,5 +18,7 @@ def test_a_period_on_a_multiperiod_case_is_refused():
 
     with pytest.raises(ValueError, match="optimise_duties designs over every period"):
         problem.design.optimise_duties({"recovery": []}, period_id="peak")
-    with pytest.raises(ValueError, match="optimise_duties designs over every period"):
+    # It says how to work on one period, by a call on the problem.
+    with pytest.raises(ValueError, match=r"problem\.single_period_case\('peak'\)"):
         problem.design.optimise_duties({"recovery": []}, options={"period_id": "peak"})
+    assert list(problem.single_period_case("peak").period_ids) == ["peak"]

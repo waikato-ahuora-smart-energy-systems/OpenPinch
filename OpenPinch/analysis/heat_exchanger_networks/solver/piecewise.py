@@ -58,8 +58,6 @@ class PiecewiseThermalProfile:
             raise ValueError("Piecewise profile heat capacities must be positive.")
         if np.any(self.heat_transfer_coefficients <= tol):
             raise ValueError("Piecewise profile HTCs must be positive.")
-        if np.any(self.prices < 0.0):
-            raise ValueError("Piecewise profile prices must be non-negative.")
         if np.any(self.temperature_contributions < 0.0):
             raise ValueError(
                 "Piecewise profile temperature contributions must be non-negative."

@@ -56,6 +56,25 @@ def test_a_stream_off_in_a_period_takes_a_level_no_running_stream_takes():
     assert levels[1] == ((1, True), (0, False))
 
 
+def test_a_segmented_stream_off_in_a_period_is_not_running_there():
+    # HP_H2 holds the 0.1 kW a segmented stream has in a period it is off
+    # in: it took HP_H1's level in period 2, and its move with it (K8).
+    sides = (
+        _side((110.0, 525.0), (67.0, 1500.0)),
+        _side((77.0, 0.0), (67.0, 1500.0)),
+    )
+    spans = {
+        "HP_H1": ((110.0, 109.0, 525.0), (67.0, 66.0, 1500.0)),
+        "HP_H2": ((67.0, 66.0, 1500.0), (67.0, 66.0, 0.1)),
+    }
+
+    _ordered, levels = _side_levels(
+        ("HP_H1", "HP_H2"), spans, sides, {"HP_H1": 0, "HP_H2": 1}
+    )
+
+    assert levels[1] == ((1, True), (0, False))
+
+
 def test_a_sides_streams_are_ordered_hottest_first_where_both_run():
     # Run 9 of the crude trace: HP_H1 is marked level 2 (period 1, where it
     # runs alone) and HP_H2 level 1, but in period 2, where both run, HP_H1
@@ -176,3 +195,17 @@ def test_a_cases_streams_give_their_span_in_each_period():
         (260.0, 1150.0),
     ]
     assert [supply for supply, _target, _heat in spans[crude]] == [20.0] * 3
+
+
+def test_periods_share_the_year_equally_when_their_weights_are_left_out():
+    # The first period had the whole year and the other none, so a moved
+    # machine was charged for the first alone.
+    from OpenPinch import PinchProblem
+    from OpenPinch.application.workflows.heat_pump_free import _period_shares
+    from tests.application.heat_pump_stream_cases import basic_source
+
+    source = basic_source()
+    source["options"] = {"PROBLEM_PERIOD_IDS": ["night", "day"]}
+    problem = PinchProblem(source=source, project_name="periods")
+
+    assert _period_shares(problem, 2) == [0.5, 0.5]

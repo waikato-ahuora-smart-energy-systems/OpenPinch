@@ -15,7 +15,7 @@ from ....contracts.hpr import (
     HPRTargetingError,
     HPRTopologyIdentifier,
 )
-from ....domain.fluids import build_coolprop_abstract_state
+from ....domain.fluids import build_coolprop_abstract_state, near_fluid_hint
 from ..common.bundles import HeatPumpTargetInputs, HPRParsedState
 from .fluids import parse_hpr_working_fluid, resolve_hpr_working_fluid
 
@@ -52,7 +52,10 @@ def preflight_coolprop_fluid_names(args: HeatPumpTargetInputs, topology_id) -> N
             diagnostic = HPRFailureDiagnostic(
                 category=HPRFailureCategory.PREFLIGHT_REJECTION,
                 reason_code="coolprop.preflight.unsupported_fluid",
-                summary=f"CoolProp rejected {role} stage {ordinal} fluid identity",
+                summary=(
+                    f"CoolProp rejected {role} stage {ordinal} fluid identity "
+                    f"{str(fluid)[:60]!r}.{near_fluid_hint(str(fluid)[:60])}"
+                ),
                 fluid=" ".join(str(fluid).split())[:256] or "<empty>",
                 stage_index=ordinal,
                 topology=topology,

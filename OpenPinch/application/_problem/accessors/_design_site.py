@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import time
 import warnings
-from copy import copy
 from typing import Any, Mapping, Sequence
 
 from ....domain.configuration_fields import _site_level_counts
@@ -86,12 +85,12 @@ class _SiteDesign:
         ``HENS_SITE_LEVEL_STEP_MIN`` (1 K); each set of level positions is
         designed once. The moves are recorded as
         ``HENS_SITE_LEVEL_MOVES``. ``HENS_SITE_TIME_LIMIT`` (seconds, default
-        none) bounds the call: once it runs out no further count, move or
-        given-levels design is started, every network evolution it started
-        keeps the best network it has found, and the cheapest design so far
-        is returned; the first count is always designed. A ``"given"``
-        design ignores ``level_counts`` and ``placement`` and warns when
-        either is set. ``HENS_SITE_LETDOWN_PRICE`` ($/MWh, default
+        none) bounds the call: once it runs out no further count or move is
+        started, every network evolution it started keeps the best network
+        it has found, and the cheapest design so far is returned; the case's
+        given levels are designed first and the first count always follows.
+        A ``"given"`` design ignores ``level_counts`` and ``placement`` and
+        warns when either is set. ``HENS_SITE_LETDOWN_PRICE`` ($/MWh, default
         0) prices heat the site balance lets down to a colder level.
 
         ``heat_pump`` (a cycle name or a mapping as for
@@ -153,17 +152,11 @@ class _SiteDesign:
                 options=options, period_id=None, width=width, depth=depth
             )
             hens = self._effective_hens(configuration)
-            root = self._problem._require_prepared_root_zone()
-            with temporary_zone_configuration(root, configuration):
-                # The prices and annualisation this call costs its networks
-                # with, for the heat pump's electricity and compressor.
-                costing = copy(root.config.costing)
             with evolution_deadline(wall_deadline):
                 return design_with_heat_pump(
                     self._problem,
                     heat_pump,
                     cost_per_kw=heat_pump_cost,
-                    costing=costing,
                     max_exchangers=hens.heat_pump_stream_exchangers,
                     multipliers=resolve_search(hens).dt_cont_multipliers,
                     arguments=dict(
@@ -216,6 +209,15 @@ class _SiteDesign:
         )
         # Every evolution started below stops at the limit too.
         with evolution_deadline(wall_deadline):
+            # The case's own levels are a candidate too; their design is the
+            # problem's own, kept as its design only if it wins. Designed
+            # first, so a sweep that runs out of time still has it.
+            before = self._problem._results
+            previous = None if before is None else before.design
+            given = given_levels_run(
+                lambda: self._site_design(width=width, depth=depth, options=options),
+                expired=None if deadline is None else expired,
+            )
             runs = run_level_counts(
                 self._problem,
                 counts,
@@ -236,14 +238,6 @@ class _SiteDesign:
                 ),
                 step=hens.site_level_step,
                 step_min=hens.site_level_step_min,
-                expired=None if deadline is None else expired,
-            )
-            # The case's own levels are a candidate too; their design is the
-            # problem's own, kept as its design only if it wins.
-            before = self._problem._results
-            previous = None if before is None else before.design
-            given = given_levels_run(
-                lambda: self._site_design(width=width, depth=depth, options=options),
                 expired=None if deadline is None else expired,
             )
         runs = (*runs, given)
@@ -275,6 +269,9 @@ class _SiteDesign:
             resolve_search,
         )
         from ....analysis.heat_exchanger_networks.site import site_seeds
+        from ....analysis.heat_exchanger_networks.solver.arrays import (
+            check_forbidden_matches,
+        )
         from ....analysis.heat_exchanger_networks.solver.dependencies import (
             MissingSynthesisDependencyError,
             MissingSynthesisSolverError,
@@ -284,9 +281,15 @@ class _SiteDesign:
         _runtime, configuration = self._arguments(
             options=options, period_id=None, width=width, depth=depth
         )
-        search = resolve_search(self._effective_hens(configuration))
+        hens = self._effective_hens(configuration)
+        search = resolve_search(hens)
         process_options = {
             **configuration,
+            # Read on the whole site, so a name two processes share is
+            # refused rather than held in both; each takes its own pairs.
+            "HENS_FORBIDDEN_MATCHES": check_forbidden_matches(
+                self._problem, hens.forbidden_matches
+            ),
             "HENS_SEARCH_DEPTH": 0,
             "HENS_PDM_MILP": search.milp,
             # Over every period, so each level holds its duty per period.
@@ -547,9 +550,13 @@ class _SiteDesign:
         As the Total Site target takes them through their Direct
         Integration: a Unit Operation directly under the site is a process
         of its own, so its streams are not left out (finding 29 of the
-        2026-12-16 review).
+        2026-12-16 review). A zone without streams is no process.
         """
-        return list(self._problem.master_zone.subzones or {})
+        return [
+            name
+            for name, zone in (self._problem.master_zone.subzones or {}).items()
+            if len(zone.process_streams)
+        ]
 
     def _require_no_site_within(self) -> None:
         """Refuse a zone with zones of its own that is not a Process Zone (a

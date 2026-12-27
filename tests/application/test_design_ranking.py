@@ -39,7 +39,11 @@ def _outcome(method, multiplier, cost, units, machine=None):
 
 def test_a_designs_ranking_as_a_table(monkeypatch):
     machine = SimpleNamespace(
-        machine="HP", condenser_duty=176.0, cop=2.9, free=SimpleNamespace(passes=13)
+        machine="HP",
+        condenser_duty=176.0,
+        cop=2.9,
+        free=SimpleNamespace(passes=13),
+        annual_capital_cost=0.0,
     )
     outcomes = (
         _outcome("network_evolution_method", 1.0, 300_000.0, 5),
@@ -59,6 +63,7 @@ def test_a_designs_ranking_as_a_table(monkeypatch):
         "dt_cont_multiplier",
         "total_annual_cost",
         "capital_cost",
+        "machine_capital_cost",
         "utility_cost",
         "utility_emissions",
         "units",
@@ -72,6 +77,35 @@ def test_a_designs_ranking_as_a_table(monkeypatch):
     assert frame.loc[1, "heat_pump_condenser_kW"] == pytest.approx(176.0)
     assert pd.isna(frame.loc[0, "heat_pump"])
     assert len(design.ranking(1)) == 1
+
+
+def test_a_ranking_rows_parts_add_up_to_its_total(monkeypatch):
+    # Review G-HPN-19: 33,135 $/y of the machines stood in no column.
+    machines = [
+        SimpleNamespace(
+            machine=name,
+            condenser_duty=500.0,
+            cop=4.27,
+            free=None,
+            annual_capital_cost=capital,
+        )
+        for name, capital in (("HP", 20_000.0), ("HP2", 13_135.0))
+    ]
+    outcome = _outcome("network_evolution_method", 1.0, 223_335.0, 5)
+    outcome.network.capital_cost = 11_549.0
+    outcome.network.utility_cost = 178_651.0
+    outcome.network.heat_pumps = tuple(machines)
+    monkeypatch.setattr(
+        "OpenPinch.analysis.heat_exchanger_networks.results.selection.ranked_networks",
+        lambda result, n=None: (outcome,),
+    )
+
+    row = HeatExchangerNetworkDesignView(result=object()).ranking().iloc[0]
+
+    assert row["machine_capital_cost"] == pytest.approx(33_135.0)
+    assert row[
+        ["utility_cost", "capital_cost", "machine_capital_cost"]
+    ].sum() == pytest.approx(row["total_annual_cost"])
 
 
 def test_the_ranking_shows_the_multiplier_a_network_was_designed_at(monkeypatch):

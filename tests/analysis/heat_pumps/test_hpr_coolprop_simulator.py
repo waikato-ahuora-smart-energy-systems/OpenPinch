@@ -281,3 +281,50 @@ def test_a_map_point_outside_the_targets_cycle_limits_is_refused():
     with pytest.raises(HprSimulatorFailure, match="cycle limit") as caught:
         simulator.simulate(point)
     assert caught.value.code == "cycle_limit"
+
+
+@pytest.mark.parametrize(
+    ("limits", "text"),
+    [
+        ({"max_pressure_ratio": 5.0}, "pressure ratio (limit 5)"),
+        ({"max_discharge_pressure": 15e5}, "discharge pressure (limit 15 bar)"),
+        ({"min_suction_pressure": 3e5}, "suction pressure (limit 3 bar)"),
+        ({"min_lift": 120.0}, "lift (limit 120 K)"),
+    ],
+)
+def test_a_refused_map_point_gives_the_value_of_the_limit(limits, text):
+    from OpenPinch.analysis.heat_pumps.cycles.limits import CycleLimits
+
+    context = build_hpr_map_generation_context(
+        _basis(refrigerant_spec="R134a", cycle_limits=CycleLimits(**limits)),
+        _request(source_temperatures=[-10.0], sink_temperatures=[70.0]),
+    )
+    simulator = CoolPropHprPointSimulator()
+    simulator.prepare(context)
+
+    with pytest.raises(HprSimulatorFailure) as caught:
+        simulator.simulate(next(iter_hpr_operating_points(context)))
+
+    assert caught.value.stable_message.endswith(text)
+
+
+def test_a_refused_carbon_dioxide_point_gives_its_own_discharge_limit():
+    from OpenPinch.analysis.heat_pumps.cycles.limits import CycleLimits
+
+    limits = CycleLimits(max_discharge_pressure=30e5, max_discharge_pressure_co2=50e5)
+    context = build_hpr_map_generation_context(
+        _basis(
+            refrigerant_spec="R744",
+            nominal_evaporating_temperature=-5.0,
+            nominal_condensing_temperature=22.0,
+            cycle_limits=limits,
+        ),
+        _request(source_temperatures=[0.0], sink_temperatures=[20.0]),
+    )
+    simulator = CoolPropHprPointSimulator()
+    simulator.prepare(context)
+
+    with pytest.raises(HprSimulatorFailure) as caught:
+        simulator.simulate(next(iter_hpr_operating_points(context)))
+
+    assert caught.value.stable_message.endswith("discharge pressure (limit 50 bar)")

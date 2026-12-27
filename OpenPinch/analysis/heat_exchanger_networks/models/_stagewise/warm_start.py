@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from .._base import approach as _approach
 from .._base import values as _values
+from .._base.values import _value
 from . import staged_utilities as _staged
-from .verification import _value
 
 
 def set_initial_values_for_variables(
@@ -328,11 +328,14 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
                     _values._set_value(
                         owner,
                         owner.area_r_shared[i][j][k],
-                        owner._active_binary_value(source_area_r[i][j][k]),
+                        # As its duty: a unit the owner may not use has none.
+                        owner._active_binary_value(source_area_r[i][j][k])
+                        if owner.z_allowed[i][j][k] > 0
+                        else 0.0,
                     )
-    for source, target_name in (
-        (source_area_hu, "area_hu_shared"),
-        (source_area_cu, "area_cu_shared"),
+    for source, target_name, allowed in (
+        (source_area_hu, "area_hu_shared", owner.z_hu_allowed),
+        (source_area_cu, "area_cu_shared", owner.z_cu_allowed),
     ):
         if source is None or not hasattr(owner, target_name):
             continue
@@ -341,7 +344,9 @@ def _set_multiperiod_initial_values(owner, init_solution) -> None:
                 _values._set_value(
                     owner,
                     area,
-                    owner._active_binary_value(source[index][u]),
+                    owner._active_binary_value(source[index][u])
+                    if allowed[index][u] > 0
+                    else 0.0,
                 )
 
     if owner.non_isothermal_model and hasattr(owner, "X_by_period"):

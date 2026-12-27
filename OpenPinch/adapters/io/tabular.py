@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 import warnings
 from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
+from pint.errors import PintError
 
+from ...contracts.units import INPUT_UNIT_RULES, standardise_input_value
 from ...domain.enums import IntegrationType, TargetMethod, ZoneType
+from ...domain.value import Value, ureg
 
 
 def get_column_names_and_units(df_full, sheet_name, row_units=1):
@@ -68,7 +72,7 @@ def get_column_names_and_units(df_full, sheet_name, row_units=1):
 # everything but letters and digits.
 _HEADER_ALIASES = {
     "Stream Data": {
-        "zone": ("process zone", "zone name"),
+        "zone": ("process zone", "zone name", "subsystem"),
         "name": ("stream", "stream name"),
         "t_supply": ("ts", "tsupply", "supply temperature", "tin"),
         "t_target": ("tt", "ttarget", "target temperature", "tout"),
@@ -91,9 +95,213 @@ _HEADER_ALIASES = {
 }
 
 
+_BRACKETED = re.compile(r"\((?:[^()]|\([^()]*\))*\)|\[.*?\]")
+
+
+def _split_header(text: str) -> tuple[str, list[str]]:
+    """Return a header's name as a key and the texts of its brackets."""
+    key = _BRACKETED.sub("", text).lower().replace("δ", "d")
+    bracketed = [found[1:-1].strip() for found in _BRACKETED.findall(text)]
+    return re.sub(r"[^a-z0-9]", "", key), bracketed
+
+
 def _header_key(text: str) -> str:
-    key = re.sub(r"\(.*?\)|\[.*?\]", "", text).lower().replace("δ", "d")
-    return re.sub(r"[^a-z0-9]", "", key)
+    return _split_header(text)[0]
+
+
+# The words of a unit in a table and what Pint calls them. "MMBtu" is a million
+# Btu; "Mw" may be mega or milli, and no column takes it.
+_ANY_CASE = {
+    **{"kw": "kW", "kwh": "kWh", "gw": "GW", "gwh": "GWh", "kj": "kJ", "gj": "GJ"},
+    **{"kcal": "kcal", "btu": "Btu", "kbtu": "kBtu", "mmbtu": "MBtu", "kg": "kg"},
+    **{"watt": "W", "watts": "W", "kilowatt": "kW", "kilowatts": "kW"},
+    **{"megawatt": "MW", "megawatts": "MW"},
+    **{"lb": "lb", "lbs": "lb", "hr": "h", "hour": "h", "usd": "USD"},
+    **{"degc": "degC", "celsius": "degC", "degcelsius": "degC"},
+    **{"degf": "degF", "fahrenheit": "degF", "degfahrenheit": "degF"},
+    **{"degk": "K", "kelvin": "K", "degkelvin": "K"},
+    **{"degr": "degR", "rankine": "degR", "degrankine": "degR"},
+}
+_AS_WRITTEN = {
+    **{word: word for word in ("W", "Wh", "J", "MW", "MWh", "MJ", "MBtu", "$")},
+    **{word: word for word in ("Mcal", "Gcal", "g", "t", "h", "s", "m", "ft", "K")},
+    **{"C": "degC", "F": "degF", "MWH": "MWh", "Mw": "Mw", "mw": "mw"},
+}
+# A word and its power. Only a length has a power above one, so that the tags
+# "F1" and "C2" are no units, and no letter stands before a dollar ("R$").
+_FACTOR = re.compile(
+    r"([A-Za-z]+|(?<![A-Za-z])\$)(?:(?:\^|\*\*)?\(?(-?[123])\)?)?(?!\d)"
+)
+_POWERS = {"m": ("", "2", "3", "-1", "-2", "-3"), "ft": ("", "2", "-2")}
+_BETWEEN_FACTORS = " ()[].*·⋅•∙-"
+_SCALE = r"([CFKR]|celsius|fahrenheit|kelvin|rankine)(?![A-Za-z])"
+# Spellings brought to the words above, in this order.
+_REWRITTEN = [
+    (re.compile(pattern), plain)
+    for pattern, plain in (
+        (r"°|\bo ?(?=[CF]\b)|(?<=[a-z\d])(?=(?i:deg))", " deg"),
+        (r"\bdeg(?=(?i:deg))", ""),
+        (rf"(?i:\bdeg(?:rees?|s)?[\s._-]*{_SCALE})", r"deg\1"),
+        (r"(?:^|(?<=[,;]))\s*in\s+", ""),
+        (r"(Wh?)[ _]?\(?(?:th|t|el|e)\)?(?![A-Za-z])", r"\1"),
+        (r"(?:\bdelta|Δ)[ _]?(?=deg|[CFK]\b)", ""),
+        (r"(?i:\b(?:metric\s+tons?|(?:metric\s+)?tonnes?)\b)", "t"),
+        (r"(?<=[gtb])[\s-]*CO2(?:[\s_-]?eq?)?(?![A-Za-z])", ""),
+        (r"(?<![A-Za-z])(kg|h)(?=[CK]\b)", r"\1 "),
+        (r"\bUSD?\$", "$"),
+        (r"\bper\b", "/"),
+        (r"\bsq\.? ?(m|ft)\b", r"\g<1>2"),
+        (r"^([^/]*[^\s/*·])\s+\(", r"\1, ("),
+        (r"\s*/\s*", "/"),
+    )
+]
+
+
+def _plain(text: str) -> str:
+    """Return a unit's text in plain letters, a degree joined to its scale."""
+    text = unicodedata.normalize("NFKC", re.sub("[º˚]", "°", text)).replace("−", "-")
+    for pattern, plain in _REWRITTEN:
+        text = pattern.sub(plain, text)
+    return text.strip()
+
+
+def _unit_word(word: str) -> Optional[str]:
+    return _AS_WRITTEN.get(word) or _ANY_CASE.get(word.lower())
+
+
+def _spelled_unit(text: str) -> Optional[str]:
+    """Return the unit that ``text`` spells in known words only, or None.
+
+    All that follows the slash is a denominator, as in "W/m²·K", "W/m2K" and
+    "Btu/(h ft2 F)", and a degree there is a difference. Above it a degree
+    stands alone.
+    """
+    if text.count("(") != text.count(")"):
+        return None  # A comma within a denominator cut the text there.
+    above, *below = text.split("/")
+    units: tuple[list[str], list[str]] = ([], [])
+    for part, under in [(above, False), *((part, True) for part in below)]:
+        if _FACTOR.sub("", part).strip(_BETWEEN_FACTORS):
+            return None
+        for word, power in _FACTOR.findall(part):
+            unit = _unit_word(word)
+            if unit is None and (under or len(text) == 1):
+                unit = _AS_WRITTEN.get(word.upper())
+            if power not in _POWERS.get(unit, ("", "-1") if unit else ()):
+                return None
+            inverse = under or power.startswith("-")
+            unit = "K" if inverse and unit == "degC" else unit
+            power = power.lstrip("-")
+            units[inverse].append(f"{unit}^{power}" if power else unit)
+    scales = {"degC", "degF", "degR", "K"}.intersection(units[0])
+    if not units[0] or (scales and len(units[0] + units[1]) > 1):
+        return None
+    return "/".join(["*".join(units[0]), *units[1]])
+
+
+# What a header may say beside its unit without a warning: the symbol of the
+# column ("Ts", "Q", "ΔT", "m·cp") and its side.
+_SYMBOL = re.compile(
+    r"[dDΔ]?[TQHhU][ _]?(?i:in|out|[stchio]{0,2})|t(?:s|t|in|out)|k|alpha"
+    r"|(?:[mMFf][·.]?)?[cC][pP]|(?:in|out)(?:let)?"
+)
+# Units that say too little to be another unit: "Price ($)" means the default.
+_SHORT = ("$", "USD", "kg")
+
+
+def _column_unit(
+    field: str, given: Optional[str], label: Any, sheet_name: str
+) -> Optional[str]:
+    """Return a column's unit: the units row's, or where that is blank the
+    one its header names in brackets.
+
+    A header text is a unit only where known words cover all of it; at a comma
+    or a semicolon its pieces are read one by one. Two units that differ are
+    refused, and what cannot be read is named in a warning.
+    """
+    if field not in INPUT_UNIT_RULES:
+        return given
+    blank = given is None or given.strip() in ("", "-")
+    if not blank and not _fits(field, given):
+        spelled = _spelled_unit(_plain(given))
+        if spelled and _fits(field, spelled):
+            given = spelled
+        elif _drops_a_word(given):
+            raise ValueError(
+                f"{sheet_name}'s column {label!r} has the unit {given!r}, which "
+                "holds an angle or a ratio."
+            )
+    text = _plain(", ".join(_split_header(label)[1])) if isinstance(label, str) else ""
+    pieces = [piece.strip() for piece in re.split("[,;]", text) if piece.strip()]
+    read = {piece: _spelled_unit(piece) for piece in pieces}
+    named = next((u for u in read.values() if u and _fits(field, u)), None)
+    unread = [p for p, u in read.items() if not u or u != named]
+    unread = [piece for piece in unread if not _SYMBOL.fullmatch(piece)]
+    if blank and not named and all(read[piece] for piece in unread):
+        for piece in unread:
+            if len(piece) > 1 and read[piece] not in _SHORT:
+                return read[piece]  # The input checks refuse it by name.
+    if blank:
+        taken = f"default unit {INPUT_UNIT_RULES[field].canonical_unit!r}"
+        taken = f"header's {named!r}" if named else taken
+        warned = unread and re.search("[A-Za-z]", text)
+    elif named and _same_unit(field, given, named):
+        return given
+    elif named and not unread:
+        raise ValueError(
+            f"{sheet_name}'s column {label!r} names the unit {named!r} in its "
+            f"header and {given!r} in the units row; keep the right one."
+        )
+    else:
+        words = re.findall(r"[A-Za-z]+|\$", " ".join(unread))
+        warned = text != _plain(given) and (named or any(map(_unit_word, words)))
+        unread, taken = [text], f"units row's {given!r}"
+    if warned:
+        warnings.warn(
+            f"{sheet_name}'s column {label!r} names {', '.join(unread)!r} in its "
+            "header, which cannot be read as a unit of that column; its values "
+            f"are taken in the {taken}.",
+            UserWarning,
+            stacklevel=4,
+        )
+    return named if blank and named else given
+
+
+def _canonical(field: str, number: float, unit: str) -> float:
+    value = {"value": number, "unit": unit}
+    return float(standardise_input_value(value, field_name=field))
+
+
+def _drops_a_word(unit: str) -> bool:
+    """Whether Pint reads a word of ``unit`` as an angle or a ratio, which it
+    drops from a unit: "deg" is pi/180."""
+    try:
+        text = Value(1.0, unit=unit).unit.replace("$", "USD")
+        words = ureg.parse_units(text)._units
+    except (PintError, ValueError):
+        return False
+    return any(ureg.Unit(word).dimensionless for word in words)
+
+
+def _fits(field: str, unit: str) -> bool:
+    """Whether ``unit`` is a unit that ``field`` can have."""
+    try:
+        _canonical(field, 1.0, unit)
+    except (PintError, ValueError):
+        return False
+    return not _drops_a_word(unit)
+
+
+def _same_unit(field: str, first: str, second: str) -> bool:
+    """Whether 0 and 1 of ``field`` mean the same in both units."""
+    return all(_fits(field, unit) for unit in (first, second)) and all(
+        math.isclose(
+            _canonical(field, number, first),
+            _canonical(field, number, second),
+            abs_tol=1e-12,
+        )
+        for number in (0.0, 1.0)
+    )
 
 
 def _map_header_row(header: list, sheet_name: str) -> Optional[list]:
@@ -119,9 +327,11 @@ def _map_header_row(header: list, sheet_name: str) -> Optional[list]:
             )
     unknown = [label for label, f in zip(labels, fields) if label and not f]
     if unknown:
+        no_zones = sheet_name == "Stream Data" and "zone" not in fields
         warnings.warn(
             f"{sheet_name} column(s) {', '.join(repr(u) for u in unknown)} "
-            "are not recognised and were ignored.",
+            "are not recognised and were ignored."
+            + (" No column gives the zones: all streams go into one zone." * no_zones),
             UserWarning,
             stacklevel=4,
         )
@@ -158,7 +368,13 @@ def problem_frame_from_sheet(
     _refuse_data_as_units(df_full.iloc[row_units].tolist(), fields, sheet_name)
     df_data = df_full.iloc[row_data:, positions].copy()
     df_data.columns = [fields[index] for index in positions]
-    units_map = {fields[index]: raw_units[index] for index in positions}
+    header = df_full.iloc[0].tolist()
+    units_map = {
+        fields[index]: _column_unit(
+            fields[index], raw_units[index], header[index], sheet_name
+        )
+        for index in positions
+    }
     return df_data, units_map
 
 

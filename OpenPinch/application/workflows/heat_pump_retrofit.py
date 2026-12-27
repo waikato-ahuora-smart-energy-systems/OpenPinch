@@ -63,7 +63,7 @@ def heat_pump_machine(
     def duty(streams) -> float:
         return sum(float(stream.heat_flow.value) for _key, stream in streams.items())
 
-    price_scale, capital_scale = annual_cost_scales(costing)
+    _, capital_scale = annual_cost_scales(costing)
     capacity = duty(solved.hpr_hot_streams)
     evaporator = duty(solved.hpr_cold_streams)
     work = float(solved.w_net)
@@ -112,7 +112,14 @@ def heat_pump_machine(
         evaporator_duty=evaporator,
         work=work,
         cop=cop,
-        electricity_cost=work * effective_electricity_price(costing) * price_scale,
+        # Multiplied in the order ``priced_heat_pumps`` multiplies: a machine
+        # read again at these settings keeps its cost to the last digit.
+        electricity_cost=(
+            work
+            * effective_electricity_price(costing)
+            * float(costing.annual_op_time)
+            / 1e3
+        ),
         capital_cost=capital,
         annual_capital_cost=capital * capital_scale,
     )
@@ -367,9 +374,16 @@ def _best(designs, objective: str):
     "operating_cost" and "least_work", which a design without a heat pump
     has no value on, the heat pump design best on it among those that cost
     less to run than every design without one (row 3's rule, asked
-    2026-12-15); otherwise, or with none, the best net annual benefit."""
+    2026-12-15); otherwise, or with none, the best net annual benefit.
+    Scores alike to nine significant digits tie, as in the ranking of
+    designs (``outcome_ranking_key``): the better net annual benefit wins."""
+
+    def score(design):
+        value = retrofit_objective(objective, design)
+        return float(f"{value:.9g}"), -design.net_annual_benefit
+
     if objective == "payback":
-        return min(designs, key=lambda design: retrofit_objective(objective, design))
+        return min(designs, key=score)
     if objective in ("operating_cost", "least_work"):
         plain = [d for d in designs if not d.network.heat_pumps]
         cheapest = min((float(d.utility_cost) for d in plain), default=float("inf"))
@@ -379,7 +393,7 @@ def _best(designs, objective: str):
             if d.network.heat_pumps and float(d.utility_cost) < cheapest
         ]
         if saving:
-            return min(saving, key=lambda design: retrofit_objective(objective, design))
+            return min(saving, key=score)
     return max(designs, key=lambda design: design.net_annual_benefit)
 
 

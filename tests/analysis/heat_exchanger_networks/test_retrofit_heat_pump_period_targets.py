@@ -40,6 +40,9 @@ def _targets(monkeypatch, shared):
     )
     monkeypatch.setattr(heat_pump_targets, "_solved", lambda network: True)
     monkeypatch.setattr(
+        heat_pump_targets, "_require_every_stream", lambda problem, network: None
+    )
+    monkeypatch.setattr(
         heat_pump_targets,
         "aligned_direct_profiles",
         lambda zone: {"a": profile, "b": profile},
@@ -68,7 +71,7 @@ def _targets(monkeypatch, shared):
     problem = SimpleNamespace(
         period_ids={"a": 0, "b": 1},
         master_zone=SimpleNamespace(
-            config=Configuration(), weights=[0.25, 0.75], targets={}
+            config=Configuration(), weights=[0.25, 0.75], targets={}, subzones={}
         ),
     )
     return heat_pump_targets.retrofit_heat_pumps(

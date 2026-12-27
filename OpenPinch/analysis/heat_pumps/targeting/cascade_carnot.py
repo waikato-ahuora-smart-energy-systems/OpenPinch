@@ -37,6 +37,13 @@ _CASCADE_CARNOT = CarnotTopology(
     place_idle_levels=True,
 )
 
+# The steps of every search of a cascade Carnot design: a target's own, and
+# each period's of a shared machine (C-12).
+CASCADE_CARNOT_STEPS = {
+    "revive": (revive_idle_cascade_levels, revive_at_profile_corners),
+    "refine": refine_with_sink_first_splits,
+}
+
 
 ################################################################################
 # Public API
@@ -54,8 +61,7 @@ def optimise_cascade_carnot_heat_pump_placement(
         x0_ls=x0_ls,
         bnds=bnds,
         args=args,
-        revive=(revive_idle_cascade_levels, revive_at_profile_corners),
-        refine=refine_with_sink_first_splits,
+        **CASCADE_CARNOT_STEPS,
     )
 
 

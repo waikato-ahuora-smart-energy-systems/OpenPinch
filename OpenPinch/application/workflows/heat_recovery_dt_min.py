@@ -25,6 +25,7 @@ from ...contracts.units import coerce_output_value, standardise_input_value
 from ...domain.enums import ZoneType
 from ...domain.value import Value
 from ...domain.zone import Zone
+from .._problem.targeting.execution import warn_of_unnamed_period
 
 if TYPE_CHECKING:
     from ..problem import PinchProblem
@@ -69,6 +70,7 @@ def _resolve_zone_and_period(
             "or Unit Operation scope. Select a direct process-targeting zone "
             "instead of a Community or Region."
         )
+    warn_of_unnamed_period({"period_id": period_id}, zone=selected)
     idx, requested_id = get_period_index(
         period_ids=selected.period_ids,
         args={} if period_id is None else {"period_id": period_id},

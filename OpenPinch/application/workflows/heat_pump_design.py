@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 import warnings
 from collections.abc import Mapping
+from copy import copy
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
@@ -34,6 +35,8 @@ from ...contracts.hpr import (
     HPRTargetingError,
 )
 from ...domain.value import Value
+from .._problem.arguments import temporary_zone_configuration
+from .._problem.targeting.provenance import canonical_json
 from .case_derivation import (
     _case_with_heat_pump_streams,
     _case_with_utility_heat_pump_zones,
@@ -169,9 +172,13 @@ _HEAT_PRICE_BASIS_KEYS = {
 }
 
 
-def _at_drawn_utility_prices(problem, scaled, options, costing=None):
+def _at_drawn_utility_prices(
+    problem, scaled, options, costing=None, *, placement: str = "process"
+):
     """``options`` with the heat pump's price ratios at the utilities the
-    direct integration targets of ``scaled``, one per period, draw.
+    targets of ``scaled``, one per period, draw: its direct integration
+    targets, or for a heat pump on the utility system (``placement``
+    ``"utility"``) its Total Site ones, the steam that machine saves.
 
     The heat pump target prices heat and cooling as ratios of the
     electricity price (``COSTING_HPR_PRICE_RATIO_*``, heat at the
@@ -196,13 +203,16 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
     if electricity <= 0.0:
         return options
     named = set(options or {}) | set((problem.to_problem_json().get("options") or {}))
+    # A site's pooled streams buy other steam than the site does.
+    drawn_by = (
+        scaled.target.indirect_heat_integration
+        if placement == "utility"
+        else scaled.target.direct_heat_integration
+    )
     # A target holds one period's duty: target each period.
-    directs = [
-        scaled.target.direct_heat_integration(period_id=period_id)
-        for period_id in scaled.period_ids
-    ]
+    targets = [drawn_by(period_id=period_id) for period_id in scaled.period_ids]
     out = dict(options or {})
-    if len(directs) > 1:
+    if len(targets) > 1:
         # Each period's heat is priced by the target itself, against its
         # own electricity price and carbon: those of the design's costing.
         # (The carbon price is fixed when a problem loads.)
@@ -214,16 +224,16 @@ def _at_drawn_utility_prices(problem, scaled, options, costing=None):
             asked = key in (options or {})
             if not asked and getattr(costing, field) != getattr(stored, field):
                 out[key] = float(getattr(costing, field))
-    weights = tuple(scaled.master_zone.config.problem.period_weights)
+    weights = tuple(float(weight) for weight in scaled.master_zone.weights)
     for side, key in _PRICE_RATIO_KEYS.items():
         if key in named:
             continue
-        if side == "hot" and len(directs) > 1:
+        if side == "hot" and len(targets) > 1:
             # The multiperiod target prices each period's heat at the hot
             # utility drawn in that period: one year-blended ratio would
             # price every period alike.
             continue
-        drawn = _drawn_in_each_period(directs, side)
+        drawn = _drawn_in_each_period(targets, side)
         price = _drawn_price(
             drawn, weights=weights, carbon_price=float(costing.carbon_price)
         )
@@ -357,7 +367,9 @@ def heat_pump_design_case(
         # the only target that holds the heat pump's streams in each period.
         options = dict(options or {}) | {"HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True}
     # The heat pump is sized on the prices the networks are ranked on.
-    options = _at_drawn_utility_prices(problem, scaled, options, costing)
+    options = _at_drawn_utility_prices(
+        problem, scaled, options, costing, placement=placement
+    )
     target = scaled.target.heat_pump_and_refrigeration(
         cycle,
         duty=duty,
@@ -400,9 +412,9 @@ def heat_pump_design_case(
         costing=root.config.costing if costing is None else costing,
         cost_per_kw=cost_per_kw,
         # Each period's share of the year, for a machine over several.
-        period_weights=dict(
-            zip(problem.period_ids, root.config.problem.period_weights)
-        ),
+        # The zone's weights: the raw list holds one value when the weights
+        # are left out or given once.
+        period_weights=dict(zip(problem.period_ids, root.weights, strict=True)),
     )
     asked = None if load is None else HprLoad.model_validate(load).fraction
     if asked is not None:
@@ -529,7 +541,6 @@ def design_with_heat_pump(
     cost_per_kw: float,
     multipliers,
     arguments: Mapping,
-    costing=None,
     max_exchangers: int | None = None,
     placement: str = "process",
 ):
@@ -558,10 +569,22 @@ def design_with_heat_pump(
         )
 
     request = heat_pump_request(heat_pump)
-    # The objective and budget the heat pump is targeted on: its own
-    # options', else the problem's.
+    # The heat pump's settings: its own options over the call's, both over
+    # the problem's. The target, the free heat pump's loop and the ranking
+    # all read them.
     hpr = problem._require_prepared_root_zone().config.hpr
-    asked_options = dict(request.get("options") or {})
+    asked_options = {
+        key: value
+        for key, value in (arguments.get("options") or {}).items()
+        if key.startswith(("HPR_", "COSTING_"))
+    } | dict(request.get("options") or {})
+    request["options"] = asked_options
+    # The machine's record is priced on them too.
+    with temporary_zone_configuration(
+        problem._require_prepared_root_zone(),
+        {k: v for k, v in asked_options.items() if k.startswith("COSTING_")},
+    ):
+        costing = copy(problem._require_prepared_root_zone().config.costing)
     objective = asked_options.get("HPR_OBJECTIVE", hpr.objective)
     capital_budget = asked_options.get("HPR_CAPITAL_BUDGET", hpr.capital_budget)
     # Before any design runs its solvers or replaces the stored design.
@@ -671,6 +694,7 @@ def design_with_heat_pump(
         objective=objective,
         capital_budget=capital_budget,
         refrigeration=request.get("duty") == "refrigeration",
+        settings=asked_options,
     )
 
 
@@ -932,6 +956,7 @@ def heat_pump_design_view(
     objective: str = "auto",
     capital_budget: float | None = None,
     refrigeration: bool = False,
+    settings: Mapping | None = None,
 ):
     """One view ranking the designs without the heat pump and with it.
 
@@ -945,6 +970,11 @@ def heat_pump_design_view(
     A network that serves a heat pump stream through more than
     ``max_exchangers`` exchangers (``HENS_HEAT_PUMP_STREAM_EXCHANGERS``) is
     left out, and a warning says how many were.
+
+    ``settings`` are the options the heat pump ran with over the problem's
+    own: the result's provenance names them all under ``HEAT_PUMP_OPTIONS``,
+    and its ``HPR_*`` values are theirs. (A ``COSTING_*`` one prices the
+    machine alone, so the provenance's own stays the networks'.)
     """
     from ...analysis.heat_exchanger_networks.results.selection import (
         ranked_networks,
@@ -952,6 +982,16 @@ def heat_pump_design_view(
     )
 
     result = plain.result
+    if settings:
+        result.provenance = result.provenance.model_copy(
+            update={
+                "effective_settings_json": canonical_json(
+                    dict(result.provenance.effective_settings)
+                    | {k: v for k, v in settings.items() if k.startswith("HPR_")}
+                    | {"HEAT_PUMP_OPTIONS": dict(settings)}
+                )
+            }
+        )
     ranked = list(ranked_networks(result))
     plain_count = len(ranked)
     # Under payback, operating cost or least work, a heat pump network ranks

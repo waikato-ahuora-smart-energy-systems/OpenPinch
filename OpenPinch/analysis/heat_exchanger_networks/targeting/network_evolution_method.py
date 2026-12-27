@@ -20,8 +20,9 @@ from ..execution.task_builders import (
     is_utility_only_outcome,
     required_topology_restrictions_from_outcome,
 )
-from ..results.assembly import SynthesisWorkflowResult
+from ..results.assembly import SynthesisWorkflowResult, demote_infeasible_outcomes
 from ._stage import build_seeded_quality_tasks, run_single_method_workflow, run_stage
+from .thermal_derivative_method import _seed_outcomes
 
 
 def _execute_network_evolution_method_workflow(
@@ -70,14 +71,25 @@ def execute_seeded_network_evolution_method_stage(
     *,
     executor: SynthesisExecutor | None = None,
 ):
-    """Build and execute one standalone seeded evolution stage."""
-    return run_stage(
+    """Build and execute one standalone seeded evolution stage.
+
+    Evolution starts from a seed's matches, not from its duties and areas,
+    so it can end dearer than the seed. Each priced seed is ranked beside
+    what evolution found, at this call's costing as in the thermal
+    derivative step, so the step never returns a dearer network than it was
+    given.
+    """
+    tasks, outcomes = run_stage(
         build_seeded_network_evolution_method_tasks(settings, seed_networks),
         problem=problem,
         settings=settings,
         executor=executor,
         default_executor=LocalSynthesisExecutor,
     )
+    if not any(o.status == "success" for o in demote_infeasible_outcomes(outcomes)):
+        # Nothing evolved: the step fails rather than return its seed.
+        return tasks, outcomes
+    return tasks, (*outcomes, *_seed_outcomes(tasks, seed_networks, problem))
 
 
 def execute_network_evolution_method_from_pinch_design_stage(

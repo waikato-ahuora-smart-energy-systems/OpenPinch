@@ -117,6 +117,11 @@ identities are also accepted:
        },
    }
 
+A level placed for one of the case's own utilities (level counts left out)
+keeps that utility's ``maximum_heat_flow`` unless ``maximum_duties`` names it.
+Generated levels replace the case's utilities and carry no limit of theirs,
+which a warning says.
+
 Each hot and cold level has its own independent bound, including matching
 generated pairs. Explicit identities are resolved against the problem's
 canonical period order. If only a subset is selected, the returned case leaves
@@ -261,8 +266,15 @@ For multiple selected periods, the objective is the raw weighted sum
 be feasible in every selected period. Generated fallback utilities named
 ``HU`` and ``CU`` are not placement options. They are residual-only balancing
 utilities positioned 50 K beyond the process-temperature extremes; positive
-fallback duty remains feasible. Its separate
-dimensionless penalty in period ``p`` is
+fallback duty remains feasible. Each of ``result.best.period_results`` reports
+four duties a side: ``residual_hot_duty``, the hot utility the process needs;
+``allocated_hot_duty``, what all levels carry with ``HU`` among them;
+``fallback_hot_duty``, what the placed levels leave to ``HU``; and
+``hot_coverage_residual``, the difference between the first two (the cold side
+likewise). A placement without duty limits warns when it leaves more than
+0.1 % of a period's heating or cooling to ``HU`` or ``CU``. A level may sit
+wherever any selected period reaches; a period it does not suit gives it no
+duty. The fallback's separate dimensionless penalty in period ``p`` is
 
 .. math::
 
@@ -279,7 +291,7 @@ dimensionless penalty is exposed separately as ``fallback_penalty``.
 Temperatures and duties retain explicit units. Default canonical units are
 ``degC``, ``delta_degC``, ``kW``, and ``kW/K``. Invalid input is rejected before
 optimization, including a level count below "at least 2", duplicate names,
-infeasible cross-period bounds, or exhaustion without a feasible candidate.
+infeasible bounds, or exhaustion without a feasible candidate.
 
 Next Steps
 ----------

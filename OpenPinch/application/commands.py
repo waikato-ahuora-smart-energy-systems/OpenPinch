@@ -847,7 +847,10 @@ def _to_json(value: Any) -> Any:
         value = value.result
     if isinstance(value, Mapping):
         return {key: _to_json(item) for key, item in value.items()}
-    # A target model is reported through the problem results, not by value.
-    if isinstance(value, BaseModel) and not isinstance(value, BaseTargetModel):
+    # A target gives its row of the results table: the results hold only the
+    # last of several targets.
+    if isinstance(value, BaseTargetModel):
+        return _target_json(value)
+    if isinstance(value, BaseModel):
         return value.model_dump(mode="json")
     return None

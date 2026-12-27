@@ -192,16 +192,12 @@ def extract_heat_exchanger_network(
     exchangers = _end_utilities_in_parallel(exchangers, period_ids)
 
     total_annual_cost = _optional_float(getattr(solved_model, "TAC", None))
-    objective = (
-        objective_value
-        if objective_value is not None
-        else _optional_float(getattr(solved_model, "TAC_model", total_annual_cost))
-    )
+    objective = objective_value if objective_value is not None else total_annual_cost
     return HeatExchangerNetwork(
         exchangers=tuple(exchangers),
         run_id=run_id,
         task_id=task_id,
-        method=method,
+        method=_result_method(method),
         stage_count=stage_total,
         objective_value=objective,
         total_annual_cost=total_annual_cost,
@@ -402,8 +398,16 @@ def extract_network_synthesis_result(
     objective_values = {}
     if network.total_annual_cost is not None:
         objective_values["total_annual_cost"] = network.total_annual_cost
-    if network.objective_value is not None:
-        objective_values["model_objective_value"] = network.objective_value
+    # The solver's own figure, which need not be the network's total.
+    model_objective = (
+        objective_value
+        if objective_value is not None
+        else _optional_float(
+            getattr(solved_model, "TAC_model", network.total_annual_cost)
+        )
+    )
+    if model_objective is not None:
+        objective_values["model_objective_value"] = model_objective
     return HeatExchangerNetworkSynthesisResult(
         network=network,
         run_id=run_id,

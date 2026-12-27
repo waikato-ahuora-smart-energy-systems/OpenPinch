@@ -116,7 +116,7 @@ def test_design_options_are_validated_at_their_owner_boundary(monkeypatch) -> No
     with pytest.raises(TypeError, match="runtime options.*dict"):
         heat_exchanger_network_synthesis_service(problem, options=target_input)
 
-    with pytest.raises(ValueError, match="TargetInput.options"):
+    with pytest.raises(ValueError, match="settings of the run.*HENS_DT_CONT_MULT"):
         heat_exchanger_network_synthesis_service(
             problem,
             options={"HENS_DT_CONT_MULTIPLIERS": [9.9]},
@@ -152,11 +152,11 @@ def test_public_design_accessor_separates_runtime_and_configuration() -> None:
     problem = _public_example_problem()
 
     runtime_options, configuration = problem.design._arguments(
-        options={"existing": True, "HENS_STAGE_SELECTION": [2]},
+        options={"maximum_evaluations": 5, "HENS_STAGE_SELECTION": [2]},
         period_id="peak",
     )
 
-    assert runtime_options == {"existing": True, "period_id": "peak"}
+    assert runtime_options == {"maximum_evaluations": 5, "period_id": "peak"}
     assert configuration == {"HENS_STAGE_SELECTION": [2]}
 
 

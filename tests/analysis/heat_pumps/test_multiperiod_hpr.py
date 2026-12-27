@@ -1076,8 +1076,10 @@ def _weighted_cost_args(*, idle_period_weight: float) -> MultiPeriodHPRTargetInp
 
 def test_an_idle_periods_weight_counts_in_the_weighted_operation():
     # Two loaded periods (weights 1 and 3) and idle periods weighing 4 more:
-    # the idle share runs no machine, so it adds no operating cost but still
-    # dilutes the loaded periods' share of the schedule. Capital is the peak.
+    # the idle share runs no machine, so it adds no operating cost here but
+    # still dilutes the loaded periods' share of the schedule. Its utilities
+    # are the zone's bill, added to the year once the machine is chosen
+    # (V-16, test_shared_design_idle_period_utilities.py). Capital is the peak.
     def objective(x, args, debug=False):
         operating = {0: 100.0, 1: 300.0}[args.period_idx]
         capital = {0: 500.0, 1: 50.0}[args.period_idx]
@@ -1571,6 +1573,69 @@ def test_a_shared_design_does_not_summarise_a_period_shortfall_on_another():
     message = adapter.no_design_message(mp_args, [(0, rejected)], multiperiod=True)
 
     assert "the most served" not in message
+
+
+def test_a_shared_search_stopped_by_its_budget_that_finds_nothing_says_so():
+    # One period's target names the budget it stopped at; a shared one said
+    # only that no heat pump improves on the baseline (C-07).
+    from OpenPinch.analysis.heat_pumps.common.bundles import ZERO_USEFUL_DUTY_REASON
+
+    stopped = HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON).with_updates(
+        search_budget_exhausted=True
+    )
+    mp_args = _vapour_period_args(weights=(1.0, 1.0))
+
+    with pytest.raises(HPRTargetingError) as raised:
+        hp_execution.solve_design_and_operate(
+            f_obj=None,
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=mp_args,
+            designer=lambda **_kwargs: stopped,
+        )
+
+    budget = mp_args.search_budget.maximum_evaluations
+    assert f"stopped at its {budget} evaluation budget" in str(raised.value)
+
+
+def test_a_shared_vector_search_stopped_by_its_budget_says_so(monkeypatch):
+    # The second raise of a shared target, for a cycle searched as one shared
+    # vector, left the budget out as well (C-07).
+    from types import SimpleNamespace
+
+    import OpenPinch.analysis.heat_pumps.optimisation_adapter as adapter
+    from OpenPinch.contracts.hpr import HPRFailureCategory
+
+    spent = SimpleNamespace(category_counts={HPRFailureCategory.BUDGET_EXHAUSTION: 1})
+    monkeypatch.setattr(
+        hp_execution,
+        "run_hpr_candidate_search",
+        lambda **_kwargs: adapter._HPRSearchCandidates(
+            (OptimisationCandidate(objective=100.0, point=(1.0,)),), spent
+        ),
+    )
+    # The error's own diagnostics are another matter: only its text is read.
+    raised_with = {}
+
+    def raise_error(**kwargs):
+        raised_with.update(kwargs)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(hp_execution, "raise_hpr_targeting_error", raise_error)
+    mp_args = _vapour_period_args(weights=(1.0, 1.0))
+
+    with pytest.raises(RuntimeError, match="stop"):
+        hp_execution.solve_hpr_multiperiod_placement(
+            f_obj=lambda _x, _args, **_kwargs: HPRBackendResult.failure(
+                reason="no design"
+            ),
+            x0_ls=None,
+            bnds=[(0.0, 1.0)],
+            args=mp_args,
+        )
+
+    budget = mp_args.search_budget.maximum_evaluations
+    assert f"stopped at its {budget} evaluation budget" in raised_with["message"]
 
 
 def test_a_shared_design_reports_its_alternatives(monkeypatch):

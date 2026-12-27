@@ -167,66 +167,27 @@ def get_GCC_with_partial_pockets(
     if np.nansum(pocket_pt[ProblemTableLabel.H_NET_PK]) <= tol * len(pocket_pt):
         return _assisted_gcc_updates(pocket_pt)
 
+    pockets = []
     scan_idx = 0
-    while True:
-        h_pockets = pocket_pt[ProblemTableLabel.H_NET_PK]
-        run_bounds = _next_positive_run(h_pockets, start_idx=scan_idx)
-        if run_bounds is None:
-            break
+    while (run := _next_positive_run(h_net_pk, start_idx=scan_idx)) is not None:
+        run_start, scan_idx = run
+        if run_start > 0 and scan_idx < len(h_net_pk):
+            rows = slice(run_start - 1, scan_idx + 1)
+            left = _pockets_left_by_cut(T_col[rows], h_net_pk[rows], dt_cut)
+            pockets.append((T_col[run_start - 1], T_col[scan_idx], left))
 
-        run_start, run_stop = run_bounds
-        if run_start == 0 or run_stop >= len(pocket_pt):
-            scan_idx = run_stop
-            continue
-
-        t_vals = pocket_pt[ProblemTableLabel.T]
-        i_upper = run_start - 1
-        i_lower = run_stop
-        if t_vals[i_upper] - t_vals[i_lower] < dt_cut - tol:
-            scan_idx = run_stop
-            continue
-
-        if i_upper + 2 < i_lower:
-            i_upper, i_lower = _shrink_pocket_to_dt_cut_zone(
-                t_vals=t_vals,
-                h_pockets=h_pockets,
-                i_upper=i_upper,
-                i_lower=i_lower,
-                dt_cut=dt_cut,
-            )
-
-        h_cut = _solve_assisted_pocket_cut_height(
-            t_vals=t_vals,
-            h_pockets=h_pockets,
-            i_upper=i_upper,
-            i_lower=i_lower,
-            dt_cut=dt_cut,
-        )
-        if h_cut is None or h_cut <= tol:
-            scan_idx = run_stop
-            continue
-
-        cut_temps = _cut_temperatures_needing_insertion(
-            t_vals=t_vals,
-            h_pockets=h_pockets,
-            i_upper=i_upper,
-            i_lower=i_lower,
-            h_cut=h_cut,
-            dt_cut=dt_cut,
-        )
-        if cut_temps.size > 0:
-            pocket_pt.insert_temperature_interval(cut_temps)
-            h_pockets = pocket_pt[ProblemTableLabel.H_NET_PK]
-            run_bounds = _next_positive_run(h_pockets, start_idx=max(i_upper, 0))
-            run_start, run_stop = run_bounds
-
-        _apply_h_cut_to_positive_run(
-            h_pockets=pocket_pt[ProblemTableLabel.H_NET_PK],
-            run_start=run_start,
-            run_stop=run_stop,
-            h_cut=h_cut,
-        )
-        scan_idx = run_stop
+    # What is left of a pocket starts at the depth it is cut at.
+    pocket_pt.insert_temperature_interval(
+        [end for *_, left in pockets for t_hi, t_lo, _ in left for end in (t_hi, t_lo)]
+    )
+    t_vals = pocket_pt[ProblemTableLabel.T]
+    h_pockets = pocket_pt[ProblemTableLabel.H_NET_PK]
+    for t_upper, t_lower, left in pockets:
+        depths = h_pockets.copy()
+        h_pockets[(t_vals < t_upper) & (t_vals > t_lower)] = 0.0
+        for t_hi, t_lo, cut in left:
+            inside = (t_vals < t_hi - tol) & (t_vals > t_lo + tol)
+            h_pockets[inside] = depths[inside] - cut
 
     pocket_pt[ProblemTableLabel.H_NET_PK] = _normalise_pocket_profile(
         pocket_pt[ProblemTableLabel.H_NET_PK]
@@ -479,139 +440,67 @@ def _next_positive_run(
     return run_start, run_stop
 
 
-def _shrink_pocket_to_dt_cut_zone(
-    t_vals: np.ndarray,
-    h_pockets: np.ndarray,
-    i_upper: int,
-    i_lower: int,
-    dt_cut: float,
-) -> tuple[int, int]:
-    """Restrict a pocket to the top and bottom segments that bracket the cut region."""
-    k = i_lower
-    j_top = i_upper + 1
-    for j_top in range(i_upper + 1, i_lower):
-        while k > j_top and h_pockets[j_top] - h_pockets[k] > tol:
-            k -= 1
-        if abs(t_vals[j_top] - t_vals[k]) <= dt_cut + tol or j_top + 1 >= k:
-            break
-    i_upper = j_top - 1
+def _pockets_left_by_cut(
+    t_vals: np.ndarray, h_pockets: np.ndarray, dt_cut: float
+) -> list[tuple[float, float, float]]:
+    """What a cut at ``dt_cut`` leaves of one pocket, as (upper temperature,
+    lower temperature, depth of the cut) pieces.
 
-    k = i_upper
-    j_bottom = i_lower - 1
-    for j_bottom in range(i_lower - 1, i_upper, -1):
-        while k < j_bottom and h_pockets[j_bottom] - h_pockets[k] > tol:
-            k += 1
-        if abs(t_vals[j_bottom] - t_vals[k]) <= dt_cut + tol or j_bottom <= k:
-            break
-    i_lower = j_bottom + 1
-    return i_upper, i_lower
-
-
-def _solve_assisted_pocket_cut_height(
-    t_vals: np.ndarray,
-    h_pockets: np.ndarray,
-    i_upper: int,
-    i_lower: int,
-    dt_cut: float,
-) -> float | None:
-    """Return the cut height solving ``T_hot(H) - T_cold(H) = dt_cut``."""
-    dh_top = h_pockets[i_upper] - h_pockets[i_upper + 1]
-    dh_bottom = h_pockets[i_lower - 1] - h_pockets[i_lower]
-    if abs(dh_top) <= tol or abs(dh_bottom) <= tol:
-        return None
-
-    m1 = (t_vals[i_upper] - t_vals[i_upper + 1]) / dh_top
-    c1 = t_vals[i_upper] - m1 * h_pockets[i_upper]
-    m2 = (t_vals[i_lower - 1] - t_vals[i_lower]) / dh_bottom
-    c2 = t_vals[i_lower] - m2 * h_pockets[i_lower]
-
-    denom = m2 - m1
-    if abs(denom) <= tol:
-        return None
-
-    h_cut = (c1 - c2 - dt_cut) / denom
-    if not np.isfinite(h_cut):
-        return None
-
-    hot_bounds = sorted((h_pockets[i_upper], h_pockets[i_upper + 1]))
-    cold_bounds = sorted((h_pockets[i_lower - 1], h_pockets[i_lower]))
-    h_min = max(hot_bounds[0], cold_bounds[0])
-    h_max = min(hot_bounds[1], cold_bounds[1])
-
-    if h_cut < h_min - tol or h_cut > h_max + tol:
-        return None
-    return min(max(h_cut, h_min), h_max)
-
-
-def _cut_temperatures_needing_insertion(
-    t_vals: np.ndarray,
-    h_pockets: np.ndarray,
-    i_upper: int,
-    i_lower: int,
-    h_cut: float,
-    dt_cut: float,
-) -> np.ndarray:
-    """Return new breakpoint temperatures for the residual ``h_cut`` intersections."""
-    if not (
-        i_upper < i_lower - 1
-        and t_vals[i_upper + 1] - t_vals[i_lower - 1] - dt_cut < -tol
-    ):
-        return np.empty(0, dtype=float)
-
-    cut_temps = [
-        temp
-        for temp in (
-            _segment_cut_temperature(
-                t_vals=t_vals,
-                h_pockets=h_pockets,
-                left_idx=i_upper,
-                right_idx=i_upper + 1,
-                h_cut=h_cut,
-            ),
-            _segment_cut_temperature(
-                t_vals=t_vals,
-                h_pockets=h_pockets,
-                left_idx=i_lower - 1,
-                right_idx=i_lower,
-                h_cut=h_cut,
-            ),
-        )
-        if temp is not None
-    ]
-    if not cut_temps:
-        return np.empty(0, dtype=float)
-    return np.asarray(cut_temps, dtype=float)
-
-
-def _segment_cut_temperature(
-    t_vals: np.ndarray,
-    h_pockets: np.ndarray,
-    left_idx: int,
-    right_idx: int,
-    h_cut: float,
-) -> float | None:
-    """Return the breakpoint temperature where one segment crosses ``h_cut``."""
-    if (
-        abs(h_pockets[left_idx] - h_cut) <= tol
-        or abs(h_pockets[right_idx] - h_cut) <= tol
-    ):
-        return None
-
-    return linear_interpolation(
-        h_cut,
-        h_pockets[right_idx],
-        h_pockets[left_idx],
-        t_vals[right_idx],
-        t_vals[left_idx],
+    The rows run from the pocket's upper to its lower end, both at the depth it
+    starts from. It is opened to the depth at which it is ``dt_cut`` wide, or
+    whole where its tip is wider. Where a dip parts it, each side of the dip is
+    a pocket of its own.
+    """
+    filled = np.minimum(
+        np.maximum.accumulate(h_pockets), np.maximum.accumulate(h_pockets[::-1])[::-1]
     )
+    dips = h_pockets[filled - h_pockets > tol]
+    deepest = dips.min() if dips.size else h_pockets.max()
+    cut = _depth_of_width(t_vals, h_pockets, deepest, dt_cut)
+    if cut < deepest:
+        ends = _pocket_ends(t_vals, h_pockets, cut, beyond=False)
+        return [(*ends, cut)]
+
+    pieces = []
+    deeper = h_pockets > deepest + tol
+    starts = np.flatnonzero(deeper[1:] & ~deeper[:-1])
+    stops = np.flatnonzero(deeper[:-1] & ~deeper[1:]) + 1
+    for start, stop in zip(starts, stops, strict=True):
+        t_part = t_vals[start : stop + 1].copy()
+        h_part = h_pockets[start : stop + 1].copy()
+        t_part[[0, -1]] = _pocket_ends(t_part, h_part, deepest, beyond=True)
+        h_part[[0, -1]] = deepest
+        pieces += _pockets_left_by_cut(t_part, h_part, dt_cut)
+    return pieces
 
 
-def _apply_h_cut_to_positive_run(
-    h_pockets: np.ndarray,
-    run_start: int,
-    run_stop: int,
-    h_cut: float,
-) -> None:
-    """Apply the cut height across one positive run and clip exhausted tails to zero."""
-    segment = slice(run_start, run_stop)
-    h_pockets[segment] = _normalise_pocket_profile(h_pockets[segment] - h_cut)
+def _depth_of_width(
+    t_vals: np.ndarray, h_pockets: np.ndarray, deepest: float, dt_cut: float
+) -> float:
+    """The greatest depth, up to ``deepest``, at which a pocket is still
+    ``dt_cut`` wide: its sides are straight between the depths of its rows."""
+    levels = np.unique(h_pockets[h_pockets <= deepest])
+    for shallow, deep in zip(levels[:-1], levels[1:]):
+        upper, lower = _pocket_ends(t_vals, h_pockets, shallow, beyond=True)
+        wide = upper - lower
+        if wide < dt_cut:
+            return float(shallow)
+        upper, lower = _pocket_ends(t_vals, h_pockets, deep, beyond=False)
+        narrow = upper - lower
+        if narrow < dt_cut:
+            return float(shallow + (deep - shallow) * (wide - dt_cut) / (wide - narrow))
+    return float(deepest)
+
+
+def _pocket_ends(
+    t_vals: np.ndarray, h_pockets: np.ndarray, depth: float, *, beyond: bool
+) -> tuple[float, float]:
+    """The temperatures at which a pocket reaches ``depth`` from above and from
+    below; past a flat stretch at that depth when ``beyond``."""
+    ends = []
+    for t, h in ((t_vals, h_pockets), (t_vals[::-1], h_pockets[::-1])):
+        k = int(np.argmax(h > depth if beyond else h >= depth))
+        ends.append(
+            float(np.interp(depth, h[k - 1 : k + 1], t[k - 1 : k + 1]) if k else t[0])
+        )
+    return ends[0], ends[1]

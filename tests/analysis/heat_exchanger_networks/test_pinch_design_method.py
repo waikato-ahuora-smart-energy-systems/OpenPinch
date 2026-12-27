@@ -253,12 +253,105 @@ def test_default_process_pool_uses_interpreter_start_method(monkeypatch) -> None
         "executor.ProcessPoolExecutor",
         fake_process_pool_executor,
     )
+    # The platform's default varies (fork on Linux before Python 3.14).
+    monkeypatch.setattr("multiprocessing.get_start_method", lambda: "spawn")
 
     pool = _process_pool(3)
 
     assert pool is fake_pool
     assert captured_kwargs == {"max_workers": 3}
     assert "mp_context" not in captured_kwargs
+
+
+def test_process_pool_does_not_fork_solver_workers(monkeypatch) -> None:
+    # A forked worker inherits HiGHS's thread pool without its threads: once
+    # this process had solved anything, the worker waited for them for ever.
+    captured_kwargs = {}
+    monkeypatch.setattr(
+        "OpenPinch.analysis.heat_exchanger_networks.execution."
+        "executor.ProcessPoolExecutor",
+        lambda **kwargs: captured_kwargs.update(kwargs),
+    )
+    monkeypatch.setattr("multiprocessing.get_start_method", lambda: "fork")
+
+    _process_pool(2)
+
+    context = captured_kwargs.get("mp_context")
+    assert context is not None, "the workers start by fork"
+    assert context.get_start_method() in ("forkserver", "spawn")
+
+
+def test_a_script_without_a_guard_solves_serially_where_the_default_is_fork(
+    monkeypatch, tmp_path
+) -> None:
+    # Solver workers are never forked, so they rerun the main script there too.
+    script = tmp_path / "unguarded.py"
+    script.write_text("design()\n", encoding="utf-8")
+    main = ModuleType("__main__")
+    main.__file__ = str(script)
+    monkeypatch.setitem(sys.modules, "__main__", main)
+    monkeypatch.setattr("multiprocessing.get_start_method", lambda: "fork")
+    monkeypatch.setattr(
+        "OpenPinch.analysis.heat_exchanger_networks.execution."
+        "executor.ProcessPoolExecutor",
+        lambda **kwargs: None,
+    )
+
+    with pytest.raises(NotImplementedError, match="main guard"):
+        _process_pool(2)
+
+
+_SERIAL_THEN_PARALLEL = """
+import multiprocessing
+import sys
+
+from OpenPinch import PinchProblem
+
+
+def design(multipliers, workers):
+    return PinchProblem(source=sys.argv[1]).design.pinch_design(
+        options={"HENS_DT_CONT_MULTIPLIERS": multipliers, "HENS_MAX_PARALLEL": workers}
+    )
+
+
+if __name__ == "__main__":
+    multiprocessing.set_start_method("fork")
+    design([1.0], 1)
+    network = design([0.8, 1.2], 2).selected_network
+    print(f"designed at {network.total_annual_cost:.0f}")
+"""
+
+
+@pytest.mark.solver
+@pytest.mark.process_pools
+@pytest.mark.skipif("not _highs_available()", reason="needs HiGHS")
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot fork")
+def test_a_parallel_design_after_a_serial_one_finishes_under_fork(tmp_path) -> None:
+    # The four-stream case is too small to hang: its MILPs solve without the
+    # threads a forked worker lacks.
+    import os
+    import signal
+
+    from tests.support.paths import FIXTURES_ROOT
+
+    script = tmp_path / "serial_then_parallel.py"
+    script.write_text(_SERIAL_THEN_PARALLEL, encoding="utf-8")
+    case = FIXTURES_ROOT / "openhens" / "Nine-stream-Linnhoff-and-Ahmad-1999-1.json"
+    run = subprocess.Popen(
+        [sys.executable, str(script), str(case)],
+        stdout=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+
+    try:
+        output, _ = run.communicate(timeout=180)
+    except subprocess.TimeoutExpired:
+        # The hung workers too, not only the process that started them.
+        os.killpg(run.pid, signal.SIGKILL)
+        raise
+
+    assert "designed at" in output
 
 
 def test_local_executor_runs_serially_when_workers_would_rerun_main_script(
@@ -276,7 +369,7 @@ def test_local_executor_runs_serially_when_workers_would_rerun_main_script(
     )
     monkeypatch.setattr(
         f"{executor_module}._main_module_blocks_workers",
-        lambda: "the main script has no main guard",
+        lambda _start_method: "the main script has no main guard",
     )
     # A platform with worker processes, so Pyodide reaches the pool too.
     monkeypatch.setattr(sys, "platform", "linux")
@@ -1848,17 +1941,12 @@ def test_lmtd_replacement_uses_endpoint_lmtd_for_active_units(model_cls) -> None
 
     model.get_post_process()
 
-    if model_cls is PinchDecompModel:
-        recovery_lmtd = [
-            _source_openhens_lmtd(200.0, 140.0, 1.0, formula_allowed=True),
-            _source_openhens_lmtd(140.0, 40.0, 1.0, formula_allowed=True),
-        ]
-    else:
-        recovery_lmtd = [
-            _source_openhens_lmtd(70.0, 40.0, 1.0, formula_allowed=True),
-            # True log-mean even where OpenHENS fell back to delta_1.
-            _source_openhens_lmtd(70.0, 20.0, 1.0, formula_allowed=True),
-        ]
+    # Both models read the solved temperatures. The stage-wise model's approach
+    # variables (70, 40 and 70, 20 here) are only bounded by them.
+    recovery_lmtd = [
+        _source_openhens_lmtd(200.0, 140.0, 1.0, formula_allowed=True),
+        _source_openhens_lmtd(140.0, 40.0, 1.0, formula_allowed=True),
+    ]
     hot_utility_lmtd = _source_openhens_lmtd(
         220.0,
         320.0,
@@ -1904,6 +1992,16 @@ def test_lmtd_replacement_uses_endpoint_lmtd_for_active_units(model_cls) -> None
     assert model.Q_cu_total == 20.0
     assert model.TAC_model == 123.45
     assert model.TAC == pytest.approx(expected_tac)
+
+
+def test_an_evolved_network_names_its_method_as_the_ranking_does() -> None:
+    # A default design's selected network said "ESM", the model's own code,
+    # where the ranking says network_evolution_method.
+    network = extract_heat_exchanger_network(
+        _SolvedCase(), _solver_arrays(), run_id="named", method="ESM"
+    )
+
+    assert network.method == "network_evolution_method"
 
 
 def test_extraction_converts_solver_arrays_to_identity_labelled_network() -> None:
@@ -2178,6 +2276,16 @@ def _moved_pdm_models(stage_selection="automated"):
     return above, below
 
 
+class _SolvedVariable:
+    """A solver variable's value, which post-processing may set again."""
+
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def set_value(self, value: float, *, skip_validation: bool) -> None:
+        self.value = value
+
+
 def _source_shaped_lmtd_post_process_model(model_cls):
     model = model_cls.__new__(model_cls)
     model.mSuccess = 1
@@ -2189,6 +2297,7 @@ def _source_shaped_lmtd_post_process_model(model_cls):
     model.period_weight_sum = 1.0
     model.tol = 1e-3
     model.dTmin = 20.0
+    model.non_isothermal_model = False
     model.z_i_active_period = [[1]]
     model.z_j_active_period = [[1]]
     model.minimisation_goal = "variable total cost"
@@ -2201,8 +2310,8 @@ def _source_shaped_lmtd_post_process_model(model_cls):
     model.z = [[[[1.0], [1.0]]]]
     model.z_hu = [[[1.0]]]
     model.z_cu = [[[1.0]]]
-    model.theta_1 = [[[[70.0], [70.0]]]]
-    model.theta_2 = [[[[40.0], [20.0]]]]
+    model.theta_1 = [[[_SolvedVariable(70.0), _SolvedVariable(70.0)]]]
+    model.theta_2 = [[[_SolvedVariable(40.0), _SolvedVariable(20.0)]]]
     model.U_r = [[0.5]]
     model.U_hu = [[0.25]]
     model.U_cu = [[0.4]]
@@ -2828,6 +2937,19 @@ def test_extraction_uses_tolerance_for_binary_and_duty_activity() -> None:
     )
 
 
+def test_a_designed_networks_objective_is_its_total_annual_cost() -> None:
+    # Review R-NUM-3: the field held the solver's own figure (210,255.85
+    # beside a total of 208,922.93 $/y on the four-stream case) until the
+    # network was rated.
+    solved = _SolvedCase()
+    solved.TAC_model = 1250.0
+
+    network = extract_heat_exchanger_network(solved, _solver_arrays(), run_id="total")
+
+    assert network.total_annual_cost == 1234.5
+    assert network.objective_value == network.total_annual_cost
+
+
 def test_extraction_handles_absent_solver_arrays_as_empty_network() -> None:
     network = extract_heat_exchanger_network(
         SimpleNamespace(),
@@ -2837,7 +2959,7 @@ def test_extraction_handles_absent_solver_arrays_as_empty_network() -> None:
     )
 
     assert network.exchangers == ()
-    assert network.method == "PDM"
+    assert network.method == "pinch_design_method"
     assert network.total_annual_cost is None
     assert network.utility_cost is None
     assert network.capital_cost is None
@@ -3320,11 +3442,22 @@ def test_pinch_decomp_calculate_pinch_keeps_period_targets_and_later_side_need()
     assert model.side_required is True
 
 
+def test_a_target_well_above_the_sides_heat_balance_is_an_error() -> None:
+    # Rounding of the targeting grid explains a small excess, which is held at
+    # the balance. No network can meet a larger one, so its cause is named.
+    above, _ = _moved_pdm_models()
+    above.HU_target_by_period = [above.HU_target_by_period[0] + 1.0]
+
+    with pytest.raises(ValueError, match="above the .* kW its streams can take"):
+        above.set_preprocessing()
+
+
 def test_pinch_decomp_below_preprocessing_handles_inactive_streams_and_manual_stages(
     monkeypatch,
 ) -> None:
     model = PinchDecompModel.__new__(PinchDecompModel)
     model.pinch_loc = "below"
+    model.minimisation_goal = "min units"
     model.pinch_decomposition = SimpleNamespace(
         manual_stage_selection=(2, 3),
         S=3,

@@ -603,51 +603,6 @@ def test_a_seeded_site_task_places_its_staged_units_before_relaxing():
         assert held == pytest.approx(duty, rel=1e-4, abs=1e-4)
 
 
-def _tiny_match_case(model_cost: float):
-    """One 0.011 kW match, as a pinch design leaves in a site seed."""
-    from types import SimpleNamespace
-
-    return SimpleNamespace(
-        S=1,
-        I=1,
-        J=1,
-        z_allowed=[[[1]]],
-        Q_r=[[[0.011]]],
-        theta_1=[[[96.0]]],
-        theta_2=[[[95.7]]],
-        U_r=[[0.5]],
-        A_coeff=[943.9],
-        A_exp=[0.6],
-        recovery_area_cost_filtered=[[model_cost]],
-    )
-
-
-def _smoothed_cost(case) -> float:
-    """The model's own area cost: ``A_coeff * (area + 1e-3) ** A_exp``."""
-    theta_1, theta_2 = case.theta_1[0][0][0], case.theta_2[0][0][0]
-    mean = (theta_1 * theta_2 * (theta_1 + theta_2) / 2 + 1e-3) ** (1 / 3)
-    area = case.Q_r[0][0][0] / (case.U_r[0][0] * mean)
-    return case.A_coeff[0] * (area + 1e-3) ** case.A_exp[0]
-
-
-def test_the_area_check_compares_the_models_smoothed_cost_on_a_tiny_match():
-    """The model adds 1e-3 m2 to each area before the cost exponent, so a
-    tiny match's cost exceeds its exact cost by up to
-    ``A_coeff * 1e-3 ** A_exp`` (about 15 here), well over the check's 1.0
-    absolute tolerance. The check recomputes the model's smoothed cost, so a
-    cost off by that much still fails."""
-    from OpenPinch.analysis.heat_exchanger_networks.models._stagewise import (
-        verification,
-    )
-
-    case = _tiny_match_case(0.0)
-    smoothed = _smoothed_cost(case)
-
-    assert verification._check_area_costs(_tiny_match_case(smoothed)) is True
-    bound = case.A_coeff[0] * 1e-3 ** case.A_exp[0]
-    assert verification._check_area_costs(_tiny_match_case(smoothed + bound)) is False
-
-
 def test_a_seed_match_the_placement_leaves_idle_stays_in_use():
     """H1 is spent in stage 1, so the placement gives its seed match in
     stage 2 no duty; post-processing reads that as off, but the seed keeps

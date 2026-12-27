@@ -566,7 +566,14 @@ class ThermodynamicCostBreakdown(StrictFrozenModel):
 
 
 class PlacementPeriodResult(StrictFrozenModel):
-    """Complete utility placement and objective breakdown for one period."""
+    """Complete utility placement and objective breakdown for one period.
+
+    ``residual_hot_duty`` is the hot utility the process needs (kW),
+    ``allocated_hot_duty`` what all levels carry, the default HU included,
+    and ``fallback_hot_duty`` what the placed levels leave to that default;
+    the cold duties likewise. A result recorded before 0.13.1 has no
+    fallback duties.
+    """
 
     period_id: _PeriodId
     weight: Annotated[
@@ -579,6 +586,8 @@ class PlacementPeriodResult(StrictFrozenModel):
     allocated_cold_duty: QuantityValue
     residual_hot_duty: QuantityValue
     residual_cold_duty: QuantityValue
+    fallback_hot_duty: QuantityValue | None = None
+    fallback_cold_duty: QuantityValue | None = None
     hot_coverage_residual: QuantityValue
     cold_coverage_residual: QuantityValue
     coverage_tolerance: QuantityValue

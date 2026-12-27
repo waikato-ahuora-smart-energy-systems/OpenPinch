@@ -35,9 +35,50 @@ def network_with_heat_pumps(
     return network.model_copy(
         update={
             "heat_pumps": machines,
+            "objective_value": _objective_with(network, added),
             "total_annual_cost": total,
             "utility_cost": utility,
             "summary_metrics": metrics,
+        }
+    )
+
+
+def _objective_with(network: HeatExchangerNetwork, added: float) -> float | None:
+    """``network``'s objective once ``added`` ($/y) is in its total: the new
+    total where the objective is the total, as a designed network's is, and
+    otherwise the figure a model solved for, as it was."""
+    objective = network.objective_value
+    if objective is None or objective != network.total_annual_cost:
+        return objective
+    return objective + added
+
+
+def network_with_component_electricity(
+    network: HeatExchangerNetwork, *, work: float, electricity_cost: float
+) -> HeatExchangerNetwork:
+    """``network`` with its process components' ``work`` (kW) recorded and
+    their ``electricity_cost`` ($/y) in its utility cost and total.
+
+    It replaces what the network records already, so a call with 0 and 0
+    takes the electricity out. The compressor's own capital is in no cost.
+    """
+    added = electricity_cost - network.process_component_electricity_cost
+    metrics = dict(network.summary_metrics)
+    site = metrics.get("site_total_annual_cost")
+    if site is not None:
+        metrics["site_total_annual_cost"] = float(site) + added
+    costs = {
+        name: value + added
+        for name in ("utility_cost", "total_annual_cost")
+        if (value := getattr(network, name)) is not None
+    }
+    return network.model_copy(
+        update={
+            **costs,
+            "objective_value": _objective_with(network, added),
+            "summary_metrics": metrics,
+            "process_component_work": work,
+            "process_component_electricity_cost": electricity_cost,
         }
     )
 

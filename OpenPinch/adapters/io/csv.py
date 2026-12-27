@@ -104,6 +104,18 @@ def get_results_from_csv(
     return output_dict
 
 
+_DELIMITER_RULE = "Cells are split by commas, not by semicolons or tabs."
+
+
+def _refuse_other_delimiter(header: list, kind: str) -> None:
+    """Refuse a file whose header is one cell split by semicolons or tabs."""
+    for delimiter, name in ((";", "semicolons"), ("\t", "tabs")):
+        if len(header) == 1 and delimiter in str(header[0]):
+            raise ValueError(
+                f"{kind}'s header row is split by {name}. {_DELIMITER_RULE}"
+            )
+
+
 def _parse_csv_with_units(
     csv_file: Union[str, IO],
     *,
@@ -114,9 +126,14 @@ def _parse_csv_with_units(
     encoding: str = "utf-8-sig",
 ):
     """Read one CSV source and convert it using the shared tabular helpers."""
-    df_full = pd.read_csv(csv_file, header=None, encoding=encoding, dtype=object)
+    try:
+        df_full = pd.read_csv(csv_file, header=None, encoding=encoding, dtype=object)
+    except ParserError as exc:
+        # Decimal commas in a file split by semicolons, for one.
+        raise ValueError(f"{kind}: {str(exc).strip()}. {_DELIMITER_RULE}") from exc
     if df_full.empty:
         raise ValueError(f"{kind} CSV is empty.")
+    _refuse_other_delimiter(df_full.iloc[0].dropna().tolist(), kind)
     min_required_rows = max(row_units, row_data) + 1
     if len(df_full.index) < min_required_rows:
         raise ValueError(

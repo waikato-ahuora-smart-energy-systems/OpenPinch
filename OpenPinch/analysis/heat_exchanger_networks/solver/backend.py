@@ -122,6 +122,16 @@ DEFAULT_SOLVER_OPTIONS: dict[str, dict[str, Any]] = {
     "ipopt-pyomo": DEFAULT_IPOPT_PYOMO_OPTIONS,
     "mindtpy": {"strategy": "OA", "mip_solver": "appsi_highs", "nlp_solver": "ipopt"},
 }
+WARM_START_IPOPT_OPTIONS: dict[str, Any] = {"mu_init": 1e-4}
+"""Ipopt options for a solve that starts at a network's own duties, and for the
+second try of one that failed, under the user's ``HENS_SOLVER_OPTIONS_EVM``."""
+IPOPT_RETRIES: tuple[dict[str, Any], ...] = (
+    WARM_START_IPOPT_OPTIONS,
+    {"mu_strategy": "adaptive", "bound_push": 1e-4, "bound_frac": 1e-4},
+)
+"""Ipopt options for each further try of a duty optimisation or an evolution's
+first solve that failed, in order: Ipopt can fail on rounding alone, which
+differs between processors."""
 # Pyomo termination conditions of a converged solve. A solve that stops at
 # an iteration or time limit, for example, still passes, but is not converged.
 CONVERGED_TERMINATION_CONDITIONS = frozenset(

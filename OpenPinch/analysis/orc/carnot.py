@@ -103,13 +103,21 @@ def carnot_orc_design(
         raise ValueError(f"A {n}-unit ORC needs {2 * n} decision variables.")
 
     dt_pc = float(inputs.dt_phase_change)
-    load_cap = float(inputs.load_fraction) * source.capacity(T_lo - dt_pc)
+    load_cap = float(inputs.load_fraction) * source.surplus
     T_s, Q = [], []
     T_prev, taken = T_hi, 0.0
+    # The hotter units already served, as max_sink_duty takes them.
+    placed: list[tuple[np.ndarray, np.ndarray, float]] = []
+    share = np.array([0.0, 1.0])
     for i in range(n):
         T_i = T_prev - x[i] * (T_prev - T_lo)
-        available = min(source.capacity(T_i - dt_pc), load_cap) - taken
-        Q_i = x[n + i] * max(available, 0.0)
+        # The whole evaporator, a step from T_i to T_i - dt_pc, is checked:
+        # beside a condensing stream its cold end alone sees heat that its
+        # hot end cannot reach (V-08).
+        profile = np.array([T_i, T_i - dt_pc])
+        offered = source.max_sink_duty(profile, share, tuple(placed))
+        Q_i = x[n + i] * max(min(offered, load_cap - taken), 0.0)
+        placed.append((profile, share, Q_i))
         T_s.append(T_i)
         Q.append(Q_i)
         T_prev, taken = T_i, taken + Q_i

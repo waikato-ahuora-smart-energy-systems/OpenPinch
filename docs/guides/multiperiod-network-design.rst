@@ -60,6 +60,11 @@ one that can serve it there in every period; one no period uses is removed.
    problem.design.heat_exchanger_network(period_id="peak")
    problem.design.heat_exchanger_network(design_basis="all")
 
+The step-by-step methods (``pinch_design``, ``thermal_derivative``,
+``network_evolution``) and ``optimise_duties`` always work over every period
+and refuse a ``period_id``. For one period alone, run them on
+``problem.single_period_case("peak")``.
+
 ``overdesign_percentage`` (stored as ``HENS_OVERDESIGN_PERCENTAGE``) adds a
 margin to every heat-recovery area; heaters and coolers are not scaled. The
 network is then rated over every period at the larger areas: each period's

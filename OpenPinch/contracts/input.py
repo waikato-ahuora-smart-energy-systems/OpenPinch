@@ -267,6 +267,26 @@ class UtilitySchema(BaseModel):
         extra="forbid",
     )
 
+    @field_validator(
+        "t_supply",
+        "t_target",
+        "p_supply",
+        "p_target",
+        "h_supply",
+        "h_target",
+        "heat_flow",
+        "maximum_heat_flow",
+        "dt_cont",
+        "htc",
+        "price",
+        "emission_factor",
+        mode="before",
+    )
+    @classmethod
+    def _missing_utility_property_to_none(cls, value):
+        # As for a stream: a blank cell means "not given".
+        return None if _is_missing_value(value) else value
+
     @field_validator("type")
     @classmethod
     def _require_a_side(cls, value):
@@ -574,6 +594,9 @@ class HeatExchangerNetworkSchema(BaseModel):
     overdesign: NetworkOverdesign | None = None
     # The heat pumps whose streams the network serves, as it records them.
     heat_pumps: tuple[NetworkHeatPump, ...] = ()
+    # Its process components' compressor work (kW) and electricity ($/y).
+    process_component_work: float = 0.0
+    process_component_electricity_cost: float = 0.0
     # A site network's site entries (utility balance, utility level targets,
     # process duties), as the network's JSON records them.
     site: dict[str, Any] | None = None

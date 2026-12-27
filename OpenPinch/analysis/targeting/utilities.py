@@ -7,15 +7,16 @@ from typing import Tuple
 
 import numpy as np
 
-from ...domain.configuration import tol
+from ...domain.configuration import Configuration, tol
 
 # Kept here too: the input preparation and the heat pump prices read it.
 from ...domain.emission_accounting import (
     ACCOUNTED_EMISSION_FACTOR as ACCOUNTED_EMISSION_FACTOR,
 )
 from ...domain.emission_accounting import accounted_emission_factor
-from ...domain.enums import ProblemTableLabel
+from ...domain.enums import ProblemTableLabel, TargetType
 from ...domain.problem_table import ProblemTable
+from ...domain.stream import Stream
 from ...domain.stream_collection import StreamCollection
 from ...domain.value import Value
 from .cascade import get_utility_heat_cascade
@@ -192,6 +193,83 @@ def is_default_utility(stream) -> bool:
     return bool(getattr(stream, _DEFAULT_UTILITY_FLAG, False))
 
 
+_OUTSIDE_AIR_FLAG = "_is_outside_air"
+
+
+def mark_outside_air(stream) -> None:
+    """Flag the hot ``stream`` as the outside air a heat pump draws on."""
+    setattr(stream, _OUTSIDE_AIR_FLAG, True)
+
+
+def _outside_air_duty(zone, idx: int) -> float:
+    """The outside air (kW) among the hot streams of ``zone`` in a period."""
+    return sum(
+        _duty(stream, idx)
+        for stream in (zone.hot_streams if zone is not None else ())
+        if stream.is_active and getattr(stream, _OUTSIDE_AIR_FLAG, False)
+    )
+
+
+_INTEGRATION_TARGETS = frozenset(
+    {TargetType.DI.value, TargetType.SA.value, TargetType.II.value}
+)
+
+
+def warn_on_default_utility_duty(targets, *, zones=None) -> None:
+    """Warn once for each heat integration target of ``targets`` and side
+    whose default utility carries duty beside a given utility of that side:
+    it is a backup at ``COSTING_UTILITY_PRICE`` the user did not ask for. For
+    finished targets, not for the trials of a search.
+
+    ``zones`` holds the targets' zones by address. The outside air a heat pump
+    draws on is a hot stream of its zone, and what the machine leaves of it
+    lands on the default cold utility though nothing has to cool it: only the
+    duty above that zone's air in that period counts."""
+    for target in targets:
+        if getattr(target, "type", None) not in _INTEGRATION_TARGETS:
+            continue
+        idx = target.period_idx or 0
+        several = len(target.config.problem.period_ids) > 1
+        where = f"{target.scope}, {target.type}" + (
+            f", period {target.period_id}" if several else ""
+        )
+        air = _outside_air_duty((zones or {}).get(target.scope), idx)
+        for side in ("hot", "cold"):
+            utilities = list(getattr(target, f"{side}_utilities"))
+            given = [u for u in utilities if not is_default_utility(u)]
+            carrying = [
+                u
+                for u in utilities
+                if is_default_utility(u) and _duty(u, idx) > _UNMET_DEMAND_ABS_TOL
+            ]
+            if not given or not carrying:
+                continue
+            reasons = "; ".join(_why_not_more(u, idx) for u in given)
+            for utility in carrying:
+                duty = _duty(utility, idx)
+                if side == "cold":
+                    duty, air = max(duty - air, 0.0), max(air - duty, 0.0)
+                if duty <= _UNMET_DEMAND_ABS_TOL:
+                    continue
+                besides = " besides outside air" if duty < _duty(utility, idx) else ""
+                warnings.warn(
+                    f"{where}: the default {side} utility {utility.name} carries "
+                    f"{duty:.6g} kW{besides} at {_price_at(utility, idx):g} "
+                    f"$/MWh that no given {side} utility serves ({reasons}).",
+                    UserWarning,
+                    stacklevel=3,
+                )
+
+
+def _why_not_more(utility, idx: int) -> str:
+    """Why a given utility serves no more than it does."""
+    if utility.maximum_heat_flow is not None:
+        cap = float(StreamCollection._value_at_idx(utility._maximum_heat_flow, idx))
+        if np.isfinite(cap) and _duty(utility, idx) >= cap - _UNMET_DEMAND_ABS_TOL:
+            return f"{utility.name} is at its maximum_heat_flow, {cap:.6g} kW"
+    return f"{utility.name}'s temperatures do not fit the rest of the demand"
+
+
 def _process_duty_scale(pt: ProblemTable) -> float:
     """Largest hot or cold composite duty of the table, in kW (0 if absent)."""
     scale = 0.0
@@ -212,8 +290,9 @@ def _warn_on_unmet_utility_demand(
     idx: int | None,
     scale: float = 0.0,
 ) -> None:
-    """Warn when the assigned utility duty falls short of the target.
+    """Warn when the assigned utility duty misses the target, either way.
 
+    Duties above the target would be a fault of the assignment.
     A shortfall means the utilities given cannot meet the demand, for example
     because of ``maximum_heat_flow`` caps or a fixed segmented profile. The
     reported utility totals and costs then understate the target. ``scale``
@@ -231,9 +310,16 @@ def _warn_on_unmet_utility_demand(
         shortfall = required - assigned
         # Ignore numerical residue: below 1 W, or a millionth of the target or
         # of the problem's duty.
-        if shortfall > max(
-            tol, _UNMET_DEMAND_ABS_TOL, 1e-6 * max(required, float(scale))
-        ):
+        residue = max(tol, _UNMET_DEMAND_ABS_TOL, 1e-6 * max(required, float(scale)))
+        if shortfall < -residue:
+            warnings.warn(
+                f"The {label} utilities carry {assigned:.6g} against a {label} "
+                f"utility target of {required:.6g}, {-shortfall:.6g} above it, so "
+                "the utility cost is overstated. Please report the case.",
+                UserWarning,
+                stacklevel=2,
+            )
+        if shortfall > residue:
             warnings.warn(
                 f"The {label} utilities meet {assigned:.6g} of the {required:.6g} "
                 f"{label} utility target; {shortfall:.6g} is unmet. Add a "
@@ -424,13 +510,10 @@ def _calculate_assigned_utility_duties(
     )
     for utility_index in indices:
         u = utilities[utility_index]
-        Ts, Tt = levels[utility_index]
-
         Q_ut_max = _maximise_utility_duty(
             T_segment,
             H_residual,
-            Ts,
-            Tt,
+            pieces[utility_index],
             is_hot_ut,
             0.0,
         )
@@ -680,62 +763,69 @@ def _price_at(utility, idx: int | None, carbon_price: float = 0.0) -> float:
 def _maximise_utility_duty(
     T_segment: np.ndarray,
     H_segment: np.ndarray,
-    Ts: float,
-    Tt: float,
+    pieces,
     is_hot_ut: bool,
     Q_assigned: float,
 ) -> float:
-    """Determine remaining heat duty within temperature and assignment limits."""
+    """Determine remaining heat duty within temperature and assignment limits.
+
+    ``pieces`` are the utility's (end, end, share) pieces (``_pieces``), a
+    plain utility being one piece. At each temperature the utility can give
+    (take up) on the pinch side no more than the demand there, so its duty is
+    at most that demand over the share of its heat it gives there.
+    """
     if T_segment.size < 2:
         return 0.0
 
+    ends = [end for piece in pieces for end in piece[:2]]
     if is_hot_ut:
+        Ts, Tt = max(ends), min(ends)
         current_T = T_segment[1:]
         previous_T = T_segment[:-1]
         current_H = H_segment[1:]
         adjacent_H = H_segment[:-1]
-        Q_pot = adjacent_H - Q_assigned
         dt_tar = Tt - current_T
         dt_sup = Ts - previous_T
     else:
+        Ts, Tt = min(ends), max(ends)
         current_T = T_segment[:-1]
         next_T = T_segment[1:]
         current_H = H_segment[:-1]
         adjacent_H = H_segment[1:]
-        Q_pot = adjacent_H - Q_assigned
         dt_tar = current_T - Tt
         dt_sup = next_T - Ts
+    Q_pot = adjacent_H - Q_assigned
 
     valid_mask = (adjacent_H != current_H) & (dt_sup >= -tol) & (Q_pot > tol)
     if not np.any(valid_mask):
         return 0.0
 
-    dt_tar_valid = dt_tar[valid_mask]
     # Within tol, as dt_sup is: a level a rounding past its step serves it.
-    if dt_tar_valid.max() < -tol:
+    if dt_tar[valid_mask].max() < -tol:
         return 0.0
 
-    def _candidate_limit(q_pot_values: np.ndarray) -> tuple[float, float, float]:
-        q_pot_valid = q_pot_values[valid_mask]
-        q_ts_max = q_pot_valid.max()
-        q_tt = np.full_like(q_pot_valid, np.inf, dtype=float)
-        slope_mask = (-dt_tar_valid) > tol
-        if np.any(slope_mask):
-            q_tt[slope_mask] = (
-                q_pot_valid[slope_mask] / (-dt_tar_valid[slope_mask]) * abs(Tt - Ts)
-            )
-        q_tt_max = q_tt.min() if q_tt.size > 0 else np.inf
-        return min(q_ts_max, q_tt_max), q_ts_max, q_tt_max
+    span = abs(Tt - Ts)
+    given = _given_on_the_pinch_side(current_T, pieces, is_hot_ut, span)
+    limited = valid_mask & (given > tol)
+    limits = (current_H - Q_assigned)[limited] / given[limited] * span
+    return min(Q_pot[valid_mask].max(), limits.min(initial=np.inf))
 
-    q_adj, _, _ = _candidate_limit(Q_pot)
-    _, _, q_tt_cur = _candidate_limit(current_H - Q_assigned)
-    # When the utility target lies inside the GCC range, both ends of every
-    # piecewise-linear interval constrain its profile. The former condition
-    # inspected the adjacent-end limit and could discard a tighter current-end
-    # limit, allowing the sensible utility profile to cross the GCC.
-    if np.isfinite(q_tt_cur):
-        return min(q_adj, q_tt_cur)
-    return q_adj
+
+def _given_on_the_pinch_side(
+    temperatures: np.ndarray, pieces, is_hot_ut: bool, span: float
+) -> np.ndarray:
+    """The share of a utility's heat its ``pieces`` give on the pinch side of
+    each temperature, times ``span``: for one piece over ``span``, the
+    temperature difference to its pinch end."""
+    given = np.zeros(len(temperatures))
+    for first, second, share in pieces:
+        low, high = min(first, second), max(first, second)
+        reach = temperatures - low if is_hot_ut else high - temperatures
+        if high - low > tol:
+            given += np.clip(reach, 0.0, high - low) * (share * (span / (high - low)))
+        else:
+            given += np.where(reach > tol, share * span, 0.0)
+    return given
 
 
 def compute_utility_cost(
@@ -786,20 +876,119 @@ def _duty(utility, period_idx: int) -> float:
 # rejecting heat to ambient.
 AMBIENT_SINK = "_ambient_sink"
 
+# An ambient cooler with a limit that is cheaper than the sink, or any where the
+# sink has a limit too, holds its place in price order by period index here:
+# heat goes there first, up to the limit.
+AMBIENT_ORDER = "_ambient_order"
+
+
+def ambient_sink(cold_utilities, period_idx: int):
+    """The utility of ``cold_utilities`` that rejection pricing took as
+    rejecting heat to ambient in period ``period_idx``; ``None`` when none is
+    marked. The one place that says which utility the ambient cooler is."""
+    for utility in cold_utilities or ():
+        if period_idx in (getattr(utility, AMBIENT_SINK, None) or {}):
+            return utility
+    return None
+
+
+def with_ambient_sink(cold_utilities, config: Configuration, period_idx: int):
+    """``cold_utilities`` as they are where one is the ``ambient_sink``; else,
+    in a case that gives only steam or hot water mains, a copy with a default
+    ``CU`` from ``ENV_TEMPERATURE`` at ``COSTING_UTILITY_PRICE`` that is.
+    Utilities that rejection pricing never saw stay as they are too."""
+    if ambient_sink(cold_utilities, period_idx) is not None or not all(
+        hasattr(utility, AMBIENT_SINK) for utility in cold_utilities
+    ):
+        return cold_utilities
+    return _with_default_cooler(cold_utilities, config, period_idx)
+
+
+def move_overflow_to_default_cooler(
+    cold_utilities, config: Configuration, period_idx: int
+):
+    """``cold_utilities`` with what the ``ambient_sink`` carries above its
+    ``maximum_heat_flow`` on a default ``CU`` at ``COSTING_UTILITY_PRICE``,
+    and that duty (kW); as they are, and 0, where it keeps to its limit."""
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None or sink.maximum_heat_flow is None:
+        return cold_utilities, 0.0
+    limit = StreamCollection._value_at_idx(sink._maximum_heat_flow, period_idx)
+    over = _duty(sink, period_idx) - float(limit)
+    if over <= max(_UNMET_DEMAND_ABS_TOL, 1e-6 * float(limit)):
+        return cold_utilities, 0.0
+    duties = {utility.name: _duty(utility, period_idx) for utility in cold_utilities}
+    duties[sink.name] = float(limit)
+    completed = _with_default_cooler(cold_utilities, config, period_idx)
+    _apply_utility_duties(
+        completed,
+        # The one name that is new is the default cooler's.
+        tuple(duties.get(utility.name, over) for utility in completed),
+        idx=period_idx,
+    )
+    return completed, over
+
+
+def _with_default_cooler(cold_utilities, config: Configuration, period_idx: int):
+    """A copy of ``cold_utilities`` with a default ``CU`` from
+    ``ENV_TEMPERATURE`` at ``COSTING_UTILITY_PRICE``."""
+    names = {utility.name for utility in cold_utilities}
+    start = float(config.environment.temperature)
+    price = float(config.costing.utility_price)
+    cooler = Stream(
+        name=next(
+            name
+            for name in ("CU", *(f"CU_{n}" for n in range(1, len(names) + 1)))
+            if name not in names
+        ),
+        supply_temperature=Value(start, "degC"),
+        target_temperature=Value(start + float(config.thermal.dt_phase_change), "degC"),
+        heat_flow=Value(0.0, "kW"),
+        delta_t_contribution=Value(float(config.thermal.dt_cont), "delta_degC"),
+        heat_transfer_coefficient=Value(float(config.thermal.htc), "kW/m^2/delta_degC"),
+        price=Value(price, "$/MW/h"),
+        is_process_stream=False,
+        emission_factor=float(config.costing.utility_emission_factor),
+    )
+    mark_default_utility(cooler)
+    setattr(cooler, AMBIENT_SINK, {period_idx: price})
+    completed = cold_utilities.copy(deep=True)
+    completed.add(cooler)
+    return completed
+
 
 def ambient_cooling(cold_utilities, period_idx: int) -> tuple[float, float] | None:
     """The price ($/MWh, before carbon) and emission factor (kg/kWh) of the
     heat ``cold_utilities`` reject to ambient in period ``period_idx``: those
-    of the utility rejection pricing took as the ambient sink; ``None``
-    when none is marked."""
-    for utility in cold_utilities or ():
-        prices = getattr(utility, AMBIENT_SINK, None) or {}
-        if period_idx in prices:
-            return (
-                float(prices[period_idx]),
-                accounted_emission_factor(utility, period_idx),
-            )
-    return None
+    of the ``ambient_sink``; ``None`` when none is marked."""
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None:
+        return None
+    return (
+        float(getattr(sink, AMBIENT_SINK)[period_idx]),
+        accounted_emission_factor(sink, period_idx),
+    )
+
+
+def book_on_ambient_sink(cold_utilities, duty: float, *, period_idx: int) -> None:
+    """Add ``duty`` (kW) of rejected heat to the ambient coolers, whatever
+    their temperatures, so their prices and emission factors count it: to
+    those with a limit and cheaper than the ``ambient_sink`` as far as they
+    have room, in price order, and the rest to the sink."""
+    booked = {id(utility): _duty(utility, period_idx) for utility in cold_utilities}
+    left = float(duty)
+    limited = {
+        order[period_idx]: utility
+        for utility in cold_utilities
+        if period_idx in (order := getattr(utility, AMBIENT_ORDER, None) or {})
+    }
+    for _, utility in sorted(limited.items()):
+        limit = StreamCollection._value_at_idx(utility._maximum_heat_flow, period_idx)
+        room = max(float(limit) - booked[id(utility)], 0.0)
+        booked[id(utility)] += min(room, left)
+        left -= min(room, left)
+    booked[id(ambient_sink(cold_utilities, period_idx))] += left
+    _apply_utility_duties(cold_utilities, tuple(booked.values()), idx=period_idx)
 
 
 def _carbon_cost(utility, period_idx: int, carbon_price: float) -> float:
@@ -834,7 +1023,7 @@ def retarget_residual_utilities(
     pinch_idx = ProblemTable(
         {ProblemTableLabel.T: T_vals, ProblemTableLabel.H_NET: residual_net}
     ).pinch_idx(ProblemTableLabel.H_NET)
-    return target_utilities_for_load_profiles(
+    hot_utilities, cold_utilities = target_utilities_for_load_profiles(
         hot_utilities=hot_utilities,
         cold_utilities=cold_utilities,
         T_vals=T_vals,
@@ -845,4 +1034,34 @@ def retarget_residual_utilities(
         idx=period_idx,
         by_price=by_price,
         carbon_price=carbon_price,
+    )
+    # The utilities must take all that the residual leaves (V-06).
+    cooling = abs(float(cold_profile[-1]))
+    _book_unserved_cooling(cold_utilities, cooling, period_idx=period_idx)
+    _warn_on_unmet_utility_demand(
+        hot_required=abs(float(hot_profile[0])),
+        cold_required=cooling,
+        hot_utilities=hot_utilities,
+        cold_utilities=cold_utilities,
+        idx=period_idx,
+    )
+    return hot_utilities, cold_utilities
+
+
+def _book_unserved_cooling(cold_utilities, required: float, *, period_idx: int) -> None:
+    """Book the part of ``required`` (kW) that no cold utility took on the
+    ``ambient_sink``, with a warning; without a sink it stays unmet."""
+    unserved = required - sum(_duty(u, period_idx) for u in cold_utilities)
+    sink = ambient_sink(cold_utilities, period_idx)
+    if sink is None or unserved <= max(_UNMET_DEMAND_ABS_TOL, 1e-6 * required):
+        return
+    book_on_ambient_sink(cold_utilities, unserved, period_idx=period_idx)
+    warnings.warn(
+        f"{unserved:.6g} kW of the {required:.6g} kW of cooling left is out of "
+        "reach of the cold utilities (by temperature or maximum_heat_flow); it "
+        f"is charged to {sink.name}, which rejects heat to ambient, or first to a "
+        "cheaper cooler with room under its limit. Give a "
+        "colder cold utility, or one with a smaller temperature rise.",
+        UserWarning,
+        stacklevel=2,
     )

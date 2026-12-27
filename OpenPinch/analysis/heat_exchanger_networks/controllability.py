@@ -18,6 +18,7 @@ from ...contracts.controllability import (
 )
 from ...domain.enums import HeatExchangerKind, StreamID
 from ...domain.heat_exchanger import HeatExchanger
+from .reporting.accounts import machine_streams
 
 if TYPE_CHECKING:
     from ...domain.heat_exchanger_network import HeatExchangerNetwork
@@ -69,7 +70,11 @@ def quantify_heat_exchanger_network_controllability(
         for exchanger in network.exchangers
         if exchanger.state(resolved_period_id).active or not active_only
     )
-    outputs = _build_outputs(exchangers, period_id=resolved_period_id)
+    outputs = _build_outputs(
+        exchangers,
+        period_id=resolved_period_id,
+        machines=machine_streams(network),
+    )
     actuators = _build_actuators(
         exchangers,
         period_id=resolved_period_id,
@@ -91,6 +96,7 @@ def quantify_heat_exchanger_network_controllability(
         matrix,
         desired_redundancy=desired_redundancy,
         minimum_interaction=minimum_interaction,
+        rank_tolerance=rank_tolerance,
     )
     thermal_margin_score, minimum_observed_approach = _thermal_margin_score(
         exchangers,
@@ -120,12 +126,14 @@ def quantify_heat_exchanger_network_controllability(
         minimum_observed_approach=minimum_observed_approach,
         thermal_margin_score=thermal_margin_score,
         minimum_interaction=minimum_interaction,
+        rank_tolerance=rank_tolerance,
     )
 
     return HeatExchangerNetworkControllabilityResult(
         score=score,
         rating=_rating(score),
         components=components,
+        outlet_count=len(outputs),
         outputs=outputs,
         actuators=actuators,
         interaction_matrix=_matrix_to_tuple(matrix),
@@ -170,12 +178,13 @@ def _build_outputs(
     exchangers: tuple[HeatExchanger, ...],
     *,
     period_id: str,
+    machines: frozenset[str] = frozenset(),
 ) -> tuple[HeatExchangerNetworkControllabilityEndpoint, ...]:
     totals: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
     for exchanger in exchangers:
         state = exchanger.state(period_id)
-        for side, stream_id in _process_endpoints(exchanger):
+        for side, stream_id in _process_endpoints(exchanger, machines):
             output_id = f"{side}:{stream_id}"
             if output_id not in totals:
                 totals[output_id] = {
@@ -305,6 +314,10 @@ def _matrix_diagnostics(
     rank = int(np.linalg.matrix_rank(matrix, tol=rank_tolerance))
     if singular_values_array.size == 0 or singular_values_array[0] == 0.0:
         return rank, singular_values, None, 0.0
+    if rank < matrix.shape[0]:
+        # Some outlets cannot be moved without another: the matrix is
+        # singular, however well its other directions are conditioned.
+        return rank, singular_values, None, 0.0
 
     tolerance = rank_tolerance
     if tolerance is None:
@@ -361,24 +374,43 @@ def _authority_score(matrix: np.ndarray) -> float:
     return float(np.clip(np.mean(np.max(matrix, axis=1)), 0.0, 1.0))
 
 
+def _spare_handles(
+    matrix: np.ndarray, *, minimum_interaction: float, rank_tolerance: float | None
+) -> np.ndarray:
+    """How many handles each outlet has to spare: those whose loss leaves
+    every outlet still controllable (the matrix keeps a rank equal to the
+    number of outlets), and at most all but one of its own."""
+    outlets, handles = matrix.shape
+
+    def holds(without: np.ndarray) -> bool:
+        return np.linalg.matrix_rank(without, tol=rank_tolerance) == outlets
+
+    if handles <= outlets or not holds(matrix):
+        return np.zeros(outlets, dtype=int)
+    moves = matrix > minimum_interaction
+    spare = np.array([holds(np.delete(matrix, n, axis=1)) for n in range(handles)])
+    others = np.maximum(np.sum(moves, axis=1) - 1, 0)
+    return np.minimum(np.sum(moves & spare, axis=1), others)
+
+
 def _redundancy_score(
     matrix: np.ndarray,
     *,
     desired_redundancy: int,
     minimum_interaction: float,
+    rank_tolerance: float | None = None,
 ) -> float:
     if matrix.size == 0 or matrix.shape[0] == 0:
         return 0.0
     if desired_redundancy == 1:
         return 1.0
 
-    non_zero_counts = np.sum(matrix > minimum_interaction, axis=1)
-    row_scores = np.clip(
-        (non_zero_counts - 1) / (desired_redundancy - 1),
-        0.0,
-        1.0,
+    spare = _spare_handles(
+        matrix,
+        minimum_interaction=minimum_interaction,
+        rank_tolerance=rank_tolerance,
     )
-    return float(np.mean(row_scores))
+    return float(np.mean(np.clip(spare / (desired_redundancy - 1), 0.0, 1.0)))
 
 
 def _thermal_margin_score(
@@ -435,6 +467,7 @@ def _diagnostics(
     minimum_observed_approach: float | None,
     thermal_margin_score: float | None,
     minimum_interaction: float,
+    rank_tolerance: float | None = None,
 ) -> tuple[str, ...]:
     diagnostics = []
     if not outputs:
@@ -454,7 +487,7 @@ def _diagnostics(
             "interaction matrix is poorly conditioned "
             f"(condition number {condition_number:g})"
         )
-    elif outputs and actuators and conditioning_score == 0.0:
+    elif outputs and matrix_rank >= len(outputs) and conditioning_score == 0.0:
         diagnostics.append("interaction matrix has no usable singular direction")
     if not include_utility_actuators:
         diagnostics.append("utility flow actuators were excluded from the analysis")
@@ -469,11 +502,16 @@ def _diagnostics(
             f"({minimum_observed_approach:g} < {minimum_approach_temperature:g})"
         )
     if matrix.size:
-        row_actuator_counts = np.sum(matrix > minimum_interaction, axis=1)
-        single_actuator_rows = int(np.sum(row_actuator_counts == 1))
-        if single_actuator_rows:
+        moved = np.any(matrix > minimum_interaction, axis=1)
+        spare = _spare_handles(
+            matrix,
+            minimum_interaction=minimum_interaction,
+            rank_tolerance=rank_tolerance,
+        )
+        without_spare = int(np.sum(moved & (spare == 0)))
+        if without_spare:
             diagnostics.append(
-                f"{single_actuator_rows} outlet temperature(s) have no spare actuator"
+                f"{without_spare} outlet temperature(s) have no spare actuator"
             )
     return tuple(diagnostics)
 
@@ -492,13 +530,18 @@ def _matrix_to_tuple(matrix: np.ndarray) -> tuple[tuple[float, ...], ...]:
     return tuple(tuple(float(value) for value in row) for row in matrix.tolist())
 
 
-def _process_endpoints(exchanger: HeatExchanger) -> tuple[tuple[str, str], ...]:
+def _process_endpoints(
+    exchanger: HeatExchanger, machines: frozenset[str]
+) -> tuple[tuple[str, str], ...]:
+    """The ends of an exchanger on a process stream, leaving out the streams
+    of ``machines``: a heat pump sets its own condensers' and evaporators'
+    outlets, so they are nothing for the network to control."""
     endpoints = []
     if exchanger.source_stream_role is StreamID.Process:
         endpoints.append(("source", exchanger.source_stream))
     if exchanger.sink_stream_role is StreamID.Process:
         endpoints.append(("sink", exchanger.sink_stream))
-    return tuple(endpoints)
+    return tuple(end for end in endpoints if end[1] not in machines)
 
 
 __all__ = ["quantify_heat_exchanger_network_controllability"]

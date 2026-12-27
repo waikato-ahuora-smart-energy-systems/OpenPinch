@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from OpenPinch.analysis.economics import compute_capital_recovery_factor
+from OpenPinch.analysis.heat_exchanger_networks.costing import priced_heat_pumps
 from OpenPinch.application.workflows.heat_pump_retrofit import heat_pump_machine
 from OpenPinch.domain.configuration import Configuration
 from OpenPinch.domain.stream import Stream
@@ -54,6 +55,28 @@ def test_the_machine_holds_its_duties_electricity_and_compressor_cost():
         30_000.0
         * compute_capital_recovery_factor(costing.discount_rate, costing.service_life)
     )
+
+
+def test_a_machine_read_again_at_its_own_settings_keeps_its_electricity_cost():
+    # Two ways of writing the same sum differed in the last digit, so a second
+    # retrofit gave the machine of the first a cost of its own (Linux, #867).
+    config = Configuration()
+    config.update_values(COSTING_HPR_ELE_PRICE=100.0)
+
+    for work in range(1, 200):
+        solved = SimpleNamespace(
+            hpr_hot_streams={"a": _stream("HP_H1", 1000.0)},
+            hpr_cold_streams={"c": _stream("HP_C1", 700.0)},
+            w_net=work / 7.0,
+            cop_h=7000.0 / work,
+        )
+        machine = heat_pump_machine(
+            solved, name="HP", cycle="carnot", cost_per_kw=300.0, costing=config.costing
+        )
+
+        (again,) = priced_heat_pumps([machine], config.costing)
+
+        assert again.electricity_cost == machine.electricity_cost
 
 
 def test_a_vapour_compression_machine_costs_all_but_its_process_exchangers():

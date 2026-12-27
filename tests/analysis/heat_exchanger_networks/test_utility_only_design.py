@@ -350,6 +350,33 @@ def test_a_multiperiod_utility_only_network_meets_each_periods_targets():
         )
 
 
+@pytest.mark.parametrize(
+    ("supply", "target", "utility"),
+    [(80.0, 40.0, "CW"), (150.0, 165.0, "MPS")],
+)
+def test_a_one_sided_process_shut_in_one_period_buys_nothing_in_it(
+    supply, target, utility
+):
+    problem = _problem(
+        [_stream("S1", supply, target, [800.0, 0.0])],
+        {
+            "PROBLEM_PERIOD_IDS": ["day", "night"],
+            "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+        },
+    )
+
+    network = problem.design.heat_exchanger_network(width=0, depth=0).selected_network
+
+    (exchanger,) = network.exchangers
+    assert _design_duties(network, "day") == pytest.approx({utility: 800.0})
+    assert _design_duties(network, "night") == {}
+    prices = {"CW": 5.0, "MPS": 30.0}
+    hours = problem.config["COSTING_ANNUAL_OP_TIME"]
+    assert network.utility_cost == pytest.approx(
+        0.5 * 800.0 * prices[utility] * hours / 1000.0
+    )
+
+
 def test_overdesign_is_rejected_for_a_utility_only_network():
     with pytest.raises(ValueError, match="only hot or only cold"):
         _cold_only().design.heat_exchanger_network(

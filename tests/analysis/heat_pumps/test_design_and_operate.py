@@ -9,6 +9,7 @@ the machine each component's peak, so it is never dearer than that.
 from __future__ import annotations
 
 import dataclasses
+import warnings
 
 import numpy as np
 import pytest
@@ -170,6 +171,42 @@ def test_a_periods_own_design_is_searched_from_kink_to_kink(
     point, _ = dao._solve_alone(lambda *_a, **_k: result, None, [(0.0, 1.0)], args)
 
     assert point.tolist() == [0.25]
+
+
+def test_a_period_whose_search_finds_no_candidate_is_a_failed_result(monkeypatch):
+    # The minimum of no candidates raised ValueError.
+    args = _period(1.0, evaluations=1)
+    monkeypatch.setattr(dao, "period_design_search", lambda _type: lambda **_kwargs: ())
+    lower = [0.1, 0.2]
+
+    point, result = dao._solve_alone(None, None, [(low, 1.0) for low in lower], args)
+
+    assert not result.success
+    assert "no candidate" in result.failure_reason
+    assert point.tolist() == lower
+
+
+@pytest.mark.parametrize(
+    "designer", ["design_and_operate", "design_and_operate_carnot"]
+)
+def test_no_shared_machine_says_that_a_periods_search_ran_out(monkeypatch, designer):
+    # The failure dropped the flag, so a target cut short by its budget read
+    # as one that no heat pump pays for (C-07).
+    from OpenPinch.analysis.heat_pumps._multiperiod import execution
+
+    nothing_yet = HPRBackendResult.failure(reason=ZERO_USEFUL_DUTY_REASON).with_updates(
+        search_budget_exhausted=True
+    )
+    monkeypatch.setattr(
+        dao, "_solve_alone", lambda *_args, **_kwargs: (np.zeros(1), nothing_yet)
+    )
+
+    result = getattr(execution, designer)(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=_inputs(evaluations=1)
+    )
+
+    assert not result.success
+    assert result.search_budget_exhausted
 
 
 def test_each_period_runs_the_installed_machine(monkeypatch):
@@ -834,6 +871,86 @@ def test_an_idle_payback_period_is_priced_on_its_costs_with_its_load_fixed():
     assert seen[-1] == ("total_annualised_cost", True)
 
 
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [
+        ("vapour_compression_heat_pump", (900.0, 0.0)),
+        ("carnot_heat_pump", (900.0, 0.0)),
+        ("vapour_compression_refrigeration", (0.0, 500.0)),
+        ("carnot_refrigeration", (0.0, 500.0)),
+    ],
+)
+def test_a_shared_machine_off_in_the_reported_period_reports_without_a_warning(
+    monkeypatch, method, expected
+):
+    # A machine that is off has no streams, and summing their duties warned
+    # "Attempted to sum attribute 'heat_flow' on an empty stream collection".
+    # The machine is stubbed off: no search decides the result.
+    import OpenPinch.analysis.heat_pumps._multiperiod.execution as execution
+    from OpenPinch import PinchProblem
+
+    def off(*, f_obj, bnds, args, idle_point, **_kwargs):
+        period = args.period_cases[args.selected_period_idx].args
+        lowest = np.asarray(bnds, dtype=float)[:, 0]
+        return dao._idle(
+            f_obj, dao._off_point(lowest, bnds, period, idle_point), period
+        )
+
+    monkeypatch.setattr(execution, "design_and_operate", off)
+    monkeypatch.setattr(execution, "design_and_operate_carnot", off)
+
+    def stream(name, supply, target, duties):
+        return {
+            "zone": "Plant",
+            "name": name,
+            "t_supply": {"value": supply, "unit": "degC"},
+            "t_target": {"value": target, "unit": "degC"},
+            "heat_flow": {"values": duties, "unit": "kW"},
+            "dt_cont": {"value": 5.0, "unit": "degC"},
+            "htc": {"value": 1.0, "unit": "kW/m^2/degC"},
+        }
+
+    streams = (
+        [stream("Cold room", -4.0, -5.0, [1000.0, 500.0])]
+        if "refrigeration" in method
+        else [
+            stream("Waste heat", 80.0, 70.0, [1000.0, 0.0]),
+            stream("Heating", 90.0, 95.0, [900.0, 900.0]),
+        ]
+    )
+    problem = PinchProblem(
+        {
+            "streams": streams,
+            "utilities": [],
+            "options": {
+                "HPR_MULTIPERIOD_OPTIMIZATION_ENABLED": True,
+                "HPR_AMBIENT_AIR_ENABLED": False,
+                "HPR_INITIALISE_SIMULATED_CYCLE": False,
+                "HPR_REFRIGERANTS": ["Ammonia"],
+                "PROBLEM_PERIOD_IDS": ["runs", "stops"],
+                "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+            },
+        },
+        project_name="Plant",
+    )
+
+    with warnings.catch_warnings():
+        # A Carnot refrigerator also says, rightly, that it serves nothing.
+        warnings.filterwarnings("error", message="Attempted to sum attribute")
+        target = getattr(problem.target, method)(
+            period_id="stops",
+            condensers=1,
+            evaporators=1,
+            maximum_evaluations=1,
+        )
+
+    assert (
+        float(target.hot_utility_target),
+        float(target.cold_utility_target),
+        float(target.hpr_work),
+    ) == pytest.approx((*expected, 0.0), abs=1e-6)
+
+
 def test_a_shared_machine_that_pays_back_is_kept_whatever_the_idle_year_costs(
     monkeypatch,
 ):
@@ -908,6 +1025,78 @@ def test_a_shared_machine_that_pays_back_is_kept_whatever_the_idle_year_costs(
     )
 
     assert result.success
+
+
+def test_a_shared_machine_idles_where_running_costs_more_than_standing_still(
+    monkeypatch,
+):
+    # The machine ran in every period it fitted, so a period in which running
+    # loses money was paid for (V-15). The small period runs for 10 $/y and
+    # idles for 5.
+    from OpenPinch.analysis.heat_pumps.common.capital import (
+        CompressorDuty,
+        MachineComponents,
+    )
+    from OpenPinch.domain.value import Value
+
+    machine = MachineComponents(
+        compressors=(CompressorDuty("Ammonia", 10.0, 5.0),), exchanger_areas=(1.0,)
+    )
+    capital = installed_capital(machine)
+    args = _inputs(
+        evaluations=1,
+        scales={"big": 2.0, "small": 0.2},
+        HPR_SIZE_SEARCH_EVALUATIONS=0,
+    )
+
+    def period(duty, operating):
+        return HPRBackendResult(
+            obj=operating,
+            utility_tot=0.0,
+            w_net=0.25 * duty,
+            Q_ext_heat=0.0,
+            Q_ext_cold=0.0,
+            Q_amb_hot=0.0,
+            Q_amb_cold=0.0,
+            hpr_machine_components=(machine,),
+            hpr_operating_cost=Value(operating, "$/y"),
+            hpr_annualized_capital_cost=Value(0.0, "$/y"),
+            hpr_total_annualized_cost=Value(operating, "$/y"),
+            hpr_machine_capital_costs=(capital,),
+            hpr_machine_annualized_capital_costs=(1.0,),
+        )
+
+    running = {100.0: 1000.0, 10.0: 10.0}
+    idle = {100.0: 9000.0, 10.0: 5.0}
+
+    def run(case_args):
+        return period(case_args.Q_hpr_target, running[case_args.Q_hpr_target])
+
+    monkeypatch.setattr(
+        dao,
+        "_solve_alone",
+        lambda _f, _x0, _b, case_args: (np.array([1.0]), run(case_args)),
+    )
+    monkeypatch.setattr(
+        dao,
+        "operate_installed_machine",
+        lambda _machines, **kwargs: run(kwargs["args"]),
+    )
+    monkeypatch.setattr(
+        dao,
+        "_idle",
+        lambda _f, _off, case_args: period(0.0, idle[case_args.Q_hpr_target]),
+    )
+
+    result = dao.design_and_operate(
+        f_obj=None, x0_ls=None, bnds=[(0.0, 1.0)], args=args
+    )
+
+    assert result.period_outputs["small"].w_net == 0.0
+    assert result.period_outputs["big"].w_net == 25.0
+    assert float(result.weighted_output.hpr_operating_cost.value) == pytest.approx(
+        0.5 * 1000.0 + 0.5 * 5.0
+    )
 
 
 def test_a_per_kw_shared_year_is_its_cost_over_its_duty_without_capital(
@@ -1003,9 +1192,11 @@ def test_a_shared_year_with_no_cost_breakdown_sums_over_its_duty(monkeypatch):
 
 
 def test_a_shared_year_with_no_cost_breakdown_idles_on_its_duty(monkeypatch):
-    # The machine's year is 0.5 per kW; idle, (30 + 9) / 110 over the
-    # year's duty, so the machine is dearer. The average of the idle
-    # objectives (0.6) let it pass.
+    # Running is dearer in the big period and cheaper in the small one, so
+    # the machine runs in the small one alone: (30 + 5) / 110 over the year's
+    # duty, against (30 + 9) / 110 idle. It ran in both, at 0.5 per kW, and
+    # was no heat pump, before a period was left idle where running costs
+    # more (V-15).
     result = _per_kw_shared_year(
         monkeypatch,
         operated={100.0: 0.5, 10.0: 0.5},
@@ -1013,7 +1204,7 @@ def test_a_shared_year_with_no_cost_breakdown_idles_on_its_duty(monkeypatch):
         objective="auto",
     )
 
-    assert result.failure_reason == ZERO_USEFUL_DUTY_REASON
+    assert float(result.obj) == pytest.approx((0.3 * 100.0 + 0.5 * 10.0) / 110.0)
 
 
 def _halved(machine):

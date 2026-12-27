@@ -85,10 +85,10 @@ def _design_factor(point, coefficient: float) -> float:
     duty, theta_1, theta_2, required = point[:4]
     if duty <= 0.0 or min(theta_1, theta_2) <= 0.0:
         return 1.0
-    chen = chen_lmtd(theta_1, theta_2)
+    mean = cube_root_lmtd(theta_1, theta_2)
     if required:
-        return duty / (float(coefficient) * chen) / float(required)
-    return log_mean_temperature_difference(theta_1, theta_2) / chen
+        return duty / (float(coefficient) * mean) / float(required)
+    return log_mean_temperature_difference(theta_1, theta_2) / mean
 
 
 def _slice_factor(owner, unit, n: int, point) -> float:
@@ -112,9 +112,10 @@ def _cap_installed(
 
     Returns each period's cap with its slope in area, as ``(constraint,
     factor, thetas, mean)``: the cap's left side grows by ``factor *
-    mean(*thetas)`` per m2. ``mean`` is Chen's LMTD where a design point
-    calibrates the factor to the exact mean there, and the cube-root mean
-    (``cube_root_lmtd``) where none does. A period with a slice area
+    mean(*thetas)`` per m2. ``mean`` is the cube-root mean
+    (``cube_root_lmtd``), which a design point scales to the exact mean
+    there: Chen's, scaled so, was 13 % short of the exact mean once a unit
+    enlarged at even ends ran at 119 and 2.4 K. A period with a slice area
     (``slices``, from ``_slice_area``) caps that area times its design factor
     instead, ``capacity >= factor * slices[n]`` (``_slice_factor`` of
     ``unit``, a ``(side, index)``), returned with ``thetas`` ``None``.
@@ -131,21 +132,11 @@ def _cap_installed(
                 (owner._at_least(capacity, factor * sliced), factor, None, chen_lmtd)
             )
             continue
-        point = design.get(n)
-        mean = chen_lmtd if _calibrates(point) else cube_root_lmtd
-        factor = _design_factor(point, coefficients[n]) * coefficients[n]
-        constraint = owner._at_least(capacity * factor * mean(*thetas[n]), duties[n])
-        caps.append((constraint, factor, thetas[n], mean))
+        factor = _design_factor(design.get(n), coefficients[n]) * coefficients[n]
+        carried = capacity * factor * cube_root_lmtd(*thetas[n])
+        constraint = owner._at_least(carried, duties[n])
+        caps.append((constraint, factor, thetas[n], cube_root_lmtd))
     return caps
-
-
-def _calibrates(point) -> bool:
-    """Whether a design point sets a cap's factor (``_design_factor``)."""
-
-    if point is None:
-        return False
-    duty, theta_1, theta_2 = point[:3]
-    return duty > 0.0 and min(theta_1, theta_2) > 0.0
 
 
 def _common_areas(owner) -> None:
@@ -230,6 +221,15 @@ def _installed_areas(owner) -> None:
     )
 
 
+def existing_unit_limit(owner, installed: float, added, enhancement: float):
+    """The area an existing unit's caps hold in a retrofit: ``installed`` m2
+    widened by the rating's slack and ``spec.area_tolerance``, with what the
+    retrofit ``added``, times the unit's ``enhancement`` factor."""
+
+    widen = (1.0 + _RATING_SLACK) * (1.0 + float(owner.spec.area_tolerance))
+    return (installed * widen + added) * enhancement
+
+
 def _retrofit_areas(owner) -> None:
     """Existing units keep their installed areas; new units are sized.
 
@@ -265,9 +265,10 @@ def _retrofit_areas(owner) -> None:
                 else owner.spec.enhanced_utilities
             ).get(index, 1.0)
         )
+        limit = existing_unit_limit(owner, installed, added, enhancement)
         caps = _cap_installed(
             owner,
-            (installed * widen + added) * enhancement,
+            limit,
             points.get(index, {}),
             *terms,
             slices=[

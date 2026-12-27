@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import typing
+import warnings
 
 import pandas as pd
 from pandas.errors import EmptyDataError
@@ -121,7 +122,10 @@ def get_results_from_excel(excel_file, output_json, project_name):
 def _open_workbook(excel_file):
     """Open a workbook, explaining how to install a missing pandas Excel engine."""
     try:
-        return pd.ExcelFile(excel_file)
+        with warnings.catch_warnings():
+            # pandas' own advice on its engines, which a user cannot act on.
+            warnings.filterwarnings("ignore", message=".*pyxlsb engine is deprecated")
+            return pd.ExcelFile(excel_file)
     except ImportError as exc:
         # pandas words this differently across versions, but always raises it
         # while handling the failed import. An engine too old has no such cause.

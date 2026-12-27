@@ -376,40 +376,46 @@ def _heat_pump_match_rules(
     )
 
 
-def check_forbidden_matches(problem) -> None:
+def check_forbidden_matches(problem, pairs=None) -> list[list[str]]:
     """Raise ``ValueError`` when a ``HENS_FORBIDDEN_MATCHES`` pair names no
     stream or utility of its side of ``problem``, as building its arrays
-    would, so the run refuses it before any task (review finding 76)."""
+    would, so the run refuses it before any task (review finding 76).
+
+    ``pairs`` stand in for the problem's own option. Returns them with each
+    name as its full key, ordered by match.
+    """
+
+    if pairs is None:
+        pairs = problem.master_zone.config.hens.forbidden_matches
+    if not pairs:
+        return []
+    keys, masks = forbidden_match_masks(problem, pairs)
+    recovery, heaters, coolers = (
+        np.argwhere(masks[f"forbidden_{kind}"]) for kind in ("recovery", "hu", "cu")
+    )
+    return [
+        *([keys["hot"][i], keys["cold"][j]] for i, j in recovery),
+        *([keys["hot_utilities"][u], keys["cold"][j]] for u, j in heaters),
+        *([keys["hot"][i], keys["cold_utilities"][u]] for u, i in coolers),
+    ]
+
+
+def forbidden_match_masks(
+    problem, pairs: Sequence[Sequence[str]]
+) -> tuple[dict[str, list[str]], dict[str, np.ndarray]]:
+    """The keys of ``problem``'s ``hot`` and ``cold`` streams and
+    ``hot_utilities`` and ``cold_utilities``, and the masks along them of the
+    forbidden ``pairs`` (``_forbidden_match_arrays``)."""
 
     zone = problem.master_zone
-    pairs = zone.config.hens.forbidden_matches
-    if not pairs:
-        return
-    _forbidden_match_arrays(
-        pairs,
-        hot=[
-            key
-            for key, _, _ in _ordered_stream_items(
-                problem, _active_items(zone.hot_streams)
-            )
-        ],
-        cold=[
-            key
-            for key, _, _ in _ordered_stream_items(
-                problem, _active_items(zone.cold_streams)
-            )
-        ],
-        hot_utilities=[
-            key
-            for key, _, _ in _ordered_utility_items(problem, zone.hot_utilities.items())
-        ],
-        cold_utilities=[
-            key
-            for key, _, _ in _ordered_utility_items(
-                problem, zone.cold_utilities.items()
-            )
-        ],
-    )
+    axes = {
+        "hot": _ordered_stream_items(problem, _active_items(zone.hot_streams)),
+        "cold": _ordered_stream_items(problem, _active_items(zone.cold_streams)),
+        "hot_utilities": _ordered_utility_items(problem, zone.hot_utilities.items()),
+        "cold_utilities": _ordered_utility_items(problem, zone.cold_utilities.items()),
+    }
+    keys = {name: [key for key, _, _ in items] for name, items in axes.items()}
+    return keys, _forbidden_match_arrays(pairs, **keys)
 
 
 def _forbidden_match_arrays(
@@ -874,16 +880,20 @@ def _stream_heat_capacity_flowrate(
         # A stream with one segment is not segmented to the models (they read
         # ``segment_count > 1``), so it keeps its own flowrate.
         return 0.0
+    prepared = _value(
+        stream.heat_capacity_flowrate, "kW/delta_degC", period_idx=period_idx
+    )
     raw_flowrate = getattr(record, "heat_capacity_flowrate", None)
     if raw_flowrate is not None:
-        parsed = _optional_value(
-            raw_flowrate,
-            "kW/delta_degC",
-            period_idx=period_idx,
-        )
-        if parsed is not None:
-            return parsed
-    return _value(stream.heat_capacity_flowrate, "kW/delta_degC", period_idx=period_idx)
+        given = _optional_value(raw_flowrate, "kW/delta_degC", period_idx=period_idx)
+        # The prepared flowrate is duty over temperature change, so it differs
+        # from the number given by rounding: in the last digits, or by the 1e-4
+        # that input accepts between a given flowrate and heat flow. The number
+        # given is used then. A larger difference means that the record, which
+        # is paired by name, is another stream's.
+        if given is not None and np.isclose(prepared, given, rtol=1e-4, atol=0.0):
+            return given
+    return prepared
 
 
 def _active_items(streams) -> list[tuple[str, Stream]]:

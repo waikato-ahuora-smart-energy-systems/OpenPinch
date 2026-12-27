@@ -118,19 +118,10 @@ def _intersection(
             template_key=coordinate.template_key,
             field_path=coordinate.field.value,
         )
-    physical_lower = max(bound.bounds.lower for bound in period_bounds)
-    physical_upper = min(bound.bounds.upper for bound in period_bounds)
-    if physical_lower > physical_upper + tolerance:
-        raise EmptyPlacementFeasibleRegionError(
-            code="empty_period_intersection",
-            message="Period coordinate bounds have no common intersection.",
-            template_key=coordinate.template_key,
-            field_path=coordinate.field.value,
-            details=(
-                ("physical_lower", physical_lower),
-                ("physical_upper", physical_upper),
-            ),
-        )
+    # A period that a level does not suit gives it no duty, so the level may
+    # sit wherever any period needs one.
+    physical_lower = min(bound.bounds.lower for bound in period_bounds)
+    physical_upper = max(bound.bounds.upper for bound in period_bounds)
     if abs(physical_lower - physical_upper) <= tolerance:
         physical_lower = physical_upper = (physical_lower + physical_upper) / 2.0
     if caller_bounds is None:
@@ -435,7 +426,7 @@ def derive_effective_templates(
     blueprints: TemplateBlueprintSet,
     envelope: PlacementFeasibilityEnvelope,
 ) -> UtilityTemplateSet:
-    """Intersect all period bounds and propagate physical side ordering."""
+    """Span the bounds of all periods and propagate physical side ordering."""
     if envelope.minimum_separation.unit != INTERNAL_TEMPERATURE_DIFFERENCE:
         raise PlacementModelValidationError(
             code="noncanonical_separation_unit",

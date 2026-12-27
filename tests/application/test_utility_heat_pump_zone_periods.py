@@ -29,9 +29,10 @@ pytestmark = [
 PERIODS = {"PROBLEM_PERIOD_IDS": ["base", "peak"], "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5]}
 
 
-def _shared_target(problem):
+def _shared_target(problem, **kwargs):
     return problem.target.heat_pump_and_refrigeration(
         "carnot",
+        **kwargs,
         placement="utility",
         load={"fraction": 1.0},
         levels={"condensers": 1, "evaporators": 1},
@@ -60,6 +61,22 @@ def test_the_zones_name_each_streams_level_from_its_period():
 
     levels = heat_pump_stream_levels(case, ("utility",))
     assert sorted(levels.values()) == [0, 0]
+
+
+def test_a_shared_design_is_checked_against_the_site_in_its_targets_period(recwarn):
+    # The check read the first period, so a target for another was refused:
+    # 348.2 kW of cooling at base, where the target at peak leaves 417.8 kW.
+    source = two_level_site_source(PERIODS)
+    for stream in source["streams"]:
+        duty = stream["heat_flow"]
+        duty = duty["value"] if isinstance(duty, dict) else duty
+        stream["heat_flow"] = {"values": [duty, 1.2 * duty], "unit": "kW"}
+    problem = PinchProblem(source=source, project_name="periods")
+
+    case = problem.with_heat_pump_streams(_shared_target(problem, period_id="peak"))
+
+    assert case.period_ids == {"base": 0, "peak": 1}
+    assert not [w for w in recwarn if "This target is for period" in str(w.message)]
 
 
 def test_with_heat_pump_streams_names_a_shared_designs_levels():

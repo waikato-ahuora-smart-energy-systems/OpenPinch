@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
+from difflib import get_close_matches
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -96,7 +97,14 @@ def resolve_effective_arguments(
 def split_runtime_and_configuration_options(
     options: Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Separate flat numerical configuration values from execution context."""
+    """Separate flat numerical configuration values from execution context.
+
+    A name that is neither a configuration field nor a setting of the run
+    (``RUNTIME_OPTION_KEYS``) raises ``ValueError``, with the nearest option
+    there is.
+    """
+    from ...analysis.targeting.context import RUNTIME_OPTION_KEYS
+
     runtime: dict[str, Any] = {}
     configuration: dict[str, Any] = {}
     for key, value in dict(options or {}).items():
@@ -107,8 +115,17 @@ def split_runtime_and_configuration_options(
                 f"{key} is selected by a descriptive workflow method and cannot "
                 "be supplied through options."
             )
-        else:
+        elif key in RUNTIME_OPTION_KEYS:
             runtime[key] = value
+        else:
+            names = {
+                name.upper(): name
+                for name in (*USER_CONFIG_FIELD_SPECS, *sorted(RUNTIME_OPTION_KEYS))
+                if not name.startswith("_")
+            }
+            near = get_close_matches(str(key).upper(), names, n=1)
+            hint = f" Did you mean {names[near[0]]}?" if near else ""
+            raise ValueError(f"{key!r} is not an option of this package.{hint}")
     return runtime, configuration
 
 

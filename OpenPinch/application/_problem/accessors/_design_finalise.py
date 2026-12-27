@@ -74,10 +74,15 @@ def _fit_key(network, approach=None) -> str:
     stage count (``period_fit.py``). An exchanger idle in the basis case
     counts, as it may carry duty in another period. With these go
     ``approach``, the design approach the fit holds (``_design_approach``),
-    the level targets it holds and, for a network that holds levels, its
-    dt_cont multiplier, at which the fit may target them again
-    (``_period_level_targets``). Networks that share all of it have one fit.
+    the level targets the network records and, with them, whether it meets
+    them (the fit holds them only then, or under
+    ``HENS_EVOLUTION_LEVEL_HOLDS`` ``"fixed"``) and its dt_cont multiplier,
+    at which the fit may target them again (``_period_level_targets``).
+    Networks that share all of it have one fit.
     """
+    from ....analysis.heat_exchanger_networks.reporting.ranking import (
+        holds_utility_levels,
+    )
     from ....analysis.heat_exchanger_networks.solver.utility_slices import (
         slice_label,
     )
@@ -99,6 +104,7 @@ def _fit_key(network, approach=None) -> str:
             "stage_count": network.stage_count,
             "design_approach": approach,
             "utility_level_targets": levels,
+            "meets_levels": holds_utility_levels(network),
             # Held levels that do not cover every period are targeted again
             # at the network's own multiplier (``_period_level_targets``).
             "level_multiplier": (

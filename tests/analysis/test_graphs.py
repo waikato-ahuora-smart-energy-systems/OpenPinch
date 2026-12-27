@@ -593,6 +593,30 @@ def test_clean_composite_keeps_non_linear_middle_point_when_x_values_repeat():
     assert np.allclose(y_clean, [100.0, 90.0, 80.0])
 
 
+def test_clean_composite_keeps_a_point_where_the_curve_turns_back_on_its_line():
+    # Review of 0.13.0 (C-77): the exergetic curve falls to 0 at ambient
+    # temperature and rises again, with all three points on one line.
+    y_clean, x_clean = clean_composite_curve(
+        y_array=[3.955, 0.0, 5.015],
+        x_array=[10.6, 50.15, 0.0],
+    )
+
+    assert y_clean.tolist() == [3.955, 0.0, 5.015]
+    assert x_clean.tolist() == [10.6, 50.15, 0.0]
+
+
+def test_clean_composite_keeps_a_turn_in_temperature_on_a_vertical_piece():
+    # basic_pinch's exergetic curve goes up from 38.3 to 40.2 K at one duty
+    # before it falls on.
+    y_clean, x_clean = clean_composite_curve(
+        y_array=[50.2, 38.3, 40.2, 36.4, 32.7, 21.2],
+        x_array=[276.7, 98.0, 98.0, 98.0, 98.0, 0.0],
+    )
+
+    assert y_clean.tolist() == [50.2, 38.3, 40.2, 32.7, 21.2]
+    assert x_clean.tolist() == [276.7, 98.0, 98.0, 98.0, 0.0]
+
+
 def test_clean_composite_preserves_corner_after_consecutive_duplicate_point():
     y_clean, x_clean = clean_composite_curve(
         y_array=[

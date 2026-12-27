@@ -50,7 +50,11 @@ from ...domain.enums import HeatExchangerKind, HeatPumpAndRefrigerationCycle
 from ...domain.heat_exchanger_network import FreeHeatPumpRecord
 from ...domain.value import Value
 from .._problem.arguments import temporary_zone_configuration
-from .case_derivation import heat_pump_stream_records, level_spanning
+from .case_derivation import (
+    _OFF_SEGMENTED_DUTY,
+    heat_pump_stream_records,
+    level_spanning,
+)
 from .heat_pump_design import (
     HeatPumpDesignCase,
     _most_exchangers,
@@ -685,6 +689,13 @@ def _moved(
         if outcome is None or outcome.cost >= incumbent.cost:
             return None
     kept_run, kept_view = outcome.network
+    if outcome.reason is not None and outcome.passes <= 1:
+        warnings.warn(
+            f"The heat pump {run.record.machine} was not freed: {outcome.reason} "
+            "Its network keeps the target's streams.",
+            UserWarning,
+            stacklevel=2,
+        )
     # The machine kept records where the loop moved it from and to.
     free = FreeHeatPumpRecord(
         start=_point_json(start),
@@ -692,6 +703,7 @@ def _moved(
         passes=outcome.passes,
         converged=outcome.converged,
         dropped=outcome.dropped,
+        reason=outcome.reason,
     )
     kept_run = replace(
         kept_run, record=kept_run.record.model_copy(update={"free": free})
@@ -870,7 +882,12 @@ def run_at_point(
                 else [0] * len(starts)
             )
             shifts = [by_level_shifts[level][n] for n, level in enumerate(levels)]
-            scale = [by_level_scales[level][n] for n, level in enumerate(levels)]
+            # A period the stream is off in keeps the duty it has there.
+            runs = _runs(_record_heats(record, len(starts)))
+            scale = [
+                by_level_scales[level][n] if runs[n] else 1.0
+                for n, level in enumerate(levels)
+            ]
             for part in (record, *(record.get("segments") or ())):
                 for end in ("t_supply", "t_target"):
                     if part.get(end) is not None:
@@ -896,49 +913,59 @@ def run_at_point(
     )
 
 
+def _per_period(quantity, unit: str, periods: int) -> list[float]:
+    """A stream record's ``quantity`` in ``unit``, one value per period. A
+    bare number is in ``unit``, the one a case writes its heat pump streams
+    in."""
+    if isinstance(quantity, dict):
+        values = quantity.get("values") or [quantity["value"]]
+        given = quantity.get("unit")
+    else:
+        values, given = [quantity], None
+    converted = [
+        float(value) if given is None else float(Value(value, given).to(unit).value)
+        for value in values
+    ]
+    return [converted[n % len(converted)] for n in range(periods)]
+
+
+def _record_heats(record: dict, periods: int) -> list[float]:
+    """A machine stream ``record``'s heat (kW) in each period, its segments'
+    together."""
+    parts = record.get("segments") or [record]
+    heats = [
+        _per_period(part["heat_flow"], "kW", periods)
+        for part in parts
+        if part.get("heat_flow") is not None
+    ]
+    return [sum(abs(heat[n]) for heat in heats) for n in range(periods)]
+
+
 def _record_levels(record: dict, sides) -> list[int]:
     """A machine stream ``record``'s level in each period's ``sides`` (one
     side's levels of each period's design point): the level whose
     temperature its ends there span (``level_spanning``, over its segments'
     ends for a segmented stream), or its mark's ``level`` (0 when it names
-    none) in a period it carries no heat in. A machine shared over periods
+    none) in a period it is off in (``_runs``). A machine shared over periods
     names its streams in the order of the levels running in each, so a
     stream may carry another level than its mark's (W12b). A bare number
     is in degC, the unit a case writes its heat pump streams in."""
     periods = len(sides)
-
-    def per_period(quantity, unit: str) -> list[float]:
-        if isinstance(quantity, dict):
-            values = quantity.get("values") or [quantity["value"]]
-            given = quantity.get("unit")
-        else:
-            values, given = [quantity], None
-        converted = [
-            float(value) if given is None else float(Value(value, given).to(unit).value)
-            for value in values
-        ]
-        return [converted[n % len(converted)] for n in range(periods)]
-
     parts = record.get("segments") or [record]
     ends = [
-        per_period(part[end], "degC")
+        _per_period(part[end], "degC", periods)
         for part in parts
         for end in ("t_supply", "t_target")
         if part.get(end) is not None
     ]
-    heats = [
-        per_period(part["heat_flow"], "kW")
-        for part in parts
-        if part.get("heat_flow") is not None
-    ]
+    runs = _runs(_record_heats(record, periods))
     mark = (record.get("heat_pump") or {}).get("level") or 0
     levels = []
     for n, side in enumerate(sides):
         temperatures = [end[n] for end in ends]
-        runs = any(abs(heat[n]) > tol for heat in heats)
         level = (
             level_spanning(min(temperatures), max(temperatures), side)
-            if runs and temperatures
+            if runs[n] and temperatures
             else None
         )
         levels.append(mark if level is None else level)
@@ -991,6 +1018,15 @@ def _spread(model: LocalLevelsModel, temperature_range: float) -> float:
     return slopes * temperature_range / (1.0 - max(model.work_per_heat))
 
 
+def _runs(heats) -> list[bool]:
+    """Whether a machine's stream of ``heats`` (kW, one per period) runs in
+    each period. A segmented one holds ``_OFF_SEGMENTED_DUTY``, or less on a
+    trimmed machine, in a period it is off in, and more in the others."""
+    token = _OFF_SEGMENTED_DUTY * (1.0 + 1e-6)
+    floor = token if max(heats) > token else tol
+    return [heat > floor for heat in heats]
+
+
 def _side_levels(keys, spans, sides, marks):
     """``keys`` (one side's streams of a machine) hottest first, and in
     each period each one's ``(level, runs)`` in that period's ``sides``:
@@ -1001,9 +1037,11 @@ def _side_levels(keys, spans, sides, marks):
     streams, the hotter is the one at the hotter level in the first period
     both run in; by their marks when none."""
 
+    runs = {key: _runs([heat for *_ends, heat in spans[key]]) for key in keys}
+
     def running(key, n, side):
-        supply, target, heat = spans[key][n]
-        return level_spanning(supply, target, side) if heat > tol else None
+        supply, target, _heat = spans[key][n]
+        return level_spanning(supply, target, side) if runs[key][n] else None
 
     found = {
         key: [running(key, n, side) for n, side in enumerate(sides)] for key in keys
@@ -1246,10 +1284,7 @@ def _period_shares(case, periods: int) -> list[float]:
     """Each period's share of the year in ``case`` (one period: 1)."""
     if periods == 1:
         return [1.0]
-    weights = [
-        float(weight)
-        for weight in case._require_prepared_root_zone().config.problem.period_weights
-    ]
+    weights = [float(weight) for weight in case._require_prepared_root_zone().weights]
     total = sum(weights)
     return [weight / total for weight in weights]
 

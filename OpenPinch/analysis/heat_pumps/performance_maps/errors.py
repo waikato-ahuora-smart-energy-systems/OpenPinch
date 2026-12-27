@@ -82,8 +82,21 @@ class HprMapGenerationError(Exception):
         backend_text = ",".join(backends) if backends else "unresolved"
         super().__init__(
             f"HPR map generation failed for {backend_text}: "
-            f"{len(diagnostics)} diagnostic(s)"
+            f"{len(diagnostics)} diagnostic(s); the first{_at_point(diagnostics[0])}: "
+            f"{diagnostics[0].message}. The error's diagnostics attribute lists "
+            "them all."
         )
+
+
+def _at_point(diagnostic: HprSimulationDiagnostic) -> str:
+    """Where a diagnostic arose, or nothing for one of the whole session."""
+    if diagnostic.source_temperature is None or diagnostic.sink_temperature is None:
+        return ""
+    return (
+        f" at source {diagnostic.source_temperature:.5g} degC, "
+        f"sink {diagnostic.sink_temperature:.5g} degC, "
+        f"load fraction {diagnostic.load_fraction:g}"
+    )
 
 
 def diagnostic_from_failure(

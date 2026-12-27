@@ -133,6 +133,34 @@ def test_a_hot_utilitys_maximum_heat_flow_caps_its_imports():
     assert system.levels.level("CW").import_capacity is None
 
 
+def test_a_limit_given_once_holds_in_every_period():
+    source = _problem(
+        [
+            _utility("LPS", "Hot", 150.0, 149.9, 30.0, cap=300.0),
+            _utility("HPS", "Hot", 250.0, 249.9, 40.0),
+            _utility("CW", "Cold", 20.0, 25.0, 5.0),
+        ]
+    ).to_problem_json()
+    source["options"] = {"PROBLEM_PERIOD_IDS": ["a", "b", "c"]}
+    source["utilities"][1]["maximum_heat_flow"] = {
+        "values": [100.0, 200.0, 200.0],
+        "unit": "kW",
+    }
+    source["streams"][0]["heat_flow"] = {
+        "values": [140.0, 120.0, 100.0],
+        "unit": "kW",
+    }
+    problem = PinchProblem(source=source)
+    zone = problem._require_prepared_root_zone()
+
+    capacities = utility_capacities(zone)
+
+    assert capacities == {
+        "Hot Utility.LPS": pytest.approx((300.0, 300.0, 300.0)),
+        "Hot Utility.HPS": pytest.approx((100.0, 200.0, 200.0)),
+    }
+
+
 def test_each_utility_of_sliced_arrays_belongs_to_its_parents_level():
     """Hot water sliced at a stream's supply is still the HW level."""
     arrays = problem_to_solver_arrays(PinchProblem(source=str(ZONAL_SITE)), 10.0)
