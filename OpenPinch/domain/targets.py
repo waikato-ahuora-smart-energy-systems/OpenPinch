@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .analysis import AnalysisProvenance
 from .configuration import Configuration
 from .emission_accounting import accounted_emission_factor
-from .enums import IntegrationType, TargetMethod, TargetType, ZoneType
+from .enums import GraphType, IntegrationType, TargetMethod, TargetType, ZoneType
 from .hpr import HPRLoadSummary, HPRResidualData
 from .problem_table import ProblemTable
 from .stream_collection import StreamCollection
@@ -59,6 +59,17 @@ _BASE_VALUES = (
     "heat_recovery_target",
     "hot_pinch",
     "cold_pinch",
+)
+
+
+# What the exergy call writes on the base it stands on, besides its curves.
+_EXERGY_VALUES = (
+    "exergy_sinks",
+    "exergy_sources",
+    "exergy_released",
+    "exergy_des_min",
+    "exergy_req_min",
+    "ETE",
 )
 
 
@@ -145,6 +156,16 @@ class BaseTargetModel(BaseModel):
                 atol=1e-9,
             )
         )
+
+    def keep_exergy_of(self, other: "BaseTargetModel") -> None:
+        """Take over the exergy figures and curves of ``other``, the same
+        base: exergy is written on a base, not beside it."""
+        if getattr(other, "ETE", None) is None or self.ETE is not None:
+            return
+        for name in _EXERGY_VALUES:
+            setattr(self, name, getattr(other, name))
+        for curve in (GraphType.GCC_X.value, GraphType.NLP_X.value):
+            self.graphs[curve] = other.graphs[curve]
 
     def _cost_and_emissions_without_components(self) -> tuple[float, float]:
         """The utility cost ($/h) and emissions (t/y) without the electricity

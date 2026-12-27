@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import warnings
 
+import pandas as pd
 import pytest
 
 from OpenPinch import PinchProblem
+from OpenPinch.domain.enums import GraphType
 
 
 def _crude() -> PinchProblem:
@@ -50,6 +52,38 @@ def test_an_orc_stays_on_a_base_that_holds_a_process_components_electricity():
     problem.target.direct_heat_integration()
 
     assert _rows(problem) == ["Heat Exchange", "Organic Rankine Cycle"]
+
+
+@pytest.mark.parametrize(
+    ("call", "ambient", "kept"),
+    [
+        ("direct_heat_integration", None, True),
+        ("indirect_heat_integration", None, True),
+        ("total_site_heat_integration", None, True),
+        ("all_heat_integration", None, True),
+        ("total_site_heat_integration", 30.0, False),
+    ],
+)
+def test_exergy_figures_stay_on_a_base_that_is_worked_out_again(call, ambient, kept):
+    # They stand on the Total Site target, which a later call replaced by the
+    # same one without them, with no warning (tutorial 6). At another ambient
+    # temperature they no longer hold.
+    problem = PinchProblem("Four-stream-Yee-and-Grossmann-1990-1.json")
+
+    def sources() -> list[str]:
+        column = problem.summary_frame().get("Exergy Sources", pd.Series(dtype=object))
+        return [figure for figure in column if figure != "n/a"]
+
+    problem.target.exergy()
+    before = sources()
+    options = {} if ambient is None else {"ENV_TEMPERATURE": ambient}
+
+    getattr(problem.target, call)(options=options)
+
+    assert before == ["259.31 kW"]
+    assert sources() == (before if kept else [])
+    curves = GraphType.NLP_X.value in problem.master_zone.targets["Indirect"].graphs
+    assert curves is kept
 
 
 @pytest.mark.parametrize("key", ["COSTING_DISCOUNT_RATE", "POWER_ELE_PRICE"])

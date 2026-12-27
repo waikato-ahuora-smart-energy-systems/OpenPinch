@@ -417,9 +417,10 @@ class Zone:
         """Add one target to a specific zone."""
         if isinstance(target_to_add, BaseTargetModel):
             replaced = self._targets.get(target_to_add.type)
-            if invalidate_dependents and not (
-                replaced is not None and target_to_add.is_same_base(replaced)
-            ):
+            same = replaced is not None and target_to_add.is_same_base(replaced)
+            if same:
+                target_to_add.keep_exergy_of(replaced)
+            if invalidate_dependents and not same:
                 stale = {target_to_add.type}
                 while True:
                     dependents = {

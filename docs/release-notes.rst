@@ -449,6 +449,9 @@ Plots, reports and the summary
   base again. It went, unless the calls were made in the other order. When the
   base comes out different, in values or prices, the row goes as before and a
   warning names it.
+- The figures and curves of ``target.exergy()`` stay when a later call works out
+  the same target again. They went without a word: on a site after any later heat
+  integration target, for the periods of a case after a direct one.
 - ``objective_value`` of a designed network is its ``total_annual_cost``. It
   held the solver's own figure until the network was rated (210,256 beside
   208,923 $/y on the four-stream case).
