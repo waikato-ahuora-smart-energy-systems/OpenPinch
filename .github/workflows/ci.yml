@@ -234,11 +234,13 @@ jobs:
           # lanes use .python-version.
           - lane: unit-py312
             timeout: 35
+            workers: auto
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs
             python: "3.12"
           - lane: unit-py313
             timeout: 35
+            workers: auto
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs
             python: "3.13"
@@ -246,6 +248,7 @@ jobs:
           # lower bounds are tested and not just declared.
           - lane: floors
             timeout: 35
+            workers: auto
             sync: --group dev
             markers: not solver and not tespy and not performance and not docs
             floors: true
@@ -253,6 +256,8 @@ jobs:
             # The default vapour compression call on basic_pinch searches for
             # some 15 minutes here; 20 ran out on the release of 0.11.1.
             timeout: 45
+            # Timed on a core of its own.
+            workers: 0
             sync: --group dev
             markers: performance
     steps:
@@ -283,7 +288,8 @@ jobs:
         env:
           MARKERS: ${{ matrix.markers }}
           LANE: ${{ matrix.lane }}
-        run: uv run --no-sync pytest --hypothesis-seed="$HYPOTHESIS_SEED" -m "$MARKERS" --junitxml="reports/$LANE.xml" --durations=20
+          WORKERS: ${{ matrix.workers }}
+        run: uv run --no-sync pytest --hypothesis-seed="$HYPOTHESIS_SEED" -m "$MARKERS" -n "$WORKERS" --junitxml="reports/$LANE.xml" --durations=20
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -294,13 +300,17 @@ jobs:
           overwrite: true
 
   solver:
-    name: Tests (solver)
-    # Every pull request runs the solver tests; the packaged HEN notebook
-    # runs (tutorial_profile, about 8 of the lane's 14 minutes) only run
-    # when headed for main.
+    name: Tests (${{ matrix.lane }})
+    # Every pull request runs the solver tests. The packaged HEN notebook runs
+    # (tutorial_profile) take longer than all of those together, so they only
+    # run when headed for main, in a job of their own.
     # IDAES solver binaries are built for 22.04.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON((github.base_ref == 'main' || github.ref == 'refs/heads/main') && '["solver", "notebooks-solver"]' || '["solver"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -322,12 +332,17 @@ jobs:
           PY
       - name: Solver tests
         env:
-          MARKERS: ${{ (github.base_ref == 'main' || github.ref == 'refs/heads/main') && 'solver' || 'solver and not tutorial_profile' }}
-        run: uv run --no-sync pytest --hypothesis-seed="$HYPOTHESIS_SEED" -m "$MARKERS" --junitxml=reports/solver.xml --durations=20
+          LANE: ${{ matrix.lane }}
+          MARKERS: ${{ matrix.lane == 'solver' && 'solver and not tutorial_profile' || 'solver and tutorial_profile' }}
+          # Two workers for the runner's two cores. A notebook's longest solves
+          # are limited by processor time, which a busy core stretches: the
+          # notebooks run one by one.
+          WORKERS: ${{ matrix.lane == 'solver' && 'auto' || '0' }}
+        run: uv run --no-sync pytest --hypothesis-seed="$HYPOTHESIS_SEED" -m "$MARKERS" -n "$WORKERS" --junitxml="reports/$LANE.xml" --durations=20
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: reports-solver
+          name: reports-${{ matrix.lane }}
           path: reports/
           retention-days: 14
           if-no-files-found: warn

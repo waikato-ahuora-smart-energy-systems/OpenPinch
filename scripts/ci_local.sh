@@ -89,7 +89,7 @@ from pyomo.environ import SolverFactory
 import idaes  # noqa: F401  (puts the IDAES binaries on PATH)
 missing = [s for s in ('couenne', 'ipopt') if not SolverFactory(s).available(exception_flag=False)]
 raise SystemExit(1 if missing else 0)" || uv run --no-sync idaes get-extensions
-  pytest_lane solver "solver and not tutorial_profile"
+  pytest_lane solver "solver and not tutorial_profile" -n 2
 }
 lane_build() {
   # Build once, then install the wheel (not the checkout) into a separate
