@@ -254,19 +254,19 @@ def compute_direct_orc_target(
         period_idx=idx,
         costing=zone.config.costing,
     )
+    # A target kept from an earlier call holds the process components'
+    # electricity, which this one is charged once it is on its zone (L3).
+    base_cost, base_emitted = base_target._cost_and_emissions_without_components()
     emitted = None
     if cooling is not None:
-        emitted = float(utilities["utility_emissions"].to("t/y").value) - float(
-            base_target.utility_emissions.to("t/y").value
-        )
+        emitted = float(utilities["utility_emissions"].to("t/y").value) - base_emitted
     if cooling is not None and _priced_by_the_bill(zone.config.costing):
         if shared_over_periods:
             change = _shared_bill_change(
                 shared, periods, period_targets, inputs, zone.config.costing
             )
         else:
-            change = utilities["utility_cost"] - float(base_target.utility_cost)
-            change *= inputs.annual_hours
+            change = (utilities["utility_cost"] - base_cost) * inputs.annual_hours
         result = _settled(result, change)
         try:
             require_beneficial(result, inputs)
@@ -359,9 +359,8 @@ def _shared_bill_change(shared, periods, targets, inputs, costing) -> float:
                 period_idx=idx,
                 costing=costing,
             )
-            change += period.share * (
-                with_orc["utility_cost"] - float(target.utility_cost)
-            )
+            base_cost, _ = target._cost_and_emissions_without_components()
+            change += period.share * (with_orc["utility_cost"] - base_cost)
     return change * inputs.annual_hours
 
 

@@ -262,6 +262,98 @@ def test_an_orc_fills_every_limited_cooler_before_the_default_one():
     assert (duties["Air"], duties["CW"]) == pytest.approx((50.0, 100.0), rel=1e-6)
 
 
+def _beside_a_compressor(**options):
+    """Two zones and two periods on two mains; zone P holds a process MVR."""
+
+    def stream(zone, name, supply, target, duty, **fluid):
+        return {
+            "zone": zone,
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": duty,
+            "dt_cont": 5.0,
+            **fluid,
+        }
+
+    def utility(name, kind, supply, target, price, factor):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": supply,
+            "t_target": target,
+            "price": price,
+            "dt_cont": 5.0,
+            "emission_factor": factor,
+        }
+
+    water = {"fluid_name": "water", "fluid_phase": "vapour"}
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("P", "H", 200.0, 80.0, {"values": [1000, 900], "unit": "kW"}),
+                stream("P", "V", 100.0, 99.9, 800.0, **water),
+                stream("P", "W", 60.0, 120.0, 850.0),
+                stream("Q", "H2", 200.0, 80.0, 500.0),
+            ],
+            "utilities": [
+                utility("HPS", "Hot", 250.0, 249.0, 40.0, 0.0),
+                utility("LPS", "Cold", 139.0, 140.0, 2.0, 0.0),
+                utility("HW", "Cold", 60.0, 70.0, 20.0, 0.01),
+            ],
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["a", "b"],
+                "COSTING_UTILITY_PRICE": 12.0,
+                "COSTING_ELE_EMISSION_FACTOR": 0.1,
+                "COSTING_CARBON_PRICE": 5.0,
+                **options,
+            },
+        },
+        project_name="S",
+    )
+    problem.components.add_process_mvr("V", mvr_stage_t_lift=10)
+    return problem
+
+
+@pytest.mark.parametrize("zone", [None, "P"])
+@pytest.mark.parametrize("shared", [False, True])
+def test_an_orcs_changes_are_the_same_after_an_earlier_target(zone, shared):
+    # L3 (last check of 0.13.1): the earlier target holds the electricity of
+    # the zone's process compressor, 32.6 kW, and the ORC's bill did not yet:
+    # the ORC was credited with all of it, 27,216 $/y and 27.1 t/y.
+    def changes(problem):
+        periods = problem.target.all_periods.carnot_orc(zone=zone)
+        return [
+            float(value.value)
+            for period in periods.values()
+            for row in period.targets
+            if row.orc_emissions_change is not None
+            for value in (
+                row.orc_cooling_cost_change,
+                row.orc_total_annualized_cost_change,
+                row.orc_emissions_change,
+            )
+        ]
+
+    options = {"ORC_MULTIPERIOD_OPTIMIZATION_ENABLED": shared}
+    alone = changes(_beside_a_compressor(**options))
+    later = _beside_a_compressor(**options)
+    later.target.all_periods.direct_heat_integration(zone=zone)
+
+    assert len(alone) == 6
+    assert changes(later) == pytest.approx(alone, rel=1e-6)
+
+
+def test_a_losing_orc_is_refused_after_an_earlier_target_too():
+    # L3: at half load it loses money on the bill, but the compressor's
+    # electricity, counted as its saving, made it pay.
+    problem = _beside_a_compressor(ORC_LOAD_FRACTION=0.5)
+    problem.target.direct_heat_integration(zone="P")
+
+    with pytest.raises(OrcTargetingError, match="ORC_LOAD_FRACTION"):
+        problem.target.carnot_orc(zone="P")
+
+
 def test_a_shared_orc_with_only_a_main_counts_the_years_bill():
     # J4: one machine for both periods was still searched with free cooling:
     # its periods took no price from the default cooler, here 12 $/MWh,
