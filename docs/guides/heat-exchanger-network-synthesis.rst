@@ -273,7 +273,10 @@ finished by the cheapest utility that reaches its target. In
   or serve between two stages, as one with segments, takes all its utility duty
   from the default; and several streams that each need some may together need
   more than the whole process. A rating and a retrofit keep the default units
-  the network has and do not hold their duty.
+  the network has and do not hold their duty. Beside a given utility whose
+  ``maximum_heat_flow`` is below all the heat of the streams it could serve,
+  the default has no limit either, and may take more than the capped utility
+  has to leave it.
 - A utility in segments that the target puts no duty on in any period is left
   out of a design, unless the network worked on uses it. A design may take a
   part of the range of a utility in segments, returning it warmer than its

@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from ....domain.configuration import tol
+from ....domain.enums import StreamType
 from ....domain.stream import Stream
 from ....domain.stream_value_state import resolve_period_weights
 from ....domain.value import Value
@@ -238,7 +239,7 @@ def problem_to_solver_arrays(
         zone=zone,
     )
     for name, items in (("hu", hot_utility_items), ("cu", cold_utility_items)):
-        rests = _backup_limits(items, default_duties, num_periods)
+        rests = _backup_limits(problem, items, default_duties, num_periods)
         arrays[f"Q_{name}_backup_period"] = rests
         if np.isfinite(rests).any():
             hot = name == "hu"
@@ -1218,7 +1219,7 @@ def _default_duties(
     }
     for side, items in sides.items():
         given = [u for _key, u in items if not is_default_utility(u)]
-        if not given or any(_has_finite_cap(u) for u in given):
+        if not given or any(_has_binding_cap(problem, u) for u in given):
             backups[side] = []
     if not any(backups.values()):
         return {}
@@ -1251,15 +1252,18 @@ def _default_duties(
 
 
 def _backup_limits(
-    items: list[_PreparedItem], default_duties: dict[str, list[float]], periods: int
+    problem: PreparedProblem,
+    items: list[_PreparedItem],
+    default_duties: dict[str, list[float]],
+    periods: int,
 ) -> np.ndarray:
     """Each period's most duty (kW) on each utility as a backup: what the
-    target leaves a default beside given, uncapped utilities
+    target leaves a default beside given utilities that no cap holds back
     (``_default_duties``), nothing where only a network at hand needs one,
     and no limit on the others."""
     limits = np.full((periods, len(items)), np.inf)
     given = [stream for _key, stream, _r in items if not is_default_utility(stream)]
-    if not given or any(_has_finite_cap(stream) for stream in given):
+    if not given or any(_has_binding_cap(problem, stream) for stream in given):
         return limits
     for u, (key, stream, _record) in enumerate(items):
         if is_default_utility(stream):
@@ -1340,11 +1344,13 @@ def _ordered_utility_items(
         return ordered
     # Input preparation adds a default HU or CU as a backup where the given
     # utilities fall short; synthesis uses it when it is the only one, when
-    # the target puts duty on it (``used_defaults``), or when a given utility
-    # is capped, since synthesis holds a cap and the backup then takes what
-    # the capped ones cannot (review finding 53).
+    # the target puts duty on it (``used_defaults``), or when a cap can hold
+    # back a given utility, since the backup then takes what the capped ones
+    # cannot (review finding 53).
     given = [item for item in ordered if not is_default_utility(item[1])]
-    if not given or any(_has_finite_cap(stream) for _key, stream, _record in given):
+    if not given or any(
+        _has_binding_cap(problem, stream) for _key, stream, _record in given
+    ):
         return ordered
     # A user's network may name a utility without its zone.
     return [
@@ -1355,13 +1361,23 @@ def _ordered_utility_items(
     ]
 
 
-def _has_finite_cap(stream: Stream) -> bool:
-    """Whether a utility has a finite ``maximum_heat_flow`` in any period."""
-    cap = getattr(stream, "maximum_heat_flow", None)
-    if cap is None:
+def _has_binding_cap(problem: PreparedProblem, utility: Stream) -> bool:
+    """Whether a utility's ``maximum_heat_flow`` is, in some period, below
+    all the heat of the streams it could serve. A larger one holds nothing."""
+    if getattr(utility, "maximum_heat_flow", None) is None:
         return False
-    values = np.atleast_1d(np.asarray(getattr(cap, "value", cap), dtype=float))
-    return bool(np.isfinite(values).any())
+    zone = problem.master_zone
+    hot = utility.stream_type == StreamType.Hot.value
+    streams = zone.cold_streams if hot else zone.hot_streams
+    for n in range(len(zone.period_ids or {"0": 0})):
+        cap = _optional_value(utility.maximum_heat_flow, "kW", period_idx=n)
+        heat = sum(
+            _value(stream.heat_flow, "kW", period_idx=n)
+            for _key, stream in _active_items(streams)
+        )
+        if cap is not None and np.isfinite(cap) and cap < heat - tol:
+            return True
+    return False
 
 
 def _items_in_input_order(

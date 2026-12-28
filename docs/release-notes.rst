@@ -12,8 +12,9 @@ Heat exchanger networks
   utility can serve kept every larger redundant unit in the network. Changed
   results: the four-stream sample with its cooling water listed twice costs
   154,436 $/y, as with it listed once (156,756 before), and with a 50 kW
-  stream that only steam can heat 164,367 (164,785 before). Designs take up to
-  twice the processor time.
+  stream that only steam can heat 164,367 (164,785 before). Together with the
+  next entry, a default design of one process with several utility levels a
+  side takes about twice the run time on average and up to 6 times.
 - A design that places its utilities by price, as one of a single process does,
   runs several levels one after another along a stream after its last match, as
   the guide says it does. The pinch design drew its matches before it placed
@@ -22,11 +23,11 @@ Heat exchanger networks
   chilled water do. A side whose utilities cost more than the least they can is
   now solved once more with every match open, and that design is ranked with the
   others by total cost. That least cost is the side's own, whatever
-  ``DIRECT_UTILITY_ORDER`` its targets follow. Changed results: the pinch design of that case costs
-  276,143 $/y (410,687 before) and its default design 228,328 (360,132
-  before). None of 116 random pinch designs with two to four levels a side is
-  dearer than before; they cost 3.7 % less on average and 63 % at most, for a
-  fifth more run time. One utility a side gives the network it gave before.
+  ``DIRECT_UTILITY_ORDER`` its targets follow. Changed results: the pinch
+  design of that case costs 276,143 $/y (410,687 before) and its default design
+  228,328 (360,132 before). None of 116 random pinch designs with two to four levels a side is
+  dearer than before; they cost 3.7 % less on average and 63 % at most. One
+  utility a side gives the network it gave before.
 - A case whose given utilities cannot serve all of its target gets a network.
   Its target puts the rest on the default hot or cold utility, and a design
   left that one out and failed. It now takes the rest from the default at the
@@ -61,6 +62,10 @@ Heat exchanger networks
   they pool the streams of several processes, as ``heat_exchanger_network`` and
   ``network_evolution`` do, and all five see two processes that lie under one
   zone of the site.
+- A ``maximum_heat_flow`` above all the heat a utility could serve no longer
+  brings the default utility into a design. Steam at 180 $/MWh with a limit of
+  50 MW lost its 2,272.5 kW to the cheaper default; it now gives the design it
+  gives without a limit.
 
 0.13.1 (2026-12-28)
 -------------------

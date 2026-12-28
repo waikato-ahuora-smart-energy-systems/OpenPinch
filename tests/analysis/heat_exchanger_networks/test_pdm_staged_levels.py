@@ -680,6 +680,8 @@ UNITS = [_zone_node(name, kind="Unit Operation") for name in ("Hot", "Cold")]
         ([_zone_node("Works", _zone_node("Plant"))], "Site/Works/Plant", "price"),
         ([_zone_node("Plant", *UNITS)], "Site/Plant/{}", "price"),
         ([UNITS[0]], "Site/Hot", "price"),
+        # A zone without streams beside it is no second process.
+        ([_zone_node("Plant"), _zone_node("Store")], "Site/Plant", "price"),
         # Two processes: two unit operations under the site are two, as the
         # site design and the warning of a pooled design count them.
         (UNITS, "Site/{}", "temperature"),
