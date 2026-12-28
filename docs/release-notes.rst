@@ -43,6 +43,19 @@ Changed results
   warns of 58 kW in its ``turndown`` period.
 - A segmented utility with no duty yet is ranked at the price of its segments;
   it counted as free in a residual utility case.
+- The heat a refrigerator or heat pump rejects to ambient is billed as cooling
+  water or air by its duty, whatever temperature that water returns at. It
+  went by temperature, so it could land on the brine that the machine was to
+  relieve: 41.68 $/h for 114.68 on 1,000 kW of chilling. The bill is now the
+  one that the machine was chosen on.
+- A machine keeps ``HPR_DT_CONT`` to the process in its target and its graphs,
+  as in its search. The heat its condenser gives was counted as if it had no
+  approach, so hot and cold utility were both too low: by 40 kW each at 4 K
+  on one case, and 172.79 $/h for 171.12 with a refrigerator on the packaged
+  chocolate factory.
+- ``hpr_utility_total`` counts the heat a machine rejects to air, as it counts
+  that to cooling water, so it no longer depends on
+  ``HPR_AMBIENT_AIR_ENABLED``.
 
 0.13.1 (2026-12-28)
 -------------------

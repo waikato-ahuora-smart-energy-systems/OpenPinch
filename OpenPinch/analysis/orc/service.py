@@ -31,10 +31,9 @@ from ..targeting.grand_composite import (
 from ..targeting.utilities import (
     ambient_cooling,
     ambient_sink,
-    book_on_ambient_sink,
+    charge_rejected_heat,
     compute_utility_cost,
     compute_utility_emissions,
-    move_overflow_to_default_cooler,
     retarget_residual_utilities,
     with_ambient_sink,
 )
@@ -683,21 +682,14 @@ def _residual_utility_summary(
         by_price=base_target.config.direct.utility_order == "price",
         carbon_price=float(costing.carbon_price),
     )
-    if by_duty:
-        book_on_ambient_sink(cold_utilities, design.Q_out_total, period_idx=period_idx)
-    cold_utilities, overflow = move_overflow_to_default_cooler(
-        cold_utilities, base_target.config, period_idx
+    cold_utilities = charge_rejected_heat(
+        cold_utilities,
+        design.Q_out_total if by_duty else 0.0,
+        base_target.config,
+        period_idx=period_idx,
+        machine="the ORC",
+        remedy="lower ORC_LOAD_FRACTION",
     )
-    if overflow > 0.0:
-        warnings.warn(
-            f"The case's ambient coolers are at their maximum_heat_flow, so "
-            f"{overflow:.6g} kW of the cooling left with the ORC is charged to the "
-            "default cold utility CU at COSTING_UTILITY_PRICE "
-            f"({base_target.config.costing.utility_price:g} $/MWh); raise a limit "
-            "or lower ORC_LOAD_FRACTION.",
-            UserWarning,
-            stacklevel=3,
-        )
     hot_pinch, cold_pinch = net_pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET)
     utility_cost = compute_utility_cost(
         hot_utilities,

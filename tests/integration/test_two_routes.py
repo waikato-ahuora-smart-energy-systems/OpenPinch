@@ -335,6 +335,23 @@ def test_a_machines_bill_is_the_process_with_its_streams_and_its_power(
     )
 
 
+@pytest.mark.parametrize("returns", [25.0, 30.0, 40.0])
+def test_a_refrigerators_bill_is_the_one_it_was_chosen_on(given_design, returns):
+    # Water that returns warmer than the condenser left the heat to the brine,
+    # 60 $/MWh for 5, where the search had counted water (row S2.4).
+    given_design((0.7, 0.4, 0.95))
+    water = _utility("CW", "Cold", 20.0, returns, 5.0)
+
+    problem, machine = _machine_target(
+        "carnot_refrigeration", _ONE_STAGE, _CHILL, [_STEAM, water, _BRINE]
+    )
+
+    hours = problem.master_zone.config.costing.annual_op_time
+    assert float(machine.utility_cost) == pytest.approx(
+        float(machine.hpr_operating_cost) / hours, rel=1e-6
+    )
+
+
 def test_every_other_targets_heat_in_leaves_as_heat_or_power(monkeypatch):
     def no_search(*_args, **_kwargs):
         raise NoOptimisationCandidatesError("the ORC keeps its starting designs")

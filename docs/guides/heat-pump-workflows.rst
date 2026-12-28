@@ -143,6 +143,9 @@ HPR utilities are priced relative to the HPR electricity price
   ``HPR_AMBIENT_AIR_ENABLED`` to ``False`` when air is not available as a heat
   source or sink. No air is then placed, results report zero ambient duty and
   add no ``AIR`` streams, and cooling water still applies.
+- The heat a machine's condensers reject to air is billed by its duty on the
+  case's cooling water or air, whatever temperature that utility returns at.
+  It is part of ``cold_utility_target``.
 - Cooling water takes heat at ``COSTING_HPR_COOLING_WATER_TEMPERATURE``
   (default 25 °C) plus ``COSTING_HPR_COOLING_WATER_DT_MIN`` (default 5 K) and
   costs what the case's cooling costs: the price and emission factor of the
@@ -161,6 +164,16 @@ HPR utilities are priced relative to the HPR electricity price
   price is the larger of electricity divided by that COP and the cooling-water
   price ratio, and it falls back to the cooling-water ratio when the
   condensing temperature does not exceed the evaporating temperature.
+
+Four fields of a target say where this heat goes, in kW:
+
+- ``hpr_ambient_hot``: heat the machine takes from ambient air;
+- ``hpr_ambient_cold``: heat it and the process beside it reject to ambient
+  air, zero when ``HPR_AMBIENT_AIR_ENABLED`` is ``False``;
+- ``hpr_external_utility``: hot utility and refrigeration still bought, and
+  cooling water where the model uses it in place of air;
+- ``hpr_utility_total``: the machine's work, the external utility and the heat
+  rejected to air. It is the same whether that heat leaves by air or by water.
 
 Every ``HPR_*`` and ``COSTING_HPR_*`` option is listed in
 :doc:`../api/configuration-options`.

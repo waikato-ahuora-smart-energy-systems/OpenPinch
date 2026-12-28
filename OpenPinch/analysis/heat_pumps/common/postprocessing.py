@@ -9,9 +9,11 @@ from ....analysis.targeting.grand_composite import (
     get_seperated_gcc_heat_load_profiles,
 )
 from ....analysis.targeting.utilities import (
+    charge_rejected_heat,
     compute_utility_cost,
     compute_utility_emissions,
     retarget_residual_utilities,
+    with_ambient_sink,
 )
 from ....domain.configuration import tol
 from ....domain.enums import ProblemTableLabel
@@ -32,7 +34,16 @@ def _get_hpr_residual_utility_summary(
     period_idx: int,
     is_direct: bool,
     is_heat_pumping: bool,
+    rejected: float = 0.0,
 ) -> dict:
+    """The utilities that a machine leaves, their cost and emissions, and the
+    residual profile. ``rejected`` is the heat (kW) its condensers reject to
+    ambient, which ``pt`` leaves out: it is booked by duty."""
+    cold_utilities = base_target.cold_utilities
+    if rejected > 0.0:
+        cold_utilities = with_ambient_sink(
+            cold_utilities, base_target.config, period_idx
+        )
     residual_net = _get_hpr_residual_net_profile(
         pt=pt,
         is_direct=is_direct,
@@ -59,7 +70,7 @@ def _get_hpr_residual_utility_summary(
         hot_profile=hot_profile,
         cold_profile=cold_profile,
         hot_utilities=base_target.hot_utilities.copy(deep=True),
-        cold_utilities=base_target.cold_utilities.copy(deep=True),
+        cold_utilities=cold_utilities.copy(deep=True),
         is_real_temperatures=not is_direct,
         period_idx=period_idx,
         # In the case's own order (DIRECT_UTILITY_ORDER), as its residual
@@ -68,6 +79,15 @@ def _get_hpr_residual_utility_summary(
         by_price=_by_price(base_target),
         carbon_price=_carbon_price(base_target),
     )
+    if rejected > 0.0:
+        cold_utilities = charge_rejected_heat(
+            cold_utilities,
+            rejected,
+            base_target.config,
+            period_idx=period_idx,
+            machine="the machine",
+            remedy="lower HPR_LOAD_FRACTION",
+        )
     hot_utility_target = float(
         hot_utilities.sum_stream_attribute("heat_flow", idx=period_idx)
     )

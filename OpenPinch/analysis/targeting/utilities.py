@@ -1218,6 +1218,35 @@ def book_on_ambient_sink(cold_utilities, duty: float, *, period_idx: int) -> Non
     _apply_utility_duties(cold_utilities, tuple(booked.values()), idx=period_idx)
 
 
+def charge_rejected_heat(
+    cold_utilities,
+    duty: float,
+    config: Configuration,
+    *,
+    period_idx: int,
+    machine: str,
+    remedy: str,
+):
+    """``cold_utilities`` with ``duty`` (kW) that ``machine`` rejects to ambient
+    booked on the ambient coolers, and what they cannot take within their
+    ``maximum_heat_flow`` on a default ``CU``, with a warning."""
+    if duty > 0.0:
+        book_on_ambient_sink(cold_utilities, duty, period_idx=period_idx)
+    cold_utilities, overflow = move_overflow_to_default_cooler(
+        cold_utilities, config, period_idx
+    )
+    if overflow > 0.0:
+        warnings.warn(
+            f"The case's ambient coolers are at their maximum_heat_flow, so "
+            f"{overflow:.6g} kW of the cooling left with {machine} is charged to the "
+            "default cold utility CU at COSTING_UTILITY_PRICE "
+            f"({config.costing.utility_price:g} $/MWh); raise a limit or {remedy}.",
+            UserWarning,
+            stacklevel=4,
+        )
+    return cold_utilities
+
+
 def _carbon_cost(utility, period_idx: int, carbon_price: float) -> float:
     """The carbon cost ($/h) of ``utility``'s duty in one period."""
     factor = accounted_emission_factor(utility, period_idx)
