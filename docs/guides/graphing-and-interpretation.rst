@@ -66,6 +66,11 @@ Use this order:
 4. inspect Total Site profiles only after confirming the workflow is multizone
 5. inspect exergetic graphs only after running exergy post-processing
 
+A site heated by a utility that slopes, such as hot oil, may need its tail
+below the site's pinch while steam raised there leaves the site. The site
+utility grand composite curve then does not touch the axis at the pinch: it
+stands off it by the heat that crosses.
+
 Two Direct Integration options change the utility targets, not only a
 curve. ``DIRECT_VERTICAL_GCC_ENABLED`` targets utilities on the grand
 composite curve of vertical heat transfer between the composite curves, so

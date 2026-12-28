@@ -104,7 +104,9 @@ a Site that holds other sites, each of those sites has the limit to itself:
 one site's unused steam does not raise the limit of another, and the
 ``Subzone Aggregate`` row is the sum of the sites' results. The Region's Total
 Site target lets the steam one site has left over serve the others and never
-costs more than its sites together. Processes that stand beside the sites share
+costs more than its sites together. It is the cheapest of a few balances and
+not always the least cost there is, so with limits that bind a wider one can
+raise it a little. Processes that stand beside the sites share
 one more limit between them. Its Direct Integration row treats the
 Region as one process, with one limit.
 
