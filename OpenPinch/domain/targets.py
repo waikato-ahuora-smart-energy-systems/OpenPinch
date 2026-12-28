@@ -6,10 +6,11 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Optional
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from .analysis import AnalysisProvenance
 from .configuration import Configuration
+from .configuration_fields import STEAM_PRICE_OPTION_KEYS
 from .emission_accounting import accounted_emission_factor
 from .enums import GraphType, IntegrationType, TargetMethod, TargetType, ZoneType
 from .hpr import HPRLoadSummary, HPRResidualData
@@ -75,11 +76,15 @@ _EXERGY_VALUES = (
 
 def base_settings(config: Configuration) -> dict[str, Any]:
     """The settings a base target and what stands on it share, prices among
-    them: all but those only a machine, a turbine or a network reads."""
+    them: all but those only a machine, a turbine or a network reads. In a case
+    with a turbine the ones that price its steam are shared too."""
+    shared = {"POWER_ELE_PRICE"}
+    if config.power.turbine_work_enabled:
+        shared |= STEAM_PRICE_OPTION_KEYS
     return {
         key: value
         for key, value in config._values.items()
-        if key == "POWER_ELE_PRICE" or not key.startswith(_OWN_SETTINGS)
+        if key in shared or not key.startswith(_OWN_SETTINGS)
     }
 
 
@@ -125,6 +130,9 @@ class BaseTargetModel(BaseModel):
     config: Configuration = Field(default_factory=Configuration)
     active: bool = True
     reportable: bool = Field(default=True, exclude=True, repr=False)
+    # The target that a turbine was put on, for a cogeneration result, which
+    # bills its steam at the turbine's inlet (``without_turbine``).
+    _before_turbine: Any = PrivateAttr(default=None)
 
     def provenance_settings(self) -> dict[str, Any]:
         """Effective calculation settings, including family-owned runtime choices."""

@@ -143,9 +143,9 @@ def test_overflow_beyond_the_hottest_utilitys_cap_goes_to_the_backup():
 
 def test_overflow_goes_only_to_a_utility_that_can_serve_its_temperatures():
     # A utility from 200 to 100 degC served demand up to 200 degC; one at 160
-    # to 159 degC cannot take its overflow, though its mean temperature is
-    # higher (raised by the review of #623).
-    from OpenPinch.analysis.targeting.indirect import _pass_over_caps
+    # to 159 degC, though its mean temperature is higher, takes only the 60 kW
+    # of its 100 kW overflow that is wanted below 160 (review of #623).
+    from OpenPinch.analysis.targeting.indirect import _target_site_utilities
     from OpenPinch.domain.stream import Stream
     from OpenPinch.domain.stream_collection import StreamCollection
 
@@ -153,31 +153,33 @@ def test_overflow_goes_only_to_a_utility_that_can_serve_its_temperatures():
         name="Hot oil",
         supply_temperature=200.0,
         target_temperature=100.0,
-        heat_flow=1.0,
+        heat_flow=300.0,
         maximum_heat_flow=200.0,
+        price=10.0,
         is_process_stream=False,
     )
     level = Stream(
         name="Steam",
         supply_temperature=160.0,
         target_temperature=159.0,
-        heat_flow=1.0,
+        heat_flow=0.0,
+        price=20.0,
         is_process_stream=False,
     )
     utilities = StreamCollection()
     utilities.add(sensible)
     utilities.add(level)
 
-    duties = _pass_over_caps(utilities, [300.0, 0.0], None, hotter_first=False)
+    bought, _ = _target_site_utilities(utilities, StreamCollection(), by_price=True)
 
-    assert duties == [300.0, 0.0]
+    assert [float(u.heat_flow) for u in bought] == pytest.approx([240.0, 60.0])
 
 
 def test_overflow_goes_to_a_utility_with_the_same_profile():
     # Two levels at 150 to 149.9 degC, one capped: the other replaces it
     # exactly, but the rule wanted its lowest temperature at or above the
     # capped one's highest (raised by the review of #623).
-    from OpenPinch.analysis.targeting.indirect import _pass_over_caps
+    from OpenPinch.analysis.targeting.indirect import _target_site_utilities
     from OpenPinch.domain.stream import Stream
     from OpenPinch.domain.stream_collection import StreamCollection
 
@@ -185,44 +187,53 @@ def test_overflow_goes_to_a_utility_with_the_same_profile():
         name="MPS1",
         supply_temperature=150.0,
         target_temperature=149.9,
-        heat_flow=1.0,
+        heat_flow=200.0,
         maximum_heat_flow=100.0,
+        price=10.0,
         is_process_stream=False,
     )
     twin = Stream(
         name="MPS2",
         supply_temperature=150.0,
         target_temperature=149.9,
-        heat_flow=0.0,
+        heat_flow=100.0,
+        price=20.0,
         is_process_stream=False,
     )
     utilities = StreamCollection()
     utilities.add(capped)
     utilities.add(twin)
 
-    duties = _pass_over_caps(utilities, [200.0, 100.0], None, hotter_first=False)
+    bought, _ = _target_site_utilities(utilities, StreamCollection(), by_price=True)
 
-    assert duties == [100.0, 200.0]
+    assert [float(u.heat_flow) for u in bought] == pytest.approx([100.0, 200.0])
 
 
 def test_segmented_utilities_with_the_same_ends_are_not_twins():
     # Both run 300 to 200 to 100 degC, but one gives 90 % of its heat above
-    # 200 degC and the other 10 %: the second cannot replace the first
-    # (raised by the review of #623).
-    from OpenPinch.analysis.targeting.indirect import _pass_over_caps
+    # 200 degC and the other 10 %: of the 90 and 10 kW beyond the first's
+    # limit, the second takes the lower 10 with a ninth of it above (raised
+    # by the review of #623).
+    from OpenPinch.analysis.targeting.indirect import _target_site_utilities
     from OpenPinch.domain.stream import Stream
     from OpenPinch.domain.stream_collection import StreamCollection
     from OpenPinch.domain.stream_segment import StreamSegment
 
-    def oil(name, upper, lower, **extra):
+    def oil(name, upper, lower, price, **extra):
         return Stream(
             name=name,
             segments=[
                 StreamSegment(
-                    supply_temperature=300.0, target_temperature=200.0, heat_flow=upper
+                    supply_temperature=300.0,
+                    target_temperature=200.0,
+                    heat_flow=upper,
+                    price=price,
                 ),
                 StreamSegment(
-                    supply_temperature=200.0, target_temperature=100.0, heat_flow=lower
+                    supply_temperature=200.0,
+                    target_temperature=100.0,
+                    heat_flow=lower,
+                    price=price,
                 ),
             ],
             is_process_stream=False,
@@ -230,47 +241,57 @@ def test_segmented_utilities_with_the_same_ends_are_not_twins():
         )
 
     utilities = StreamCollection()
-    utilities.add(oil("Oil1", 90.0, 10.0, maximum_heat_flow=100.0))
-    utilities.add(oil("Oil2", 10.0, 90.0))
+    utilities.add(oil("Oil1", 180.0, 20.0, 10.0, maximum_heat_flow=100.0))
+    idle = oil("Oil2", 10.0, 90.0, 20.0)
+    idle._set_segmented_total_heat_flow_at_idx(0.0, idx=0)
+    utilities.add(idle)
 
-    duties = _pass_over_caps(utilities, [200.0, 0.0], None, hotter_first=False)
+    bought, _ = _target_site_utilities(utilities, StreamCollection(), by_price=True)
 
-    assert duties == [200.0, 0.0]
+    assert [float(u.heat_flow) for u in bought] == pytest.approx([1700 / 9, 100 / 9])
 
 
 def test_an_idle_segmented_twin_takes_the_overflow():
     # A segmented utility set to no duty keeps its shares; reading them from
     # its zero segment duties rejected an identical twin (raised by the
     # review of #623).
-    from OpenPinch.analysis.targeting.indirect import _pass_over_caps
+    from OpenPinch.analysis.targeting.indirect import _target_site_utilities
     from OpenPinch.domain.stream import Stream
     from OpenPinch.domain.stream_collection import StreamCollection
     from OpenPinch.domain.stream_segment import StreamSegment
 
-    def oil(name, **extra):
+    def oil(name, price, **extra):
         return Stream(
             name=name,
             segments=[
                 StreamSegment(
-                    supply_temperature=300.0, target_temperature=200.0, heat_flow=90.0
+                    supply_temperature=300.0,
+                    target_temperature=200.0,
+                    heat_flow=90.0,
+                    price=price,
                 ),
                 StreamSegment(
-                    supply_temperature=200.0, target_temperature=100.0, heat_flow=10.0
+                    supply_temperature=200.0,
+                    target_temperature=100.0,
+                    heat_flow=10.0,
+                    price=price,
                 ),
             ],
             is_process_stream=False,
             **extra,
         )
 
-    idle = oil("Oil2")
+    idle = oil("Oil2", price=20.0)
     idle._set_segmented_total_heat_flow_at_idx(0.0, idx=0)
     utilities = StreamCollection()
-    utilities.add(oil("Oil1", maximum_heat_flow=100.0))
+    limited = oil("Oil1", maximum_heat_flow=100.0, price=10.0)
+    limited._set_segmented_total_heat_flow_at_idx(200.0, idx=0)
+    utilities.add(limited)
     utilities.add(idle)
 
-    duties = _pass_over_caps(utilities, [200.0, 0.0], None, hotter_first=False)
+    bought, _ = _target_site_utilities(utilities, StreamCollection(), by_price=True)
 
-    assert duties == [100.0, 100.0]
+    assert [float(u.heat_flow) for u in bought] == pytest.approx([100.0, 100.0])
 
 
 def _capped_two_process_site():
@@ -343,7 +364,8 @@ def test_a_site_takes_the_order_that_holds_its_caps():
     # Package review of 0.13.0 (V-70): cheapest first, both processes put all
     # their 600 kW on HPS (10 $/MWh). It is the hottest utility, so nothing
     # could take what is beyond its cap, and the site reported 600 kW of it
-    # at 6.00 $/h. By temperature LPS serves them, which holds the cap.
+    # at 6.00 $/h. By temperature LPS can serve them all, 18.00 $/h; settled
+    # as one, HPS gives its 100 kW and LPS the other 500, 16.00 $/h.
     problem = PinchProblem(
         {
             "streams": [
@@ -369,7 +391,7 @@ def test_a_site_takes_the_order_that_holds_its_caps():
     site = problem.master_zone.targets["Indirect"]
 
     assert _duties(site.hot_utilities)["HPS"] <= 100.0 + 1e-6
-    assert float(site.utility_cost) == pytest.approx(18.0)
+    assert float(site.utility_cost) == pytest.approx(16.0)
 
 
 def test_a_site_costs_no_more_than_its_processes_apart():
@@ -458,8 +480,9 @@ def test_the_subzone_aggregate_holds_a_cap_on_its_cheapest_cooling():
     # Package review of 0.13.0 (V-70, the aggregate's half). Cheapest first,
     # each process puts 100 kW on the river, 200 kW under a site-wide cap of
     # 100. The river is the coldest utility, so nothing could take what is
-    # beyond the cap, and the aggregate reported all 200 kW at 1.20 $/h. By
-    # temperature the tower serves both processes, which holds the cap.
+    # beyond the cap, and the aggregate reported all 200 kW at 1.20 $/h. The
+    # tower can serve both processes, so the river keeps its 100 kW and the
+    # tower takes the other 300 (100 kW x 1 + 300 kW x 5 $/MWh).
     problem = PinchProblem(
         {
             "streams": [
@@ -486,7 +509,43 @@ def test_the_subzone_aggregate_holds_a_cap_on_its_cheapest_cooling():
     aggregate = problem.master_zone.targets["Subzone Aggregate"]
 
     assert _duties(aggregate.cold_utilities)["River"] <= 100.0 + 1e-6
-    assert float(aggregate.utility_cost) == pytest.approx(2.0)
+    assert float(aggregate.utility_cost) == pytest.approx(1.6)
+
+
+def test_a_limit_two_zones_share_sends_the_rest_to_the_cheapest_supply():
+    # Row S2.1: two zones need 110 kW each and LPS is limited to 130 kW. The
+    # 90 kW beyond it went to the nearest hotter steam, MPS at 45 $/MWh, 6.65
+    # $/h in both rows, though HPS is hotter still and costs 40.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("A", "C1", 100, 130, 110),
+                _stream("B", "C2", 100, 130, 110),
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 250, 249, 40.0),
+                _utility("MPS", "Hot", 200, 199, 45.0),
+                _utility(
+                    "LPS",
+                    "Hot",
+                    150,
+                    149,
+                    20.0,
+                    maximum_heat_flow=_value(130.0, "kW"),
+                ),
+                _utility("CW", "Cold", 20, 25, 3.0),
+            ],
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+
+    for row in ("Indirect", "Subzone Aggregate"):
+        target = problem.master_zone.targets[row]
+        assert _duties(target.hot_utilities) == pytest.approx(
+            {"HPS": 90.0, "MPS": 0.0, "LPS": 130.0}, abs=1e-6
+        )
+        assert float(target.utility_cost) == pytest.approx(6.2)
 
 
 def test_a_cap_moves_the_subzone_aggregates_emissions_with_its_duty():
@@ -527,11 +586,11 @@ def test_a_cap_moves_the_subzone_aggregates_emissions_with_its_duty():
 
 
 def test_the_subzone_aggregate_of_sites_keeps_what_each_site_uses():
-    # Package review of 0.13.0 (V-70, the aggregate's half). Sites S and T put
-    # 200 kW on an HPS capped at 100. By temperature, T would heat C2 with
-    # 50 kW of the LPS that H1 raises, which its own cheaper result does not
-    # do: the community reported 550 kW of hot utility beside duties that add
-    # up to 500. Only S can move off the HPS without using less in total.
+    # Package review of 0.13.0 (V-70, the aggregate's half). Sites S and T each
+    # put 100 kW on an HPS capped at 100, which is the limit of one site (the
+    # user, 2026-12-27). The community held them to 100 together, and once by
+    # temperature, where T would heat C2 with 50 kW of the LPS that H1 raises:
+    # it reported 550 kW of hot utility beside duties that add up to 500.
     problem = PinchProblem(
         {
             "streams": [
@@ -578,7 +637,7 @@ def test_the_subzone_aggregate_of_sites_keeps_what_each_site_uses():
 
     hot = _duties(aggregate.hot_utilities)
     assert sum(hot.values()) == pytest.approx(float(aggregate.hot_utility_target))
-    assert hot["HPS"] == pytest.approx(100.0)
+    assert hot["HPS"] == pytest.approx(200.0)
 
 
 def test_a_cap_that_never_binds_leaves_an_assisted_site_as_it_is():
@@ -634,6 +693,93 @@ def test_a_site_with_a_limit_ranks_its_utilities_with_their_carbon():
 
     hot = _duties(problem.master_zone.targets["Indirect"].hot_utilities)
     assert hot["HPS"] == pytest.approx(600.0)
+
+
+def test_a_chiller_does_not_take_over_from_cooling_water_at_its_limit():
+    # Row S2.1, the user's answer of 2026-12-27: 1,400 kW to cool, cooling
+    # water limited to 700 kW. The rest goes to the other coolers and then to
+    # the default utility; a brine the process does not need at its
+    # temperature took 190 kW of it, buying refrigeration unasked, 14.98 $/h.
+    problem = PinchProblem(
+        {
+            "streams": [_stream("A", "H", 180, 40, 1400)],
+            "utilities": [
+                _utility("HPS", "Hot", 250, 249, 40.0),
+                _utility("LPS", "Both", 120, 119, 30.0),
+                _utility(
+                    "CW", "Cold", 15, 20, 5.0, maximum_heat_flow=_value(700.0, "kW")
+                ),
+                _utility("Brine", "Cold", -5, 0, 40.0),
+            ],
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+
+    for row in ("Direct Integration", "Subzone Aggregate", "Indirect"):
+        target = problem.master_zone.targets[row]
+        duties = _duties(target.cold_utilities)
+        assert (duties["CW"], duties["Brine"]) == pytest.approx((700.0, 0.0))
+        assert float(target.utility_cost) == pytest.approx(73.5)
+
+
+def test_the_default_cooler_is_not_held_back_as_a_chiller():
+    # Air is too warm for the 40 degC heat and the water has room for 400 kW,
+    # so the default CU takes 600. It starts below ambient, as the 12 degC heat
+    # wants, and was held as a chiller to the 0 kW it has beside water without
+    # a limit: 600 kW stayed unmet, at 14.96 $/h.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("A", "H1", 40, 39, 1000),
+                _stream("A", "H2", 12, 11.9, 200),
+            ],
+            "utilities": [
+                _utility("Air", "Cold", 25, 60, 3.0),
+                _utility(
+                    "CW", "Cold", 20, 25, 5.0, maximum_heat_flow=_value(400.0, "kW")
+                ),
+                _utility("CHW", "Cold", 0, 1, 60.0),
+            ],
+        },
+        project_name="Site",
+    )
+
+    target = problem.target.direct_heat_integration()
+
+    duties = _duties(target.cold_utilities)
+    assert (duties["CW"], duties["CU"], duties["CHW"]) == pytest.approx(
+        (400.0, 600.0, 200.0)
+    )
+
+
+def test_the_default_cooler_is_warned_of_beside_the_chiller_it_stands_in_for():
+    # As above: the warning says why the brine does not serve the 190 kW and
+    # what it would cost, its work and the heat and work it rejects at the
+    # cooling price of 100 $/MWh: 40 + 100 x (1 + 40 / 100).
+    problem = PinchProblem(
+        {
+            "streams": [_stream("A", "H", 180, 40, 1400)],
+            "utilities": [
+                _utility("HPS", "Hot", 250, 249, 40.0),
+                _utility("LPS", "Both", 120, 119, 30.0),
+                _utility(
+                    "CW", "Cold", 15, 20, 5.0, maximum_heat_flow=_value(700.0, "kW")
+                ),
+                _utility("Brine", "Cold", -5, 0, 40.0),
+            ],
+            "options": {"COSTING_HPR_ELE_PRICE": 100.0},
+        },
+        project_name="Site",
+    )
+
+    with pytest.warns(
+        UserWarning,
+        match=r"CU carries 190 kW at 100 \$/MWh.*CW is at its maximum_heat_flow, "
+        r"700 kW; Brine is refrigeration at 180 \$/MWh, which does not take over "
+        r"from a cooler at its limit in a target \(a network design may\)",
+    ):
+        problem.target.direct_heat_integration()
 
 
 def test_an_assisted_site_with_a_limit_nets_in_the_order_with_carbon():

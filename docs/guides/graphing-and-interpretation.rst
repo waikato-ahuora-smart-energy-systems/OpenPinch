@@ -66,6 +66,11 @@ Use this order:
 4. inspect Total Site profiles only after confirming the workflow is multizone
 5. inspect exergetic graphs only after running exergy post-processing
 
+A site heated by a utility that slopes, such as hot oil, may need its tail
+below the site's pinch while steam raised there leaves the site. The site
+utility grand composite curve then does not touch the axis at the pinch: it
+stands off it by the heat that crosses.
+
 Two Direct Integration options change the utility targets, not only a
 curve. ``DIRECT_VERTICAL_GCC_ENABLED`` targets utilities on the grand
 composite curve of vertical heat transfer between the composite curves, so
@@ -75,8 +80,12 @@ takes all 58,414 kW of cooling. The total hot and cold utility targets do
 not change. ``DIRECT_ASSISTED_HT_ENABLED`` splits the utility targets on the
 assisted-integration curve, but the pocket heat it moves runs in a loop of
 its own, so only the net utility is charged: on ``basic_pinch`` 750 kW of
-hot and 1,000 kW of cold utility, as with the option off. Compare the utility rows with the option on and
-off before reading the curves.
+hot and 1,000 kW of cold utility, as with the option off. That charge counts
+kilowatts and not their temperatures, so where a main slopes (hot oil, hot
+water, flue gas) the bill with this option can be lower than any plant reaches:
+14.00 $/h on one process heated by steam and hot oil, where 21.00 is the least
+possible. Compare the utility rows with the option on and off before reading
+the curves.
 
 ``DIRECT_ASSISTED_HT_DT`` (10 K) is the smallest temperature span a pocket
 needs before assisted integration cuts into it; narrower pockets stay whole.
@@ -89,9 +98,14 @@ the hottest cold one. ``"temperature"`` always goes by
 temperature, whatever the prices. They differ when a hotter utility is the
 cheaper one: on ``pulp_mill.json`` with HPS priced at $1/MWh, ordering by price
 takes all 155,529 kW of heating from HPS, and ordering by temperature gives
-the first 4,381 kW of it to LPS. With ``"price"`` a Total Site target also
-tries its processes' utilities by temperature and keeps the cheaper balance
-(:doc:`zonal-and-total-site-workflows`).
+the first 4,381 kW of it to LPS. Hot oil, hot water or flue gas cools as it
+gives heat, so a cheap one used first can leave a dearer one no temperature
+difference to work with; by price the duties are then those of least total
+cost. Each utility keeps the supply and return temperatures it was given.
+Cooling water that returns hotter than any heat on offer therefore takes
+none, and a warning says what goes to a dearer cooler instead. A Total Site
+target lets the steam its processes raise serve the site first and buys the
+rest in this order (:doc:`zonal-and-total-site-workflows`).
 
 ``DIRECT_BALANCED_CC_ENABLED`` set to ``False`` skips the balanced composite
 curves, which include the utilities, when only targets are wanted. Area and

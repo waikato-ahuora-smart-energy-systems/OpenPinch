@@ -85,7 +85,7 @@ Direct Integration
    "``DIRECT_VERTICAL_GCC_ENABLED``","boolean","``False``","","","Target utilities on the grand composite curve of vertical heat transfer between the composite curves: it sets the utility targets, which levels supply and take heat, not only a curve."
    "``DIRECT_ASSISTED_HT_ENABLED``","boolean","``False``","","","Build an assisted-integration grand composite curve by partly cutting pockets; it then splits the utility targets between levels. The pocket heat it moves runs in a loop of its own, so only the net utility is charged."
    "``DIRECT_ASSISTED_HT_DT``","number","``10.0``","delta_degC",">= 0","Pockets spanning at least this temperature range are partly cut for assisted heat transfer; narrower pockets are kept."
-   "``DIRECT_UTILITY_ORDER``","string","``price``","","","The order utilities are targeted in: ""price"" uses the cheapest first, its carbon at COSTING_CARBON_PRICE included, and, at one price, the coldest hot and hottest cold utility first, except that a Total Site target goes by temperature where that costs the site less; ""temperature"" uses the coldest hot and hottest cold first whatever their price, as a case written by utility placement does."
+   "``DIRECT_UTILITY_ORDER``","string","``price``","","","The order utilities are targeted in: ""price"" uses the cheapest first, its carbon at COSTING_CARBON_PRICE included, and, at one price, the coldest hot and hottest cold utility first; a Total Site target lets raised steam serve the site before it buys in that order; ""temperature"" uses the coldest hot and hottest cold first whatever their price, as a case written by utility placement does."
 
 Costing
 ~~~~~~~
@@ -294,7 +294,7 @@ Power and Cogeneration
    :header: "Option", "Type", "Default", "Unit", "Limits", "Description"
    :widths: 22, 8, 12, 8, 10, 40
 
-   "``POWER_TURBINE_WORK_ENABLED``","boolean","``False``","","","When on, a turbine inlet pressure above 220 bar is reset to 200 bar on loading. No other code reads it."
+   "``POWER_TURBINE_WORK_ENABLED``","boolean","``False``","","","When on, the case has a steam turbine: each given steam main costs its inlet steam less the worth of the power made on the way to it, and no more than the cheapest given main that is hot enough. The power is that of one more kWh of heat in the default turbine model, also where a cogeneration call names another. The turbine's no-load loss is left out, so a small site looks better than its cogeneration target shows: to 180 degC the model makes 0.02, 0.14 and 0.19 kWh per kWh of heat at 1, 10 and 100 MW, and the price takes 0.20. An inlet pressure above 220 bar is reset to 200 bar on loading."
    "``POWER_TURB_T_IN``","number","``450.0``","degC","","Steam temperature at the turbine inlet for above-pinch cogeneration."
    "``POWER_TURB_P_IN``","number","``90.0``","bar","> 0","Steam pressure at the turbine inlet for above-pinch cogeneration."
    "``POWER_MIN_EFF``","number","``0.1``","","> 0","Lowest isentropic efficiency a turbine stage is given when its model predicts less. A fraction above 0: a value above 1 (a percentage) is taken as 1 with a warning."

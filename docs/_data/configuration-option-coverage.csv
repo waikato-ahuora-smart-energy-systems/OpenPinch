@@ -194,7 +194,7 @@ ORC_OBJECTIVE,orc,guide,guides/organic-rankine-cycles.rst
 ORC_CAPITAL_BUDGET,orc,guide,guides/organic-rankine-cycles.rst
 PROCESS_MVR_ETA_COMP,process_mvr,guide,guides/heat-pump-workflows.rst
 PROCESS_MVR_ETA_MOTOR,process_mvr,guide,guides/heat-pump-workflows.rst
-POWER_TURBINE_WORK_ENABLED,power,reference only,
+POWER_TURBINE_WORK_ENABLED,power,guide,guides/cogeneration-workflows.rst
 POWER_TURB_T_IN,power,guide,guides/cogeneration-workflows.rst
 POWER_TURB_P_IN,power,guide,guides/cogeneration-workflows.rst
 POWER_MIN_EFF,power,guide,guides/cogeneration-workflows.rst

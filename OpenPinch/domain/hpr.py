@@ -68,6 +68,9 @@ class HPRResidualData(StrictFrozenModel):
     physical_hot_composite: tuple[float, ...]
     physical_cold_composite: tuple[float, ...]
     thermal_slices: tuple[HPRThermalSlice, ...]
+    # Heat (kW) the condensers reject to ambient. The profile leaves it out:
+    # it is booked by duty on the utility that rejects heat to ambient.
+    rejected: float = Field(default=0.0, ge=0)
 
     @model_validator(mode="after")
     def _validate_physical_grid(self):

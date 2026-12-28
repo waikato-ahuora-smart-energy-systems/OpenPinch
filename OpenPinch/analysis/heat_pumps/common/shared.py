@@ -643,7 +643,14 @@ def evaluate_carnot_hpr_result(
             Q_refrigeration=Q_ext_cold,
             args=args,
         ),
-        utility_tot=float(w_net + Q_ext_heat + Q_ext_cold + evap.Q_cooling_water),
+        utility_tot=float(
+            w_net
+            + Q_ext_heat
+            + Q_ext_cold
+            + evap.Q_cooling_water
+            + cond.Q_air_sink
+            + evap.Q_air_sink
+        ),
         w_net=float(w_net),
         w_hpr=w_hpr,
         w_he=w_he,
@@ -912,7 +919,7 @@ def evaluate_vapour_hpr_result(
 
     return HPRBackendResult(
         obj=obj,
-        utility_tot=float(work + Q_ext_heat + Q_ext_cold),
+        utility_tot=float(work + Q_ext_heat + Q_ext_cold + Q_amb_cold),
         w_net=float(work),
         w_hpr=work_arr,
         Q_ext_heat=Q_ext_heat,

@@ -565,6 +565,25 @@ def test_segmented_utility_inversion_reverses_the_ordered_profile():
     assert all(segment.parent is utility for segment in utility.segments)
 
 
+def test_an_idle_segmented_utility_is_inverted_without_a_duty():
+    # A region inverts the utilities of its sites, and one that a site does not
+    # use has no duty on its segments: it was refused, and so was the region.
+    utility = Stream(
+        name="Segmented utility",
+        is_process_stream=False,
+        segments=_hot_segments(),
+    )
+    utility._set_segmented_total_heat_flow_at_idx(0.0, idx=None)
+
+    utility.invert()
+
+    assert [float(segment.supply_temperature) for segment in utility.segments] == [
+        100.0,
+        150.0,
+    ]
+    assert float(utility.heat_flow) == 0.0
+
+
 def test_pickle_round_trip_preserves_order_ownership_and_continuity():
     original = Stream(name="Variable CP", segments=_hot_segments())
 

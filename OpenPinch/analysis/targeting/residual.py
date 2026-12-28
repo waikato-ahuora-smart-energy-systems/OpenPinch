@@ -8,9 +8,11 @@ from ...domain.problem_table import ProblemTable
 from ...domain.targets import ResidualUtilityTarget
 from .cascade import get_utility_heat_cascade
 from .utilities import (
+    charge_rejected_heat,
     compute_utility_cost,
     compute_utility_emissions,
     retarget_residual_utilities,
+    with_ambient_sink,
 )
 
 
@@ -48,6 +50,15 @@ def compute_residual_utility_target(zone, data):
         by_price=zone.config.direct.utility_order == "price",
         carbon_price=zone.config.costing.carbon_price,
     )
+    if data.rejected > 0.0:
+        cold = charge_rejected_heat(
+            with_ambient_sink(cold, zone.config, 0),
+            data.rejected,
+            zone.config,
+            period_idx=0,
+            machine="the machine",
+            remedy="lower HPR_LOAD_FRACTION",
+        )
     p = data.profile
     pt = ProblemTable(
         {

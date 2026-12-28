@@ -666,6 +666,20 @@ CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
 # fmt: on
 
 INTERNAL_METHOD_OPTION_KEYS = frozenset({"HPR_TYPE", "ORC_MODEL", "POWER_TURB_MODEL"})
+# What the price of steam reads in a case with a turbine
+# (POWER_TURBINE_WORK_ENABLED), besides the options fixed when it is loaded.
+STEAM_PRICE_OPTION_KEYS = frozenset(
+    {
+        "COSTING_ELE_EMISSION_FACTOR",
+        "POWER_ELE_PRICE",
+        "POWER_ETA_MECH",
+        "POWER_HIGH_P_COND_FLASH_ENABLED",
+        "POWER_LOAD_FRACTION",
+        "POWER_MIN_EFF",
+        "POWER_TURB_P_IN",
+        "POWER_TURB_T_IN",
+    }
+)
 USER_CONFIG_FIELD_SPECS: dict[str, ConfigurationFieldSpec] = {
     name: spec
     for name, spec in CONFIG_FIELD_SPECS.items()

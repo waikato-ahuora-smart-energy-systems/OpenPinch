@@ -34,6 +34,7 @@ from ...contracts.hpr import (
     HPRSearchBudget,
     HPRTargetingError,
 )
+from ...domain.configuration_fields import STEAM_PRICE_OPTION_KEYS
 from ...domain.value import Value
 from .._problem.arguments import temporary_zone_configuration
 from .._problem.input.validation import InputValidationError
@@ -211,7 +212,12 @@ def _at_drawn_utility_prices(
         else scaled.target.direct_heat_integration
     )
     # A target holds one period's duty: target each period.
-    targets = [drawn_by(period_id=period_id) for period_id in scaled.period_ids]
+    # Their steam is priced for the call's turbine, in a case with one.
+    turbine = {k: v for k, v in (options or {}).items() if k in STEAM_PRICE_OPTION_KEYS}
+    targets = [
+        drawn_by(period_id=period_id, options=turbine)
+        for period_id in scaled.period_ids
+    ]
     out = dict(options or {})
     if len(targets) > 1:
         # Each period's heat is priced by the target itself, against its
@@ -573,11 +579,14 @@ def design_with_heat_pump(
     # The heat pump's settings: its own options over the call's, both over
     # the problem's. The target, the free heat pump's loop and the ranking
     # all read them.
-    hpr = problem._require_prepared_root_zone().config.hpr
+    config = problem._require_prepared_root_zone().config
+    hpr = config.hpr
+    # With a turbine, its settings too: they price the steam a machine saves.
+    turbine = STEAM_PRICE_OPTION_KEYS if config.power.turbine_work_enabled else ()
     asked_options = {
         key: value
         for key, value in (arguments.get("options") or {}).items()
-        if key.startswith(("HPR_", "COSTING_"))
+        if key.startswith(("HPR_", "COSTING_")) or key in turbine
     } | dict(request.get("options") or {})
     request["options"] = asked_options
     # The machine's record is priced on them too.

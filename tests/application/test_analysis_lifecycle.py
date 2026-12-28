@@ -184,6 +184,7 @@ def test_exergy_does_not_stand_on_a_target_of_other_thermal_settings():
         {"COSTING_UTILITY_PRICE": 50.0},
         {"PROBLEM_PERIOD_WEIGHTS": [2.0]},
         {"INPUT_UNIT_TEMPERATURE": "K"},
+        {"POWER_TURBINE_WORK_ENABLED": True},
     ],
 )
 def test_per_call_load_time_defaults_are_rejected(option):

@@ -1373,6 +1373,156 @@ def test_a_utility_priced_by_segment_is_not_called_unpriced():
     assert not [w for w in caught if "Oil has no price" in str(w.message)]
 
 
+def _one_process(streams, utilities) -> PinchProblem:
+    """Streams of (supply, target, kW) and utilities of (name, type, supply,
+    target, $/MWh), each 5 K from the pinch."""
+    return PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "P",
+                    "name": f"S{index}",
+                    "t_supply": supply,
+                    "t_target": target,
+                    "heat_flow": heat,
+                    "dt_cont": 5.0,
+                }
+                for index, (supply, target, heat) in enumerate(streams)
+            ],
+            "utilities": [
+                {
+                    "name": name,
+                    "type": kind,
+                    "t_supply": supply,
+                    "t_target": target,
+                    "price": price,
+                    "dt_cont": 5.0,
+                }
+                for name, kind, supply, target, price in utilities
+            ],
+        },
+        project_name="Site",
+    )
+
+
+def test_a_sloping_utility_is_used_where_that_costs_the_least():
+    # Row S2.3 (C-60): the cheapest, hot water, took the 700 kW it can serve
+    # and left the reboiler to steam, 32.00 $/h. Oil may give (185 - 95) / 160
+    # of its heat to the wash and the water all of its own, 700 kW together
+    # of 1,000, so 300 / 0.4375 kW of oil serves both and no steam is bought.
+    problem = _one_process(
+        [(180.0, 200.0, 300.0), (60.0, 100.0, 700.0)],
+        [
+            ("HPS", "Hot", 240.0, 239.0, 60.0),
+            ("Oil", "Hot", 260.0, 100.0, 25.0),
+            ("HW", "Hot", 120.0, 70.0, 20.0),
+        ],
+    )
+
+    target = problem.target.direct_heat_integration()
+
+    duties = {u.name: float(u.heat_flow[0]) for u in target.hot_utilities}
+    assert duties["Oil"] == pytest.approx(300.0 / 0.4375, abs=1e-6)
+    assert duties["HW"] == pytest.approx(1000.0 - 300.0 / 0.4375, abs=1e-6)
+    assert float(target.utility_cost) == pytest.approx(23.4286, abs=1e-4)
+
+
+def _cooling_water_warnings(water_return):
+    """What a site run says of water that takes no heat, and its bill."""
+    problem = _one_process(
+        [(42.4, 42.3, 1000.0)],
+        [
+            ("CW", "Cold", 20.0, water_return, 5.0),
+            ("CHW", "Cold", 5.0, 10.0, 70.0),
+        ],
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        problem.target.all_heat_integration()
+    bill = float(problem.master_zone.targets["Indirect"].utility_cost)
+    return [str(w.message) for w in caught if "takes no heat" in str(w.message)], bill
+
+
+def test_a_target_says_when_its_cooling_water_returns_too_warm():
+    # Row S2.3 (D-08): water returns at its given temperature (the user,
+    # 2026-12-27), and 0.5 K on it moved 1,000 kW to chilled water unsaid.
+    assert _cooling_water_warnings(32.0) == ([], pytest.approx(5.0))
+
+    said, bill = _cooling_water_warnings(32.5)
+
+    assert bill == pytest.approx(78.5)
+    assert len(said) == 2  # its Direct Integration and its Total Site
+    for each in said:
+        assert "CW at 5 $/MWh" in each and "32.5 C" in each
+        assert "1000 kW" in each and "CHW at 78.5 $/MWh" in each
+
+
+def test_limited_cooling_water_that_returns_too_warm_is_warned_of_too():
+    # As above with room for 800 kW: that is what a lower return would move
+    # from the chilled water, at 240 $/MWh beside water that has a limit. The
+    # limited water was not looked at.
+    source = _one_process(
+        [(42.4, 42.3, 1000.0)],
+        [("CW", "Cold", 20.0, 32.5, 5.0), ("CHW", "Cold", 5.0, 10.0, 70.0)],
+    ).to_problem_json()
+    source["utilities"][0]["maximum_heat_flow"] = {"value": 800.0, "unit": "kW"}
+    problem = PinchProblem(source, project_name="Site")
+
+    with pytest.warns(UserWarning, match=r"CW .* takes no heat.* 800 kW that .* CHW"):
+        problem.target.direct_heat_integration()
+
+
+def test_heat_that_a_cheaper_cooler_takes_is_not_missed_by_the_water():
+    # Air takes the 100 kW at 42 degC and chilled water the 1,000 kW at 12,
+    # which water from 20 degC cannot. A return of 34 degC costs nothing, but
+    # 100 kW was said to go to the chilled water.
+    source = _one_process(
+        [(42.0, 41.9, 100.0), (12.0, 11.9, 1000.0)],
+        [
+            ("Air", "Cold", 25.0, 30.0, 1.0),
+            ("CW", "Cold", 20.0, 34.0, 5.0),
+            ("CHW", "Cold", 0.0, 1.0, 50.0),
+        ],
+    ).to_problem_json()
+    source["utilities"][0]["maximum_heat_flow"] = {"value": 150.0, "unit": "kW"}
+    problem = PinchProblem(source, project_name="Site")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        problem.target.direct_heat_integration()
+
+    assert not [str(w.message) for w in caught if "takes no heat" in str(w.message)]
+
+
+def test_a_cached_profile_serves_sloping_levels_by_temperature():
+    # Site placement replays its trials on it, and the case it returns goes by
+    # temperature (DIRECT_UTILITY_ORDER), so 32.00 $/h stands there.
+    from OpenPinch.analysis.targeting.direct import (
+        _target_prepared_utility_load_profile_duties,
+        prepare_direct_integration_profile,
+        prepare_utility_load_profile,
+    )
+
+    zone = _one_process(
+        [(180.0, 200.0, 300.0), (60.0, 100.0, 700.0)],
+        [
+            ("HPS", "Hot", 240.0, 239.0, 60.0),
+            ("Oil", "Hot", 260.0, 100.0, 25.0),
+            ("HW", "Hot", 120.0, 70.0, 20.0),
+        ],
+    ).master_zone
+
+    hot, _cold = _target_prepared_utility_load_profile_duties(
+        prepare_utility_load_profile(zone, prepare_direct_integration_profile(zone)),
+        hot_utilities=zone.hot_utilities,
+        cold_utilities=zone.cold_utilities,
+        period_idx=0,
+    )
+
+    duties = dict(zip((u.name for u in zone.hot_utilities), hot, strict=True))
+    assert duties == pytest.approx({"HPS": 300.0, "Oil": 0.0, "HW": 700.0}, abs=1e-6)
+
+
 def test_a_case_can_target_its_utilities_by_temperature():
     # The user's answer of 2026-12-21 (R4.6): a case utility placement
     # writes keeps the temperature cascade its levels were placed by, so

@@ -3,7 +3,7 @@
 import math
 
 from ...analysis.targeting.residual import compute_residual_utility_target
-from ...analysis.targeting.utilities import _apply_utility_duties
+from ...analysis.targeting.utilities import _apply_utility_duties, is_default_utility
 from ...domain.configuration import Configuration
 from ...domain.configuration_fields import USER_CONFIG_FIELD_SPECS
 from ...domain.enums import TargetType, ZoneType
@@ -57,6 +57,10 @@ def create_hpr_residual_case(problem, *, base_target, project_name=None):
         ("Cold", target.cold_utilities),
     ):
         for u in collection:
+            if is_default_utility(u):
+                # Preparing the case adds its own; written here it would come
+                # back as a given one that may set the cooling price.
+                continue
             item = {
                 "name": u.name,
                 "type": side,
@@ -95,7 +99,7 @@ def create_hpr_residual_case(problem, *, base_target, project_name=None):
                         "heat_flow": {"value": fraction, "unit": "kW"},
                         "dt_cont": scalar(part.effective_delta_t_contribution),
                         "htc": scalar(part.heat_transfer_coefficient),
-                        "price": scalar(part.price),
+                        "price": scalar(input_price(part)),
                         "p_supply": scalar(part.supply_pressure),
                         "p_target": scalar(part.target_pressure),
                         "h_supply": scalar(part.supply_enthalpy),

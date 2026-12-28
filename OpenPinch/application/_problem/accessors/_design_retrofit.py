@@ -9,6 +9,8 @@ import warnings
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from ..arguments import (
+    restore_zone_settings,
+    stored_zone_settings,
     temporary_zone_configuration,
 )
 from ._design_common import (
@@ -495,7 +497,6 @@ class _RetrofitDesign:
         )
         from ...workflows.heat_pump_design import heat_pump_network_case
         from ...workflows.heat_pump_retrofit import retrofit_with_heat_pump
-        from ..targeting.execution import walk_zone_tree
         from ..targeting.state import commit_problem, snapshot_problem
 
         if zone is not None:
@@ -574,7 +575,7 @@ class _RetrofitDesign:
         problem = heat_pump_network_case(self._problem, existing) or self._problem
         isolated = snapshot_problem(problem)
         root = isolated._build_execution_master_zone()
-        stored_configs = {zone.address: zone.config for zone in walk_zone_tree(root)}
+        stored = stored_zone_settings(root)
         with temporary_zone_configuration(root, configuration):
             # Its machines at the annual cost they have at the call's
             # settings, as its exchangers and utilities are rated.
@@ -703,8 +704,7 @@ class _RetrofitDesign:
                 result = _with_component_electricity_on_designs(
                     result, **component_electricity(isolated, costing)
                 )
-        for zone in walk_zone_tree(isolated._master_zone):
-            zone.config = stored_configs[zone.address]
+        restore_zone_settings(isolated._master_zone, stored)
         commit_problem(problem, isolated)
         if not existing.heat_pumps:
             return _with_emissions(result, emissions)
@@ -812,7 +812,6 @@ class _RetrofitDesign:
             cycle_spec,
             family_value,
         )
-        from ..targeting.execution import walk_zone_tree
         from ..targeting.state import commit_problem, snapshot_problem
 
         if zone is not None:
@@ -848,7 +847,7 @@ class _RetrofitDesign:
         }
         isolated = snapshot_problem(self._problem)
         root = isolated._build_execution_master_zone()
-        stored_configs = {zone.address: zone.config for zone in walk_zone_tree(root)}
+        stored = stored_zone_settings(root)
         # The first period's direct target, whose period the as-piped
         # profiles and prices take, not whichever period was targeted last.
         first_period = min(isolated.period_ids.items(), key=lambda item: item[1])[0]
@@ -860,8 +859,7 @@ class _RetrofitDesign:
                 args=args,
                 settings=self._held_as(existing, options),
             )
-        for zone in walk_zone_tree(isolated._master_zone):
-            zone.config = stored_configs[zone.address]
+        restore_zone_settings(isolated._master_zone, stored)
         commit_problem(self._problem, isolated)
         return result
 

@@ -243,6 +243,22 @@ def test_calc_hpr_cascade_uses_shared_temperature_intervals_for_hpr_and_air(
     )
 
 
+def test_rows_the_tolerance_apart_are_one_row_of_the_shared_grid():
+    # 25.000001 - 25.0 is 1.000000001e-06 in floating point: a condenser's
+    # level beside the air's.
+    source = ProblemTable(
+        {ProblemTableLabel.T: [25.0, 10.0], ProblemTableLabel.H_NET: [4.0, 0.0]}
+    )
+
+    aligned = hp._align_problem_table_column(
+        target_temperatures=np.array([25.000001, 10.0]),
+        source=source,
+        column=ProblemTableLabel.H_NET,
+    )
+
+    np.testing.assert_allclose(aligned, [4.0, 0.0])
+
+
 def test_calc_hpr_cascade_aligns_air_profile_across_duplicate_temperatures(
     monkeypatch,
 ):
