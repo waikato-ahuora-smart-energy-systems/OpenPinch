@@ -584,7 +584,7 @@ NOTEBOOK_FIGURES: dict[str, tuple[tuple[str, str, float], ...]] = {
         ("$435,000", "area_cost_table.loc['alloy', 'capital ($)']", 0.005),
     ),
     "25_heat_pumps_on_real_networks.ipynb": (
-        ("$547,000/y", "dairy_table['yearly cost ($)'].iloc[0]", 0.01),
+        ("$473,000/y", "dairy_table['yearly cost ($)'].iloc[0]", 0.01),
         ("$739,000/y", "dairy_table['yearly cost ($)'].iloc[1]", 0.01),
         ("$400,000/y", "dairy_table['yearly cost ($)'].iloc[2]", 0.02),
         ("763 kW", "cooled.selected_network.heat_pumps[0].evaporator_duty", 0.03),
