@@ -245,6 +245,17 @@ def test_a_figure_that_is_wrong_does_not_add_up(
     assert answer(place, problem, method) not in (ADDS_UP, UNCHECKED)
 
 
+@pytest.mark.parametrize("cost", [float("nan"), float("inf"), float("-inf")])
+def test_a_cost_that_is_not_finite_does_not_add_up(cost, monkeypatch) -> None:
+    place = PLACES["process"]
+    problem = place.problem()
+    result = place.call(problem, "heat_exchanger_area_and_cost")
+    result.total_cost = cost
+    monkeypatch.setattr(Place, "call", lambda *_: result)
+
+    assert answer(place, problem, "heat_exchanger_area_and_cost") != ADDS_UP
+
+
 # These take a machine or its levels, and name no zone and no period.
 WITHOUT_A_PLACE = ("hpr_cycles", "hpr_performance_map", "hpr_refrigerant_screen")
 

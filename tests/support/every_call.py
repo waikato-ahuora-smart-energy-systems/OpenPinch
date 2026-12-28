@@ -406,6 +406,8 @@ def _zone(problem, address):
 
 
 def _off(a: float, b: float) -> bool:
+    if not np.isfinite([a, b]).all():
+        return True
     return abs(a - b) > 1e-3 * max(1.0, abs(a), abs(b))
 
 
