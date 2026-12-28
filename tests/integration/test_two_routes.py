@@ -466,6 +466,42 @@ def test_a_sites_bill_lies_between_the_least_and_its_processes_own(seed):
     assert site < own
 
 
+@pytest.mark.parametrize("seed", [1, 4, 6])
+def test_a_region_costs_no_more_than_its_sites(seed):
+    # Each site has its own 300 kW of LPS. The region held that limit once on
+    # both sites together and cost up to 5.70 $/h more than they do (S2.2).
+    case = _three_processes(seed)
+    by_name = {utility["name"]: utility for utility in case["utilities"]}
+    by_name["LPS"].update(price=17.0, maximum_heat_flow=300.0)
+    site_of = {"P0": "S1", "P1": "S2", "P2": "S2"}
+    for stream in case["streams"]:
+        stream["zone"] = f"{site_of[stream['zone']]}/{stream['zone']}"
+    case["zone_tree"] = {
+        "name": "Works",
+        "type": "Region",
+        "children": [
+            {
+                "name": site,
+                "type": "Site",
+                "children": [
+                    {"name": process, "type": "Process Zone"} for process in processes
+                ],
+            }
+            for site, processes in (("S1", ["P0"]), ("S2", ["P1", "P2"]))
+        ],
+    }
+    problem = PinchProblem(case, project_name="Works")
+    problem.target.all_heat_integration()
+
+    region = problem.master_zone.targets
+    sites = sum(
+        float(site.targets["Indirect"].utility_cost)
+        for site in problem.master_zone.subzones.values()
+    )
+    assert float(region["Subzone Aggregate"].utility_cost) == pytest.approx(sites)
+    assert float(region["Indirect"].utility_cost) <= sites + 1e-6
+
+
 @pytest.mark.synthesis
 @pytest.mark.skipif("not _highs_available()", reason="needs highspy")
 def test_a_networks_bill_is_its_kilowatts_at_the_prices_it_is_read_at():

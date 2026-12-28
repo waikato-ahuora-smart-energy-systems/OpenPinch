@@ -89,6 +89,14 @@ bought to be sold: where an outlet such as district heating pays more than
 steam costs, the site is still served first, and a warning gives its bill
 beside the one with steam bought and the heat sold.
 
+A ``maximum_heat_flow`` is the limit of one site. In a Region, a Community or
+a Site that holds other sites, each of those sites has the limit to itself:
+one site's unused steam does not raise the limit of another, and the
+``Subzone Aggregate`` row is the sum of the sites' results. The Region's Total
+Site target lets the steam one site has left over serve the others and never
+costs more than its sites together. Its Direct Integration row treats the
+Region as one process, with one limit.
+
 On a case with several periods a target answers for one period, since a pinch
 and a composite curve belong to one; a network design answers for the year.
 Name the period with ``period_id=...``: a call that names none takes the first

@@ -586,11 +586,11 @@ def test_a_cap_moves_the_subzone_aggregates_emissions_with_its_duty():
 
 
 def test_the_subzone_aggregate_of_sites_keeps_what_each_site_uses():
-    # Package review of 0.13.0 (V-70, the aggregate's half). Sites S and T put
-    # 200 kW on an HPS capped at 100. By temperature, T would heat C2 with
-    # 50 kW of the LPS that H1 raises, which its own cheaper result does not
-    # do: the community reported 550 kW of hot utility beside duties that add
-    # up to 500. Only S can move off the HPS without using less in total.
+    # Package review of 0.13.0 (V-70, the aggregate's half). Sites S and T each
+    # put 100 kW on an HPS capped at 100, which is the limit of one site (the
+    # user, 2026-12-27). The community held them to 100 together, and once by
+    # temperature, where T would heat C2 with 50 kW of the LPS that H1 raises:
+    # it reported 550 kW of hot utility beside duties that add up to 500.
     problem = PinchProblem(
         {
             "streams": [
@@ -637,7 +637,7 @@ def test_the_subzone_aggregate_of_sites_keeps_what_each_site_uses():
 
     hot = _duties(aggregate.hot_utilities)
     assert sum(hot.values()) == pytest.approx(float(aggregate.hot_utility_target))
-    assert hot["HPS"] == pytest.approx(100.0)
+    assert hot["HPS"] == pytest.approx(200.0)
 
 
 def test_a_cap_that_never_binds_leaves_an_assisted_site_as_it_is():

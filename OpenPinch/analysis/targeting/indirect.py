@@ -83,12 +83,16 @@ def compute_subzone_aggregate_target(
         if emitted is not None:
             utility_emissions += float(emitted.to("t/y").value)
     # A cap is site-wide (the user's answer 4 of 2026-12-17): the children
-    # together hold it. The cost moves with the duty moved.
-    own = _pooled_utilities(zone, idx, _Duties.OWN)
+    # together hold it, but for child sites, which each hold their own. The
+    # cost moves with the duty moved.
+    processes, sites = _processes_and_sites(zone)
+    own = _added_up(
+        zone, [_child_utilities(child, idx, _Duties.OWN) for child in processes], idx
+    )
     hot_utilities, cold_utilities = own
     if any(_over_cap(u, idx) > 0.0 for u in (*hot_utilities, *cold_utilities)):
         _warn_of_shared_caps((*hot_utilities, *cold_utilities), idx)
-        hot_utilities, cold_utilities = _aggregate_within_caps(zone, idx)
+        hot_utilities, cold_utilities = _aggregate_within_caps(zone, processes, idx)
         costing = zone.config.costing
         held, unheld = (
             compute_utility_cost(
@@ -104,6 +108,14 @@ def compute_subzone_aggregate_target(
             for utilities in ((hot_utilities, cold_utilities), own)
         )
         utility_emissions += float(held - unheld)
+    hot_utilities, cold_utilities = _added_up(
+        zone,
+        [
+            (hot_utilities, cold_utilities),
+            *(_child_utilities(site, idx, _Duties.OWN) for site in sites),
+        ],
+        idx,
+    )
 
     heat_recovery_limit = zone.targets[TargetType.DI.value].heat_recovery_limit
     output = {
@@ -147,9 +159,7 @@ def compute_indirect_integration_targets(
     """
     idx, sid = get_period_index(period_ids=zone.period_ids, args=args)
     s_tzt = zone.targets[TargetType.SA.value]
-    # By temperature the zones recover the most heat from each other; what
-    # they lack is then bought for the site as a whole.
-    duties = _Duties.BY_TEMPERATURE
+    duties, (hot_utilities, cold_utilities) = _cheapest_settlement(zone, idx)
     net_hot_streams, net_cold_streams = _reconstruct_subzone_direct_profiles(
         zone,
         args,
@@ -172,9 +182,7 @@ def compute_indirect_integration_targets(
             H_cold=pt[ProblemTableLabel.H_COLD],
         )
     )
-    # The subzones' utility use and generation. A cap is a site-wide limit
-    # (the user's answer 4 of 2026-12-17), so the site pools first and caps
-    # after its cascade (finding 5).
+    # The subzones' utility use and generation.
     pooled_hot, pooled_cold = _pooled_utilities(zone, idx, duties)
     # Apply the problem table algorithm to subzone utility use
     pt.update(
@@ -197,15 +205,6 @@ def compute_indirect_integration_targets(
     ):
         heat_recovery_target = 0.0
     hot_pinch, cold_pinch = pt.pinch_temperatures(col_H=ProblemTableLabel.H_NET_UT)
-
-    # Allocate the site's external utilities on the cascaded site profile
-    hot_utilities, cold_utilities = _target_site_utilities(
-        hot_utilities=pooled_hot,
-        cold_utilities=pooled_cold,
-        idx=idx,
-        by_price=zone.config.direct.utility_order == "price",
-        carbon_price=zone.config.costing.carbon_price,
-    )
 
     utility_cost = compute_utility_cost(
         hot_utilities,
@@ -255,6 +254,34 @@ def compute_indirect_integration_targets(
 ################################################################################
 
 
+def _cheapest_settlement(
+    zone: Zone, idx: int | None
+) -> tuple[_Duties, tuple[StreamCollection, StreamCollection]]:
+    """The children's duties the zone settles, and what it buys and sends out.
+
+    By temperature processes recover the most heat from each other; what they
+    lack is then bought for the site as a whole. Sites each hold their limits
+    themselves, so by temperature they can buy dearer steam than their own
+    results do: a zone of sites takes the cheaper of the two (by temperature
+    whatever it costs where ``DIRECT_UTILITY_ORDER`` says so).
+    """
+    by_price = zone.config.direct.utility_order == "price"
+    carbon_price = zone.config.costing.carbon_price
+    ways = [_Duties.BY_TEMPERATURE]
+    if by_price and _processes_and_sites(zone)[1]:
+        ways.append(_Duties.OWN)
+    settled = [
+        (way, _settled(zone, idx, way, by_price=by_price, carbon_price=carbon_price))
+        for way in ways
+    ]
+    return min(
+        settled,
+        key=lambda one: round(
+            compute_utility_cost(*one[1], period_idx=idx, carbon_price=carbon_price), 6
+        ),
+    )
+
+
 def _warn_of_a_paying_outlet(
     zone: Zone, idx: int | None, cost: float, sent_out: StreamCollection
 ) -> None:
@@ -267,9 +294,10 @@ def _warn_of_a_paying_outlet(
     outlets = [u for u in sent_out if _price_at(u, idx, carbon_price) < 0.0]
     if not outlets:
         return
-    selling = _target_site_utilities(
-        *_pooled_utilities(zone, idx, _Duties.OWN),
+    selling = _settled(
+        zone,
         idx,
+        _Duties.OWN,
         by_price=zone.config.direct.utility_order == "price",
         carbon_price=carbon_price,
     )
@@ -357,26 +385,21 @@ def _reconstruct_subzone_direct_profiles(
 
 
 def _aggregate_within_caps(
-    zone: Zone, idx: int | None
+    zone: Zone, processes: list[Zone], idx: int | None
 ) -> tuple[StreamCollection, StreamCollection]:
-    """The children's duties added up, each cap held by all of them together.
+    """The duties of the zone's ``processes`` added up, each cap held by all of
+    them together.
 
-    The children are taken by temperature with no cap, so that each level's
-    heat is wanted no hotter than it need be, and each side is then bought
-    (sent out) for all of them as the site's is, but with no heat passing
-    from one child to another. A child site that would recover more heat by
-    temperature than its own result does keeps its own, so the duties add up
-    to the children's targets.
+    They are taken by temperature with no cap, so that each level's heat is
+    wanted no hotter than it need be, and each side is then bought (sent out)
+    for all of them as the site's is, but with no heat passing from one to
+    another.
     """
-    children = [
-        moved if _same_totals(moved, kept, idx) else kept
-        for moved, kept in zip(
-            _children_utilities(zone, idx, _Duties.BY_TEMPERATURE),
-            _children_utilities(zone, idx, _Duties.OWN),
-            strict=True,
-        )
-    ]
-    hot_utilities, cold_utilities = _added_up(zone, children, idx)
+    hot_utilities, cold_utilities = _added_up(
+        zone,
+        [_child_utilities(child, idx, _Duties.BY_TEMPERATURE) for child in processes],
+        idx,
+    )
     order = {
         "by_price": zone.config.direct.utility_order == "price",
         "carbon_price": zone.config.costing.carbon_price,
@@ -446,6 +469,36 @@ def _uncapped_direct_utilities(
     return hot, cold
 
 
+def _settled(
+    zone: Zone,
+    idx: int | None,
+    duties: _Duties,
+    *,
+    by_price: bool = False,
+    carbon_price: float = 0.0,
+) -> tuple[StreamCollection, StreamCollection]:
+    """What the zone buys and sends out once its children's ``duties`` have
+    served each other (``_target_site_utilities``). A zone of sites has no
+    limit of its own: it takes no more of a limited utility than its sites
+    do, each within the limit, and its other children within theirs."""
+    hot, cold = _pooled_utilities(zone, idx, duties)
+    limits = [u._maximum_heat_flow for u in (*hot, *cold)]
+    processes, sites = _processes_and_sites(zone)
+    if sites:
+        own = _added_up(zone, [_child_utilities(s, idx, duties) for s in sites], idx)
+        for utility, of_sites in zip((*hot, *cold), (*own[0], *own[1]), strict=True):
+            limit = _cap(utility, idx)
+            if limit is not None:
+                room = float(of_sites.heat_flow[idx]) + (limit if processes else 0.0)
+                utility._maximum_heat_flow = Value(room, "kW")
+    settled = _target_site_utilities(
+        hot, cold, idx, by_price=by_price, carbon_price=carbon_price
+    )
+    for utility, limit in zip((*settled[0], *settled[1]), limits, strict=True):
+        utility._maximum_heat_flow = limit
+    return settled
+
+
 def _child_utilities(subzone: Zone, idx: int | None, duties: _Duties):
     """A child's utility duties as the site layer pools them: those of a child
     site's Total Site result, or of a zone's Direct Integration. By
@@ -454,7 +507,7 @@ def _child_utilities(subzone: Zone, idx: int | None, duties: _Duties):
     site_target = _child_site_target(subzone)
     if site_target is not None:
         if by_temperature:
-            return _target_site_utilities(*_pooled_utilities(subzone, idx, duties), idx)
+            return _settled(subzone, idx, duties)
         return site_target.hot_utilities, site_target.cold_utilities
     direct_target = subzone.targets[TargetType.DI.value]
     if not by_temperature:
@@ -479,19 +532,6 @@ def _children_utilities(zone: Zone, idx: int | None, duties: _Duties) -> list[tu
     return [_child_utilities(child, idx, duties) for child in zone.subzones.values()]
 
 
-def _same_totals(one: tuple, other: tuple, idx: int | None) -> bool:
-    """Whether two (hot, cold) sets of utilities carry the same duty on each
-    side, to a millionth of a kW."""
-    return all(
-        abs(
-            sum(float(u.heat_flow[idx]) for u in a)
-            - sum(float(u.heat_flow[idx]) for u in b)
-        )
-        < 1e-6
-        for a, b in zip(one, other, strict=True)
-    )
-
-
 def _added_up(
     zone: Zone, children: list[tuple], idx: int | None
 ) -> tuple[StreamCollection, StreamCollection]:
@@ -510,6 +550,15 @@ def _added_up(
             deepcopy(zone.cold_utilities), tuple(cold_totals), idx=idx
         ),
     )
+
+
+def _processes_and_sites(zone: Zone) -> tuple[list[Zone], list[Zone]]:
+    """The zone's children that share its limits, and its child sites, each of
+    which holds them for itself: a ``maximum_heat_flow`` is the limit of one
+    site (the user, 2026-12-27)."""
+    children = list(zone.subzones.values())
+    sites = [child for child in children if _child_site_target(child) is not None]
+    return [child for child in children if child not in sites], sites
 
 
 def _child_site_target(subzone: Zone):

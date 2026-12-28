@@ -15,6 +15,11 @@ Changed results
   utility that can take it, in the Subzone Aggregate too: 6.20 $/h for 6.65
   with LPS limited to 130 kW. Sites whose hotter mains are the dearer ones do
   not change; no packaged sample case does.
+- A ``maximum_heat_flow`` is the limit of one site. A Region, Community or
+  outer Site held it once more on all its sites together, moved heat to dearer
+  utilities and warned that the zones share it: two sites that each buy 110 kW
+  of LPS limited to 130 kW cost 7.30 $/h where 5.95 is right. A Region's Total
+  Site target now costs no more than its sites do on their own.
 - A chiller no longer takes over the heat beyond the limit of cooling water or
   air. It goes to the other coolers, then to the default ``CU``, and the
   warning says what the chiller would cost: with 1,400 kW to cool, water
