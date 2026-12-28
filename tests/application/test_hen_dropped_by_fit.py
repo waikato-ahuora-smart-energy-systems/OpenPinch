@@ -76,3 +76,35 @@ def test_a_single_period_design_whose_ratings_all_fail_says_rated(monkeypatch):
 
     assert "every period" not in str(raised.value)
     assert "rating infeasible at the margin" in str(raised.value)
+
+
+def test_the_warning_names_a_dropped_network_and_its_cost(monkeypatch):
+    # The cheapest network a design found was dropped with its cost unsaid, so
+    # nobody could tell what the drop lost (review of 2026-12-25, C-85).
+    from OpenPinch.application._problem.accessors.design import DesignAccessor
+
+    finalise = DesignAccessor._finalise_network
+    calls = []
+
+    def first_fails(self, network, **arguments):
+        calls.append(network)
+        if len(calls) == 1:
+            raise RuntimeError("rating infeasible at the margin")
+        return finalise(self, network, **arguments)
+
+    monkeypatch.setattr(DesignAccessor, "_finalise_network", first_fails)
+    problem = _periods_problem([1.0, 1.2], [0.5, 0.5])
+
+    with pytest.warns(UserWarning, match="could not be rated") as caught:
+        problem.design.heat_exchanger_network(
+            width=0, depth=0, design_basis="all", overdesign_percentage=10.0
+        )
+
+    (message,) = [
+        str(w.message) for w in caught if "could not be rated" in str(w.message)
+    ]
+    dropped = calls[0]
+    assert (
+        f"network {dropped.task_id!r} of {len(dropped.exchangers)} exchangers, "
+        f"{dropped.total_annual_cost:,.0f} $/y as synthesised"
+    ) in message

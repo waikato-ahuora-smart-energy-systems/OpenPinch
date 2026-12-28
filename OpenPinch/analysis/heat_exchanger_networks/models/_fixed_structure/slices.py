@@ -40,7 +40,8 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
     balance and must stay ``dt`` away.
 
     When the goal sizes areas by slices, returns each side's boundaries as
-    ``(position, approach)`` for ``_slice_area``; otherwise ``None``.
+    ``(position, approach, start of the position)`` for ``_slice_area``;
+    otherwise ``None``.
     """
 
     hot, a, h_in, h_out = hot_side
@@ -48,13 +49,15 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
     sized = owner.minimisation_goal in _SIZED_GOALS and (
         hot.segmented or cold.segmented
     )
+    margin = owner.solve_try.margin
     hot_bounds, cold_bounds = [], []
     for index, boundary in enumerate(hot.breakpoints):
         point = smooth_clip(boundary, h_out, h_in, hot.rounding_widths[index])
         given = a * (hot.heat(point) - hot.heat(h_in))
         at = _start_clip(boundary, h_out, h_in)
         start = _midpoint(cold)
-        partner = owner._var(f"bh{index}{tag}", start, cold.lowest, cold.highest)
+        limits = cold.lowest - margin, cold.highest + margin
+        partner = owner._var(f"bh{index}{tag}", start, *limits)
         owner._equal(b * (cold.heat(partner) - cold.heat(c_in)), q - given)
         owner._at_least(point - partner, dt)
         if sized:
@@ -62,13 +65,14 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
                 owner, f"dh{index}{tag}", dt, None if at is None else at - start
             )
             owner._equal(approach, point - partner)
-            hot_bounds.append((given, approach))
+            hot_bounds.append((given, approach, _start_heat(hot, a, h_in, at)))
     for index, boundary in enumerate(cold.breakpoints):
         point = smooth_clip(boundary, c_in, c_out, cold.rounding_widths[index])
         received = b * (cold.heat(point) - cold.heat(c_in))
         at = _start_clip(boundary, c_in, c_out)
         start = _midpoint(hot)
-        partner = owner._var(f"bc{index}{tag}", start, hot.lowest, hot.highest)
+        limits = hot.lowest - margin, hot.highest + margin
+        partner = owner._var(f"bc{index}{tag}", start, *limits)
         owner._equal(a * (hot.heat(partner) - hot.heat(h_in)), q - received)
         owner._at_least(partner - point, dt)
         if sized:
@@ -76,10 +80,28 @@ def _interior_approaches(owner, tag: str, hot_side, cold_side, q, dt: float):
                 owner, f"dc{index}{tag}", dt, None if at is None else start - at
             )
             owner._equal(approach, partner - point)
-            cold_bounds.append((q - received, approach))
+            begin = _start_rest(q, _start_heat(cold, b, c_in, at))
+            cold_bounds.append((q - received, approach, begin))
     if not sized:
         return None
     return hot_bounds, cold_bounds
+
+
+def _start_heat(profile, share, inlet, at: float | None) -> float | None:
+    """The start value of the heat a ``share`` of ``profile`` exchanges from
+    ``inlet`` to the temperature ``at``; ``None`` when a value is missing."""
+
+    share, inlet = _start_of(share), _start_of(inlet)
+    if share is None or inlet is None or at is None:
+        return None
+    return share * (profile.heat(at, smooth=False) - profile.heat(inlet, smooth=False))
+
+
+def _start_rest(duty, heat: float | None) -> float | None:
+    """The start value of ``duty`` less ``heat``."""
+
+    duty = _start_of(duty)
+    return None if duty is None or heat is None else duty - heat
 
 
 def _approach_var(owner, name: str, dt: float, start: float | None = None):
@@ -130,7 +152,7 @@ def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bo
 
     Positions run along the duty from the hot inlet end (0) to the hot outlet
     end (``q``). Each side's segments lie between its boundaries there, given
-    as ``(position, approach)``: ``hot_bounds`` from the hot inlet end,
+    as ``(position, approach, start)``: ``hot_bounds`` from the hot inlet end,
     ``cold_bounds`` in profile order, so from the other end. A slice is where
     a hot segment overlaps a cold one: both sides run linearly and the overall
     film coefficient is constant, so its area is its duty over that
@@ -147,8 +169,8 @@ def _slice_area(owner, hot_segments, cold_segments, q, ends, hot_bounds, cold_bo
     # Each boundary's position is a variable: every cell it bounds reads it,
     # and repeating its heat expression there made each solver iteration
     # many times dearer (a Hallberg retrofit step took 257 s, not 6 s).
-    hot_bounds = [(_position_var(owner, p), d) for p, d in hot_bounds]
-    cold_bounds = [(_position_var(owner, p), d) for p, d in cold_bounds]
+    hot_bounds = [(_position_var(owner, p, at), d) for p, d, at in hot_bounds]
+    cold_bounds = [(_position_var(owner, p, at), d) for p, d, at in cold_bounds]
     return _slice_cells(
         float(owner.duty_tolerance),
         hot_segments,
@@ -394,12 +416,14 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
     return float(np.asarray(sized).ravel()[0])
 
 
-def _position_var(owner, position):
-    """``position`` held by a variable of its own; a number stays as it is."""
+def _position_var(owner, position, start: float | None):
+    """``position`` held by a variable of its own, which begins at ``start``
+    in a try that asks for it and at 0 otherwise; a number stays as it is."""
 
     if isinstance(position, int | float):
         return position
-    held = owner._var("slice_position", 0.0, None, None)
+    begin = start if owner.solve_try.positions_started and start is not None else 0.0
+    held = owner._var("slice_position", begin, None, None)
     owner._equal(held, position)
     return held
 

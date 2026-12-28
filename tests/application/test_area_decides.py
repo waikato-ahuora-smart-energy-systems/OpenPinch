@@ -97,6 +97,7 @@ def test_the_rating_cap_holds_the_widened_area(monkeypatch) -> None:
             enhanced_utilities={},
         ),
         N_periods=1,
+        solve_try=SimpleNamespace(area_slack=1e-6),
         slice_areas={},
         q_r=[[50.0]],
         recovery_U=[[1.0]],

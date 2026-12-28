@@ -756,7 +756,7 @@ class FixedStructureDutyExecutor:
                     if retry is not None:
                         solver_options = {**retry, **own_options}
                         continue
-                    reason = _solver_failure(model)
+                    reason = f"the solver found no solution: {_solver_failure(model)}"
                     if removed:
                         reason += (
                             " (after removing zero-duty exchangers: "

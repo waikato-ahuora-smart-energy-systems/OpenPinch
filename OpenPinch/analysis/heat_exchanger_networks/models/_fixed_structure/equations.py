@@ -32,6 +32,9 @@ from .slices import (
     _interior_approaches,
     _segments,
     _slice_area,
+    _start_clip,
+    _start_heat,
+    _start_rest,
 )
 from .spec import (
     COOLER,
@@ -521,7 +524,7 @@ def _linear_utility_interior(
     keeps the constraint smooth and true at zero duty.
 
     When the goal sizes areas by slices, returns the stream's boundaries as
-    ``(position, approach)`` on its side, none on the utility's, for
+    ``(position, approach, start)`` on its side, none on the utility's, for
     ``_slice_area``; otherwise ``None``. Each approach is a variable bounded
     at zero that ``q`` plus a floor times holds the constraint's left side.
     The floor (a millionth of the duty tolerance, as the slices' smoothing
@@ -536,11 +539,14 @@ def _linear_utility_interior(
     for index, (boundary, width) in enumerate(
         zip(profile.breakpoints, profile.rounding_widths)
     ):
+        begin = _start_heat(
+            profile, 1.0, stream_in, _start_clip(boundary, stream_in, stream_out)
+        )
         if match.side == HEATER:
             point = smooth_clip(boundary, stream_in, stream_out, width)
             d = profile.heat(point) - profile.heat(stream_in)
             gap = q * (util_in - point) - (util_in - util_out) * (q - d)
-            position = q - d
+            position, begin = q - d, _start_rest(q, begin)
         else:
             point = smooth_clip(boundary, stream_out, stream_in, width)
             d = profile.heat(point) - profile.heat(stream_in)
@@ -550,7 +556,7 @@ def _linear_utility_interior(
         if sized:
             approach = _approach_var(owner, f"ds{index}{tag}", dt)
             owner._equal((q + floor) * approach, gap)
-            bounds.append((position, approach))
+            bounds.append((position, approach, begin))
     if not sized:
         return None
     return ([], bounds) if match.side == HEATER else (bounds, [])

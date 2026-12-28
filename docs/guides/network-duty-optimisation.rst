@@ -117,6 +117,10 @@ Tube inserts
    its cap is capped on the cube-root mean of its end approaches, within
    0.1 % of the exact LMTD at the guide's network's rated point where
    Chen's was up to 6 % under. Overdesign rates networks this way.
+   A rating refused because the solver found no solution, after several
+   tries, does not by itself show that an exchanger is too small: compare
+   the installed areas with those ``objective="area"`` gives, or give an
+   ``area_tolerance``.
    The film coefficients are the case's own, so a stream that has fouled
    since the design (a lower ``htc``) lowers what the network recovers, also
    where the stream is given in segments. A segmented unit can need a little

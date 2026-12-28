@@ -94,6 +94,17 @@ Heat exchanger networks
   segmented networks whose film coefficients differ from their design's. A
   rating also names each unit that needs more than its installed area and the
   tolerance, with both areas.
+- A network that can run is no longer refused, or dropped from a design,
+  because the solver missed it. A rating, fit, duty optimisation or retrofit
+  whose solve fails is built and tried again with a little more room for the
+  solver: of 388 random networks on segmented streams rated at their own areas
+  94 were refused and 11 are now, and none is at an area tolerance of 5 %
+  (57 were). When every try fails the error says that the solver found no
+  solution, which alone does not show that an exchanger is too small, and the
+  warning about a network that a design drops names it and its cost. Changed
+  results: designs that lost their best network. With
+  ``overdesign_percentage=0`` two review cases go from 326,519 to 203,620 $/y
+  and from 866,144 to 809,215.
 
 0.13.1 (2026-12-28)
 -------------------

@@ -412,8 +412,10 @@ def run_retrofit_search(
         )
     if base is None:
         raise ValueError(
-            "the existing network does not meet its targets at its installed "
-            "areas; check the areas or raise the area tolerance."
+            "the solver found no solution for the existing network at its "
+            "installed areas. That alone does not show that an exchanger is too "
+            "small: compare them with the areas that optimise_duties(network, "
+            "objective='area') gives, or raise the area tolerance."
         )
     frontier = [base.design]
     beam = [base]

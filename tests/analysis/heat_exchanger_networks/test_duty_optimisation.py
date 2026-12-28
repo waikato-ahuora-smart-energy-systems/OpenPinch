@@ -1233,8 +1233,8 @@ def test_executor_reports_solver_failure_after_removals() -> None:
 
     assert outcome.status == "failed"
     assert outcome.error == (
-        "infeasible (after removing zero-duty exchangers: "
-        "recovery:Raw Milk->Milk Concentrate:S1)"
+        "the solver found no solution: infeasible (after removing zero-duty "
+        "exchangers: recovery:Raw Milk->Milk Concentrate:S1)"
     )
 
 

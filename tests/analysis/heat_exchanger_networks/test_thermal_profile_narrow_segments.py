@@ -11,6 +11,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from OpenPinch.analysis.heat_exchanger_networks.models.fixed_structure import (
+    SolveTry,
+)
 from OpenPinch.analysis.heat_exchanger_networks.models.thermal_profiles import (
     ThermalProfile,
 )
@@ -107,6 +110,7 @@ class _Recorder:
     # A goal that sizes no area, so no slice approaches are added.
     minimisation_goal = "utility cost"
     duty_tolerance = 1e-6
+    solve_try = SolveTry()
 
     def __init__(self) -> None:
         self.approaches: list = []

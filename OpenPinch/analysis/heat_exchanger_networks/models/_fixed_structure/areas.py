@@ -162,10 +162,13 @@ def _common_areas(owner) -> None:
     ]
 
 
-# The rating cap widens each installed area by this share: a unit rated at
-# exactly its design area runs at its cap with no slack, which Ipopt can find
-# infeasible. Verification accepts areas 1e-4 short, far wider.
-_RATING_SLACK = 1e-6
+def _widening(owner) -> float:
+    """What the caps multiply an installed area by: the slack of this try of
+    the solve (a unit rated at exactly its design area runs at its cap with no
+    room, which Ipopt can find infeasible) and ``spec.area_tolerance``."""
+
+    tolerance = float(getattr(owner.spec, "area_tolerance", 0.0) or 0.0)
+    return (1.0 + owner.solve_try.area_slack) * (1.0 + tolerance)
 
 
 def _installed_areas(owner) -> None:
@@ -174,9 +177,7 @@ def _installed_areas(owner) -> None:
     owner.rating_terms = {}
     # A rating's ``area_tolerance`` widens every installed area, as a
     # retrofit's does its existing units'.
-    widen = (1.0 + _RATING_SLACK) * (
-        1.0 + float(getattr(owner.spec, "area_tolerance", 0.0) or 0.0)
-    )
+    widen = _widening(owner)
 
     def installed(side, areas, points, count, enhanced):
         fixed = []
@@ -226,8 +227,7 @@ def existing_unit_limit(owner, installed: float, added, enhancement: float):
     widened by the rating's slack and ``spec.area_tolerance``, with what the
     retrofit ``added``, times the unit's ``enhancement`` factor."""
 
-    widen = (1.0 + _RATING_SLACK) * (1.0 + float(owner.spec.area_tolerance))
-    return (installed * widen + added) * enhancement
+    return (installed * _widening(owner) + added) * enhancement
 
 
 def _retrofit_areas(owner) -> None:
@@ -237,11 +237,11 @@ def _retrofit_areas(owner) -> None:
     widened by ``spec.area_tolerance``; an enlargeable one adds a free added
     area to the cap. A unit without one (a new unit) gets a common design
     area, all of it added. The objective prices every added area. The
-    installed area takes the rating's slack too (``_RATING_SLACK``), so a
+    installed area takes the rating's slack too (``_widening``), so a
     designed network retrofits at its exact areas.
     """
 
-    widen = (1.0 + _RATING_SLACK) * (1.0 + float(owner.spec.area_tolerance))
+    widen = _widening(owner)
     fraction = owner.spec.max_added_area_fraction
     owner.area_caps = {}
     owner.rating_terms = {}
