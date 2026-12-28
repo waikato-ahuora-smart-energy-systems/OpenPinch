@@ -412,6 +412,40 @@ def test_a_site_seed_keeps_its_site_cost_and_says_so(monkeypatch):
     assert outcome.network.summary_metrics["site_total_annual_cost"] == 1_200.0
 
 
+def test_a_machines_capital_is_annualised_over_its_life():
+    """50,000 $ at 7 % over 20 years: the recovery factor is
+    0.07 x 1.07^20 / (1.07^20 - 1) = 0.094393, so 4,719.65 $/y. The case's
+    own rate gives a factor of 1, at which a machine charged its whole
+    capital every year looks right."""
+    payload = json.loads(FOUR_STREAM.read_text())
+    payload["options"].update(
+        {"COSTING_DISCOUNT_RATE": 0.07, "COSTING_SERVICE_LIFE": 20.0}
+    )
+    problem = PinchProblem(source=payload)
+    machine = NetworkHeatPump(
+        machine="HP1",
+        cycle="carnot",
+        condenser_duty=100.0,
+        evaporator_duty=75.0,
+        work=25.0,
+        cop=4.0,
+        electricity_cost=2_500.0,
+        capital_cost=50_000.0,
+        annual_capital_cost=0.0,
+    )
+    network = _NETWORK.model_copy(update={"heat_pumps": (machine,)})
+
+    priced = priced_network(
+        network,
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    (repriced,) = priced.heat_pumps
+    assert repriced.annual_capital_cost == pytest.approx(4_719.65, abs=0.01)
+    assert _check_cost_consistency(priced) == []
+
+
 def _steam_heater(duties: tuple[float, ...]) -> HeatExchangerNetwork:
     periods = ("turndown", "base", "peak")
     return HeatExchangerNetwork(
@@ -452,3 +486,74 @@ def test_a_multiperiod_networks_utility_cost_is_weighted_by_period():
 
     assert steady.utility_cost > 0.0
     assert varying.utility_cost == pytest.approx(steady.utility_cost, rel=1e-12)
+
+
+def _heated_in_two_periods(weights: list[float]) -> PinchProblem:
+    """One stream that takes 1,000 kW and then 3,000 kW of 40 $/MWh heat."""
+    return PinchProblem(
+        source={
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "Cold",
+                    "t_supply": 20.0,
+                    "t_target": 120.0,
+                    "heat_flow": {"values": [1000.0, 3000.0], "unit": "kW"},
+                },
+                # The solver arrays need a hot stream; no exchanger is on it.
+                {
+                    "zone": "Site",
+                    "name": "Hot",
+                    "t_supply": 90.0,
+                    "t_target": 40.0,
+                    "heat_flow": 500.0,
+                },
+            ],
+            "utilities": [
+                {
+                    "name": "HU",
+                    "type": "Hot",
+                    "t_supply": 200.0,
+                    "t_target": 199.0,
+                    "price": {"value": 40.0, "unit": "$/MWh"},
+                }
+            ],
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["low", "high"],
+                "PROBLEM_PERIOD_WEIGHTS": weights,
+                "COSTING_ANNUAL_OP_TIME": 8300.0,
+            },
+        },
+        project_name="Site",
+    )
+
+
+@pytest.mark.parametrize(
+    ("weights", "expected"), [([0.25, 0.75], 830_000.0), ([1.0, 1.0], 664_000.0)]
+)
+def test_a_years_utility_cost_is_the_weighted_mean_of_its_periods(weights, expected):
+    """1,000 kW x 40 $/MWh x 8,300 h is 332,000 $/y and 3,000 kW is 996,000.
+    A mean over the number of periods instead of the sum of the weights scales
+    every network alike, so only a cost worked out by hand shows it."""
+    problem = _heated_in_two_periods(weights)
+    heater = HeatExchanger(
+        exchanger_id="HU->Cold",
+        kind=HeatExchangerKind.HOT_UTILITY,
+        source_stream="Hot Utility.HU",
+        sink_stream="Site.Cold",
+        source_stream_role=StreamID.Utility,
+        sink_stream_role=StreamID.Process,
+        period_states=(
+            HeatExchangerPeriodState(period_id="low", period_idx=0, duty=1000.0),
+            HeatExchangerPeriodState(period_id="high", period_idx=1, duty=3000.0),
+        ),
+        area=10.0,
+    )
+
+    costs = network_costs(
+        HeatExchangerNetwork(exchangers=(heater,)),
+        problem_to_solver_arrays(problem, 10.0),
+        problem.master_zone.config.costing,
+    )
+
+    assert costs.utility_cost == pytest.approx(expected, rel=1e-12)

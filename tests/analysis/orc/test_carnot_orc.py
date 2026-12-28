@@ -121,6 +121,22 @@ def test_a_stage_beside_a_condensing_stream_takes_only_the_heat_above_it():
     assert design.Q_in_total == pytest.approx(5.0 / 0.35, rel=1e-3)
 
 
+def test_a_unit_evaporates_below_its_heat_by_the_approach():
+    # A unit at 120 degC on the shifted scale, with 5 K of approach and a
+    # 0.01 K phase change, evaporates at 114.99 degC. Above a 30 degC
+    # condenser half the Carnot limit is 0.5 x (1 - 303.15 / 388.14) =
+    # 0.10948 of its heat; at 119.99 degC it would be 0.11445.
+    source, inputs = _source(), _inputs()
+    T_hi, T_lo = orc_temperature_window(source, inputs)
+
+    design = carnot_orc_design(
+        np.array([(T_hi - 120.0) / (T_hi - T_lo), 1.0]), source, inputs
+    )
+
+    assert design.T_evap == pytest.approx((114.99,))
+    assert design.W_net_total / design.Q_in_total == pytest.approx(0.10948, abs=1e-5)
+
+
 def test_load_fraction_caps_the_heat_taken():
     source = _source()
     inputs = _inputs(load_fraction=0.25, n_stages=2)

@@ -489,6 +489,43 @@ def test_the_subzone_aggregate_holds_a_cap_on_its_cheapest_cooling():
     assert float(aggregate.utility_cost) == pytest.approx(2.0)
 
 
+def test_a_cap_moves_the_subzone_aggregates_emissions_with_its_duty():
+    # Both processes heat 300 kW with LPS at 0.10 kg/kWh, capped at 400 kW
+    # for the site; the 200 kW beyond the cap go to HPS at 0.25. That is
+    # 40 + 50 = 90 kg/h, 747 t/y over 8,300 h, and 10 + 8 = 18 $/h.
+    problem = PinchProblem(
+        {
+            "streams": [
+                _stream("B1", "C1", 50, 90, 300),
+                _stream("B2", "C2", 40, 95, 300),
+            ],
+            "utilities": [
+                _utility("HPS", "Hot", 250, 249.9, 40.0, emission_factor=0.25),
+                _utility(
+                    "LPS",
+                    "Hot",
+                    110,
+                    109.9,
+                    25.0,
+                    emission_factor=0.10,
+                    maximum_heat_flow=_value(400.0, "kW"),
+                ),
+                _utility("CW", "Cold", 20, 25, 5.0),
+            ],
+            "options": {"COSTING_ANNUAL_OP_TIME": 8300.0},
+        },
+        project_name="Site",
+    )
+    with pytest.warns(UserWarning, match=r"600 kW of LPS.*maximum_heat_flow of 400"):
+        problem.target.all_heat_integration()
+    aggregate = problem.master_zone.targets["Subzone Aggregate"]
+
+    duties = _duties(aggregate.hot_utilities)
+    assert (duties["HPS"], duties["LPS"]) == pytest.approx((200.0, 400.0))
+    assert float(aggregate.utility_cost) == pytest.approx(18.0)
+    assert aggregate.utility_emissions.to("t/y").value == pytest.approx(747.0)
+
+
 def test_the_subzone_aggregate_of_sites_keeps_what_each_site_uses():
     # Package review of 0.13.0 (V-70, the aggregate's half). Sites S and T put
     # 200 kW on an HPS capped at 100. By temperature, T would heat C2 with

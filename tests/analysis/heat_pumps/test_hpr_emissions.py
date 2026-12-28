@@ -29,6 +29,20 @@ def test_the_hot_utilitys_emission_factor_is_weighted_by_its_duty():
     assert drawn_emission_factor(utilities) == pytest.approx(0.15)
 
 
+def test_a_periods_emission_factor_counts_for_its_share_of_the_year():
+    # The same 100 kW at 0.10 kg/kWh for 90 % of the year and at 0.30 for
+    # 10 %: 0.12 kg/kWh drawn, where equal periods give 0.20.
+    from OpenPinch.analysis.heat_pumps.common.prices import drawn_emission_factor
+
+    steam = SimpleNamespace(
+        price=Value(30.0, "$/MWh"),
+        heat_flow=Value([100.0, 100.0], "kW"),
+        emission_factor=(0.10, 0.30),
+    )
+
+    assert drawn_emission_factor([steam], weights=(0.9, 0.1)) == pytest.approx(0.12)
+
+
 def test_with_no_duty_drawn_the_factor_is_the_drawn_prices_fallbacks():
     # 5 $/MWh in both periods at 0.2 and then 0 kg/kWh, carbon at 100 $/t:
     # the drawn price falls back to the second period's 5 $/MWh (the first

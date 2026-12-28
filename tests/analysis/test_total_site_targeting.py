@@ -556,6 +556,54 @@ def test_total_site_retargets_segmented_utilities_through_their_segments():
     )
 
 
+def test_a_sites_heat_recovery_counts_the_steam_its_processes_exchange():
+    """Process A cools 300 kW from 180 to 140 degC and B heats 200 kW to 90:
+    neither recovers heat by itself. A raises the 110 degC steam B uses, so
+    the site recovers 200 kW, buys no heat and has 100 kW left to cool."""
+    from OpenPinch import PinchProblem
+
+    def stream(zone, name, supply, target, heat_flow):
+        return {
+            "zone": zone,
+            "name": name,
+            "t_supply": supply,
+            "t_target": target,
+            "heat_flow": heat_flow,
+            "dt_cont": 5.0,
+        }
+
+    def utility(name, kind, supply, target, price):
+        return {
+            "name": name,
+            "type": kind,
+            "t_supply": supply,
+            "t_target": target,
+            "dt_cont": 5.0,
+            "price": price,
+        }
+
+    problem = PinchProblem(
+        {
+            "streams": [
+                stream("A", "H1", 180.0, 140.0, 300.0),
+                stream("B", "C1", 50.0, 90.0, 200.0),
+            ],
+            "utilities": [
+                utility("HPS", "Hot", 250.0, 249.9, 40.0),
+                utility("LPS", "Both", 110.0, 109.9, 25.0),
+                utility("CW", "Cold", 20.0, 25.0, 5.0),
+            ],
+        },
+        project_name="Site",
+    )
+    problem.target.all_heat_integration()
+    target = problem.master_zone.targets[TargetType.II.value]
+
+    assert float(target.heat_recovery_target) == pytest.approx(200.0)
+    assert float(target.hot_utility_target) == pytest.approx(0.0, abs=1e-9)
+    assert float(target.cold_utility_target) == pytest.approx(100.0)
+
+
 def _steam_linked_site(*, region=False):
     """One process gives 1,400 kW from 180 to 40 degC and the other takes 500
     kW from 60 to 110 degC, so LPS (30 $/MWh) at 120 degC raised by the first

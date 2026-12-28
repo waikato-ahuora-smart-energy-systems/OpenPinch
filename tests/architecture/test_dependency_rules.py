@@ -304,6 +304,7 @@ def test_test_modules_are_grouped_by_observable_owner_layer() -> None:
         "contracts",
         "domain",
         "e2e",
+        "integration",
         "optimisation",
         "packaging",
         "presentation",

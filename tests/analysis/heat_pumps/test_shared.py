@@ -1699,6 +1699,24 @@ def test_an_enforced_heating_duty_penalises_the_heat_the_heat_pump_leaves():
     )
 
 
+def test_a_designs_emissions_count_the_heating_it_does_not_target():
+    # 20 kW of work at 0.5 kg/kWh, and at 0.2 the 50 kW of heating a design
+    # leaves and the 100 kW it was never asked for: 10 + 30 = 40 kg/h,
+    # 320 t/y over 8,000 h. Without the untargeted heating it is 160.
+    args = SimpleNamespace(
+        ele_emission_factor=0.5,
+        heat_emission_factor=0.2,
+        untargeted_heating=100.0,
+        annual_op_time=8000.0,
+    )
+
+    emissions = hp_shared.annual_emissions(
+        work=20.0, Q_ext_heat=50.0, Q_cooling_water=0.0, Q_refrigeration=0.0, args=args
+    )
+
+    assert emissions.to("t/y").value == pytest.approx(320.0)
+
+
 def test_a_heating_duty_is_not_enforced_by_default():
     result, _ = _heat_pump_short_of_its_target(enforce=False)
 

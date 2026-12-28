@@ -2719,6 +2719,31 @@ def test_utility_cost_goal_loads_the_cheaper_utility_first() -> None:
     assert duties["HPS"] == pytest.approx(300.0, abs=0.5)
 
 
+def test_the_solvers_utility_cost_weights_each_period_by_its_share() -> None:
+    """At 640 $/kW a year of steam and 120 of cooling water: 450 and 1,000 kW
+    cost 408,000 $/y in a period of 95 %, 900 and 500 kW cost 636,000 in one
+    of 5 %. The year costs 419,400 $/y, where periods that count alike give
+    522,000."""
+    from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure.objective import (
+        operating_cost_expression,
+    )
+
+    owner = SimpleNamespace(
+        N_periods=2,
+        period_weights=[0.95, 0.05],
+        spec=fixed_model.FixedStructureSpec(
+            1, (), (UtilityMatch(HEATER, 0, 0, 0), UtilityMatch(COOLER, 0, 0, 0))
+        ),
+        q_u=[[450.0, 1000.0], [900.0, 500.0]],
+        hot_utility_profiles=[[None], [None]],
+        cold_utility_profiles=[[None], [None]],
+        hu_cost_period=[[640.0], [640.0]],
+        cu_cost_period=[[120.0], [120.0]],
+    )
+
+    assert operating_cost_expression(owner) == pytest.approx(419_400.0, rel=1e-12)
+
+
 def _retrofit_small_model(
     recovery_area: float, solver_factory=None, enhancement=None, design_points=None
 ):

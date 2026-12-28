@@ -227,6 +227,50 @@ def test_a_total_site_target_reports_its_utilities_emissions():
     assert reported == pytest.approx(drawn * 0.1 * 8300.0 / 1000.0)
 
 
+def test_a_periods_target_reports_that_periods_emissions():
+    # 1,000 kW and then 3,000 kW of heat at 0.2 kg/kWh over 8,300 h: 1,660
+    # and 4,980 t/y. Read from the first period's duty, both are 1,660.
+    problem = PinchProblem(
+        {
+            "streams": [
+                {
+                    "zone": "Site",
+                    "name": "Cold",
+                    "t_supply": 20.0,
+                    "t_target": 120.0,
+                    "heat_flow": {"values": [1000.0, 3000.0], "unit": "kW"},
+                }
+            ],
+            "utilities": [
+                {
+                    "name": "HU",
+                    "type": "Hot",
+                    "t_supply": 200.0,
+                    "t_target": 199.0,
+                    "price": 40.0,
+                    "emission_factor": 0.2,
+                }
+            ],
+            "options": {
+                "PROBLEM_PERIOD_IDS": ["low", "high"],
+                "PROBLEM_PERIOD_WEIGHTS": [0.5, 0.5],
+                "COSTING_ANNUAL_OP_TIME": 8300.0,
+            },
+        },
+        project_name="Site",
+    )
+
+    emitted = {
+        period: problem.target.direct_heat_integration(
+            period_id=period
+        ).utility_emissions.to("t/y")
+        for period in ("low", "high")
+    }
+
+    assert emitted["low"].value == pytest.approx(1660.0, rel=1e-6)
+    assert emitted["high"].value == pytest.approx(4980.0, rel=1e-6)
+
+
 def test_a_subzone_aggregate_sums_its_childrens_emissions():
     # Every utility at 0.1 kg/kWh: the children's emissions are the duty
     # the aggregate holds at 0.1 kg/kWh over 8300 h.

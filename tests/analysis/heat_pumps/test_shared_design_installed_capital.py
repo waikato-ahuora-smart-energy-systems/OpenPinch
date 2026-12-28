@@ -77,3 +77,19 @@ def test_a_shared_design_reports_the_installed_machines_capital():
     assert result.hpr_capital_cost.value == pytest.approx(2000.0)
     assert result.hpr_annualized_capital_cost.value == pytest.approx(400.0)
     assert result.hpr_total_annualized_cost.value == pytest.approx(500.0)
+
+
+def test_a_periods_total_counts_the_utilities_capital():
+    # 1,000 $/y of operation in the period, and of the installed design
+    # 500 $/y of machine and 200 of utility capital: 1,700 $/y, not 1,500.
+    period = _period_result(_input_args(period_idx=0)).with_updates(
+        hpr_operating_cost=Value(1000.0, "$/y")
+    )
+    installed = period.with_updates(
+        hpr_annualized_capital_cost=Value(500.0, "$/y"),
+        hpr_utility_annualized_capital_cost=Value(200.0, "$/y"),
+    )
+
+    result = hp_aggregation._with_installed_capital(period, installed)
+
+    assert result.hpr_total_annualized_cost.value == pytest.approx(1700.0)

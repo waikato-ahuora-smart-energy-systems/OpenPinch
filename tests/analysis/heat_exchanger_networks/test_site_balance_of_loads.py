@@ -63,6 +63,36 @@ def test_the_balance_of_fixed_loads_is_solved_without_a_synthesis_solver(monkeyp
     assert balance.operating_cost == pytest.approx(75.0, abs=1e-5)
 
 
+def test_oil_that_ends_colder_than_the_steam_is_not_let_down_to_it():
+    """Hot oil at 10 $/MWh cools from 250 to 150 degC, steam at 40 $/MWh
+    condenses at 200. The oil starts hotter but ends colder, so it cannot
+    raise the steam's 100 kW: 4,000 $ per 1,000 h, not 1,000."""
+    levels = SiteUtilityLevels(
+        levels=(
+            SiteUtilityLevel(
+                name="Hot oil",
+                kind="hot",
+                t_high=(250.0,),
+                t_low=(150.0,),
+                import_price=(10.0,),
+            ),
+            SiteUtilityLevel(
+                name="MPS",
+                kind="hot",
+                t_high=(200.0,),
+                t_low=(199.0,),
+                import_price=(40.0,),
+            ),
+        )
+    )
+
+    balance = balance_of_loads(levels, {"MPS": (100.0,)}, {})
+
+    assert balance.level("MPS").letdown_in == pytest.approx(0.0, abs=1e-7)
+    assert balance.level("MPS").imported == pytest.approx(100.0, abs=1e-7)
+    assert balance.operating_cost == pytest.approx(4_000.0, abs=1e-5)
+
+
 def _credited_main() -> SiteUtilityLevels:
     """A main whose steam is bought at 40 $/MWh and sold at 200."""
     return SiteUtilityLevels(

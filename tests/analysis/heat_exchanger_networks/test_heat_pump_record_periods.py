@@ -73,6 +73,51 @@ def test_electricity_follows_the_period_weights_and_capital_the_largest_duty():
     assert record.cop == pytest.approx((0.25 * 300.0 + 0.75 * 600.0) / 175.0)
 
 
+def _three_period_record(weights: tuple[float, float, float]):
+    """A machine that gives 300, 600 and 200 kW for 100, 150 and 100 kW of
+    work: a COP of 3, 4 and 2."""
+    outputs = {
+        "turndown": _period(300.0, 200.0, 100.0),
+        "base": _period(600.0, 450.0, 150.0),
+        "peak": _period(200.0, 100.0, 100.0),
+    }
+    first = outputs["turndown"]
+    target = SimpleNamespace(
+        hpr_cycle="Cascade Carnot cycles",
+        hpr_work=100.0,
+        hpr_cop=3.0,
+        hpr_hot_streams=first["hpr_hot_streams"],
+        hpr_cold_streams=first["hpr_cold_streams"],
+        hpr_details=SimpleNamespace(period_outputs=outputs),
+    )
+    return heat_pump_record(
+        target,
+        machine="HP",
+        costing=COSTING,
+        cost_per_kw=200.0,
+        period_weights=dict(zip(outputs, weights)),
+    )
+
+
+def test_a_years_cop_is_the_years_heat_over_the_years_work():
+    # 0.2 x 300 + 0.6 x 600 + 0.2 x 200 = 460 kW of heat for
+    # 0.2 x 100 + 0.6 x 150 + 0.2 x 100 = 130 kW of work: 3.538, where the
+    # first period alone has 3 and the mean of the periods' own COPs is 3.4.
+    record = _three_period_record((0.2, 0.6, 0.2))
+
+    assert record.work == pytest.approx(130.0, rel=1e-12)
+    assert record.cop == pytest.approx(460.0 / 130.0, rel=1e-12)
+
+
+def test_period_weights_that_do_not_sum_to_one_are_shares_of_the_year():
+    # Weights of 1, 1 and 1 are a third of the year each: 350 / 3 kW of work
+    # at 100 $/MWh over 8,300 h is 96,833 $/y, not three times that.
+    record = _three_period_record((1.0, 1.0, 1.0))
+
+    assert record.work == pytest.approx(350.0 / 3.0, rel=1e-12)
+    assert record.electricity_cost == pytest.approx(96_833.33, abs=0.01)
+
+
 def test_a_priced_machine_over_several_periods_is_bought_at_its_largest_capital():
     # Each machine is installed for the period that needs it largest, as a
     # retrofit's machine is: the target's own costs are one period's alone.
