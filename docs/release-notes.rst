@@ -33,24 +33,32 @@ Heat exchanger networks
   0.14. Of 30 random default designs 14 are cheaper and none is dearer. The
   search starts from other networks, though, and can end slightly dearer: it
   did by 0.35 % in one of the 30 when the further stages were added. One
-  utility a side gives the network it gave before.
-- A case whose given utilities cannot serve all of its target gets a network.
-  Its target puts the rest on the default hot or cold utility, and a design
-  left that one out and failed. It now takes the rest from the default at the
-  default's price, with one warning that names the duty the returned network
-  takes and the price: steam at
-  640 K, a stream to 650 K and a 200 kW rest give 668,081 $/y where the design
-  raised. The same holds for a process that only needs heat or only cooling,
-  and for a total site one process of which needs a default; evolution, duty
-  optimisation and retrofit keep the default a given network runs on, and a
-  heat pump retrofit prices it instead of the cheapest given utility. The
-  default takes no more than the rest, also where it is as cheap as a given
-  utility or cheaper: a pinch design holds it to what its target leaves, and
-  evolution, the thermal derivative, duty optimisation, a site step and the fit
-  to every period hold it stream by stream (the guide says where a design may
-  take more). Changed
+  utility a side gives the network it gave before. A pinch design over several
+  periods, and one on the basis ``"all"``, still leaves a cheap level out of
+  every period where it cannot reach the pinch side of a stream in one of them.
+- Most cases whose given utilities cannot serve all of their target get a
+  network. The target puts the rest on the default hot or cold utility, and a
+  design left that one out, so most such cases raised. A design now takes the
+  rest from the default at the default's price, with one warning that names the
+  duty the returned network takes and the price: steam at 640 K, a stream to
+  650 K and a 200 kW rest give 668,081 $/y. The same holds for a process that
+  only needs heat or only cooling, and for a total site one process of which
+  needs a default; evolution, duty optimisation and retrofit keep the default a
+  given network runs on, and a heat pump retrofit prices it instead of the
+  cheapest given utility. The default takes no more than the rest, also where
+  it is as cheap as a given utility or cheaper: a pinch design holds it to what
+  its target leaves, and evolution, the thermal derivative, duty optimisation,
+  a site step and the fit to every period hold it stream by stream (the guide
+  says where a design may take more). A design that finds no network within the
+  rest still raises, as in 1 to 2 % of random cases with a default. Changed
   results: a few designs that already had a network at some approaches find a
   cheaper one at another (3 of 56 designs of random cases, by 0.1 to 1.7 %).
+- A design over several periods gives a default utility no more than that in
+  the other periods too. Where the fit of its network to every period fails, or
+  takes more from the default, it is made again with a given utility on each
+  stream that has none, before the stream's last match where the utility stops
+  short of the end. Steam at 165 degC beside a stream to 180, where one of
+  three periods lacks recovered heat, gives 135,660 $/y with no default duty.
 - A stream that its utility cannot finish at the approach, as steam at 205 degC
   cannot heat a stream to 200 at 10 K, gets a network: it takes the utility
   before its last match and ends on a hotter stream. Such a case raised.

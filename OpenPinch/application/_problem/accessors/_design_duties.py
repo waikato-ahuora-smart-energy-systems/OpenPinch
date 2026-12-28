@@ -371,7 +371,9 @@ class _DutyDesign:
         # free heat pump to move its machine until it fits (row 12.0).
         start = with_stream_end_utilities(self._problem, network, **approach)
         try:
-            view = self._optimise_duties(start, **design, **arguments)
+            view = self._fit_with_given_utilities_first(
+                start, approach, **design, **arguments
+            )
         except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
             raise
         except (ValueError, RuntimeError):
@@ -394,6 +396,47 @@ class _DutyDesign:
         # A network that was not held to its targets keeps its record of them.
         recorded = (network.source_metadata or {}).get("utility_level_targets")
         return _with_released_levels(view, levels or recorded, held=False)
+
+    def _fit_with_given_utilities_first(self, start, approach, **arguments):
+        """The fit of ``start`` to every period. Where that fails or takes
+        more from a default utility than the given ones leave it, the fit of
+        ``start`` with a given utility on each stream that has none.
+
+        A given utility that stops short of a stream's end stands before its
+        last match (``with_given_utilities_beside_defaults``).
+        """
+        from ....analysis.heat_exchanger_networks.period_fit import (
+            exceeds_default_limits,
+            with_given_utilities_beside_defaults,
+        )
+        from ....analysis.heat_exchanger_networks.solver.dependencies import (
+            MissingSynthesisDependencyError,
+            MissingSynthesisSolverError,
+        )
+
+        view = failure = None
+        try:
+            view = self._optimise_duties(start, **arguments)
+        except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
+            raise
+        except (ValueError, RuntimeError) as exc:
+            failure = exc
+        if failure is None and not exceeds_default_limits(
+            self._problem, view.selected_network, **approach
+        ):
+            return view
+        beside = with_given_utilities_beside_defaults(self._problem, start, **approach)
+        if beside is not None:
+            try:
+                return self._optimise_duties(beside, **arguments)
+            except (ValueError, RuntimeError):
+                # The utility holds the match after it below its own reach in
+                # every period, which not every network can keep.
+                if failure is not None:
+                    raise
+        if failure is not None:
+            raise failure
+        return view
 
     def _period_level_targets(
         self, network, options=None

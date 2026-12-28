@@ -107,13 +107,17 @@ def _default_utility_limits(owner) -> None:
     """Hold a default utility to what a given one beside it on the same stream
     cannot serve, or what the network already takes from it.
 
-    The structure is fixed, so a stream with the default alone keeps it.
+    The structure is fixed, so a stream with the default alone keeps it. A
+    given utility taken out as idle still holds the default beside it, which
+    would otherwise take over what the solve before found another source for.
     """
     for side in (HEATER, COOLER):
         defaults = _defaults.held_defaults(owner, side)
         units = [(e, m) for e, m in enumerate(owner.spec.utilities) if m.side == side]
         both = {m.stream for _e, m in units if m.utility in defaults} & {
-            m.stream for _e, m in units if m.utility not in defaults
+            m.stream
+            for m in (*owner.spec.utilities, *owner.spec.removed_utilities)
+            if m.side == side and m.utility not in defaults
         }
         if not both:
             continue

@@ -93,6 +93,9 @@ class FixedStructureSpec:
     # duties): the duties of those utility exchangers, by index in
     # ``utilities``, sum to the level's target in every period.
     level_holds: tuple[tuple[tuple[int, ...], tuple[float, ...]], ...] = ()
+    # Utility exchangers of the network that this solve leaves out, idle in an
+    # earlier one: a default utility stays held on their streams.
+    removed_utilities: tuple[UtilityMatch, ...] = ()
 
 
 @dataclass

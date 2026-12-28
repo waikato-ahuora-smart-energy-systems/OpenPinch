@@ -302,6 +302,7 @@ def fixed_network_structure(
 
     recovery: list[RecoveryMatch] = []
     utilities: list[UtilityMatch] = []
+    removed_utilities: list[UtilityMatch] = []
     positions: list[int] = []
     slots: list[tuple[str, int]] = []
     recovery_approach: dict[int, float] = {}
@@ -320,7 +321,8 @@ def fixed_network_structure(
     periods = axis_maps.get("periods")
 
     for position, exchanger in enumerate(exchangers):
-        if position in excluded:
+        removed = position in excluded
+        if removed and exchanger.kind is HeatExchangerKind.RECOVERY:
             continue
         label = _label(exchanger)
         approach = request.exchanger_approach_temperatures.get(
@@ -395,6 +397,9 @@ def fixed_network_structure(
                 utility=utility,
                 after_stage=int(stage) - 1,
             )
+            if removed:
+                removed_utilities.append(match)
+                continue
             if match in utilities:
                 raise ValueError(
                     f"{label} duplicates another exchanger with the same utility "
@@ -431,6 +436,7 @@ def fixed_network_structure(
             recovery_idle=recovery_idle,
             utility_design_points=utility_points,
             level_holds=level_holds,
+            removed_utilities=tuple(removed_utilities),
             area_tolerance=float(request.area_tolerance),
             enhanced_recovery=recovery_enhanced,
             enhanced_utilities=utility_enhanced,

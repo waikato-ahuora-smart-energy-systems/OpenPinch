@@ -259,24 +259,30 @@ finished by the cheapest utility that reaches its target. In
   The main MILP network then drops stages that carry a small share of its
   recovery, which can move that recovery to utility.
 - The default ``HU`` and ``CU`` that input preparation adds as backups serve
-  what the given utilities cannot: a design takes from them the duty its
-  target leaves there, at their own price (:doc:`input-formats-and-validation`
-  gives it), and one ``UserWarning`` for each names the duty the returned
-  network takes, the price and the utilities given beside it. No design takes more than that, even where the
-  default is the cheaper one. They take no part where the given
-  utilities reach every target. Work on a network that runs on a default
-  (evolution, the thermal derivative, duty optimisation, a site step, the fit
-  to every period) holds it stream by stream: each stream may take the heat no
-  given utility reaches on it at the approach, or what the network already
-  takes from the default there if that is more, and none otherwise. Two cases
-  take more than the target leaves: a stream that no given utility can finish
-  or serve between two stages, as one with segments, takes all its utility duty
-  from the default; and several streams that each need some may together need
-  more than the whole process. A rating and a retrofit keep the default units
-  the network has and do not hold their duty. Beside a given utility whose
-  ``maximum_heat_flow`` is below all the heat of the streams it could serve,
-  the default has no limit either, and may take more than the capped utility
-  has to leave it.
+  what the given utilities cannot: a design takes from them the duty its target
+  leaves there, at their own price (:doc:`input-formats-and-validation` gives
+  it), and one ``UserWarning`` for each names the duty the returned network
+  takes, the price and the utilities given beside it. No design takes more than
+  that, even where the default is the cheaper one, but for the cases below. A
+  design that finds no network within that duty raises, although one that took
+  a little more may exist. The defaults take no part where the given utilities
+  reach every target. Work on a network that runs on a default (evolution, the
+  thermal derivative, duty optimisation, a site step, the fit to every period)
+  holds it stream by stream: each stream may take the heat no given utility
+  reaches on it at the approach, or what the network already takes from the
+  default there if that is more, and none otherwise. A network designed on one
+  period may leave the default alone on a stream that a given utility serves in
+  part. Its fit to every period is then made a second time with that utility on
+  the stream, before the last match where it stops short of the end, and the
+  second fit is kept if there is one. Three cases take more than the target
+  leaves: a stream that no given utility can finish or serve between two
+  stages, as one with segments, takes all its utility duty from the default;
+  several streams that each need some may together need more than the whole
+  process; and a network that no second fit can bring within its limits keeps
+  the first. A rating and a retrofit keep the default units the network has and
+  do not hold their duty. Beside a given utility whose ``maximum_heat_flow`` is
+  below all the heat of the streams it could serve, the default has no limit
+  either, and may take more than the capped utility has to leave it.
 - A utility in segments that the target puts no duty on in any period is left
   out of a design, unless the network worked on uses it. A design may take a
   part of the range of a utility in segments, returning it warmer than its

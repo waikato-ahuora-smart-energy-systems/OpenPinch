@@ -8,11 +8,20 @@ given utility reaches on it, or to what the network already takes (review of
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from OpenPinch import PinchProblem
+from OpenPinch.analysis.heat_exchanger_networks.duty_optimisation import (
+    DutyOptimisationRequest,
+    fixed_network_structure,
+)
 from OpenPinch.analysis.heat_exchanger_networks.models._base import (
     default_utilities,
+)
+from OpenPinch.analysis.heat_exchanger_networks.models._fixed_structure import (
+    equations,
 )
 from OpenPinch.analysis.heat_exchanger_networks.models._stagewise.free_streams import (
     FreeStream,
@@ -31,6 +40,7 @@ from OpenPinch.analysis.heat_exchanger_networks.solver.dependencies import (
     require_solver_binary,
 )
 from OpenPinch.domain.enums import HeatExchangerKind
+from OpenPinch.domain.heat_exchanger_network import HeatExchangerNetwork
 
 
 def _highs_available() -> bool:
@@ -180,6 +190,47 @@ def test_a_model_offers_no_staged_default_where_the_stream_may_take_nothing():
     hu = model.solver_arrays.axis_maps["hot_utilities"]["Hot Utility.HU"]
 
     assert [any(row[hu]) for row in model.z_hs_allowed] == [True, False]
+
+
+def test_a_given_utility_taken_out_as_idle_still_holds_the_default(monkeypatch):
+    # A solve that leaves the steam on C1 idle is made again without it. The
+    # default then stood alone on C1 and took over what recovery had served.
+    arrays = _arrays(taken={})
+    network = HeatExchangerNetwork.from_structure(
+        recovery=[("P.H1", "P.C2", 1)],
+        heaters=[
+            ("P.C1", "Hot Utility.HU"),
+            ("P.C1", "Hot Utility.HPS"),
+            ("P.C2", "Hot Utility.HPS"),
+        ],
+        coolers=["P.H1"],
+        cold_utility="Cold Utility.CW",
+        stage_count=1,
+    )
+    [idle] = [
+        position
+        for position, e in enumerate(network.exchangers)
+        if (e.source_stream, e.sink_stream) == ("Hot Utility.HPS", "P.C1")
+    ]
+    structure = fixed_network_structure(
+        DutyOptimisationRequest(network=network, objective="cost"),
+        arrays.axis_maps,
+        excluded=frozenset({idle}),
+    )
+    held = []
+    owner = SimpleNamespace(
+        **arrays.arrays,
+        spec=structure.spec,
+        N_periods=1,
+        tol=1e-6,
+        q_u=[[0.0] * len(structure.spec.utilities)],
+        _at_least=lambda most, _duties: held.append(most),
+    )
+    monkeypatch.setattr(equations, "stream_off", lambda *_args: False)
+
+    equations._default_utility_limits(owner)
+
+    assert held == [pytest.approx(40.0, abs=0.1)]
 
 
 def _cooler_duties(network) -> dict[str, list[float]]:
