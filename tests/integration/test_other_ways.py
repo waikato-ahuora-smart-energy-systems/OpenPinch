@@ -88,7 +88,10 @@ CHANGED_BY = {
     other_ways.streams_cut_in_two: _EQUIPMENT,
     other_ways.utilities_cut_in_two: (*_EQUIPMENT, "Area", "ETE", "Exergy"),
 }
-# By target method, the level of the case where it has something to say.
+# By target method, the level of the case where it has something to say. Not
+# here: total_site_heat_integration and all_heat_integration, which repeat the
+# first two, the other turbine models of a cogeneration, and hpr_load_kinks,
+# which lists loads to choose from and gives no duty or cost of its own.
 TARGETS = {
     "direct_heat_integration": "Site",
     "indirect_heat_integration": "Site",
@@ -120,11 +123,18 @@ def test_a_target_is_the_same_in_every_way(method, monkeypatch) -> None:
             key: (given.get(key), found.get(key))
             for key in given.keys() | found.keys()
             if not key[-1].startswith(left_out)
-            and found.get(key) != pytest.approx(given.get(key), abs=1e-6)
+            and not _same(given.get(key), found.get(key))
         }
         if moved:
             changed[way.__name__] = moved
     assert changed == {}
+
+
+def _same(given: float | None, found: float | None) -> bool:
+    """Within 1e-7 kW, ten times the tiny stream, or one part in ten billion."""
+    if given is None or found is None:
+        return given is found
+    return found == pytest.approx(given, rel=1e-10, abs=1e-7)
 
 
 def _target(case: dict, method: str, *, period: str | None = None) -> dict:
@@ -132,15 +142,23 @@ def _target(case: dict, method: str, *, period: str | None = None) -> dict:
     problem = PinchProblem(case, project_name="Top")
     deeper = case.get("zone_tree", {}).get("name") == "Over"
     place = Place(lambda: case, "Over/Top" if deeper else None, period)
-    place.call(problem, method)
+    result = place.call(problem, method)
     figures = _figures(problem, year=period == "all")
+    # An energy transfer's report repeats Total Site; its own figures are here.
+    for line in getattr(result, "heat_surplus_deficit_table", None) or ():
+        level = f"above {line['temperature']:.3f} degC"
+        for column, heat in line.items():
+            if column not in ("temperature", "interval") and abs(heat) > 1e-6:
+                figures["Top", "Energy Transfer", column, level] = heat
     # A machine has a row of its own beside the case's heat exchange.
     assert len({row for _scope, _type, row, _name in figures}) > (method in MACHINES)
     return figures
 
 
-# With periods, the given recompression designs do not pay.
-YEARLY = [method for method in TARGETS if method != "mvr_heat_pump"]
+# With periods, the given recompression designs do not pay, and the report of an
+# energy transfer repeats Total Site's year.
+_NOT_YEARLY = ("mvr_heat_pump", "energy_transfer")
+YEARLY = [method for method in TARGETS if method not in _NOT_YEARLY]
 
 
 @pytest.mark.parametrize("method", YEARLY)
@@ -154,6 +172,56 @@ def test_a_year_is_the_same_with_its_periods_cut_in_two(method, monkeypatch) -> 
     assert halves == pytest.approx(given)
 
 
+def _in_every_way(level: str, method: str):
+    """Each way's name, its place and what ``method`` answers there."""
+    for way in (None, *WAYS):
+        case = level_case(level) if way is None else way(level_case(level))
+        zone = "Over/Top" if way is other_ways.one_level_deeper else None
+        place = Place(lambda case=case: case, zone)
+        problem = PinchProblem(case, project_name="Top")
+        yield way and way.__name__, place, place.call(problem, method)
+
+
+def test_an_approach_for_a_heat_recovery_is_the_same_in_every_way() -> None:
+    approach = {
+        name: result.dt_min.value
+        for name, _place, result in _in_every_way(
+            "Process Zone", "heat_recovery_dt_min"
+        )
+    }
+
+    # The method halves an interval until it is half of 1e-6 K wide.
+    given = dict.fromkeys(approach, approach[None])
+    assert approach == pytest.approx(given, abs=1e-5)
+
+
+def test_a_machine_of_any_cycle_is_the_same_in_every_way(monkeypatch) -> None:
+    """The call that takes the cycle as an argument, with its usual one."""
+    give_the_searches_a_few_designs(monkeypatch)
+    needs = {}
+    for name, _place, target in _in_every_way("Site", "heat_pump_and_refrigeration"):
+        needs[name, "heating"] = target.hot_utility_target
+        needs[name, "power"] = target.hpr_work
+        needs[name, "bill"] = target.utility_cost
+
+    given = {(name, figure): needs[None, figure] for name, figure in needs}
+    assert needs == pytest.approx(given, rel=1e-10, abs=1e-7)
+
+
+def test_a_placement_of_levels_is_the_same_in_every_way(monkeypatch) -> None:
+    """What the case needs and pays with its new levels."""
+    give_the_searches_a_few_designs(monkeypatch)
+    needs = {}
+    for name, place, placed in _in_every_way("Site", "utility_placement"):
+        target = place.call(placed, "direct_heat_integration")
+        needs[name, "heating"] = target.hot_utility_target
+        needs[name, "cooling"] = target.cold_utility_target
+        needs[name, "bill"] = target.utility_cost
+
+    given = {(name, figure): needs[None, figure] for name, figure in needs}
+    assert needs == pytest.approx(given, rel=1e-10, abs=1e-7)
+
+
 _COSTS = {
     "COSTING_HX_UNIT_COST": 4000.0,
     "COSTING_HX_AREA_COEFF": 500.0,
@@ -162,6 +230,8 @@ _COSTS = {
 _ONE_APPROACH = {"HENS_DT_CONT_MULTIPLIERS": [1.0]}
 
 
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _available('highs')", reason="needs highspy")
 @pytest.mark.parametrize("way", WAYS)
 def test_a_pinch_design_is_the_same_in_every_way(way) -> None:
     given, found = (_pinch_network(_design_case(w))[1] for w in (None, way))
@@ -205,7 +275,9 @@ WITH_A_SOLVER = {
 
 
 @pytest.mark.solver
-@pytest.mark.skipif("not _ipopt_available()", reason="needs the ipopt binary")
+@pytest.mark.synthesis
+@pytest.mark.skipif("not _available('highs')", reason="needs highspy")
+@pytest.mark.skipif("not _available('ipopt-pyomo')", reason="needs the ipopt binary")
 @pytest.mark.parametrize("method", WITH_A_SOLVER)
 def test_a_solved_design_is_the_same_in_every_way(method) -> None:
     costs = {}
@@ -218,9 +290,9 @@ def test_a_solved_design_is_the_same_in_every_way(method) -> None:
     assert costs == pytest.approx(dict.fromkeys(costs, costs[None]), rel=1e-5)
 
 
-def _ipopt_available() -> bool:
+def _available(backend: str) -> bool:
     try:
-        require_solver_backend("ipopt-pyomo")
+        require_solver_backend(backend)
     except (MissingSynthesisDependencyError, MissingSynthesisSolverError):
         return False
     return True

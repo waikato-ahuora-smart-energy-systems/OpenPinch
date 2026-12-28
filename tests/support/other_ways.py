@@ -111,13 +111,13 @@ def no_zone_tree(case: dict) -> dict:
 
 
 def a_tiny_stream_far_away(case: dict) -> dict:
-    """A thousandth of a watt, far hotter than all else."""
+    """A hundredth of a milliwatt, far hotter than all else."""
     first = case["streams"][0]
     tiny = first | {
         "name": "Tiny",
         "t_supply": 400.0,
         "t_target": 390.0,
-        "heat_flow": 1e-6,
+        "heat_flow": 1e-8,
     }
     return case | {"streams": [*case["streams"], tiny]}
 
