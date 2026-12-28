@@ -2470,7 +2470,8 @@ def test_a_design_point_with_slices_carries_its_temperatures_and_splits():
     assert points[0][:8] == pytest.approx(
         (400.0, 40.0, 40.0, exact, 473.15, 373.15, 333.15, 433.15)
     )
-    assert points[0][8:] == (None, None, (False, False, False, False))
+    films = {"hot": {"H": 1.0}, "cold": {"C": 1.0}}
+    assert points[0][8:] == (None, None, (False, False, False, False), films)
 
 
 def test_a_design_point_takes_its_temperatures_from_its_slices():

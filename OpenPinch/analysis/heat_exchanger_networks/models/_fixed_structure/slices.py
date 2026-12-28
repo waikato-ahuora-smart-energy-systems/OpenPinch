@@ -4,6 +4,8 @@ streams.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ....heat_transfer import chen_lmtd
 from ..thermal_profiles import ThermalProfile, smooth_clip
 from .common import (
@@ -212,7 +214,8 @@ def _design_slice_area(owner, unit, n: int, point) -> float | None:
     if side != "recovery":
         return _design_utility_slice_area(owner, index, n, point)
     match = owner.spec.recovery[index]
-    hot, cold = owner.hot_profiles[n][match.hot], owner.cold_profiles[n][match.cold]
+    hot = _as_designed(owner.hot_profiles[n][match.hot], point)
+    cold = _as_designed(owner.cold_profiles[n][match.cold], point)
     duty = float(point[0])
 
     def fraction(profile, inlet, outlet, recorded) -> float:
@@ -226,6 +229,30 @@ def _design_slice_area(owner, unit, n: int, point) -> float | None:
     a = fraction(hot, h_in, h_out, point[8])
     b = fraction(cold, c_in, c_out, point[9])
     return _design_pair_slice_area(owner, (hot, a, h_in), (cold, b, c_in), duty)
+
+
+def _as_designed(profile: ThermalProfile, point) -> ThermalProfile:
+    """``profile`` with the film coefficients that a design point recorded
+    (its twelfth field, by side and segment identity), and today's for a
+    segment without one. The factor of a slice cap then holds only what the
+    solver's slices and the exact ones differ by, not what fouled since."""
+
+    films = _recorded_films(point, profile.side)
+    if len(films) == 1 and not profile.segmented:
+        return replace(profile, htc=tuple(films.values()))
+    return replace(
+        profile,
+        htc=tuple(
+            films.get(identity, today)
+            for identity, today in zip(profile.identities, profile.htc)
+        ),
+    )
+
+
+def _recorded_films(point, side: str) -> dict[str, float]:
+    """A design point's film coefficients on ``side``, by segment identity."""
+
+    return point[11].get(side, {}) if len(point) > 11 else {}
 
 
 def _solver_endpoints(point, profiles) -> list[float]:
@@ -314,8 +341,10 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
     import numpy as np
 
     match = owner.spec.utilities[index]
-    profile = stream_profile(owner, n, match)
+    profile = _as_designed(stream_profile(owner, n, match), point)
     own = utility_profile(owner, n, match)
+    if own is not None:
+        own = _as_designed(own, point)
     heater = match.side == HEATER
     # Source then sink, each inlet and outlet: a heater's source is its
     # utility, a cooler's its stream.
@@ -343,8 +372,9 @@ def _design_utility_slice_area(owner, index: int, n: int, point) -> float | None
         else:
             gap = duty * (at - util_in) - (util_out - util_in) * (duty - d)
             bounds.append((d, gap / duty))
-    utility = [(min(util_in, util_out), max(util_in, util_out))]
-    utility = [(*utility[0], _utility_htc(owner, n, match))]
+    films = _recorded_films(point, "hot" if heater else "cold")
+    film = next(iter(films.values()), _utility_htc(owner, n, match))
+    utility = [(min(util_in, util_out), max(util_in, util_out), film)]
     stream = _segments(profile)
     if heater:
         ends = (util_in - stream_out, util_out - stream_in)

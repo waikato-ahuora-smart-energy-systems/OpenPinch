@@ -85,6 +85,15 @@ Heat exchanger networks
   brings the default utility into a design. Steam at 180 $/MWh with a limit of
   50 MW lost its 2,272.5 kW to the cheaper default; it now gives the design it
   gives without a limit.
+- A network on streams with a changing heat capacity is rated, retrofitted and
+  given an overdesign margin at the film coefficients of today's case. A side
+  that had fouled or been cleaned since the design cancelled out: an exchanger
+  on a stream written in two segments carried 1,450 kW at a film of 1, 0.5 and
+  0.25 kW/m2/K, where the same stream in one line gives 1,450, 1,385 and
+  1,271 kW, as both do now. Changed results: ratings and retrofits of
+  segmented networks whose film coefficients differ from their design's. A
+  rating also names each unit that needs more than its installed area and the
+  tolerance, with both areas.
 
 0.13.1 (2026-12-28)
 -------------------

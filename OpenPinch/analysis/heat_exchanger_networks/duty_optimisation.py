@@ -1030,7 +1030,42 @@ def heat_exchanger_network_duty_optimisation_service(
             settings, _METHOD, run_method_stage
         )
     _warn_if_unconverged(workflow_result.outcomes)
+    if request.objective == "rating":
+        for outcome in workflow_result.outcomes:
+            if outcome.network is not None:
+                _warn_if_short_of_area(
+                    outcome.network, network, float(request.area_tolerance)
+                )
     return finalise_design_result(problem, target_output, workflow_result)
+
+
+def _warn_if_short_of_area(
+    rated: HeatExchangerNetwork, installed: HeatExchangerNetwork, tolerance: float
+) -> None:
+    """Name each unit whose rated duty needs more than its installed area.
+
+    A rating holds a segmented exchanger's slices at Chen's mean, calibrated
+    at its design point; at other temperatures or films the exact mean can
+    ask for a little more, which the unit then reports. Within ``tolerance``
+    (a share of the installed area) and a rounding of 0.1 % nothing is said.
+    """
+    areas = {unit.exchanger_id: unit.area for unit in installed.exchangers}
+    short = [
+        f"{unit.exchanger_id} needs {unit.area:.2f} m2 at its rated duty and has "
+        f"{areas[unit.exchanger_id]:.2f} m2"
+        for unit in rated.exchangers
+        if unit.area is not None
+        and areas.get(unit.exchanger_id) is not None
+        and unit.area > areas[unit.exchanger_id] * (1.0 + tolerance) * (1.0 + 1e-3)
+    ]
+    if short:
+        warnings.warn(
+            "the rating is a little beyond the installed area: "
+            + "; ".join(short)
+            + ".",
+            UserWarning,
+            stacklevel=2,
+        )
 
 
 def _warn_if_unconverged(
@@ -1070,7 +1105,8 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
     unit's recorded area times its factor), and the point then adds the source and
     sink inlet and outlet temperatures (the slices' extremes when the state
     records none; the source is the hot side) and split fractions, from which
-    the model rebuilds its own slices there to calibrate its slice cap.
+    the model rebuilds its own slices there to calibrate its slice cap, at the
+    film coefficients the slices record, by side and segment.
     Periods the solver arrays lack are left out, as are periods with no
     approaches.
     """
@@ -1130,6 +1166,11 @@ def _design_points(exchanger: HeatExchanger, periods) -> dict[int, tuple]:
                 state.source_split_fraction,
                 state.sink_split_fraction,
                 tuple(recorded is None for recorded in temperatures),
+                # The films it was designed with: today's may be fouled.
+                {
+                    "hot": {p.hot_segment_identity: p.hot_htc for p in pieces},
+                    "cold": {p.cold_segment_identity: p.cold_htc for p in pieces},
+                },
             )
         points[int(index)] = point
     return points

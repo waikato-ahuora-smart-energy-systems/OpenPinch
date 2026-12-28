@@ -117,6 +117,11 @@ Tube inserts
    its cap is capped on the cube-root mean of its end approaches, within
    0.1 % of the exact LMTD at the guide's network's rated point where
    Chen's was up to 6 % under. Overdesign rates networks this way.
+   The film coefficients are the case's own, so a stream that has fouled
+   since the design (a lower ``htc``) lowers what the network recovers, also
+   where the stream is given in segments. A segmented unit can need a little
+   more than its installed area away from its design point (up to 0.5 % in the
+   cases tried): it then reports the area it needs and a warning gives both.
 
 Zero-duty exchangers
    Every listed exchanger carries its approach constraint even at zero duty,
