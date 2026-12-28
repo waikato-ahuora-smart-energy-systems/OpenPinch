@@ -47,7 +47,7 @@ A missing target temperature, or one within 1 K of the supply, is isothermal
 multi-point profile is sensible. ``Both`` utilities form paired hot and cold
 templates. The templates keep the existing utilities' temperature order (hot
 from the hottest, cold from the coldest), so each placed level keeps the name
-and price of the utility at its rank; levels added to even up the sides come
+of the utility at its rank; levels added to even up the sides come
 last. Their supply temperatures are bounded by the process profile: at a Site,
 Community or Region the residual profile shows only where the existing
 utilities sat, so it would hold each level next to one of them. Supplying ``isothermal`` replaces the
@@ -302,6 +302,25 @@ with ``sum(w_p * g_p)``. The optimizer backend, canonical replay, alternatives,
 and selected best result all use this same scalar ranking. The reported
 physical entropy remains the balanced-composite result in ``kW/K``; the
 dimensionless penalty is exposed separately as ``fallback_penalty``.
+
+Placement looks for the least entropy generation, not the least cost. In the
+returned case each level costs, in each period, what the cheapest utility you
+gave that can serve it costs, with its carbon at ``COSTING_CARBON_PRICE``:
+steam is let down for free but never raised to a hotter level. With steam at
+250 degC for 40 $/MWh and at 150 degC for 20, a level at 187 degC costs 40 and
+one at 140 degC 20. Cooling water serves any level warmer than its supply. A
+utility with a ``maximum_heat_flow`` sets the price only of the level of its
+own name, unless every utility that can serve the level has one; then the
+dearest does. Where none can serve it, the level takes the price of the hottest
+one (the coldest for cooling) and a warning says so. An emission factor is one
+number for all periods, so where the cheapest utility changes with the period
+the level has the highest of their factors.
+
+With ``POWER_TURBINE_WORK_ENABLED`` the returned case takes its turbine steam
+from its hottest steam level, so that level costs what the steam that enters
+the turbine of your case does. The bill is then never below that of the same
+duties from your own steam, and above it where a cheap colder main lies beside
+a dear hot one.
 
 Temperatures and duties retain explicit units. Default canonical units are
 ``degC``, ``delta_degC``, ``kW``, and ``kW/K``. Invalid input is rejected before

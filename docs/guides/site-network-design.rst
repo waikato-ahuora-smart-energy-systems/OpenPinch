@@ -131,7 +131,9 @@ site's stream temperatures. Each process's level duties are re-targeted at
 the shifted level, and network evolution designs the site again from the
 current best network's recovery matches and staged heaters and coolers,
 with the call's width, depth and
-options. A round tries every placed level both ways and adopts the cheapest
+options. The levels are priced again after a move, from the site's own
+utilities, as placement prices them (see "Interpretation" in
+:doc:`utility-placement-optimisation`). A round tries every placed level both ways and adopts the cheapest
 move that lowers the site total annual cost; a move whose design fails is
 recorded and skipped. Each set of level positions is designed once: a move
 back to positions already designed, or whose design failed, is not designed

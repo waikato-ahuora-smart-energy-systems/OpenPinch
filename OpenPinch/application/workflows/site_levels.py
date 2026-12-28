@@ -362,6 +362,7 @@ def _stand_ins(
     priced the fallback, for each period's supply (their union). A period
     the case does not name is matched at its first period."""
     from ...analysis.utility_placement.errors import NoFeasiblePlacementError
+    from .level_prices import supply_temperature
     from .utility_placement import _resolve_placement_zone, _utility_sources
 
     zone = _resolve_placement_zone(problem, None)
@@ -374,13 +375,11 @@ def _stand_ins(
     sides: dict[tuple[str, str], set[str]] = {}
     for (name, side), supplies in fallbacks.items():
         for period_id, supply in supplies:
-            sources = _utility_sources(
-                problem, zone, raw, period_idx=periods.get(period_id)
-            )
+            period_idx = periods.get(period_id, 0)
             own = [
                 source
-                for source in sources[side]
-                if source[0].strip().casefold() not in {"hu", "cu"}
+                for source in _utility_sources(problem, zone, raw)[side]
+                if source.prepared.name.strip().casefold() not in {"hu", "cu"}
             ]
             if not own:
                 raise NoFeasiblePlacementError(
@@ -391,8 +390,12 @@ def _stand_ins(
                         "place."
                     ),
                 )
-            nearest = min(own, key=lambda source: abs(source[1] - supply))
-            utility = nearest[3]
+            utility = min(
+                own,
+                key=lambda source: abs(
+                    supply_temperature(source.prepared, period_idx) - supply
+                ),
+            ).given
             key = (utility["name"], utility["type"])
             kept.setdefault(key, utility)
             sides.setdefault(key, set()).add(side)

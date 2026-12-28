@@ -242,11 +242,115 @@ def test_a_placed_level_reaches_what_it_serves_across_its_approach(zone):
     } == {5.0}
 
 
+def _reboiler_between_two_mains() -> PinchProblem:
+    """1,000 kW wanted at 180 degC, met from 190.5 degC up, with steam at
+    250 degC for 40 $/MWh and at 150 degC for 20."""
+
+    def stream(name, supply, target, duty):
+        return {
+            "zone": "Unit",
+            "name": name,
+            "t_supply": {"value": supply, "unit": "degC"},
+            "t_target": {"value": target, "unit": "degC"},
+            "heat_flow": {"value": duty, "unit": "kW"},
+            "dt_cont": {"value": 5.0, "unit": "delta_degC"},
+        }
+
+    def utility(name, side, supply, target, price):
+        return {
+            "name": name,
+            "type": side,
+            "t_supply": {"value": supply, "unit": "degC"},
+            "t_target": {"value": target, "unit": "degC"},
+            "price": {"value": price, "unit": "$/MWh"},
+        }
+
+    return PinchProblem(
+        {
+            "streams": [
+                stream("Reboiler", 180.0, 180.5, 1000.0),
+                stream("Condenser", 60.0, 59.5, 800.0),
+            ],
+            "utilities": [
+                utility("HP", "Hot", 250.0, 249.0, 40.0),
+                utility("LP", "Hot", 150.0, 149.0, 20.0),
+                utility("Water", "Cold", 15.0, 20.0, 2.0),
+            ],
+        },
+        project_name="Site",
+    )
+
+
+def _used_prices(placed, side: str) -> set[float]:
+    """The prices ($/MWh) of the placed levels of ``side`` that carry heat."""
+    (period,) = placed.utility_placement_result.best.period_results
+    used = {
+        level.template_key.name
+        for level in (period.hot_levels if side == "Hot" else period.cold_levels)
+        if level.allocated_duty.value > 0.0
+    }
+    return {
+        utility["price"]["value"]
+        for utility in placed.to_problem_json()["utilities"]
+        if utility["name"] in used and utility["type"] == side
+    }
+
+
+def test_a_placed_level_costs_what_a_main_hot_enough_for_it_costs():
+    # The level near 190 degC took the price of the steam at 150 degC, the
+    # nearest one, which cannot supply it.
+    placed = _reboiler_between_two_mains().target.utility_placement(
+        isothermal=2,
+        options={**_OPTIONS, "iteration_limit": 50, "evaluation_limit": 200},
+    )
+
+    assert _used_prices(placed, "Hot") == {40.0}
+
+
+def test_only_the_hottest_placed_steam_costs_what_the_inlet_steam_costs():
+    # The turbine takes the level near 190 degC, so the one below 150 degC
+    # costs no more than the steam let down for it.
+    source = _reboiler_between_two_mains().to_problem_json()
+    source["options"] = {"POWER_TURBINE_WORK_ENABLED": True, "POWER_ELE_PRICE": 100.0}
+
+    placed = PinchProblem(source, project_name="Site").target.utility_placement(
+        isothermal=2,
+        options={**_OPTIONS, "iteration_limit": 50, "evaluation_limit": 200},
+    )
+
+    prices = {
+        utility["name"]: utility["price"]["value"]
+        for utility in placed.to_problem_json()["utilities"]
+        if utility["type"] == "Hot"
+    }
+    assert prices == {"hot_iso_1": 40.0, "hot_iso_2": 20.0}
+
+
+def test_the_fallback_draws_no_warning_that_nothing_given_is_hot_enough(recwarn):
+    # The limits leave 400 kW to the default HU. It stands 50 K above the
+    # process, hotter than the steam at 200 degC that could supply that heat.
+    source = _reboiler_between_two_mains().to_problem_json()
+    source["utilities"][0] |= {
+        "t_supply": {"value": 200.0, "unit": "degC"},
+        "t_target": {"value": 199.0, "unit": "degC"},
+    }
+    limit = {"value": 300.0, "unit": "kW"}
+
+    placed = PinchProblem(source, project_name="Site").target.utility_placement(
+        isothermal=2,
+        maximum_duties={"hot_iso_1": limit, "hot_iso_2": limit},
+        options=_OPTIONS,
+    )
+
+    said = [str(warning.message) for warning in recwarn]
+    assert "HU" in {u["name"] for u in placed.to_problem_json()["utilities"]}
+    assert not [text for text in said if "for the placed level HU" in text]
+
+
 def test_a_placed_case_targets_its_utilities_by_temperature():
     # The user's answer of 2026-12-21 (R4.6): targeting orders by price,
-    # but placement places its levels as a temperature cascade and each
-    # level takes the price of its nearest utility, so the case it writes
-    # keeps that order; by price its levels would disagree with the
+    # but placement places its levels as a temperature cascade, so the case it
+    # writes keeps that order; by price its levels would disagree with the
     # placement's allocation.
     problem = PinchProblem("basic_pinch.json")
 

@@ -91,6 +91,92 @@ def test_a_move_shifts_the_levels_hot_and_cold_utility_together():
     assert _temperatures(shifted, "CU") == _temperatures(_mains_site(), "CU")
 
 
+def test_a_moved_level_costs_what_a_main_hot_enough_for_it_costs():
+    # At 148 degC the level is fed by the steam at 150 degC for 20 $/MWh, at
+    # 153 only by the steam at 250 degC for 40; it kept the 20.
+    source = _site().to_problem_json()
+    source["utilities"] = [
+        _utility("HP", "Hot", 250.0, 249.0, 40.0),
+        _utility("LP", "Hot", 150.0, 149.0, 20.0),
+        _utility("CU", "Cold", 10.0, 15.0, 5.0),
+    ]
+    given = PinchProblem(source)
+
+    shifted = moves.shifted_case(_mains_site((180.0, 148.0)), "iso_2", 5.0, given)
+
+    prices = {
+        (utility["name"], utility["type"]): utility["price"]["value"]
+        for utility in shifted.to_problem_json()["utilities"]
+    }
+    assert prices["iso_2", "Hot"] == 40.0
+    assert prices["iso_2", "Cold"] == 5.0
+
+
+def test_the_sweep_prices_its_moved_levels_by_the_given_case():
+    from OpenPinch.application.workflows import site_levels
+
+    given = _site().to_problem_json()
+    given["utilities"] = [
+        _utility("HP", "Hot", 250.0, 249.0, 40.0),
+        _utility("LP", "Hot", 183.0, 182.0, 20.0),
+        _utility("CU", "Cold", 10.0, 15.0, 5.0),
+    ]
+    start = _mains_site()
+    run = site_levels.LevelCountRun(1, 1, 0, "designed", _view(9e9), 9e9, case=start)
+
+    (moved,), _ = moves.refine_selected(
+        (run,),
+        evaluate=lambda case, view: _view(_cost_by_level(case, best=185.0)),
+        step=5.0,
+        step_min=5.0,
+        given=PinchProblem(given),
+    )
+
+    prices = [
+        utility["price"]["value"]
+        for utility in moved.case.to_problem_json()["utilities"]
+        if (utility["name"], utility["type"]) == ("iso_1", "Hot")
+    ]
+    assert _hot_supply(moved.case, "iso_1") == pytest.approx(185.0)
+    assert prices == [40.0]
+
+
+def test_only_the_hottest_moved_steam_costs_what_the_inlet_steam_costs():
+    source = _site().to_problem_json()
+    source["utilities"] = [
+        _utility("HP", "Hot", 250.0, 249.0, 40.0),
+        _utility("LP", "Hot", 150.0, 149.0, 20.0),
+        _utility("CU", "Cold", 10.0, 15.0, 5.0),
+    ]
+    cogeneration = {"POWER_TURBINE_WORK_ENABLED": True, "POWER_ELE_PRICE": 100.0}
+    source["options"] = (source.get("options") or {}) | cogeneration
+    given = PinchProblem(source)
+
+    shifted = moves.shifted_case(_mains_site((180.0, 135.0)), "iso_2", 5.0, given)
+
+    prices = {
+        (utility["name"], utility["type"]): utility["price"]["value"]
+        for utility in shifted.to_problem_json()["utilities"]
+    }
+    assert (prices["iso_1", "Hot"], prices["iso_2", "Hot"]) == (40.0, 20.0)
+
+
+def test_a_tried_move_draws_no_warning_that_nothing_given_is_hot_enough(recwarn):
+    # Placement has said so of the levels it placed; each of many tried moves
+    # would say it again.
+    source = _site().to_problem_json()
+    source["utilities"] = [
+        _utility("LP", "Hot", 150.0, 149.0, 20.0),
+        _utility("CU", "Cold", 10.0, 15.0, 5.0),
+    ]
+    given = PinchProblem(source)
+
+    assert moves.shifted_case(_mains_site(), "iso_1", 5.0, given) is not None
+
+    said = [str(warning.message) for warning in recwarn]
+    assert not [text for text in said if "enough for the placed level" in text]
+
+
 def test_a_move_takes_stream_temperatures_given_as_plain_numbers():
     # The first-solve guide writes temperatures as plain numbers; the move
     # read only {"value": ...} records and raised (finding 30 of the
@@ -329,7 +415,7 @@ def test_the_sweep_refines_the_cheapest_counts_design(monkeypatch):
 
     refined = []
 
-    def refine(case, view, *, evaluate, step, step_min, expired=None):
+    def refine(case, view, *, evaluate, step, step_min, expired=None, given=None):
         refined.append((case, step, step_min))
         return "case", _view(10.0), (moves.LevelMove("iso_1", 5.0, 10.0, "adopted"),)
 
@@ -360,7 +446,7 @@ def test_the_sweep_refines_the_cheapest_counts_design(monkeypatch):
 def test_the_refined_run_records_its_moved_designs_emissions(monkeypatch):
     from OpenPinch.application.workflows import site_levels
 
-    def refine(case, view, *, evaluate, step, step_min, expired=None):
+    def refine(case, view, *, evaluate, step, step_min, expired=None, given=None):
         return "case", _view(10.0, emissions=4.0), ()
 
     monkeypatch.setattr(moves, "refine_levels", refine)

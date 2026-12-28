@@ -891,6 +891,28 @@ def test_placed_levels_are_compared_with_the_cases_given_levels(monkeypatch):
     assert selected.total_annual_cost == 20_649.0
 
 
+def test_the_sweeps_level_moves_are_priced_by_the_cases_own_utilities(monkeypatch):
+    from OpenPinch.application._problem.accessors import design
+    from OpenPinch.application.workflows import site_level_moves
+
+    captured = {}
+    monkeypatch.setattr(site_levels, "run_level_counts", lambda *a, **k: ())
+    monkeypatch.setattr(
+        site_level_moves,
+        "refine_selected",
+        lambda runs, **kwargs: captured.update(kwargs) or (runs, []),
+    )
+    monkeypatch.setattr(
+        design.DesignAccessor, "_site_design", lambda self, **_: _designed(1.0)
+    )
+    monkeypatch.setattr(site_levels, "level_sweep_view", lambda *a, **k: None)
+    problem = _site()
+
+    problem.design.total_site_heat_exchanger_network(levels="placed")
+
+    assert captured.get("given") is problem
+
+
 def test_the_given_levels_are_designed_when_the_counts_use_up_the_time(monkeypatch):
     """The baseline was designed last, so a sweep that ran into its limit had
     nothing to compare its counts with. The designs and the clock are

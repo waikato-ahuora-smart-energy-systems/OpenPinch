@@ -86,6 +86,7 @@ from ..targeting import (
     direct_heat_integration_service,
     indirect_heat_integration_service,
 )
+from .level_prices import GivenUtility, level_cost, supply_temperature
 
 if TYPE_CHECKING:
     from ..problem import PinchProblem
@@ -1354,16 +1355,21 @@ def run_problem_utility_placement(
                 if level.is_fallback and level.template_key.name not in observed
             )
 
-    # The levels are placed as a temperature cascade, each at its nearest
-    # utility's price: the case targets them in that order (the user's
-    # answer of 2026-12-21), not by price.
+    # The levels are placed as a temperature cascade: the case targets them in
+    # that order (the user's answer of 2026-12-21), not by price.
     optimized_input = _by_temperature(problem.to_problem_json())
     sources = _utility_sources(problem, selected_zone, optimized_input["utilities"])
     optimized_input["utilities"] = [
         _optimized_utility(
             level,
             utility_type,
-            _source_utility(sources[utility_type], level),
+            _source_utility(
+                sources[utility_type],
+                level,
+                utility_type,
+                problem.master_zone.config,
+                levels,
+            ),
             result,
             context.periods[0].level_approach,
         )
@@ -1400,9 +1406,10 @@ def _by_temperature(source: dict) -> dict:
     }
 
 
-def _utility_sources(problem, selected_zone, raw_utilities, period_idx=None):
-    """Return each side's original utilities as (name, supply, shift, raw),
-    each value at period ``period_idx`` (the first when ``None``)."""
+def _utility_sources(
+    problem, selected_zone, raw_utilities
+) -> dict[str, list[GivenUtility]]:
+    """Return each side's original utilities."""
     sources = {}
     for utility_type, attribute in (
         ("Hot", "hot_utilities"),
@@ -1420,18 +1427,7 @@ def _utility_sources(problem, selected_zone, raw_utilities, period_idx=None):
             problem.master_zone, attribute
         )
         sources[utility_type] = [
-            (
-                utility.name,
-                float(
-                    get_scalar_value(utility.supply_temperature, period_idx=period_idx)
-                ),
-                float(
-                    get_scalar_value(
-                        utility.effective_delta_t_contribution, period_idx=period_idx
-                    )
-                ),
-                raw_by_name[utility.name],
-            )
+            GivenUtility(utility, raw_by_name[utility.name])
             for utility in utilities
             if utility.name in raw_by_name
         ]
@@ -1442,15 +1438,42 @@ def _level_temperature(quantity) -> float:
     return Value(quantity.value, quantity.unit).to("degC").value
 
 
-def _source_utility(sources, level):
-    """Return the same-named original utility, else the nearest by supply."""
+def _source_utility(sources, level, utility_type, config, others=()):
+    """Return the same-named original utility, else the nearest by supply, with
+    the price and emission factor that ``level`` costs beside the ``others`` of
+    its side (``level_cost``)."""
     if not sources:
         return None
-    for source in sources:
-        if source[0] == level.template_key.name:
-            return source
+    name = level.template_key.name
     supply = _level_temperature(level.supply_temperature)
-    return min(sources, key=lambda source: abs(source[1] - supply))
+    target = _level_temperature(level.target_temperature)
+    nearest = min(
+        sources,
+        key=lambda source: (
+            source.prepared.name != name,
+            abs(supply_temperature(source.prepared) - supply),
+        ),
+    )
+    ends = [
+        (
+            _level_temperature(other.supply_temperature),
+            _level_temperature(other.target_temperature),
+        )
+        for other in others
+        if other is not level
+    ]
+    cost = level_cost(
+        sources,
+        name,
+        utility_type,
+        supply,
+        target,
+        config,
+        ends,
+        # A fallback stands beyond the process, whatever is given.
+        warn=not level.is_fallback and level.allocated_duty.value > 0.0,
+    )
+    return nearest._replace(given=nearest.given | cost)
 
 
 def _optimized_utility(

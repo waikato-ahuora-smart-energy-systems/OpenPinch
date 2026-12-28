@@ -114,6 +114,18 @@ Utility placement
   118.7 kW/K, ``basic_pinch`` from 0.823 to 0.875 kW/K, ``zonal_site`` from
   0.155 to 0.164 kW/K. Do not compare a placement made before this change with
   one made after it, nor a site design on placed levels.
+- A placed level costs what the cheapest given utility that can serve it costs,
+  its carbon included, in each period: one that is hot enough, or cold enough
+  for cooling. It took the price of the nearest one, so a level at 187 degC
+  could cost what steam at 150 degC does: 1,800 kW at 36.00 $/h where the
+  given steam at 250 and 150 degC costs 40.40; it now costs 72.00. A given
+  utility with a ``maximum_heat_flow`` sets the price only of the level placed
+  for it. Where nothing given can serve a level it takes the price of the
+  hottest (coldest), with a warning. A level that a site design moves is priced
+  again where it goes. With ``POWER_TURBINE_WORK_ENABLED`` the hottest placed
+  steam costs what the turbine's inlet steam costs, so a placed case never
+  costs less than its duties from the given steam, and can cost more. The
+  packaged samples keep their costs.
 - A set of levels on a site is no longer refused for the rounding of the site's
   own duties, up to 0.0002 % of them, which refused 20 to 40 % of the good sets
   on the packaged sites.
