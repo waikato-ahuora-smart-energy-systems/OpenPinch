@@ -1252,6 +1252,62 @@ def test_the_sweep_ranks_every_counts_networks_not_only_its_best(monkeypatch):
     }
 
 
+def test_each_network_of_a_sweep_emits_at_the_factors_of_its_own_levels(monkeypatch):
+    """The view counted every network at the selected count's factors: one on
+    the given levels, whose names those lack, came to 0 t/y, and one of
+    another count took the factor of a level that only shares its name."""
+    from OpenPinch.analysis.heat_exchanger_networks.results import selection
+    from OpenPinch.application._problem.output.design_view import (
+        HeatExchangerNetworkDesignView,
+    )
+    from OpenPinch.application._problem.targeting import provenance
+    from OpenPinch.domain.enums import HeatExchangerKind
+
+    def run(count, steam, factor, cost):
+        name = f"Hot Utility.{steam}"
+        heater = SimpleNamespace(
+            kind=HeatExchangerKind.HOT_UTILITY,
+            source_stream=name,
+            period_states=(SimpleNamespace(period_id="0", duty=100.0),),
+        )
+        network = _Network(
+            total_annual_cost=cost,
+            summary_metrics={},
+            source_metadata={},
+            exchangers=(heater,),
+            heat_pumps=(),
+        )
+        outcome = _Outcome(network=network, objective_value=cost)
+        view = HeatExchangerNetworkDesignView(
+            SimpleNamespace(outcomes=(outcome,)),
+            emission_factors={name: (factor,)},
+            annual_op_time=1000.0,
+        )
+        return site_levels.LevelCountRun(
+            count, count, 0, "designed", view, cost, given=count == 0
+        )
+
+    monkeypatch.setattr(
+        selection, "ranked_networks", lambda result, n=None: result.outcomes
+    )
+    monkeypatch.setattr(selection, "select_network", lambda result: result)
+    monkeypatch.setattr(provenance, "make_provenance", lambda *a, **k: "provenance")
+    problem = SimpleNamespace(_require_prepared_root_zone=lambda: None, period_ids=())
+
+    view = site_levels.level_sweep_view(
+        problem,
+        (
+            run(2, "hot_iso_1", 0.2, 10.0),
+            run(3, "hot_iso_1", 0.3, 20.0),
+            run(0, "HPS", 0.25, 30.0),
+        ),
+        settings={},
+    )
+
+    emitted = [view._emissions(o.network) for o in view.result.ranked_networks]
+    assert emitted == pytest.approx([20.0, 30.0, 25.0])
+
+
 def test_a_placed_sweep_does_not_become_the_problems_design(monkeypatch):
     """The placed networks name the placed case's utilities (iso_1, ...),
     which the problem lacks, so the sweep's result is returned but not

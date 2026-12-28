@@ -51,6 +51,9 @@ class HeatExchangerNetworkDesignView:
         }
         self._electricity_emission_factor = float(electricity_emission_factor)
         self._annual_op_time = float(annual_op_time)
+        # The other views of a sweep of placed levels, by level count (0: the
+        # given levels), whose networks this view ranks beside its own.
+        self._views_by_level_count: dict[int, HeatExchangerNetworkDesignView] = {}
         # Each period's share of the year, by period id, for the totals of a
         # design over several periods; equal shares when not given.
         self._period_weights = dict(period_weights or {})
@@ -160,6 +163,10 @@ class HeatExchangerNetworkDesignView:
             electricity_emission_factor=self._electricity_emission_factor,
             annual_op_time=self._annual_op_time,
             period_weights=self._period_weights,
+            by_level_count={
+                count: view._network_emissions
+                for count, view in self._views_by_level_count.items()
+            },
         )
 
     def network(self, *, rank: int = 1) -> "HeatExchangerNetwork":

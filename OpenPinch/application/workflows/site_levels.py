@@ -578,6 +578,12 @@ def level_sweep_view(problem: "PinchProblem", runs, *, settings: Mapping):
     # case's utilities, which the problem lacks. The view keeps that case,
     # which a site heat pump is freed on (W12 row 12.12).
     selected.view.designed_case = selected.case
+    # Each network emits at the factors of the levels it was designed on.
+    selected.view._views_by_level_count = {
+        run.count: run.view
+        for run in runs
+        if run.status == "designed" and run is not selected
+    }
     return selected.view
 
 

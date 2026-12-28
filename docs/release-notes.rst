@@ -141,6 +141,11 @@ Utility placement
 Heat exchanger networks
 ~~~~~~~~~~~~~~~~~~~~~~~
 
+- A site design with ``levels="placed"`` reports the CO2 of every network it
+  ranks at the factors of the levels that network was designed on. All took
+  the selected count's: a network on the case's given levels came to 0 t/y, and
+  one of another count took the factor of a level that only shared its name.
+  Costs and the ranking do not change.
 - Network evolution takes a larger heater or cooler out where the smallest one
   has to stay. It tried only the smallest, so a small duty that nothing but a
   utility can serve kept every larger redundant unit in the network. Changed
